@@ -122,3 +122,9 @@
 - Dart 包与 Android 依赖均以依赖方式使用，未修改其源代码；PurismCore 运行时原样分发，未作修改。
 - MIT、BSD-3-Clause 与 Apache-2.0 均要求再分发时保留原版权声明与许可证文本；相应全文见各上游仓库及 pub、Gradle 缓存中的 `LICENSE` 文件。PurismCore 的 `LICENSE` 随运行时一起打进安装包。
 - 本清单仅登记当前已引入的组件；后续新增依赖须在此补充登记。
+
+## VRM 兜底资源（D5b）
+
+- **three.js** `0.180.0`：MIT，Copyright 2010-2025 three.js authors；来源 <https://github.com/mrdoob/three.js/tree/r180>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three.module.js` 与其 `GLTFLoader`/`BufferGeometryUtils`，仅由本地 VRM 兜底页面加载，不发网络请求。
+- **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。
+- **默认 VRM 合成资产**：`packages/jingyu_live2d_web/web/vrm/default.glb` 由仓库自造的 `tool/vrm-preview/synthetic-fixture.mjs` 生成，CC0-1.0 贡献；它是兜底占位，不是生产形象，也不含任何外部模型、照片、纹理或 SDK 资产。

@@ -27,6 +27,7 @@ internal object Live2DViewerRoutes {
     const val VIEWER_PREFIX = "/live2d/viewer/"
     const val MODEL_PREFIX = "/live2d/model/"
     const val VIEWER_URL = "$ORIGIN${VIEWER_PREFIX}live2d_viewer.html"
+    const val VRM_VIEWER_URL = "$ORIGIN${VIEWER_PREFIX}vrm/vrm_viewer.html"
 
     /** Where the Gradle task puts the viewer files inside the APK assets. */
     const val ASSET_DIR = "live2d/viewer/"
@@ -47,6 +48,14 @@ internal object Live2DViewerRoutes {
         "live2d_physics.js" to JS,
         "live2d_pose.js" to JS,
         "runtime/purismcore/purismcore.js" to JS,
+        "vrm/vrm_viewer.html" to "text/html",
+        "vrm/vrm_viewer.js" to JS,
+        "vrm/default.glb" to "model/gltf-binary",
+        "vrm/vendor/three.module.js" to JS,
+        "vrm/vendor/three.core.js" to JS,
+        "vrm/vendor/three-vrm.module.js" to JS,
+        "vrm/vendor/loaders/GLTFLoader.js" to JS,
+        "vrm/vendor/utils/BufferGeometryUtils.js" to JS,
     )
 
     sealed interface Route {

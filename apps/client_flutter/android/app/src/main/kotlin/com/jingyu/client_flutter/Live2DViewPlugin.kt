@@ -25,6 +25,10 @@ class Live2DViewPlugin : FlutterPlugin {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         binding.platformViewRegistry.registerViewFactory(VIEW_TYPE, Factory(binding.binaryMessenger))
+        binding.platformViewRegistry.registerViewFactory(
+            VrmPlatformView.VIEW_TYPE,
+            VrmPlatformView.Factory(),
+        )
         val context = binding.applicationContext
         storeChannel = MethodChannel(binding.binaryMessenger, STORE_CHANNEL).also {
             it.setMethodCallHandler { call, result -> onStoreCall(context, call, result) }

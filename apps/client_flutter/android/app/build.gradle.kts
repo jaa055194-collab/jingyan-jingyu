@@ -79,7 +79,8 @@ flutter {
 }
 
 /**
- * Copies the viewer page into `<output>/live2d/viewer/`. Fails if a page file is missing.
+ * Copies the Live2D viewer and the small default VRM fallback page into
+ * `<output>/live2d/viewer/`. Fails if a page file is missing.
  * The PurismCore runtime is fetched separately (tool/fetch_purismcore.ps1) and is not in git,
  * so a missing runtime only warns; its MIT LICENSE must ship with it whenever it is present.
  */
@@ -112,6 +113,26 @@ abstract class SyncLive2DViewerAssets : DefaultTask() {
                 throw GradleException("Live2D viewer file is missing: ${source.path}")
             }
             source.copyTo(File(viewer, name), overwrite = true)
+        }
+        // The small default VRM fallback page and its synthetic asset are
+        // independent of the optional PurismCore runtime.
+        for (name in listOf(
+            "vrm/vrm_viewer.html",
+            "vrm/vrm_viewer.js",
+            "vrm/default.glb",
+            "vrm/vendor/three.module.js",
+            "vrm/vendor/three.core.js",
+            "vrm/vendor/three-vrm.module.js",
+            "vrm/vendor/loaders/GLTFLoader.js",
+            "vrm/vendor/utils/BufferGeometryUtils.js",
+        )) {
+            val source = File(web, name)
+            if (!source.isFile) {
+                throw GradleException("VRM viewer file is missing: ${source.path}")
+            }
+            val target = File(viewer, name)
+            target.parentFile?.mkdirs()
+            source.copyTo(target, overwrite = true)
         }
         val runtime = File(web, "runtime/purismcore")
         val core = File(runtime, "purismcore.js")

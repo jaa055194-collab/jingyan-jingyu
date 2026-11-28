@@ -27,6 +27,7 @@ Future<FakeLive2DPlatformViews> _pumpCard(
   WidgetTester tester, {
   required FakeLive2DFileStore store,
   double? maxHeight,
+  VoidCallback? onOpenWorld,
 }) async {
   final platformViews = FakeLive2DPlatformViews();
   addTearDown(platformViews.dispose);
@@ -40,6 +41,7 @@ Future<FakeLive2DPlatformViews> _pumpCard(
               openStore: () async => store,
               supported: true,
               maxHeight: maxHeight,
+              onOpenWorld: onOpenWorld,
             ),
           ),
         ),
@@ -133,6 +135,27 @@ void main() {
     await tester.drag(find.byKey(_resize), const Offset(0, 400));
     await _settle(tester);
     expect(tester.getSize(find.byKey(_body)).height, 300);
+  });
+
+  testWidgets('a failure offers a retry and the World settings action',
+      (tester) async {
+    final store = FakeLive2DFileStore()
+      ..addModel('m1', displayName: '示例模型', active: true);
+    var openedWorld = 0;
+    final platformViews = await _pumpCard(
+      tester,
+      store: store,
+      onOpenWorld: () => openedWorld++,
+    );
+    final first = platformViews.last;
+    await first.boot();
+    await first.viewerError('模型无法显示', code: 'render_failed');
+    await _settle(tester);
+
+    expect(find.byKey(_failed), findsOneWidget);
+    expect(find.byKey(_retry), findsOneWidget);
+    await tester.tap(find.byKey(const Key('live2d-avatar-open-world')));
+    expect(openedWorld, 1);
   });
 
   testWidgets('a failure shows an honest message and retry recovers',
