@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'android_live2d_renderer_host.dart';
 import 'live2d_avatar_session.dart';
+import 'vrm_avatar_view.dart';
 
 /// Collapsed state and height of the avatar card.
 ///
@@ -45,6 +46,8 @@ class Live2DAvatarCard extends StatefulWidget {
     required this.supported,
     this.active = true,
     this.revision = 0,
+    this.onOpenWorld,
+    this.vrmFallback = false,
     this.layout,
     this.maxHeight,
     this.firstFrameTimeout = const Duration(seconds: 20),
@@ -65,6 +68,13 @@ class Live2DAvatarCard extends StatefulWidget {
   /// Bumped after the World page enables another model; the session re-reads
   /// the active model and loads it behind the hidden card.
   final int revision;
+
+  /// Opens the World page from the honest failure cover, where the model can
+  /// be changed or re-enabled. Null hides that action.
+  final VoidCallback? onOpenWorld;
+
+  /// Whether a real Live2D failure may be replaced by the bundled default VRM.
+  final bool vrmFallback;
 
   /// Defaults to [Live2DAvatarLayout.appRun].
   final Live2DAvatarLayout? layout;
@@ -196,6 +206,13 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   Widget _body(Live2DAvatarStatus status) {
     final generation = _session.generation;
     final directory = _session.directory;
+    if (status == Live2DAvatarStatus.failed && widget.vrmFallback) {
+      return _VrmFallback(
+        key: const Key('live2d-avatar-vrm-fallback'),
+        onRetry: _session.retry,
+        onOpenWorld: widget.onOpenWorld,
+      );
+    }
     return Semantics(
       container: true,
       label: 'Live2D 形象',
@@ -217,9 +234,67 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
               reason: _session.errorText ?? '形象无法显示。',
               detail: _session.errorDetail,
               onRetry: _session.retry,
+              onOpenWorld: widget.onOpenWorld,
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Honest default-VRM fallback: the synthetic asset is a local placeholder,
+/// not the user's Live2D model. Live2D retry stays available.
+class _VrmFallback extends StatelessWidget {
+  const _VrmFallback({
+    super.key,
+    required this.onRetry,
+    required this.onOpenWorld,
+  });
+
+  final VoidCallback onRetry;
+  final VoidCallback? onOpenWorld;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const VrmAvatarView(),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            color: theme.colorScheme.surface.withValues(alpha: 0.86),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Live2D 暂不可用，已显示默认 VRM 兜底',
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('live2d-avatar-vrm-retry'),
+                    onPressed: onRetry,
+                    child: const Text('重试 Live2D'),
+                  ),
+                  if (onOpenWorld != null)
+                    TextButton(
+                      key: const Key('live2d-avatar-vrm-open-world'),
+                      onPressed: onOpenWorld,
+                      child: const Text('世界页'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -295,11 +370,13 @@ class _FailedCover extends StatelessWidget {
     required this.reason,
     required this.detail,
     required this.onRetry,
+    required this.onOpenWorld,
   });
 
   final String reason;
   final String? detail;
   final VoidCallback onRetry;
+  final VoidCallback? onOpenWorld;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +420,15 @@ class _FailedCover extends StatelessWidget {
                 icon: const Icon(Icons.refresh),
                 label: const Text('重试'),
               ),
+              if (onOpenWorld != null) ...<Widget>[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('live2d-avatar-open-world'),
+                  onPressed: onOpenWorld,
+                  icon: const Icon(Icons.settings_outlined),
+                  label: const Text('打开世界页设置'),
+                ),
+              ],
             ],
           ),
         ),

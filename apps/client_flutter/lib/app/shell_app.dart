@@ -306,6 +306,12 @@ class _ShellHomeState extends State<_ShellHome> {
           supported: true,
           active: active,
           revision: _avatarRevision,
+          vrmFallback: true,
+          onOpenWorld: () => setState(() {
+            destination = 4;
+            settings = false;
+            mobileChat = false;
+          }),
         )
       : null;
 
