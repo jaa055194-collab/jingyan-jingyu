@@ -17,6 +17,7 @@ $packages = @(
   'packages/jingyu_host_kit',
   'packages/jingyu_client_kit',
   'packages/jingyu_live2d_web',
+  'packages/jingyu_plugin_runtime',
   'apps/host'
 )
 
