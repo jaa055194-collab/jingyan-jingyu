@@ -148,7 +148,7 @@ void main() {
         first.messages.single.text,
         'Synthetic cached message for $_group',
       );
-      final cached = (await first.storage.read())['conversations'] as Map;
+      final cached = (await first.storage.read())!['conversations'] as Map;
       expect(cached['version'], 1);
       expect(
         [for (final row in cached['items'] as List) (row as Map)['id']],
@@ -220,7 +220,7 @@ void main() {
     // the next successful host refresh even though the visible list is equal
     // to the host's list by then.
     await runtime.refreshConversations();
-    final cached = (await runtime.storage.read())['conversations'] as Map;
+    final cached = (await runtime.storage.read())!['conversations'] as Map;
     expect([
       for (final row in cached['items'] as List) (row as Map)['id'],
     ], contains('new-group'));
