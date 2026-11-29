@@ -1022,11 +1022,12 @@ void main() {
       expect(find.text('当前未连接宿主，无法读取收件箱。'), findsOneWidget);
       expect(find.text('连接后可查看待处理的好友邀请。'), findsOneWidget);
 
-      // 动态 is now the CreativeScreen module surface; with no host connection
-      // wired it reports an honest unbound state instead of inventing content.
+      // 动态 is the FR-26/FR-27 moments feed; without a host connection it reports
+      // an honest unbound state instead of inventing content.
       await tester.tap(find.text('动态'));
       await tester.pumpAndSettle();
-      expect(find.text('创作内容需要接入宿主连接后显示；宿主读取接口已就绪。'), findsOneWidget);
+      expect(find.text('当前未连接宿主'), findsOneWidget);
+      expect(find.text('连接宿主后才能读取和发布动态。'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
