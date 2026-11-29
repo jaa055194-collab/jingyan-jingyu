@@ -48,8 +48,8 @@ const List<AppModule> appModules = <AppModule>[
   AppModule(
     id: 'moments',
     title: '动态',
-    description: '动态流（宿主未接入）',
-    availability: ModuleAvailability.placeholder,
+    description: '朋友圈信息流：发布、可见性（仅自己/好友/所有人）、点赞与评论',
+    availability: ModuleAvailability.available,
   ),
   AppModule(
     id: 'inbox',

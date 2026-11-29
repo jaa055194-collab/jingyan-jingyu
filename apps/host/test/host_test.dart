@@ -215,6 +215,7 @@ void main() {
         'messages',
         'attachments',
         'social',
+        'moments',
         'world',
         'models',
         'voice',
