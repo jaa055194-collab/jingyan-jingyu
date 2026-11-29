@@ -19,6 +19,8 @@
 
 视口统一 390 × 844 逻辑像素、DPR 1、浅色主题、字体 scale 1.0。所有 PNG 都是无头 Flutter `RenderRepaintBoundary.toImage` 捕获（非真机 / 非真实宿主截图），尺寸 390 × 844。
 
+本轮为可核验性重拍：仅修改驱动中的字体族注册（同一份 simhei 同时注册 `Roboto` / `Ahem` / `FlutterTest`，另加 `MaterialIcons`），产品代码、场景、fixture、视口与主题均未变；因此 driver 与全部 PNG 的 SHA-256 更新，截图中的中文现为可读字形。
+
 ## 驱动中实际做的交互断言
 
 驱动 `evidence/moments_capture_test.dart` 只用 key / 文本断言，不 import 任何本切片新增类型，因此基线 revision 能编译同一文件。
@@ -53,8 +55,9 @@ flutter test --no-pub evidence/moments_capture_test.dart `
   --dart-define=CAPTURE_ICON_FONT=PRIVATE_LOCAL_PATH_1
 ```
 
-- Driver SHA-256（After 与 Before 一致）：`1F4784BC21CC2EF714820C5014015E8A9057BEEBB745544E9D8D8EECE82D136F`
+- Driver SHA-256（After 与 Before 一致）：`5813A3D4DE19C26A767F581310BDED15DD8B666041F3508768199830038C1DC0`
 - CJK 字体 `C:\Windows\Fonts\simhei.ttf` SHA-256：`9B1959DB3B3ABEB7EFDAEC26EDF7DFE871A6039DE8D614AF7248575207BE629E`
+- 字体族注册方式：驱动把同一 CJK 字体同时注册到 `Roboto`、`Ahem`、`FlutterTest` 三个族名（当前 Flutter 默认主题解析为 `Roboto`，旧 harness 使用 `Ahem`，测试绑定用 `FlutterTest`），另外单独注册 `MaterialIcons`；因此 PNG 中的中文可读，不会出现黑方块/豆腐块。
 - Material Icons SHA-256：`D9865B671A09D683D13A863089D8825E0F61A37696CE5D7D448BC8023AA62453`
 - 客户端 `pubspec.lock` SHA-256：`DCE07B47D3B19B718CA8A78EE3D5CD7E5F1FD339364535B2B515B0744FB18B92`
 - Flutter 3.50.0 / Dart 3.14；两个 worktree 使用同一依赖锁。
@@ -63,18 +66,18 @@ flutter test --no-pub evidence/moments_capture_test.dart `
 
 | PNG | SHA-256 |
 | --- | --- |
-| `moments-before-feed.png` | `E08D0E9FC952722CD37361F778E83AB502A0AD28789B1378A08096FB169A46D5` |
-| `moments-before-settings.png` | `F28DE3F172F69E76B27AB86B23D827C9267B38573F6C46B14A56A15E3BCCB8FD` |
-| `moments-after-feed.png` | `B8427DB794C6029D084F3232D062B097CF9C313C5B83095194EE53CE48D09ADC` |
-| `moments-after-compose.png` | `CF01A7ABE379486A73A63A99B72BC64FB32667B256DECED314675D3762957A54` |
-| `moments-after-published.png` | `FFB533804C6EDC6342F53B407B50230CD55BEEBF173A24B28622EA8FF28251C5` |
-| `moments-after-comments.png` | `AB1842E96DF61EECEBB814EB356DBCCF447E56B3C17235C8C9E9CBE9AD522491` |
-| `moments-after-settings.png` | `0B1B1A3EB6739A4AC6C00A39BA6FB83FFAF5C2038CB15BBFF2FF92CF226BE891` |
+| `moments-before-feed.png` | `1C209FC04444E600CC02B57AF21275E455D32CC68EE5C4BE76A9946D653DF48F` |
+| `moments-before-settings.png` | `796E0E1BA5AB10BA6A153F145EFD111C8BC9708AE302054CFD37DED4A61E7608` |
+| `moments-after-feed.png` | `FAA42717167BE6B1B3696FF64A827329138628F9B5A2BD31A858C122F7BDC9D4` |
+| `moments-after-compose.png` | `9E05F8175ABA38FAA07A2895436598805B4DD1F3AB41C762F9C865DB0A0FF02D` |
+| `moments-after-published.png` | `CA6AB511C861B9C69018247B7F8FED7836A0B56A3CF35A49B62C52A461E5FDE2` |
+| `moments-after-comments.png` | `84DDC75C74D013C93073E5DD90ABE4811E7E70ABE32FF56EF1193BA639B0E2FB` |
+| `moments-after-settings.png` | `98F473675F2C9E8B73EE350592157ED0B26B3596F5A6F7DD29FCD1F5A4FE2C0F` |
 
 ## 诚实局限
 
 - PNG 是无头 widget 捕获，不是真机或真实宿主截图；fixture connection 是进程内假连接，不做真实 HTTP。真实宿主行为由 host 侧的 SQLite+AES 服务测试与默认宿主 loopback HTTP 测试覆盖（`apps/host/test/moments_service_test.dart`、`moments_routes_test.dart`），本文件不声称真机验收。
-- CJK 字形在无头测试中由 Ahem 字体渲染，PNG 中文字显示为方框占位（与仓库既有 headless 证据一致）；可读文本由驱动中的 finder 断言证明，仍需人工视觉评审。
+- PNG 是无头 `RenderRepaintBoundary.toImage` 捕获；CJK 已按 `Roboto` / `Ahem` / `FlutterTest` 三个字体族注册并正常渲染（见上方字体注册说明），但仍是测试渲染而非真机截图，人工视觉评审仍建议进行。
 - 本片不实现：AI 自主发动态与 operator 审批（宿主对非人类作者 fail-closed 403，记为缺口）、图片 / 语音 / 生成图动态、实时增量推送（只做拉取与 `seq` 游标翻页）、聊天转动态（FR-28）、共享相册与「那年今天」（FR-29）。
 - 话题过滤为有界扫描（最多 200 条当前可见候选行），不是全表解密扫描；`afterSeq` 是向下翻页游标（更早的动态），不是实时增量游标。
 - CR-03/CR-07 创作页仅做「最小改挂」到设置页入口，未改动其内容；goals / capsules 切片会在同一「创作与陪伴」分区追加条目，合并时由 Lead 统一调和为三项。
