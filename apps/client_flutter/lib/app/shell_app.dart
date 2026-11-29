@@ -492,6 +492,9 @@ class _ShellHomeState extends State<_ShellHome> {
       final content = settings
           ? SettingsScreen(
               model: model,
+              plugins: model is ClientRuntime && model.pluginControllerReady
+                  ? model.pluginController
+                  : null,
               onBack: () => setState(() {
                 widget.navigation.generation++;
                 settings = false;
