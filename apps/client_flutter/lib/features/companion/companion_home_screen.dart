@@ -1,0 +1,385 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/status_panel.dart';
+import '../../net/companion_api.dart';
+import '../../net/own_ai_api.dart';
+import '../../ui/ui.dart';
+import 'about_me_screen.dart';
+import 'companion_common.dart';
+import 'diary_screen.dart';
+import 'proposal_inbox_screen.dart';
+import 'schedule_screen.dart';
+
+/// 记忆与陪伴入口页：选择要查看的 AI，再进入四个子页面。
+///
+/// 所有数据都经过 [CompanionApi] 严格解析宿主回执；Android 上同一 API 带本机
+/// 加密只读缓存，离线时可看上次读取的档案/日记/日程/待决事项。
+class CompanionHomeScreen extends StatefulWidget {
+  const CompanionHomeScreen({
+    super.key,
+    this.api,
+    this.loadOwnedAi,
+    this.sessionContext,
+    this.sessionChanges,
+  });
+
+  final CompanionApi? api;
+  final Future<List<OwnedAiAccount>> Function()? loadOwnedAi;
+  final Object? Function()? sessionContext;
+  final Listenable? sessionChanges;
+
+  @override
+  State<CompanionHomeScreen> createState() => _CompanionHomeScreenState();
+}
+
+class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
+  List<OwnedAiAccount>? _ais;
+  String? _selectedAiId;
+  bool _loading = false;
+  bool _failed = false;
+  late final Object? _openingContext;
+  late final Listenable? _sessionChanges;
+  bool _sessionInvalid = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _openingContext = widget.sessionContext?.call();
+    _sessionChanges = widget.sessionChanges;
+    _sessionChanges?.addListener(_onSessionChanged);
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(CompanionHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(_sessionChanges, widget.sessionChanges) ||
+        !_sessionMatches) {
+      _invalidateSession();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sessionChanges?.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  bool get _sessionMatches =>
+      !_sessionInvalid &&
+      (widget.sessionContext == null
+          ? _sessionChanges == null
+          : _openingContext != null &&
+                widget.sessionContext!() == _openingContext);
+
+  void _invalidateSession() {
+    if (_sessionInvalid) return;
+    setState(() {
+      _sessionInvalid = true;
+      _ais = null;
+      _selectedAiId = null;
+      _loading = false;
+      _failed = false;
+    });
+  }
+
+  void _onSessionChanged() {
+    if (mounted && !_sessionMatches) _invalidateSession();
+  }
+
+  Future<void> _load() async {
+    final load = widget.loadOwnedAi;
+    if (load == null || !mounted || _loading || !_sessionMatches) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final ais = await load();
+      final active = [
+        for (final ai in ais)
+          if (!ai.disabled) ai,
+      ];
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _ais = List<OwnedAiAccount>.unmodifiable(active);
+        if (_selectedAiId == null ||
+            !active.any((ai) => ai.accountId == _selectedAiId)) {
+          _selectedAiId = active.isEmpty ? null : active.first.accountId;
+        }
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  OwnedAiAccount? get _selectedAi {
+    final ais = _ais;
+    final id = _selectedAiId;
+    if (ais == null || id == null) return null;
+    for (final ai in ais) {
+      if (ai.accountId == id) return ai;
+    }
+    return null;
+  }
+
+  void _open(Widget Function(CompanionApi api, OwnedAiAccount ai) build) {
+    final api = widget.api;
+    final ai = _selectedAi;
+    if (api == null || ai == null || !_sessionMatches) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => build(api, ai),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bound = widget.api != null && widget.loadOwnedAi != null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('记忆与陪伴'),
+        actions: [
+          IconButton(
+            key: const Key('companion-refresh'),
+            tooltip: '刷新 AI 列表',
+            onPressed: _loading || !bound || !_sessionMatches ? null : _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: JySpace.md),
+          child: _sessionMatches ? _body(context, bound) : _sessionInvalidBody(),
+        ),
+      ),
+    );
+  }
+
+  Widget _sessionInvalidBody() => CompanionStatusPanel(
+    panelKey: const Key('companion-session-invalid'),
+    icon: Icons.lock_outline_rounded,
+    title: '记忆与陪伴已清除',
+    detail: '登录、锁定或账号已变化；内容已清除，请重新打开页面。',
+  );
+
+  Widget _body(BuildContext context, bool bound) {
+    if (_loading && _ais == null) {
+      return Center(
+        key: const ValueKey('companion-loading'),
+        child: const Padding(
+          padding: EdgeInsets.all(JySpace.xl),
+          child: JyBusyIndicator(label: '正在读取你的 AI'),
+        ),
+      );
+    }
+    if (!bound) {
+      return CompanionStatusPanel(
+        panelKey: const Key('companion-unbound'),
+        tone: StatusTone.offline,
+        icon: Icons.link_off_rounded,
+        title: '还没有连接宿主',
+        detail: '记忆与陪伴需要接入宿主连接；离线时不编辑、不推断。',
+      );
+    }
+    if (_failed) {
+      return CompanionStatusPanel(
+        panelKey: const Key('companion-failed'),
+        tone: StatusTone.error,
+        icon: Icons.cloud_off_rounded,
+        title: '没能读取你的 AI',
+        detail: '读取失败，请稍后手动重试；不会自动重试。',
+        action: FilledButton.tonal(
+          key: const Key('companion-retry'),
+          onPressed: _load,
+          child: const Text('手动重试'),
+        ),
+      );
+    }
+    final ais = _ais ?? const <OwnedAiAccount>[];
+    final ai = _selectedAi;
+    final text = Theme.of(context).textTheme;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          const CompanionHint(
+            '她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。'
+            '所有正文在宿主加密存储；日记正文需要她同意分享后才能看。',
+          ),
+          if (ais.isEmpty)
+            CompanionStatusPanel(
+              panelKey: const Key('companion-no-ai'),
+              icon: Icons.smart_toy_outlined,
+              title: '还没有自己的 AI',
+              detail: '先在「AI 运行配置」里创建一个 AI，再回来查看记忆与陪伴。',
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: JySpace.md),
+              child: ai == null
+                  ? const SizedBox.shrink()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '查看哪一位 AI',
+                          style: text.labelMedium?.copyWith(
+                            color: JyPalette.of(context).text3,
+                          ),
+                        ),
+                        const SizedBox(height: JySpace.xs),
+                        DropdownButtonFormField<String>(
+                          key: const Key('companion-ai-selector'),
+                          initialValue: ai.accountId,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            for (final row in ais)
+                              DropdownMenuItem(
+                                key: Key(
+                                  'companion-ai-option-${row.accountId}',
+                                ),
+                                value: row.accountId,
+                                child: Text(row.displayName),
+                              ),
+                          ],
+                          onChanged: (value) =>
+                              setState(() => _selectedAiId = value),
+                        ),
+                      ],
+                    ),
+            ),
+            if (ai != null) ...[
+              _EntryTile(
+                entryKey: const Key('open-about-me'),
+                icon: Icons.badge_outlined,
+                title: '关于我',
+                subtitle: '她怎么称呼你、你的喜好与禁忌、重要日子',
+                onTap: () => _open(
+                  (api, ai) => AboutMeScreen(
+                    api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-diary'),
+                icon: Icons.auto_stories_outlined,
+                title: 'AI 日记',
+                subtitle: '她每天写下的感受；正文需她同意分享',
+                onTap: () => _open(
+                  (api, ai) => DiaryScreen(
+                    api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-schedule'),
+                icon: Icons.event_available_outlined,
+                title: '约定日程',
+                subtitle: '你们的约定、候选与提醒；以宿主日程为准',
+                onTap: () => _open(
+                  (api, ai) => ScheduleScreen(
+                    api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-proposal-inbox'),
+                icon: Icons.inbox_outlined,
+                title: '提议收件箱',
+                subtitle: '档案提议、日记分享、约定候选，都等你决定',
+                onTap: () => _open(
+                  (api, ai) => ProposalInboxScreen(
+                    api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: JySpace.md),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Text(
+                '本片已接通：关于我、日记数据与分享审批、约定与提醒位点、统一收件箱。'
+                '尚未接入：模型自动写日记/抽取约定（需 B0 预算模型调用）、'
+                '系统通知推送、人格 P0 与 pending 记忆的收件箱登记。',
+                key: const Key('companion-gaps'),
+                style: text.bodySmall?.copyWith(
+                  color: JyPalette.of(context).text3,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: JySpace.xxl),
+        ],
+      ),
+    );
+  }
+}
+
+class _EntryTile extends StatelessWidget {
+  const _EntryTile({
+    required this.entryKey,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final Key entryKey;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: JySpace.md),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: JySlab(
+            child: ListTile(
+              key: entryKey,
+              contentPadding: EdgeInsets.zero,
+              leading: JyIconTile(icon: icon),
+              title: Text(title),
+              subtitle: Text(subtitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onTap,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
