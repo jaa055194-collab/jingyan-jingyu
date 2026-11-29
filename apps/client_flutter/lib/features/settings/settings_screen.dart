@@ -38,6 +38,8 @@ import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
+import '../plugins/plugin_center_screen.dart';
+import '../plugins/plugin_controller.dart';
 import '../search/search_screen.dart';
 import '../voice/voice_call_list_screen.dart';
 import '../voice/voice_screen.dart';
@@ -53,11 +55,15 @@ class SettingsScreen extends StatelessWidget {
     required this.onBack,
     this.onOpenOwnAiChat,
     this.checkingOwnAiAccount,
+    this.plugins,
   });
   final ShellViewModel model;
   final VoidCallback onBack;
   final Future<void> Function(BuildContext, String)? onOpenOwnAiChat;
   final String? checkingOwnAiAccount;
+
+  /// 插件中心控制器；为空时入口仍显示，插件中心显示诚实不可用状态。
+  final PluginController? plugins;
 
   /// Builds the existing lifecycle screen; Settings pins optional local preview
   /// access when the route opens, not when the shell later rebuilds.
@@ -553,6 +559,55 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ],
+            // Plugins stay after the platform-specific "我的 AI 配置" block so
+            // the existing Android entries keep their scroll position.
+            const Divider(height: 32),
+            const JySectionHeader(title: '插件'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-plugin-center'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.extension_outlined),
+                  title: const Text('插件管理'),
+                  subtitle: const Text('安装、启停、卸载本机插件'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PluginCenterScreen(
+                        controller: plugins,
+                        initialTab: PluginCenterTab.installed,
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  key: const Key('open-plugin-market'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.storefront_outlined),
+                  title: const Text('私有市场'),
+                  subtitle: const Text('从本机私有目录安装、更新插件包'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PluginCenterScreen(
+                        controller: plugins,
+                        initialTab: PluginCenterTab.market,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: JySpace.sm),
             const Divider(height: 32),
             const JySectionHeader(title: '通用'),
             JyGroup(

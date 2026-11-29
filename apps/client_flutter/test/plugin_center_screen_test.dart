@@ -1,0 +1,312 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:client_flutter/app/app_theme.dart';
+import 'package:client_flutter/features/plugins/plugin_center_screen.dart';
+
+import 'plugin_test_support.dart';
+
+Widget _app(Widget home) => MaterialApp(
+  debugShowCheckedModeBanner: false,
+  theme: buildAppTheme(Brightness.light),
+  home: home,
+);
+
+/// 详情页是最后压入的路由；用它的 ListView 滚动，避免命中路由后面的列表。
+const _detailsListKey = Key('plugin-details-list');
+
+Future<void> _scrollDetails(
+  WidgetTester tester,
+  Finder target, {
+  double delta = -320,
+}) async {
+  for (var attempt = 0; attempt < 12; attempt++) {
+    if (target.evaluate().isNotEmpty) {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.drag(find.byKey(_detailsListKey), Offset(0, delta));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('PluginCenterScreen（已安装）', () {
+    late PluginTestRig rig;
+
+    setUp(() async {
+      rig = PluginTestRig(memory: true);
+      await rig.initialize();
+    });
+
+    tearDown(() => rig.dispose());
+
+    testWidgets('空态显示安装入口与诚实说明', (tester) async {
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plugin-overview')), findsOneWidget);
+      expect(find.text('已安装 0'), findsOneWidget);
+      expect(find.text('已启用 0'), findsOneWidget);
+      expect(find.text('市场条目 0'), findsOneWidget);
+      expect(find.byKey(const Key('plugin-honest-note')), findsOneWidget);
+      expect(find.textContaining('启用状态不代表插件已在运行'), findsOneWidget);
+      expect(find.byKey(const Key('plugin-installed-empty')), findsOneWidget);
+      expect(
+        find.byKey(const Key('plugin-installed-empty-import')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('渲染真实 InstalledPluginBundle 并支持启停', (tester) async {
+      await rig.install(
+        buildTestPluginPackage(permissions: const ['storage', 'chat.send']),
+      );
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('plugin-row-jingyu.demo.plugin')),
+        findsOneWidget,
+      );
+      expect(find.text('示例插件'), findsOneWidget);
+      expect(find.textContaining('v1.0.0'), findsWidgets);
+      expect(find.text('已安装 1'), findsOneWidget);
+      expect(find.text('已启用 1'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const Key('plugin-toggle-jingyu.demo.plugin')),
+      );
+      await tester.pumpAndSettle();
+      expect(rig.manager.installed.single.enabled, isFalse);
+      expect(find.text('已启用 0'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const Key('plugin-toggle-jingyu.demo.plugin')),
+      );
+      await tester.pumpAndSettle();
+      expect(rig.manager.installed.single.enabled, isTrue);
+    });
+
+    testWidgets('详情页展示权限、入口、sha256 与包文件已保存', (tester) async {
+      await rig.install(buildTestPluginPackage());
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('plugin-details-jingyu.demo.plugin')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('插件详情'), findsOneWidget);
+      expect(find.text('插件私有存储'), findsOneWidget);
+      expect(find.text('低风险权限'), findsOneWidget);
+      await _scrollDetails(tester, find.textContaining('入口：index.html'));
+      expect(find.textContaining('入口：index.html'), findsWidgets);
+      await _scrollDetails(
+        tester,
+        find.textContaining('整包 sha256'),
+        delta: 320,
+      );
+      expect(find.textContaining('整包 sha256'), findsOneWidget);
+      expect(
+        find.byKey(const Key('plugin-package-file-status')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('插件包文件已保存'), findsOneWidget);
+    });
+
+    testWidgets('卸载需确认并刷新列表', (tester) async {
+      final built = buildTestPluginPackage();
+      await rig.install(built);
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('plugin-uninstall-jingyu.demo.plugin')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('卸载插件'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plugin-uninstall-confirm')));
+      await tester.pumpAndSettle();
+      expect(rig.controller.installed, isEmpty);
+      expect(
+        find.byKey(const Key('plugin-row-jingyu.demo.plugin')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('plugin-installed-empty')), findsOneWidget);
+      expect(await rig.packageFiles.hasPackage(built.sha256Hex), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('停用被其它插件依赖的 bundle 时显示管理器拒绝原因', (tester) async {
+      await rig.install(
+        buildTestPluginPackage(bundleId: 'jingyu.demo.base', name: '基础插件'),
+      );
+      await rig.install(
+        buildTestPluginPackage(
+          bundleId: 'jingyu.demo.dependent',
+          name: '依赖插件',
+          extraManifest: {
+            'dependencies': [
+              {'id': 'jingyu.demo.base.main', 'version': '^1.0.0'},
+            ],
+          },
+        ),
+      );
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('plugin-toggle-jingyu.demo.base')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('无法停用'), findsOneWidget);
+      expect(
+        rig.manager.installed
+            .firstWhere((bundle) => bundle.bundleId == 'jingyu.demo.base')
+            .enabled,
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('详情页启停不闪包文件缺失（缓存 hasPackageFile future）', (tester) async {
+      await rig.install(buildTestPluginPackage());
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('plugin-details-jingyu.demo.plugin')),
+      );
+      await tester.pumpAndSettle();
+      final packageStatus = find.byKey(const Key('plugin-package-file-status'));
+      await _scrollDetails(tester, packageStatus);
+      expect(find.textContaining('插件包文件已保存'), findsOneWidget);
+      final futureBefore = tester
+          .widget<FutureBuilder<bool>>(
+            find.byWidgetPredicate((widget) => widget is FutureBuilder<bool>),
+          )
+          .future;
+
+      final toggle = find.byKey(
+        const Key('plugin-details-toggle-jingyu.demo.plugin'),
+      );
+      await _scrollDetails(tester, toggle);
+      await tester.tap(toggle);
+      await tester.pump();
+      // 回到包文件状态：应仍是同一个 future（无 pending 帧 → 不闪“缺失”）。
+      await _scrollDetails(tester, packageStatus, delta: 320);
+      final futureAfter = tester
+          .widget<FutureBuilder<bool>>(
+            find.byWidgetPredicate((widget) => widget is FutureBuilder<bool>),
+          )
+          .future;
+      expect(identical(futureBefore, futureAfter), isTrue);
+      expect(find.textContaining('插件包文件缺失'), findsNothing);
+      expect(find.textContaining('插件包文件已保存'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(
+        rig.controller.installedBundle('jingyu.demo.plugin')!.enabled,
+        isFalse,
+      );
+    });
+
+    testWidgets('loadError 时禁用导入与加入市场并保留状态不可读提示', (tester) async {
+      final corrupt = PluginTestRig(
+        memory: true,
+        managerStore: CorruptManagerStore(),
+      );
+      addTearDown(corrupt.dispose);
+      await corrupt.initialize();
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: corrupt.controller)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plugin-load-error')), findsOneWidget);
+      final importButton = tester.widget<IconButton>(
+        find.byKey(const Key('plugin-import')),
+      );
+      expect(importButton.onPressed, isNull);
+      expect(find.byTooltip('状态不可读：请先修复插件状态文件，当前不会写入或覆盖'), findsWidgets);
+      final emptyImport = tester.widget<FilledButton>(
+        find.byKey(const Key('plugin-installed-empty-import')),
+      );
+      expect(emptyImport.onPressed, isNull);
+
+      await tester.tap(find.byKey(const Key('plugin-tab-market')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plugin-market-load-error')), findsOneWidget);
+      final addButton = tester.widget<OutlinedButton>(
+        find.byKey(const Key('plugin-market-add')),
+      );
+      expect(addButton.onPressed, isNull);
+    });
+
+    testWidgets('未注入 picker 时导入按钮禁用并显示不可用提示', (tester) async {
+      final noPicker = PluginTestRig(memory: true, allowPicker: false);
+      addTearDown(noPicker.dispose);
+      await noPicker.initialize();
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: noPicker.controller)),
+      );
+      await tester.pumpAndSettle();
+      final importButton = tester.widget<IconButton>(
+        find.byKey(const Key('plugin-import')),
+      );
+      expect(importButton.onPressed, isNull);
+      expect(find.byTooltip('此设备未提供文件选择器，无法从文件安装'), findsWidgets);
+      final emptyImport = tester.widget<FilledButton>(
+        find.byKey(const Key('plugin-installed-empty-import')),
+      );
+      expect(emptyImport.onPressed, isNull);
+
+      await tester.tap(find.byKey(const Key('plugin-tab-market')));
+      await tester.pumpAndSettle();
+      final marketAdd = tester.widget<OutlinedButton>(
+        find.byKey(const Key('plugin-market-add')),
+      );
+      expect(marketAdd.onPressed, isNull);
+      expect(find.byTooltip('此设备未提供文件选择器，无法加入本机插件包'), findsOneWidget);
+    });
+
+    testWidgets('市场初始化中显示加载态而非空态', (tester) async {
+      final store = BlockingMarketStore();
+      final blocking = PluginTestRig(memory: true, marketStore: store);
+      addTearDown(blocking.dispose);
+      final initializing = blocking.controller.initialize();
+      await tester.pumpWidget(
+        _app(
+          PluginCenterScreen(
+            controller: blocking.controller,
+            initialTab: PluginCenterTab.market,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('plugin-market-loading')), findsOneWidget);
+      expect(find.byKey(const Key('plugin-market-empty')), findsNothing);
+      store.gate.complete(null);
+      await initializing;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plugin-market-empty')), findsOneWidget);
+    });
+
+    testWidgets('无 controller 时显示诚实不可用状态', (tester) async {
+      await tester.pumpWidget(_app(const PluginCenterScreen()));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('plugin-center-unavailable')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('本地插件目录尚未初始化'), findsOneWidget);
+    });
+  });
+}
