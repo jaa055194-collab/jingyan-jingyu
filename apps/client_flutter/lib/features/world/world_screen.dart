@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
 import '../diagnostics/module_test_panel.dart';
+import 'live2d_import_panel.dart';
+import 'live2d_local_import.dart';
 import 'street3d_entry.dart';
 
 /// Independent 3D world / avatar module surface (FR-12: not embedded in chat).
@@ -18,12 +20,20 @@ class WorldScreen extends StatelessWidget {
     required this.model,
     required this.onOpenSetup,
     this.onOpenStreet,
+    this.openLive2D,
+    this.onAvatarEnabled,
   });
   final ShellViewModel model;
   final VoidCallback onOpenSetup;
 
   /// Opens the 3D street page; without it the page shows no street entry.
   final VoidCallback? onOpenStreet;
+
+  /// Opens the model picker; tests inject a fake. Null uses the real picker.
+  final Future<Live2DImportSession?> Function()? openLive2D;
+
+  /// Notifies the resident chat card after the enabled model changes.
+  final VoidCallback? onAvatarEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +91,20 @@ class WorldScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: JySpace.sm),
                 const Text('以各终端本地上传的模型为准：手机端与电脑端可以使用不同模型；上传即用，不校验授权（个人使用）。'),
+                const SizedBox(height: JySpace.md),
+                Live2DImportPanel(
+                  key: ValueKey((
+                    'live2d', model, model.connectedAccountId,
+                    model.ownAiSessionContext, model.appLockEnabled,
+                  )),
+                  enabled: model.authenticated &&
+                      !model.busy &&
+                      !model.appLockEnabled,
+                  open: openLive2D ?? openLocalLive2DZip,
+                  onAvatarEnabled: onAvatarEnabled,
+                ),
+                if (model.appLockEnabled)
+                  const Text('应用锁已开启，暂不支持切换到系统文件选择器。'),
               ],
             ),
           ),
