@@ -172,7 +172,7 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 | AC-06 | 档案编辑下轮生效；敏感字段不外泄；农历闰月；静默窗顺延 | 基线 persona 编辑/历史（REQ-020） | 未覆盖 | 农历闰月、静默窗顺延、档案注入链无证据；仅内部人格版本 |
 | AC-07 | 无素材日记跳过；默认仅自己可见；分享标注；候选 pending | — | 未实现 | 日记模块未交付 |
 | AC-08 | 候选事件默认 model_claim；确认才 confirmed；追问一次 | — | 未实现 | 候选事件/收件箱未交付 |
-| AC-09 | 60s 规则心跳；额度用尽退规则；离线只记 gap | 基线内部 LifeEngine（REQ-022） | 部分（内部能力） | 无生产调度/主动行为/静默窗接线 |
+| AC-09 | 60s 规则心跳；额度用尽退规则；离线只记 gap | 默认 `LifeModule` 60s 规则心跳 + 持久 `life_state`/`activity_log` + 离线单条 gap + 只读生活面 + P2 联动（REQ-070，`brain_liveness_host_test`/`life_rules_test`）；基线内部 LifeEngine（REQ-022） | **部分（已默认装配规则心跳）** | 无 LLM 价值节点、主动行为、静默窗接线与客户端表达面；额度耗尽退规则未接；未真机/逐 owner 时区 |
 | AC-10 | 6 类 provider 与绑定矩阵；key 无明文；私有 base_url 拒；重定向/DNS 复验 | 基线 REQ-010/012/013/053 + §A `outbound_test`（结构+接缝） | **部分（子集）** | 管理 UI、保存前连接测试、真实 provider 互通、6 类绑定全矩阵未覆盖 |
 | AC-11 | 语音单 provider+voice_id；到期提醒/保活；故障降文字不换音色 | §A4：真实豆包 TTS/ASR 接入默认宿主（本机密钥、仓库零明文），静音 smoke 返回真实 WAV/回读文本；host 新增/受影响 54 项通过；客户端 Android 朗读入口 widget/API 测试 + [`evidence/voice-doubao`](../apps/client_flutter/evidence/voice-doubao/README.md) Before/After（同一 AVD/视口/账号/会话） | **部分（真实厂商已接入，待真机音频）** | 到期提醒/保活、音色创建/试听/A-B/工作台写入 UI、真实设备音频输出未覆盖；通话管线不含 TTS 队列/打断/字幕 |
 | AC-12 | 生图工具按开关可见；to_friends 硬关；审批；标注生成；日上限 | — | 未实现 | 生图未交付 |
@@ -196,8 +196,8 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 | AC-30 | 应用锁；锁屏通知正文可隐藏 | — | 未实现 | 端侧未交付 |
 | AC-31 | 从零部署无旧依赖；一键初始化脚本可搭建宿主 | §E 历史：`tool/init_host.ps1` 端到端 EXIT 0 | **通过（子集）** | 仅本机 `127.0.0.1` 回退验证；真实 tailnet 探测未测 |
 | AC-32 | 图片/文件给 AI 上下文提示；草稿持久化；群主可转让；通话字幕开关不落历史 | 基线群主转让后端（REQ-023） | 部分（内部能力） | 图片/文件上下文提示、通话字幕未实现；草稿仅客户端纯 Dart（未接外壳） |
-| AC-33 | S1/S2 路由；S1 秒回不写记忆/事实；衬垫/拟人延迟可关；不确定升级 S2 | 基线 brain 规则/路由内部测试 | 部分（内部能力） | 无自动回复入口装配；衬垫/拟人延迟未做 |
-| AC-34 | 梗库三层命中失效；新梗入收件箱；领域卡组 ≤500 字不落历史；领域外说不熟 | 基线 brain meme/domain 测试 | 部分（内部能力） | 未装配到回复链；收件箱未做 |
+| AC-33 | S1/S2 路由；S1 秒回不写记忆/事实；衬垫/拟人延迟可关；不确定升级 S2 | 默认回复链接入 M07：简单消息梗/规则 S1 直答不调用 S2、复杂消息衬垫 + 1–4s 延迟 + S2、每 AI 开关经 CAS 持久化（REQ-069，`brain_owner_liveness_test`/`brain_liveness_host_test`） | **部分（已接入本人私聊自动回复链）** | 群聊 S2、S1 token 计费、B1 耗尽纯规则接线、预算观与客户端开关 UI、真实 provider/真机验收未完成；S1 不写记忆由既有“仅采集 owner 文本”保证，未新增自迭代/记忆消费 |
+| AC-34 | 梗库三层命中失效；新梗入收件箱；领域卡组 ≤500 字不落历史；领域外说不熟 | 梗库通用层（内置 12 条）命中接梗、领域卡组单轮注入 ≤500 码点且不落历史、超额重试一次（REQ-069，`brain_owner_liveness_test`/`brain_content.dart`） | **部分（通用层已接回复链）** | 用户/圈内/个人梗持久化与共享、T1 入册、AI 新梗提议收件箱、embedding 语义检索、operator 领域卡维护/RSS、unfamiliar 生产数据与客户端 UI 未完成 |
 | AC-35 | token 五层降级；缓存复用；预算观面板；闲聊消耗较基线下降可量化 | 基线预算/用量内部账本（REQ-015/044/045/051） | 部分（内部能力） | 缓存复用、预算观面板、对比基线量化未做 |
 
 ---

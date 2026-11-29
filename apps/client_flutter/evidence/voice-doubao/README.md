@@ -16,14 +16,14 @@
 
 | 组 | 版本 | APK SHA-256 | 大小 |
 |---|---|---|---|
-| Before | `origin/main` `07e87bd` 的干净源码快照 | `E42DBC000620E1205C63EC2D1AEE86416A9F03A6EA488DDE624F15D60DAB4FC7` | 162,104,603 B |
-| After | 本 PR head（客户端提交见 PR） | `EFDF1C3F32E7606480D6C9F140520E0C10EDA106AAC3096F669C328235929525` | 162,117,467 B |
+| Before | `origin/main` `9772fc8` 的客户端树（与 `07e87bd` 相同；PR #198 只改宿主/文档/协议路由） | `E42DBC000620E1205C63EC2D1AEE86416A9F03A6EA488DDE624F15D60DAB4FC7` | 162,104,603 B |
+| After | 本 PR 的客户端提交（合并 PR #198 后客户端树不变；PR head 见 PR） | `EFDF1C3F32E7606480D6C9F140520E0C10EDA106AAC3096F669C328235929525` | 162,117,467 B |
 
 两组 APK 均为 `flutter build apk --debug`，构建机同一 Windows x64 + Flutter 3.50.0 / Dart 3.14.0。
 
 ## 截图
 
-| 场景 | Before（`07e87bd`） | After（本 PR） | 内容 |
+| 场景 | Before（`9772fc8`/`07e87bd` 客户端树） | After（本 PR） | 内容 |
 |---|---|---|---|
 | 本人 AI 私聊 | `before-main-07e87bd-chat.png` | `after-feature-chat.png` | 同一会话两条 AI 回复；After 在“收藏消息”上方新增“朗读”（喇叭图标）入口。Before 无该入口。 |
 
