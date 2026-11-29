@@ -28,6 +28,7 @@ Future<FakeLive2DPlatformViews> _pumpCard(
   required FakeLive2DFileStore store,
   double? maxHeight,
   VoidCallback? onOpenWorld,
+  bool vrmFallback = false,
 }) async {
   final platformViews = FakeLive2DPlatformViews();
   addTearDown(platformViews.dispose);
@@ -42,6 +43,7 @@ Future<FakeLive2DPlatformViews> _pumpCard(
               supported: true,
               maxHeight: maxHeight,
               onOpenWorld: onOpenWorld,
+              vrmFallback: vrmFallback,
             ),
           ),
         ),
@@ -156,6 +158,24 @@ void main() {
     expect(find.byKey(_retry), findsOneWidget);
     await tester.tap(find.byKey(const Key('live2d-avatar-open-world')));
     expect(openedWorld, 1);
+  });
+
+  testWidgets('a failure can show the bundled VRM fallback', (tester) async {
+    final store = FakeLive2DFileStore()
+      ..addModel('m1', displayName: '示例模型', active: true);
+    final platformViews = await _pumpCard(
+      tester,
+      store: store,
+      vrmFallback: true,
+    );
+    final first = platformViews.last;
+    await first.boot();
+    await first.viewerError('模型无法显示', code: 'render_failed');
+    await _settle(tester);
+
+    expect(find.byKey(const Key('live2d-avatar-vrm-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('live2d-avatar-vrm-view')), findsOneWidget);
+    expect(find.byKey(const Key('live2d-avatar-vrm-retry')), findsOneWidget);
   });
 
   testWidgets('a failure shows an honest message and retry recovers',
