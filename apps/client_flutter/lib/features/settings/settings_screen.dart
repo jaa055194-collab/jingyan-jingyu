@@ -21,8 +21,10 @@ import '../../net/owner_model_proactive_api.dart';
 import '../../net/owner_reply_preferences_api.dart';
 import '../../net/owner_rule_greeting_api.dart';
 import '../../net/owner_social_level_api.dart';
+import '../../net/own_ai_api.dart';
 import '../../net/persona_history_api.dart';
 import '../../net/search_api.dart';
+import '../../net/time_capsules_api.dart';
 import '../../net/voice_api.dart';
 import '../../net/voice_call_api.dart';
 import '../../net/world_api.dart';
@@ -33,6 +35,7 @@ import '../ai_config/model_diagnostics_screen.dart';
 import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
+import '../capsules/time_capsules_screen.dart';
 import '../diagnostics/module_test_panel.dart';
 import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
@@ -519,6 +522,54 @@ class SettingsScreen extends StatelessWidget {
                       },
                     ),
                   ),
+                ),
+              ],
+            ),
+            const Divider(height: 32),
+            const JySectionHeader(title: '创作与陪伴'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-time-capsules'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  leading: const JyIconTile(
+                    icon: Icons.hourglass_bottom_outlined,
+                  ),
+                  title: const Text('时间胶囊'),
+                  subtitle: const Text('写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final runtime = model;
+                    final connection =
+                        runtime is ClientRuntime &&
+                            runtime.authenticated &&
+                            !runtime.locked
+                        ? runtime.connection
+                        : null;
+                    final api = connection == null
+                        ? null
+                        : TimeCapsulesApi(connection);
+                    final ownedAi = connection == null
+                        ? null
+                        : OwnAiApi(connection);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => TimeCapsulesScreen(
+                          loadCapsules: api == null
+                              ? null
+                              : () => api.list(retryAuthentication: false),
+                          createCapsule: api?.create,
+                          cancelCapsule: api?.cancel,
+                          readContent: api?.readContent,
+                          listOwnedAi: ownedAi?.list,
+                          sessionContext: () => model.ownAiSessionContext,
+                          sessionChanges: model,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
