@@ -4,16 +4,29 @@
 /// 会话票据。厂商故障/限流只降文字，**绝不换音色、不跨厂商**。
 library;
 
+import 'dart:typed_data';
+
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'voice_profiles.dart';
 
-/// 合成出的音频引用。原始音频不落盘，仅返回可播放句柄。
+/// 合成出的音频引用。原始音频不落盘，仅在内存中随结果返回给宿主路由。
 class SpeechArtifact {
-  const SpeechArtifact({required this.ref, required this.duration});
+  const SpeechArtifact({
+    required this.ref,
+    required this.duration,
+    this.audio,
+    this.mimeType = 'audio/mpeg',
+  });
 
   final String ref;
   final Duration duration;
+
+  /// 真实厂商返回的音频字节；未配置/假适配器可为空。
+  final Uint8List? audio;
+
+  /// 音频 MIME（仅 mp3/wav 对客户端可见）。
+  final String mimeType;
 
   Map<String, Object?> toJson() => {
         'ref': ref,
@@ -154,6 +167,9 @@ class SpeechOutcome {
     required this.provider,
     required this.voiceId,
     this.audioRef,
+    this.audio,
+    this.mimeType = 'audio/mpeg',
+    this.duration = Duration.zero,
     this.downgradeReason,
   });
 
@@ -162,12 +178,18 @@ class SpeechOutcome {
     required String provider,
     required String voiceId,
     required String audioRef,
+    Uint8List? audio,
+    String mimeType = 'audio/mpeg',
+    Duration duration = Duration.zero,
   }) =>
       SpeechOutcome._(
         text: text,
         provider: provider,
         voiceId: voiceId,
         audioRef: audioRef,
+        audio: audio,
+        mimeType: mimeType,
+        duration: duration,
       );
 
   factory SpeechOutcome.textOnly({
@@ -187,16 +209,23 @@ class SpeechOutcome {
   final String provider;
   final String voiceId;
   final String? audioRef;
+  final Uint8List? audio;
+  final String mimeType;
+  final Duration duration;
   final String? downgradeReason;
 
   bool get spoken => audioRef != null;
   bool get degraded => downgradeReason != null;
+
+  /// 客户端可直接播放的有界音频（仅真实厂商合成时非空）。
+  bool get hasPlayableAudio => spoken && audio != null && audio!.isNotEmpty;
 
   Map<String, Object?> toJson() => {
         'text': text,
         'provider': provider,
         'voiceId': voiceId,
         'spoken': spoken,
+        'mimeType': mimeType,
         if (audioRef != null) 'audioRef': audioRef,
         if (downgradeReason != null) 'downgradeReason': downgradeReason,
       };
@@ -237,7 +266,28 @@ class VoiceTicket {
       };
 }
 
-/// 语音网关：统一 TTS/ASR 入口 + 客户端短期票据。
+/// 本机默认音色绑定：当某 AI 还没有音色档案时，用本机配置的固定
+/// `provider + model + voice_id + params` 创建一个（仅一次，之后按档案解析，
+/// 不会因为后续配置变化而静默换音色）。
+class VoiceProfileDefaults {
+  const VoiceProfileDefaults({
+    required this.provider,
+    required this.model,
+    required this.voiceId,
+    required this.consentRef,
+    this.grantedBy = 'local-config',
+    this.params = const <String, Object?>{},
+  });
+
+  final String provider;
+  final String model;
+  final String voiceId;
+  final String consentRef;
+  final String grantedBy;
+  final Map<String, Object?> params;
+}
+
+/// 语音网关：统一 TTS/ASR 入口 + 客户端短期票据 + 本机默认音色绑定。
 class VoiceGateway {
   VoiceGateway({
     required VoiceProfiles profiles,
@@ -245,6 +295,7 @@ class VoiceGateway {
     required AsrAdapter asr,
     Clock clock = const SystemClock(),
     Duration ticketTtl = const Duration(minutes: 5),
+    this.defaultBinding,
   })  : _profiles = profiles,
         _tts = tts,
         _asr = asr,
@@ -256,8 +307,35 @@ class VoiceGateway {
   final AsrAdapter _asr;
   final Clock _clock;
   final Duration _ticketTtl;
+
+  /// 仅本机显式配置时提供；否则为 null（保持既有"无档案即失败"语义）。
+  final VoiceProfileDefaults? defaultBinding;
+
   final Map<String, VoiceTicket> _tickets = <String, VoiceTicket>{};
   int _ticketSeq = 0;
+
+  /// 读取某 AI 的音色档案；缺失且已配置本机默认时创建一次。
+  Future<Result<VoiceProfile>> _profileFor(AiId ai) async {
+    final existing = await _profiles.get(ai: ai);
+    if (existing.isOk) return existing;
+    final defaults = defaultBinding;
+    if (defaults == null ||
+        existing.failureOrNull?.code != FailureCode.notFound) {
+      return existing;
+    }
+    final created = await _profiles.create(
+      ai: ai,
+      provider: defaults.provider,
+      model: defaults.model,
+      voiceId: defaults.voiceId,
+      consentRef: defaults.consentRef,
+      grantedBy: defaults.grantedBy,
+      params: defaults.params,
+    );
+    if (created.isOk) return created;
+    // 并发下的唯一约束冲突：重新读取已建立的档案，绝不覆盖。
+    return _profiles.get(ai: ai);
+  }
 
   /// 用某 AI 的音色档案合成一句话。
   ///
@@ -267,7 +345,7 @@ class VoiceGateway {
     required AiId ai,
     required String text,
   }) async {
-    final profileResult = await _profiles.get(ai: ai);
+    final profileResult = await _profileFor(ai);
     if (profileResult.isErr) {
       final failure = profileResult.failureOrNull!;
       return err<SpeechOutcome>(failure.code, failure.message);
@@ -300,6 +378,9 @@ class VoiceGateway {
           provider: profile.provider,
           voiceId: profile.voiceId,
           audioRef: synthesized.value.ref,
+          audio: synthesized.value.audio,
+          mimeType: synthesized.value.mimeType,
+          duration: synthesized.value.duration,
         ),
       );
     } catch (_) {
@@ -319,7 +400,10 @@ class VoiceGateway {
   Future<Result<AsrOutcome>> transcribe({
     required AiId ai,
     required List<int> audio,
-  }) async {
+  }) => transcribeAudio(audio: audio);
+
+  /// 不绑定具体 AI 的音色无关转写（音色只影响 TTS；ASR 用本机厂商配置）。
+  Future<Result<AsrOutcome>> transcribeAudio({required List<int> audio}) async {
     try {
       final result = await _asr.transcribe(audio: audio);
       if (result.isErr) {

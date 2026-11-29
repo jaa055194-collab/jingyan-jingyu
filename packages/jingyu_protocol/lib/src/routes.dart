@@ -341,6 +341,21 @@ abstract final class Routes {
   static const String voiceCallInterrupt =
       '$prefix/voice/calls/{callId}/interrupt';
 
+  /// 当前账号的某段本人 AI 私聊：用该 AI 固定音色朗读一段文本（POST）。
+  ///
+  /// 宿主按 `conversationId` 解析出已授权的 AI 档案与服务端音色档案，客户端
+  /// 只拿到有界音频字节，永不接触厂商 key（FR-30/31、NFR-06）。
+  static const String conversationAiVoice =
+      '$prefix/conversations/{conversationId}/ai-voice';
+
+  /// 当前账号的语音转写（POST）：上传有界 WAV/PCM 音频，返回识别文本。
+  ///
+  /// 复用本机配置的 ASR 厂商；不落盘原始音频、不回显厂商凭据（FR-30）。
+  static const String voiceTranscription = '$prefix/voice/transcription';
+
+  /// 本机语音厂商配置状态（GET）：只返回是否可用与固定标签，不含密钥。
+  static const String voiceVendorStatus = '$prefix/voice/vendor-status';
+
   // ===== M10 world：街区/房间/形象（仅追加） =====
 
   /// 房间布局：GET 读取 / PUT 保存（带 expectedVersion 的 CAS）。
