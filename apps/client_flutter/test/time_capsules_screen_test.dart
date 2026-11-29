@@ -394,6 +394,36 @@ void main() {
     expect(find.text('未到开启时间 · 内容已加密'), findsOneWidget);
   });
 
+  testWidgets('a locked or switched session clears loaded capsules', (
+    tester,
+  ) async {
+    final session = ValueNotifier<Object?>(Object());
+    await tester.pumpWidget(
+      _app(
+        TimeCapsulesScreen(
+          loadCapsules: () async => _page([_capsule()]),
+          listOwnedAi: () async => _owned,
+          createCapsule: ({
+            required String aiAccountId,
+            required String content,
+            required DateTime openAt,
+          }) async => _capsule(),
+          cancelCapsule: (_) async {},
+          readContent: (_) async => throw StateError('unused'),
+          sessionContext: () => session.value,
+          sessionChanges: session,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('未到开启时间 · 内容已加密'), findsOneWidget);
+    session.value = Object();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('capsules-session-invalid')), findsOneWidget);
+    expect(find.text('未到开启时间 · 内容已加密'), findsNothing);
+    session.dispose();
+  });
+
   testWidgets('an open content sheet closes when the session stops matching', (
     tester,
   ) async {

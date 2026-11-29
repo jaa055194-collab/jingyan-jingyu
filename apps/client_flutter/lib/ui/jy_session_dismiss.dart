@@ -1,14 +1,19 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Dismisses a modal route when the authenticated session it was opened in no
+/// Dismisses modal routes when the authenticated session they were opened in no
 /// longer matches (lock, logout or account switch).
 ///
 /// Sensitive sheets (time-capsule content, drafts, notes) are pushed on the root
 /// navigator while the shell renders its unlock surface as body content, so a
 /// sheet would otherwise stay above the lock screen. This wrapper only observes
 /// the caller's session predicate; it never unlocks, reads or keeps content and
-/// grants no capability. It pops the route exactly once when [active] first
-/// becomes false, on the next frame so it never mutates the tree mid-build.
+/// grants no capability.
+///
+/// It removes every route stacked above its own route (for example a date picker
+/// or a delete confirmation opened from inside the sheet) and then the sheet
+/// itself, exactly once, on the next frame so it never mutates the tree
+/// mid-build. The host route below stays untouched.
 class JySessionDismiss extends StatefulWidget {
   const JySessionDismiss({
     super.key,
@@ -31,11 +36,18 @@ class JySessionDismiss extends StatefulWidget {
 
 class _JySessionDismissState extends State<JySessionDismiss> {
   bool _dismissed = false;
+  ModalRoute<Object?>? _route;
 
   @override
   void initState() {
     super.initState();
     widget.changes?.addListener(_check);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
   }
 
   @override
@@ -57,9 +69,28 @@ class _JySessionDismissState extends State<JySessionDismiss> {
   void _check() {
     if (_dismissed || !mounted || widget.active()) return;
     _dismissed = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).maybePop();
-    });
+    // Notifiers usually fire between frames; only defer when the tree is
+    // currently being built/layed out so a pop never mutates the tree mid-build.
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _dismiss());
+    } else {
+      _dismiss();
+    }
+  }
+
+  void _dismiss() {
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    final route = _route;
+    if (route != null && route.isActive) {
+      // Close nested dialogs/pickers opened from inside this route first.
+      navigator.popUntil((candidate) => candidate == route);
+    }
+    if (mounted && (route == null || route.isActive)) {
+      navigator.maybePop();
+    }
   }
 
   @override
