@@ -50,6 +50,10 @@ abstract class MemoryService {
 7. 目标验收（口径 A-10）：每周向主人推送一次"她最近能接住话题吗/有没有变笨"，结果存 `quality_feedback`。
 8. 社交等级：改 L0 时取消该 AI 所有排队中的主动任务，1 分钟内生效（口径 C-5）。
 
+## 阶段一装配状态（生活引擎 + P2）
+
+`LifeModule`（name `life`）已默认装配：每 60s 对全部 canonical owner↔AI 对执行 `LifeEngine.tick`，`lifeMigrations`(602) 进默认迁移列表；`defaultLifeRuleSelector` 为纯规则（注入 Random，默认本地 UTC+8），15 项活动库维护活动/位置/能量/情绪/presence/专注。离线恢复仍只写一条 gap，不造离线活动。新增 Migration 611 水位表与 `LifePersonaSync`：用 AI 账号身份经既有 `PersonaService.selfIterate` 只写 P2（`当前心情`/`能量`/`近期关注话题`，证据=activity id），每 AI 最多 30 分钟一次；P0/P1 不变，人格未初始化时不自动创建。只读 `GET /api/v1/ai-profiles/{aiId}/life` 返回本人 AI 的 state 与最近 ≤20 条 activity/gap（gap 无 state），跨 owner 404。仍缺 LLM 价值节点、主动消息/静默窗/B0 记账、客户端生活面与逐 owner 时区；AC-09 仍为部分。详见 [阶段一说明](../phase-one/ai-life-engine.md)。
+
 ## 验收
 
 - [ ] A-1 锁定后 `selfIterate` 返回 forbidden；解锁后可迭代；撤回恢复上一版。

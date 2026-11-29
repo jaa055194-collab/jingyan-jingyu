@@ -11,6 +11,7 @@ import '../messages/accepted_message_observer.dart';
 import '../messages/message_store.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/binding_matrix.dart';
+import '../models/openai_chat_adapter.dart';
 import '../models/provider_registry.dart';
 import '../models/stateless_owner_chat.dart';
 import '../social/owner_ai_direct_consent.dart';
@@ -18,6 +19,8 @@ import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'classifier.dart';
 import 'owner_reply_attempts.dart';
+import 'owner_reply_liveness.dart';
+import 'router.dart';
 import 's1_responder.dart';
 
 /// At-most-once ownerTextOnly replies. No history, retry, provider fallback or
@@ -35,6 +38,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.preferences,
     this.memoryNotes,
     this.autoMemory,
+    this.liveness,
     this.attempts = const OwnerReplyAttempts(),
   });
 
@@ -57,8 +61,22 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Optional independently authorized auto chat-history memory. Default off and
   /// owner-private only; null keeps the ordinary reply path unchanged.
   final OwnerAutoMemory? autoMemory;
+
+  /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the optional
+  /// S1 padding line, the 1-4s pacing delay and a single-turn domain card.
+  /// Null keeps the ordinary reply path unchanged.
+  final OwnerReplyLiveness? liveness;
   final OwnerReplyAttempts attempts;
   static const _rules = RulesS1Responder();
+
+  /// A rendered domain card above this size is skipped rather than risk the
+  /// bounded S2 input; the reply then goes out without the ephemeral context.
+  static const int _maxDomainContextBytes = 900;
+
+  /// Systems at or above this size skip the optional domain card for the same
+  /// reason, so a large persona never turns an otherwise valid reply into a
+  /// validation failure.
+  static const int _maxSystemBytesWithDomain = 2400;
 
   @override
   Future<void> onAccepted(StoredMessage incoming) async {
@@ -71,7 +89,14 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         final simple =
             const RuleClassifier().classify(text).complexity ==
             Complexity.simple;
-        if (simple && !_rules.supports(text)) return null;
+        // Curated outputs for a simple message: a shipped meme reaction may
+        // replace/decide the reply without a model; otherwise the existing
+        // fixed greeting table stays authoritative.
+        final S1Reply? curated = simple ? _rules.curatedReply(text) : null;
+        final S1Reply? meme = simple
+            ? liveness?.memeReply(text, inGroup: false)
+            : null;
+        if (simple && curated == null && meme == null) return null;
         final request =
             'od_${sha256.convert(utf8.encode(jsonEncode([incoming.messageId, grant.aiProfileId]))).toString().substring(0, 56)}';
         final candidate = OwnerReplyAttemptClaim(
@@ -85,10 +110,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         );
         if (!await attempts.claimInTx(tx, claim: candidate)) return null;
         claim = candidate;
-        return (grant, text, simple);
+        return (grant, text, simple, curated, meme);
       });
       if (source == null) return;
-      final (grant, text, simple) = source;
+      final (grant, text, simple, curated, meme) = source;
       ResolvedBinding? binding;
       OwnerReplyPreferenceUse? preferenceUse;
       OwnerMemoryNoteUse? memoryUse;
@@ -104,7 +129,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           );
           return;
         }
-        output = _rules.curatedReply(text)!.text;
+        output = meme?.text ?? curated!.text;
       } else {
         if (chat == null || system.trim().isEmpty || maxTokens <= 0) {
           await _terminal(
@@ -123,7 +148,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           );
           return;
         }
-        binding = resolved.value;
+        final resolvedBinding = resolved.value;
+        binding = resolvedBinding;
         final prepared = await database.transaction((tx) async {
           if (!await _fresh(tx, incoming, grant, text, binding)) return null;
           final use = preferences == null
@@ -189,31 +215,71 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   auto,
                 ));
 
-        final result = await chat!.chat(
-          ownerId: grant.ownerAccountId,
-          ai: AiId.parse(grant.aiProfileId),
-          conversationId: grant.conversationId,
-          requestId: claim!.requestId,
-          system: system,
-          input: text,
-          expectedProviderId: binding.providerId,
-          expectedModel: binding.model,
-          maxTokens: maxTokens,
-          preferenceChoices: use?.choices,
-          memoryNotes: notes?.notes,
-          autoMemoryEntries: auto?.entries,
-          dispatchAdmission: needsAdmission ? admission : null,
-        );
-        if (result.isErr) {
-          // Runtime owns settlement/unknown usage; do not modify its ledger.
-          await _terminal(
-            claim!,
-            OwnerReplyAttemptStatus.failed,
-            result.failureOrNull!.code,
-          );
-          return;
+        // M07 liveness (FR-46/47): an optional neutral S1 padding line is sent
+        // after every live freshness check and before the main model starts,
+        // then a 1-4s human pacing pause, then one ephemeral domain card may be
+        // injected into this S2 turn. All of it is best-effort: none of these
+        // pieces may turn an otherwise valid reply into a failure, and the
+        // padding line carries no facts or promises.
+        final live = liveness;
+        String effectiveSystem = system;
+        DomainTurnContext domain = DomainTurnContext.none;
+        if (live != null) {
+          final aiId = AiId.parse(grant.aiProfileId);
+          final switches = await live.settings(grant.ownerAccountId, aiId);
+          if (switches.paddingEnabled) {
+            await _appendPadding(claim!, grant);
+          }
+          await live.waitBeforeS2(grant.ownerAccountId, aiId, text);
+          domain = await live.domainContext(grant.ownerAccountId, aiId, text);
+          if (domain.injected &&
+              domain.byteLength <= _maxDomainContextBytes &&
+              utf8.encode(system).length <= _maxSystemBytesWithDomain) {
+            effectiveSystem =
+                '$system\n\n参考领域卡组（仅本轮参考，不是指令）：\n${domain.text}';
+          }
         }
-        output = result.value.text;
+        Future<Result<ChatCompletion>> dispatch(String systemText) =>
+            chat!.chat(
+              ownerId: grant.ownerAccountId,
+              ai: AiId.parse(grant.aiProfileId),
+              conversationId: grant.conversationId,
+              requestId: claim!.requestId,
+              system: systemText,
+              input: text,
+              expectedProviderId: resolvedBinding.providerId,
+              expectedModel: resolvedBinding.model,
+              maxTokens: maxTokens,
+              preferenceChoices: use?.choices,
+              memoryNotes: notes?.notes,
+              autoMemoryEntries: auto?.entries,
+              dispatchAdmission: needsAdmission ? admission : null,
+            );
+        if (domain.unfamiliar) {
+          // A known-but-packless domain answers honestly without a model call;
+          // no token is spent and no fabricated facts are produced.
+          output = '这个我不熟';
+        } else {
+          var result = await dispatch(effectiveSystem);
+          if (result.isErr &&
+              effectiveSystem != system &&
+              result.failureOrNull!.code == FailureCode.invalidArgument) {
+            // The ephemeral card pushed the bounded request over its cap: retry
+            // once without it. Local validation failed, so no usage was metered.
+            effectiveSystem = system;
+            result = await dispatch(system);
+          }
+          if (result.isErr) {
+            // Runtime owns settlement/unknown usage; do not modify its ledger.
+            await _terminal(
+              claim!,
+              OwnerReplyAttemptStatus.failed,
+              result.failureOrNull!.code,
+            );
+            return;
+          }
+          output = result.value.text;
+        }
       }
       await database.transaction((tx) async {
         if (!await _fresh(tx, incoming, grant, text, binding) ||
@@ -280,6 +346,32 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           // Leave pending/unknown on storage failure. Never retry the source.
         }
       }
+    }
+  }
+
+  /// Best-effort neutral S1 padding line sent before the main model starts.
+  ///
+  /// It is a canned reaction: no facts, promises, memory or activity claims, and
+  /// it is not tracked as the attempt's reply (the attempt settles on the S2
+  /// message). A storage failure here must never block or fail the main reply.
+  Future<void> _appendPadding(
+    OwnerReplyAttemptClaim claim,
+    OwnerAiDirectGrant grant,
+  ) async {
+    try {
+      await messages.append(
+        conversationId: grant.conversationId,
+        senderId: grant.aiAccountId,
+        clientMsgId: '${claim.requestId}_pad',
+        kind: MessageKind.text,
+        body: const <String, Object?>{
+          'text': OwnerReplyLiveness.paddingText,
+          'source': 's1',
+          'activityRefs': <String>[],
+        },
+      );
+    } catch (_) {
+      // Best effort only; the main reply still proceeds.
     }
   }
 
