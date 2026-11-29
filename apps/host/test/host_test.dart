@@ -225,6 +225,7 @@ void main() {
         'owner_reply_preferences',
         'owner_memory_notes',
         'owner_auto_memory',
+        'companion',
         'brain',
         'android_private_chat',
         'owner_rule_greeting',
