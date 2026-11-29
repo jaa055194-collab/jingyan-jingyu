@@ -729,4 +729,45 @@ void main() {
       );
     },
   );
+
+  test('enqueueWithClientId keeps one durable id across a reboot', () async {
+    final store = MemoryPersistence();
+    final shell = historyShell(store);
+    await shell.initialize();
+    await shell.enqueueWithClientId('c', 'a-1', MessageKind.text, {
+      'text': 'queued',
+    });
+    expect(shell.outbox.items.single.clientMsgId, 'a-1');
+
+    final reboot = historyShell(store);
+    await reboot.initialize();
+    expect(reboot.outbox.items.single.clientMsgId, 'a-1');
+    await reboot.enqueueWithClientId('c', 'a-1', MessageKind.text, {
+      'text': 'queued',
+    });
+    expect(reboot.outbox.items, hasLength(1));
+    expect(store.data!['shell'], isA<Map<Object?, Object?>>());
+  });
+
+  test(
+    'a failed enqueueWithClientId checkpoint leaves no in-memory item',
+    () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      store.fail = true;
+      await expectLater(
+        shell.enqueueWithClientId('c', 'a-1', MessageKind.text, {
+          'text': 'queued',
+        }),
+        throwsStateError,
+      );
+      expect(shell.outbox.items, isEmpty);
+      store.fail = false;
+      await shell.enqueueWithClientId('c', 'a-1', MessageKind.text, {
+        'text': 'queued',
+      });
+      expect(shell.outbox.items.single.clientMsgId, 'a-1');
+    },
+  );
 }

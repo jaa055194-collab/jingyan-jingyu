@@ -3,6 +3,7 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+
 import 'outbox.dart';
 import 'persistence.dart';
 import 'sync_cursor.dart';
@@ -35,6 +36,7 @@ class ClientShellController {
   final _messages = <String, List<MessageEventFrame>>{};
   final _drafts = <String, String>{};
   final _readSeq = <String, int>{};
+
   /// Device-local confirmed edit markers, conversationId -> message ids.
   final _edited = <String, Set<String>>{};
   final _dropped = <DroppedMessage>[];
@@ -147,6 +149,35 @@ class ClientShellController {
       body,
       (item) => _persist(pendingItem: item, checkActive: checkActive),
     );
+  });
+
+  /// Queues one message whose client id was allocated before a side effect
+  /// (such as an attachment upload) completed. Keeping the id stable lets a
+  /// restart skip an already-uploaded attachment without sending a duplicate.
+  /// A failed checkpoint leaves no in-memory item; an already queued id is
+  /// returned unchanged.
+  Future<String> enqueueWithClientId(
+    String conversationId,
+    String clientMsgId,
+    MessageKind kind,
+    Map<String, Object?> body, {
+    void Function()? checkActive,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    if (outbox.items.any((item) => item.clientMsgId == clientMsgId)) {
+      return clientMsgId;
+    }
+    final item = OutboxItem(
+      conversationId: conversationId,
+      clientMsgId: clientMsgId,
+      kind: kind,
+      body: body,
+      queuedAt: _clock.now(),
+    );
+    await _persist(pendingItem: item, checkActive: checkActive);
+    outbox.restore([item]);
+    return clientMsgId;
   });
 
   /// Queues an explicitly sent text and consumes its matching local draft in
@@ -362,9 +393,7 @@ class ClientShellController {
         throw const FormatException('conflicting sequence identity');
       }
       if (current.body['recalled'] == true) continue;
-      final replacement = row.body['recalled'] == true
-          ? _tombstone(row)
-          : row;
+      final replacement = row.body['recalled'] == true ? _tombstone(row) : row;
       if (_sameBody(replacement.body, current.body)) {
         continue;
       }
@@ -374,7 +403,9 @@ class ClientShellController {
     final marks = {...?_edited[conversationId]};
     var marksChanged = false;
     if (markEdited != null &&
-        next.any((row) => row.messageId == markEdited && row.body['recalled'] != true)) {
+        next.any(
+          (row) => row.messageId == markEdited && row.body['recalled'] != true,
+        )) {
       marksChanged = marks.add(markEdited);
     }
     for (final row in next) {
