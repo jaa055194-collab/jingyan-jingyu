@@ -71,6 +71,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Timer? reconnect;
   Map<String, Object?> preferences = {};
   List<ShellConversation> _conversations = [];
+  bool _conversationCacheStale = true;
   List<ShellOwnedAi> _ownAiAccounts = [];
   String? _ownAiNotice;
   bool _ownAiLoaded = false;
@@ -1510,11 +1511,98 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         nextConsent,
         transport,
         credentials != null && saved['chatEntered'] == true,
+        _decodeCachedConversations(saved['conversations']),
       );
     } catch (_) {
       await transport?.close();
       rethrow;
     }
+  }
+
+  /// Reads the device-local conversation list written by a previous online
+  /// refresh. Unknown versions and malformed rows are ignored instead of
+  /// failing startup; the next successful refresh replaces the cache.
+  static List<ShellConversation> _decodeCachedConversations(Object? raw) {
+    if (raw is! Map || raw['version'] != 1 || raw['items'] is! List) {
+      return const <ShellConversation>[];
+    }
+    final rows = <ShellConversation>[];
+    final seen = <String>{};
+    for (final item in raw['items'] as List) {
+      if (item is! Map) continue;
+      final id = item['id'];
+      final title = item['title'];
+      if (id is! String || id.isEmpty || !seen.add(id)) continue;
+      if (title is! String || title.isEmpty) continue;
+      final kind = item['kind'];
+      final owner = item['ownerAccountId'];
+      final preview = item['preview'];
+      rows.add(
+        ShellConversation(
+          id: id,
+          title: title,
+          preview: preview is String ? preview : '',
+          kind: kind is String && kind.isNotEmpty ? kind : 'unknown',
+          ownerAccountId: owner is String && owner.isNotEmpty ? owner : null,
+        ),
+      );
+    }
+    return rows;
+  }
+
+  static Map<String, Object?> _encodeCachedConversations(
+    List<ShellConversation> conversations,
+  ) => {
+    'version': 1,
+    'items': [
+      for (final conversation in conversations)
+        {
+          'id': conversation.id,
+          'title': conversation.title,
+          'preview': conversation.preview,
+          'kind': conversation.kind,
+          if (conversation.ownerAccountId != null)
+            'ownerAccountId': conversation.ownerAccountId,
+        },
+    ],
+  };
+
+  /// Best-effort cache write: a full disk must not turn a successful host
+  /// refresh into an offline state.
+  Future<bool> _cacheConversations(
+    ClientShellController sessionShell,
+    List<ShellConversation> conversations,
+  ) async {
+    try {
+      await writeClientSection(
+        sessionShell.persistence,
+        'conversations',
+        _encodeCachedConversations(conversations),
+      );
+      return true;
+    } catch (_) {
+      // Keep the in-memory list; the next refresh retries the cache write.
+      return false;
+    }
+  }
+
+  static bool _sameConversations(
+    List<ShellConversation> left,
+    List<ShellConversation> right,
+  ) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      final a = left[i];
+      final b = right[i];
+      if (a.id != b.id ||
+          a.title != b.title ||
+          a.preview != b.preview ||
+          a.kind != b.kind ||
+          a.ownerAccountId != b.ownerAccountId) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _publishSnapshot(_PreparedSnapshot prepared) {
@@ -1524,6 +1612,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     shell = prepared.shell;
     consent = prepared.consent;
     _chatEntered = prepared.chatEntered;
+    _conversations = prepared.conversations;
+    _conversationCacheStale = true;
     _controllersReady = true;
   }
 
@@ -1743,7 +1833,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         groups: list['conversations'],
         directs: direct['conversations'],
       );
+      final previous = _conversations;
       _conversations = conversations;
+      if (!_sameConversations(previous, conversations)) {
+        _conversationCacheStale = true;
+      }
+      if (_conversationCacheStale) {
+        _conversationCacheStale =
+            !await _cacheConversations(sessionShell, conversations);
+      }
       _online = true;
       await sessionShell.flush();
       for (final conversation in conversations) {
@@ -3098,10 +3196,15 @@ class _PreparedSnapshot {
     this.consent,
     this.transport,
     this.chatEntered,
+    this.conversations,
   );
   final FilePersistence storage;
   final ClientShellController shell;
   final ConversationConsentController consent;
   final HostConnection? transport;
   final bool chatEntered;
+
+  /// Last-known conversation list restored from the account snapshot. It lets
+  /// an offline Android launch open cached chats before the host answers.
+  final List<ShellConversation> conversations;
 }

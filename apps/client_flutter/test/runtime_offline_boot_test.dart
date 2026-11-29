@@ -1,0 +1,185 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:client_flutter/app/runtime.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
+
+import 'runtime_auth_test.dart' show Fixture;
+
+const _group = 'cached-group';
+const _direct = 'cached-direct';
+
+Map<String, Object?> _message(String conversation, int seq, String text) => {
+  'conversationId': conversation,
+  'seq': seq,
+  'messageId': '$conversation-$seq',
+  'senderId': 'friend',
+  'kind': 'text',
+  'body': {'text': text},
+  'sentAt': '2026-11-19T00:00:00Z',
+};
+
+/// A host double whose conversation list can change and which can be taken
+/// offline without shutting the HTTP listener down. That is what lets one test
+/// relaunch the app against the same device snapshot while the host is down.
+class _Host {
+  _Host(this.fixture);
+  final Fixture fixture;
+  bool online = true;
+  List<Map<String, Object?>> groups = [
+    {'id': _group, 'name': 'Group A', 'ownerAccountId': 'alice'},
+  ];
+  List<Map<String, Object?>> directs = [
+    {'id': _direct, 'name': ''},
+  ];
+  final posts = <(String, Object?)>[];
+
+  static Future<_Host> start() async {
+    final fixture = await Fixture.create();
+    addTearDown(fixture.cleanup);
+    final host = _Host(fixture);
+    fixture.secure = jsonEncode(fixture.session());
+    fixture.serve = host.serve;
+    return host;
+  }
+
+  Future<ClientRuntime> open() async {
+    final runtime = ClientRuntime();
+    addTearDown(runtime.dispose);
+    await runtime.initialize();
+    runtime.reconnect?.cancel();
+    await runtime.refreshConversations();
+    expect(runtime.authenticated, isTrue);
+    return runtime;
+  }
+
+  Future<void> serve(HttpRequest request) async {
+    if (!online) {
+      await request.drain<void>();
+      return fixture.reply(request, {'error': 'unavailable'}, status: 503);
+    }
+    if (request.method == 'POST') {
+      final body = jsonDecode(await utf8.decoder.bind(request).join());
+      if (request.uri.path.endsWith('/ack')) {
+        final seq = (body as Map)['seq'];
+        return fixture.reply(request, {
+          'acknowledgedSeq': seq is int ? seq : 0,
+        });
+      }
+      posts.add((request.uri.path, body));
+      return fixture.reply(request, {
+        'sequence': posts.length,
+        'messageId': 'server-${posts.length}',
+        'sentAt': '2026-11-19T00:00:00Z',
+      });
+    }
+    await request.drain<void>();
+    switch (request.uri.path) {
+      case Routes.hostInfo:
+        return fixture.reply(request, {'error': 'forbidden'}, status: 403);
+      case Routes.conversations:
+        return fixture.reply(request, {'conversations': groups});
+      case Routes.directConversations:
+        return fixture.reply(request, {'conversations': directs});
+      case '/api/v1/conversations/$_group/sync':
+        return _sync(request, _group, 'Synthetic cached group message');
+      case '/api/v1/conversations/$_direct/sync':
+        return _sync(request, _direct, 'Synthetic cached direct message');
+      default:
+        return fixture.reply(request, {'error': 'not_found'}, status: 404);
+    }
+  }
+
+  Future<void> _sync(HttpRequest request, String id, String text) async {
+    final after = int.parse(request.uri.queryParameters['afterSeq']!);
+    return fixture.reply(request, {
+      'messages': [if (after < 1) _message(id, 1, text)],
+      'hasMore': false,
+    });
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
+
+  test(
+    'offline relaunch restores the cached conversation list and messages',
+    () async {
+      final host = await _Host.start();
+      final first = await host.open();
+      expect(first.online, isTrue);
+      expect(first.conversations.map((conversation) => conversation.id), [
+        _group,
+        _direct,
+      ]);
+      await first.selectConversation(_group);
+      expect(first.messages.single.text, 'Synthetic cached group message');
+      final cached = (await first.storage.read())['conversations'] as Map;
+      expect(cached['version'], 1);
+      expect(
+        [for (final row in cached['items'] as List) (row as Map)['id']],
+        [_group, _direct],
+      );
+      first.dispose();
+
+      // The host is down, but the device snapshot still has the account,
+      // conversations and canonical messages.
+      host.online = false;
+      final second = await host.open();
+      expect(second.online, isFalse);
+      expect(second.conversations.map((conversation) => conversation.id), [
+        _group,
+        _direct,
+      ]);
+      await second.selectConversation(_group);
+      expect(second.messages.single.text, 'Synthetic cached group message');
+
+      second.updateDraft('Synthetic offline text');
+      await second.sendMessage();
+      expect(second.error, isNull);
+      expect(second.queuedCount, 1);
+      expect(host.posts, isEmpty);
+
+      // Reconnecting flushes the queued message and refreshes the list.
+      host.online = true;
+      await second.refreshConversations();
+      expect(host.posts.single.$1, '/api/v1/conversations/$_group/messages');
+      expect(second.queuedCount, 0);
+    },
+  );
+
+  test('a later successful refresh replaces the cached list', () async {
+    final host = await _Host.start();
+    final first = await host.open();
+    expect(first.conversations, isNotEmpty);
+    first.dispose();
+
+    host.groups = const [];
+    host.directs = const [];
+    final second = await host.open();
+    expect(second.conversations, isEmpty);
+    second.dispose();
+
+    host.online = false;
+    final third = await host.open();
+    expect(third.conversations, isEmpty);
+  });
+
+  test('a malformed conversation cache never fails offline startup', () async {
+    final host = await _Host.start();
+    final first = await host.open();
+    await writeClientSection(first.storage, 'conversations', {
+      'version': 99,
+      'items': 'not-a-list',
+    });
+    first.dispose();
+
+    host.online = false;
+    final second = await host.open();
+    expect(second.online, isFalse);
+    expect(second.conversations, isEmpty);
+  });
+}
