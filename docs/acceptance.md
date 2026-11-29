@@ -110,6 +110,50 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 
 ---
 
+## A4. 火山豆包 TTS/ASR 真实接入（fresh，本工单实测，2026-11-30）
+
+**范围**：把真实火山豆包语音（新版控制台 `X-Api-Key` 鉴权）接入默认宿主，并打通最小用户路径
+“本人 AI 私聊文字 → 宿主用该 AI 固定音色合成 → Android 客户端朗读”。密钥只存本机数据目录
+（仓库外、`.gitignore` 兜底），仓库零明文。**通话音视频管线、音色工作台写入、群语音房、Windows
+播放不在本切片，不据此声明 FR-30/31/32 或 AC-13 完整验收。**
+
+**命令（在 `apps/host` 下；全部静音，无播放调用）：**
+
+```powershell
+dart pub get
+dart analyze --fatal-infos
+dart test test/doubao_tts_adapter_test.dart test/doubao_asr_adapter_test.dart `
+  test/doubao_voice_config_test.dart test/voice_routes_test.dart test/voice_host_assembly_test.dart
+dart test test/voice_test.dart test/voice_vendor_adapter_test.dart `
+  test/voice_call_service_contract.dart test/voice_profile_store_contract.dart `
+  test/regression/merged_slices_acceptance_test.dart
+dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
+```
+
+**实测结果：**
+
+- `dart analyze --fatal-infos`：**No issues found!**（EXIT 0）。
+- 新增/受影响 host 测试（TTS 协议/适配器、ASR 协议/适配器、本机配置脱敏、路由鉴权与边界、
+  默认装配）：**54 项通过**（EXIT 0）。
+- 真实厂商静音 smoke（`tool/voice_smoke.dart`，真实默认适配器 + 本机数据目录配置）：
+  TTS 返回真实 WAV `audioBytes=96078`、`durationMs=3000`、`sha256=1a998c2a…`；
+  ASR 对同一段 WAV 回读 `transcript="你好，我是精言精语的测试语音。"`、`silent=true`；
+  进程内只保存/比较字节，**没有任何音频播放或系统声音**（日志为工单内部证据 `voice-smoke.log`）。
+- 密钥：只存 `%LOCALAPPDATA%\Jingyu\host-data\voice-vendor.json`（仓库外；ACL 已无继承，
+  仅 SYSTEM/Administrators/当前用户）；仓库 tracked/untracked 扫描真实 key **0 命中**（独立
+  verifier 复核，key 指纹 sha256[:12]=`b1da74a3f1ea`，未落明文）；适配器 `vendorKey` 恒空，
+  响应/错误/日志不含 key。
+- 客户端：本人 AI 私聊的 AI 文字消息出现“朗读/停止朗读”入口（Android 原生播放通道复用；
+  Windows `supportsAssistantVoice=false` 诚实不支持）；DTO 严格校验 `{mime,size,sha256,dataBase64,durationMs}`
+  与 mp3/wav 魔数、大小、摘要；相关 widget/API 测试与 Before/After 证据见客户端记录。
+
+**未覆盖（诚实标注）：** Android 真机音频输出（仅在模拟器/widget 级验证）、Windows 朗读播放、
+通话音视频管线（VAD/流式 ASR/视觉/LLM→流式 TTS/口型/AEC/200–300ms 打断/实时字幕/摘要卡/主动来电/
+语音信箱）、群语音房（FR-33/34）、音色创建/导入/试听/A-B/到期保活、转写账号级配额/限流、
+真实模型联调。不得把本子集当作 FR-30/31/32 或 AC-13 整体通过。
+
+---
+
 ## B. AC-01～AC-35
 
 | 编号 | 验收判据（摘要） | 本票实测 / 基线证据 | 结果 | 未覆盖 / 缺口 |
@@ -124,7 +168,7 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 | AC-08 | 候选事件默认 model_claim；确认才 confirmed；追问一次 | — | 未实现 | 候选事件/收件箱未交付 |
 | AC-09 | 60s 规则心跳；额度用尽退规则；离线只记 gap | 基线内部 LifeEngine（REQ-022） | 部分（内部能力） | 无生产调度/主动行为/静默窗接线 |
 | AC-10 | 6 类 provider 与绑定矩阵；key 无明文；私有 base_url 拒；重定向/DNS 复验 | 基线 REQ-010/012/013/053 + §A `outbound_test`（结构+接缝） | **部分（子集）** | 管理 UI、保存前连接测试、真实 provider 互通、6 类绑定全矩阵未覆盖 |
-| AC-11 | 语音单 provider+voice_id；到期提醒/保活；故障降文字不换音色 | §A3：新增 `merged_slices_acceptance_test`（TTS/ASR 假 transport、key 不泄漏、降级不换音色）+ 既有 PR#68 `voice_vendor_adapter_test`/`voice_test`（75 项含 voice） | **部分（已实现，待实机）** | 真实厂商连通/真实凭据/真实音频/客户端 UI 未验证（不真连厂商）；不声明真实联通 |
+| AC-11 | 语音单 provider+voice_id；到期提醒/保活；故障降文字不换音色 | §A4：真实豆包 TTS/ASR 接入默认宿主（本机密钥、仓库零明文），静音 smoke 返回真实 WAV/回读文本；host 新增/受影响 54 项通过；客户端 Android 朗读入口 widget/API 测试 + Before/After 证据 | **部分（真实厂商已接入，待真机音频）** | 到期提醒/保活、音色创建/试听/A-B/工作台写入 UI、真实设备音频输出未覆盖；通话管线不含 TTS 队列/打断/字幕 |
 | AC-12 | 生图工具按开关可见；to_friends 硬关；审批；标注生成；日上限 | — | 未实现 | 生图未交付 |
 | AC-13 | 通话 Tailscale 路径；打断无回声；视觉脱敏；关闭视觉仍纯语音 | §A2 历史 CallService 状态机 + §A3 PR#68 vendor 适配器（TTS/ASR 仅音频，不含通话传输/视觉） | **部分（已实现，待实机）** | 真实 Tailscale 通话、回声消除、视觉理解/脱敏、真机端到端未实现 |
 | AC-14 | 配额 80% 告警/100% 停大文件/磁盘<10% 全停；90 天清理留占位 | §A2 历史：`quota_*` + M12 `cleanup_test`/`cleanup_store_test` | **部分（基础切片）** | 真实 blob 删除/磁盘探测/存储适配器未接；内存实现 |

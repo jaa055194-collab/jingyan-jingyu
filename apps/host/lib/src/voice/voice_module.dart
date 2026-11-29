@@ -8,7 +8,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -17,9 +19,37 @@ import '../storage/database.dart';
 import 'calls.dart';
 import 'sqlite_calls.dart';
 import 'sqlite_voice_profiles.dart';
+import 'voice_audio.dart';
 import 'voice_gateway.dart';
 import 'voice_ownership.dart';
 import 'voice_profiles.dart';
+
+/// 本机语音厂商配置状态（只暴露布尔/固定标签，绝不含密钥或端点令牌）。
+class VoiceVendorStatus {
+  const VoiceVendorStatus({
+    this.provider = 'doubao',
+    this.ttsConfigured = false,
+    this.asrConfigured = false,
+    this.defaultSpeakerConfigured = false,
+  });
+
+  static const VoiceVendorStatus unconfigured = VoiceVendorStatus();
+
+  final String provider;
+  final bool ttsConfigured;
+  final bool asrConfigured;
+  final bool defaultSpeakerConfigured;
+
+  bool get fullyConfigured =>
+      ttsConfigured && asrConfigured && defaultSpeakerConfigured;
+
+  Map<String, Object?> toJson() => {
+        'provider': provider,
+        'ttsConfigured': ttsConfigured,
+        'asrConfigured': asrConfigured,
+        'defaultSpeakerConfigured': defaultSpeakerConfigured,
+      };
+}
 
 /// 语音宿主模块。
 class VoiceModule extends HostModule {
@@ -30,6 +60,7 @@ class VoiceModule extends HostModule {
     required Duration sweepInterval,
     this.authenticate,
     this.ownership,
+    this.vendorStatus = VoiceVendorStatus.unconfigured,
   }) : _sweepInterval = sweepInterval;
 
   factory VoiceModule({
@@ -42,6 +73,8 @@ class VoiceModule extends HostModule {
     Duration sweepInterval = const Duration(seconds: 1),
     Authenticator? authenticate,
     VoiceOwnership? ownership,
+    VoiceProfileDefaults? defaultVoice,
+    VoiceVendorStatus vendorStatus = VoiceVendorStatus.unconfigured,
   }) {
     final resolvedProfiles = profiles ?? InMemoryVoiceProfiles(clock: clock);
     return VoiceModule._(
@@ -53,11 +86,13 @@ class VoiceModule extends HostModule {
             tts: tts ?? const UnavailableTtsAdapter(),
             asr: asr ?? const UnavailableAsrAdapter(),
             clock: clock,
+            defaultBinding: defaultVoice,
           ),
       calls: calls ?? InMemoryCallService(clock: clock),
       sweepInterval: sweepInterval,
       authenticate: authenticate,
       ownership: ownership,
+      vendorStatus: vendorStatus,
     );
   }
 
@@ -72,6 +107,8 @@ class VoiceModule extends HostModule {
     Duration sweepInterval = const Duration(seconds: 1),
     Authenticator? authenticate,
     VoiceOwnership? ownership,
+    VoiceProfileDefaults? defaultVoice,
+    VoiceVendorStatus vendorStatus = VoiceVendorStatus.unconfigured,
   }) {
     final resolvedProfiles = SqliteVoiceProfiles(
       database: database,
@@ -84,11 +121,13 @@ class VoiceModule extends HostModule {
         tts: tts ?? const UnavailableTtsAdapter(),
         asr: asr ?? const UnavailableAsrAdapter(),
         clock: clock,
+        defaultBinding: defaultVoice,
       ),
       calls: SqliteCallService(database: database, clock: clock),
       sweepInterval: sweepInterval,
       authenticate: authenticate,
       ownership: ownership ?? DatabaseVoiceOwnership(database),
+      vendorStatus: vendorStatus,
     );
   }
 
@@ -101,6 +140,21 @@ class VoiceModule extends HostModule {
 
   /// AI 归属判定；缺失时按 fail-closed 拒绝（404）。
   final VoiceOwnership? ownership;
+
+  /// 本机语音厂商配置状态（只暴露布尔与固定标签）。
+  final VoiceVendorStatus vendorStatus;
+
+  static const int maxSpeechTextChars = 500;
+  static const int maxSpeechBytes = 2 * 1024 * 1024;
+  static const int maxTranscriptionBytes = 2 * 1024 * 1024;
+  static const Set<String> transcriptionMimeTypes = {
+    'audio/wav',
+    'audio/x-wav',
+    'audio/wave',
+    'audio/pcm',
+    'audio/L16',
+    'audio/raw',
+  };
 
   final Duration _sweepInterval;
   Timer? _sweepTimer;
@@ -128,6 +182,9 @@ class VoiceModule extends HostModule {
     router.post(Routes.voiceCallAnswer, _answerCall);
     router.post(Routes.voiceCallEnd, _endCall);
     router.post(Routes.voiceCallInterrupt, _interruptCall);
+    router.post(Routes.conversationAiVoice, _speakConversationAiVoice);
+    router.post(Routes.voiceTranscription, _transcribeVoiceAudio);
+    router.get(Routes.voiceVendorStatus, _readVendorStatus);
   }
 
   @override
@@ -371,5 +428,138 @@ class VoiceModule extends HostModule {
     }
     final result = await calls.interrupt(callId: authorized.value.callId);
     return HostResponse.fromResult(result, (outcome) => outcome.toJson());
+  }
+
+  static final RegExp _control = RegExp(r'[\x00-\x1f\x7f]');
+
+  /// 某段本人 AI 私聊：用该 AI 的固定音色朗读一段文本。
+  ///
+  /// 只接受已授权的 owner-AI 私聊会话；AI 归属从 canonical 授权表解析，
+  /// 不存在/未授权/已撤销统一 404（不泄露他人 AI）。响应只含音频字节与摘要，
+  /// 绝不含厂商 key；音频不落盘。
+  Future<HostResponse> _speakConversationAiVoice(HostRequest request) async {
+    final principal = await _principal(request);
+    if (principal == null) return _unauthenticated();
+    if (request.query.isNotEmpty) return _invalid();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final json = body.value;
+    final text = json['text'];
+    if (json.length != 1 ||
+        text is! String ||
+        text.trim().isEmpty ||
+        text.trim().length > maxSpeechTextChars ||
+        _control.hasMatch(text)) {
+      return _invalid();
+    }
+    final String conversationId;
+    final AccountId owner;
+    try {
+      conversationId = ConversationId.parse(
+        request.pathParams['conversationId'] ?? '',
+      ).value;
+      owner = AccountId.parse(principal.accountId);
+    } on FormatException {
+      return _invalid();
+    }
+    final gate = ownership;
+    if (gate == null) return _hidden();
+    final ai = await gate.aiForConversation(
+      owner: owner,
+      conversationId: conversationId,
+    );
+    if (ai == null) return _hidden();
+    final spoken = await gateway.speak(ai: ai, text: text.trim());
+    if (spoken.isErr) {
+      final failure = spoken.failureOrNull!;
+      // 没有音色档案/默认绑定时不算"服务器错误"，按语音未配置回复。
+      return HostResponse.failure(
+        failure.code == FailureCode.notFound
+            ? const Failure(FailureCode.modelUnavailable, '语音未配置')
+            : failure,
+      );
+    }
+    final outcome = spoken.value;
+    final audio = outcome.audio;
+    if (!outcome.hasPlayableAudio ||
+        audio == null ||
+        !VoiceAudioFormats.clientMimeTypes.contains(outcome.mimeType)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.modelUnavailable, '语音暂不可用，请使用文字'),
+      );
+    }
+    if (audio.length > maxSpeechBytes) {
+      return HostResponse.failure(
+        const Failure(FailureCode.modelUnavailable, '语音过长，请缩短文字'),
+      );
+    }
+    return HostResponse.ok({
+      'mime': outcome.mimeType,
+      'size': audio.length,
+      'sha256': sha256.convert(audio).toString(),
+      'dataBase64': base64Encode(audio),
+      'durationMs': outcome.duration.inMilliseconds,
+    });
+  }
+
+  /// 当前账号的语音转写：上传有界 WAV/PCM 字节，返回识别文本。
+  ///
+  /// 不落盘原始音频、不记录内容；厂商未配置/失败返回明确的 unavailable，
+  /// 原始音频不会被回显。
+  Future<HostResponse> _transcribeVoiceAudio(HostRequest request) async {
+    final principal = await _principal(request);
+    if (principal == null) return _unauthenticated();
+    if (request.query.isNotEmpty) return _invalid();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final json = body.value;
+    const fields = {'mime', 'size', 'sha256', 'dataBase64'};
+    if (json.length != fields.length ||
+        json.keys.any((key) => !fields.contains(key))) {
+      return _invalid();
+    }
+    final mime = json['mime'];
+    final size = json['size'];
+    final digest = json['sha256'];
+    final encoded = json['dataBase64'];
+    if (mime is! String ||
+        !transcriptionMimeTypes.contains(mime) ||
+        size is! int ||
+        size < 2 ||
+        size > maxTranscriptionBytes ||
+        digest is! String ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
+        encoded is! String) {
+      return _invalid();
+    }
+    final List<int> audio;
+    try {
+      audio = base64Decode(encoded);
+    } on FormatException {
+      return _invalid();
+    }
+    if (audio.length != size ||
+        base64Encode(audio) != encoded ||
+        sha256.convert(audio).toString() != digest) {
+      return _invalid();
+    }
+    final result = await gateway.transcribeAudio(audio: audio);
+    if (result.isErr) return _invalid();
+    final outcome = result.value;
+    final transcript = outcome.transcript;
+    if (outcome.degraded || transcript == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unavailable, '转写暂不可用'),
+      );
+    }
+    return HostResponse.ok(transcript.toJson());
+  }
+
+  /// 本机语音厂商配置状态：只返回布尔与固定标签，不含密钥/端点令牌。
+  Future<HostResponse> _readVendorStatus(HostRequest request) async {
+    final principal = await _principal(request);
+    if (principal == null) return _unauthenticated();
+    if (request.query.isNotEmpty || !_isEmptyBody(request)) return _invalid();
+    return HostResponse.ok(vendorStatus.toJson());
   }
 }

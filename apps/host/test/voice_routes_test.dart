@@ -1,11 +1,18 @@
 // M08 voice HTTP 路由契约测试。
 //
 // 覆盖：真实 bearer 认证（缺失/无效→401）、owner/AI 隔离与 404 不泄露、
-// 票据 5 分钟且不含厂商 key、通话 create/answer/end/interrupt 生命周期。
-// 使用可控 fake TTS/ASR + SQLite profile/call stores。
+// 票据 5 分钟且不含厂商 key、通话 create/answer/end/interrupt 生命周期，
+// 以及本机豆包 TTS 朗读/ASR 转写/厂商状态路由的有界输入与凭据隔离。
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/social/friendship_migrations.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
+import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/voice/sqlite_calls.dart';
@@ -18,13 +25,69 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:test/test.dart';
 
 class _FakeOwnership implements VoiceOwnership {
-  _FakeOwnership(this.ownerToAis);
+  _FakeOwnership(this.ownerToAis, {this.conversations = const {}});
 
   final Map<String, Set<String>> ownerToAis;
+
+  /// owner account id → conversation id → ai profile id
+  final Map<String, Map<String, String>> conversations;
 
   @override
   Future<bool> ownsAi({required AccountId owner, required AiId ai}) async =>
       ownerToAis[owner.value]?.contains(ai.value) ?? false;
+
+  @override
+  Future<AiId?> aiForConversation({
+    required AccountId owner,
+    required String conversationId,
+  }) async {
+    final ai = conversations[owner.value]?[conversationId];
+    if (ai == null || !(ownerToAis[owner.value]?.contains(ai) ?? false)) {
+      return null;
+    }
+    return AiId.parse(ai);
+  }
+}
+
+/// 返回可播放音频的假 TTS（vendorKey 恒为空，模拟真实适配器）。
+class _FakeAudioTtsAdapter implements TtsAdapter {
+  _FakeAudioTtsAdapter({Uint8List? bytes, this.available = true})
+    : bytes = bytes ?? _defaultBytes;
+
+  static final Uint8List _defaultBytes = Uint8List.fromList(const [
+    0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // ID3
+    0xFF, 0xFB, 0x90, 0x64, 0x00, 0x01, 0x02, 0x03, // MPEG frame
+  ]);
+
+  final Uint8List bytes;
+  bool available;
+
+  @override
+  String get vendorKey => '';
+
+  int calls = 0;
+
+  @override
+  Future<Result<SpeechArtifact>> synthesize({
+    required String provider,
+    required String model,
+    required String voiceId,
+    required String text,
+    required Map<String, Object?> params,
+  }) async {
+    calls++;
+    if (!available) {
+      return err<SpeechArtifact>(FailureCode.modelUnavailable, '厂商 TTS 不可用');
+    }
+    return Ok<SpeechArtifact>(
+      SpeechArtifact(
+        ref: 'fake-audio-$calls',
+        duration: const Duration(milliseconds: 1200),
+        audio: bytes,
+        mimeType: 'audio/mpeg',
+      ),
+    );
+  }
 }
 
 const _migrations = [...allMigrations, ...voiceMigrations];
@@ -39,6 +102,7 @@ void main() {
   late SqliteCallService calls;
   late FakeTtsAdapter tts;
   late FakeAsrAdapter asr;
+  late _FakeOwnership ownership;
   late Pipeline pipeline;
 
   final ai1 = AiId.parse('ai1');
@@ -56,6 +120,38 @@ void main() {
     return null;
   }
 
+  Future<Pipeline> buildPipeline({
+    VoiceGateway? gateway,
+    TtsAdapter? ttsAdapter,
+    AsrAdapter? asrAdapter,
+    VoiceVendorStatus vendorStatus = VoiceVendorStatus.unconfigured,
+    VoiceProfileDefaults? defaultVoice,
+  }) async {
+    final resolved = gateway ??
+        VoiceGateway(
+          profiles: profiles,
+          tts: ttsAdapter ?? tts,
+          asr: asrAdapter ?? asr,
+          clock: clock,
+          defaultBinding: defaultVoice,
+        );
+    final module = VoiceModule(
+      profiles: profiles,
+      gateway: resolved,
+      calls: calls,
+      clock: clock,
+      sweepInterval: Duration.zero,
+      authenticate: authenticate,
+      ownership: ownership,
+      vendorStatus: vendorStatus,
+    );
+    final services = HostServices();
+    await module.configure(services);
+    final router = Router();
+    module.mount(router);
+    return Pipeline(router: router, authenticate: authenticate);
+  }
+
   setUp(() async {
     db = await SqliteDatabase.open(':memory:', migrations: _migrations);
     clock = FakeClock(DateTime.utc(2026, 1, 1));
@@ -63,29 +159,17 @@ void main() {
     calls = SqliteCallService(database: db, clock: clock);
     tts = FakeTtsAdapter(vendorKey: 'SECRET-VENDOR-KEY-123');
     asr = FakeAsrAdapter();
-    final gateway = VoiceGateway(
-      profiles: profiles,
-      tts: tts,
-      asr: asr,
-      clock: clock,
-    );
-    final module = VoiceModule(
-      profiles: profiles,
-      gateway: gateway,
-      calls: calls,
-      clock: clock,
-      sweepInterval: Duration.zero,
-      authenticate: authenticate,
-      ownership: _FakeOwnership({
+    ownership = _FakeOwnership(
+      {
         'owner': {'ai1', 'ai2'},
         'other': {'ai-other'},
-      }),
+      },
+      conversations: const {
+        'owner': {'conv-ai1': 'ai1', 'conv-ai2': 'ai2'},
+        'other': {'conv-other': 'ai-other'},
+      },
     );
-    final services = HostServices();
-    await module.configure(services);
-    final router = Router();
-    module.mount(router);
-    pipeline = Pipeline(router: router, authenticate: authenticate);
+    pipeline = await buildPipeline();
 
     await profiles.create(
       ai: ai1,
@@ -428,6 +512,302 @@ void main() {
     });
   });
 
+  group('conversation ai voice (doubao tts route)', () {
+    String voicePath(String conversationId) =>
+        '/api/v1/conversations/$conversationId/ai-voice';
+
+    test('owner conversation returns bounded audio envelope without secrets',
+        () async {
+      final audioTts = _FakeAudioTtsAdapter();
+      final audioPipeline = await buildPipeline(ttsAdapter: audioTts);
+      final response = await audioPipeline.handle(
+        HostRequest(
+          method: 'POST',
+          path: voicePath('conv-ai1'),
+          body: {'text': '你好，鲸言鲸语'},
+          headers: {'authorization': 'Bearer $_ownerToken'},
+        ),
+      );
+      expect(response.status, 200);
+      final json = response.json! as Map<String, Object?>;
+      expect(json.keys.toSet(), {
+        'mime',
+        'size',
+        'sha256',
+        'dataBase64',
+        'durationMs',
+      });
+      expect(json['mime'], 'audio/mpeg');
+      final bytes = base64Decode(json['dataBase64']! as String);
+      expect(bytes, orderedEquals(audioTts.bytes));
+      expect(json['size'], bytes.length);
+      expect(json['sha256'], sha256.convert(bytes).toString());
+      expect(json['durationMs'], 1200);
+      expect(response.encodeBody().contains('SECRET-VENDOR-KEY'), isFalse);
+      expect(response.encodeBody().contains('apiKey'), isFalse);
+      expect(audioTts.calls, 1);
+    });
+
+    test('unauthenticated, foreign or unknown conversation is hidden', () async {
+      expect(
+        (await call(
+          'POST',
+          voicePath('conv-ai1'),
+          body: {'text': 'hi'},
+          token: '',
+        )).status,
+        401,
+      );
+      expect(
+        (await call(
+          'POST',
+          voicePath('conv-ai1'),
+          body: {'text': 'hi'},
+          token: _otherToken,
+        )).status,
+        404,
+      );
+      expect(
+        (await call(
+          'POST',
+          voicePath('conv-other'),
+          body: {'text': 'hi'},
+        )).status,
+        404,
+      );
+      expect(
+        (await call('POST', voicePath('missing'), body: {'text': 'hi'})).status,
+        404,
+      );
+      expect(
+        (await call('POST', voicePath('bad%2Fid'), body: {'text': 'hi'})).status,
+        400,
+      );
+    });
+
+    test('strict body: only one bounded non-control text field', () async {
+      for (final body in <Object?>[
+        null,
+        <String, Object?>{},
+        <String, Object?>{'text': ''},
+        <String, Object?>{'text': '   '},
+        <String, Object?>{'text': 123},
+        <String, Object?>{'text': 'hi', 'extra': true},
+        <String, Object?>{'text': 'a' * 501},
+        <String, Object?>{'text': 'line\nbreak'},
+        <String, Object?>{'text': 'nul\u0000char'},
+      ]) {
+        expect(
+          (await call('POST', voicePath('conv-ai1'), body: body)).status,
+          400,
+        );
+      }
+    });
+
+    test('tts failure or missing profile degrades to unavailable, not 500',
+        () async {
+      final failing = _FakeAudioTtsAdapter(available: false);
+      final failingPipeline = await buildPipeline(ttsAdapter: failing);
+      final response = await failingPipeline.handle(
+        HostRequest(
+          method: 'POST',
+          path: voicePath('conv-ai1'),
+          body: {'text': '你好'},
+          headers: {'authorization': 'Bearer $_ownerToken'},
+        ),
+      );
+      expect(response.status, 503);
+
+      // ai2 已授权但尚未建音色档案，且本 pipeline 没有默认绑定。
+      final noProfile = await call(
+        'POST',
+        voicePath('conv-ai2'),
+        body: {'text': '你好'},
+      );
+      expect(noProfile.status, 503);
+    });
+
+    test('local default binding creates one fixed voice profile on first use',
+        () async {
+      final bindingPipeline = await buildPipeline(
+        ttsAdapter: _FakeAudioTtsAdapter(),
+        defaultVoice: const VoiceProfileDefaults(
+          provider: 'doubao',
+          model: 'seed-tts-2.0-standard',
+          voiceId: 'speaker-env',
+          consentRef: 'local-owner-doubao-voice',
+          params: {'format': 'mp3', 'sample_rate': 24000},
+        ),
+      );
+      final response = await bindingPipeline.handle(
+        HostRequest(
+          method: 'POST',
+          path: voicePath('conv-ai2'),
+          body: {'text': '你好'},
+          headers: {'authorization': 'Bearer $_ownerToken'},
+        ),
+      );
+      expect(response.status, 200);
+      final created = (await profiles.get(ai: AiId.parse('ai2'))).value;
+      expect(created.provider, 'doubao');
+      expect(created.voiceId, 'speaker-env');
+      expect(created.revision, 1);
+    });
+  });
+
+  group('voice transcription (doubao asr route)', () {
+    Uint8List wav([List<int>? pcm]) {
+      final samples = Uint8List.fromList(
+        pcm ?? List<int>.generate(640, (index) => index % 256),
+      );
+      Uint8List u32(int value) {
+        final data = ByteData(4)..setUint32(0, value, Endian.little);
+        return data.buffer.asUint8List();
+      }
+
+      return (BytesBuilder()
+            ..add(utf8.encode('RIFF'))
+            ..add(u32(36 + samples.length))
+            ..add(utf8.encode('WAVE'))
+            ..add(utf8.encode('fmt '))
+            ..add(u32(16))
+            ..add(Uint8List.fromList([1, 0]))
+            ..add(Uint8List.fromList([1, 0]))
+            ..add(u32(16000))
+            ..add(u32(32000))
+            ..add(Uint8List.fromList([2, 0]))
+            ..add(Uint8List.fromList([16, 0]))
+            ..add(utf8.encode('data'))
+            ..add(u32(samples.length))
+            ..add(samples))
+          .takeBytes();
+    }
+
+    Map<String, Object?> envelope(Uint8List bytes, {String mime = 'audio/wav'}) {
+      return {
+        'mime': mime,
+        'size': bytes.length,
+        'sha256': sha256.convert(bytes).toString(),
+        'dataBase64': base64Encode(bytes),
+      };
+    }
+
+    test('authenticated owner transcribes bounded WAV audio', () async {
+      const path = '/api/v1/voice/transcription';
+      final response = await call('POST', path, body: envelope(wav()));
+      expect(response.status, 200);
+      final json = response.json! as Map<String, Object?>;
+      expect(json.keys.toSet(), {'text'});
+      expect(json['text'], 'hello');
+      expect(response.encodeBody().contains('dataBase64'), isFalse);
+      expect(response.encodeBody().contains('apiKey'), isFalse);
+    });
+
+    test('raw PCM mime is accepted; unauthenticated is rejected', () async {
+      const path = '/api/v1/voice/transcription';
+      final pcm = Uint8List.fromList(List<int>.generate(640, (i) => i % 256));
+      expect(
+        (await call(
+          'POST',
+          path,
+          body: envelope(pcm, mime: 'audio/L16'),
+        )).status,
+        200,
+      );
+      expect(
+        (await call('POST', path, body: envelope(pcm), token: '')).status,
+        401,
+      );
+    });
+
+    test('strict envelope: mime, size, sha and base64 must agree', () async {
+      const path = '/api/v1/voice/transcription';
+      final bytes = wav();
+      final valid = envelope(bytes);
+      for (final body in <Object?>[
+        null,
+        <String, Object?>{},
+        {...valid}..remove('sha256'),
+        {...valid, 'extra': true},
+        {...valid, 'mime': 'audio/mpeg'},
+        {...valid, 'size': 0},
+        {...valid, 'size': bytes.length + 1},
+        {...valid, 'size': 2 * 1024 * 1024 + 1},
+        {...valid, 'sha256': 'A' * 64},
+        {...valid, 'sha256': '0' * 64},
+        {...valid, 'dataBase64': 'not-base64!'},
+        {...valid, 'dataBase64': base64Encode([1, 2, 3])},
+      ]) {
+        expect(
+          (await call('POST', path, body: body)).status,
+          400,
+          reason: 'body=$body',
+        );
+      }
+    });
+
+    test('degraded asr maps to unavailable without echoing audio', () async {
+      asr.available = false;
+      const path = '/api/v1/voice/transcription';
+      final response = await call('POST', path, body: envelope(wav()));
+      expect(response.status, 503);
+      expect(response.encodeBody().contains('dataBase64'), isFalse);
+    });
+  });
+
+  group('voice vendor status', () {
+    test('authenticated reads only booleans and fixed labels', () async {
+      final response = await call('GET', '/api/v1/voice/vendor-status');
+      expect(response.status, 200);
+      final json = response.json! as Map<String, Object?>;
+      expect(json.keys.toSet(), {
+        'provider',
+        'ttsConfigured',
+        'asrConfigured',
+        'defaultSpeakerConfigured',
+      });
+      expect(json['provider'], 'doubao');
+      expect(json.values.every((value) => value is bool || value == 'doubao'),
+          isTrue);
+      expect(response.encodeBody().contains('key'), isFalse);
+      expect(
+        (await call('GET', '/api/v1/voice/vendor-status', token: '')).status,
+        401,
+      );
+      expect(
+        (await call(
+          'GET',
+          '/api/v1/voice/vendor-status',
+          query: {'x': 'y'},
+        )).status,
+        400,
+      );
+    });
+
+    test('configured local vendor is reported without secrets', () async {
+      final configured = await buildPipeline(
+        ttsAdapter: _FakeAudioTtsAdapter(),
+        vendorStatus: const VoiceVendorStatus(
+          ttsConfigured: true,
+          asrConfigured: true,
+          defaultSpeakerConfigured: true,
+        ),
+      );
+      final response = await configured.handle(
+        HostRequest(
+          method: 'GET',
+          path: '/api/v1/voice/vendor-status',
+          headers: {'authorization': 'Bearer $_ownerToken'},
+        ),
+      );
+      expect(response.status, 200);
+      final json = response.json! as Map<String, Object?>;
+      expect(json['ttsConfigured'], isTrue);
+      expect(json['asrConfigured'], isTrue);
+      expect(json['defaultSpeakerConfigured'], isTrue);
+    });
+  });
+
   group('DatabaseVoiceOwnership', () {
     test('only the owning operator of an active AI matches', () async {
       final gateDb = await SqliteDatabase.open(
@@ -480,6 +860,82 @@ void main() {
             ai: AiId.parse('profile'),
           ),
           isFalse,
+        );
+      } finally {
+        await gateDb.close();
+      }
+    });
+
+    test('resolves only enabled owner-AI direct conversations', () async {
+      final gateDb = await SqliteDatabase.open(
+        ':memory:',
+        migrations: [
+          ...allMigrations,
+          ...accountsMigrations,
+          aiIdentityMigration,
+          friendshipMigration,
+          privateConversationMigration,
+          ownerAiDirectMigration,
+          ...voiceMigrations,
+        ],
+      );
+      try {
+        await gateDb.execute(
+          "INSERT INTO account VALUES ('owner','Owner','human',0,0,'h',0,0)",
+        );
+        await gateDb.execute(
+          "INSERT INTO account VALUES ('other','Other','human',0,0,'h2',0,0)",
+        );
+        await gateDb.execute(
+          "INSERT INTO account VALUES ('ai','AI','ai',0,0,NULL,0,0)",
+        );
+        await gateDb.execute("INSERT INTO ai_operator VALUES ('ai','owner')");
+        await gateDb.execute("INSERT INTO ai_profile VALUES ('profile','ai')");
+        await gateDb.execute(
+          "INSERT INTO direct_conversations VALUES ('conv','ai','owner',0)",
+        );
+        await gateDb.execute(
+          "INSERT INTO owner_ai_direct_grants VALUES "
+          "('owner','profile','ai','conv',1,1,0)",
+        );
+        final gate = DatabaseVoiceOwnership(gateDb);
+        expect(
+          await gate.aiForConversation(
+            owner: AccountId.parse('owner'),
+            conversationId: 'conv',
+          ),
+          isNotNull,
+        );
+        expect(
+          (await gate.aiForConversation(
+            owner: AccountId.parse('owner'),
+            conversationId: 'conv',
+          ))!.value,
+          'profile',
+        );
+        expect(
+          await gate.aiForConversation(
+            owner: AccountId.parse('other'),
+            conversationId: 'conv',
+          ),
+          isNull,
+        );
+        expect(
+          await gate.aiForConversation(
+            owner: AccountId.parse('owner'),
+            conversationId: 'missing',
+          ),
+          isNull,
+        );
+        await gateDb.execute(
+          "UPDATE owner_ai_direct_grants SET enabled=0 WHERE conversation_id='conv'",
+        );
+        expect(
+          await gate.aiForConversation(
+            owner: AccountId.parse('owner'),
+            conversationId: 'conv',
+          ),
+          isNull,
         );
       } finally {
         await gateDb.close();
