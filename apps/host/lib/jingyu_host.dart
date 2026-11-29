@@ -45,6 +45,12 @@ import 'src/ai/life/owner_model_proactive_module.dart';
 import 'src/ai/life/owner_rule_greeting.dart';
 import 'src/ai/life/owner_rule_greeting_migration.dart';
 import 'src/ai/life/owner_rule_greeting_module.dart';
+import 'src/ai/companion/about_me.dart';
+import 'src/ai/companion/commitments.dart';
+import 'src/ai/companion/companion_migrations.dart';
+import 'src/ai/companion/companion_module.dart';
+import 'src/ai/companion/diary.dart';
+import 'src/ai/companion/proposal_inbox.dart';
 import 'src/ai/memory/memory_migrations.dart';
 import 'src/ai/memory/owner_auto_memory.dart';
 import 'src/ai/memory/owner_auto_memory_migration.dart';
@@ -177,6 +183,12 @@ export 'src/security/url_guard.dart';
 export 'src/creative/goals/goal_migrations.dart';
 export 'src/creative/goals/goal_service.dart';
 export 'src/creative/goals/goals_module.dart';
+export 'src/ai/companion/about_me.dart';
+export 'src/ai/companion/commitments.dart';
+export 'src/ai/companion/companion_migrations.dart';
+export 'src/ai/companion/companion_module.dart';
+export 'src/ai/companion/diary.dart';
+export 'src/ai/companion/proposal_inbox.dart';
 export 'src/system/system_module.dart';
 export 'src/voice/doubao_asr_adapter.dart';
 export 'src/voice/doubao_tts_adapter.dart';
@@ -258,6 +270,7 @@ List<HostModule> defaultModules(
       ...memoryMigrations,
       ownerAutoMemoryMigration,
       ownerModelProactiveMigration,
+      companionMigration,
       androidPrivateChatMigration,
       ...brainMigrations,
       lifePersonaSyncMigration,
@@ -612,6 +625,36 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
+  // 阶段二「记忆与陪伴」：关于我档案、AI 日记、约定日程与统一提议收件箱。
+  // 日记生成需要 B0 预算层的模型调用（v4.2 FR-48），当前默认装配没有该调用
+  // 路径，因此 writer 留空：生成接口如实返回 modelUnavailable，绝不伪造日记。
+  // 其它三个子域不依赖模型，默认装配即真实可用。
+  final aboutMeService = AboutMeService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final diaryService = DiaryService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final commitmentService = CommitmentService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final companionInbox = ProposalInboxService(
+    database: storage.database,
+    aboutMe: aboutMeService,
+    diary: diaryService,
+    commitments: commitmentService,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
   final creativeTimeZone = const UserTimeZone(Duration.zero);
   final reportsService = ReportsService(
     store: SqliteReportsStore(database: storage.database),
@@ -714,6 +757,13 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     ),
     OwnerMemoryNotesModule(ownerMemoryNotes, DbAuthenticator(accounts).call),
     OwnerAutoMemoryModule(ownerAutoMemory, DbAuthenticator(accounts).call),
+    CompanionModule(
+      aboutMe: aboutMeService,
+      diary: diaryService,
+      commitments: commitmentService,
+      inbox: companionInbox,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
     // M07 活人感默认装配：settings capability + the owner-direct reply adapter
     // (already wired above), no timer and no model work of its own.
     BrainLivenessModule(
