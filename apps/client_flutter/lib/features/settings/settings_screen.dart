@@ -8,6 +8,7 @@ import '../../app/android_private_ai_route.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/attachment_api.dart';
+import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/lifecycle_api.dart';
 import '../../platform/native_platform.dart';
@@ -33,6 +34,7 @@ import '../ai_config/model_diagnostics_screen.dart';
 import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
+import '../creative/creative_screen.dart';
 import '../diagnostics/module_test_panel.dart';
 import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
@@ -410,6 +412,53 @@ class SettingsScreen extends StatelessWidget {
     ];
   }
 
+  /// Opens the existing read-only creative surface (CR-03/CR-07) from Settings.
+  ///
+  /// The main "动态" tab now belongs to the FR-26/27 moments feed; reports stay
+  /// reachable here without becoming a second implementation. Loaders reuse the
+  /// same runtime connection, and CreativeScreen keeps its own session-clearing
+  /// semantics: a lock/logout/account change discards loaded reports.
+  void _openCreativeReports(BuildContext context) {
+    final runtime = model is ClientRuntime ? model as ClientRuntime : null;
+    final connection =
+        runtime != null && runtime.authenticated && !runtime.locked
+        ? runtime.connection
+        : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) {
+          const title = '关系周报与电台';
+          if (runtime == null || connection == null) {
+            return Scaffold(
+              appBar: AppBar(title: const Text(title)),
+              body: const CreativeScreen(),
+            );
+          }
+          final activeRuntime = runtime;
+          final api = CreativeApi(connection);
+          return Scaffold(
+            appBar: AppBar(title: const Text(title)),
+            body: CreativeScreen(
+              loadReports: api.listReports,
+              loadRadio: api.listRadio,
+              sessionChanges: activeRuntime,
+              sessionContext: () {
+                final epoch = activeRuntime.ownAiSessionContext;
+                if (!activeRuntime.authenticated ||
+                    activeRuntime.locked ||
+                    epoch == null ||
+                    !identical(activeRuntime.connection, connection)) {
+                  return null;
+                }
+                return (activeRuntime.connectedAccountId, epoch, connection);
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _accountCard(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
@@ -462,6 +511,23 @@ class SettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             _accountCard(context),
+            const JySectionHeader(title: '创作与陪伴'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-creative-reports'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  leading: const JyIconTile(icon: Icons.auto_awesome_outlined),
+                  title: const Text('关系周报与电台'),
+                  subtitle: const Text('AI 关系周报、年报与深夜电台；只读展示'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openCreativeReports(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: JySpace.sm),
             const JySectionHeader(title: '隐私与安全'),
             JyGroup(
               children: [
