@@ -87,12 +87,16 @@ void main() {
     const font = String.fromEnvironment('CAPTURE_CJK_FONT');
     const icons = String.fromEnvironment('CAPTURE_ICON_FONT');
     expect(output, isNotEmpty);
-    for (final (family, path) in [('Ahem', font), ('MaterialIcons', icons)]) {
-      final bytes = File(path).readAsBytesSync();
+    for (final family in ['Ahem', 'Roboto', 'FlutterTest']) {
+      final bytes = File(font).readAsBytesSync();
       await (FontLoader(
         family,
       )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
     }
+    final iconBytes = File(icons).readAsBytesSync();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(Future.value(ByteData.sublistView(iconBytes)))).load();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
