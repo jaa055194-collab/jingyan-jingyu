@@ -162,6 +162,10 @@ Future<void> openCreative(WidgetTester tester) async {
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
   final entry = find.byKey(const Key('open-creative-reports'));
+  // The entry lives in the settings 「创作与陪伴」 section near the end of the
+  // lazy ListView, so it must be scrolled into view before it is built.
+  await tester.scrollUntilVisible(entry, 240);
+  await tester.pumpAndSettle();
   expect(entry, findsOneWidget);
   await tester.tap(entry);
   await tester.pumpAndSettle();
@@ -174,7 +178,10 @@ void main() {
       await tester.pumpWidget(WhaleChatApp(model: TestShellModel()));
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('open-creative-reports')));
+      final entry = find.byKey(const Key('open-creative-reports'));
+      await tester.scrollUntilVisible(entry, 240);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
       await tester.pumpAndSettle();
       expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsOneWidget);
       expect(find.byType(ListTile), findsNothing);
@@ -266,7 +273,10 @@ void main() {
         await tester.pumpWidget(WhaleChatApp(model: model));
         await tester.tap(find.byTooltip('设置'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('open-creative-reports')));
+        final entry = find.byKey(const Key('open-creative-reports'));
+        await tester.scrollUntilVisible(entry, 240);
+        await tester.pumpAndSettle();
+        await tester.tap(entry);
         await tester.pump();
         expect(connection.paths, ['/api/v1/creative/reports']);
         model.interrupt(interruption);

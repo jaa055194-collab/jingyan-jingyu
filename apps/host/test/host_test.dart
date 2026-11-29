@@ -230,8 +230,10 @@ void main() {
         'owner_model_proactive',
         'persona',
         'creative_authorization',
+        'goals',
         'creative_reports',
         'creative_radio',
+        'time_capsules',
         'lifecycle',
       ]);
       final metadata = await host.pipeline.handle(
