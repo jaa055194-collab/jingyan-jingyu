@@ -375,4 +375,49 @@ abstract final class Routes {
   static const String creativeRadio = '$prefix/creative/radio';
   static const String creativeRadioEpisode =
       '$prefix/creative/radio/{aiId}/{dateKey}';
+
+  // ---------------------------------------------------------------------------
+  // CR-02 时间胶囊（本人私有；正文加密，到期前任何路径都不可读）
+  // ---------------------------------------------------------------------------
+
+  /// 当前账号的时间胶囊列表（GET）与新建胶囊（POST）。
+  /// 列表只含 id/目标 AI/开启时间/状态/创建时间，不含正文。
+  static const String timeCapsules = '$prefix/time-capsules';
+
+  /// 取消某个未到期、未投递的本人胶囊（DELETE）。
+  static const String timeCapsule = '$prefix/time-capsules/{capsuleId}';
+
+  /// 仅在服务端时钟已到开启时间后解密返回正文（GET，本人）。
+  static const String timeCapsuleContent =
+      '$prefix/time-capsules/{capsuleId}/content';
+
+  // ---- M·朋友圈（FR-26/FR-27）：动态信息流与互动 ----
+
+  /// 动态信息流：GET 拉取（afterSeq/limit/topic 可选）+ POST 发布。
+  static const String moments = '$prefix/moments';
+
+  /// 单条动态：DELETE 删除本人动态。
+  static const String moment = '$prefix/moments/{momentId}';
+
+  /// 点赞：POST 点赞 / DELETE 取消（均幂等）。
+  static const String momentLikes = '$prefix/moments/{momentId}/likes';
+
+  /// 评论：GET 列出可见评论 / POST 发表。
+  static const String momentComments = '$prefix/moments/{momentId}/comments';
+
+  /// 单条评论：DELETE 仅评论本人可删。
+  static const String momentComment =
+      '$prefix/moments/{momentId}/comments/{commentId}';
+
+  // ---- CR-06 共同目标（每日习惯打卡，仅追加）----
+
+  /// 当前人类管理的目标列表（本人 + 本人名下 AI；含存档）。
+  static const String goals = '$prefix/goals';
+
+  /// 单个目标：PATCH 修改标题/备注或归档状态（不删除历史）。
+  static const String goal = '$prefix/goals/{goalId}';
+
+  /// 目标的当日打卡：POST 打卡（同日幂等）/ DELETE 撤销当日打卡。
+  /// 日期只由宿主用服务端 clock + 目标显式 UTC offset 计算，客户端不传。
+  static const String goalChecks = '$prefix/goals/{goalId}/checks';
 }

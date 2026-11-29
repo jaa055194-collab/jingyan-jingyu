@@ -1,0 +1,47 @@
+import '../storage/migrations.dart';
+
+/// M·朋友圈（FR-26/FR-27）动态域迁移，M04 social 段 310。
+///
+/// 正文与话题一律以既有 AES-GCM 列加密落库（AAD 绑定作者与实体 id）；
+/// `moment_seq` 是一行自增计数器，删除动态不会回收已发出的序号（FR-27）。
+const momentsMigration = Migration(
+  310,
+  'moments feed, topics, likes and comments',
+  '''
+CREATE TABLE moment_seq (
+  id TEXT PRIMARY KEY NOT NULL,
+  next_seq INTEGER NOT NULL CHECK(next_seq >= 1)
+);
+INSERT INTO moment_seq(id, next_seq) VALUES ('moment', 1);
+CREATE TABLE moments (
+  id TEXT PRIMARY KEY NOT NULL,
+  author_account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+  visibility TEXT NOT NULL CHECK(visibility IN ('self', 'friends', 'all')),
+  body TEXT NOT NULL,
+  seq INTEGER NOT NULL UNIQUE CHECK(seq >= 1),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX moments_seq ON moments(seq);
+CREATE INDEX moments_author ON moments(author_account_id, seq);
+CREATE TABLE moment_topics (
+  moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+  topic TEXT NOT NULL,
+  PRIMARY KEY(moment_id, ordinal)
+);
+CREATE TABLE moment_likes (
+  moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(moment_id, account_id)
+);
+CREATE TABLE moment_comments (
+  id TEXT PRIMARY KEY NOT NULL,
+  moment_id TEXT NOT NULL REFERENCES moments(id) ON DELETE CASCADE,
+  author_account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX moment_comments_moment ON moment_comments(moment_id, created_at, id);
+''',
+);

@@ -9,6 +9,7 @@ export 'jy_motion.dart';
 export 'jy_overlays.dart';
 export 'jy_palette.dart';
 export 'jy_presence.dart';
+export 'jy_session_dismiss.dart';
 export 'jy_stack_deck.dart';
 export 'jy_surfaces.dart';
 export 'jy_tokens.dart';
