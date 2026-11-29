@@ -432,9 +432,9 @@ void main() {
             .get<AcceptedMessageObserver>();
         await observer.onAccepted(queued);
         await observer.onAccepted(queuedWithChoices);
-        final replies = (await f.sync(
-          conversation,
-        )).where((m) => m['senderId'] == _ai);
+        final replies = (await f.sync(conversation))
+            .where((m) => m['senderId'] == _ai)
+            .where((m) => (m['body']! as Map)['source'] == 's2');
         expect(replies.map((m) => (m['body']! as Map)['text']), [
           'ordinary at /v1/chat/completions',
           'ordinary at /v1/chat/completions',
@@ -548,7 +548,15 @@ VALUES(?,?,?,?,?,?,?,1)''',
         );
         await f.send(conversation, 'unknown-budget');
         expect(f.workerMarker.existsSync(), false);
-        expect(await f.sync(conversation), hasLength(1));
+        // The neutral pre-dispatch S1 padding line may already be published when
+        // the B2 gate fail-closes; the S2 reply itself is never dispatched.
+        final messages = await f.sync(conversation);
+        expect(messages, hasLength(2));
+        expect(messages.last['body'], {
+          'text': OwnerReplyLiveness.paddingText,
+          'source': 's1',
+          'activityRefs': <String>[],
+        });
         expect(
           await f.db.query(
             'SELECT request_id,source_usage_unknown FROM usage_ledger',
@@ -572,7 +580,13 @@ BEGIN UPDATE providers SET base_url='https://192.0.2.1/other-account'; END''',
         );
         await f.send(conversation, 'stale-budget');
         expect(f.workerMarker.existsSync(), false);
-        expect(await f.sync(conversation), hasLength(1));
+        final messages = await f.sync(conversation);
+        expect(messages, hasLength(2));
+        expect(messages.last['body'], {
+          'text': OwnerReplyLiveness.paddingText,
+          'source': 's1',
+          'activityRefs': <String>[],
+        });
         expect(await f.db.query('SELECT * FROM usage_ledger'), isEmpty);
         expect((await f.ok('GET', _path))['enabled'], false);
       },
@@ -592,7 +606,15 @@ BEGIN UPDATE providers SET base_url='https://192.0.2.1/other-account'; END''',
           await f.workerRelease.writeAsString('release');
           await sending;
         }
-        expect(await f.sync(conversation), hasLength(1));
+        expect(await f.sync(conversation), hasLength(2));
+        // The S1 padding line was published before the in-flight revoke; the S2
+        // reply is suppressed by the final freshness check.
+        final messages = await f.sync(conversation);
+        expect(messages.last['body'], {
+          'text': OwnerReplyLiveness.paddingText,
+          'source': 's1',
+          'activityRefs': <String>[],
+        });
         expect(
           (await f.db.query(
             'SELECT total_tokens,source_usage_unknown FROM usage_ledger',

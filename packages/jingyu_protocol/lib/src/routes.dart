@@ -253,6 +253,16 @@ abstract final class Routes {
   /// Current operator's explicit L0-L4 configuration, not reply authorization.
   static const String aiSocialLevel = '$prefix/ai-profiles/{aiId}/social-level';
 
+  /// Owner-scoped S1 padding and human pacing switches for the owner's own AI
+  /// automatic private-chat replies (FR-46). GET reads, PUT compare-and-sets.
+  static const String aiBrainLiveness =
+      '$prefix/ai-profiles/{aiId}/liveness';
+
+  /// Read-only current life state plus the recent rule heartbeat log (FR-42).
+  /// It is an expression surface for clients; it never starts model work and no
+  /// client-provided owner/AI value is trusted.
+  static const String aiLife = '$prefix/ai-profiles/{aiId}/life';
+
   /// Explicit owner persona initialization and CAS-based configuration.
   static const String aiPersona = '$prefix/ai-profiles/{aiId}/persona';
   static const String aiPersonaInitialize =
