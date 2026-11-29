@@ -241,3 +241,12 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 | ID | 来源/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态与缺口 |
 |---|---|---|---|---|---|---|---|
 | REQ-064 | 插件方案 v3 §4/§5/§7、§9 阶段 1 | 插件包安全加载、安装管理器与 WebView/JS 沙箱策略/能力桥（纯 Dart、无 IO、不依赖 Flutter） | 已授权局部 | bundle 字节经校验/解包/严格解析得到运行期描述；安装/更新/启停/卸载/配置受权限审批与依赖约束且快照可恢复；沙箱每插件独立 origin/CSP/默认禁网，JSON-RPC 方法白名单 + scope + 限流 + 超时 + 无正文审计 | `jingyu_protocol/plugin_bridge.dart`、`jingyu_client_kit/plugin_package.dart`（`extractPluginPackage`）、`jingyu_plugin_runtime/{plugin_loader,plugin_manager,plugin_sandbox}.dart` | `plugin_bridge_test`、`plugin_package_extractor_test`、`plugin_loader_test`、`plugin_manager_test`、`plugin_sandbox_test`、`plugin_module_e2e_test`；Windows 本地 `dart analyze --fatal-infos` 无问题，protocol 60 / client_kit 309（含解包 16）/ plugin_runtime 127（含 e2e 3）项通过 | 已实现未验证（纯 Dart 单测通过）；未实现 Flutter WebView 平台适配器/UI、安装 UI、私有市场、HMR、动态生成、真实签名；WebView 0day 与宿主 Dart 插件信任为残余风险；本切片不等于完整 M11 验收 |
+
+## 插件界面与私有市场（2026-11-29，ticket plugin-ui-market-97632e189003）
+
+基线 `c0e585dc`（PR #191 v2 设计系统 + PR #192 插件运行时后的 main）。本切片只交付 Flutter 管理/安装界面与设备本地私有市场（使用 v2 设计系统），不包含 WebView/Dart 运行适配器与 slot 渲染；主表 `REQ-028` 已占用，继续使用下一空闲编号 `REQ-065`。
+
+| ID | 来源/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态与缺口 |
+|---|---|---|---|---|---|---|---|
+| REQ-065 | 插件方案 v3 §9 阶段 4/5（客户端部分） | 插件管理界面、插件安装界面（含权限审批）、设备本地私有市场；安装状态与包字节本地持久化 | 已授权局部 | 设置页可进入插件管理与私有市场；已安装列表展示 bundle 并可启停/卸载/查看详情；本地插件包经校验预览后显式确认安装，更新显示版本与新增权限；市场可加入/安装/更新/移出本地包（依赖未装的包也可先入库）；坏包与坏快照有诚实的错误提示；不联网、不上传 | `jingyu_plugin_runtime/{plugin_market,plugin_versions}.dart`；`apps/client_flutter/lib/features/plugins/`（controller、center、install sheet、details、market、permissions、widgets，使用 v2 设计系统）；`apps/client_flutter/lib/data/{plugin_state_store,plugin_market_repository}.dart`；`settings_screen.dart` 插件分区；`runtime.dart` 惰性 PluginController | `plugin_market_test`（36 项）、`plugin_versions_test`（6 项，合计 42 项，runtime 包 169 项全过）；插件相关 Flutter 测试 66 项通过；受影响既有 settings/ui 测试 130 项通过；`flutter analyze --no-pub` 无问题；全量 `flutter test --no-pub` 1536 passed / 3 skipped / 0 failed；Before/After 渲染截图见 `apps/client_flutter/evidence/plugin-ui/` | 已实现未验证（Flutter widget/文件测试与渲染截图）；未接 WebView/Dart 运行适配器与 slot 渲染，启用≠运行；私有市场仅单设备本地目录，无私有 Git/局域网索引/签名；未真机实测（需求方最后统一提供真机） |
+

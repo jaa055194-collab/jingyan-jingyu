@@ -16,6 +16,7 @@
 | [plugins/01-plugin-spec.md](plugins/01-plugin-spec.md) | 客户端插件规范 v1 |
 | [plugins/02-assets.md](plugins/02-assets.md) | feiyu-room-template 素材复用与许可 |
 | [plugins/03-plugin-runtime.md](plugins/03-plugin-runtime.md) | 插件运行时内核：安全加载、安装管理器、沙箱策略与能力桥 |
+| [plugins/04-plugin-ui-and-market.md](plugins/04-plugin-ui-and-market.md) | 插件界面与设备本地私有市场：安装/管理/详情、包校验与权限审批、状态存储 |
 
 ## 阅读顺序
 
