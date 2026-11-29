@@ -38,11 +38,16 @@ void main() {
     }
 
     await tester.scrollUntilVisible(
-      find.byKey(const Key('open-ai-config-write')),
+      find.text('AI 运行配置编辑'),
       200,
     );
     await tester.pumpAndSettle();
     expect(find.text('AI 运行配置编辑'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-ai-config-write')),
+      200,
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('open-ai-config-write')), findsOneWidget);
   });
 

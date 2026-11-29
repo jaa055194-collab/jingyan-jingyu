@@ -226,6 +226,41 @@ abstract final class Routes {
   static const String aiOwnerAutoMemoryEntry =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}';
 
+  // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
+
+  /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
+  static const String aiAboutMe = '$prefix/ai-profiles/{aiId}/about-me';
+  static const String aiAboutMeHistory =
+      '$prefix/ai-profiles/{aiId}/about-me/history';
+  static const String aiAboutMeRollback =
+      '$prefix/ai-profiles/{aiId}/about-me/rollback';
+  static const String aiAboutMeProposals =
+      '$prefix/ai-profiles/{aiId}/about-me/proposals';
+
+  /// FR-52 AI 日记：列表、手动生成当天、单条读取（owner 获同意后才回正文）。
+  static const String aiDiary = '$prefix/ai-profiles/{aiId}/diary';
+  static const String aiDiaryGenerate =
+      '$prefix/ai-profiles/{aiId}/diary/generate';
+  static const String aiDiaryEntry = '$prefix/ai-profiles/{aiId}/diary/{entryId}';
+
+  /// FR-53 约定、日程与提醒。
+  static const String aiCommitments = '$prefix/ai-profiles/{aiId}/commitments';
+  static const String aiCommitmentCandidates =
+      '$prefix/ai-profiles/{aiId}/commitments/candidates';
+  static const String aiCommitmentReminders =
+      '$prefix/ai-profiles/{aiId}/commitments/reminders';
+  static const String aiCommitment =
+      '$prefix/ai-profiles/{aiId}/commitments/{commitmentId}';
+  static const String aiCommitmentReminderAck =
+      '$prefix/ai-profiles/{aiId}/commitments/{commitmentId}/reminders/{kind}';
+
+  /// FR-56 统一提议收件箱（待决事项聚合与逐条裁决）。
+  static const String aiProposalInbox =
+      '$prefix/ai-profiles/{aiId}/proposal-inbox';
+  static const String aiProposalInboxItem =
+      '$prefix/ai-profiles/{aiId}/proposal-inbox/{itemId}';
+
+
   /// Separate, default-off settings for a model-driven proactive message to the
   /// owner's own private chat; unlike the fixed rule greeting this invokes the
   /// model under the B3 budget and sends a generated short message.
