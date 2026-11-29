@@ -1,7 +1,7 @@
 .dart_tool/
 build/
 pubspec.lock
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
