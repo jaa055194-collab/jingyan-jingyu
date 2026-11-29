@@ -114,9 +114,9 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 
 | 编号 | 验收判据（摘要） | 本票实测 / 基线证据 | 结果 | 未覆盖 / 缺口 |
 |---|---|---|---|---|
-| AC-01 | 跨用户串数据回归全绿；管理端任何页面不返回他人正文、记忆正文、明文 key | §A 历史：`cross_user_test`（8 通过）+ `admin_no_content_test`（4 通过） | **通过（子集）** | 记忆/动态/日记/朋友圈域与客户端未装配；跨域串数据未覆盖 |
+| AC-01 | 跨用户串数据回归全绿；管理端任何页面不返回他人正文、记忆正文、明文 key | §A 历史：`cross_user_test`（8 通过）+ `admin_no_content_test`（4 通过）；本票朋友圈 domain 跨用户可见性与 404 隔离（REQ-066） | **通过（子集）** | 记忆/日记域与客户端未覆盖；朋友圈域已装配并覆盖跨用户隔离，但非全量回归 |
 | AC-02 | 邀请并发兑换不双花；失败锁定；第 3 设备踢线且旧 token 失效 | 基线 M02 账号契约/HTTP/持久化与限流测试（REQ-004） | 部分（本票未重跑） | 并发双花、失败锁定、第 3 设备踢线专项未见本票通过证据 |
-| AC-03 | 好友需同意；AI 无预授权不能加好友；拉黑后看不到朋友圈/不能私信 | 基线 friendship/private 后端（REQ-018） | 部分（本票未重跑） | AI 好友预授权、朋友圈不可见未实现；本票未重跑 |
+| AC-03 | 好友需同意；AI 无预授权不能加好友；拉黑后看不到朋友圈/不能私信 | 基线 friendship/private 后端（REQ-018）；本票朋友圈双向拉黑隐藏动态/点赞/评论（REQ-066） | 部分（好友同意后端 + 朋友圈拉黑联动） | AI 好友预授权未实现；朋友圈仅在线文字切片，图片/语音与 AI 自主发动态未做 |
 | AC-04 | L0–L4 生效；改 L0 停主动；L4 受 max_turns/冷却/额度约束 | 基线 AI social-level 配置（REQ-054，仅配置） | 部分（内部能力） | L0 任务取消、实际回复、L4 开关与自动行为未接线 |
 | AC-05 | 记忆分档/T1 不注入/T2 不外泄/冲突 supersede | 基线内部 MemoryStore（REQ-017） | 部分（内部能力） | 未生产装配，无端到端记忆注入口；跨用户/外部群授权未齐 |
 | AC-06 | 档案编辑下轮生效；敏感字段不外泄；农历闰月；静默窗顺延 | 基线 persona 编辑/历史（REQ-020） | 未覆盖 | 农历闰月、静默窗顺延、档案注入链无证据；仅内部人格版本 |
@@ -130,7 +130,7 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 | AC-14 | 配额 80% 告警/100% 停大文件/磁盘<10% 全停；90 天清理留占位 | §A2 历史：`quota_*` + M12 `cleanup_test`/`cleanup_store_test` | **部分（基础切片）** | 真实 blob 删除/磁盘探测/存储适配器未接；内存实现 |
 | AC-15 | 备份密文、30 天轮转、integrity_check、删除回执后快照不含其数据 | §A2 历史：M12 `export_import_test` + `departure_test` | **部分（基础切片）** | 密文备份 tar+age、30 天轮转、integrity_check 恢复演练未实现 |
 | AC-16 | Windows 托盘/自启/通知；Android 保活/来电降级；分享面板 | PR#58/67 客户端外壳已合并（`apps/client_flutter`：shell/runtime/conversation mapping/world screen/settings/diagnostics） | **部分（已实现，待实机）** | 未在真机运行；托盘/自启/AUMID 通知/Android 前台保活/来电降级/系统分享未实测，无真机与日志 |
-| AC-17 | 群 AI 默认仅 @；防刷屏；群记忆不串私聊；朋友圈可见性服务端判定；搜索不跨用户 | 基线群成员/群 AI 策略（REQ-007/023/024） | 部分（内部能力） | AI 自动发言 admission 未接实际发送事务；朋友圈/群记忆未做 |
+| AC-17 | 群 AI 默认仅 @；防刷屏；群记忆不串私聊；朋友圈可见性服务端判定；搜索不跨用户 | 基线群成员/群 AI 策略（REQ-007/023/024）；本票朋友圈 self/friends/all 可见性全部服务端判定（REQ-066） | 部分（内部能力 + 朋友圈可见性已服务端判定） | AI 自动发言 admission 未接实际发送事务；群记忆未做；朋友圈仅在线文字切片 |
 | AC-18 | seq/ack/幂等/差集同步全绿；双端未读一致；断网补传不重复 | 基线设备 ack 子集（REQ-006）；§A cross_user 覆盖差集可见性 | 部分（子集） | WebSocket、双端未读、客户端 last_ack 持久化未接入 |
 | AC-19 | 撤回/编辑留痕/引用/表情/置顶/提醒/定时/闪照/合并转发且留审计 | 基线服务端撤回/编辑/定时/表情/置顶（REQ-028~031/033）+ §A audit_coverage | 部分（子集） | 引用回复、闪照、合并转发、消息提醒、客户端入口未完成 |
 | AC-20 | 收藏/浮窗/全局搜索按可见范围过滤；聊天文件夹双端同步 | 基线收藏/搜索/文件搜索（REQ-032/034/035/036/039/040）+ §A cross_user 隔离 | 部分（子集） | 浮窗、聊天文件夹双端同步、客户端 UI 未做 |
@@ -140,7 +140,7 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 | AC-24 | 卡通化身可换装/肤色/发型并同步；不做真人相似 | §A3：新增 `merged_slices_acceptance_test`（host AvatarRegistry reference-only）+ 既有 PR#69 `world_test`（AvatarRegistry 契约） | **部分（已实现，待实机）** | 卡通化身换装/渲染/双端同步仅参考契约；真机渲染与客户端未验证 |
 | AC-25 | 各端本地导入/param_map；模型与映射只存本设备、不跨端同步 | §A3：client_kit `live2d_package/profile/store` 59 项通过（包校验/profile DTO/store 无模型字节）+ host AvatarRegistry 按设备隔离 | **部分（包校验+参考契约）** | 真实解包渲染、设备持久化、完整安全导入与热切换未实现/未验真机 |
 | AC-26 | 同账号手机与电脑各用不同模型互不影响；缺资源回退 VRM；不分发模型/Cubism 资产 | §A3：`world_test` 覆盖同 owner 手机/PC 独立启用与互不可读；client_kit store 快照不含模型字节 | **部分（契约已测，待实机）** | 真实 VRM 回退、真机渲染与资产分发未验证 |
-| AC-27 | CR-01～CR-12 主路径全部通过、边界生效 | §A2 历史：CR-03/CR-07 基础切片，其余 CR 未实现 | **部分（基础切片）** | 仅 CR-03/CR-07 宿主逻辑基础；其余 CR 与所有客户端/UI/装配未交付 |
+| AC-27 | CR-01～CR-12 主路径全部通过、边界生效 | §A2 历史：CR-03/CR-07 基础切片；本票 CR-02 时间胶囊（加密/到期投递/客户端）与 CR-06 共同目标（每日打卡/streak/客户端）首片（REQ-068/REQ-067） | **部分（基础切片 + CR-02/CR-06 首片）** | CR-02 无照片/语音胶囊与 AI 自选时机；CR-06 仅每日目标、无教练/周复盘/拆解；其余 CR 未交付 |
 | AC-28 | AI 提议收件箱汇总待决；未批准不生效；过期失效留审计 | — | 未实现 | 提议收件箱未交付 |
 | AC-29 | 隐私仪表盘；导出完整可导入；删除回执 | §A2 历史：M12 `export_import_test` + `departure_test` | **部分（基础切片）** | 隐私仪表盘未实现；导出/导入/回执为内存实现，未接真实存储/UI |
 | AC-30 | 应用锁；锁屏通知正文可隐藏 | — | 未实现 | 端侧未交付 |
@@ -157,11 +157,11 @@ Live2D 解包/渲染与热切换、托盘/自启/通知/Android 保活等端侧�
 | 编号 | 功能 | 结果 | 缺口 |
 |---|---|---|---|
 | CR-01 | 灵魂画布（实时共创画布） | 未实现 | 产品未交付 |
-| CR-02 | 时间胶囊 | 未实现 | 产品未交付 |
+| CR-02 | 时间胶囊 | **部分（首片：宿主+客户端）** | 加密胶囊、到期投递、取消与客户端列表/创建/到期查看已交付（REQ-068）；无照片/语音胶囊、AI 自选时机条件、投递推送通知；投递依赖既有已同意私聊 |
 | CR-03 | 关系周报与年度报告 | **部分（基础切片）** | M09 `ReportsService`：按期生成/范围过滤/预算门/可选信；分享图/水印/UI/默认装配未接 |
 | CR-04 | 情绪天气 | 未实现 | 产品未交付 |
 | CR-05 | 双人小剧场（角色扮演） | 未实现 | 产品未交付 |
-| CR-06 | 共同目标（习惯打卡） | 未实现 | 产品未交付 |
+| CR-06 | 共同目标（习惯打卡） | **部分（首片：宿主+客户端）** | 每日目标、服务端打卡/streak/7 天窗口、归档与客户端目标页已交付（REQ-067）；仅每日目标、无 AI 教练提醒/模型周复盘/日程拆解/通知 |
 | CR-07 | 深夜电台 | **部分（基础切片）** | M09 `RadioService`：定时生成/离线缓存语义/预算/音色档案；真实 TTS/客户端/默认装配未接 |
 | CR-08 | AI 群主持人 | 未实现 | 仅有群 AI 限流配置（REQ-024），不构成主持行为；主路径未交付 |
 | CR-09 | 生成式礼物 | 未实现 | 产品未交付 |
@@ -282,3 +282,19 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 该集成测试不走默认启动链路。M15 复跑基线 `0c23edd` 的模型子进程未显式启用 gzip；#126 仅在 `ModelRuntime.withProcess` 的模型出站装配中经 `ProcessHttpTransport` 向 `bin/http_worker.dart` 显式传入 gzip opt-in，其他调用方默认行为不变。
 
 **仓库 worker 实测（2026-11-18，主干基线 `8e77c9d` 加本次测试与子进程环境隔离改动）**：在 Windows 的 `apps/host` 目录，仅在测试进程设置 `JINGYU_LIVE_BASE_URL`、`JINGYU_LIVE_API_KEY` 和 `JINGYU_LIVE_MODEL=auto`，运行 `dart test --compiler source -r expanded test/worker_e2e_live_assembly_test.dart`。通过 `ModelRuntime.withProcess` 启动仓库的 HTTP worker，真实单轮测试 1 项通过。响应非空，SQLite 中的 canonical `s2` 回复在重开后可读，回复尝试指向该消息；用量为 99 输入 + 67 输出 = 166，与预算用量增量一致。子进程不继承父进程环境，仅在 Windows 保留启动所需的 `SystemRoot`。该检查使用临时测试数据库和真实供应商，不启动默认宿主可执行程序、HTTP/WebSocket 监听或客户端；**默认宿主启动后的用户会话端到端仍未验证**。
+
+---
+
+## H. 完整交付增量：朋友圈 / 共同目标 / 时间胶囊（2026-11-29，本票）
+
+> 产品代码基线 `origin/main 1008f05`（PR #193/#194 合并后）；本票在独立 worktree 分三片实现后由 Lead 集成。
+> 下表区分「已实现并自动化验证」与「仍缺真机/真实宿主联调/生产厂商」。通过定向测试不代表整套产品验收通过。
+
+| 项 | 规格 | 实现（合并后） | 本次验证 | 状态与缺口 |
+|---|---|---|---|---|
+| 朋友圈在线首片 | FR-26/FR-27；AC-01/03/17 局部 | Migration 310（moments/moment_topics/moment_likes/moment_comments/moment_seq）；`MomentService`（服务端 self/friends/all 可见性、双向拉黑、seq 单调、AES-GCM 正文与话题/评论加密、审计无正文、非人类作者 fail-closed）；6 组认证路由；客户端 `MomentsScreen` 接主导航「动态」 | `moments_service_test` + `moments_routes_test` 22/22（真实 SQLite+AES、认证 HTTP）；`host_test` 28/28（含模块表更新）；客户端 moments API/页面/装配 48/48；Before/After 渲染证据见 `apps/client_flutter/evidence/moments.md` | **已实现并自动化验证（在线文字切片）**；无图片/语音/生成图动态、无 AI 自主发动态与 operator 审批、无实时增量推送、无 FR-28/29；未真机 |
+| 共同目标首片 | CR-06；AC-27 局部 | Migration 811（goals/goal_checks）；`GoalService`（本人/名下 AI 归属、显式 UTC offset、服务端 check_day、同日幂等、current/best streak、7 天窗口、归档）；认证路由 5 条；客户端 `GoalsScreen`（设置「创作与陪伴」入口） | 宿主 23/23（12 service + 9 routes + 2 装配/迁移）；客户端 goals API/页面 + 相关既有设置回归 68/68；Before/After 见 `apps/client_flutter/evidence/goals.md` | **已实现并自动化验证（每日目标首片）**；无 AI 教练提醒/模型周复盘/日程拆解/通知；UTC offset 创建时固定；`goal_checks.note` 预留未接 |
+| 时间胶囊首片 | CR-02；AC-27 局部 | Migration 810（time_capsules）；`TimeCapsuleService`（AES-GCM 正文 AAD 绑定 id+owner、未到期不解密、取消仅 sealed 未到期、30s 到期投递、`capsule:<id>` 幂等、无私聊保持 sealed 重试）；认证路由 4 条；客户端 `TimeCapsulesScreen`（设置「创作与陪伴」入口） | 宿主 13/13（service 7 + routes 6，FakeClock+真实 SQLite/AES）；客户端 16/16；证据见 `apps/client_flutter/evidence/capsules.md` | **已实现并自动化验证（文字胶囊首片）**；无照片/语音胶囊、AI 自选时机、投递推送通知；管理端无正文读取；投递依赖既有已同意私聊 |
+| 导航/设置调整 | FR-26 与 CR-03/CR-07 入口 | 主导航「动态」由只读创作页改为朋友圈；CR-03/CR-07 只读页移入设置新增「创作与陪伴」分区（与共同目标、时间胶囊同组） | `shell_moments_wiring_test`、`shell_creative_wiring_test`（20 项，含 4 种 session 失效与迟到响应）、`settings_own_ai_test` 等回归通过 | **已实现并自动化验证**；截图 Before/After 见本票证据 |
+
+**本票未做/未验证**：真机与真实宿主端到端（所有证据为 Flutter widget/headless 渲染 + 回环/真实 SQLite 宿主测试）；图片、语音、生成图；AI 自主发动态与 operator 审批；实时推送；朋友圈 FR-28/FR-29；CR-02 照片/语音胶囊、AI 自选时机、推送；CR-06 教练/周复盘/日程/通知；以上缺口不因本表而关闭。
