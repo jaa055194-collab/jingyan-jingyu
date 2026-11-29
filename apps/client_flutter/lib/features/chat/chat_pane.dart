@@ -575,6 +575,7 @@ class _ChatPaneState extends State<ChatPane> {
     if (!identical(oldWidget.model, widget.model)) {
       _favoriteViewRevision++;
       oldWidget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
+      oldWidget.model.stopAssistantVoice(viewIsCurrent: _voiceViewIsCurrent);
     }
   }
 
@@ -600,8 +601,12 @@ class _ChatPaneState extends State<ChatPane> {
     super.dispose();
   }
 
-  void _stopVoice() =>
-      widget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
+  // One lifecycle stop for this pane: both the audio-attachment player and the
+  // AI text read-aloud player share the runtime's single playback slot.
+  void _stopVoice() {
+    widget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
+    widget.model.stopAssistantVoice(viewIsCurrent: _voiceViewIsCurrent);
+  }
 
   void _playVoice(ShellMessage message) {
     widget.model.playVoiceMessage(
@@ -609,6 +614,18 @@ class _ChatPaneState extends State<ChatPane> {
       viewIsCurrent: _voiceViewIsCurrent,
       waitForView: () => WidgetsBinding.instance.endOfFrame,
     );
+  }
+
+  void _playAssistantVoice(ShellMessage message) {
+    widget.model.playAssistantVoice(
+      message.id,
+      viewIsCurrent: _voiceViewIsCurrent,
+      waitForView: () => WidgetsBinding.instance.endOfFrame,
+    );
+  }
+
+  void _stopAssistantVoice() {
+    widget.model.stopAssistantVoice(viewIsCurrent: _voiceViewIsCurrent);
   }
 
   Future<void> _openMessageActions(
@@ -794,10 +811,19 @@ class _ChatPaneState extends State<ChatPane> {
     final canSendAttachment = canManageAttachment && model.online;
     final showVoice =
         model.supportsVoicePlayback && model.authenticated && !model.locked;
+    // Read-aloud is offered only where the host-synthesised audio can actually
+    // reach the same Android playback channel; no local TTS fallback exists.
+    final showAssistantVoice = showVoice && model.supportsAssistantVoice;
     final voice = showVoice ? model.voicePlayback : null;
-    final voiceActive =
-        voice?.phase == ShellVoicePhase.loading ||
-        voice?.phase == ShellVoicePhase.playing;
+    final assistantVoice = showAssistantVoice
+        ? model.assistantVoicePlayback
+        : null;
+    bool isPlaying(ShellVoicePlayback? playback) =>
+        playback?.phase == ShellVoicePhase.loading ||
+        playback?.phase == ShellVoicePhase.playing;
+    final voiceActive = isPlaying(voice);
+    // Both controls share the runtime's single playback slot.
+    final playbackActive = voiceActive || isPlaying(assistantVoice);
     final scheduleScope = model.scheduledMessagesScope(conversationId);
     final chatActions = <Widget>[
       if (scheduleScope != null)
@@ -865,6 +891,24 @@ class _ChatPaneState extends State<ChatPane> {
         ),
         const Divider(height: 1),
         ?widget.avatar,
+        if (showVoice && model.assistantVoiceNotice != null)
+          Padding(
+            key: const Key('assistant-voice-notice'),
+            padding: const EdgeInsets.fromLTRB(
+              JySpace.lg,
+              JySpace.sm,
+              JySpace.lg,
+              0,
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                model.assistantVoiceNotice!,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: JyPalette.of(context).text2),
+              ),
+            ),
+          ),
         if (model.queuedCount > 0)
           Padding(
             padding: const EdgeInsets.all(8),
@@ -972,10 +1016,26 @@ class _ChatPaneState extends State<ChatPane> {
                                   onPlay:
                                       model.online &&
                                           !model.busy &&
-                                          !voiceActive
+                                          !playbackActive
                                       ? () => _playVoice(message)
                                       : null,
                                   onStop: _stopVoice,
+                                ),
+                              if (!message.recalled &&
+                                  showAssistantVoice &&
+                                  message.assistantVoiceEligible)
+                                AssistantReadAloudControl(
+                                  messageId: message.id,
+                                  phase: assistantVoice?.messageId == message.id
+                                      ? assistantVoice?.phase
+                                      : null,
+                                  onPlay:
+                                      model.online &&
+                                          !model.busy &&
+                                          !playbackActive
+                                      ? () => _playAssistantVoice(message)
+                                      : null,
+                                  onStop: _stopAssistantVoice,
                                 ),
                               if (!message.recalled &&
                                   message.favoriteEligible &&
