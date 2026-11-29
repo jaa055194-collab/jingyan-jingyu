@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/voice_api.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
@@ -36,6 +38,52 @@ Map<String, Object?> ticketJson({String aiId = 'profile'}) => {
   'aiId': aiId,
   'expiresAt': '2026-01-01T00:05:00.000Z',
 };
+
+/// A minimal, knowingly fake MP3: an ID3v2 tag header followed by padding.
+Uint8List mp3Id3Bytes() => Uint8List.fromList([
+  0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+  0x00, 0x00, 0x00, 0x00,
+]);
+
+/// A minimal, knowingly fake MP3 that starts at an MPEG frame sync.
+Uint8List mp3FrameBytes() =>
+    Uint8List.fromList([0xFF, 0xFB, 0x90, 0x64, 0x00, 0x00]);
+
+/// A minimal, knowingly fake WAV: RIFF/WAVE headers plus padding.
+Uint8List wavBytes() => Uint8List.fromList([
+  0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, // 'RIFF' + size
+  0x57, 0x41, 0x56, 0x45, 0x66, 0x6D, 0x74, 0x20, // 'WAVE' + 'fmt '
+  0x10, 0x00, 0x00, 0x00,
+]);
+
+Map<String, Object?> speechJson(
+  Uint8List bytes, {
+  String? mime,
+  int? size,
+  String? sha,
+  String? dataBase64,
+  Object? durationMs = 1200,
+}) => {
+  'mime': mime ?? 'audio/mpeg',
+  'size': size ?? bytes.length,
+  'sha256': sha ?? sha256.convert(bytes).toString(),
+  'dataBase64': dataBase64 ?? base64Encode(bytes),
+  'durationMs': ?durationMs,
+};
+
+Map<String, Object?> vendorStatusJson({
+  String provider = 'doubao',
+  bool ttsConfigured = true,
+  bool asrConfigured = true,
+  bool defaultSpeakerConfigured = true,
+}) => {
+  'provider': provider,
+  'ttsConfigured': ttsConfigured,
+  'asrConfigured': asrConfigured,
+  'defaultSpeakerConfigured': defaultSpeakerConfigured,
+};
+
+const speechPath = '/api/v1/conversations/group/ai-voice';
 
 void main() {
   late HttpServer server;
@@ -246,6 +294,228 @@ void main() {
         expect(requests.length, 2);
       } finally {
         await unbounded.close();
+      }
+    },
+  );
+
+  test(
+    'reads one bounded speech envelope on the exact conversation route',
+    () async {
+      responseJson = speechJson(wavBytes(), mime: 'audio/wav');
+      final speech = await api.speakForConversation('group', text: '你好，鲸言');
+      expect(speech.bytes, orderedEquals(wavBytes()));
+      expect(speech.bytes.length, wavBytes().length);
+      expect(speech.size, wavBytes().length);
+      expect(speech.mime, 'audio/wav');
+      expect(speech.sha256, sha256.convert(wavBytes()).toString());
+      expect(speech.durationMs, 1200);
+      expect(requests, hasLength(1));
+      expect(requests.single.method, 'POST');
+      expect(requests.single.path, speechPath);
+      expect(requests.single.auth, 'Bearer fixture-token');
+      expect(jsonDecode(requests.single.body), {'text': '你好，鲸言'});
+    },
+  );
+
+  test('accepts mp3 ID3, mp3 frame-sync and wav magic headers', () {
+    for (final (bytes, mime) in [
+      (mp3Id3Bytes(), 'audio/mpeg'),
+      (mp3FrameBytes(), 'audio/mpeg'),
+      (wavBytes(), 'audio/wav'),
+    ]) {
+      final view = VoiceSpeechView.fromJson(speechJson(bytes, mime: mime));
+      expect(view.mime, mime);
+      expect(view.bytes, orderedEquals(bytes));
+    }
+  });
+
+  test('rejects malformed or non-audio speech envelopes', () {
+    final bytes = mp3Id3Bytes();
+    final digest = sha256.convert(bytes).toString();
+    final malformed = <Map<String, Object?>>[
+      speechJson(bytes)..remove('mime'),
+      speechJson(bytes)..remove('durationMs'),
+      speechJson(bytes)..['apiKey'] = 'sk-vendor-key-never-parse',
+      speechJson(bytes, mime: 'audio/ogg'),
+      speechJson(bytes, mime: ''),
+      speechJson(bytes, size: 0),
+      speechJson(bytes, size: -1),
+      speechJson(bytes, size: VoiceSpeechView.maxBytes + 1),
+      speechJson(bytes, size: bytes.length + 1),
+      speechJson(bytes, sha: '0' * 64),
+      speechJson(bytes, sha: digest.toUpperCase()),
+      speechJson(bytes, sha: digest.substring(1)),
+      speechJson(bytes, durationMs: '1200'),
+      speechJson(bytes, durationMs: -1),
+      speechJson(bytes, durationMs: 1200.5),
+      speechJson(bytes, durationMs: null),
+      speechJson(Uint8List.fromList(utf8.encode('not audio at all'))),
+      speechJson(bytes, dataBase64: '!!!!'),
+      speechJson(bytes, dataBase64: 'SUQz'),
+      speechJson(bytes, dataBase64: base64Encode(bytes).replaceFirst('A', 'B')),
+      {...speechJson(bytes), 'size': '${bytes.length}'},
+      {
+        // Non-canonical base64: decodes to one zero byte but re-encodes to 'AA=='.
+        'mime': 'audio/mpeg',
+        'size': 1,
+        'sha256': sha256.convert(Uint8List.fromList([0])).toString(),
+        'dataBase64': 'AB==',
+        'durationMs': 0,
+      },
+    ];
+    for (final bad in malformed) {
+      expect(
+        () => VoiceSpeechView.fromJson(bad),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            '语音朗读响应无效',
+          ),
+        ),
+        reason: 'must reject $bad',
+      );
+    }
+  });
+
+  test('rejects invalid speech parameters before any request', () async {
+    for (final call in [
+      () => api.speakForConversation('../outside', text: '你好'),
+      () => api.speakForConversation('', text: '你好'),
+      () => api.speakForConversation('group', text: ''),
+      () => api.speakForConversation('group', text: '   '),
+      () => api.speakForConversation('group', text: 'a' * 501),
+      // The host rejects control characters; the client refuses before sending.
+      () => api.speakForConversation('group', text: '你好\n世界'),
+      () => api.speakForConversation('group', text: 'a\tb'),
+      () => api.speakForConversation('group', text: 'a\u0000b'),
+    ]) {
+      await expectLater(
+        call(),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            '语音朗读参数无效',
+          ),
+        ),
+      );
+    }
+    expect(requests, isEmpty);
+  });
+
+  test('rejects an oversized speech envelope before decoding it', () async {
+    // One byte over the documented base64 envelope bound; the reader must
+    // refuse it as an untrusted speech response without parsing the payload.
+    responseJson = {
+      'mime': 'audio/mpeg',
+      'size': 1,
+      'sha256': sha256.convert(Uint8List.fromList([0x49])).toString(),
+      'dataBase64': 'A' * (VoiceSpeechView.maxResponseBytes + 1),
+      'durationMs': 0,
+    };
+    await expectLater(
+      api.speakForConversation('group', text: '你好'),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          '语音朗读响应无效',
+        ),
+      ),
+    );
+  });
+
+  test('explicit 401 is reported and replayed only when allowed', () async {
+    status = 401;
+    responseJson = {'error': 'unauthenticated'};
+    await expectLater(
+      api.speakForConversation('group', text: '你好', retryAuthentication: false),
+      throwsA(
+        isA<HostRequestException>().having(
+          (error) => error.failure.code,
+          'code',
+          FailureCode.unauthenticated,
+        ),
+      ),
+    );
+    expect(requests, hasLength(1));
+
+    requests.clear();
+    await expectLater(
+      api.speakForConversation('group', text: '你好'),
+      throwsA(
+        isA<HostRequestException>().having(
+          (error) => error.failure.code,
+          'code',
+          FailureCode.unauthenticated,
+        ),
+      ),
+    );
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(request.body, jsonEncode({'text': '你好'}));
+    }
+  });
+
+  test('maps unreachable host transport to unavailable', () async {
+    await server.close(force: true);
+    await expectLater(
+      api.speakForConversation('group', text: '你好'),
+      throwsA(
+        isA<HostRequestException>().having(
+          (error) => error.failure.code,
+          'code',
+          FailureCode.unavailable,
+        ),
+      ),
+    );
+  });
+
+  test('reads the bounded vendor status used to gate read-aloud', () async {
+    responseJson = vendorStatusJson();
+    final status = await api.readVendorStatus();
+    expect(status.provider, 'doubao');
+    expect(status.ttsConfigured, isTrue);
+    expect(status.asrConfigured, isTrue);
+    expect(status.defaultSpeakerConfigured, isTrue);
+    expect(status.assistantVoiceReady, isTrue);
+    expect(requests.single.method, 'GET');
+    expect(requests.single.path, '/api/v1/voice/vendor-status');
+    expect(requests.single.auth, 'Bearer fixture-token');
+    expect(requests.single.body, isEmpty);
+
+    responseJson = vendorStatusJson(provider: 'local', ttsConfigured: false);
+    final unavailable = await api.readVendorStatus();
+    expect(unavailable.assistantVoiceReady, isFalse);
+  });
+
+  test(
+    'rejects malformed vendor status or an oversized status response',
+    () async {
+      final malformed = <Map<String, Object?>>[
+        vendorStatusJson()..remove('defaultSpeakerConfigured'),
+        vendorStatusJson()..['apiKey'] = 'sk-vendor-key-never-parse',
+        vendorStatusJson(provider: ''),
+        vendorStatusJson(provider: ' doubao'),
+        vendorStatusJson(provider: 'dou\u0000bao'),
+        {...vendorStatusJson(), 'ttsConfigured': 'true'},
+        {...vendorStatusJson(), 'asrConfigured': 1},
+        vendorStatusJson(provider: 'a' * 2000),
+      ];
+      for (final bad in malformed) {
+        responseJson = bad;
+        await expectLater(
+          api.readVendorStatus(),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              '语音配置响应无效',
+            ),
+          ),
+          reason: 'must reject $bad',
+        );
       }
     },
   );

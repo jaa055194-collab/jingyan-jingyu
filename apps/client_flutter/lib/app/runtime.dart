@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +33,7 @@ import '../net/message_reactions_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/scheduled_messages_scope.dart';
+import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
 import '../platform/native_platform.dart';
 import 'conversation_mapping.dart';
@@ -116,6 +118,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
   _VoiceAttempt? _voiceAttempt;
+  bool _voiceVendorStatusRead = false;
+  bool _voiceVendorConfigured = false;
+
+  void _resetVoiceVendorStatus() {
+    _voiceVendorStatusRead = false;
+    _voiceVendorConfigured = false;
+  }
 
   void _invalidateOwnAiDirect() {
     _ownAiDirectEpoch = Object();
@@ -653,6 +662,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           message.body['attachmentId'] is String &&
           !recalled,
       voiceAttachment: _voiceAttachmentOf(message) != null,
+      senderOwnedAi: _isOwnAiSender(message.senderId),
       favoriteEligible: _favoriteSource(message),
       operationEligible: _favoriteSource(message),
       copyText: _favoriteSource(message)
@@ -1149,6 +1159,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   bool get supportsVoicePlayback => _androidVoicePlayback;
 
+  /// Read-aloud reuses the same single Android playback channel and additionally
+  /// needs the host's local TTS + default speaker profile, which is read from the
+  /// bounded vendor-status route. Unknown status never enables the control.
+  @override
+  bool get supportsAssistantVoice =>
+      _androidVoicePlayback && _voiceVendorConfigured;
+
+  @override
+  String? get assistantVoiceNotice =>
+      _androidVoicePlayback && _voiceVendorStatusRead && !_voiceVendorConfigured
+      ? '本机语音合成未配置，朗读暂不可用；可继续用文字聊天。'
+      : null;
+
   bool get _voiceForeground =>
       _androidVoicePlayback && _voiceNativeResumed && _voiceFlutterResumed;
 
@@ -1163,10 +1186,25 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   @override
   ShellVoicePlayback? get voicePlayback {
-    final attempt = _voiceAttempt;
-    return attempt == null || !_voiceIsCurrent(attempt)
+    final attempt = _currentVoiceAttempt(_VoiceKind.attachment);
+    return attempt == null
         ? null
         : ShellVoicePlayback(attempt.messageId, attempt.phase);
+  }
+
+  @override
+  ShellVoicePlayback? get assistantVoicePlayback {
+    final attempt = _currentVoiceAttempt(_VoiceKind.assistant);
+    return attempt == null
+        ? null
+        : ShellVoicePlayback(attempt.messageId, attempt.phase);
+  }
+
+  _VoiceAttempt? _currentVoiceAttempt(_VoiceKind kind) {
+    final attempt = _voiceAttempt;
+    return attempt == null || attempt.kind != kind || !_voiceIsCurrent(attempt)
+        ? null
+        : attempt;
   }
 
   static String? _voiceAttachmentOf(MessageEventFrame message) {
@@ -1187,17 +1225,49 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return null;
   }
 
-  bool _voiceIsCurrent(_VoiceAttempt attempt) =>
-      identical(_voiceAttempt, attempt) &&
-      _canReadVoice &&
-      _current(attempt.generation) &&
-      _voiceForegroundEpoch == attempt.epoch &&
-      identical(connection, attempt.connection) &&
-      identical(shell, attempt.shell) &&
-      _selected == attempt.conversationId &&
-      attempt.viewIsCurrent() &&
-      _visibleVoiceAttachment(attempt.conversationId, attempt.messageId) ==
-          attempt.attachmentId;
+  /// Exact live plaintext of one visible canonical message sent by the current
+  /// human's own AI in the owner-private chat, normalized to what the host
+  /// accepts for read-aloud, or null. The text is re-read before every attempt
+  /// and again on completion: an edit, recall, history floor or ownership
+  /// change invalidates the pending reading.
+  String? _visibleAssistantText(String conversationId, String messageId) {
+    final owner = connectedAccountId;
+    if (owner == null ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      return null;
+    }
+    for (final row in shell.messagesFor(conversationId)) {
+      if (row.messageId != messageId) continue;
+      if (row.senderId == owner ||
+          !_isOwnAiSender(row.senderId) ||
+          !_favoriteSource(row)) {
+        return null;
+      }
+      return normalizeAssistantVoiceText(_liveText(row.kind, row.body));
+    }
+    return null;
+  }
+
+  bool _voiceIsCurrent(_VoiceAttempt attempt) {
+    if (!identical(_voiceAttempt, attempt) ||
+        !_canReadVoice ||
+        !_current(attempt.generation) ||
+        _voiceForegroundEpoch != attempt.epoch ||
+        !identical(connection, attempt.connection) ||
+        !identical(shell, attempt.shell) ||
+        _selected != attempt.conversationId ||
+        !attempt.viewIsCurrent()) {
+      return false;
+    }
+    return switch (attempt.kind) {
+      _VoiceKind.attachment =>
+        _visibleVoiceAttachment(attempt.conversationId, attempt.messageId) ==
+            attempt.attachmentId,
+      _VoiceKind.assistant =>
+        _visibleAssistantText(attempt.conversationId, attempt.messageId) ==
+            attempt.text,
+    };
+  }
 
   @override
   Future<void> playVoiceMessage(
@@ -1220,6 +1290,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final attachment = _visibleVoiceAttachment(conversation, messageId);
     if (attachment == null) return;
     final attempt = _VoiceAttempt(
+      kind: _VoiceKind.attachment,
       requestId: ++_nextVoiceRequestId,
       epoch: epoch,
       generation: _generation,
@@ -1230,15 +1301,73 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       attachmentId: attachment,
       viewIsCurrent: viewIsCurrent,
     );
-    _voiceAttempt = attempt;
-    notifyListeners();
-    if (!_voiceIsCurrent(attempt)) return;
-    try {
+    return _startVoiceAttempt(attempt, () async {
       final voice = await VoiceMessageApi(transport).read(
         conversationId: conversation,
         messageId: messageId,
         cancellation: attempt.read,
       );
+      return voice.bytes;
+    }, waitForView: waitForView);
+  }
+
+  @override
+  Future<void> playAssistantVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+    Future<void> Function()? waitForView,
+  }) async {
+    final conversation = _selected;
+    final transport = connection;
+    final epoch = _voiceForegroundEpoch;
+    if (!_canReadVoice ||
+        !_voiceVendorConfigured ||
+        _busy ||
+        (_voiceAttempt?.active ?? false) ||
+        conversation == null ||
+        transport == null ||
+        epoch == null ||
+        !viewIsCurrent()) {
+      return;
+    }
+    final text = _visibleAssistantText(conversation, messageId);
+    if (text == null) return;
+    final attempt = _VoiceAttempt(
+      kind: _VoiceKind.assistant,
+      requestId: ++_nextVoiceRequestId,
+      epoch: epoch,
+      generation: _generation,
+      connection: transport,
+      shell: shell,
+      conversationId: conversation,
+      messageId: messageId,
+      text: text,
+      viewIsCurrent: viewIsCurrent,
+    );
+    return _startVoiceAttempt(attempt, () async {
+      final speech = await VoiceApi(transport).speakForConversation(
+        conversation,
+        text: text,
+        retryAuthentication: false,
+        cancellation: attempt.read,
+      );
+      return speech.bytes;
+    }, waitForView: waitForView);
+  }
+
+  /// One explicit playback attempt over the single shared slot: fetch bounded
+  /// bytes, wait for the pane's frame barrier, then hand them to the native
+  /// player. Every await re-checks that this exact attempt is still current.
+  Future<void> _startVoiceAttempt(
+    _VoiceAttempt attempt,
+    Future<Uint8List> Function() fetch, {
+    Future<void> Function()? waitForView,
+  }) async {
+    _voiceAttempt = attempt;
+    notifyListeners();
+    if (!_voiceIsCurrent(attempt)) return;
+    try {
+      final bytes = await fetch();
       if (!_voiceIsCurrent(attempt)) return;
       // A shell tab/back change may have scheduled a rebuild but not yet
       // removed this pane. Wait for that frame before handing bytes to Android.
@@ -1252,7 +1381,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             .playVoiceMessage(
               requestId: attempt.requestId,
               epoch: attempt.epoch,
-              bytes: voice.bytes,
+              bytes: bytes,
             )
             .timeout(const Duration(seconds: 12)),
         attempt.stopped.future.then((_) => false),
@@ -1317,6 +1446,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // A pane can stop during Flutter's build/disposal pass.
       scheduleMicrotask(notifyListeners);
     }
+  }
+
+  @override
+  void stopAssistantVoice({bool Function()? viewIsCurrent}) {
+    if (_voiceAttempt?.kind != _VoiceKind.assistant) return;
+    stopVoicePlayback(viewIsCurrent: viewIsCurrent);
   }
 
   void _setNativeVoiceForeground(Object? epoch, Object? resumed) {
@@ -1664,6 +1799,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _invalidateOwnAiDirect();
           _ownAiAccounts = [];
           _ownAiNotice = null;
+          _resetVoiceVendorStatus();
           _chatEntered = false;
         }
         _online = false;
@@ -1865,6 +2001,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _ownAiAccounts = [];
     _ownAiNotice = null;
     _ownAiLoaded = false;
+    _resetVoiceVendorStatus();
     final clearingAttachment = _clearAttachmentSelection();
     _selected = null;
     _draft = '';
@@ -2108,9 +2245,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       if (_canSync(generation, epoch) && Platform.isAndroid) {
         await native.invoke<bool>('setForegroundService', {'enabled': true});
-        if (_canSync(generation, epoch) && _ownAiLoaded && !_busy) {
+        // The read-aloud gate needs the live ownership snapshot even before the
+        // user ever opens the AI directory screen; without it a first-login AI
+        // reply would never offer reading. Load once per session, then keep the
+        // existing refresh-only-if-loaded behavior.
+        if (_canSync(generation, epoch) &&
+            (_ownAiLoaded || _androidVoicePlayback) &&
+            !_busy) {
           await _refreshAndroidOwnAiDirectory(generation, sessionConnection);
         }
+      }
+      // Read-aloud availability is host-local config: re-read it on each refresh
+      // so configuring the voice vendor enables the control without a restart.
+      if (_canSync(generation, epoch) &&
+          _androidVoicePlayback &&
+          authenticated &&
+          identical(connection, sessionConnection)) {
+        await _refreshVoiceVendorStatus(generation, sessionConnection);
       }
     } catch (_) {
       if (_current(generation) && _historySyncEpoch == epoch) {
@@ -2196,6 +2347,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _ownAiAccounts = [];
       _ownAiNotice = null;
       _ownAiLoaded = false;
+      _resetVoiceVendorStatus();
       await Future.wait<void>([
         clearingAttachment,
         if (previous != null) previous.close(),
@@ -2425,6 +2577,38 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
   }
 
+  /// Reads the host's local voice-vendor status (no key ever crosses the wire).
+  /// Unknown/unavailable status keeps the read-aloud control hidden; a later
+  /// refresh retries. Only a successful, well-formed status may enable it.
+  Future<void> _refreshVoiceVendorStatus(
+    int generation,
+    HostConnection session,
+  ) async {
+    if (!_voiceVendorContext(generation, session)) return;
+    try {
+      final status = await VoiceApi(session).readVendorStatus();
+      if (!_voiceVendorContext(generation, session)) return;
+      final configured = status.assistantVoiceReady;
+      if (!_voiceVendorStatusRead || configured != _voiceVendorConfigured) {
+        _voiceVendorStatusRead = true;
+        _voiceVendorConfigured = configured;
+        notifyListeners();
+      }
+    } catch (_) {
+      // A status read failure is not evidence of missing configuration; keep
+      // the last known answer and retry on the next refresh.
+    }
+  }
+
+  bool _voiceVendorContext(int generation, HostConnection session) =>
+      _current(generation) &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected &&
+      _online &&
+      identical(connection, session);
+
   void _publishOwnAi(List<OwnedAiAccount> rows) {
     // A fresh list is a new ownership snapshot; never leave stale confirmations.
     _invalidateOwnAiDirect();
@@ -2456,6 +2640,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _ownAiAccounts = [];
       _ownAiNotice = null;
       _ownAiLoaded = false;
+      _resetVoiceVendorStatus();
       _error = '登录验证已失效，请重新登录';
       return;
     }
@@ -2483,6 +2668,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   bool _activeOwnAi(String accountId) =>
       _ownAiLoaded &&
+      _ownAiAccounts.any((row) => row.accountId == accountId && !row.disabled);
+
+  /// A message sender is one of the current human's own AI accounts only when
+  /// the current ownership snapshot says so and that account is enabled. This
+  /// gates the private-chat read-aloud control; it is not a consent or reply
+  /// grant.
+  bool _isOwnAiSender(String accountId) =>
       _ownAiAccounts.any((row) => row.accountId == accountId && !row.disabled);
 
   bool _directContext(
@@ -3740,6 +3932,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
 class _VoiceAttempt {
   _VoiceAttempt({
+    required this.kind,
     required this.requestId,
     required this.epoch,
     required this.generation,
@@ -3747,14 +3940,20 @@ class _VoiceAttempt {
     required this.shell,
     required this.conversationId,
     required this.messageId,
-    required this.attachmentId,
+    this.attachmentId,
+    this.text,
     required this.viewIsCurrent,
   });
 
+  final _VoiceKind kind;
   final int requestId, epoch, generation;
   final HostConnection connection;
   final ClientShellController shell;
-  final String conversationId, messageId, attachmentId;
+  final String conversationId, messageId;
+
+  /// Exactly one of [attachmentId]/[text] is set, according to [kind].
+  final String? attachmentId;
+  final String? text;
   final bool Function() viewIsCurrent;
   final read = HostReadCancellation();
   final stopped = Completer<void>();
@@ -3764,6 +3963,8 @@ class _VoiceAttempt {
   bool get active =>
       phase == ShellVoicePhase.loading || phase == ShellVoicePhase.playing;
 }
+
+enum _VoiceKind { attachment, assistant }
 
 class _SharedTextInterrupted implements Exception {
   const _SharedTextInterrupted();
