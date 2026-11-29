@@ -209,12 +209,16 @@ class _TimeCapsulesScreenState extends State<TimeCapsulesScreen> {
     await showJySheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CreateCapsuleSheet(
-        create: create,
-        ownedAi: _ownedAi ?? const <OwnedAiAccount>[],
-        aiLoadFailed: _aiLoadFailed,
-        now: _now,
-        onCreated: _load,
+      builder: (_) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => _sessionMatches,
+        child: _CreateCapsuleSheet(
+          create: create,
+          ownedAi: _ownedAi ?? const <OwnedAiAccount>[],
+          aiLoadFailed: _aiLoadFailed,
+          now: _now,
+          onCreated: _load,
+        ),
       ),
     );
   }
@@ -225,7 +229,11 @@ class _TimeCapsulesScreenState extends State<TimeCapsulesScreen> {
     await showJySheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ViewCapsuleDialog(capsule: capsule, read: read),
+      builder: (_) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => _sessionMatches,
+        child: _ViewCapsuleDialog(capsule: capsule, read: read),
+      ),
     );
   }
 
@@ -592,7 +600,7 @@ class _CreateCapsuleSheetState extends State<_CreateCapsuleSheet> {
       context: context,
       initialDate: initial,
       firstDate: DateTime(widget.now.toLocal().year),
-      lastDate: widget.now.toLocal().add(const Duration(days: 3651)),
+      lastDate: widget.now.toLocal().add(const Duration(days: 3650)),
       helpText: '选择开启日期',
     );
     if (date == null || !mounted) return;

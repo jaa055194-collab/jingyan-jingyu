@@ -90,6 +90,11 @@ class _MomentsScreenState extends State<MomentsScreen> {
   int? _nextAfterSeq;
   String? _notice;
 
+  /// Moment ids with an in-flight like/unlike write. A second tap on the same
+  /// row is ignored until the host acknowledges the first one, so a double-tap
+  /// cannot dispatch like+unlike back to back and flip the row twice.
+  final Set<String> _likeBusy = <String>{};
+
   late final Object? _openingContext;
   late final Listenable? _sessionChanges;
   bool _sessionInvalid = false;
@@ -198,7 +203,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
 
   Future<void> _toggleLike(Moment moment) async {
     final toggle = moment.likedByMe ? widget.unlike : widget.like;
-    if (toggle == null) return;
+    if (toggle == null || _likeBusy.contains(moment.id)) return;
+    _likeBusy.add(moment.id);
     setState(() => _notice = null);
     try {
       final state = await toggle(moment.id);
@@ -219,6 +225,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
     } catch (_) {
       // No optimistic flip: a failed write leaves the previous host state.
       _setNotice('点赞失败，状态未改变。');
+    } finally {
+      _likeBusy.remove(moment.id);
     }
   }
 
@@ -228,23 +236,27 @@ class _MomentsScreenState extends State<MomentsScreen> {
     await showJySheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _CommentsSheet(
-        moment: moment,
-        loadComments: widget.loadComments!,
-        addComment: widget.addComment,
-        deleteComment: widget.deleteComment,
-        myAccountId: myAccountId,
-        onCountChanged: (count) {
-          if (!mounted) return;
-          setState(() {
-            final current = _moments;
-            if (current == null) return;
-            _moments = List<Moment>.unmodifiable([
-              for (final row in current)
-                row.id == moment.id ? row.copyWith(commentCount: count) : row,
-            ]);
-          });
-        },
+      builder: (_) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => _sessionMatches,
+        child: _CommentsSheet(
+          moment: moment,
+          loadComments: widget.loadComments!,
+          addComment: widget.addComment,
+          deleteComment: widget.deleteComment,
+          myAccountId: myAccountId,
+          onCountChanged: (count) {
+            if (!mounted) return;
+            setState(() {
+              final current = _moments;
+              if (current == null) return;
+              _moments = List<Moment>.unmodifiable([
+                for (final row in current)
+                  row.id == moment.id ? row.copyWith(commentCount: count) : row,
+              ]);
+            });
+          },
+        ),
       ),
     );
   }
@@ -255,7 +267,11 @@ class _MomentsScreenState extends State<MomentsScreen> {
     final moment = await showJySheet<Moment>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ComposeSheet(publisher: publisher),
+      builder: (_) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => _sessionMatches,
+        child: _ComposeSheet(publisher: publisher),
+      ),
     );
     if (!mounted || !_sessionMatches || moment == null) return;
     final current = _moments ?? const <Moment>[];
