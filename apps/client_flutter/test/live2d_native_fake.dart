@@ -148,6 +148,9 @@ final class FakeLive2DPlatformViews {
     switch (call.method) {
       case 'create':
         final args = arguments as Map<Object?, Object?>;
+        if (args['viewType'] == 'jingyu/vrm_view') {
+          return 0; // The VRM page has no method channel in the fake.
+        }
         if (args['viewType'] != 'jingyu/live2d_view') {
           throw PlatformException(code: 'unknown_view_type');
         }
