@@ -16,14 +16,14 @@
 
 | 组 | 版本 | APK SHA-256 | 大小 |
 |---|---|---|---|
-| Before | `origin/main` `9772fc8` 的客户端树（与 `07e87bd` 相同；PR #198 只改宿主/文档/协议路由） | `E42DBC000620E1205C63EC2D1AEE86416A9F03A6EA488DDE624F15D60DAB4FC7` | 162,104,603 B |
-| After | 本 PR 的客户端提交（合并 PR #198 后客户端树不变；PR head 见 PR） | `EFDF1C3F32E7606480D6C9F140520E0C10EDA106AAC3096F669C328235929525` | 162,117,467 B |
+| Before | 由 `origin/main` `07e87bd` 构建（本变更之前的聊天客户端树；`9772fc8`/`f3b8a99` 的聊天/朗读相关文件与之相同） | `E42DBC000620E1205C63EC2D1AEE86416A9F03A6EA488DDE624F15D60DAB4FC7` | 162,104,603 B |
+| After | 由本 PR 的客户端提交构建（其后只合并 main #198/#199；#199 仅新增 companion 页面/设置入口，未改聊天与朗读组件） | `EFDF1C3F32E7606480D6C9F140520E0C10EDA106AAC3096F669C328235929525` | 162,117,467 B |
 
 两组 APK 均为 `flutter build apk --debug`，构建机同一 Windows x64 + Flutter 3.50.0 / Dart 3.14.0。
 
 ## 截图
 
-| 场景 | Before（`9772fc8`/`07e87bd` 客户端树） | After（本 PR） | 内容 |
+| 场景 | Before（`07e87bd` 客户端树） | After（本 PR 客户端） | 内容 |
 |---|---|---|---|
 | 本人 AI 私聊 | `before-main-07e87bd-chat.png` | `after-feature-chat.png` | 同一会话两条 AI 回复；After 在“收藏消息”上方新增“朗读”（喇叭图标）入口。Before 无该入口。 |
 
@@ -38,4 +38,9 @@
 - 朗读按钮出现条件：Android 播放通道可用 + 宿主 `vendor-status` 为已配置 + 该消息来自当前账号拥有的
   AI（`GET /accounts/me/ai` 中 `disabled=false`）+ 纯文本、未撤回、非本人发送。
 - 本证据为**模拟器**级；未在 Android 真机验证音频输出、AEC/打断等通话链路，也未做 Windows 朗读播放。
+- 两组 APK 均早于 main #199（记忆陪伴）的客户端文件合并；#199 只新增 `features/companion/*` 页面与设置入口，未改
+  `chat_pane.dart`、朗读 DTO/runtime 与原生播放通道，故本页“同一会话/同滚动位置”的朗读入口对比仍成立。
+  若之后 main 改写聊天 UI，需要按新的 base 重新构建并重拍。
+- 对比基线：本 PR 的 base main 为 `f3b8a99`；截图 Before 使用 `07e87bd` 的聊天客户端树（见上表），
+  After 使用本 PR 的客户端提交（PR head 只多出 main #198/#199 合并提交与文档提交）。
   通话音视频管线、音色工作台写入、群语音房不在本切片。
