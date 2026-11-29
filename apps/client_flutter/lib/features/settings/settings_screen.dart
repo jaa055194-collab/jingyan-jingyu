@@ -9,7 +9,9 @@ import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/attachment_api.dart';
 import '../../net/device_sessions_api.dart';
+import '../../net/goals_api.dart';
 import '../../net/lifecycle_api.dart';
+import '../../net/own_ai_api.dart';
 import '../../platform/native_platform.dart';
 import '../../net/ai_config_write_api.dart';
 import '../../net/model_diagnostics_api.dart';
@@ -34,6 +36,7 @@ import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
 import '../diagnostics/module_test_panel.dart';
+import '../goals/goals_screen.dart';
 import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
@@ -301,6 +304,49 @@ class SettingsScreen extends StatelessWidget {
           runtime: shell,
           ai: ai,
           interaction: interaction,
+        ),
+      ),
+    );
+  }
+
+  /// Opens the CR-06 shared-goal surface. The screen owns its honest unbound
+  /// state, so the entry stays visible even without a live connection.
+  void _openGoals(BuildContext context) {
+    final shell = model;
+    final runtime = shell is ClientRuntime ? shell : null;
+    final connection = runtime?.connection;
+    final owner = shell.connectedAccountId;
+    final sessionBound = shell.authenticated && !shell.locked;
+    final canRead = sessionBound && connection != null && owner != null;
+    final goalsApi = canRead ? GoalsApi(connection) : null;
+    final ownAiApi = canRead ? OwnAiApi(connection) : null;
+    final sessionChanges = sessionBound ? runtime : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GoalsScreen(
+          ownAccountId: owner,
+          sessionContext: sessionChanges == null
+              ? null
+              : () => runtime!.ownAiSessionContext,
+          sessionChanges: sessionChanges,
+          loadGoals: goalsApi?.list,
+          loadSubjects: ownAiApi == null
+              ? null
+              : () async => [
+                  for (final ai in await ownAiApi.list())
+                    if (!ai.disabled)
+                      GoalSubject(
+                        accountId: ai.accountId,
+                        displayName: ai.displayName,
+                      ),
+                ],
+          createGoal: goalsApi?.create,
+          setArchived: goalsApi == null
+              ? null
+              : (goalId, archived) =>
+                    goalsApi.setArchived(goalId, archived: archived),
+          checkIn: goalsApi?.checkIn,
+          undoCheck: goalsApi?.undoCheck,
         ),
       ),
     );
@@ -978,6 +1024,26 @@ class SettingsScreen extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAiConfig(context),
+            ),
+            const Divider(height: 32),
+            const JySectionHeader(title: '创作与陪伴'),
+            const Text('共同目标（每日习惯打卡）由宿主记录；本片不含 AI 教练提醒、每周复盘、目标拆解或系统通知。'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-goals'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.flag_outlined),
+                  title: const Text('共同目标'),
+                  subtitle: const Text('每日习惯打卡 · 与你的 AI 一起坚持'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openGoals(context),
+                ),
+              ],
             ),
             const Divider(height: 32),
             ..._ownAiSection(context),
