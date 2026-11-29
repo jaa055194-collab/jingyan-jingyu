@@ -45,7 +45,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, isNull);
       expect(runtime.draft, _typed);
-      expect(_draftIn(await runtime.storage.read(), _group), _typed);
+      expect(_draftIn((await runtime.storage.read())!, _group), _typed);
       expect(host.texts, [_text]);
 
       await runtime.sendMessage();
@@ -76,7 +76,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, isNull);
       expect(runtime.draft, _typed);
-      expect(_draftIn(await runtime.storage.read(), _group), _typed);
+      expect(_draftIn((await runtime.storage.read())!, _group), _typed);
       expect(runtime.shell.outbox.items.map((item) => item.body['text']), [
         _text,
       ]);
@@ -102,7 +102,7 @@ void main() {
       expect(runtime.error, isNotNull);
       expect(runtime.draft, _text);
       expect(runtime.queuedCount, 0);
-      expect(_draftIn(await runtime.storage.read(), _group), _text);
+      expect(_draftIn((await runtime.storage.read())!, _group), _text);
       expect(host.texts, isEmpty);
     });
 
@@ -123,7 +123,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, isNotNull);
       expect(runtime.draft, _typed);
-      expect(_draftIn(await runtime.storage.read(), _group), _typed);
+      expect(_draftIn((await runtime.storage.read())!, _group), _typed);
       expect(runtime.queuedCount, 0);
       expect(host.texts, isEmpty);
     });
@@ -145,7 +145,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, isNotNull);
       expect(runtime.draft, _text);
-      expect(_draftIn(await runtime.storage.read(), _group), _text);
+      expect(_draftIn((await runtime.storage.read())!, _group), _text);
       expect(runtime.queuedCount, 0);
     });
   });
@@ -169,7 +169,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, isNull);
       expect(runtime.draft, _typed);
-      expect(_draftIn(await runtime.storage.read(), _group), _typed);
+      expect(_draftIn((await runtime.storage.read())!, _group), _typed);
       expect(host.texts, [_text]);
     });
 
@@ -208,7 +208,7 @@ void main() {
       await _barrier(runtime);
       expect(runtime.error, contains('仍保留待发送'));
       expect(runtime.draft, _typed);
-      expect(_draftIn(await runtime.storage.read(), _group), _typed);
+      expect(_draftIn((await runtime.storage.read())!, _group), _typed);
       expect(host.texts, isEmpty);
     });
 
@@ -247,7 +247,7 @@ void main() {
         await _mention(runtime);
         expect(runtime.error, isNull);
         expect(runtime.draft, isEmpty);
-        expect(_draftIn(await runtime.storage.read(), _group), isEmpty);
+        expect(_draftIn((await runtime.storage.read())!, _group), isEmpty);
         expect(host.texts, [_text], reason: 'the retry sends the mention once');
       },
     );

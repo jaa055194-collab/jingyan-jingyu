@@ -16,6 +16,7 @@ import '../data/account_snapshots.dart';
 import '../data/android_private_ai_vault.dart';
 import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
+import '../data/vault_blob_store.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../net/account_auth.dart';
@@ -37,6 +38,13 @@ import 'conversation_mapping.dart';
 import 'shell_view_model.dart';
 
 class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
+  ClientRuntime({VaultRecordStore? localVault})
+    : _localVault =
+          localVault ??
+          (Platform.isAndroid
+              ? const AndroidPrivateAiVaultRecordStore()
+              : null);
+
   @override
   final foregroundMessageActivity = Platform.isWindows
       ? ForegroundMessageActivity()
@@ -46,7 +54,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final authenticator = AccountAuthenticator();
   late Directory _dataRoot;
   bool _dataRootReady = false;
-  late FilePersistence _settingsStorage;
+
+  /// Android stores device-local account/guest/settings state in the existing
+  /// Keystore-backed vault. Other platforms keep the file adapter for the
+  /// Windows client and the Flutter test harness.
+  final VaultRecordStore? _localVault;
+  late ClientPersistence _settingsStorage;
   Future<void>? _refreshWork;
   // A completed refresh also supersedes visibility seen by an earlier shortcut.
   int _refreshGeneration = 0;
@@ -68,7 +81,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   String? _shareNotice;
   Object _shareEpoch = Object();
   _ShareInteractionContext? _shareContext;
-  late FilePersistence storage;
+  late ClientPersistence storage;
+
+  /// The plain file adapter, when this device is not using the Android vault.
+  /// Test helpers use the path for isolation checks; production code does not
+  /// depend on a file being present behind [storage].
+  FilePersistence? get storageFile =>
+      storage is FilePersistence ? storage as FilePersistence : null;
   late ClientShellController shell;
   late AppLockController appLock;
   late ConversationConsentController consent;
@@ -1388,13 +1407,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _dataRootReady = true;
       // App lock and presentation preferences are device-wide. Message state
       // and consent are isolated per authenticated host/account/device.
-      _settingsStorage = FilePersistence(File('$directory/settings.json'));
-      await _migrateSettings();
+      _settingsStorage = await _openDeviceSettings();
+      final storedSettings =
+          await _settingsStorage.read() ?? const <String, Object?>{};
+      await _migrateSettings(storedSettings.isNotEmpty);
       if (!_current(generation)) return;
       preferences =
-          (await _settingsStorage.read())['preferences']
-              as Map<String, Object?>? ??
-          {};
+          storedSettings['preferences'] as Map<String, Object?>? ?? {};
       appLock = _OwnAiEpochAppLock(
         persistence: _settingsStorage,
         auth: native,
@@ -1407,7 +1426,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       );
       await appLock.initialize();
       final guest = await _prepareSnapshot(
-        FilePersistence(File('$directory/guest.json')),
+        await _openGuestSnapshot(),
         null,
         generation,
       );
@@ -1426,6 +1445,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           final credentials = ClientCredentials.fromJson(decoded);
           final snapshot = await AccountSnapshots(
             _dataRoot,
+            vault: _localVault,
           ).open(credentials.host, credentials.accountId, credentials.deviceId);
           final prepared = await _prepareSnapshot(
             snapshot,
@@ -1479,11 +1499,49 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     super.notifyListeners();
   }
 
-  Future<void> _migrateSettings() async {
-    if (await _settingsStorage.file.exists() ||
-        await File('${_settingsStorage.file.path}.bak').exists()) {
-      return;
+  Future<ClientPersistence> _openDeviceSettings() => _openEncryptedOrPlain(
+    File('${_dataRoot.path}/settings.json'),
+    blobKey: 'device-settings',
+  );
+
+  Future<ClientPersistence> _openGuestSnapshot() => _openEncryptedOrPlain(
+    File('${_dataRoot.path}/guest.json'),
+    blobKey: 'guest-snapshot',
+  );
+
+  /// On Android the returned store is the Keystore vault; a pre-existing
+  /// plaintext snapshot is migrated and deleted after the encrypted write
+  /// succeeds. Other platforms keep the existing file adapter.
+  Future<ClientPersistence> _openEncryptedOrPlain(
+    File legacyFile, {
+    required String blobKey,
+  }) async {
+    final vault = _localVault;
+    if (vault == null) return FilePersistence(legacyFile);
+    final secure = VaultClientPersistence(
+      VaultBlobStore(vault),
+      blobKey: blobKey,
+    );
+    final backup = File('${legacyFile.path}.bak');
+    if (await legacyFile.exists() || await backup.exists()) {
+      final plaintext = await FilePersistence(legacyFile).read();
+      if (plaintext.isNotEmpty) await secure.write(plaintext);
+      try {
+        await legacyFile.delete();
+      } on FileSystemException {
+        // The encrypted copy exists; retry the cleanup on a later open.
+      }
+      try {
+        await backup.delete();
+      } on FileSystemException {
+        // Same best-effort cleanup as above.
+      }
     }
+    return secure;
+  }
+
+  Future<void> _migrateSettings(bool exists) async {
+    if (exists) return;
     final legacy = await FilePersistence(File('${_dataRoot.path}/client.json'))
         .read();
     final oldLock = legacy['appLock'];
@@ -1617,7 +1675,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   Future<_PreparedSnapshot> _prepareSnapshot(
-    FilePersistence snapshot,
+    ClientPersistence snapshot,
     ClientCredentials? credentials,
     int generation,
   ) async {
@@ -1655,7 +1713,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await next.initialize();
       await nextConsent.initialize();
-      final saved = await snapshot.read();
+      final saved = await snapshot.read() ?? const <String, Object?>{};
       return _PreparedSnapshot(
         snapshot,
         next,
@@ -1821,7 +1879,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ]);
     await clear;
     final guest = await _prepareSnapshot(
-      FilePersistence(File('${_dataRoot.path}/guest.json')),
+      await _openGuestSnapshot(),
       null,
       generation,
     );
@@ -2102,8 +2160,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await _refreshWork;
       if (!_current(generation)) return;
       if (_selected != null) await shell.saveDraft(_selected!, _draft);
-      final snapshot = await AccountSnapshots(_dataRoot)
-          .open(credentials.host, credentials.accountId, credentials.deviceId);
+      final snapshot = await AccountSnapshots(
+        _dataRoot,
+        vault: _localVault,
+      ).open(credentials.host, credentials.accountId, credentials.deviceId);
       prepared = await _prepareSnapshot(snapshot, credentials, generation + 1);
       if (!_current(generation)) return;
       // Snapshot decoding must succeed before replacing protected credentials.
@@ -3267,7 +3327,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   ];
 
   /// Copies the picked file into private storage and persists one queue row.
-  /// The local copy is removed if the checkpoint fails or the session changes.
+  /// On Android the bytes go into the Keystore vault; other platforms keep the
+  /// existing private file. The local copy is removed if the checkpoint fails
+  /// or the session changes.
   Future<void> _stageOfflineAttachment(
     _AttachmentDraft draft,
     FileAttachmentContent content,
@@ -3277,11 +3339,36 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final localId =
         'a${DateTime.now().microsecondsSinceEpoch}-${++_pendingAttachmentSequence}';
     final fileName = '$localId.bin';
+    final vaultKey = _localVault == null ? null : 'pending-attachment|$localId';
     File? copied;
+    var blobWritten = false;
+    Future<void> cleanup() async {
+      if (blobWritten) {
+        try {
+          await VaultBlobStore(_localVault!).remove(vaultKey!);
+        } catch (_) {}
+      }
+      if (copied != null) {
+        try {
+          await copied.delete();
+        } catch (_) {}
+      }
+    }
+
     try {
-      final directory = Directory(_pendingAttachmentDirectory);
-      await directory.create(recursive: true);
-      copied = await File(content.path).copy('${directory.path}/$fileName');
+      if (vaultKey != null) {
+        final bytes = await File(content.path).readAsBytes();
+        if (bytes.length != content.size ||
+            sha256.convert(bytes).toString() != content.sha256) {
+          throw const FormatException('所选文件在读取时发生变化');
+        }
+        await VaultBlobStore(_localVault!).write(vaultKey, bytes);
+        blobWritten = true;
+      } else {
+        final directory = Directory(_pendingAttachmentDirectory);
+        await directory.create(recursive: true);
+        copied = await File(content.path).copy('${directory.path}/$fileName');
+      }
       final row = PendingAttachment(
         localId: localId,
         conversationId: draft.conversationId,
@@ -3291,6 +3378,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         size: content.size,
         sha256: content.sha256,
         fileName: fileName,
+        vaultKey: vaultKey,
         queuedAt: DateTime.now().toUtc(),
       );
       final next = [..._pendingAttachments, row];
@@ -3301,17 +3389,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         try {
           await _persistPendingAttachments(sessionShell, _pendingAttachments);
         } catch (_) {}
-        await copied.delete();
+        await cleanup();
         return;
       }
       _pendingAttachments = next;
       notifyListeners();
     } catch (_) {
-      if (copied != null) {
-        try {
-          await copied.delete();
-        } catch (_) {}
-      }
+      await cleanup();
       throw const FormatException('附件保存失败，未发送');
     }
   }
@@ -3350,14 +3434,32 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
       var row = pending;
       if (!row.uploaded) {
-        final FileAttachmentContent content;
+        final AttachmentContentSource content;
         try {
-          content = await FileAttachmentContent.load(
-            _pendingAttachmentPath(row),
-            kind: row.kind,
-            displayName: row.displayName,
-            declaredMime: row.mime,
-          );
+          final vaultKey = row.vaultKey;
+          if (vaultKey != null) {
+            final vault = _localVault;
+            if (vault == null) throw const FormatException('加密库不可用');
+            final bytes = await VaultBlobStore(vault).read(vaultKey);
+            if (bytes == null ||
+                bytes.length != row.size ||
+                sha256.convert(bytes).toString() != row.sha256) {
+              throw const FormatException('待发附件校验失败');
+            }
+            content = InjectedBytesContent(
+              kind: row.kind,
+              mime: row.mime,
+              sha256: row.sha256,
+              bytes: bytes,
+            );
+          } else {
+            content = await FileAttachmentContent.load(
+              _pendingAttachmentPath(row),
+              kind: row.kind,
+              displayName: row.displayName,
+              declaredMime: row.mime,
+            );
+          }
         } catch (_) {
           await _markPendingFailed(sessionShell, row);
           if (!current()) return;
@@ -3434,9 +3536,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (!current()) return;
       _pendingAttachments = remaining;
       notifyListeners();
-      try {
-        await File(_pendingAttachmentPath(row)).delete();
-      } catch (_) {}
+      await _deletePendingAttachmentBytes(row);
       // The row was removed, so the next one is at the same [index].
     }
   }
@@ -3485,6 +3585,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!identical(shell, sessionShell)) return;
     _pendingAttachments = next;
     notifyListeners();
+    await _deletePendingAttachmentBytes(pending);
+  }
+
+  Future<void> _deletePendingAttachmentBytes(PendingAttachment pending) async {
+    final vaultKey = pending.vaultKey;
+    final vault = _localVault;
+    if (vaultKey != null && vault != null) {
+      try {
+        await VaultBlobStore(vault).remove(vaultKey);
+      } catch (_) {}
+      return;
+    }
     try {
       await File(_pendingAttachmentPath(pending)).delete();
     } catch (_) {}
@@ -3715,7 +3827,7 @@ class _PreparedSnapshot {
     this.conversations,
     this.pendingAttachments,
   );
-  final FilePersistence storage;
+  final ClientPersistence storage;
   final ClientShellController shell;
   final ConversationConsentController consent;
   final HostConnection? transport;

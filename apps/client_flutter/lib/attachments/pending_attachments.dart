@@ -29,6 +29,7 @@ class PendingAttachment {
     this.attempts = 0,
     this.attachmentId,
     this.failed = false,
+    this.vaultKey,
   });
 
   final String localId;
@@ -50,6 +51,10 @@ class PendingAttachment {
   /// A local file or permanent host refusal; automatic retry stops.
   final bool failed;
 
+  /// Android-only: the encrypted-blob key holding the attachment bytes. Null
+  /// on platforms that stage a plain file in [fileName].
+  final String? vaultKey;
+
   bool get uploaded => attachmentId != null && attachmentId!.isNotEmpty;
 
   PendingAttachment copyWith({
@@ -69,6 +74,7 @@ class PendingAttachment {
     attempts: attempts ?? this.attempts,
     attachmentId: attachmentId ?? this.attachmentId,
     failed: failed ?? this.failed,
+    vaultKey: vaultKey,
   );
 
   Map<String, Object?> toJson() => {
@@ -84,6 +90,7 @@ class PendingAttachment {
     'attempts': attempts,
     if (attachmentId != null) 'attachmentId': attachmentId,
     if (failed) 'failed': true,
+    if (vaultKey != null) 'vaultKey': vaultKey,
   };
 
   /// Returns null for a malformed row; the caller drops only that row.
@@ -101,6 +108,7 @@ class PendingAttachment {
     final attempts = raw['attempts'];
     final attachmentId = raw['attachmentId'];
     final failed = raw['failed'];
+    final vaultKey = raw['vaultKey'];
     if (localId is! String || localId.isEmpty || localId.length > 120) {
       return null;
     }
@@ -130,6 +138,10 @@ class PendingAttachment {
       return null;
     }
     if (failed != null && failed is! bool) return null;
+    if (vaultKey != null &&
+        (vaultKey is! String || vaultKey.isEmpty || vaultKey.length > 200)) {
+      return null;
+    }
     return PendingAttachment(
       localId: localId,
       conversationId: conversationId,
@@ -143,6 +155,7 @@ class PendingAttachment {
       attempts: attempts,
       attachmentId: attachmentId as String?,
       failed: failed == true,
+      vaultKey: vaultKey as String?,
     );
   }
 }

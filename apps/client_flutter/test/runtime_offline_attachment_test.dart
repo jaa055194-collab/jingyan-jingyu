@@ -2,12 +2,30 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
+import 'package:client_flutter/data/vault_blob_store.dart';
 import 'package:client_flutter/platform/native_platform.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'runtime_auth_test.dart' show Fixture;
+
+class _MemoryVault implements VaultRecordStore {
+  final records = <String, Map<String, Object?>>{};
+
+  @override
+  Future<Map<String, Object?>?> readRecord(String scope) async =>
+      records[scope] == null
+      ? null
+      : Map<String, Object?>.from(records[scope]!);
+
+  @override
+  Future<void> writeRecord(String scope, Map<String, Object?> record) async =>
+      records[scope] = Map<String, Object?>.from(record);
+
+  @override
+  Future<void> removeRecord(String scope) async => records.remove(scope);
+}
 
 const _group = 'offline-image-group';
 const _imageBytes = <int>[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -35,14 +53,14 @@ class _Host {
     return host;
   }
 
-  Future<ClientRuntime> open() async {
-    final runtime = ClientRuntime();
-    addTearDown(runtime.dispose);
-    await runtime.initialize();
-    runtime.reconnect?.cancel();
-    await runtime.refreshConversations();
-    expect(runtime.authenticated, isTrue);
-    return runtime;
+  Future<ClientRuntime> open({ClientRuntime? runtime}) async {
+    final opened = runtime ?? ClientRuntime();
+    addTearDown(opened.dispose);
+    await opened.initialize();
+    opened.reconnect?.cancel();
+    await opened.refreshConversations();
+    expect(opened.authenticated, isTrue);
+    return opened;
   }
 
   /// Writes a synthetic image and points the existing native picker channel at
@@ -232,4 +250,51 @@ void main() {
       );
     },
   );
+
+  test('Android vault keeps pending image bytes out of plain files', () async {
+    final host = await _Host.start();
+    final picked = await host.usePicker('vault.png');
+    final vault = _MemoryVault();
+    final first = await host.open(runtime: ClientRuntime(localVault: vault));
+    await first.selectConversation(_group);
+    await first.setAiConsent(true);
+
+    host.online = false;
+    await first.refreshConversations();
+    expect(first.online, isFalse);
+    await first.attachFile('image');
+    await first.sendSelectedAttachment();
+    expect(first.error, isNull);
+    expect(first.queuedCount, 1);
+    expect(first.messages.single.status, '等待补传');
+    expect(await picked.exists(), isFalse, reason: 'picker copy is released');
+    final pendingDirectory = Directory(
+      '${host.fixture.root.path}/pending_attachments',
+    );
+    expect(
+      !pendingDirectory.existsSync() ||
+          pendingDirectory.listSync().whereType<File>().isEmpty,
+      isTrue,
+      reason: 'vault mode must not write a plaintext attachment copy',
+    );
+    expect(vault.records, isNotEmpty);
+    first.dispose();
+
+    final second = await host.open(runtime: ClientRuntime(localVault: vault));
+    expect(second.online, isFalse);
+    await second.selectConversation(_group);
+    expect(second.queuedCount, 1);
+    expect(second.messages.single.text, contains('vault.png'));
+
+    host.online = true;
+    await second.refreshConversations();
+    expect(host.uploads, hasLength(1));
+    expect(host.messagePosts, 1);
+    expect(second.queuedCount, 0);
+    expect(
+      !pendingDirectory.existsSync() ||
+          pendingDirectory.listSync().whereType<File>().isEmpty,
+      isTrue,
+    );
+  });
 }

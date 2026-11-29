@@ -11,6 +11,7 @@ PendingAttachment _row({
   int attempts = 0,
   String? attachmentId,
   bool failed = false,
+  String? vaultKey,
 }) => PendingAttachment(
   localId: localId,
   conversationId: conversationId,
@@ -24,6 +25,7 @@ PendingAttachment _row({
   attempts: attempts,
   attachmentId: attachmentId,
   failed: failed,
+  vaultKey: vaultKey,
 );
 
 void main() {
@@ -38,6 +40,7 @@ void main() {
         attempts: 2,
         attachmentId: 'attachment-1',
         failed: true,
+        vaultKey: 'pending-attachment|a-2',
       ),
     ]);
     final decoded = decodePendingAttachments(encoded);
@@ -45,6 +48,7 @@ void main() {
     expect(decoded.last.attachmentId, 'attachment-1');
     expect(decoded.last.failed, isTrue);
     expect(decoded.last.attempts, 2);
+    expect(decoded.last.vaultKey, 'pending-attachment|a-2');
   });
 
   test('unknown versions and damaged rows are ignored', () {
@@ -55,8 +59,9 @@ void main() {
         _row().toJson(),
         {..._row(localId: 'a-2').toJson(), 'sha256': 'bad'},
         {..._row(localId: 'a-3').toJson(), 'kind': 'voice'},
+        {..._row(localId: 'a-4').toJson(), 'vaultKey': ''},
         _row().toJson(), // duplicate local id
-        {'localId': 'a-4'},
+        {'localId': 'a-5'},
       ],
     });
     expect(decoded.map((row) => row.localId), ['a-1']);

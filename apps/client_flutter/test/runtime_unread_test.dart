@@ -331,7 +331,7 @@ void main() {
       await runtime.setAppLock(true, '1234');
       expect(runtime.appLockEnabled, isTrue);
       expect(runtime.locked, isFalse);
-      final shellFile = runtime.storage.file;
+      final shellFile = runtime.storageFile!.file;
       // Hold the ack response so the lock lands while the receipt is genuinely
       // in flight; `acks` records it, so this is not vacuous.
       host.beforeAckReply = () async {
