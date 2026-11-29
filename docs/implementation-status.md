@@ -115,12 +115,18 @@ ContextualChat内部组合已将当前加密人格卡→固定system上下文→
 
 22项memory/SQLite契约、默认宿主HTTP/鉴权、重启、升级无默认且保留persona/life、CHECK、同owner多profile、时间损坏和回滚测试通过，相关分析clean。独立源review无Critical/Important；两Minor（时间溢出及承诺覆盖）已回归修正。这只保存显式选择，不执行L0任务取消、实际回复、好友同意或L4开关/多轮权限，不宣称完整FR43/AC04。
 
-## 规则生活心跳（内部能力）
+## 规则生活心跳（默认装配）
 
-可选Migration602与LifeEngine要求显式gap阈值、注入规则selector与Clock，不新建timer、不调LLM、不发主动消息。每60秒至多一条实际活动，持久化cadence，恢复只记一条gap而不补造离线活动；结构化状态/枚举SQL检查，没有自由正文。当前operator/active AI每次同Tx核验，记录ID可供后续S1证据引用。13项定向测试通过；未挂生产调度、L0/静默窗与主动行为未实现。
+可选Migration602与LifeEngine要求显式gap阈值、注入规则selector与Clock，不新建timer、不调LLM、不发主动消息。每60秒至多一条实际活动，持久化cadence，恢复只记一条gap而不补造离线活动；结构化状态/枚举SQL检查，没有自由正文。当前operator/active AI每次同Tx核验，记录ID可供后续S1证据引用。13项定向上游测试通过。
+
+阶段一已把该引擎默认装配：`LifeModule` 每60s对所有 canonical owner↔AI 对 tick（存储/身份失败只跳过该对），`lifeMigrations`(602) 加入默认迁移列表；`defaultLifeRuleSelector` 以注入Random的纯规则在15项活动库内维护活动/位置/能量/情绪/presence/专注（默认本地UTC+8，未接逐owner时区）；新增Migration611水位表与 `LifePersonaSync`，用AI账号身份经既有PersonaService.selfIterate 只写P2（当前心情/能量/近期关注话题，证据=activity id），每AI最多30分钟一次；`GET /api/v1/ai-profiles/{aiId}/life` 返回本人AI的state与最近≤20条机器记录（跨owner 404/匿名401/坏ID400），gap记录不携带活动状态。`life_rules_test` 6项与 `brain_liveness_host_test` 生活/gap/P2 3项通过；无LLM生活节点、主动消息、静默窗/预算接线、客户端生活面、真机与逐owner时区，AC-09仍为部分（REQ-070）。
+
+## AI 活人感默认装配（阶段一，FR-46/47）
+
+默认 `BrainLivenessModule`（name `brain`）注册 `BrainLivenessSettings`/`OwnerReplyLiveness` 并挂载 `GET/PUT /api/v1/ai-profiles/{aiId}/liveness`（真实bearer/设备/账号同事务复核，CAS revision，缺失行=产品默认开，跨owner 404/匿名401/坏输入400）；Migration610只存两个布尔开关与revision。本人AI私聊自动回复链（`OwnerAiDirectReplyObserver` 可选liveness，无注入时行为不变）现支持：简单消息命中内置通用梗层（12条）由S1直答、S2调用数0、`source=s1`；复杂消息在既有fresh/绑定/记忆/预算链通过后追加中性S1衬垫（`嗯……`）→1–4s拟人延迟→单轮领域卡组（≤500码点，含人格P1立场）注入S2 system；衬垫不是attempt的reply，模型失败时attempt如实失败且最多留衬垫；领域卡上下文超额时本地校验失败的调用不带卡重试一次（未计量）。卡组不写消息历史。`brain_owner_liveness_test` 7项、`brain_liveness_host_test` 5项与既有brain单测通过。仍缺用户/圈内/个人梗持久化与共享、提议收件箱（FR-56）、embedding语义命中、operator领域卡/RSS维护、群聊S2、S1计费、预算观、客户端开关UI与真实provider/真机；AC-33/34仍为部分（REQ-069）。
 
 ## 明确未完成
 
 M03/M04仍缺群管理员角色、AI好友预授权/群自动发言接线、朋友圈/话题/共享相册、闪照、实时WebSocket、客户端读位点同步/跨端未读；消息撤回/编辑/定时仅完成服务端能力，无客户端入口与定时“未发出”通知。本轮已补：收藏专用盲索引、附件上传与文本类内容提取（服务端）、客户端本地索引纯 Dart 能力。仍未完成：真实二进制正文抽取（PDF/DOCX）、附件与消息发送/UI 接线、8MiB 流式上传适配、客户端本地索引接入 M11 外壳。
 
-M05剩余模型调用链、M06人格记忆、M07快慢脑、M08语音通话、M09创造性功能、M10世界、M12其余与M13全量验收尚未交付。M11由独立PR #8推进，不能把该草案视为已通过Android/Windows验收。当前不具备完整AI聊天产品的使用条件。
+M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关于我/日记/约定/时间线/重生成/提议收件箱）、M07快慢脑其余（用户梗库/提议收件箱/预算观/群S2/S1计费）、M08语音通话、M09创造性功能、M10世界、M12其余与M13全量验收尚未交付。阶段一已默认装配本人私聊的S1/S2衬垫/节奏/梗+S2领域卡，以及60s规则生活心跳/P2联动/只读生活面（REQ-069/070），但不构成 M07/M06 全量或完整AI聊天产品。M11由独立PR #8推进，不能把该草案视为已通过Android/Windows验收。
