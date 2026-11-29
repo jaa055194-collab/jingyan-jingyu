@@ -1595,17 +1595,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (item is! Map) continue;
       final id = item['id'];
       final title = item['title'];
-      if (id is! String || id.isEmpty || !seen.add(id)) continue;
+      if (id is! String || id.isEmpty) continue;
       if (title is! String || title.isEmpty) continue;
+      if (!seen.add(id)) continue;
       final kind = item['kind'];
       final owner = item['ownerAccountId'];
-      final preview = item['preview'];
       final lastActivity = item['lastActivityAt'];
       rows.add(
         ShellConversation(
           id: id,
           title: title,
-          preview: preview is String ? preview : '',
           kind: kind is String && kind.isNotEmpty ? kind : 'unknown',
           ownerAccountId: owner is String && owner.isNotEmpty ? owner : null,
           lastActivityAt: lastActivity is String
@@ -1626,7 +1625,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         {
           'id': conversation.id,
           'title': conversation.title,
-          'preview': conversation.preview,
           'kind': conversation.kind,
           if (conversation.ownerAccountId != null)
             'ownerAccountId': conversation.ownerAccountId,
@@ -1904,20 +1902,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         Routes.directConversations,
       );
       if (!_canSync(generation, epoch)) return;
-      final conversations = mapConversations(
-        groups: list['conversations'],
-        directs: direct['conversations'],
-      );
+      final groups = list['conversations'];
+      final directs = direct['conversations'];
+      if (groups is! List || directs is! List) {
+        throw const FormatException('宿主会话列表响应无效');
+      }
+      final conversations = mapConversations(groups: groups, directs: directs);
       final previous = _cachedConversations;
       _conversations = conversations;
       if (!_sameConversations(previous, conversations)) {
         _conversationCacheStale = true;
       }
       if (_conversationCacheStale) {
-        _conversationCacheStale = !await _cacheConversations(
-          sessionShell,
-          conversations,
-        );
+        final cached = await _cacheConversations(sessionShell, conversations);
+        // A logout, lock or account switch during the write must not publish
+        // this session's list as the next one's.
+        if (!_canSync(generation, epoch)) return;
+        _conversationCacheStale = !cached;
         if (!_conversationCacheStale) {
           _cachedConversations = conversations;
         }
@@ -2033,7 +2034,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final clearingAttachment = _clearAttachmentSelection();
       _selected = null;
       _draft = '';
-      _conversations = [];
       _conversationsLoaded = false;
       _ownAiAccounts = [];
       _ownAiNotice = null;

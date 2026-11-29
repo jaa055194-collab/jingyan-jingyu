@@ -28,6 +28,8 @@ class _Host {
   _Host(this.fixture);
   final Fixture fixture;
   bool online = true;
+  bool offlineAfterLogin = false;
+  bool malformedConversations = false;
   List<Map<String, Object?>> groups = [
     {'id': _group, 'name': 'Group A', 'ownerAccountId': 'alice'},
   ];
@@ -62,6 +64,15 @@ class _Host {
     }
     if (request.method == 'POST') {
       final body = jsonDecode(await utf8.decoder.bind(request).join());
+      if (request.uri.path.endsWith('/auth/login')) {
+        await fixture.reply(request, {
+          'deviceId': 'phone',
+          'accessToken': 'access-secret',
+          'refreshToken': 'refresh-secret',
+        });
+        if (offlineAfterLogin) online = false;
+        return;
+      }
       if (request.uri.path == Routes.conversations) {
         final name = (body as Map)['name'] as String;
         final row = <String, Object?>{
@@ -99,7 +110,9 @@ class _Host {
       case Routes.hostInfo:
         return fixture.reply(request, {'error': 'forbidden'}, status: 403);
       case Routes.conversations:
-        return fixture.reply(request, {'conversations': groups});
+        return fixture.reply(request, {
+          'conversations': malformedConversations ? null : groups,
+        });
       case Routes.directConversations:
         return fixture.reply(request, {'conversations': directs});
       default:
@@ -152,6 +165,11 @@ void main() {
         _group,
         _direct,
       ]);
+      final restoredDirect = second.conversations.firstWhere(
+        (conversation) => conversation.id == _direct,
+      );
+      expect(restoredDirect.unread, 1);
+      expect(restoredDirect.lastActivityAt, DateTime.utc(2026, 11, 19));
       await second.selectConversation(_group);
       expect(
         second.messages.single.text,
@@ -229,5 +247,71 @@ void main() {
     final second = await host.open();
     expect(second.online, isFalse);
     expect(second.conversations, isEmpty);
+  });
+
+  test('a malformed duplicate row does not hide a valid cached row', () async {
+    final host = await _Host.start();
+    final first = await host.open();
+    first.dispose();
+    await writeClientSection(first.storage, 'conversations', {
+      'version': 1,
+      'items': [
+        {'id': _group, 'title': ''},
+        {'id': _group, 'title': 'Group A', 'kind': 'group'},
+        {'id': _direct, 'title': '私聊', 'kind': 'direct'},
+      ],
+    });
+
+    host.online = false;
+    final second = await host.open();
+    expect(second.conversations.map((conversation) => conversation.id), [
+      _group,
+      _direct,
+    ]);
+  });
+
+  test(
+    'a malformed host conversation list keeps the last good cache',
+    () async {
+      final host = await _Host.start();
+      final first = await host.open();
+      expect(first.conversations, isNotEmpty);
+      first.dispose();
+
+      host.malformedConversations = true;
+      final second = await host.open();
+      expect(second.online, isFalse);
+      expect(second.conversations.map((conversation) => conversation.id), [
+        _group,
+        _direct,
+      ]);
+    },
+  );
+
+  test('a failed refresh after login keeps the restored cache', () async {
+    final host = await _Host.start();
+    final first = await host.open();
+    expect(first.conversations, isNotEmpty);
+    first.dispose();
+
+    host.fixture.secure = null;
+    host.offlineAfterLogin = true;
+    final runtime = ClientRuntime();
+    addTearDown(runtime.dispose);
+    await runtime.initialize();
+    runtime.reconnect?.cancel();
+    await runtime.connectHost(
+      host.fixture.origin,
+      '',
+      accountId: 'alice',
+      password: 'pw',
+      deviceName: 'phone',
+    );
+    expect(runtime.authenticated, isTrue);
+    expect(runtime.online, isFalse);
+    expect(
+      runtime.conversations.map((conversation) => conversation.id),
+      contains(_group),
+    );
   });
 }
