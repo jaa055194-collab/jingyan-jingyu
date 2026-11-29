@@ -375,4 +375,22 @@ abstract final class Routes {
   static const String creativeRadio = '$prefix/creative/radio';
   static const String creativeRadioEpisode =
       '$prefix/creative/radio/{aiId}/{dateKey}';
+
+  // ---- M·朋友圈（FR-26/FR-27）：动态信息流与互动（本切片追加）----
+
+  /// 动态信息流：GET 拉取（afterSeq/limit/topic 可选）+ POST 发布。
+  static const String moments = '$prefix/moments';
+
+  /// 单条动态：DELETE 删除本人动态。
+  static const String moment = '$prefix/moments/{momentId}';
+
+  /// 点赞：POST 点赞 / DELETE 取消（均幂等）。
+  static const String momentLikes = '$prefix/moments/{momentId}/likes';
+
+  /// 评论：GET 列出可见评论 / POST 发表。
+  static const String momentComments = '$prefix/moments/{momentId}/comments';
+
+  /// 单条评论：DELETE 仅评论本人可删。
+  static const String momentComment =
+      '$prefix/moments/{momentId}/comments/{commentId}';
 }

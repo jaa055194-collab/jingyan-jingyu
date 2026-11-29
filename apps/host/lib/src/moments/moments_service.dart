@@ -1,0 +1,711 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../audit/audit_log.dart';
+import '../storage/cipher.dart';
+import '../storage/database.dart';
+
+/// M·朋友圈（FR-26/FR-27）动态域服务。
+///
+/// 边界（本切片）：
+/// * 只有当前活跃人类账号可以发布、点赞与评论；AI 自主发动态与 AI 评论受
+///   operator 审批约束，尚未实现，这里 fail-closed 拒绝（403）并记录为缺口。
+/// * 可见性完全由服务端判定：`self` 仅作者；`friends` 作者或双向好友；`all`
+///   圈内任意活跃账号。任一方向的 `account_blocks` 都会让非作者不可见。
+/// * 正文/话题/评论正文使用既有 AES-GCM 列加密，AAD 绑定作者与实体 id；
+///   删除动态会级联删除话题/点赞/评论。`moment_seq` 计数器单调递增，删除
+///   不回收序号（FR-27）。
+/// * 审计只写 action/actor/target id（发布额外写 visibility），永远不含正文。
+/// * 失败关闭：任一加密列无法按 AAD 解密时整次读取返回 internal，不返回部分
+///   数据；不可见/他人资源统一 notFound，避免探测。
+class MomentService {
+  MomentService({
+    required Database database,
+    required ColumnCipher cipher,
+    required this.clock,
+    required Future<void> Function(Tx tx, AuditEntry entry) writeAudit,
+    String Function()? newId,
+  }) : _database = database,
+       _cipher = cipher,
+       _writeAudit = writeAudit,
+       _newId = newId ?? _randomId;
+
+  final Database _database;
+  final ColumnCipher _cipher;
+  final Clock clock;
+  final Future<void> Function(Tx tx, AuditEntry entry) _writeAudit;
+  final String Function() _newId;
+
+  /// 单条动态正文上限（与客户端一致）。
+  static const int maxTextLength = 2000;
+
+  /// 单条评论正文上限。
+  static const int maxCommentLength = 500;
+
+  /// 一条动态最多话题数。
+  static const int maxTopics = 5;
+
+  /// 单个话题长度上限。
+  static const int maxTopicLength = 30;
+
+  /// 信息流一页上限。
+  static const int maxLimit = 50;
+
+  /// 话题过滤时最多扫描的可见候选行数（有界，不做全表解密扫描）。
+  static const int maxTopicScan = 200;
+
+  static const Set<String> _visibilities = {'self', 'friends', 'all'};
+
+  static String _randomId() {
+    final random = Random.secure();
+    return base64UrlEncode(
+      List.generate(24, (_) => random.nextInt(256)),
+    ).replaceAll('=', '');
+  }
+
+  Result<T> _invalid<T>() => err(FailureCode.invalidArgument, 'Invalid moment');
+  Result<T> _notFound<T>() => err(FailureCode.notFound, 'Not found');
+  Result<T> _undecodable<T>() =>
+      err(FailureCode.internal, 'Stored moment cannot be decoded');
+
+  bool _validId(String value) {
+    try {
+      validateId(value);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  String? _cleanTopic(String raw) {
+    final topic = raw.trim();
+    if (topic.isEmpty || topic.length > maxTopicLength) return null;
+    return topic;
+  }
+
+  Result<List<String>> _normalizeTopics(List<String> raw) {
+    if (raw.length > maxTopics) return _invalid();
+    final seen = <String>{};
+    final topics = <String>[];
+    for (final value in raw) {
+      final topic = _cleanTopic(value);
+      if (topic == null || !seen.add(topic)) return _invalid();
+      topics.add(topic);
+    }
+    return Ok(List<String>.unmodifiable(topics));
+  }
+
+  String _momentAad(String author, String momentId) =>
+      'moments:body:$author:$momentId';
+
+  String _topicAad(String momentId, int ordinal) =>
+      'moments:topic:$momentId:$ordinal';
+
+  String _commentAad(String author, String commentId) =>
+      'moment_comments:body:$author:$commentId';
+
+  /// 活跃账号（人类，或 operator 仍活跃的 AI）。本来就是可见性判定的一部分：
+  /// 停用账号与失主 AI 既不能读写，也不能作为作者出现在信息流。
+  Future<({String kind, String displayName})?> _activeAccount(
+    Tx tx,
+    String accountId,
+  ) async {
+    if (!_validId(accountId)) return null;
+    final rows = await tx.query(
+      '''
+SELECT a.kind, a.display_name FROM account a
+WHERE a.id=? AND a.disabled=0 AND (a.kind='human' OR EXISTS (
+  SELECT 1 FROM ai_operator o JOIN account h ON h.id=o.operator_id
+  WHERE o.ai_id=a.id AND h.kind='human' AND h.disabled=0))
+''',
+      [accountId],
+    );
+    if (rows.isEmpty) return null;
+    return (
+      kind: rows.single['kind'] as String,
+      displayName: rows.single['display_name'] as String,
+    );
+  }
+
+  /// 写操作只允许活跃人类账号；AI 自主互动尚未实现，fail-closed。
+  Future<Result<({String kind, String displayName})>> _writer(
+    Tx tx,
+    String accountId,
+  ) async {
+    if (!_validId(accountId)) return _invalid();
+    final account = await _activeAccount(tx, accountId);
+    if (account == null) return _notFound();
+    if (account.kind != 'human') {
+      return err(
+        FailureCode.forbidden,
+        'AI autonomous moments are not implemented',
+      );
+    }
+    return Ok(account);
+  }
+
+  Future<int> _nextSeq(Tx tx) async {
+    await tx.execute(
+      "UPDATE moment_seq SET next_seq = next_seq + 1 WHERE id = 'moment'",
+    );
+    final rows = await tx.query(
+      "SELECT next_seq - 1 AS seq FROM moment_seq WHERE id = 'moment'",
+    );
+    return rows.single['seq'] as int;
+  }
+
+  /// 单条动态对该查看者是否可见。作者本人始终可见（仍要求作者活跃）；
+  /// 其余可见性按 self/friends/all + 双向拉黑判定。
+  Future<Map<String, Object?>?> _visibleMoment(
+    Tx tx,
+    String viewer,
+    String momentId,
+  ) async {
+    final rows = await tx.query(
+      '''
+SELECT m.*, author.display_name AS author_name FROM moments m
+JOIN account author ON author.id=m.author_account_id AND author.disabled=0
+WHERE m.id=?
+''',
+      [momentId],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final author = row['author_account_id'] as String;
+    if (author != viewer) {
+      final blocked = (await tx.query(
+        '''
+SELECT 1 FROM account_blocks WHERE (blocker=? AND target=?) OR (blocker=? AND target=?) LIMIT 1
+''',
+        [viewer, author, author, viewer],
+      )).isNotEmpty;
+      if (blocked) return null;
+      if (row['visibility'] == 'self') return null;
+      if (row['visibility'] == 'friends') {
+        final pair = viewer.compareTo(author) < 0
+            ? [viewer, author]
+            : [author, viewer];
+        final friends = (await tx.query(
+          'SELECT 1 FROM friendships WHERE account_low=? AND account_high=?',
+          pair,
+        )).isNotEmpty;
+        if (!friends) return null;
+      }
+    }
+    return row;
+  }
+
+  Future<Result<List<String>>> _decodeTopics(Tx tx, String momentId) async {
+    final rows = await tx.query(
+      'SELECT ordinal, topic FROM moment_topics WHERE moment_id=? ORDER BY ordinal',
+      [momentId],
+    );
+    final topics = <String>[];
+    for (final row in rows) {
+      final ordinal = row['ordinal'] as int;
+      final decoded = _cipher.decrypt(
+        row['topic'] as String,
+        aad: _topicAad(momentId, ordinal),
+      );
+      if (decoded.isErr) return _undecodable();
+      topics.add(decoded.value);
+    }
+    return Ok(List<String>.unmodifiable(topics));
+  }
+
+  Future<({int likes, int comments, bool likedByMe})> _counts(
+    Tx tx,
+    String momentId,
+    String viewer,
+  ) async {
+    final likes =
+        (await tx.query(
+              'SELECT COUNT(*) AS n FROM moment_likes WHERE moment_id=?',
+              [momentId],
+            )).single['n']
+            as int;
+    final comments =
+        (await tx.query(
+              'SELECT COUNT(*) AS n FROM moment_comments WHERE moment_id=?',
+              [momentId],
+            )).single['n']
+            as int;
+    final liked = (await tx.query(
+      'SELECT 1 FROM moment_likes WHERE moment_id=? AND account_id=? LIMIT 1',
+      [momentId, viewer],
+    )).isNotEmpty;
+    return (likes: likes, comments: comments, likedByMe: liked);
+  }
+
+  Map<String, Object?> _momentJson({
+    required String id,
+    required String authorId,
+    required String authorName,
+    required String visibility,
+    required String text,
+    required List<String> topics,
+    required int seq,
+    required int createdAtMs,
+    required int likeCount,
+    required int commentCount,
+    required bool likedByMe,
+  }) => {
+    'id': id,
+    'authorId': authorId,
+    'authorName': authorName,
+    'visibility': visibility,
+    'text': text,
+    'topics': topics,
+    'seq': seq,
+    'createdAt': DateTime.fromMillisecondsSinceEpoch(
+      createdAtMs,
+      isUtc: true,
+    ).toIso8601String(),
+    'likeCount': likeCount,
+    'commentCount': commentCount,
+    'likedByMe': likedByMe,
+  };
+
+  Map<String, Object?> _commentJson({
+    required String id,
+    required String momentId,
+    required String authorId,
+    required String authorName,
+    required String text,
+    required int createdAtMs,
+  }) => {
+    'id': id,
+    'momentId': momentId,
+    'authorId': authorId,
+    'authorName': authorName,
+    'text': text,
+    'createdAt': DateTime.fromMillisecondsSinceEpoch(
+      createdAtMs,
+      isUtc: true,
+    ).toIso8601String(),
+  };
+
+  Future<void> _audit(
+    Tx tx, {
+    required String action,
+    required String actor,
+    required String targetKind,
+    required String targetId,
+    required DateTime at,
+    Map<String, Object?> meta = const {},
+  }) => _writeAudit(
+    tx,
+    AuditEntry(
+      at: at,
+      actorId: actor,
+      action: action,
+      targetKind: targetKind,
+      targetId: targetId,
+      meta: meta,
+    ),
+  );
+
+  /// 发布一条动态。作者必须是活跃人类账号；话题去空白后最多 5×30。
+  Future<Result<Map<String, Object?>>> publish({
+    required String authorAccountId,
+    required String text,
+    required String visibility,
+    List<String> topics = const [],
+  }) async {
+    if (!_validId(authorAccountId) ||
+        !_visibilities.contains(visibility) ||
+        text.trim().isEmpty ||
+        text.length > maxTextLength) {
+      return _invalid();
+    }
+    final normalized = _normalizeTopics(topics);
+    if (normalized.isErr) return Err(normalized.failureOrNull!);
+    final cleanTopics = normalized.value;
+    return _database.transaction((tx) async {
+      final author = await _writer(tx, authorAccountId);
+      if (author.isErr) return Err(author.failureOrNull!);
+      final String id;
+      try {
+        id = validateId(_newId(), kind: 'moment');
+      } on FormatException {
+        return err(FailureCode.internal, 'Invalid generated moment id');
+      }
+      final now = clock.now().toUtc();
+      final seq = await _nextSeq(tx);
+      await tx.execute(
+        '''
+INSERT INTO moments(id, author_account_id, visibility, body, seq, created_at)
+VALUES (?, ?, ?, ?, ?, ?)
+''',
+        [
+          id,
+          authorAccountId,
+          visibility,
+          _cipher.encrypt(text, aad: _momentAad(authorAccountId, id)),
+          seq,
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      for (var ordinal = 0; ordinal < cleanTopics.length; ordinal++) {
+        await tx.execute(
+          'INSERT INTO moment_topics(moment_id, ordinal, topic) VALUES (?, ?, ?)',
+          [
+            id,
+            ordinal,
+            _cipher.encrypt(cleanTopics[ordinal], aad: _topicAad(id, ordinal)),
+          ],
+        );
+      }
+      await _audit(
+        tx,
+        action: 'moment.publish',
+        actor: authorAccountId,
+        targetKind: 'moment',
+        targetId: id,
+        at: now,
+        meta: {'visibility': visibility},
+      );
+      return Ok(
+        _momentJson(
+          id: id,
+          authorId: authorAccountId,
+          authorName: author.value.displayName,
+          visibility: visibility,
+          text: text,
+          topics: cleanTopics,
+          seq: seq,
+          createdAtMs: now.millisecondsSinceEpoch,
+          likeCount: 0,
+          commentCount: 0,
+          likedByMe: false,
+        ),
+      );
+    });
+  }
+
+  /// 删除本人动态；话题/点赞/评论随外键级联删除。序号不回收。
+  Future<Result<void>> deleteMoment({
+    required String actorAccountId,
+    required String momentId,
+  }) => _database.transaction((tx) async {
+    final actor = await _writer(tx, actorAccountId);
+    if (actor.isErr) return Err(actor.failureOrNull!);
+    if (!_validId(momentId)) return _invalid();
+    final rows = await tx.query(
+      'SELECT author_account_id FROM moments WHERE id=?',
+      [momentId],
+    );
+    if (rows.isEmpty || rows.single['author_account_id'] != actorAccountId) {
+      return _notFound();
+    }
+    await tx.execute('DELETE FROM moments WHERE id=?', [momentId]);
+    await _audit(
+      tx,
+      action: 'moment.delete',
+      actor: actorAccountId,
+      targetKind: 'moment',
+      targetId: momentId,
+      at: clock.now().toUtc(),
+    );
+    return const Ok(null);
+  });
+
+  /// 可见信息流：最新优先，`afterSeq` 是向下翻页游标（只返回 seq 更小的更早
+  /// 动态），`limit` 1..50，`topic` 精确匹配且最多扫描 [maxTopicScan] 行。
+  /// 本片只做拉取，不做实时增量推送（FR-27 的推送为缺口）。
+  Future<Result<Map<String, Object?>>> feed({
+    required String viewerAccountId,
+    int? afterSeq,
+    int limit = 20,
+    String? topic,
+  }) async {
+    if (!_validId(viewerAccountId) ||
+        limit < 1 ||
+        limit > maxLimit ||
+        (afterSeq != null && afterSeq < 0)) {
+      return _invalid();
+    }
+    String? needle;
+    if (topic != null) {
+      needle = _cleanTopic(topic);
+      if (needle == null) return _invalid();
+    }
+    return _database.transaction((tx) async {
+      final viewer = await _activeAccount(tx, viewerAccountId);
+      if (viewer == null) return _notFound();
+      final scanLimit = needle == null ? limit : max(maxTopicScan, limit);
+      final rows = await tx.query(
+        '''
+SELECT m.id, m.author_account_id, m.visibility, m.body, m.seq, m.created_at,
+       author.display_name AS author_name
+FROM moments m
+JOIN account author ON author.id=m.author_account_id AND author.disabled=0
+WHERE (
+  m.author_account_id=?
+  OR (
+    m.visibility IN ('friends','all')
+    AND NOT EXISTS (
+      SELECT 1 FROM account_blocks b
+      WHERE (b.blocker=? AND b.target=m.author_account_id)
+         OR (b.blocker=m.author_account_id AND b.target=?)
+    )
+    AND (
+      m.visibility='all'
+      OR EXISTS (
+        SELECT 1 FROM friendships f
+        WHERE f.account_low=MIN(?, m.author_account_id)
+          AND f.account_high=MAX(?, m.author_account_id)
+      )
+    )
+  )
+)
+${afterSeq == null ? '' : 'AND m.seq < ?'}
+ORDER BY m.seq DESC
+LIMIT ?
+''',
+        [
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          ?afterSeq,
+          scanLimit,
+        ],
+      );
+      final items = <Map<String, Object?>>[];
+      final sawScanCap = rows.length >= scanLimit;
+      for (final row in rows) {
+        if (items.length >= limit) break;
+        final momentId = row['id'] as String;
+        final topics = await _decodeTopics(tx, momentId);
+        if (topics.isErr) return Err(topics.failureOrNull!);
+        if (needle != null && !topics.value.contains(needle)) continue;
+        final text = _cipher.decrypt(
+          row['body'] as String,
+          aad: _momentAad(row['author_account_id'] as String, momentId),
+        );
+        if (text.isErr) return _undecodable();
+        final counts = await _counts(tx, momentId, viewerAccountId);
+        items.add(
+          _momentJson(
+            id: momentId,
+            authorId: row['author_account_id'] as String,
+            authorName: row['author_name'] as String,
+            visibility: row['visibility'] as String,
+            text: text.value,
+            topics: topics.value,
+            seq: row['seq'] as int,
+            createdAtMs: row['created_at'] as int,
+            likeCount: counts.likes,
+            commentCount: counts.comments,
+            likedByMe: counts.likedByMe,
+          ),
+        );
+      }
+      return Ok({
+        'moments': List<Map<String, Object?>>.unmodifiable(items),
+        'hasMore': items.length == limit || (needle != null && sawScanCap),
+        'nextAfterSeq': items.isEmpty ? null : items.last['seq'] as int,
+      });
+    });
+  }
+
+  Future<Result<Map<String, Object?>>> like({
+    required String actorAccountId,
+    required String momentId,
+  }) => _database.transaction((tx) async {
+    final actor = await _writer(tx, actorAccountId);
+    if (actor.isErr) return Err(actor.failureOrNull!);
+    final moment = await _visibleMoment(tx, actorAccountId, momentId);
+    if (moment == null) return _notFound();
+    final now = clock.now().toUtc();
+    final inserted = await tx.execute(
+      'INSERT OR IGNORE INTO moment_likes(moment_id, account_id, created_at) VALUES (?, ?, ?)',
+      [momentId, actorAccountId, now.millisecondsSinceEpoch],
+    );
+    if (inserted != 0) {
+      await _audit(
+        tx,
+        action: 'moment.like',
+        actor: actorAccountId,
+        targetKind: 'moment',
+        targetId: momentId,
+        at: now,
+      );
+    }
+    final counts = await _counts(tx, momentId, actorAccountId);
+    return Ok({
+      'liked': true,
+      'duplicate': inserted == 0,
+      'likeCount': counts.likes,
+    });
+  });
+
+  Future<Result<Map<String, Object?>>> unlike({
+    required String actorAccountId,
+    required String momentId,
+  }) => _database.transaction((tx) async {
+    final actor = await _writer(tx, actorAccountId);
+    if (actor.isErr) return Err(actor.failureOrNull!);
+    final moment = await _visibleMoment(tx, actorAccountId, momentId);
+    if (moment == null) return _notFound();
+    final removed = await tx.execute(
+      'DELETE FROM moment_likes WHERE moment_id=? AND account_id=?',
+      [momentId, actorAccountId],
+    );
+    if (removed != 0) {
+      await _audit(
+        tx,
+        action: 'moment.unlike',
+        actor: actorAccountId,
+        targetKind: 'moment',
+        targetId: momentId,
+        at: clock.now().toUtc(),
+      );
+    }
+    final counts = await _counts(tx, momentId, actorAccountId);
+    return Ok({
+      'liked': false,
+      'removed': removed != 0,
+      'likeCount': counts.likes,
+    });
+  });
+
+  Future<Result<Map<String, Object?>>> listComments({
+    required String actorAccountId,
+    required String momentId,
+  }) => _database.transaction((tx) async {
+    final viewer = await _activeAccount(tx, actorAccountId);
+    if (viewer == null) return _notFound();
+    final moment = await _visibleMoment(tx, actorAccountId, momentId);
+    if (moment == null) return _notFound();
+    final rows = await tx.query(
+      '''
+SELECT c.id, c.author_account_id, c.body, c.created_at,
+       author.display_name AS author_name
+FROM moment_comments c
+JOIN account author ON author.id=c.author_account_id AND author.disabled=0
+WHERE c.moment_id=?
+ORDER BY c.created_at, c.id
+''',
+      [momentId],
+    );
+    final comments = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final text = _cipher.decrypt(
+        row['body'] as String,
+        aad: _commentAad(
+          row['author_account_id'] as String,
+          row['id'] as String,
+        ),
+      );
+      if (text.isErr) return _undecodable();
+      comments.add(
+        _commentJson(
+          id: row['id'] as String,
+          momentId: momentId,
+          authorId: row['author_account_id'] as String,
+          authorName: row['author_name'] as String,
+          text: text.value,
+          createdAtMs: row['created_at'] as int,
+        ),
+      );
+    }
+    return Ok({
+      'comments': List<Map<String, Object?>>.unmodifiable(comments),
+      'commentCount': comments.length,
+    });
+  });
+
+  Future<Result<Map<String, Object?>>> addComment({
+    required String actorAccountId,
+    required String momentId,
+    required String text,
+  }) async {
+    if (text.trim().isEmpty || text.length > maxCommentLength) {
+      return _invalid();
+    }
+    return _database.transaction((tx) async {
+      final actor = await _writer(tx, actorAccountId);
+      if (actor.isErr) return Err(actor.failureOrNull!);
+      if (!_validId(momentId)) return _invalid();
+      final moment = await _visibleMoment(tx, actorAccountId, momentId);
+      if (moment == null) return _notFound();
+      final String id;
+      try {
+        id = validateId(_newId(), kind: 'comment');
+      } on FormatException {
+        return err(FailureCode.internal, 'Invalid generated comment id');
+      }
+      final now = clock.now().toUtc();
+      await tx.execute(
+        '''
+INSERT INTO moment_comments(id, moment_id, author_account_id, body, created_at)
+VALUES (?, ?, ?, ?, ?)
+''',
+        [
+          id,
+          momentId,
+          actorAccountId,
+          _cipher.encrypt(text, aad: _commentAad(actorAccountId, id)),
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      await _audit(
+        tx,
+        action: 'moment.comment.add',
+        actor: actorAccountId,
+        targetKind: 'moment_comment',
+        targetId: id,
+        at: now,
+        meta: {'momentId': momentId},
+      );
+      final counts = await _counts(tx, momentId, actorAccountId);
+      return Ok({
+        ..._commentJson(
+          id: id,
+          momentId: momentId,
+          authorId: actorAccountId,
+          authorName: actor.value.displayName,
+          text: text,
+          createdAtMs: now.millisecondsSinceEpoch,
+        ),
+        'commentCount': counts.comments,
+      });
+    });
+  }
+
+  /// 仅评论作者本人可删；动态作者删除他人评论同样 404（本片不做管理权）。
+  Future<Result<void>> deleteComment({
+    required String actorAccountId,
+    required String momentId,
+    required String commentId,
+  }) => _database.transaction((tx) async {
+    final actor = await _writer(tx, actorAccountId);
+    if (actor.isErr) return Err(actor.failureOrNull!);
+    if (!_validId(momentId) || !_validId(commentId)) return _invalid();
+    final moment = await _visibleMoment(tx, actorAccountId, momentId);
+    if (moment == null) return _notFound();
+    final rows = await tx.query(
+      'SELECT author_account_id FROM moment_comments WHERE id=? AND moment_id=?',
+      [commentId, momentId],
+    );
+    if (rows.isEmpty || rows.single['author_account_id'] != actorAccountId) {
+      return _notFound();
+    }
+    await tx.execute('DELETE FROM moment_comments WHERE id=?', [commentId]);
+    await _audit(
+      tx,
+      action: 'moment.comment.delete',
+      actor: actorAccountId,
+      targetKind: 'moment_comment',
+      targetId: commentId,
+      at: clock.now().toUtc(),
+      meta: {'momentId': momentId},
+    );
+    return const Ok(null);
+  });
+}
