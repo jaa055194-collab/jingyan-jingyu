@@ -99,11 +99,11 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: ModuleTestPanel())),
     );
-    // Available modules: honest scope note (four modules are available).
-    expect(find.textContaining('不代表模型可用或已授权'), findsNWidgets(4));
+    // Available modules: honest scope note (five modules are available).
+    expect(find.textContaining('不代表模型可用或已授权'), findsNWidgets(5));
     // Placeholder modules get their own one-line explanation; none is
     // unavailable now that the world module's 3D street is wired.
-    expect(find.textContaining('占位：入口存在'), findsNWidgets(3));
+    expect(find.textContaining('占位：入口存在'), findsNWidgets(2));
     expect(find.textContaining('未接入：渲染/能力尚未接入外壳'), findsNothing);
     for (final module in appModules) {
       expect(
