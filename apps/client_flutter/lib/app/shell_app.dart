@@ -19,6 +19,8 @@ import '../features/world/street3d_android_surface.dart';
 import '../features/world/street3d_screen.dart';
 import '../features/world/street3d_source.dart';
 import '../features/world/world_screen.dart';
+import '../features/world/live2d_avatar_card.dart';
+import '../features/world/live2d_kept_models.dart';
 import '../features/contacts/contacts_screen.dart';
 import '../net/friends_api.dart';
 import '../features/moments/moments_screen.dart';
@@ -146,6 +148,7 @@ class _ShellHomeState extends State<_ShellHome> {
   bool settings = false;
   bool mobileChat = false;
   int _chatOpenRevision = 0;
+  int _avatarRevision = 0;
   static const labels = ['聊天', '联系人', '动态', '收件箱', '世界'];
   static const icons = [
     Icons.chat_bubble_outline,
@@ -328,10 +331,33 @@ class _ShellHomeState extends State<_ShellHome> {
     );
   }
 
+  /// The chat-page Live2D avatar card, only where the Live2D view is hosted.
+  Widget? _chatAvatar({required bool active}) =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? Live2DAvatarCard(
+          openStore: openDeviceLive2DStore,
+          supported: true,
+          active: active,
+          revision: _avatarRevision,
+          vrmFallback: true,
+          onOpenWorld: () => setState(() {
+            destination = 4;
+            settings = false;
+            mobileChat = false;
+          }),
+        )
+      : null;
+
+  void _onAvatarEnabled() {
+    if (!mounted) return;
+    setState(() => _avatarRevision++);
+  }
+
   Widget world() => WorldScreen(
     model: widget.model,
     onOpenSetup: openWorldSetup,
     onOpenStreet: openStreet3D,
+    onAvatarEnabled: _onAvatarEnabled,
   );
 
   /// 动态 tab：FR-26/27 朋友圈信息流。只有已认证、未锁定且存在活连接的会话
@@ -514,30 +540,9 @@ class _ShellHomeState extends State<_ShellHome> {
       final model = widget.model;
       final activity = model.foregroundMessageActivity;
       final showChat = destination == 0 && mobileChat && !settings;
-      final content = settings
-          ? SettingsScreen(
-              model: model,
-              plugins: model is ClientRuntime && model.pluginControllerReady
-                  ? model.pluginController
-                  : null,
-              onBack: () => setState(() {
-                widget.navigation.generation++;
-                settings = false;
-              }),
-              onOpenOwnAiChat: openOwnAiChat,
-              checkingOwnAiAccount: _openingOwnAiAccount,
-            )
-          : destination == 4
-          ? world()
-          : destination == 1
-          ? contacts()
-          : destination == 2
-          ? moments()
-          : destination == 3
-          ? inbox()
-          : destination != 0
-          ? empty()
-          : wide
+      final chatActive = destination == 0 && !settings;
+      final chatVisible = chatActive && (wide || mobileChat);
+      final chatRoot = wide
           // Wide: the conversation list and the chat are separate boards
           // with a 12dp gap that shows the canvas (MASTER.md section 9).
           ? Padding(
@@ -566,19 +571,62 @@ class _ShellHomeState extends State<_ShellHome> {
                       child: ChatPane(
                         model: model,
                         openRevision: _chatOpenRevision,
+                        avatar: _chatAvatar(active: chatVisible),
                       ),
                     ),
                   ),
                 ],
               ),
             )
-          : showChat
-          ? ChatPane(
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: mobileChat,
+                  child: ConversationList(model: model, onSelected: select),
+                ),
+                Offstage(
+                  offstage: !mobileChat,
+                  child: ChatPane(
+                    model: model,
+                    openRevision: _chatOpenRevision,
+                    avatar: _chatAvatar(active: chatVisible),
+                    onBack: () => setState(() => mobileChat = false),
+                  ),
+                ),
+              ],
+            );
+      final otherContent = settings
+          ? SettingsScreen(
               model: model,
-              openRevision: _chatOpenRevision,
-              onBack: () => setState(() => mobileChat = false),
+              plugins: model is ClientRuntime && model.pluginControllerReady
+                  ? model.pluginController
+                  : null,
+              onBack: () => setState(() {
+                widget.navigation.generation++;
+                settings = false;
+              }),
+              onOpenOwnAiChat: openOwnAiChat,
+              checkingOwnAiAccount: _openingOwnAiAccount,
             )
-          : ConversationList(model: model, onSelected: select);
+          : destination == 4
+          ? world()
+          : destination == 1
+          ? contacts()
+          : destination == 2
+          ? moments()
+          : destination == 3
+          ? inbox()
+          : destination != 0
+          ? empty()
+          : null;
+      final content = Stack(
+        fit: StackFit.expand,
+        children: [
+          Offstage(offstage: !chatActive, child: chatRoot),
+          if (!chatActive && otherContent != null) otherContent,
+        ],
+      );
       // System back steps out of the shell's own levels before leaving the
       // app: settings, then an open narrow-screen chat, then a non-home tab.
       final backToChat = showChat && !wide;
