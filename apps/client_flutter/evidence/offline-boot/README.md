@@ -33,7 +33,7 @@ flutter test --no-pub evidence/offline_boot_capture_test.dart `
 | 版本 | `apps/client_flutter/lib/app/runtime.dart` |
 |---|---|
 | Before `c0e585d` | `624AC660D7E0FA8A83E5D8E4E7E948EF2FF6FD90F02D6B5F691462DA868E1A7F` |
-| After（本分支） | `F30729F88D7F136411796D18E23C79529C0F9A4E9B169619ABEC11D60D3A6CB9` |
+| After（本分支） | `1399774F38071DC88EE3C647DF48A8D04440F3C9802CAEC93753628875F2A5B7` |
 
 ## 限制
 
