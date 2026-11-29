@@ -51,7 +51,7 @@ class _CannedConnection extends HostConnection {
 }
 
 /// Minimal runtime double that only supplies what the shell needs and an
-/// explicit live connection, so the 动态 wiring path runs for real.
+/// explicit live connection, so the settings creative entry path runs for real.
 class _ConnectedShell extends ClientRuntime {
   _ConnectedShell(HostConnection live) {
     connection = live;
@@ -155,98 +155,118 @@ Map<String, Object?> _episode() => {
   },
 };
 
+/// CR-03/CR-07 reports moved out of the main 动态 destination into the Settings
+/// 「创作与陪伴」 section (the main tab is now the FR-26/27 moments feed). Every
+/// assertion below keeps its original strength, only the entry changed.
+Future<void> openCreative(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('设置'));
+  await tester.pumpAndSettle();
+  final entry = find.byKey(const Key('open-creative-reports'));
+  expect(entry, findsOneWidget);
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('without a runtime connection the 动态 tab stays honest unknown', (
-    tester,
-  ) async {
-    await tester.pumpWidget(WhaleChatApp(model: TestShellModel()));
-    await tester.tap(find.text('动态'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsOneWidget);
-    expect(find.byType(ListTile), findsNothing);
-  });
+  testWidgets(
+    'without a runtime connection the settings creative entry stays honest unknown',
+    (tester) async {
+      await tester.pumpWidget(WhaleChatApp(model: TestShellModel()));
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-creative-reports')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsOneWidget);
+      expect(find.byType(ListTile), findsNothing);
+    },
+  );
 
-  testWidgets('with a runtime connection the 动态 tab loads reports and radio', (
-    tester,
-  ) async {
-    final connection = _CannedConnection();
-    addTearDown(connection.close);
-    final model = _ConnectedShell(connection);
-    await tester.pumpWidget(WhaleChatApp(model: model));
-    await tester.tap(find.text('动态'));
-    await tester.pumpAndSettle();
-    expect(find.text('周报 · 2026-11-15'), findsOneWidget);
-    expect(find.text('2026-11-16'), findsOneWidget);
-    expect(find.textContaining('可离线播放'), findsOneWidget);
-    expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsNothing);
-  });
-
-  for (final width in [375.0, 768.0, 1280.0]) {
-    testWidgets('production 动态 opens the stored report at $width px', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(Size(width, 960));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets(
+    'the settings creative entry loads reports and radio from the live host',
+    (tester) async {
       final connection = _CannedConnection();
       addTearDown(connection.close);
       final model = _ConnectedShell(connection);
       await tester.pumpWidget(WhaleChatApp(model: model));
       expect(connection.paths, isEmpty, reason: 'no blind load from chat');
-      await tester.tap(find.text('动态'));
-      await tester.pumpAndSettle();
-      expect(find.text('这一周我们聊了很多。'), findsNothing);
-      await tester.tap(find.text('周报 · 2026-11-15'));
-      await tester.pumpAndSettle();
-      expect(find.text('这一周我们聊了很多。'), findsOneWidget);
-      expect(connection.paths, [
-        '/api/v1/creative/reports',
-        '/api/v1/creative/radio',
-      ]);
-      expect(tester.takeException(), isNull);
-    });
+      await openCreative(tester);
+      expect(find.text('周报 · 2026-11-15'), findsOneWidget);
+      expect(find.text('2026-11-16'), findsOneWidget);
+      expect(find.textContaining('可离线播放'), findsOneWidget);
+      expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsNothing);
+    },
+  );
+
+  for (final width in [375.0, 768.0, 1280.0]) {
+    testWidgets(
+      'settings creative entry opens the stored report at $width px',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final connection = _CannedConnection();
+        addTearDown(connection.close);
+        final model = _ConnectedShell(connection);
+        await tester.pumpWidget(WhaleChatApp(model: model));
+        expect(connection.paths, isEmpty, reason: 'no blind load from chat');
+        await openCreative(tester);
+        expect(find.text('这一周我们聊了很多。'), findsNothing);
+        await tester.tap(find.text('周报 · 2026-11-15'));
+        await tester.pumpAndSettle();
+        expect(find.text('这一周我们聊了很多。'), findsOneWidget);
+        expect(connection.paths, [
+          '/api/v1/creative/reports',
+          '/api/v1/creative/radio',
+        ]);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   for (final interruption in ['lock', 'logout', 'account', 'session']) {
-    testWidgets('production shell clears open report on $interruption', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1280, 960));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final connection = _CannedConnection();
-      addTearDown(connection.close);
-      final model = _ConnectedShell(connection);
-      await tester.pumpWidget(WhaleChatApp(model: model));
-      await tester.tap(find.text('动态'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('周报 · 2026-11-15'));
-      await tester.pumpAndSettle();
-      expect(find.text('这一周我们聊了很多。'), findsOneWidget);
-
-      // Notify before the next frame, then restore the original context. The
-      // interruption still invalidated the old disclosure and its fetched data.
-      final account = model.connectedAccountId;
-      final epoch = model.ownAiSessionContext;
-      model.interrupt(interruption);
-      model
-        ..connectedAccountId = account
-        ..ownAiSessionContext = epoch
-        ..locked = false
-        ..notifyListeners();
-      await tester.pumpAndSettle();
-      expect(find.text('这一周我们聊了很多。'), findsNothing);
-      expect(find.text('周报 · 2026-11-15'), findsNothing);
-      expect(connection.paths, hasLength(2), reason: 'no implicit reload');
-    });
-
     testWidgets(
-      'production shell ignores a late list response on $interruption',
+      'settings creative entry clears the open report on $interruption',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final connection = _CannedConnection();
+        addTearDown(connection.close);
+        final model = _ConnectedShell(connection);
+        await tester.pumpWidget(WhaleChatApp(model: model));
+        await openCreative(tester);
+        await tester.tap(find.text('周报 · 2026-11-15'));
+        await tester.pumpAndSettle();
+        expect(find.text('这一周我们聊了很多。'), findsOneWidget);
+
+        // Notify before the next frame, then restore the original context. The
+        // interruption still invalidated the old disclosure and its fetched data.
+        final account = model.connectedAccountId;
+        final epoch = model.ownAiSessionContext;
+        model.interrupt(interruption);
+        model
+          ..connectedAccountId = account
+          ..ownAiSessionContext = epoch
+          ..locked = false
+          ..notifyListeners();
+        await tester.pumpAndSettle();
+        expect(find.text('这一周我们聊了很多。'), findsNothing);
+        expect(find.text('周报 · 2026-11-15'), findsNothing);
+        expect(connection.paths, hasLength(2), reason: 'no implicit reload');
+      },
+    );
+  }
+
+  for (final interruption in ['logout', 'account', 'session']) {
+    testWidgets(
+      'settings creative entry ignores a late list response on $interruption',
       (tester) async {
         final gate = Completer<void>();
         final connection = _CannedConnection(waitForReports: gate.future);
         addTearDown(connection.close);
         final model = _ConnectedShell(connection);
         await tester.pumpWidget(WhaleChatApp(model: model));
-        await tester.tap(find.text('动态'));
+        await tester.tap(find.byTooltip('设置'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('open-creative-reports')));
         await tester.pump();
         expect(connection.paths, ['/api/v1/creative/reports']);
         model.interrupt(interruption);

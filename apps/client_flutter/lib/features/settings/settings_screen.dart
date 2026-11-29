@@ -8,6 +8,7 @@ import '../../app/android_private_ai_route.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/attachment_api.dart';
+import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/lifecycle_api.dart';
 import '../../platform/native_platform.dart';
@@ -36,6 +37,7 @@ import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
 import '../capsules/time_capsules_screen.dart';
+import '../creative/creative_screen.dart';
 import '../diagnostics/module_test_panel.dart';
 import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
@@ -413,6 +415,53 @@ class SettingsScreen extends StatelessWidget {
     ];
   }
 
+  /// Opens the existing read-only creative surface (CR-03/CR-07) from Settings.
+  ///
+  /// The main "动态" tab now belongs to the FR-26/27 moments feed; reports stay
+  /// reachable here without becoming a second implementation. Loaders reuse the
+  /// same runtime connection, and CreativeScreen keeps its own session-clearing
+  /// semantics: a lock/logout/account change discards loaded reports.
+  void _openCreativeReports(BuildContext context) {
+    final runtime = model is ClientRuntime ? model as ClientRuntime : null;
+    final connection =
+        runtime != null && runtime.authenticated && !runtime.locked
+        ? runtime.connection
+        : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) {
+          const title = '关系周报与电台';
+          if (runtime == null || connection == null) {
+            return Scaffold(
+              appBar: AppBar(title: const Text(title)),
+              body: const CreativeScreen(),
+            );
+          }
+          final activeRuntime = runtime;
+          final api = CreativeApi(connection);
+          return Scaffold(
+            appBar: AppBar(title: const Text(title)),
+            body: CreativeScreen(
+              loadReports: api.listReports,
+              loadRadio: api.listRadio,
+              sessionChanges: activeRuntime,
+              sessionContext: () {
+                final epoch = activeRuntime.ownAiSessionContext;
+                if (!activeRuntime.authenticated ||
+                    activeRuntime.locked ||
+                    epoch == null ||
+                    !identical(activeRuntime.connection, connection)) {
+                  return null;
+                }
+                return (activeRuntime.connectedAccountId, epoch, connection);
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _accountCard(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
@@ -526,53 +575,6 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             const Divider(height: 32),
-            const JySectionHeader(title: '创作与陪伴'),
-            JyGroup(
-              children: [
-                ListTile(
-                  key: const Key('open-time-capsules'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: JySpace.lg,
-                  ),
-                  leading: const JyIconTile(
-                    icon: Icons.hourglass_bottom_outlined,
-                  ),
-                  title: const Text('时间胶囊'),
-                  subtitle: const Text('写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    final runtime = model;
-                    final connection =
-                        runtime is ClientRuntime &&
-                            runtime.authenticated &&
-                            !runtime.locked
-                        ? runtime.connection
-                        : null;
-                    final api = connection == null
-                        ? null
-                        : TimeCapsulesApi(connection);
-                    final ownedAi = connection == null
-                        ? null
-                        : OwnAiApi(connection);
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => TimeCapsulesScreen(
-                          loadCapsules: api == null
-                              ? null
-                              : () => api.list(retryAuthentication: false),
-                          createCapsule: api?.create,
-                          cancelCapsule: api?.cancel,
-                          readContent: api?.readContent,
-                          listOwnedAi: ownedAi?.list,
-                          sessionContext: () => model.ownAiSessionContext,
-                          sessionChanges: model,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
             const SizedBox(height: JySpace.sm),
             if (model is ClientRuntime)
               OwnerRuleGreetingSettingsPanel(
@@ -1029,6 +1031,70 @@ class SettingsScreen extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAiConfig(context),
+            ),
+            const Divider(height: 32),
+            const JySectionHeader(title: '创作与陪伴'),
+            const Text('周报/电台只读展示；时间胶囊正文在宿主到期前不解密。'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-creative-reports'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.auto_awesome_outlined),
+                  title: const Text('关系周报与电台'),
+                  subtitle: const Text('AI 关系周报、年报与深夜电台；只读展示'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openCreativeReports(context),
+                ),
+                ListTile(
+                  key: const Key('open-time-capsules'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(
+                    icon: Icons.hourglass_bottom_outlined,
+                  ),
+                  title: const Text('时间胶囊'),
+                  subtitle: const Text('写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final runtime = model;
+                    final connection =
+                        runtime is ClientRuntime &&
+                            runtime.authenticated &&
+                            !runtime.locked
+                        ? runtime.connection
+                        : null;
+                    final api = connection == null
+                        ? null
+                        : TimeCapsulesApi(connection);
+                    final ownedAi = connection == null
+                        ? null
+                        : OwnAiApi(connection);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => TimeCapsulesScreen(
+                          loadCapsules: api == null
+                              ? null
+                              : () => api.list(retryAuthentication: false),
+                          createCapsule: api?.create,
+                          cancelCapsule: api?.cancel,
+                          readContent: api?.readContent,
+                          listOwnedAi: ownedAi?.list,
+                          sessionContext: () => model.ownAiSessionContext,
+                          sessionChanges: model,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
             const Divider(height: 32),
             ..._ownAiSection(context),
