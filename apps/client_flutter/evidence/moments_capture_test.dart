@@ -286,7 +286,16 @@ void main() {
     const icons = String.fromEnvironment('CAPTURE_ICON_FONT');
     expect(mode, anyOf('before', 'after'));
     expect(directory, isNotEmpty);
-    for (final (family, path) in [('Ahem', font), ('MaterialIcons', icons)]) {
+    // The default theme resolves unstyled text through `Roboto`; older
+    // harnesses used `Ahem`, and the current test binding answers to
+    // `FlutterTest`. Register the same CJK font under all three families (plus
+    // MaterialIcons for icons) so Chinese text renders readably instead of tofu.
+    for (final (family, path) in [
+      ('Roboto', font),
+      ('Ahem', font),
+      ('FlutterTest', font),
+      ('MaterialIcons', icons),
+    ]) {
       final bytes = File(path).readAsBytesSync();
       await (FontLoader(
         family,
