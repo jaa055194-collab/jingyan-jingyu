@@ -11,7 +11,6 @@
 //     --dart-define=CAPTURE_DIR=<absolute directory> \
 //     --dart-define=CAPTURE_CJK_FONT=C:\Windows\Fonts\simhei.ttf \
 //     --dart-define=CAPTURE_ICON_FONT=<material icons otf>
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -48,7 +47,7 @@ Map<String, Object?> _moment({
   'text': text,
   'topics': topics,
   'seq': seq,
-  'createdAt': '2026-11-29T03:0${seq}:00.000Z',
+  'createdAt': '2026-11-29T03:0$seq:00.000Z',
   'likeCount': likeCount,
   'commentCount': commentCount,
   'likedByMe': likedByMe,

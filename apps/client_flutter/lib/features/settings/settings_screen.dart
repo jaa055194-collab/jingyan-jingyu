@@ -619,7 +619,6 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const Divider(height: 32),
             const SizedBox(height: JySpace.sm),
             if (model is ClientRuntime)
               OwnerRuleGreetingSettingsPanel(

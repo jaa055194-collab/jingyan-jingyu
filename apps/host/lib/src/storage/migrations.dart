@@ -1,6 +1,8 @@
-// Applied allocation: M01 1; M02 100; M03 200; M04 300–302;
-// M05 500–504; opt-in M06 memory/persona/life 600–602.
-// The earlier per-module range sketch did not match M05's actual versions.
+// Applied allocation (illustrative, append-only): M01 1; M02 100–101;
+// M03 200–216; M04 300–307 plus social 310 (moments); M05 500–505;
+// M06 600–609; M07 700–703 + 710; M09 800–803 plus 810 (time capsules)
+// and 811 (goals); M10 900–906; M12 1200–1206.
+// The earlier per-module range sketch did not match the actual versions.
 // Check all registered and opt-in migrations before allocating further versions;
 // published migration numbers and SQL are append-only, never renumbered.
 class Migration {

@@ -394,14 +394,16 @@ void main() {
     expect(find.text('未到开启时间 · 内容已加密'), findsOneWidget);
   });
 
-  testWidgets('a locked or switched session clears loaded capsules', (
+  testWidgets('an open content sheet closes when the session stops matching', (
     tester,
   ) async {
     final session = ValueNotifier<Object?>(Object());
     await tester.pumpWidget(
       _app(
         TimeCapsulesScreen(
-          loadCapsules: () async => _page([_capsule()]),
+          loadCapsules: () async => _page([
+            _capsule(id: 'capsule-due', openAt: DateTime.utc(2026, 11, 20, 20)),
+          ]),
           listOwnedAi: () async => _owned,
           createCapsule: ({
             required String aiAccountId,
@@ -409,18 +411,30 @@ void main() {
             required DateTime openAt,
           }) async => _capsule(),
           cancelCapsule: (_) async {},
-          readContent: (_) async => throw StateError('unused'),
+          readContent: (id) async => TimeCapsuleContent(
+            id: id,
+            content: '宿主解密后的正文。',
+            status: 'sealed',
+            openAt: DateTime.utc(2026, 11, 20, 20),
+          ),
           sessionContext: () => session.value,
           sessionChanges: session,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('未到开启时间 · 内容已加密'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('capsule-view-capsule-due')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('capsule-view-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('宿主解密后的正文。'), findsOneWidget);
+
+    // Lock/account switch while a decrypted sheet is open: the sheet must be
+    // dismissed instead of floating above the lock surface.
     session.value = Object();
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('capsules-session-invalid')), findsOneWidget);
-    expect(find.text('未到开启时间 · 内容已加密'), findsNothing);
+    expect(find.byKey(const Key('capsule-view-dialog')), findsNothing);
+    expect(find.text('宿主解密后的正文。'), findsNothing);
     session.dispose();
   });
 }

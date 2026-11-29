@@ -228,7 +228,11 @@ SELECT 1 FROM account_blocks WHERE (blocker=? AND target=?) OR (blocker=? AND ta
             as int;
     final comments =
         (await tx.query(
-              'SELECT COUNT(*) AS n FROM moment_comments WHERE moment_id=?',
+              '''
+SELECT COUNT(*) AS n FROM moment_comments c
+JOIN account author ON author.id=c.author_account_id AND author.disabled=0
+WHERE c.moment_id=?
+''',
               [momentId],
             )).single['n']
             as int;

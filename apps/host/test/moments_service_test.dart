@@ -522,6 +522,29 @@ void main() {
     );
 
     test(
+      'disabled comment authors are hidden from both the count and the list',
+      () async {
+        final id = await publish('a', 'all');
+        final cComment = await service().addComment(
+          actorAccountId: 'c',
+          momentId: id,
+          text: 'c 的评论',
+        );
+        expect(cComment.value['commentCount'], 1);
+        await db.execute('UPDATE account SET disabled=1 WHERE id=?', ['c']);
+        final listed = await service().listComments(
+          actorAccountId: 'b',
+          momentId: id,
+        );
+        expect(listed.value['comments'], isEmpty);
+        final feed = (await service().feed(viewerAccountId: 'b')).value;
+        // The feed count must match the visible list, otherwise the client's
+        // strict `commentCount == comments.length` parser fails permanently.
+        expect(rowsOf(feed).single['commentCount'], 0);
+      },
+    );
+
+    test(
       'non-friend cannot like, comment or read comments on a friends moment',
       () async {
         await befriend('a', 'b');
