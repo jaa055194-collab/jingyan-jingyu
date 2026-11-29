@@ -9,12 +9,13 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../attachments/attachment_content.dart';
+import '../attachments/pending_attachments.dart';
 import '../data/file_persistence.dart';
 import '../data/account_snapshots.dart';
 import '../data/android_private_ai_vault.dart';
 import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
-import '../attachments/attachment_content.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../net/account_auth.dart';
@@ -79,6 +80,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   List<ShellConversation> _conversations = [];
   List<ShellConversation> _cachedConversations = const [];
   bool _conversationCacheStale = true;
+  List<PendingAttachment> _pendingAttachments = const [];
+  static int _pendingAttachmentSequence = 0;
 
   /// Set once a conversation-list read for the current session has finished,
   /// successfully or not; cleared whenever the list is reset.
@@ -599,6 +602,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           text: _messageLabel(drop.item.kind, drop.item.body, fallback: ''),
           outgoing: true,
           status: '发送失败',
+        ),
+      for (final attachment in _pendingAttachments.where(
+        (e) => e.conversationId == selected,
+      ))
+        ShellMessage(
+          id: attachment.localId,
+          text: attachment.kind == 'image'
+              ? '图片：${attachment.displayName}'
+              : attachment.displayName,
+          outgoing: true,
+          status: attachment.failed ? '发送失败' : '等待补传',
         ),
     ];
   }
@@ -1313,7 +1327,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   @override
-  int get queuedCount => _controllersReady ? shell.outbox.items.length : 0;
+  int get queuedCount => _controllersReady
+      ? shell.outbox.items.length + _pendingAttachments.length
+      : 0;
   @override
   String get draft => _draft;
   @override
@@ -1647,6 +1663,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         transport,
         credentials != null && saved['chatEntered'] == true,
         _decodeCachedConversations(saved['conversations']),
+        decodePendingAttachments(saved['pendingAttachments']),
       );
     } catch (_) {
       await transport?.close();
@@ -1756,6 +1773,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _chatEntered = prepared.chatEntered;
     _conversations = prepared.conversations;
     _cachedConversations = prepared.conversations;
+    _pendingAttachments = prepared.pendingAttachments;
     _conversationCacheStale = true;
     _controllersReady = true;
   }
@@ -1784,6 +1802,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _online = false;
     _conversations = [];
     _cachedConversations = const [];
+    _pendingAttachments = const [];
     _conversationsLoaded = false;
     _ownAiAccounts = [];
     _ownAiNotice = null;
@@ -1997,6 +2016,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       _conversationsLoaded = true;
       _online = true;
+      await _flushPendingAttachments(
+        sessionConnection,
+        sessionShell,
+        generation,
+        epoch,
+      );
+      if (!_canSync(generation, epoch)) return;
       await sessionShell.flush();
       for (final conversation in conversations) {
         if (!_canSync(generation, epoch)) return;
@@ -3136,8 +3162,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final lockEpoch = _historySyncEpoch;
     return _run(() async {
       if (draft == null || !_isAttachmentDraftCurrent(draft) || locked) return;
-      if (!_online || !aiConsentGranted) {
-        throw const FormatException('请联网并确认当前会话的附件设置后再发送');
+      if (!aiConsentGranted) {
+        throw const FormatException('请确认当前会话的附件设置后再发送');
       }
       final sessionShell = shell;
       void checkActive() {
@@ -3166,6 +3192,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
 
       final AttachmentSendResult uploaded;
+      if (!_online) {
+        // The host is unreachable but the picker file is already local. Keep a
+        // private copy and queue it; the next online refresh uploads and sends.
+        await _stageOfflineAttachment(draft, content);
+        if (identical(_attachmentDraft, draft)) {
+          await _clearAttachmentSelection();
+        }
+        return;
+      }
       try {
         uploaded =
             await AttachmentSendFlow(
@@ -3207,6 +3242,262 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         draft.connection,
         draft.conversationId,
       );
+
+  String get _pendingAttachmentDirectory =>
+      '${_dataRoot.path}/pending_attachments';
+
+  String _pendingAttachmentPath(PendingAttachment attachment) =>
+      '$_pendingAttachmentDirectory/${attachment.fileName}';
+
+  Future<void> _persistPendingAttachments(
+    ClientShellController sessionShell,
+    List<PendingAttachment> next,
+  ) => writeClientSection(
+    sessionShell.persistence,
+    'pendingAttachments',
+    encodePendingAttachments(next),
+  );
+
+  List<PendingAttachment> _replacePendingAttachment(
+    PendingAttachment from,
+    PendingAttachment to,
+  ) => [
+    for (final row in _pendingAttachments)
+      if (row.localId == from.localId) to else row,
+  ];
+
+  /// Copies the picked file into private storage and persists one queue row.
+  /// The local copy is removed if the checkpoint fails or the session changes.
+  Future<void> _stageOfflineAttachment(
+    _AttachmentDraft draft,
+    FileAttachmentContent content,
+  ) async {
+    final generation = _generation;
+    final sessionShell = shell;
+    final localId =
+        'a${DateTime.now().microsecondsSinceEpoch}-${++_pendingAttachmentSequence}';
+    final fileName = '$localId.bin';
+    File? copied;
+    try {
+      final directory = Directory(_pendingAttachmentDirectory);
+      await directory.create(recursive: true);
+      copied = await File(content.path).copy('${directory.path}/$fileName');
+      final row = PendingAttachment(
+        localId: localId,
+        conversationId: draft.conversationId,
+        kind: content.kind,
+        displayName: content.displayName,
+        mime: content.mime,
+        size: content.size,
+        sha256: content.sha256,
+        fileName: fileName,
+        queuedAt: DateTime.now().toUtc(),
+      );
+      final next = [..._pendingAttachments, row];
+      await _persistPendingAttachments(sessionShell, next);
+      if (!_current(generation) || !identical(shell, sessionShell) || locked) {
+        // The checkpoint already holds the row; restore the previous section
+        // so a dead session does not leave an invisible pending attachment.
+        try {
+          await _persistPendingAttachments(sessionShell, _pendingAttachments);
+        } catch (_) {}
+        await copied.delete();
+        return;
+      }
+      _pendingAttachments = next;
+      notifyListeners();
+    } catch (_) {
+      if (copied != null) {
+        try {
+          await copied.delete();
+        } catch (_) {}
+      }
+      throw const FormatException('附件保存失败，未发送');
+    }
+  }
+
+  /// Uploads staged attachments in queue order, then queues their messages with
+  /// the local client ids. A transient failure stops this pass; the rows stay
+  /// queued for the next online refresh.
+  Future<void> _flushPendingAttachments(
+    HostConnection sessionConnection,
+    ClientShellController sessionShell,
+    int generation,
+    int epoch,
+  ) async {
+    bool current() =>
+        _canSync(generation, epoch) &&
+        identical(shell, sessionShell) &&
+        identical(connection, sessionConnection);
+
+    var index = 0;
+    while (index < _pendingAttachments.length) {
+      if (!current()) return;
+      final pending = _pendingAttachments[index];
+      if (pending.failed) {
+        index++;
+        continue;
+      }
+      final kind = pending.kind == 'image'
+          ? MessageKind.image
+          : MessageKind.file;
+      if (consent.requiresConsent(pending.conversationId, kind, isAi: true)) {
+        await _markPendingFailed(sessionShell, pending);
+        if (!current()) return;
+        index++;
+        continue;
+      }
+
+      var row = pending;
+      if (!row.uploaded) {
+        final FileAttachmentContent content;
+        try {
+          content = await FileAttachmentContent.load(
+            _pendingAttachmentPath(row),
+            kind: row.kind,
+            displayName: row.displayName,
+            declaredMime: row.mime,
+          );
+        } catch (_) {
+          await _markPendingFailed(sessionShell, row);
+          if (!current()) return;
+          index++;
+          continue;
+        }
+        final AttachmentSendResult uploaded;
+        try {
+          uploaded =
+              await AttachmentSendFlow(
+                AttachmentUploadApi(sessionConnection),
+                abortOnFailure: true,
+              ).upload(
+                source: content,
+                conversationId: row.conversationId,
+                messageKind: kind,
+                checkActive: () {
+                  if (!current()) throw const _SyncInterrupted();
+                },
+              );
+        } on _SyncInterrupted {
+          return;
+        } on AttachmentSendCancelled {
+          return;
+        } catch (error) {
+          if (_isTransientAttachmentFailure(error)) {
+            final updated = row.copyWith(attempts: row.attempts + 1);
+            final next = _replacePendingAttachment(row, updated);
+            try {
+              await _persistPendingAttachments(sessionShell, next);
+            } catch (_) {}
+            if (!current()) return;
+            _pendingAttachments = next;
+            return;
+          }
+          await _markPendingFailed(sessionShell, row);
+          if (!current()) return;
+          index++;
+          continue;
+        }
+        if (!current()) return;
+        row = row.copyWith(
+          attachmentId: uploaded.attachmentId,
+          attempts: row.attempts + 1,
+        );
+        final next = _replacePendingAttachment(pending, row);
+        try {
+          await _persistPendingAttachments(sessionShell, next);
+        } catch (_) {
+          return;
+        }
+        if (!current()) return;
+        _pendingAttachments = next;
+      }
+
+      if (!await _enqueuePendingAttachment(
+        sessionShell,
+        row,
+        generation,
+        epoch,
+      )) {
+        return;
+      }
+      if (!current()) return;
+      final remaining = [
+        for (final item in _pendingAttachments)
+          if (item.localId != row.localId) item,
+      ];
+      try {
+        await _persistPendingAttachments(sessionShell, remaining);
+      } catch (_) {
+        return;
+      }
+      if (!current()) return;
+      _pendingAttachments = remaining;
+      notifyListeners();
+      try {
+        await File(_pendingAttachmentPath(row)).delete();
+      } catch (_) {}
+      // The row was removed, so the next one is at the same [index].
+    }
+  }
+
+  Future<bool> _enqueuePendingAttachment(
+    ClientShellController sessionShell,
+    PendingAttachment pending,
+    int generation,
+    int epoch,
+  ) async {
+    final attachmentId = pending.attachmentId;
+    if (attachmentId == null || attachmentId.isEmpty) return false;
+    try {
+      await sessionShell.enqueueWithClientId(
+        pending.conversationId,
+        pending.localId,
+        pending.kind == 'image' ? MessageKind.image : MessageKind.file,
+        {'attachmentId': attachmentId, 'name': pending.displayName},
+        checkActive: () {
+          if (!_canSync(generation, epoch) || !identical(shell, sessionShell)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+      return true;
+    } on _SyncInterrupted {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _markPendingFailed(
+    ClientShellController sessionShell,
+    PendingAttachment pending,
+  ) async {
+    final next = _replacePendingAttachment(
+      pending,
+      pending.copyWith(failed: true, attempts: pending.attempts + 1),
+    );
+    try {
+      await _persistPendingAttachments(sessionShell, next);
+    } catch (_) {
+      return;
+    }
+    if (!identical(shell, sessionShell)) return;
+    _pendingAttachments = next;
+    notifyListeners();
+    try {
+      await File(_pendingAttachmentPath(pending)).delete();
+    } catch (_) {}
+  }
+
+  static bool _isTransientAttachmentFailure(Object error) =>
+      error is HostRequestException
+      ? const {
+          FailureCode.unavailable,
+          FailureCode.rateLimited,
+          FailureCode.internal,
+        }.contains(error.failure.code)
+      : error is! FormatException;
 
   bool _attachmentContext(
     int generation,
@@ -3422,6 +3713,7 @@ class _PreparedSnapshot {
     this.transport,
     this.chatEntered,
     this.conversations,
+    this.pendingAttachments,
   );
   final FilePersistence storage;
   final ClientShellController shell;
@@ -3432,4 +3724,7 @@ class _PreparedSnapshot {
   /// Last-known conversation list restored from the account snapshot. It lets
   /// an offline Android launch open cached chats before the host answers.
   final List<ShellConversation> conversations;
+
+  /// Attachments staged while the host was unreachable, in queue order.
+  final List<PendingAttachment> pendingAttachments;
 }
