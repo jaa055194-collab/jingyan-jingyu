@@ -4,14 +4,14 @@
 
 同一个账号在宿主在线时登录并打开会话，随后宿主离线；在聊天里选择一张 `photo.png` 并点发送。视口 412×915、DPR 1、浅色主题、同一个合成宿主与设备快照。
 
-- **Before**：`origin/main` `4e4cec0`。离线发送在本地被拒绝，聊天页顶部显示 `FormatException: 请联网并确认当前会话的附件设置后再发送`，没有出现待发送图片。
+- **Before**：`origin/main` `1008f05`。离线发送在本地被拒绝，聊天页顶部显示 `FormatException: 请联网并确认当前会话的附件设置后再发送`，没有出现待发送图片。
 - **After**：本工单分支。图片先复制到应用私有目录并进入待同步队列，聊天页显示「图片：photo.png · 等待补传」和「1 条待发送」；重新连上宿主后上传并作为一条图片消息发送。
 
 ## 证据
 
 | 状态 | 截图 | SHA-256 |
 |---|---|---|
-| Before `4e4cec0` | [before-412x915-light.png](before-412x915-light.png) | `C3D2D241D97874758D808AD37BD499483B41BEA6109C131385CDAE6DFE0AFD67` |
+| Before `1008f05` | [before-412x915-light.png](before-412x915-light.png) | `C3D2D241D97874758D808AD37BD499483B41BEA6109C131385CDAE6DFE0AFD67` |
 | After（本分支） | [after-412x915-light.png](after-412x915-light.png) | `B74B980977A4B7A526A301D6AAD80C351919E9890EC353B6AA683385AFA45AFD` |
 
 两张图都是 **headless Flutter widget render**：真实 `ClientRuntime` 对着合成 loopback 宿主运行，真实应用 `WhaleChatApp` 渲染；不是模拟图，也不是真机截图。除应用源码版本外，两次运行的驱动、宿主响应、设备数据、字体、视口和主题相同。
@@ -32,8 +32,8 @@ flutter test --no-pub evidence/offline_image_capture_test.dart `
 
 | 版本 | `apps/client_flutter/lib/app/runtime.dart` |
 |---|---|
-| Before `4e4cec0` | `1399774F38071DC88EE3C647DF48A8D04440F3C9802CAEC93753628875F2A5B7` |
-| After（本分支） | `375DB40C7ECD9F40493F498DED84A73C9782D001F36FDAD47495CA1A629D927D` |
+| Before `1008f05` | `DF567B6E4D73D6896DD21EE15690120A127B2F335D3EED2325925E28F5AA8EB0` |
+| After（本分支） | `C04CE576579867ED10AEF6C36FA15124B5782CAA80688EFBAB930B414F72A3B4` |
 
 ## 限制
 
