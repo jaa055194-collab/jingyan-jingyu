@@ -19,6 +19,9 @@ Future<void> main() async {
   );
   final host = await buildHost(
     config: config,
+    environment: Platform.environment,
+    onVoiceConfigWarning: (reason) =>
+        stderr.writeln('Voice runtime disabled: $reason'),
     onError: (error, stack) =>
         stderr.writeln('unhandled: ${error.runtimeType}'),
   );
@@ -26,6 +29,15 @@ Future<void> main() async {
   if (host.registry.services.maybeGet<ModelRuntime>() != null) {
     stdout.writeln(
       'Model runtime registered (worker: ${config.modelWorkerPath})',
+    );
+  }
+  final voiceGateway = host.registry.services.maybeGet<VoiceGateway>();
+  if (voiceGateway != null) {
+    final binding = voiceGateway.defaultBinding;
+    stdout.writeln(
+      binding == null
+          ? 'Voice runtime registered (TTS unavailable until configured)'
+          : 'Voice runtime registered (provider: ${binding.provider})',
     );
   }
   stdout.writeln(

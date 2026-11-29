@@ -119,6 +119,10 @@ import 'src/creative/radio/sqlite_radio_store.dart';
 import 'src/creative/reports/reports_module.dart';
 import 'src/creative/reports/reports_service.dart';
 import 'src/creative/reports/sqlite_reports_store.dart';
+import 'src/voice/doubao_asr_adapter.dart';
+import 'src/voice/doubao_tts_adapter.dart';
+import 'src/voice/doubao_voice_config.dart';
+import 'src/voice/voice_gateway.dart';
 import 'src/voice/voice_migrations.dart';
 import 'src/voice/voice_module.dart';
 import 'src/world/world_migrations.dart';
@@ -155,6 +159,11 @@ export 'src/creative/goals/goal_migrations.dart';
 export 'src/creative/goals/goal_service.dart';
 export 'src/creative/goals/goals_module.dart';
 export 'src/system/system_module.dart';
+export 'src/voice/doubao_asr_adapter.dart';
+export 'src/voice/doubao_tts_adapter.dart';
+export 'src/voice/doubao_voice_config.dart';
+export 'src/voice/voice_gateway.dart';
+export 'src/voice/voice_module.dart';
 
 /// 已装配好的宿主。
 class Host {
@@ -168,7 +177,37 @@ class Host {
 }
 
 /// 框架阶段默认模块。后续模块按 docs/modules 的编号追加。
-List<HostModule> defaultModules(HostConfig config, Clock clock) {
+///
+/// [voiceVendor] 来自本机配置（数据目录文件或环境变量）。为 null 或未配置
+/// TTS/ASR 时，语音模块保持既有"厂商不可用→只降文字"的行为，宿主照常启动。
+List<HostModule> defaultModules(
+  HostConfig config,
+  Clock clock, {
+  DoubaoVoiceVendorConfig? voiceVendor,
+}) {
+  TtsAdapter? ttsAdapter;
+  AsrAdapter? asrAdapter;
+  VoiceProfileDefaults? defaultVoice;
+  var vendorStatus = VoiceVendorStatus.unconfigured;
+  if (voiceVendor != null) {
+    ttsAdapter = DoubaoWebSocketTtsAdapter(config: voiceVendor);
+    asrAdapter = DoubaoWebSocketAsrAdapter(config: voiceVendor);
+    if (voiceVendor.ttsConfigured) {
+      defaultVoice = VoiceProfileDefaults(
+        provider: 'doubao',
+        model: voiceVendor.voiceModel,
+        voiceId: voiceVendor.defaultSpeaker,
+        consentRef: voiceVendor.consentRef,
+        params: voiceVendor.params,
+      );
+    }
+    vendorStatus = VoiceVendorStatus(
+      provider: 'doubao',
+      ttsConfigured: voiceVendor.ttsConfigured,
+      asrConfigured: voiceVendor.asrConfigured,
+      defaultSpeakerConfigured: voiceVendor.defaultSpeaker.isNotEmpty,
+    );
+  }
   final storage = StorageModule(
     databasePath: '${config.dataDir}/host.sqlite',
     migrations: [
@@ -604,7 +643,14 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       urlGuard: urlGuard,
       clock: clock,
     ),
-    VoiceModule.persistent(database: storage.database, clock: clock),
+    VoiceModule.persistent(
+      database: storage.database,
+      clock: clock,
+      tts: ttsAdapter,
+      asr: asrAdapter,
+      defaultVoice: defaultVoice,
+      vendorStatus: vendorStatus,
+    ),
     SocialLevelModule(
       service: levels,
       authenticate: DbAuthenticator(accounts).call,
@@ -687,14 +733,27 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
 }
 
 /// 装配并启动宿主（不监听端口）。
+///
+/// [environment] 只用于读取本机语音厂商配置的显式环境变量覆盖；测试可注入。
+/// 配置无效/缺失只报告不含密钥的简短原因，不阻塞宿主启动。
 Future<Host> buildHost({
   HostConfig config = const HostConfig(),
   Clock clock = const SystemClock(),
   List<HostModule>? modules,
   void Function(Object error, StackTrace stack)? onError,
+  Map<String, String> environment = const <String, String>{},
+  void Function(String reason)? onVoiceConfigWarning,
 }) async {
   final registry = Registry();
-  final list = modules ?? defaultModules(config, clock);
+  final DoubaoVoiceVendorConfig? voiceVendor = modules != null
+      ? null
+      : await DoubaoVoiceVendorConfig.load(
+          dataDir: config.dataDir,
+          environment: environment,
+          onWarning: onVoiceConfigWarning,
+        );
+  final list =
+      modules ?? defaultModules(config, clock, voiceVendor: voiceVendor);
   for (final module in list) {
     registry.register(module);
   }
