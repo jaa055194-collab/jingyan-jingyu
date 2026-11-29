@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/android_private_ai_route.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
+import '../../data/companion_cache.dart';
 import '../../net/attachment_api.dart';
+import '../../net/companion_api.dart';
 import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/goals_api.dart';
@@ -38,6 +40,7 @@ import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
 import '../capsules/time_capsules_screen.dart';
+import '../companion/companion_home_screen.dart';
 import '../creative/creative_screen.dart';
 import '../diagnostics/module_test_panel.dart';
 import '../goals/goals_screen.dart';
@@ -351,6 +354,38 @@ class SettingsScreen extends StatelessWidget {
                     goalsApi.setArchived(goalId, archived: archived),
           checkIn: goalsApi?.checkIn,
           undoCheck: goalsApi?.undoCheck,
+        ),
+      ),
+    );
+  }
+
+  /// Opens the phase-two memory & companionship surface (FR-51/52/53/56).
+  ///
+  /// The home screen owns its honest unbound state, so the entry stays visible
+  /// without a live connection. On Android the API receives the same encrypted
+  /// client persistence used for the account snapshot, giving a read-only local
+  /// cache while the host is unreachable.
+  void _openCompanion(BuildContext context) {
+    final shell = model;
+    final runtime = shell is ClientRuntime ? shell : null;
+    final connection = runtime?.connection;
+    final sessionBound = shell.authenticated && !shell.locked;
+    final canRead = sessionBound && connection != null;
+    final cache = runtime == null ? null : CompanionCache(runtime.storage);
+    final companionApi = canRead
+        ? CompanionApi(connection, cache: cache)
+        : null;
+    final ownAiApi = canRead ? OwnAiApi(connection) : null;
+    final sessionChanges = sessionBound ? runtime : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CompanionHomeScreen(
+          api: companionApi,
+          loadOwnedAi: ownAiApi?.list,
+          sessionContext: sessionChanges == null
+              ? null
+              : () => runtime!.ownAiSessionContext,
+          sessionChanges: sessionChanges,
         ),
       ),
     );
@@ -1153,6 +1188,31 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     );
                   },
+                ),
+              ],
+            ),
+            const Divider(height: 32),
+            const JySectionHeader(title: '记忆与陪伴'),
+            const Text(
+              '她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。'
+              '正文在宿主加密存储；日记正文需要她通过收件箱同意分享后才能看。',
+            ),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-companion'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.favorite_outline_rounded),
+                  title: const Text('记忆与陪伴'),
+                  subtitle: const Text(
+                    '关于我 · AI 日记 · 约定日程 · 提议收件箱',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openCompanion(context),
                 ),
               ],
             ),
