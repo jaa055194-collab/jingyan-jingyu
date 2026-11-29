@@ -170,6 +170,24 @@ WHERE owner_id=? AND ai_profile_id=? ORDER BY at DESC,id DESC LIMIT ?''',
     }
   }
 
+  /// Current durable state, or null before the first heartbeat. Read-only and
+  /// scoped exactly like [recentActivity]; a canonical identity check runs in
+  /// the same transaction so a stale owner/AI transfer cannot be read.
+  Future<Result<LifeState?>> currentState(AiId ai) async {
+    try {
+      return await _db.transaction((tx) async {
+        if (!await _identity(tx, ai)) return err(FailureCode.notFound, 'AI not found');
+        final row = (await tx.query(
+          'SELECT * FROM life_state WHERE owner_id=? AND ai_profile_id=?',
+          [_ownerId, ai.value],
+        )).firstOrNull;
+        return Ok(row == null ? null : _state(row));
+      });
+    } on FormatException {
+      return err(FailureCode.internal, 'Invalid stored life state');
+    }
+  }
+
   Future<bool> _identity(Tx tx, AiId ai) async => (await tx.query(
     '''SELECT p.id FROM ai_profile p
 JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
