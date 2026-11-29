@@ -72,8 +72,8 @@ Future<void> _verifyDualChat() async {
     recipientPassword,
     'Recipient',
   );
-  final senderSnapshot = sender.storage.file.path;
-  expect(recipient.storage.file.path, isNot(senderSnapshot));
+  final senderSnapshot = sender.storageFile!.file.path;
+  expect(recipient.storageFile!.file.path, isNot(senderSnapshot));
   await sender.connection!.request(
     'POST',
     Routes.friendRequest.replaceFirst('{accountId}', recipientId),
@@ -117,7 +117,7 @@ Future<void> _verifyDualChat() async {
   final reopened = await senderState
       .open(); // Same saved session and disk root.
   expect(reopened.connectedAccountId, senderId);
-  expect(reopened.storage.file.path, senderSnapshot);
+  expect(reopened.storageFile!.file.path, senderSnapshot);
   expect(reopened.online, isFalse);
   await reopened.selectConversation(conversation);
   expect(

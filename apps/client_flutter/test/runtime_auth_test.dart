@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/data/account_snapshots.dart';
+import 'package:client_flutter/data/file_persistence.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 const channel = MethodChannel('jingyu/platform');
@@ -265,7 +266,7 @@ void main() {
     final f = await Fixture.create();
     final snapshot = await AccountSnapshots(f.root)
         .open(Uri.parse(f.origin), 'alice', 'phone');
-    await snapshot.file.writeAsString('{bad');
+    await (snapshot as FilePersistence).file.writeAsString('{bad');
     final runtime = ClientRuntime();
     try {
       await runtime.initialize();
@@ -483,7 +484,7 @@ void main() {
         expect(runtime.chatEntered, isTrue);
         expect(runtime.onboarded, isFalse);
         expect(f.secure, protectedBefore);
-        expect((await runtime.storage.read())['chatEntered'], isTrue);
+        expect((await runtime.storage.read())!['chatEntered'], isTrue);
       } finally {
         runtime.dispose();
         await f.cleanup();
@@ -542,7 +543,7 @@ void main() {
       'alice',
       'phone',
     );
-    expect((await otherHost.read())['chatEntered'], isNull);
+    expect((await otherHost.read())!['chatEntered'], isNull);
     for (final identity in [
       (Uri.parse(f.origin), 'bob', 'phone'),
       (Uri.parse(f.origin), 'alice', 'tablet'),
@@ -589,7 +590,7 @@ void main() {
         await runtime.enterChat();
         expect(runtime.authenticated, isFalse);
         expect(runtime.chatEntered, isFalse);
-        expect((await runtime.storage.read())['chatEntered'], isNot(true));
+        expect((await runtime.storage.read())!['chatEntered'], isNot(true));
         expect(f.secure, before);
       } finally {
         runtime.dispose();

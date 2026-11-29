@@ -68,7 +68,7 @@ void main() {
       expect(runtime.error, isNotNull);
       expect(runtime.draft, _text);
       expect(runtime.queuedCount, 0);
-      expect(_draftIn(await runtime.storage.read(), _group), _text);
+      expect(_draftIn((await runtime.storage.read())!, _group), _text);
       expect(host.submissions, isEmpty);
       await runtime.refreshConversations();
       expect(host.submissions, isEmpty);
@@ -101,7 +101,7 @@ void main() {
       await send!;
       await runtime.selectConversation(_group);
       expect(runtime.draft, isEmpty);
-      expect(_draftIn(await runtime.storage.read(), _group) ?? '', isEmpty);
+      expect(_draftIn((await runtime.storage.read())!, _group) ?? '', isEmpty);
       expect(host.submissions, hasLength(1));
     },
   );
@@ -133,7 +133,7 @@ void main() {
       await send;
       await runtime.shell.saveDraft('other', 'Keep this draft');
       expect(runtime.draft, _text);
-      expect(_draftIn(await runtime.storage.read(), _group), _text);
+      expect(_draftIn((await runtime.storage.read())!, _group), _text);
       expect(runtime.queuedCount, 1);
 
       await runtime.sendMessage();
