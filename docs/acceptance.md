@@ -298,3 +298,18 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 | 导航/设置调整 | FR-26 与 CR-03/CR-07 入口 | 主导航「动态」由只读创作页改为朋友圈；CR-03/CR-07 只读页移入设置新增「创作与陪伴」分区（与共同目标、时间胶囊同组） | `shell_moments_wiring_test`、`shell_creative_wiring_test`（20 项，含 4 种 session 失效与迟到响应）、`settings_own_ai_test` 等回归通过 | **已实现并自动化验证**；截图 Before/After 见本票证据 |
 
 **本票未做/未验证**：真机与真实宿主端到端（所有证据为 Flutter widget/headless 渲染 + 回环/真实 SQLite 宿主测试）；图片、语音、生成图；AI 自主发动态与 operator 审批；实时推送；朋友圈 FR-28/FR-29；CR-02 照片/语音胶囊、AI 自选时机、推送；CR-06 教练/周复盘/日程/通知；以上缺口不因本表而关闭。
+
+## I. 阶段二增量：记忆与陪伴（2026-11-29，ticket phase-memory-companion-b584b98a09f3）
+
+> 产品代码基线 `origin/main 9772fc83`（本票在 07e87bd 上开发后 rebase 到该基线；阶段一占用 Migration 610/611，本票改用 612）。本票交付 FR-51/52/53/56 的纵向首片：默认宿主装配 + 客户端入口 + 真实数据链路 + 可复跑证据；未真机、未接真实模型 Provider。
+> 通过定向测试不代表整套产品验收通过；缺口不因本表关闭。
+
+| 项 | 规格 | 实现（合并后） | 本次验证 | 状态与缺口 |
+|---|---|---|---|---|
+| 关于我档案首片 | FR-51；AC-05 局部 | Migration 612（companion_about_me / history / profile_proposals / diary / commitments / reminders）；`AboutMeService`（owner 整体保存 + 乐观并发、全量加密快照历史、按修订回滚、AI 提议 pending、≤120 字摘要）；3 路由 + 提议登记 | 宿主 `companion_routes_test` 关于我/历史/回滚/提议/过期/越权/加密落盘用例；客户端 `about_me_screen` 相关测试；Before/After 证据见 `apps/client_flutter/evidence/companion.md` | **已实现并自动化验证（档案切片）**；摘要未接回复链（并行工单持有回复链）；`query_about_me` 工具、农历/公历提醒换算未实现；未真机 |
+| AI 日记首片 | FR-52；AC-07 | Migration 612（diary entries / share offers）；`DiaryService`（23:30 后生成、开机最多补 1 天、幂等、SKIP/额度/非法生成跳过并记原因、正文加密、默认私密、分享提议进收件箱）；60s tick 仅在注入 writer 时启用 | 宿主 `companion_diary_test` 6/6（FakeClock 跨日 tick、补 1 天、跳过原因、额度不足、加密落盘、分享审判）+ 路由 503/列表用例；客户端 API/页面测试覆盖私密正文不外泄 | **已实现并自动化验证（数据与隐私同意切片）**；默认宿主无日记生成调用（B0 预算层未在 ModelGateway 开放，按要求不改并行工单持有的模型链）；分享到朋友圈、系统通知、周报联动未实现；未真机 |
+| 约定日程提醒首片 | FR-53；AC-28 局部 | Migration 612（commitments / commitment_reminders）；`CommitmentService`（服务端状态机、显式 UTC offset、候选经收件箱确认、默认当天 09:00 + 提前 3 天并静默窗顺延、到期提醒 + 幂等回执、过期候选自动失效留审计）；4 路由 + 候选登记 | 宿主 `companion_routes_test` 约定创建/状态机/提醒位点/回执/候选确认/过期用例；客户端 `companion_api_test`/`companion_screen_test` 提醒回执与候选确认 | **已实现并自动化验证（约定与提醒位点切片）**；对话自动抽取未接线（候选接口已就绪）；无系统通知、未完成追问、群日历/目标联动；提醒仅页面内展示；未真机 |
+| 统一提议收件箱首片 | FR-56；AC-28 局部；口径 C-3 | Migration 612；`ProposalInboxService`（聚合关于我提议/日记分享/约定候选，逐条同意/拒绝，过期惰性失效并审计，跨 owner 404）；3 路由；客户端 `ProposalInboxScreen`（计数/类型/显式裁决） | 宿主 `companion_routes_test` 提议/候选/过期/越权/坏输入 8/8；客户端 `companion_api_test`（9）+ `companion_screen_test`（9）；Android 只读缓存复用 Keystore `ClientPersistence` 并测试离线回退 | **已实现并自动化验证（三类事项切片）**；人格 P0、pending 记忆、朋友圈/生图审批、便利贴、胶囊 AI 时机、主动消息预检未登记；无服务端批量接口；未真机 |
+| Android 离线可读 | 最新需求：安卓尽可能独立运行 | `CompanionCache` 复用 #197 Keystore `ClientPersistence`：GET 成功写本机加密缓存、宿主不可达时回退并标注「离线缓存」；写操作只在连接可用时发起 | `companion_api_test` 离线回退用例；写操作在 `_fromCache` 时 UI 禁用 | **已实现并自动化验证（读缓存）**；离线写队列/双向同步未接入（由 Android 本地优先工单持有）；未真机 |
+
+**本表未做/未验证**：真机与真实宿主端到端；真实模型生成日记；真实模型/规则抽取约定；系统通知推送；人格 P0 与 pending 记忆进收件箱；朋友圈分享与 AI 作者审批；农历提醒换算；离线写队列与同步合并。
