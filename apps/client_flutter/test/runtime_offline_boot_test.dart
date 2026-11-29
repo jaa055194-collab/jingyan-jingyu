@@ -62,6 +62,18 @@ class _Host {
     }
     if (request.method == 'POST') {
       final body = jsonDecode(await utf8.decoder.bind(request).join());
+      if (request.uri.path == Routes.conversations) {
+        final name = (body as Map)['name'] as String;
+        final row = <String, Object?>{
+          'id': 'new-group',
+          'name': name,
+          'kind': 'group',
+          'ownerAccountId': 'alice',
+          'historyVisibility': 'all',
+        };
+        groups = [...groups, row];
+        return fixture.reply(request, row);
+      }
       if (request.uri.path.endsWith('/ack')) {
         final seq = (body as Map)['seq'];
         return fixture.reply(request, {
@@ -76,6 +88,13 @@ class _Host {
       });
     }
     await request.drain<void>();
+    for (final row in [...groups, ...directs]) {
+      final id = row['id'];
+      if (id is String &&
+          request.uri.path == '/api/v1/conversations/$id/sync') {
+        return _sync(request, id, 'Synthetic cached message for $id');
+      }
+    }
     switch (request.uri.path) {
       case Routes.hostInfo:
         return fixture.reply(request, {'error': 'forbidden'}, status: 403);
@@ -83,10 +102,6 @@ class _Host {
         return fixture.reply(request, {'conversations': groups});
       case Routes.directConversations:
         return fixture.reply(request, {'conversations': directs});
-      case '/api/v1/conversations/$_group/sync':
-        return _sync(request, _group, 'Synthetic cached group message');
-      case '/api/v1/conversations/$_direct/sync':
-        return _sync(request, _direct, 'Synthetic cached direct message');
       default:
         return fixture.reply(request, {'error': 'not_found'}, status: 404);
     }
@@ -116,7 +131,10 @@ void main() {
         _direct,
       ]);
       await first.selectConversation(_group);
-      expect(first.messages.single.text, 'Synthetic cached group message');
+      expect(
+        first.messages.single.text,
+        'Synthetic cached message for $_group',
+      );
       final cached = (await first.storage.read())['conversations'] as Map;
       expect(cached['version'], 1);
       expect(
@@ -135,7 +153,10 @@ void main() {
         _direct,
       ]);
       await second.selectConversation(_group);
-      expect(second.messages.single.text, 'Synthetic cached group message');
+      expect(
+        second.messages.single.text,
+        'Synthetic cached message for $_group',
+      );
 
       second.updateDraft('Synthetic offline text');
       await second.sendMessage();
@@ -166,6 +187,33 @@ void main() {
     host.online = false;
     final third = await host.open();
     expect(third.conversations, isEmpty);
+  });
+
+  test('a group created locally is cached by the next refresh', () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.createGroup('New group');
+    expect(
+      runtime.conversations.map((conversation) => conversation.id),
+      contains('new-group'),
+    );
+
+    // createGroup only updates the in-memory list; the cache must follow on
+    // the next successful host refresh even though the visible list is equal
+    // to the host's list by then.
+    await runtime.refreshConversations();
+    final cached = (await runtime.storage.read())['conversations'] as Map;
+    expect([
+      for (final row in cached['items'] as List) (row as Map)['id'],
+    ], contains('new-group'));
+    runtime.dispose();
+
+    host.online = false;
+    final second = await host.open();
+    expect(
+      second.conversations.map((conversation) => conversation.id),
+      contains('new-group'),
+    );
   });
 
   test('a malformed conversation cache never fails offline startup', () async {
