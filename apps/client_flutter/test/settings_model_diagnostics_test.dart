@@ -97,12 +97,17 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    final entry = find.byKey(const Key('open-model-diagnostics'));
-    await tester.scrollUntilVisible(entry, 300);
+    // Both entries live in the same read-only 开发者 group. Scroll to the AI
+    // config entry and assert the diagnostics entry is rendered beside it, so
+    // the check does not depend on an exact lazy-list cache window after a
+    // second jump (the settings list grows over time).
+    final aiConfig = find.byKey(const Key('open-ai-config'));
+    await tester.scrollUntilVisible(aiConfig, 300);
     await tester.pumpAndSettle();
-    expect(find.text('模型能力与预算诊断'), findsOneWidget);
-    // The entry is grouped with the existing read-only AI config entry.
     expect(find.byKey(const Key('open-ai-config')), findsOneWidget);
+    final entry = find.byKey(const Key('open-model-diagnostics'));
+    expect(entry, findsOneWidget);
+    expect(find.text('模型能力与预算诊断'), findsOneWidget);
   });
 
   testWidgets(

@@ -6,7 +6,7 @@ import '../ui/jy_dock.dart';
 import '../ui/jy_presence.dart';
 import '../ui/jy_surfaces.dart';
 import '../ui/jy_tokens.dart';
-import '../net/creative_api.dart';
+import '../net/moments_api.dart';
 import '../net/host_connection.dart';
 import '../net/notification_api.dart';
 import 'runtime.dart';
@@ -23,9 +23,9 @@ import '../features/world/live2d_avatar_card.dart';
 import '../features/world/live2d_kept_models.dart';
 import '../features/contacts/contacts_screen.dart';
 import '../net/friends_api.dart';
+import '../features/moments/moments_screen.dart';
 import '../features/inbox/foreground_message_notice.dart';
 import '../features/inbox/inbox_screen.dart';
-import '../features/creative/creative_screen.dart';
 import '../features/share/shared_text_panel.dart';
 import 'app_theme.dart';
 
@@ -360,28 +360,53 @@ class _ShellHomeState extends State<_ShellHome> {
     onAvatarEnabled: _onAvatarEnabled,
   );
 
-  /// Report data stays inside the authenticated session that opened 动态.
-  /// Expanding a row reuses the authorized list payload, not another request.
-  Widget creative() {
+  /// 动态 tab：FR-26/27 朋友圈信息流。只有已认证、未锁定且存在活连接的会话
+  /// 才接入宿主路由；其余情况 MomentsScreen 保持诚实的未连接态，不伪造内容。
+  /// 会话/账号/连接变化后旧回执失效，页面按 sessionContext 清除已加载内容。
+  Widget moments() {
     final model = widget.model;
-    if (model is! ClientRuntime) return const CreativeScreen();
+    if (model is! ClientRuntime) return const MomentsScreen();
     final connection = model.connection;
-    if (connection == null) return const CreativeScreen();
-    final api = CreativeApi(connection);
-    return CreativeScreen(
-      loadReports: api.listReports,
-      loadRadio: api.listRadio,
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    if (connection == null ||
+        !model.authenticated ||
+        model.locked ||
+        owner == null ||
+        session == null) {
+      return const MomentsScreen();
+    }
+    final api = MomentsApi(connection);
+    Object? sessionContext() {
+      if (!mounted ||
+          !identical(widget.model, model) ||
+          !model.authenticated ||
+          model.locked ||
+          model.connectedAccountId != owner ||
+          model.ownAiSessionContext != session ||
+          !identical(model.connection, connection)) {
+        return null;
+      }
+      return (owner, session, connection);
+    }
+
+    // The key is stable for the lifetime of one host connection: the screen
+    // itself tracks the opening session and clears loaded data when the account,
+    // session epoch or connection no longer match. Re-keying on every account
+    // change would silently reload a fresh feed instead of invalidating the view.
+    return MomentsScreen(
+      key: ObjectKey(connection),
+      loadFeed: api.list,
+      publish: api.create,
+      deleteMoment: api.delete,
+      like: api.like,
+      unlike: api.unlike,
+      loadComments: api.listComments,
+      addComment: api.addComment,
+      deleteComment: api.deleteComment,
+      myAccountId: owner,
+      sessionContext: sessionContext,
       sessionChanges: model,
-      sessionContext: () {
-        final epoch = model.ownAiSessionContext;
-        if (!model.authenticated ||
-            model.locked ||
-            epoch == null ||
-            !identical(model.connection, connection)) {
-          return null;
-        }
-        return (model.connectedAccountId, epoch, connection);
-      },
     );
   }
 
@@ -516,8 +541,6 @@ class _ShellHomeState extends State<_ShellHome> {
       final activity = model.foregroundMessageActivity;
       final showChat = destination == 0 && mobileChat && !settings;
       final chatActive = destination == 0 && !settings;
-      // Keep the chat page mounted while another bottom tab is shown. The
-      // card stays resident and pauses its viewer instead of reloading.
       final chatVisible = chatActive && (wide || mobileChat);
       final chatRoot = wide
           // Wide: the conversation list and the chat are separate boards
@@ -576,6 +599,9 @@ class _ShellHomeState extends State<_ShellHome> {
       final otherContent = settings
           ? SettingsScreen(
               model: model,
+              plugins: model is ClientRuntime && model.pluginControllerReady
+                  ? model.pluginController
+                  : null,
               onBack: () => setState(() {
                 widget.navigation.generation++;
                 settings = false;
@@ -588,7 +614,7 @@ class _ShellHomeState extends State<_ShellHome> {
           : destination == 1
           ? contacts()
           : destination == 2
-          ? creative()
+          ? moments()
           : destination == 3
           ? inbox()
           : destination != 0

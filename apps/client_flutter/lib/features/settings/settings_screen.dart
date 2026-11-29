@@ -8,8 +8,11 @@ import '../../app/android_private_ai_route.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/attachment_api.dart';
+import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
+import '../../net/goals_api.dart';
 import '../../net/lifecycle_api.dart';
+import '../../net/own_ai_api.dart';
 import '../../platform/native_platform.dart';
 import '../../net/ai_config_write_api.dart';
 import '../../net/model_diagnostics_api.dart';
@@ -23,6 +26,7 @@ import '../../net/owner_rule_greeting_api.dart';
 import '../../net/owner_social_level_api.dart';
 import '../../net/persona_history_api.dart';
 import '../../net/search_api.dart';
+import '../../net/time_capsules_api.dart';
 import '../../net/voice_api.dart';
 import '../../net/voice_call_api.dart';
 import '../../net/world_api.dart';
@@ -33,11 +37,16 @@ import '../ai_config/model_diagnostics_screen.dart';
 import '../ai_config/persona_file_picker.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
+import '../capsules/time_capsules_screen.dart';
+import '../creative/creative_screen.dart';
 import '../diagnostics/module_test_panel.dart';
+import '../goals/goals_screen.dart';
 import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
+import '../plugins/plugin_center_screen.dart';
+import '../plugins/plugin_controller.dart';
 import '../search/search_screen.dart';
 import '../voice/voice_call_list_screen.dart';
 import '../voice/voice_screen.dart';
@@ -53,11 +62,15 @@ class SettingsScreen extends StatelessWidget {
     required this.onBack,
     this.onOpenOwnAiChat,
     this.checkingOwnAiAccount,
+    this.plugins,
   });
   final ShellViewModel model;
   final VoidCallback onBack;
   final Future<void> Function(BuildContext, String)? onOpenOwnAiChat;
   final String? checkingOwnAiAccount;
+
+  /// 插件中心控制器；为空时入口仍显示，插件中心显示诚实不可用状态。
+  final PluginController? plugins;
 
   /// Builds the existing lifecycle screen; Settings pins optional local preview
   /// access when the route opens, not when the shell later rebuilds.
@@ -300,6 +313,49 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  /// Opens the CR-06 shared-goal surface. The screen owns its honest unbound
+  /// state, so the entry stays visible even without a live connection.
+  void _openGoals(BuildContext context) {
+    final shell = model;
+    final runtime = shell is ClientRuntime ? shell : null;
+    final connection = runtime?.connection;
+    final owner = shell.connectedAccountId;
+    final sessionBound = shell.authenticated && !shell.locked;
+    final canRead = sessionBound && connection != null && owner != null;
+    final goalsApi = canRead ? GoalsApi(connection) : null;
+    final ownAiApi = canRead ? OwnAiApi(connection) : null;
+    final sessionChanges = sessionBound ? runtime : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GoalsScreen(
+          ownAccountId: owner,
+          sessionContext: sessionChanges == null
+              ? null
+              : () => runtime!.ownAiSessionContext,
+          sessionChanges: sessionChanges,
+          loadGoals: goalsApi?.list,
+          loadSubjects: ownAiApi == null
+              ? null
+              : () async => [
+                  for (final ai in await ownAiApi.list())
+                    if (!ai.disabled)
+                      GoalSubject(
+                        accountId: ai.accountId,
+                        displayName: ai.displayName,
+                      ),
+                ],
+          createGoal: goalsApi?.create,
+          setArchived: goalsApi == null
+              ? null
+              : (goalId, archived) =>
+                    goalsApi.setArchived(goalId, archived: archived),
+          checkIn: goalsApi?.checkIn,
+          undoCheck: goalsApi?.undoCheck,
+        ),
+      ),
+    );
+  }
+
   Future<void> editLock(BuildContext context, bool enable) async {
     final controller = TextEditingController();
     String? validation;
@@ -402,6 +458,53 @@ class SettingsScreen extends StatelessWidget {
           ),
       ],
     ];
+  }
+
+  /// Opens the existing read-only creative surface (CR-03/CR-07) from Settings.
+  ///
+  /// The main "动态" tab now belongs to the FR-26/27 moments feed; reports stay
+  /// reachable here without becoming a second implementation. Loaders reuse the
+  /// same runtime connection, and CreativeScreen keeps its own session-clearing
+  /// semantics: a lock/logout/account change discards loaded reports.
+  void _openCreativeReports(BuildContext context) {
+    final runtime = model is ClientRuntime ? model as ClientRuntime : null;
+    final connection =
+        runtime != null && runtime.authenticated && !runtime.locked
+        ? runtime.connection
+        : null;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) {
+          const title = '关系周报与电台';
+          if (runtime == null || connection == null) {
+            return Scaffold(
+              appBar: AppBar(title: const Text(title)),
+              body: const CreativeScreen(),
+            );
+          }
+          final activeRuntime = runtime;
+          final api = CreativeApi(connection);
+          return Scaffold(
+            appBar: AppBar(title: const Text(title)),
+            body: CreativeScreen(
+              loadReports: api.listReports,
+              loadRadio: api.listRadio,
+              sessionChanges: activeRuntime,
+              sessionContext: () {
+                final epoch = activeRuntime.ownAiSessionContext;
+                if (!activeRuntime.authenticated ||
+                    activeRuntime.locked ||
+                    epoch == null ||
+                    !identical(activeRuntime.connection, connection)) {
+                  return null;
+                }
+                return (activeRuntime.connectedAccountId, epoch, connection);
+              },
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Widget _accountCard(BuildContext context) {
@@ -553,6 +656,55 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ],
+            // Plugins stay after the platform-specific "我的 AI 配置" block so
+            // the existing Android entries keep their scroll position.
+            const Divider(height: 32),
+            const JySectionHeader(title: '插件'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-plugin-center'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.extension_outlined),
+                  title: const Text('插件管理'),
+                  subtitle: const Text('安装、启停、卸载本机插件'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PluginCenterScreen(
+                        controller: plugins,
+                        initialTab: PluginCenterTab.installed,
+                      ),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  key: const Key('open-plugin-market'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.storefront_outlined),
+                  title: const Text('私有市场'),
+                  subtitle: const Text('从本机私有目录安装、更新插件包'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PluginCenterScreen(
+                        controller: plugins,
+                        initialTab: PluginCenterTab.market,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: JySpace.sm),
             const Divider(height: 32),
             const JySectionHeader(title: '通用'),
             JyGroup(
@@ -923,6 +1075,86 @@ class SettingsScreen extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAiConfig(context),
+            ),
+            const Divider(height: 32),
+            const JySectionHeader(title: '创作与陪伴'),
+            const Text(
+              '周报/电台与时间胶囊只读或私密展示；共同目标由宿主记录每日打卡。'
+              'AI 教练提醒、每周复盘、目标拆解或系统通知尚未实现。',
+            ),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-creative-reports'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.auto_awesome_outlined),
+                  title: const Text('关系周报与电台'),
+                  subtitle: const Text('AI 关系周报、年报与深夜电台；只读展示'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openCreativeReports(context),
+                ),
+                ListTile(
+                  key: const Key('open-goals'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.flag_outlined),
+                  title: const Text('共同目标'),
+                  subtitle: const Text('每日习惯打卡 · 与你的 AI 一起坚持'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openGoals(context),
+                ),
+                ListTile(
+                  key: const Key('open-time-capsules'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(
+                    icon: Icons.hourglass_bottom_outlined,
+                  ),
+                  title: const Text('时间胶囊'),
+                  subtitle: const Text('写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final runtime = model;
+                    final connection =
+                        runtime is ClientRuntime &&
+                            runtime.authenticated &&
+                            !runtime.locked
+                        ? runtime.connection
+                        : null;
+                    final api = connection == null
+                        ? null
+                        : TimeCapsulesApi(connection);
+                    final ownedAi = connection == null
+                        ? null
+                        : OwnAiApi(connection);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => TimeCapsulesScreen(
+                          loadCapsules: api == null
+                              ? null
+                              : () => api.list(retryAuthentication: false),
+                          createCapsule: api?.create,
+                          cancelCapsule: api?.cancel,
+                          readContent: api?.readContent,
+                          listOwnedAi: ownedAi?.list,
+                          sessionContext: () => model.ownAiSessionContext,
+                          sessionChanges: model,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
             const Divider(height: 32),
             ..._ownAiSection(context),
