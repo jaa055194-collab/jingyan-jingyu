@@ -375,4 +375,16 @@ abstract final class Routes {
   static const String creativeRadio = '$prefix/creative/radio';
   static const String creativeRadioEpisode =
       '$prefix/creative/radio/{aiId}/{dateKey}';
+
+  // ---- CR-06 共同目标（每日习惯打卡，仅追加）----
+
+  /// 当前人类管理的目标列表（本人 + 本人名下 AI；含存档）。
+  static const String goals = '$prefix/goals';
+
+  /// 单个目标：PATCH 修改标题/备注或归档状态（不删除历史）。
+  static const String goal = '$prefix/goals/{goalId}';
+
+  /// 目标的当日打卡：POST 打卡（同日幂等）/ DELETE 撤销当日打卡。
+  /// 日期只由宿主用服务端 clock + 目标显式 UTC offset 计算，客户端不传。
+  static const String goalChecks = '$prefix/goals/{goalId}/checks';
 }
