@@ -5,17 +5,22 @@
 library;
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import 'src/brain/brain_liveness_settings.dart';
+import 'src/brain/brain_migrations.dart';
+import 'src/brain/brain_module.dart';
 import 'src/brain/group_rules_module.dart';
 import 'src/brain/owner_ai_direct_incoming.dart';
 import 'src/brain/owner_ai_direct_reply_observer.dart';
 import 'src/brain/owner_ai_direct_source_migration.dart';
 import 'src/brain/owner_ai_reply_status_module.dart';
 import 'src/brain/owner_reply_attempts_migration.dart';
+import 'src/brain/owner_reply_liveness.dart';
 import 'src/messages/accepted_message_fanout.dart';
 import 'src/models/binding_matrix.dart';
 import 'src/models/stateless_owner_chat.dart';
@@ -28,6 +33,12 @@ import 'src/messages/message_store.dart';
 
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
+import 'src/ai/life/life_migrations.dart';
+import 'src/ai/life/life_module.dart';
+import 'src/ai/life/life_persona_sync.dart';
+import 'src/ai/life/life_persona_sync_migration.dart';
+import 'src/ai/life/life_rules.dart';
+import 'src/ai/life/life_service.dart';
 import 'src/ai/life/owner_model_proactive.dart';
 import 'src/ai/life/owner_model_proactive_migration.dart';
 import 'src/ai/life/owner_model_proactive_module.dart';
@@ -142,6 +153,14 @@ import 'src/lifecycle/sqlite_departure_store.dart';
 import 'src/lifecycle/sqlite_quota_store.dart';
 import 'src/system/system_module.dart';
 
+export 'src/brain/brain_content.dart';
+export 'src/brain/brain_liveness_settings.dart';
+export 'src/brain/brain_module.dart';
+export 'src/brain/owner_reply_liveness.dart';
+export 'src/ai/life/life_module.dart';
+export 'src/ai/life/life_persona_sync.dart';
+export 'src/ai/life/life_rules.dart';
+export 'src/ai/life/life_service.dart';
 export 'src/audit/audit_log.dart';
 export 'src/accounts/accounts_module.dart';
 export 'src/accounts/db_authenticator.dart';
@@ -231,6 +250,7 @@ List<HostModule> defaultModules(
       ...usageMigrations,
       budgetTimezoneMigration,
       ...personaMigrations,
+      ...lifeMigrations,
       socialLevelMigration,
       ownerReplyPreferencesMigration,
       ownerRuleGreetingMigration,
@@ -239,6 +259,8 @@ List<HostModule> defaultModules(
       ownerAutoMemoryMigration,
       ownerModelProactiveMigration,
       androidPrivateChatMigration,
+      ...brainMigrations,
+      lifePersonaSyncMigration,
       ...creativeMigrations,
       timeCapsulesMigration,
       goalMigration,
@@ -463,6 +485,19 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     cipher: storage.cipher,
     clock: clock,
   );
+  // M07 活人感 defaults: curated general memes, starter domain cards, the
+  // optional S1 padding line and 1-4s pacing. All switches are owner-scoped and
+  // persisted; when a row is absent the FR-46 product defaults (on) apply.
+  final brainSettings = BrainLivenessSettings(
+    database: storage.database,
+    clock: clock,
+  );
+  final brainLiveness = OwnerReplyLiveness(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    settings: brainSettings,
+  );
   final ownerReplies = OwnerAiDirectReplyObserver(
     database: storage.database,
     cipher: storage.cipher,
@@ -483,6 +518,7 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     preferences: ownerReplyPreferences,
     memoryNotes: ownerMemoryNotes,
     autoMemory: ownerAutoMemory,
+    liveness: brainLiveness,
     chat: runtime == null
         ? null
         : StatelessOwnerChat.fromRuntime(
@@ -491,6 +527,20 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
             clock: clock,
             runtime: runtime,
           ),
+  );
+  // M06 持续生活引擎：existing 60s rule engine, now default-assembled with a
+  // production rule selector. Offline time pauses life and returns exactly one
+  // persisted gap record; the module never sends a message or calls a model.
+  final lifeService = LifeService(
+    database: storage.database,
+    clock: clock,
+    ruleSelector: defaultLifeRuleSelector(random: Random.secure()),
+    gapThreshold: const Duration(minutes: 5),
+  );
+  final lifePersonaSync = LifePersonaSync(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
   );
   final groupRules = GroupRulesModule(
     composeObserver: (rules) =>
@@ -664,6 +714,14 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     ),
     OwnerMemoryNotesModule(ownerMemoryNotes, DbAuthenticator(accounts).call),
     OwnerAutoMemoryModule(ownerAutoMemory, DbAuthenticator(accounts).call),
+    // M07 活人感默认装配：settings capability + the owner-direct reply adapter
+    // (already wired above), no timer and no model work of its own.
+    BrainLivenessModule(
+      database: storage.database,
+      clock: clock,
+      settings: brainSettings,
+      liveness: brainLiveness,
+    ),
     AndroidPrivateChatModule(),
     OwnerRuleGreetingModule(
       OwnerRuleGreeting(
@@ -694,6 +752,14 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       cipher: storage.cipher,
       clock: clock,
       authenticate: DbAuthenticator(accounts).call,
+    ),
+    // M06 持续生活引擎默认装配：60s rule heartbeat, durable state and the
+    // read-only life route; the P2 persona sync is bounded and best-effort.
+    LifeModule(
+      database: storage.database,
+      clock: clock,
+      service: lifeService,
+      personaSync: lifePersonaSync,
     ),
     CreativeAuthorizationModule(
       store: creativeAuthorization,
