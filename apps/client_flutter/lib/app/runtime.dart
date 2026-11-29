@@ -6,13 +6,17 @@ import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../data/file_persistence.dart';
 import '../data/account_snapshots.dart';
 import '../data/android_private_ai_vault.dart';
+import '../data/plugin_market_repository.dart';
+import '../data/plugin_state_store.dart';
 import '../attachments/attachment_content.dart';
 import '../features/inbox/foreground_message_activity.dart';
+import '../features/plugins/plugin_controller.dart';
 import '../net/account_auth.dart';
 import '../net/attachment_api.dart';
 import '../net/attachment_send_flow.dart';
@@ -40,6 +44,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final native = NativePlatform();
   final authenticator = AccountAuthenticator();
   late Directory _dataRoot;
+  bool _dataRootReady = false;
   late FilePersistence _settingsStorage;
   Future<void>? _refreshWork;
   // A completed refresh also supersedes visibility seen by an earlier shortcut.
@@ -67,6 +72,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   late AppLockController appLock;
   late ConversationConsentController consent;
   PluginHost? plugins;
+  PluginController? _pluginController;
   HostConnection? connection;
   Timer? reconnect;
   Map<String, Object?> preferences = {};
@@ -92,6 +98,71 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _invalidateOwnAiDirect() {
     _ownAiDirectEpoch = Object();
     _ownAiDirect.clear();
+  }
+
+  /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
+  /// 避免在真实 runtime 的早期测试/首帧读到 late 字段。
+  bool get pluginControllerReady => _dataRootReady;
+
+  /// 设备本地插件中心控制器（惰性创建；状态与市场都由 `_dataRoot` 派生）：
+  ///
+  /// ```text
+  /// <appData>/plugins/state.json                       # PluginManagerState
+  /// <appData>/plugins/packages/<sha256>.jingyu-plugin  # 已安装包字节
+  /// <appData>/plugins/market/market.json               # 私有市场状态
+  /// <appData>/plugins/market/<sha256>.jingyu-plugin    # 市场包字节
+  /// ```
+  PluginController get pluginController {
+    final existing = _pluginController;
+    if (existing != null) return existing;
+    final platform = Platform.isWindows ? 'windows' : 'android';
+    final pluginsRoot = Directory(
+      '${_dataRoot.path}${Platform.pathSeparator}plugins',
+    );
+    final marketDirectory = Directory(
+      '${pluginsRoot.path}${Platform.pathSeparator}market',
+    );
+    final marketRepository = DirectoryPluginMarketRepository(marketDirectory);
+    final controller = PluginController(
+      manager: PluginManager(
+        store: JsonFilePluginManagerStore(
+          File('${pluginsRoot.path}${Platform.pathSeparator}state.json'),
+        ),
+        platform: platform,
+      ),
+      market: PrivatePluginMarket(store: marketRepository, platform: platform),
+      packages: marketRepository,
+      packageFiles: PluginPackageFileStore(
+        Directory('${pluginsRoot.path}${Platform.pathSeparator}packages'),
+      ),
+      platform: platform,
+      packagePicker: _pickPluginPackage,
+    );
+    _pluginController = controller;
+    unawaited(controller.initialize());
+    return controller;
+  }
+
+  Future<PickedPluginPackage?> _pickPluginPackage() async {
+    final picked = await native.pickAttachment('file');
+    if (picked == null) return null;
+    final file = File(picked.path);
+    try {
+      final length = await file.length();
+      if (length <= 0 || length > PluginPackageFileStore.maxPackageBytes) {
+        throw const FormatException('插件包文件为空或超过大小上限');
+      }
+      final bytes = await file.readAsBytes();
+      return PickedPluginPackage(name: picked.name, bytes: bytes);
+    } finally {
+      if (picked.temporary) {
+        try {
+          await file.delete();
+        } catch (_) {
+          // 平台缓存副本删除失败不影响本次读取结果。
+        }
+      }
+    }
   }
 
   @override
@@ -1298,6 +1369,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final directory = await native.invoke<String>('getDataDirectory');
       if (directory == null) throw const FileSystemException('本地目录不可用');
       _dataRoot = Directory(directory);
+      _dataRootReady = true;
       // App lock and presentation preferences are device-wide. Message state
       // and consent are isolated per authenticated host/account/device.
       _settingsStorage = FilePersistence(File('$directory/settings.json'));
@@ -3253,6 +3325,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     reconnect?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     foregroundMessageActivity?.dispose();
+    _pluginController?.dispose();
     NativePlatform.channel.setMethodCallHandler(null);
     unawaited(connection?.close());
     unawaited(_submissionTransport?.close());
