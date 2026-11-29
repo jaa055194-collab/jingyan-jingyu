@@ -375,4 +375,19 @@ abstract final class Routes {
   static const String creativeRadio = '$prefix/creative/radio';
   static const String creativeRadioEpisode =
       '$prefix/creative/radio/{aiId}/{dateKey}';
+
+  // ---------------------------------------------------------------------------
+  // CR-02 时间胶囊（本人私有；正文加密，到期前任何路径都不可读）
+  // ---------------------------------------------------------------------------
+
+  /// 当前账号的时间胶囊列表（GET）与新建胶囊（POST）。
+  /// 列表只含 id/目标 AI/开启时间/状态/创建时间，不含正文。
+  static const String timeCapsules = '$prefix/time-capsules';
+
+  /// 取消某个未到期、未投递的本人胶囊（DELETE）。
+  static const String timeCapsule = '$prefix/time-capsules/{capsuleId}';
+
+  /// 仅在服务端时钟已到开启时间后解密返回正文（GET，本人）。
+  static const String timeCapsuleContent =
+      '$prefix/time-capsules/{capsuleId}/content';
 }
