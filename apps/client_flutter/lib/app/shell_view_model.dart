@@ -167,6 +167,20 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get supportsVoicePlayback => false;
   ShellVoicePlayback? get voicePlayback => null;
 
+  /// True when this platform can play a host-synthesized reading of one AI text
+  /// message through the same single native playback channel. The runtime also
+  /// requires the host's local TTS/speaker setup to be complete.
+  bool get supportsAssistantVoice => false;
+
+  /// The one explicit reading attempt in flight, or null. Shares the single
+  /// playback slot with [voicePlayback]: starting one refuses the other.
+  ShellVoicePlayback? get assistantVoicePlayback => null;
+
+  /// Honest reason shown in the pane when reading is unavailable on a platform
+  /// that could otherwise play it (for example an unconfigured local voice
+  /// vendor). Null when reading is available or simply unsupported.
+  String? get assistantVoiceNotice => null;
+
   /// True when host-backed message operations (edit/recall) can be issued for the
   /// current authenticated, unlocked, online chat session.
   bool get messageOperationsAvailable => false;
@@ -243,6 +257,19 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// The pane can stop only playback it started, including when it is removed.
   void stopVoicePlayback({bool Function()? viewIsCurrent}) {}
 
+  /// Starts one explicit reading of a visible, eligible AI text message in the
+  /// current owner-private chat. The pane supplies its route check and frame
+  /// barrier; the runtime revalidates the session, selection and canonical row.
+  Future<void> playAssistantVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+    Future<void> Function()? waitForView,
+  }) async {}
+
+  /// The pane can stop only the reading attempt it started, including when the
+  /// pane is removed.
+  void stopAssistantVoice({bool Function()? viewIsCurrent}) {}
+
   Future<void> setAppLock(bool enabled, String pin);
   Future<void> unlock(String pin);
   Future<void> setHideNotificationBody(bool value);
@@ -253,6 +280,27 @@ abstract class ShellViewModel extends ChangeNotifier {
 }
 
 enum ShellVoicePhase { loading, playing, denied, unavailable }
+
+/// Maximum characters the host accepts for one read-aloud synthesis. Mirrors
+/// `VoiceApi.maxSpeechCharacters`; the app layer owns the UI eligibility check.
+const int assistantVoiceMaxCharacters = 500;
+
+final RegExp _assistantVoiceControl = RegExp(r'[\x00-\x1f\x7f]');
+
+/// Normalizes one canonical plain-text body into the single-line text the host
+/// accepts for read-aloud: control characters become spaces and the result is
+/// trimmed. Returns null when nothing speakable remains or the text is longer
+/// than [assistantVoiceMaxCharacters]; a message is never silently truncated.
+String? normalizeAssistantVoiceText(String? text) {
+  if (text == null) return null;
+  final normalized = _assistantVoiceControl.hasMatch(text)
+      ? text.replaceAll(RegExp(r'[\x00-\x1f\x7f]+'), ' ').trim()
+      : text.trim();
+  if (normalized.isEmpty || normalized.length > assistantVoiceMaxCharacters) {
+    return null;
+  }
+  return normalized;
+}
 
 class ShellVoicePlayback {
   const ShellVoicePlayback(this.messageId, this.phase);
@@ -340,6 +388,7 @@ class ShellMessage {
     this.imageAttachment = false,
     this.voiceAttachment = false,
     this.favoriteEligible = false,
+    this.senderOwnedAi = false,
     this.copyText,
     this.sentAt,
     this.edited = false,
@@ -359,6 +408,10 @@ class ShellMessage {
 
   /// Set only for a canonical synced row without a recall marker.
   final bool favoriteEligible;
+
+  /// Set only when the sender is one of the current human's own AI accounts
+  /// (and that account is not disabled). Used to gate private-chat read-aloud.
+  final bool senderOwnedAi;
 
   /// Exact text of a live canonical text message; never a display label.
   final String? copyText;
@@ -385,4 +438,14 @@ class ShellMessage {
       DateTime.now().difference(sentAt!) <= const Duration(hours: 24);
 
   bool get canCopy => !recalled && copyText?.trim().isNotEmpty == true;
+
+  /// Text the host accepts for read-aloud, or null when this row is not live,
+  /// non-outgoing plain text from one of the human's own enabled AI accounts.
+  /// The host still re-checks ownership and consent server-side.
+  String? get assistantVoiceText => !outgoing && !recalled && senderOwnedAi
+      ? normalizeAssistantVoiceText(copyText)
+      : null;
+
+  /// Whether the private-chat read-aloud control may be offered for this row.
+  bool get assistantVoiceEligible => assistantVoiceText != null;
 }
