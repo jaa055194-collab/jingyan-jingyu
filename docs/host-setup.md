@@ -100,3 +100,13 @@ dart run tool/voice_smoke.dart --data-dir $data
 4. 启动宿主后应打印 `Voice runtime registered (provider: doubao)`（未配置时为 `TTS unavailable until configured`）。登录客户端后，`GET /api/v1/voice/vendor-status` 返回 `{provider:"doubao", ttsConfigured:true, asrConfigured:true, defaultSpeakerConfigured:true}`；本人 AI 私聊里 AI 的文字消息会出现“朗读”按钮（仅 Android 客户端；Windows 暂不播放音频）。
 
 **边界（本切片未做，不应当作已验收）**：通话音视频管线（VAD/流式 ASR/视觉/打断/TTS 队列）、群语音房、音色创建工作台与上传试听、到期保活、转写接口的账号级配额/限流、Windows 朗读播放与真机音频输出。转写路由只要求登录 + 单次 ≤2 MiB/≤60s，无账号级配额，请勿对公网暴露宿主（本就应仅环回/tailnet）。
+
+## 5. 可选：本机小模型（预判后端）
+
+阶段五起，预判默认用 deepseek-flash（chatFast 绑定，非思考 + JSON 输出 + 1.5s 超时）。如果希望预判/记忆提取走本机模型，可在设置 →「本机小模型」登记并切换；切换只改模型绑定，不改人格和代码。
+
+**本切片不打包、不下载推理运行时或权重。** 本机模型方案要求你在宿主同一台机器上自行运行一个 OpenAI 兼容的本地服务（例如 Ollama 或 llama.cpp server），由宿主通过 `127.0.0.1:<登记端口>/v1` 调用。设置页只登记端口、模型名与显示名，并显示脱敏端点；不显示/不保存明文密钥（本地服务通常不需要 key，宿主存公共占位 `local`）。
+
+- 出站地址检查的唯一例外：只放行字面量 `127.0.0.1` + 当前 owner 已启用登记端口 + `/v1`；`localhost`、其它 `127.0.0.0/8`、`::1`、`https`、带 query/fragment、重定向一律拒绝。cloud 请求路径与既有 worker 完全不变。其他本机/内网地址仍按 NFR-05 拒绝。
+- 切换/卸载：切到本机模型时保存切换前的绑定作为 fallback；卸载会删除登记并回退 fallback，无 fallback 时清除绑定（状态明确显示未配置），不会留下坏绑定。
+- 已知限制：`installed` 只表示“已登记且 provider enabled”，不主动探活本机服务；本地路由当前操作该 owner 最早注册的 AI 档案（多 AI 后续扩展）；本机模型目录发现仍走云 worker 通道。

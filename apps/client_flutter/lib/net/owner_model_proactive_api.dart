@@ -8,6 +8,9 @@ import 'host_connection.dart';
 
 enum ProactiveProblem { refused, unavailable, conflict, unknown }
 
+/// 主动消息设置的变更来源：主人或她自己。
+enum ProactiveActor { owner, self }
+
 sealed class ProactiveResult {
   const ProactiveResult();
 }
@@ -37,6 +40,16 @@ final class GlobalProactiveStopWritten extends ProactiveResult {
   final GlobalProactiveStop state;
 }
 
+final class ProactiveHistoryLoaded extends ProactiveResult {
+  const ProactiveHistoryLoaded(this.page);
+  final ProactiveHistoryPage page;
+}
+
+final class ProactiveSettingsReverted extends ProactiveResult {
+  const ProactiveSettingsReverted(this.state);
+  final OwnerModelProactiveSettings state;
+}
+
 final class OwnerModelProactiveSettings {
   const OwnerModelProactiveSettings({
     required this.aiProfileId,
@@ -53,6 +66,9 @@ final class OwnerModelProactiveSettings {
     required this.chatRevision,
     required this.budgetReady,
     required this.lastSentAt,
+    this.actor,
+    this.changedAt,
+    this.reason,
   });
 
   final String aiProfileId;
@@ -69,6 +85,15 @@ final class OwnerModelProactiveSettings {
   final int? chatRevision;
   final bool budgetReady;
   final DateTime? lastSentAt;
+
+  /// 最近一次变更来源：主人或她自己（旧宿主可能不返回）。
+  final ProactiveActor? actor;
+
+  /// 最近一次变更时间（UTC，旧宿主可能不返回）。
+  final DateTime? changedAt;
+
+  /// 最近一次变更理由（宿主已解密；旧宿主可能不返回）。
+  final String? reason;
 
   bool get prerequisitesReady =>
       !globalBlocked &&
@@ -109,8 +134,15 @@ final class OwnerModelProactiveSettings {
       final chatRevision = json['chatRevision'];
       final budgetReady = json['budgetReady'];
       final lastSentRaw = json['lastSentAt'];
-      if (json.length != fields.length ||
-          !fields.every(json.containsKey) ||
+      final actorRaw = json['actor'];
+      final changedAtRaw = json['changedAt'];
+      final reasonRaw = json['reason'];
+      const optionalFields = {'actor', 'changedAt', 'reason'};
+      if (!fields.every(json.containsKey) ||
+          !json.keys.every(
+            (key) => fields.contains(key) || optionalFields.contains(key),
+          ) ||
+          (actorRaw == null) != (changedAtRaw == null) ||
           revision is! int ||
           revision < 0 ||
           enabled is! bool ||
@@ -135,7 +167,12 @@ final class OwnerModelProactiveSettings {
           (chatRevision != null &&
               (chatRevision is! int || chatRevision < 1)) ||
           budgetReady is! bool ||
-          (lastSentRaw != null && lastSentRaw is! String)) {
+          (lastSentRaw != null && lastSentRaw is! String) ||
+          (reasonRaw != null &&
+              (reasonRaw is! String ||
+                  reasonRaw.length > 2000 ||
+                  RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+                      .hasMatch(reasonRaw)))) {
         throw const FormatException();
       }
       DateTime? lastSentAt;
@@ -147,6 +184,25 @@ final class OwnerModelProactiveSettings {
             lastSentAt.toIso8601String() != raw) {
           throw const FormatException();
         }
+      }
+      ProactiveActor? actor;
+      if (actorRaw != null) {
+        actor = switch (actorRaw) {
+          'owner' => ProactiveActor.owner,
+          'self' => ProactiveActor.self,
+          _ => null,
+        };
+        if (actor == null) throw const FormatException();
+      }
+      DateTime? changedAt;
+      if (changedAtRaw != null) {
+        final parsed = DateTime.tryParse(changedAtRaw as String);
+        if (parsed == null ||
+            !parsed.isUtc ||
+            parsed.toIso8601String() != changedAtRaw) {
+          throw const FormatException();
+        }
+        changedAt = parsed;
       }
       if (enabled &&
           (offset == null ||
@@ -170,6 +226,9 @@ final class OwnerModelProactiveSettings {
         chatRevision: chatRevision as int?,
         budgetReady: budgetReady,
         lastSentAt: lastSentAt,
+        actor: actor,
+        changedAt: changedAt,
+        reason: reasonRaw as String?,
       );
     } on FormatException {
       throw const FormatException('Proactive settings response invalid');
@@ -200,6 +259,96 @@ final class GlobalProactiveStop {
       throw const FormatException('Proactive stop response invalid');
     }
     return GlobalProactiveStop(revision: revision, blocked: blocked);
+  }
+}
+
+/// 一次主动消息设置的历史版本。`before`/`after` 是宿主历史表的原始快照，
+/// 只用于展示变更摘要，客户端不对其做写回。
+final class ProactiveHistoryEntry {
+  const ProactiveHistoryEntry({
+    required this.revision,
+    required this.actor,
+    required this.changedAt,
+    required this.reason,
+    required this.before,
+    required this.after,
+  });
+
+  final int revision;
+  final ProactiveActor actor;
+  final DateTime changedAt;
+  final String reason;
+  final Map<String, Object?> before;
+  final Map<String, Object?> after;
+
+  static final _control = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]');
+
+  factory ProactiveHistoryEntry.fromJson(Map<String, Object?> json) {
+    const fields = {
+      'revision',
+      'actor',
+      'changedAt',
+      'reason',
+      'before',
+      'after',
+    };
+    final revision = json['revision'];
+    final actor = switch (json['actor']) {
+      'owner' => ProactiveActor.owner,
+      'self' => ProactiveActor.self,
+      _ => null,
+    };
+    final rawChangedAt = json['changedAt'];
+    final reason = json['reason'];
+    final before = json['before'];
+    final after = json['after'];
+    if (json.length != fields.length ||
+        !fields.every(json.containsKey) ||
+        revision is! int ||
+        revision < 1 ||
+        actor == null ||
+        rawChangedAt is! String ||
+        reason is! String ||
+        reason.length > 2000 ||
+        _control.hasMatch(reason) ||
+        before is! Map<String, Object?> ||
+        after is! Map<String, Object?>) {
+      throw const FormatException('主动消息历史响应无效');
+    }
+    final changedAt = DateTime.tryParse(rawChangedAt);
+    if (changedAt == null ||
+        !changedAt.isUtc ||
+        changedAt.toIso8601String() != rawChangedAt) {
+      throw const FormatException('主动消息历史响应无效');
+    }
+    return ProactiveHistoryEntry(
+      revision: revision,
+      actor: actor,
+      changedAt: changedAt,
+      reason: reason,
+      before: Map.unmodifiable(before),
+      after: Map.unmodifiable(after),
+    );
+  }
+}
+
+final class ProactiveHistoryPage {
+  const ProactiveHistoryPage({required this.items});
+  final List<ProactiveHistoryEntry> items;
+
+  factory ProactiveHistoryPage.fromJson(Map<String, Object?> json) {
+    final items = json['items'];
+    if (json.length != 1 || items is! List) {
+      throw const FormatException('主动消息历史响应无效');
+    }
+    final parsed = <ProactiveHistoryEntry>[];
+    for (final row in items) {
+      if (row is! Map<String, Object?>) {
+        throw const FormatException('主动消息历史响应无效');
+      }
+      parsed.add(ProactiveHistoryEntry.fromJson(row));
+    }
+    return ProactiveHistoryPage(items: List.unmodifiable(parsed));
   }
 }
 
@@ -356,6 +505,89 @@ class OwnerModelProactiveApi {
         return const ProactiveUnavailable(ProactiveProblem.unknown);
       }
       return GlobalProactiveStopWritten(next);
+    } on HostRequestException catch (error) {
+      return ProactiveUnavailable(_problem(error, writing: true));
+    } on FormatException {
+      return const ProactiveUnavailable(ProactiveProblem.unknown);
+    } on IOException {
+      return const ProactiveUnavailable(ProactiveProblem.unknown);
+    } on TimeoutException {
+      return const ProactiveUnavailable(ProactiveProblem.unknown);
+    } on StateError {
+      return const ProactiveUnavailable(ProactiveProblem.unknown);
+    }
+  }
+
+  /// 读取最近变更历史（谁改的、旧值→新值、时间、理由）。
+  Future<ProactiveResult> readHistory(String aiId, {int limit = 20}) async {
+    if (limit < 1 || limit > 100) {
+      return const ProactiveUnavailable(ProactiveProblem.refused);
+    }
+    final String path;
+    try {
+      path = Routes.aiOwnerModelProactiveHistory.replaceFirst(
+        '{aiId}',
+        Uri.encodeComponent(AiId.parse(aiId).value),
+      );
+    } on FormatException {
+      return const ProactiveUnavailable(ProactiveProblem.refused);
+    }
+    try {
+      final data = await connection.request(
+        'GET',
+        path,
+        query: {'limit': '$limit'},
+        retryAuthentication: false,
+      );
+      return ProactiveHistoryLoaded(ProactiveHistoryPage.fromJson(data));
+    } on HostRequestException catch (error) {
+      return ProactiveUnavailable(_problem(error, writing: false));
+    } on FormatException {
+      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+    } on IOException {
+      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+    } on TimeoutException {
+      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+    } on StateError {
+      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+    }
+  }
+
+  /// 一键改回某个历史版本；写入历史并返回新的当前设置。
+  Future<ProactiveResult> revert(
+    String aiId, {
+    required OwnerModelProactiveSettings current,
+    required int targetRevision,
+  }) async {
+    if (current.aiProfileId != aiId ||
+        targetRevision < 1 ||
+        targetRevision >= current.revision) {
+      return const ProactiveUnavailable(ProactiveProblem.refused);
+    }
+    final String path;
+    try {
+      path = Routes.aiOwnerModelProactiveRevert.replaceFirst(
+        '{aiId}',
+        Uri.encodeComponent(AiId.parse(aiId).value),
+      );
+    } on FormatException {
+      return const ProactiveUnavailable(ProactiveProblem.refused);
+    }
+    try {
+      final data = await connection.request(
+        'POST',
+        path,
+        body: {
+          'targetRevision': targetRevision,
+          'expectedRevision': current.revision,
+        },
+        retryAuthentication: false,
+      );
+      final next = OwnerModelProactiveSettings.fromJson(aiId, data);
+      if (next.revision <= current.revision) {
+        return const ProactiveUnavailable(ProactiveProblem.unknown);
+      }
+      return ProactiveSettingsReverted(next);
     } on HostRequestException catch (error) {
       return ProactiveUnavailable(_problem(error, writing: true));
     } on FormatException {

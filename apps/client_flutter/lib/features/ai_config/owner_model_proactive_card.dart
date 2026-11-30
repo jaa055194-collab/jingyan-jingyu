@@ -47,6 +47,9 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
   final _interval = TextEditingController();
   OwnerModelProactiveSettings? _state;
   _Review? _review;
+  ProactiveHistoryPage? _history;
+  bool _historyLoading = false;
+  int? _revertTarget;
   bool _globalReview = false;
   bool _busy = false;
   bool _readFailed = false;
@@ -138,6 +141,8 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     _start.text = _time(state.quietStartMinute);
     _end.text = _time(state.quietEndMinute);
     _interval.text = '${state.intervalMinutes}';
+    _history = null;
+    _revertTarget = null;
     _writeProblem = null;
     _readFailed = false;
   }
@@ -286,6 +291,95 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     await _load();
   }
 
+  Future<void> _loadHistory() async {
+    final state = _state;
+    if (!_canRequest ||
+        _busy ||
+        _historyLoading ||
+        _review != null ||
+        state == null ||
+        !identical(_state, state)) {
+      return;
+    }
+    setState(() {
+      _historyLoading = true;
+      _writeProblem = null;
+      _notice = null;
+      _revertTarget = null;
+    });
+    final result = await widget.api.readHistory(widget.profileId);
+    if (!_current) return;
+    setState(() {
+      _historyLoading = false;
+      if (result is ProactiveHistoryLoaded) {
+        _history = result.page;
+      } else {
+        _writeProblem = result is ProactiveUnavailable
+            ? result.problem
+            : ProactiveProblem.unknown;
+      }
+    });
+  }
+
+  Future<void> _revert(ProactiveHistoryEntry entry) async {
+    final state = _state;
+    if (!_canRequest ||
+        _busy ||
+        state == null ||
+        !identical(_state, state) ||
+        _revertTarget != entry.revision) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _state = null;
+      _history = null;
+      _revertTarget = null;
+      _notice = null;
+      _writeProblem = null;
+    });
+    final result = await widget.api.revert(
+      widget.profileId,
+      current: state,
+      targetRevision: entry.revision,
+    );
+    if (!_current) return;
+    setState(() {
+      _busy = false;
+      if (result is ProactiveSettingsReverted) {
+        _remember(result.state);
+        _notice = '已改回版本 ${entry.revision}；这次回滚已写入历史。';
+      } else {
+        _writeProblem = result is ProactiveUnavailable
+            ? result.problem
+            : ProactiveProblem.unknown;
+      }
+    });
+    _anchor();
+  }
+
+  static String _actorLabel(ProactiveActor actor) => switch (actor) {
+    ProactiveActor.owner => '主人',
+    ProactiveActor.self => '她自己',
+  };
+
+  static String _historySummary(Map<String, Object?> snapshot) {
+    String? time(Object? value) =>
+        value is int && value >= 0 && value < 1440 ? _time(value) : null;
+    final enabled = snapshot['enabled'];
+    final local = time(snapshot['localMinute']);
+    final start = time(snapshot['quietStartMinute']);
+    final end = time(snapshot['quietEndMinute']);
+    final interval = snapshot['intervalMinutes'];
+    final parts = <String>[
+      if (enabled is bool) '启用：${enabled ? '是' : '否'}',
+      if (local != null) '每日 $local',
+      if (start != null && end != null) '静默 $start–$end',
+      if (interval is int) '间隔 $interval 分钟',
+    ];
+    return parts.isEmpty ? '（无摘要）' : parts.join(' · ');
+  }
+
   String? _gate(OwnerModelProactiveSettings state) {
     if (state.globalBlocked) return '账户级停止已开启；解除后也不会自动恢复授权。';
     if (state.chatRevision == null) return '缺少有效的本人 AI 私聊许可。';
@@ -414,6 +508,13 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   '静默窗：${_time(state.quietStartMinute)}–${_time(state.quietEndMinute)}${state.quietStartMinute > state.quietEndMinute ? '（跨午夜）' : ''}',
                   'quiet-status',
                 ),
+                _note(
+                  state.actor == null
+                      ? '最近变更：旧宿主未记录来源、时间和理由。'
+                      : '最近变更：${_actorLabel(state.actor!)} · ${state.changedAt!.toLocal().toIso8601String()}'
+                            '${state.reason == null || state.reason!.isEmpty ? '' : ' · 理由：${state.reason}'}',
+                  'proactive-source',
+                ),
                 const SizedBox(height: 8),
                 _field(
                   'local',
@@ -505,6 +606,109 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   ],
                 ),
                 const SizedBox(height: 8),
+                const Divider(),
+                Text(
+                  '最近变更历史（她也可以自己改）',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '显示每次变更是谁改的、旧值变成什么、时间和理由；可一键改回旧版本。'
+                  '主人改的值她也可能覆盖，但历史都会保留。',
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const Key('owner-model-proactive-history-read'),
+                    onPressed: canRequest ? _loadHistory : null,
+                    icon: const Icon(Icons.history),
+                    label: Text(_historyLoading ? '正在读取变更历史…' : '读取最近变更历史'),
+                  ),
+                ),
+                if (_history case final page?)
+                  if (page.items.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: JySpace.sm),
+                      child: Text('还没有变更历史。'),
+                    )
+                  else
+                    for (final entry in page.items)
+                      Padding(
+                        padding: const EdgeInsets.only(top: JySpace.sm),
+                        child: JySlab(
+                          key: Key('owner-model-proactive-history-${entry.revision}'),
+                          tone: JyTone.raised,
+                          padding: const EdgeInsets.all(JySpace.sm),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '版本 ${entry.revision} · ${_actorLabel(entry.actor)} · ${entry.changedAt.toLocal().toIso8601String()}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              Text('理由：${entry.reason.isEmpty ? '未记录理由' : entry.reason}'),
+                              Text('旧值：${_historySummary(entry.before)}'),
+                              Text('新值：${_historySummary(entry.after)}'),
+                              if (entry.revision < state.revision)
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton(
+                                    key: Key('owner-model-proactive-revert-${entry.revision}'),
+                                    onPressed: canRequest
+                                        ? () => setState(
+                                            () => _revertTarget = entry.revision,
+                                          )
+                                        : null,
+                                    child: Text('改回版本 ${entry.revision}'),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                if (_revertTarget case final target?) ...[
+                  const SizedBox(height: JySpace.sm),
+                  Text(
+                    '确认改回版本 $target？',
+                    key: const Key('owner-model-proactive-revert-title'),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('会写入一条新的回滚历史；不会修改人格卡或代码。'),
+                  const SizedBox(height: JySpace.sm),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        key: const Key('owner-model-proactive-revert-cancel'),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => _revertTarget = null),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        key: const Key('owner-model-proactive-revert-confirm'),
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                ProactiveHistoryEntry? entry;
+                                for (final item
+                                    in _history?.items ??
+                                        const <ProactiveHistoryEntry>[]) {
+                                  if (item.revision == target) {
+                                    entry = item;
+                                    break;
+                                  }
+                                }
+                                if (entry != null) _revert(entry);
+                              },
+                        child: const Text('确认改回'),
+                      ),
+                    ],
+                  ),
+                ],
                 const Divider(),
                 SwitchListTile(
                   key: const Key('owner-model-proactive-global-stop'),

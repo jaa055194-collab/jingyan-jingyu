@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +17,8 @@ import '../../net/owner_reply_preferences_api.dart';
 import '../../net/owner_rule_greeting_api.dart';
 import '../../net/owner_social_level_api.dart';
 import '../../net/persona_history_api.dart';
+import '../../net/reply_policy_api.dart';
+import '../../net/skipped_messages_api.dart';
 import '../../ui/ui.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
@@ -26,6 +30,8 @@ import 'owner_social_level_section.dart';
 import 'persona_card_import.dart';
 import 'persona_file_picker.dart';
 import 'persona_history_screen.dart';
+import 'persona_v2_card.dart';
+import 'reply_policy_card.dart';
 
 part 'android_ai_config_details.dart';
 
@@ -53,6 +59,11 @@ class AiConfigEditor extends StatefulWidget {
     this.autoMemory,
     this.modelProactive,
     this.socialLevel,
+    this.replyPolicy,
+    this.skippedMessages,
+    this.personaV2Load,
+    this.personaV2Save,
+    this.onOpenLife,
     this.personaFilePicker,
     this.androidDetails,
     this.session,
@@ -78,6 +89,21 @@ class AiConfigEditor extends StatefulWidget {
 
   /// Android-only owner social level. It never grants proactive contact itself.
   final OwnerSocialLevelApi? socialLevel;
+
+  /// 人格卡 v2 的读取/保存回调（读 `layers.v2`，写 edit diff `{v2: ...}`）。
+  final Future<Map<String, Object?>?> Function(String profileId)? personaV2Load;
+  final Future<void> Function(
+    String profileId,
+    Map<String, Object?> v2,
+  )?
+  personaV2Save;
+
+  /// 打开「她的生活」页；由 Settings 注入并负责导航。null 时入口不出现。
+  final void Function(String profileId, String aiLabel)? onOpenLife;
+
+  /// 回不回策略与「她略过的消息」。
+  final ReplyPolicyApi? replyPolicy;
+  final SkippedMessagesApi? skippedMessages;
 
   /// Explicit local persona-card file read. Null disables the file entry only;
   /// pasted JSON remains available. Import always fills the form and never
@@ -779,6 +805,72 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     return value;
   }
 
+  /// 回不回设置卡：仅在宿主 API 与当前档案都就绪时出现。
+  Widget? _replyPolicySection(int profileGeneration) {
+    final api = widget.replyPolicy;
+    final profile = _profileId;
+    if (api == null || profile == null || _sessionLost) return null;
+    return ReplyPolicyCard(
+      key: ValueKey((api, profile, profileGeneration)),
+      api: api,
+      profileId: profile,
+      aiLabel: _pinnedAndroidDetails?.aiLabel ?? profile,
+      canContactHost: () => _androidCanContactHost && !_busy,
+      skippedMessages: widget.skippedMessages,
+    );
+  }
+
+  /// 「她的生活」入口：仅在已解析档案且 Settings 注入回调时出现。
+  Widget? _lifeEntry(int profileGeneration) {
+    final open = widget.onOpenLife;
+    final profile = _profileId;
+    if (open == null || profile == null || _sessionLost) return null;
+    final label = _pinnedAndroidDetails?.aiLabel ?? profile;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(
+          key: const Key('open-ai-life'),
+          onPressed: () => open(profile, label),
+          icon: const Icon(Icons.wb_sunny_outlined),
+          label: const Text('她的生活'),
+        ),
+      ),
+    );
+  }
+
+  /// 人格卡 v2 展示/编辑卡：宿主 v2 读写回调注入后才出现。
+  Widget? _personaV2Section(int profileGeneration) {
+    final load = widget.personaV2Load;
+    final save = widget.personaV2Save;
+    final profile = _profileId;
+    if (profile == null || (load == null && save == null)) return null;
+    return PersonaV2Card(
+      key: ValueKey((load, save, profile, profileGeneration)),
+      aiLabel: _pinnedAndroidDetails?.aiLabel ?? profile,
+      load: load == null
+          ? null
+          : () async {
+              final v2 = await load(profile);
+              return v2 == null ? null : jsonEncode({'v2': v2});
+            },
+      save: save == null
+          ? null
+          : (json) async {
+              final decoded = jsonDecode(json);
+              if (decoded is! Map<String, Object?>) {
+                throw const FormatException('人格卡 JSON 无效');
+              }
+              final v2 = decoded['v2'];
+              if (v2 is! Map<String, Object?>) {
+                throw const FormatException('人格卡缺少 v2');
+              }
+              await save(profile, v2);
+            },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_sessionLost) {
@@ -853,6 +945,8 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
           ?_ownerMemoryNotes(profileGeneration),
           ?_ownerAutoMemory(profileGeneration),
           ?_ownerModelProactive(profileGeneration),
+          ?_replyPolicySection(profileGeneration),
+          ?_lifeEntry(profileGeneration),
           _section(
             '人格',
             [
@@ -965,6 +1059,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
               ),
               ?_groupStatus(_WriteGroup.persona),
               _personaHistory(profileGeneration),
+              ?_personaV2Section(profileGeneration),
             ],
             helpKey: 'help-persona',
             group: _WriteGroup.persona,

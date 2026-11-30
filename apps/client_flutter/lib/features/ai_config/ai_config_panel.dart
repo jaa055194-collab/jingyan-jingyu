@@ -35,9 +35,14 @@ class AiConfigPanel extends StatefulWidget {
     this.load,
     this.loadForAccount,
     this.ownedAiAccountIds = const <String>[],
+    this.additionalSections = const <Widget>[],
   });
   final String title;
   final Future<AiConfigSnapshot> Function()? load;
+
+  /// 宿主 API 就绪后由入口注入的可选区块（回不回、人格卡 v2 等）。
+  /// 默认空，保持本页原有的只读体检行为不变。
+  final List<Widget> additionalSections;
 
   /// Real-data loader for one selected owned AI account. When present the panel
   /// resolves the profile and reads host readiness metadata sequentially.
@@ -107,6 +112,7 @@ class AiConfigPanel extends StatefulWidget {
     return AiConfigEntry('人格', read.status, <String>[
       '档案：${card.aiProfileId} · 版本 ${card.version}',
       card.locked ? '人格已锁定' : '人格未锁定',
+      if (card.v2 != null) 'v2 人格卡：已配置（共享模型校验通过）',
       ...layers,
     ]);
   }
@@ -334,6 +340,7 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
                 ),
               ),
             ),
+        for (final section in widget.additionalSections) section,
       ],
     ),
   );

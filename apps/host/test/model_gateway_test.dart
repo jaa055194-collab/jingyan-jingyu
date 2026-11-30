@@ -116,6 +116,7 @@ void main() {
     ),
   );
   Future<void> configure({
+    int b0 = 0,
     int b1 = 50,
     int b2 = 50,
     int b3 = 0,
@@ -129,7 +130,9 @@ void main() {
           dailyTokens: daily,
           layerLimits: {
             for (final l in BudgetLayer.values)
-              l: l == BudgetLayer.b1FastBrain
+              l: l == BudgetLayer.b0Life
+                  ? b0
+                  : l == BudgetLayer.b1FastBrain
                   ? b1
                   : l == BudgetLayer.b2DeepChat
                   ? b2
@@ -345,13 +348,17 @@ void main() {
         true,
       );
       for (final layer in [BudgetLayer.b0Life, BudgetLayer.b4Maintenance]) {
-        expect(
-          (await chat(
-            'unsupported-${layer.name}',
-            layer: layer,
-          )).failureOrNull?.code,
-          FailureCode.invalidArgument,
+        final result = await chat(
+          'unsupported-${layer.name}',
+          layer: layer,
         );
+        if (layer == BudgetLayer.b0Life) {
+          // B0 is a supported chat layer now, so the missing configuration (not
+          // the layer) is what rejects this call.
+          expect(result.failureOrNull?.details['configurationRequired'], true);
+        } else {
+          expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+        }
       }
       expect(calls, 0);
     },
@@ -653,4 +660,27 @@ void main() {
       expect((await db.query('SELECT * FROM usage_ledger')).length, 1);
     },
   );
+  test('B0 life uses chat capability and records b0 usage', () async {
+    await configure(b0: 50);
+    final result = await chat('life-plan', layer: BudgetLayer.b0Life);
+    expect(result.isOk, true);
+    expect(models, ['S2']);
+    final row = (await db.query('SELECT * FROM usage_ledger')).single;
+    expect(row['layer'], 'b0Life');
+    expect(row['capability'], 'chat');
+    expect(row['total_tokens'], '5');
+  });
+  test('B0 degraded fails clearly before any outbound request', () async {
+    await configure(b0: 0);
+    final result = await chat('life-degraded', layer: BudgetLayer.b0Life);
+    expect(result.failureOrNull?.code, FailureCode.budgetExhausted);
+    expect(result.failureOrNull?.message, contains('B0'));
+    expect(calls, 0);
+    expect(await db.query('SELECT * FROM usage_ledger'), isEmpty);
+  });
+  test('B4 maintenance remains an unsupported chat layer', () async {
+    final result = await chat('maintenance', layer: BudgetLayer.b4Maintenance);
+    expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+    expect(calls, 0);
+  });
 }

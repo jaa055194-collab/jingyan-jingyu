@@ -67,6 +67,8 @@ final class OwnerModelProactiveModule extends HostModule {
       Routes.ownerModelProactiveStop,
       (r) => _handle(r, write: true, global: true),
     );
+    router.get(Routes.aiOwnerModelProactiveHistory, _handleHistory);
+    router.post(Routes.aiOwnerModelProactiveRevert, _handleRevert);
   }
 
   HostResponse _invalid() => HostResponse.failure(
@@ -187,4 +189,77 @@ final class OwnerModelProactiveModule extends HostModule {
           headers: const {'Cache-Control': 'no-store'},
         )
       : HostResponse.failure(result.failureOrNull!);
+
+  Future<HostResponse> _handleHistory(HostRequest request) async {
+    final caller = _caller(request);
+    if (caller == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unauthenticated, 'Invalid credentials'),
+      );
+    }
+    final AiId ai;
+    try {
+      ai = AiId.parse(request.pathParams['aiId'] ?? '');
+    } on FormatException {
+      return _invalid();
+    }
+    final length = request.headers['content-length'];
+    if (request.body != null ||
+        (length != null && int.tryParse(length) != 0) ||
+        request.headers.containsKey('transfer-encoding') ||
+        request.query.keys.any((key) => key != 'limit')) {
+      return _invalid();
+    }
+    var limit = 50;
+    if (request.query.containsKey('limit')) {
+      final parsed = int.tryParse(request.query['limit']!);
+      if (parsed == null || parsed < 1 || parsed > 100) return _invalid();
+      limit = parsed;
+    }
+    return _response(await proactive.historySettings(caller, ai, limit: limit));
+  }
+
+  Future<HostResponse> _handleRevert(HostRequest request) async {
+    final caller = _caller(request);
+    if (caller == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unauthenticated, 'Invalid credentials'),
+      );
+    }
+    if (request.query.isNotEmpty) return _invalid();
+    final AiId ai;
+    try {
+      ai = AiId.parse(request.pathParams['aiId'] ?? '');
+    } on FormatException {
+      return _invalid();
+    }
+    final body = request.jsonObject().valueOrNull;
+    if (body == null || body.length != 2) return _invalid();
+    final targetRevision = body['targetRevision'];
+    final expectedRevision = body['expectedRevision'];
+    if (targetRevision is! int || expectedRevision is! int) return _invalid();
+    return _response(
+      await proactive.revert(
+        caller,
+        ai,
+        targetRevision: targetRevision,
+        expectedRevision: expectedRevision,
+      ),
+    );
+  }
+
+  ProactiveCaller? _caller(HostRequest request) {
+    final principal = request.principal;
+    final authorization = request.headers['authorization'];
+    if (principal == null ||
+        authorization == null ||
+        !authorization.startsWith('Bearer ')) {
+      return null;
+    }
+    return (
+      owner: principal.accountId,
+      device: principal.deviceId,
+      bearer: authorization.substring(7).trim(),
+    );
+  }
 }

@@ -310,6 +310,33 @@ abstract final class Routes {
   static const String aiPersonaRevert =
       '$prefix/ai-profiles/{aiId}/persona/revert';
 
+  // ===== 阶段五：人格框架 v2.1（仅追加）=====
+  /// 回不回策略（persona card `reply.policy`）：GET 读取，PUT CAS 写入。
+  static const String aiReplyPolicy = '$prefix/ai-profiles/{aiId}/reply-policy';
+
+  /// 她略过的消息（judge 模式下的可见记录）：GET 列表，DELETE 清空。
+  static const String aiSkippedMessages =
+      '$prefix/ai-profiles/{aiId}/skipped-messages';
+
+  /// 她会自己改主动消息设置：最近变更历史与一键改回。
+  static const String aiOwnerModelProactiveHistory =
+      '$prefix/ai-profiles/{aiId}/owner-model-proactive/history';
+  static const String aiOwnerModelProactiveRevert =
+      '$prefix/ai-profiles/{aiId}/owner-model-proactive/revert';
+
+  /// 她的日常：今日日程、按需补细节。
+  static const String aiLifePlan = '$prefix/ai-profiles/{aiId}/life/plan';
+  static const String aiLifeDetail = '$prefix/ai-profiles/{aiId}/life/detail';
+
+  /// 本机小模型：状态、登记/更换、切换绑定、卸载回退。
+  static const String modelProviderLocal = '$prefix/model-providers/local';
+  static const String modelProviderLocalStatus =
+      '$prefix/model-providers/local/status';
+  static const String modelProviderLocalSetup =
+      '$prefix/model-providers/local/setup';
+  static const String modelProviderLocalSwitch =
+      '$prefix/model-providers/local/switch';
+
   /// WebSocket 长连接（通知与实时事件）。
   static const String stream = '$prefix/stream';
 

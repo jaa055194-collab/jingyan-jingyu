@@ -11,7 +11,7 @@ import '../storage/database.dart';
 import 'database_visit_access_policy.dart';
 import 'presence.dart';
 
-class SqlitePresenceService implements PresenceService {
+class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
   SqlitePresenceService({
     required this.database,
     this.clock = const SystemClock(),
@@ -24,6 +24,7 @@ class SqlitePresenceService implements PresenceService {
 
   bool _online = true;
   int _seq = 0;
+  bool? _hasLifePresenceTable;
 
   @override
   Duration get syncInterval => const Duration(milliseconds: 250);
@@ -63,6 +64,120 @@ class SqlitePresenceService implements PresenceService {
     } catch (_) {
       return null;
     }
+  }
+
+  PresenceRecord _decorate(
+    PresenceRecord record,
+    Map<String, ({String? label, String? status})> meta,
+  ) {
+    final value = meta[record.residentId];
+    if (value == null) return record;
+    return PresenceRecord(
+      residentId: record.residentId,
+      spaceId: record.spaceId,
+      position: record.position,
+      motion: record.motion,
+      updatedAt: record.updatedAt,
+      label: value.label,
+      status: value.status,
+    );
+  }
+
+  /// Life labels live in the life-owned `life_presence` table; it may not exist
+  /// in installations that only run the world tests, so probe once and fall back
+  /// to plain presence records without mutating world semantics.
+  Future<Map<String, ({String? label, String? status})>> _lifeMeta() async {
+    final present =
+        _hasLifePresenceTable ??
+        (await database.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='life_presence'",
+        )).isNotEmpty;
+    _hasLifePresenceTable = present;
+    if (!present) return const <String, ({String? label, String? status})>{};
+    final rows = await database.query(
+      'SELECT ai_account_id,status_label FROM life_presence',
+    );
+    final result = <String, ({String? label, String? status})>{};
+    for (final row in rows) {
+      final resident = row['ai_account_id'];
+      final raw = row['status_label'];
+      if (resident is! String || raw is! String) continue;
+      String? label = raw;
+      String? status;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          label = decoded['label'] as String?;
+          final presence = decoded['presence'] as String?;
+          status = switch (presence) {
+            'available' => 'online',
+            'busy' => 'busy',
+            'away' => 'away',
+            'offline' => 'offline',
+            _ => null,
+          };
+        }
+      } catch (_) {
+        // Bare legacy label.
+      }
+      result[resident] = (label: label, status: status);
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<PresenceRecord>> upsertAiPresence({
+    required String aiAccountId,
+    required String homeSpaceId,
+    required String spaceId,
+    required Position position,
+    required PresenceMotion motion,
+    required String label,
+    required String status,
+  }) async {
+    try {
+      validateId(aiAccountId, kind: 'resident');
+      validateId(homeSpaceId, kind: 'space');
+      validateId(spaceId, kind: 'space');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'bad id');
+    }
+    if (!position.x.isFinite || !position.y.isFinite || !position.z.isFinite) {
+      return err(FailureCode.invalidArgument, 'non-finite position');
+    }
+    if (label.isEmpty || label.runes.length > 32 || !_validLifeStatus(status)) {
+      return err(FailureCode.invalidArgument, 'bad life presence label');
+    }
+    final now = clock.now().toUtc();
+    await database.execute(
+      '''INSERT INTO world_presence
+(resident_id,space_id,home_space_id,x,y,z,motion,updated_at)
+VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(resident_id) DO UPDATE SET
+space_id=excluded.space_id,home_space_id=excluded.home_space_id,
+x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=excluded.updated_at''',
+      [
+        aiAccountId,
+        spaceId,
+        homeSpaceId,
+        position.x,
+        position.y,
+        position.z,
+        motion.wire,
+        now.toIso8601String(),
+      ],
+    );
+    return Ok(
+      PresenceRecord(
+        residentId: aiAccountId,
+        spaceId: spaceId,
+        position: position,
+        motion: motion,
+        updatedAt: now,
+        label: label,
+        status: status,
+      ),
+    );
   }
 
   VisitSession? _toVisit(Map<String, Object?> row) {
@@ -211,13 +326,14 @@ class SqlitePresenceService implements PresenceService {
       'SELECT * FROM world_presence WHERE space_id = ? ORDER BY resident_id',
       [spaceId],
     );
+    final meta = await _lifeMeta();
     final records = <PresenceRecord>[];
     for (final row in rows) {
       final record = _toRecord(row);
       if (record == null) {
         return err(FailureCode.internal, 'corrupt presence row');
       }
-      records.add(record);
+      records.add(_decorate(record, meta));
     }
     return Ok(List<PresenceRecord>.unmodifiable(records));
   }
@@ -233,7 +349,7 @@ class SqlitePresenceService implements PresenceService {
     if (record == null) {
       return err(FailureCode.internal, 'corrupt presence row');
     }
-    return Ok(record);
+    return Ok(_decorate(record, await _lifeMeta()));
   }
 
   @override
@@ -492,3 +608,9 @@ class SqlitePresenceService implements PresenceService {
     return List<PresenceEvent>.unmodifiable(events);
   }
 }
+
+bool _validLifeStatus(String status) =>
+    status == 'online' ||
+    status == 'busy' ||
+    status == 'away' ||
+    status == 'offline';

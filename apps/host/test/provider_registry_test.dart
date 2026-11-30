@@ -82,12 +82,19 @@ void main() {
         (await a.credentialForGateway(view.id)).toString(),
         isNot(contains('fixture-alpha')),
       );
-      expect(await db.schemaVersion(), 500);
+      expect(await db.schemaVersion(), 616);
       expect(
         (await db.query(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
         )).map((r) => r['name']),
-        ['audit_log', 'key_store', 'providers', 'schema_migrations'],
+        [
+          'audit_log',
+          'key_store',
+          'local_model_configs',
+          'model_binding_params',
+          'providers',
+          'schema_migrations',
+        ],
       );
       await db.close();
       cipher.dispose();
@@ -350,6 +357,7 @@ void main() {
           'key_mask': '****',
           'enabled': true,
           'capabilities': ['chat', 'chatFast'],
+          'kind': 'cloud',
         });
       }
     },
