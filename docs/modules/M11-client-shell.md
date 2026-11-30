@@ -37,6 +37,8 @@ apps/client_flutter/lib/
 6. 应用锁：PIN 或生物识别；锁屏通知可隐藏正文（AC-30）。
 7. Windows 通知必须建立带显式 AUMID 的开始菜单快捷方式；Android 标注"可能漏接"，30s 转未接。
 
+8. 离线可用性（阶段四）：当 `authenticated && !locked` 且本机加密缓存可用时，「动态」与「3D 街区」入口不再以 `connection != null` 为门槛，改用 `online` + 缓存可用性；离线显示缓存并对待同步内容诚实标注，锁屏/切号/session 失效时清空已解密内容。发布/删除动态与保存自己别墅等写操作离线先存本机队列，由 runtime 的 `_performRefresh` 在 `_online=true` 后按序幂等 flush（瞬态失败不打回离线状态，pending 不丢）。own AI 目录每会话持久化到账号快照 `ownAiAccounts`（只存 id/名称/disabled），离线重启后仍知道自己的 AI。
+
 ## 验收
 
 - [ ] AC-16 Windows：托盘、自启、快捷键、原生通知、悬浮宠物可用。

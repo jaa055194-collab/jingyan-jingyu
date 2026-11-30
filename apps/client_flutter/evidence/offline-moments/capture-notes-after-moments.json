@@ -1,0 +1,69 @@
+{
+  "mode": "after",
+  "scenario": "moments",
+  "onlineMomentsLists": 1,
+  "onlineFeedVisible": true,
+  "storage": {
+    "available": true,
+    "bytes": 1161,
+    "hasMomentsSection": true,
+    "hasWorldSection": false,
+    "hasSelfMoment": true,
+    "hasFriendMoment": false,
+    "hasSelfSpace": true,
+    "hasOwnAiSpace": false,
+    "hasFriendSpace": false,
+    "hasOwnAiDirectory": false
+  },
+  "moments": {
+    "momentsFeed": true,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": true,
+    "pendingSyncLabel": false,
+    "showsOwnText": true,
+    "showsEarlierOwnText": true,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": false
+  },
+  "capture-moments": {
+    "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\phase-android-offline-world-312764eaa557\\verify\\after/after-moments.png",
+    "bytes": 52288,
+    "sha256": "43e5b8afd8b7aa66d621b680affff632b8344384a9cc59d7985112186165b6f3"
+  },
+  "momentsAfterPublish": {
+    "momentsFeed": true,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": true,
+    "pendingSyncLabel": true,
+    "showsOwnText": true,
+    "showsEarlierOwnText": true,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": false
+  },
+  "momentsAfterPublishStorage": {
+    "available": true,
+    "bytes": 1578,
+    "hasMomentsSection": true,
+    "hasWorldSection": false,
+    "hasSelfMoment": true,
+    "hasFriendMoment": false,
+    "hasSelfSpace": true,
+    "hasOwnAiSpace": false,
+    "hasFriendSpace": false,
+    "hasOwnAiDirectory": false
+  },
+  "capture-moments-pending": {
+    "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\phase-android-offline-world-312764eaa557\\verify\\after/after-moments-pending.png",
+    "bytes": 64455,
+    "sha256": "07e6f216a677b27b5a184a4f5b26e25416731836be368632734bb4bda1cb8078"
+  },
+  "pngWritten": 2
+}

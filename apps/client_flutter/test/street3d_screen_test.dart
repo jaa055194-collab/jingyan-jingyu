@@ -19,13 +19,20 @@ const _hello = <String, Object?>{
   'renderer': {'three': 'r160', 'webgl': 2},
 };
 
-Street3DStreet _street({bool empty = false}) => Street3DStreet(
+Street3DStreet _street({
+  bool empty = false,
+  bool offline = false,
+  DateTime? cachedAt,
+  bool pendingVillaSync = false,
+  String? syncNotice,
+  int version = 1,
+}) => Street3DStreet(
   spaces: [
     if (!empty)
       Street3DSpace(
         layout: WorldSpaceLayout(
           spaceId: 'alice',
-          version: 1,
+          version: version,
           style: 'seaside',
           mainColor: '#4f8fbf',
           rooms: const [],
@@ -37,6 +44,10 @@ Street3DStreet _street({bool empty = false}) => Street3DStreet(
       ),
   ],
   people: const {'alice': Street3DPerson('我', Street3DRole.self)},
+  offline: offline,
+  cachedAt: cachedAt,
+  pendingVillaSync: pendingVillaSync,
+  syncNotice: syncNotice,
 );
 
 WorldPresenceRecord _record(String id) => WorldPresenceRecord(
@@ -52,7 +63,7 @@ WorldPresenceRecord _record(String id) => WorldPresenceRecord(
 class _Source implements Street3DDataSource {
   _Source(this.street, {this.records = const []});
 
-  final Street3DStreet street;
+  Street3DStreet street;
   List<WorldPresenceRecord> records;
   Object? loadError;
   Object? presenceError;
@@ -360,6 +371,108 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'an offline street shows the encrypted-cache banner and stops polling',
+    (tester) async {
+      final source = _Source(
+        _street(
+          offline: true,
+          cachedAt: DateTime.utc(2026, 11, 30, 3, 25),
+          pendingVillaSync: true,
+        ),
+        records: [_record('alice')],
+      );
+      final page = await _Harness(source).connect(tester);
+      expect(find.textContaining('离线：显示本机加密缓存'), findsOneWidget);
+      expect(find.textContaining('居民位置已冻结'), findsOneWidget);
+      expect(find.textContaining('你的别墅改动待联网同步'), findsOneWidget);
+      // The first cached presence frame is still sent, but no 500ms polling.
+      expect(source.presenceCalls, 1);
+      expect(page.types, contains('presence'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(source.presenceCalls, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('an offline street shows the sync notice from the world layer', (
+    tester,
+  ) async {
+    final source = _Source(
+      _street(offline: true, syncNotice: '别墅布局同步冲突，稍后重试'),
+    );
+    await _Harness(source).connect(tester);
+    expect(find.textContaining('别墅布局同步冲突'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('layout versions strictly increase when the street is re-sent', (
+    tester,
+  ) async {
+    final source = _Source(_street(version: 1));
+    final page = await _Harness(source).open(tester);
+    page.say('hello', _hello);
+    await tester.pump();
+    List<num> versions() => [
+      for (final payload in page.payloads('layout'))
+        ((payload['spaces'] as List).single as Map)['version'] as num,
+    ];
+    expect(versions(), [1]);
+
+    // First edit: a local draft on top of host version 1.
+    source.street = _street(version: 2);
+    page.say('hello', _hello);
+    await tester.pump();
+    expect(versions(), [1, 2]);
+
+    // Second edit whose draft version is still host+1: the page must still
+    // rebuild, so the sent version has to grow again.
+    source.street = _street(version: 2);
+    page.say('hello', _hello);
+    await tester.pump();
+    expect(versions(), [1, 2, 3]);
+    expect(versions()[2], greaterThan(versions()[1]));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an empty offline cache explains how to get one', (tester) async {
+    final source = _Source(_street())
+      ..loadError = const HostRequestException(
+        Failure(
+          FailureCode.unavailable,
+          'cache empty',
+          details: {'offlineCacheEmpty': true},
+        ),
+      );
+    await _Harness(source).open(tester);
+    expect(find.text('本机还没有街区缓存'), findsOneWidget);
+    expect(find.text('没有连接宿主'), findsNothing);
+    expect(find.textContaining('编辑自己的别墅'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('retry on a cached street reloads it so it can go live', (
+    tester,
+  ) async {
+    final source = _Source(_street(offline: true));
+    final h = _Harness(source);
+    final page = await h.connect(tester);
+    expect(source.loads, 1);
+    source.street = _street();
+    page.failuresIn.add(
+      const Street3DSurfaceFailure(Street3DSurfaceFailureKind.crashed),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('street3d-retry')));
+    await tester.pump();
+    await tester.pump();
+    expect(source.loads, 2);
+    expect(h.surfaces, hasLength(2));
+    expect(find.textContaining('离线：显示本机加密缓存'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('without a 3D view or a host the page says so', (tester) async {
     await tester.pumpWidget(_Harness(_Source(_street()), android: false).app());

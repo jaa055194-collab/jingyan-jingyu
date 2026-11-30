@@ -19,6 +19,7 @@ const migrations = [
   ...socialMigrations,
   friendshipMigration,
   momentsMigration,
+  momentsIdempotencyMigration,
 ];
 
 List<Map<String, Object?>> rowsOf(Map<String, Object?> feed) => [
