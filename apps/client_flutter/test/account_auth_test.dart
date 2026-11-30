@@ -184,6 +184,32 @@ void main() {
     );
 
     test(
+      'password login waits through the documented PBKDF2 verification window',
+      () async {
+        const delay = Duration(seconds: 16);
+        server.listen((request) async {
+          await request.drain<void>();
+          if (request.uri.path == Routes.authLogin) {
+            await Future<void>.delayed(delay);
+          }
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode(_session));
+          await request.response.close();
+        });
+        final stopwatch = Stopwatch()..start();
+        await auth.connect(
+          hostAddress: '$host/',
+          password: 'password-secret',
+          deviceName: 'My device',
+          accountId: 'account-1',
+        );
+        stopwatch.stop();
+        expect(stopwatch.elapsed >= delay, isTrue);
+      },
+      timeout: const Timeout(Duration(seconds: 70)),
+    );
+
+    test(
       'refresh rotates tokens without changing host account or device',
       () async {
         final current = ClientCredentials.fromJson(

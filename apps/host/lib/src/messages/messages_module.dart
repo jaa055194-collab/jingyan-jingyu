@@ -1427,13 +1427,15 @@ class MessagesModule extends HostModule {
     // 闪照按查看者过滤：已焚毁（5 秒到期/显式 consume）或 7 天过期的消息不再
     // 返回给该查看者；未焚毁的闪照行保留（发送者「已发送」占位）。
     //
-    // 严格客户端拒绝 `messages:[] && hasMore:true`（空页会被当成刷新失败），
-    // 而一个窗口可能整页都是已焚毁的闪照行。此时在服务端继续向后翻页，直到
-    // 拿到可见消息或存储耗尽；响应形状保持不变（不引入新游标）。
+    // 严格客户端要求可见消息序号连续；闪照过滤会产生真实序号空洞，因此响应
+    // 附带可选 `nextAfterSeq`（已扫描到的存储序号），让客户端跳过隐藏行而不
+    // 伪造墓碑或清除既有历史。一个窗口整页隐藏时继续向后翻页。
     final flash = _flash;
     final visible = <StoredMessage>[];
     var hasMore = false;
     var pages = 0;
+    var filteredFlash = false;
+    var scannedAfter = visibleAfter;
     while (true) {
       final page = await _store.since(
         conversationId: conversationId,
@@ -1443,6 +1445,7 @@ class MessagesModule extends HostModule {
       if (page.isErr) return HostResponse.fromResult(page);
       final stored = page.value;
       hasMore = stored.hasMore;
+      if (stored.messages.isNotEmpty) scannedAfter = stored.messages.last.seq;
       if (flash == null || stored.messages.isEmpty) {
         visible.addAll(stored.messages);
         break;
@@ -1452,6 +1455,8 @@ class MessagesModule extends HostModule {
         viewerId: principal.accountId,
         messages: stored.messages,
       );
+      filteredFlash =
+          filteredFlash || pageVisible.length != stored.messages.length;
       visible.addAll(pageVisible);
       if (pageVisible.isNotEmpty) break;
       // 整页都隐藏了：按本页最后一条已检查消息推进游标，继续向后翻。
@@ -1467,6 +1472,10 @@ class MessagesModule extends HostModule {
       'messages': [for (final m in visible) m.toPayload()],
       'hasMore': hasMore,
       'firstVisibleSeq': ?firstVisibleSeq,
+      // A filtered flash leaves a real sequence gap. Expose the highest scanned
+      // stored sequence so the client can advance without inventing a tombstone
+      // or treating the visible rows as a contiguous membership-floor reset.
+      'nextAfterSeq': ?(filteredFlash ? scannedAfter : null),
     });
   }
 }
