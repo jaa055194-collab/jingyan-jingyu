@@ -6,6 +6,7 @@ import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
 import 'plugin_controller.dart';
 import 'plugin_labels.dart';
+import 'plugin_page_screen.dart';
 import 'plugin_permissions.dart';
 import 'plugin_widgets.dart';
 
@@ -264,6 +265,16 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
           spacing: JySpace.md,
           overflowSpacing: JySpace.sm,
           children: [
+            if (bundle.enabled && widget.controller.canLaunchPlugins)
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: FilledButton.icon(
+                  key: Key('plugin-details-run-${bundle.bundleId}'),
+                  onPressed: () => _launch(context, bundle),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('运行页面插件'),
+                ),
+              ),
             JyPressable(
               borderRadius: BorderRadius.circular(JyRadius.md),
               child: FilledButton.icon(
@@ -290,11 +301,36 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
         ),
         const SizedBox(height: JySpace.md),
         Text(
-          '说明：启用状态只代表本机插件管理器中的记录；'
-          'WebView / Dart 运行适配器尚未接入，启用不代表插件已在运行。',
+          '说明：Android 已接入 WebView 页面插件运行；启用后可在本页运行页面。'
+          '宿主 UI slot、Agent 扩展、Dart 运行行和 Windows 适配仍待后续批次接入。',
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),
       ],
+    );
+  }
+
+  Future<void> _launch(
+    BuildContext context,
+    InstalledPluginBundle bundle,
+  ) async {
+    final result = await widget.controller.prepareLaunch(bundle.bundleId);
+    if (!context.mounted) return;
+    if (result == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('此版本未接入插件页面运行适配器')),
+      );
+      return;
+    }
+    if (!result.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result.failure!.message)),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PluginPageScreen(target: result.target!),
+      ),
     );
   }
 

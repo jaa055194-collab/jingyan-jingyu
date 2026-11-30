@@ -13,3 +13,4 @@ export 'src/plugin_manager.dart';
 export 'src/plugin_market.dart';
 export 'src/plugin_sandbox.dart';
 export 'src/plugin_versions.dart';
+export 'src/plugin_web_launch.dart';

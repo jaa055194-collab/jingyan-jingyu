@@ -76,6 +76,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(Live2DViewPlugin())
+        flutterEngine.plugins.add(PluginWebViewPlugin())
         pinStore = PinStore(this)
         pendingShare = readShare(intent)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/platform")
