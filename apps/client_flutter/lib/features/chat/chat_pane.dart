@@ -509,6 +509,7 @@ class ChatPane extends StatefulWidget {
     this.onBack,
     this.openRevision = 0,
     this.avatar,
+    this.visible = true,
   });
   final ShellViewModel model;
   final VoidCallback? onBack;
@@ -517,6 +518,12 @@ class ChatPane extends StatefulWidget {
   /// Shown fixed (not scrolling) between the header and the messages; the
   /// shell passes the Live2D avatar card on Android.
   final Widget? avatar;
+
+  /// Whether the shell currently shows this pane. The real shell switches
+  /// Settings and tabs by rebuilding an [Offstage] branch instead of pushing a
+  /// route, so the pane's [ModalRoute] stays current and neither deactivate
+  /// nor dispose runs when the chat leaves the screen.
+  final bool visible;
   @override
   State<ChatPane> createState() => _ChatPaneState();
 }
@@ -525,13 +532,17 @@ class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
   ModalRoute<dynamic>? _voiceRoute;
   bool _paneActive = true;
+  late bool _paneVisible = widget.visible;
   int _favoriteViewRevision = 0;
   List<Listenable> _navigationChanges = const [];
   bool _favoriteViewRefreshQueued = false;
   // Keep one tear-off so an old pane can stop only the attempt it owns.
   late final bool Function() _voiceViewIsCurrent = _isVoiceViewCurrent;
   bool _isVoiceViewCurrent() =>
-      mounted && _paneActive && (_voiceRoute?.isCurrent ?? true);
+      mounted &&
+      _paneActive &&
+      _paneVisible &&
+      (_voiceRoute?.isCurrent ?? true);
 
   void _onFavoriteNavigationChanged() {
     // The shell's Navigator observer reports even a push and pop between
@@ -572,6 +583,17 @@ class _ChatPaneState extends State<ChatPane> {
   @override
   void didUpdateWidget(ChatPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible) {
+      _paneVisible = widget.visible;
+      if (!widget.visible) {
+        // The shell hid the chat inside its single route (Settings, a tab
+        // switch or the narrow back button), so no route change, deactivate or
+        // dispose follows. Retire pending action callbacks and release the
+        // shared playback slot exactly as leaving a route does.
+        _favoriteViewRevision++;
+        _stopVoice();
+      }
+    }
     if (!identical(oldWidget.model, widget.model)) {
       _favoriteViewRevision++;
       oldWidget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
@@ -773,6 +795,7 @@ class _ChatPaneState extends State<ChatPane> {
     bool favoriteViewIsCurrent() =>
         mounted &&
         _paneActive &&
+        _paneVisible &&
         identical(widget.model, model) &&
         _favoriteViewRevision == favoriteViewRevision &&
         _voiceRoute?.isCurrent == true &&
@@ -789,6 +812,7 @@ class _ChatPaneState extends State<ChatPane> {
     bool operationsViewIsCurrent() =>
         mounted &&
         _paneActive &&
+        _paneVisible &&
         identical(widget.model, model) &&
         model.authenticated &&
         !model.locked &&
