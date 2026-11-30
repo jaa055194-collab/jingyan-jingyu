@@ -43,6 +43,11 @@ class ClientCredentials {
 
 /// Performs invitation redemption followed by device login over host HTTP APIs.
 class AccountAuthenticator {
+  /// PBKDF2 is deliberately expensive on the host. The documented 600k-round
+  /// setup can exceed a low-load desktop second by tens of seconds on slower
+  /// machines; connection establishment remains bounded at 10 seconds.
+  static const Duration _requestTimeout = Duration(seconds: 60);
+
   ({Uri host, String invite, String displayName})? _redemption;
   String? _redeemedAccountId;
 
@@ -152,16 +157,16 @@ class AccountAuthenticator {
   ) async {
     final request = await client
         .postUrl(host.replace(path: route))
-        .timeout(const Duration(seconds: 15));
+        .timeout(_requestTimeout);
     // Never send credentials to a redirected origin (including HTTPS -> HTTP).
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
     request.write(jsonEncode(body));
-    final response = await request.close().timeout(const Duration(seconds: 15));
+    final response = await request.close().timeout(_requestTimeout);
     final text = await response
         .transform(utf8.decoder)
         .join()
-        .timeout(const Duration(seconds: 15));
+        .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       // Do not include the upstream body: even host/proxy errors may echo secrets.
       final code = switch (response.statusCode) {

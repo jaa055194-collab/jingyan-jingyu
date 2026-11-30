@@ -29,6 +29,7 @@ class _Host extends HostConnection {
   _Host() : super(Uri.parse('http://fixture.invalid'), 'fixture');
 
   final requests = <_Request>[];
+  final sharedReads = <_Request>[];
   Future<Map<String, Object?>> Function(String)? catalog;
   Future<Map<String, Object?>> Function(String)? resolve;
   Future<void>? saveGate;
@@ -53,8 +54,25 @@ class _Host extends HostConnection {
     bool retryAuthentication = true,
     bool allowEmptySuccess = false,
   }) async {
-    requests.add((method, path, body));
     expect(query, isNull);
+    // v2.1 的 AI 配置页为已解析档案自动读取人格卡（共享展示卡）。
+    // 记入 sharedReads，不进入 feature-specific requests/reads/writes 断言。
+    if (method == 'GET' && path.endsWith('/persona')) {
+      final profile = path.split('/')[4];
+      expect(profile, anyOf('profile-a', 'profile-b'));
+      sharedReads.add((method, path, body));
+      return {
+        'aiId': profile,
+        'version': 1,
+        'locked': false,
+        'layers': {
+          'p0': {'name': '示例角色'},
+          'p1': {'style': '示例风格'},
+          'p2': {'mood': '平静'},
+        },
+      };
+    }
+    requests.add((method, path, body));
     if (method == 'POST' && path == _register) {
       final ai = body!['accountId']! as String;
       final handler = resolve;

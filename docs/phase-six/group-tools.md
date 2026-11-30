@@ -26,6 +26,7 @@
 - 迁移：217（`flash_photos`/`flash_photo_views`）、320–323（投票/接龙/待办/群日历）、330–331（群相册/群文件）。
 - 新模块 `apps/host/lib/src/social/group_tools/`：`group_tools_module.dart`（`HostModule` `group_tools`）+ 各服务/路由/迁移文件。
 - 闪照接入既有 `MessagesModule`（发送校验、登记、打开/销毁路由、`/sync` 按查看者过滤、盲索引跳过），不新增消息种类以外的表结构。
+- 阶段八修复：焚毁/过期闪照过滤会在 `/sync` 产生真实 `seq` 空洞。宿主在这种响应中返回可选 `nextAfterSeq`（已扫描到的存储序号）；客户端只在有该显式游标时接受空洞，仍拒绝其他非连续响应，不伪造墓碑。
 - 群工具路由全部 `Access.authenticated`，actor 只来自认证 principal（live bearer 复核）；`/conversations/{conversationId}/...` 路径。
 - 群日历 `sourceCommitmentId` 仅接受本人（owner）名下 AI 的 `confirmed` 约定，防止跨用户引用。
 

@@ -314,9 +314,12 @@ class ClientShellController {
     if (retained != null) _messages[conversationId] = retained;
   });
 
+  /// [nextAfterSeq] 是宿主已经扫描到的存储序号，用于闪照等按查看者过滤后的
+  /// 真实序号空洞；缺省时保持原行为，发现 gap 先拉差集补齐。
   Future<MergeOutcome> acceptMessage(
     MessageEventFrame message, {
     void Function()? checkActive,
+    int? nextAfterSeq,
   }) async {
     SyncRequestFrame? request;
     final outcome = await _serial.run(() async {
@@ -324,7 +327,10 @@ class ClientShellController {
       checkActive?.call();
       final conversationId = message.conversationId;
       final cursor = SyncCursor(lastSeq: lastSeqFor(conversationId));
-      final outcome = cursor.accept(message.seq);
+      final outcome = cursor.accept(
+        message.seq,
+        scannedThroughSeq: nextAfterSeq,
+      );
       if (outcome == MergeOutcome.gap) {
         request = SyncRequestFrame(
           id: 'sync-${++_requestId}',
