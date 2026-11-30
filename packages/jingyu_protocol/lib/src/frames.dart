@@ -145,7 +145,11 @@ enum MessageKind {
   file('file'),
   audio('audio'),
   generatedImage('generated_image'),
-  card('card');
+  card('card'),
+
+  /// 闪照（FR-20 / C-6）：body 只含 attachmentId；图片字节只在查看者显式
+  /// 打开时经专用路由下发，5 秒后按查看者销毁，不进历史/搜索/记忆/模型。
+  flash('flash');
 
   const MessageKind(this.wire);
 
