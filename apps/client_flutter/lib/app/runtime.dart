@@ -28,6 +28,7 @@ import '../net/attachment_send_flow.dart';
 import '../net/attachment_upload_api.dart';
 import '../net/chat_pins_api.dart';
 import '../net/favorites_api.dart';
+import '../net/flash_photo_api.dart';
 import '../net/friends_api.dart';
 import '../net/host_connection.dart';
 import '../net/group_api.dart';
@@ -136,6 +137,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _voiceBytesActive = false;
   bool _voiceVendorStatusRead = false;
   bool _voiceVendorConfigured = false;
+
+  /// Canonical flash rows burned on this device in this session. Only ids, not
+  /// content; cleared whenever decrypted session state is dropped.
+  final Set<String> _locallyBurnedFlash = {};
+  final Map<String, String> _transcripts = {};
+  final Set<String> _transcribing = {};
+  _VoiceRecording? _voiceRecording;
+  Timer? _voiceRecordingTimer;
 
   void _resetVoiceVendorStatus() {
     _voiceVendorStatusRead = false;
@@ -676,10 +685,22 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   ShellMessage _canonicalShellMessage(MessageEventFrame message) {
     final recalled = message.body['recalled'] == true;
+    final outgoing = message.senderId == connectedAccountId;
+    final flash = !recalled && message.kind == MessageKind.flash;
+    final flashBurned = flash && _locallyBurnedFlash.contains(message.messageId);
+    final text = recalled
+        ? '消息已撤回'
+        : flash
+        ? outgoing
+              ? '闪照已发送'
+              : flashBurned
+              ? '闪照已销毁'
+              : '闪照 · 点击查看一次'
+        : _messageLabel(message.kind, message.body);
     return ShellMessage(
       id: message.messageId,
-      text: recalled ? '消息已撤回' : _messageLabel(message.kind, message.body),
-      outgoing: message.senderId == connectedAccountId,
+      text: text,
+      outgoing: outgoing,
       attachmentId: !recalled && message.body['attachmentId'] is String
           ? message.body['attachmentId'] as String
           : null,
@@ -692,8 +713,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           !recalled,
       voiceAttachment: _voiceAttachmentOf(message) != null,
       senderOwnedAi: _isOwnAiSender(message.senderId),
-      favoriteEligible: _favoriteSource(message),
-      operationEligible: _favoriteSource(message),
+      // Flash bytes never enter favorites, pins, reactions, search or any AI
+      // context (C-2), so its row is never an operation source.
+      favoriteEligible: !flash && _favoriteSource(message),
+      operationEligible: !flash && _favoriteSource(message),
       copyText: _favoriteSource(message)
           ? _liveText(message.kind, message.body)
           : null,
@@ -702,6 +725,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           !recalled &&
           shell.isMessageEdited(message.conversationId, message.messageId),
       recalled: recalled,
+      viewOnce: flash,
+      viewOnceOpenedLocal: flashBurned,
+      transcript: flash ? null : _transcripts[message.messageId],
+      transcriptPending: !flash && _transcribing.contains(message.messageId),
     );
   }
 
@@ -725,6 +752,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     Map<String, Object?> body, {
     String? fallback,
   }) {
+    // A queued flash row only ever exposes the sent placeholder; the body's
+    // attachment id is not content and the host keeps the real row authoritative.
+    if (kind == MessageKind.flash) return '闪照已发送';
     final text = body['text'];
     if (text != null) return text.toString();
     final name = body['name'];
@@ -784,6 +814,469 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return current() ? image : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  // ---- Flash photos -------------------------------------------------------
+
+  @override
+  bool get supportsFlashPhoto => _androidVoicePlayback;
+
+  @override
+  Future<void> sendFlashPhoto() => _run(() async {
+    final generation = _generation;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    final conversationId = _selected;
+    if (sessionConnection == null ||
+        conversationId == null ||
+        locked ||
+        !authenticated ||
+        _switching ||
+        !_online ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      throw const FormatException('闪照需要解锁并连接宿主后发送');
+    }
+    bool current() =>
+        _current(generation) &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        _selected == conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online;
+    final PickedAttachment? picked;
+    try {
+      picked = await native.pickAttachment('image');
+    } catch (_) {
+      throw const FormatException('无法选择图片，未发送闪照');
+    }
+    if (picked == null) return;
+    try {
+      if (!current()) return;
+      final content = await FileAttachmentContent.load(
+        picked.path,
+        kind: 'image',
+        displayName: FileAttachmentContent.safeDisplayName(picked.name),
+        declaredMime: picked.mime,
+      );
+      if (!current()) return;
+      final uploaded = await AttachmentSendFlow(
+        AttachmentUploadApi(sessionConnection),
+        abortOnFailure: true,
+      ).upload(
+        source: content,
+        conversationId: conversationId,
+        messageKind: MessageKind.flash,
+        checkActive: () {
+          if (!current()) throw const AttachmentSendCancelled();
+        },
+      );
+      if (!current()) {
+        await _deleteUnsentAttachment(
+          sessionConnection,
+          uploaded.attachmentId,
+        );
+        return;
+      }
+      await sessionShell.enqueueDurable(
+        conversationId,
+        MessageKind.flash,
+        {'attachmentId': uploaded.attachmentId},
+        checkActive: () {
+          if (!current()) throw const AttachmentSendCancelled();
+        },
+      );
+      if (_current(generation) && _online && !locked) {
+        await sessionShell.flush();
+      }
+    } on AttachmentSendCancelled {
+      return;
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException('闪照发送未确认，请刷新会话后再试');
+    } finally {
+      await _releasePickedAttachment(picked);
+    }
+  });
+
+  @override
+  Future<FlashPhotoOpen?> openFlashPhoto(String messageId) async {
+    final conversationId = _selected;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    if (conversationId == null ||
+        sessionConnection == null ||
+        _busy ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online) {
+      return null;
+    }
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool current() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        _selected == conversationId &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_sessionRejected &&
+        _online;
+    // Only a visible incoming flash row opens: the sender keeps a placeholder
+    // and opening one's own row would burn it without ever showing content.
+    final visible = sessionShell
+        .messagesFor(conversationId)
+        .any(
+          (message) =>
+              message.messageId == messageId &&
+              message.kind == MessageKind.flash &&
+              message.senderId != connectedAccountId &&
+              message.body['attachmentId'] is String &&
+              message.body['recalled'] != true &&
+              !_locallyBurnedFlash.contains(messageId),
+        );
+    if (!visible || !current()) return null;
+    try {
+      final photo = await FlashPhotoApi(sessionConnection).open(
+        conversationId: conversationId,
+        messageId: messageId,
+      );
+      // A lock, switch or reconnect while bytes were in flight discards them.
+      return current() ? photo : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> consumeFlashPhoto(String messageId) async {
+    // Burn locally first: the countdown ended and the row must never offer a
+    // reopen, even when the consume request fails (the host prunes on sync).
+    if (!_locallyBurnedFlash.add(messageId)) return;
+    notifyListeners();
+    final sessionConnection = connection;
+    final conversationId = _conversationContaining(messageId) ?? _selected;
+    if (sessionConnection == null ||
+        conversationId == null ||
+        !authenticated ||
+        locked ||
+        !_online) {
+      return;
+    }
+    final generation = _generation;
+    try {
+      await FlashPhotoApi(
+        sessionConnection,
+      ).consume(conversationId: conversationId, messageId: messageId);
+    } catch (_) {
+      // Honest local hide only; never resurrect content or retry automatically.
+    }
+    if (_current(generation) && identical(connection, sessionConnection)) {
+      notifyListeners();
+    }
+  }
+
+  String? _conversationContaining(String messageId) {
+    for (final conversation in _conversations) {
+      if (shell
+          .messagesFor(conversation.id)
+          .any((message) => message.messageId == messageId)) {
+        return conversation.id;
+      }
+    }
+    return null;
+  }
+
+  // ---- Voice recording and transcription ----------------------------------
+
+  bool get _canRecordVoice =>
+      _androidVoicePlayback &&
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      _online &&
+      !_busy;
+
+  @override
+  bool get supportsVoiceRecording => _androidVoicePlayback;
+
+  @override
+  bool get voiceRecording => _voiceRecording != null;
+
+  @override
+  Future<void> startVoiceRecording() async {
+    if (!_canRecordVoice || _voiceRecording != null) return;
+    final conversationId = _selected;
+    if (conversationId == null ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      _error = '请先选择一个会话再录制语音';
+      notifyListeners();
+      return;
+    }
+    final generation = _generation;
+    final sessionConnection = connection;
+    bool current() =>
+        _canRecordVoice &&
+        _current(generation) &&
+        identical(connection, sessionConnection) &&
+        _selected == conversationId;
+    try {
+      final started = await native.startVoiceRecording();
+      if (!current()) {
+        await native.cancelVoiceRecording();
+        return;
+      }
+      if (!started) {
+        _error = '未授予录音权限，无法录制语音';
+        notifyListeners();
+        return;
+      }
+      _voiceRecording = _VoiceRecording(
+        generation: generation,
+        connection: sessionConnection!,
+        conversationId: conversationId,
+        startedAt: DateTime.now(),
+      );
+      _voiceRecordingTimer?.cancel();
+      _voiceRecordingTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) => _enforceVoiceRecordingCap(),
+      );
+      _error = null;
+      notifyListeners();
+    } catch (error) {
+      if (_current(generation)) {
+        _error = error.toString();
+        notifyListeners();
+      }
+    }
+  }
+
+  void _enforceVoiceRecordingCap() {
+    final recording = _voiceRecording;
+    if (recording == null) {
+      _voiceRecordingTimer?.cancel();
+      _voiceRecordingTimer = null;
+      return;
+    }
+    if (DateTime.now().difference(recording.startedAt) >=
+        const Duration(milliseconds: VoiceClip.maxDurationMs)) {
+      unawaited(stopVoiceRecording());
+    }
+  }
+
+  @override
+  Future<void> stopVoiceRecording() async {
+    final recording = _voiceRecording;
+    if (recording == null) return;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    notifyListeners();
+    bool current() =>
+        // Deliberately excludes busy/recording flags: this runs inside `_run`,
+        // which marks busy before the upload starts.
+        _current(recording.generation) &&
+        identical(connection, recording.connection) &&
+        _selected == recording.conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching;
+    final VoiceClip? clip;
+    try {
+      clip = await native.stopVoiceRecording();
+    } catch (error) {
+      if (current()) {
+        _error = error.toString();
+        notifyListeners();
+      }
+      return;
+    }
+    if (clip == null) {
+      if (current()) {
+        _error = '没有录到语音';
+        notifyListeners();
+      }
+      return;
+    }
+    if (!current()) return;
+    if (!_online) {
+      _error = '宿主未连接，语音未发送';
+      notifyListeners();
+      return;
+    }
+    final confirmed = clip;
+    await _run(() async {
+      if (!current()) return;
+      await _uploadVoiceClip(recording, confirmed);
+    });
+  }
+
+  Future<void> _uploadVoiceClip(
+    _VoiceRecording recording,
+    VoiceClip clip,
+  ) async {
+    final sessionConnection = recording.connection;
+    final sessionShell = shell;
+    bool current() =>
+        _current(recording.generation) &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        _selected == recording.conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online;
+    void checkActive() {
+      if (!current()) throw const AttachmentSendCancelled();
+    }
+
+    final AttachmentSendResult uploaded;
+    try {
+      uploaded = await AttachmentSendFlow(
+        AttachmentUploadApi(sessionConnection),
+        abortOnFailure: true,
+      ).upload(
+        source: InjectedBytesContent(
+          kind: 'voice',
+          mime: MessageVoice.wavMime,
+          sha256: sha256.convert(clip.bytes).toString(),
+          bytes: clip.bytes,
+        ),
+        conversationId: recording.conversationId,
+        messageKind: MessageKind.audio,
+        checkActive: checkActive,
+      );
+    } on AttachmentSendCancelled {
+      return;
+    } catch (_) {
+      throw const FormatException('语音上传失败，未发送消息');
+    }
+    if (!current()) {
+      await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
+      return;
+    }
+    try {
+      await sessionShell.enqueueDurable(
+        recording.conversationId,
+        MessageKind.audio,
+        {
+          'attachmentId': uploaded.attachmentId,
+          'durationMs': clip.durationMs,
+        },
+        checkActive: checkActive,
+      );
+    } catch (error) {
+      await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
+      if (error is AttachmentSendCancelled) return;
+      throw const FormatException('语音消息保存失败，请重试');
+    }
+    if (_current(recording.generation) && _online && !locked) {
+      await sessionShell.flush();
+    }
+  }
+
+  @override
+  Future<void> cancelVoiceRecording() async {
+    final recording = _voiceRecording;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    if (recording != null) notifyListeners();
+    try {
+      await native.cancelVoiceRecording();
+    } catch (_) {
+      // Releasing the microphone is the platform's job; never surface a path.
+    }
+  }
+
+  void _stopVoiceRecordingTimer() {
+    _voiceRecordingTimer?.cancel();
+    _voiceRecordingTimer = null;
+  }
+
+  /// Drops any running recording and its timer without waiting for the channel.
+  void _discardVoiceRecording() {
+    final recording = _voiceRecording;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    if (recording != null) unawaited(native.cancelVoiceRecording().catchError((_) {}));
+  }
+
+  void _discardFlashTranscriptState() {
+    _locallyBurnedFlash.clear();
+    _transcripts.clear();
+    _transcribing.clear();
+  }
+
+  @override
+  Future<String?> transcribeVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+  }) async {
+    final conversationId = _selected;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    if (conversationId == null ||
+        sessionConnection == null ||
+        _disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online ||
+        _busy ||
+        !viewIsCurrent()) {
+      return null;
+    }
+    final existing = _transcripts[messageId];
+    if (existing != null) return existing;
+    if (_visibleVoiceAttachment(conversationId, messageId) == null ||
+        !_transcribing.add(messageId)) {
+      return null;
+    }
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool current() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        _selected == conversationId &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online &&
+        viewIsCurrent();
+    notifyListeners();
+    try {
+      final voice = await VoiceMessageApi(
+        sessionConnection,
+      ).read(conversationId: conversationId, messageId: messageId);
+      if (!current()) return null;
+      // The ASR contract accepts WAV/PCM only; legacy M4A rows stay playable
+      // but honestly report that transcription is unavailable.
+      if (voice.mime != MessageVoice.wavMime) return null;
+      final result = await VoiceTranscriptionApi(
+        sessionConnection,
+      ).transcribe(bytes: voice.bytes);
+      if (!current()) return null;
+      _transcripts[messageId] = result.text;
+      return result.text;
+    } catch (_) {
+      return null;
+    } finally {
+      _transcribing.remove(messageId);
+      if (_current(generation)) notifyListeners();
     }
   }
 
@@ -2212,6 +2705,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _dropOfflineSessions() {
     _offlineMoments = null;
     _offlineWorld = null;
+    _discardVoiceRecording();
+    _discardFlashTranscriptState();
   }
 
   HostConnection? _submissionTransport;
@@ -2601,6 +3096,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!_current(generation)) return;
     _switching = true;
     _discardVoice();
+    _discardVoiceRecording();
+    _discardFlashTranscriptState();
     _invalidateSharedTextContext(discard: true);
     _PreparedSnapshot? prepared;
     var published = false;
@@ -3347,6 +3844,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> selectConversation(String id) async {
     if (_selected != id) {
       _discardVoice();
+      _discardVoiceRecording();
+      _transcripts.clear();
+      _transcribing.clear();
       _invalidateSharedTextContext();
       unawaited(_clearAttachmentSelection());
     }
@@ -4273,6 +4773,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _submissionTransport = null;
     super.dispose();
   }
+}
+
+class _VoiceRecording {
+  const _VoiceRecording({
+    required this.generation,
+    required this.connection,
+    required this.conversationId,
+    required this.startedAt,
+  });
+
+  final int generation;
+  final HostConnection connection;
+  final String conversationId;
+  final DateTime startedAt;
 }
 
 class _VoiceAttempt {
