@@ -21,6 +21,7 @@ import '../data/vault_blob_store.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/plugins/plugin_controller.dart';
+import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/world/world_offline.dart';
 import '../net/account_auth.dart';
 import '../net/attachment_api.dart';
@@ -180,20 +181,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       '${pluginsRoot.path}${Platform.pathSeparator}market',
     );
     final marketRepository = DirectoryPluginMarketRepository(marketDirectory);
+    final manager = PluginManager(
+      store: JsonFilePluginManagerStore(
+        File('${pluginsRoot.path}${Platform.pathSeparator}state.json'),
+      ),
+      platform: platform,
+    );
+    final packageFiles = PluginPackageFileStore(
+      Directory('${pluginsRoot.path}${Platform.pathSeparator}packages'),
+    );
     final controller = PluginController(
-      manager: PluginManager(
-        store: JsonFilePluginManagerStore(
-          File('${pluginsRoot.path}${Platform.pathSeparator}state.json'),
+      manager: manager,
+      market: PrivatePluginMarket(store: marketRepository, platform: platform),
+      packages: marketRepository,
+      packageFiles: packageFiles,
+      platform: platform,
+      packagePicker: _pickPluginPackage,
+      runtime: PluginRuntimeController(
+        manager: manager,
+        packages: packageFiles,
+        stagingRoot: Directory(
+          '${pluginsRoot.path}${Platform.pathSeparator}runtime',
         ),
         platform: platform,
       ),
-      market: PrivatePluginMarket(store: marketRepository, platform: platform),
-      packages: marketRepository,
-      packageFiles: PluginPackageFileStore(
-        Directory('${pluginsRoot.path}${Platform.pathSeparator}packages'),
-      ),
-      platform: platform,
-      packagePicker: _pickPluginPackage,
     );
     _pluginController = controller;
     unawaited(controller.initialize());
