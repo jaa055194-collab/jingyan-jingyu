@@ -65,10 +65,31 @@ class Street3DStreet {
     final person = people[record.residentId];
     return Street3DResident(
       record: record,
-      label: person?.label,
+      label: street3dResidentLabel(record, fallback: person?.label),
       role: person?.role ?? Street3DRole.other,
     );
   }
+}
+
+/// The label the street shows over one resident.
+///
+/// The host may attach the optional life expression fields to a record: `status`
+/// (online|busy|away|offline) and `label` (a ≤32-character status tag such as
+/// 「在家看书」). Offline/away is shown as 「离开」, never a fabricated place; a
+/// present host label replaces the account name because it is her status, and a
+/// record without life fields keeps the name the street already had.
+String? street3dResidentLabel(
+  WorldPresenceRecord record, {
+  String? fallback,
+}) {
+  final status = record.status;
+  if (status == WorldPresenceStatus.offline ||
+      status == WorldPresenceStatus.away) {
+    return '离开';
+  }
+  final label = record.label?.trim();
+  if (label != null && label.isNotEmpty) return label;
+  return fallback;
 }
 
 /// Where the street's villas and the residents' positions come from.

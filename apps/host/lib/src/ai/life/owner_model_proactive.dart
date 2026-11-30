@@ -11,6 +11,8 @@ import '../../models/openai_chat_adapter.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
+import 'proactive_history.dart';
+import 'proactive_life_context.dart';
 
 /// Trusted route context; the caller's bearer, account and device are checked
 /// together against current storage inside each settings transaction.
@@ -74,6 +76,8 @@ final class OwnerModelProactive {
     required this.clock,
     required this.chat,
     this.maxTokens = 64,
+    this.lifeContext,
+    this.history,
   });
 
   /// Isolated hosts without a configured model worker still get the settings
@@ -83,10 +87,14 @@ final class OwnerModelProactive {
     required Database database,
     required SqliteMessageStore messages,
     required Clock clock,
+    ProactiveLifeContext? lifeContext,
+    ProactiveHistoryStore? history,
   }) => OwnerModelProactive(
     database: database,
     messages: messages,
     clock: clock,
+    lifeContext: lifeContext,
+    history: history,
     chat:
         ({
           required ownerId,
@@ -110,6 +118,11 @@ final class OwnerModelProactive {
   final ProactiveChatPort chat;
   final int maxTokens;
 
+  /// Optional v2 dependencies. Absent means the legacy single fixed greeting
+  /// path, so existing constructor callers and tests keep their exact behavior.
+  final ProactiveLifeContext? lifeContext;
+  final ProactiveHistoryStore? history;
+
   static const pollInterval = Duration(seconds: 10);
   static const _maxObservationGap = Duration(seconds: 30);
   static const _day = Duration(days: 1);
@@ -124,6 +137,7 @@ final class OwnerModelProactive {
   DateTime? _observationStart;
   DateTime? _highWater;
   Future<int>? _running;
+  bool? _modernSchema;
 
   /// Do not inherit an earlier host's pending delivery window on restart.
   void beginObservation() {
@@ -174,8 +188,19 @@ final class OwnerModelProactive {
               quietEnd: update.quietEndMinute,
             )
           : null;
+      final modern = await _modernSchemaInTx(tx);
+      final before = _snapshot(row, revision);
       await tx.execute(
-        '''
+        modern
+            ? '''
+INSERT INTO owner_model_proactive
+(owner_id,ai_profile_id,revision,local_minute,offset_minutes,quiet_start,quiet_end,interval_minutes,conversation_id,chat_revision,nominal_at,due_at,observed_through,daily_limit,changed_at,changed_by)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
+revision=excluded.revision,local_minute=excluded.local_minute,offset_minutes=excluded.offset_minutes,
+quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,interval_minutes=excluded.interval_minutes,
+conversation_id=excluded.conversation_id,chat_revision=excluded.chat_revision,nominal_at=excluded.nominal_at,
+due_at=excluded.due_at,observed_through=excluded.observed_through,changed_at=excluded.changed_at,changed_by=excluded.changed_by'''
+            : '''
 INSERT INTO owner_model_proactive
 (owner_id,ai_profile_id,revision,local_minute,offset_minutes,quiet_start,quiet_end,interval_minutes,conversation_id,chat_revision,nominal_at,due_at,observed_through)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
@@ -197,8 +222,23 @@ due_at=excluded.due_at,observed_through=excluded.observed_through''',
           next?.nominal.millisecondsSinceEpoch,
           next?.due.millisecondsSinceEpoch,
           cutoff.millisecondsSinceEpoch,
+          if (modern) row?['daily_limit'] as int? ?? 3,
+          if (modern) now.toIso8601String(),
+          if (modern) 'owner',
         ],
       );
+      if (history != null && modern) {
+        await history!.recordInTx(
+          tx,
+          owner: owner,
+          ai: ai,
+          revision: revision + 1,
+          actor: 'owner',
+          reason: '主人调整主动消息设置',
+          before: before,
+          after: _snapshot(await _settingsRow(tx, owner, ai), revision + 1),
+        );
+      }
       await _audit(
         tx,
         now,
@@ -210,6 +250,9 @@ due_at=excluded.due_at,observed_through=excluded.observed_through''',
       );
     }
     final effective = update == null ? row : await _settingsRow(tx, owner, ai);
+    final latest = history == null
+        ? null
+        : await history!.latestInTx(tx, owner, ai);
     return Ok({
       'revision': effective?['revision'] as int? ?? 0,
       'enabled':
@@ -227,8 +270,401 @@ due_at=excluded.due_at,observed_through=excluded.observed_through''',
       'chatRevision': grant?.revision,
       'budgetReady': budgetReady,
       'lastSentAt': _at(delivery?['last_at'])?.toIso8601String(),
+      if (history != null) 'dailyLimit': effective?['daily_limit'] as int? ?? 3,
+      if (history != null) 'actor': latest?.actor,
+      if (history != null)
+        'changedAt': latest?.changedAt.toUtc().toIso8601String(),
+      if (history != null) 'reason': latest?.reason,
     });
   });
+
+  /// She may autonomously tune her proactive cadence without owner consent, but
+  /// only inside strict guardrails: 1–3 messages/day, at least 60 minutes
+  /// between messages, a quiet window of at least 6 hours and the same bounded
+  /// minute/interval ranges. Every change is audited as `actor=self`.
+  Future<Result<Map<String, Object?>>> selfAdjust({
+    required String owner,
+    required AiId ai,
+    required int expectedRevision,
+    required String reason,
+    int? localMinute,
+    int? offsetMinutes,
+    int? quietStartMinute,
+    int? quietEndMinute,
+    int? intervalMinutes,
+    int? dailyLimit,
+    bool preserveCursor = false,
+  }) => database.transaction((tx) async {
+    final history = this.history;
+    if (history == null || !await _modernSchemaInTx(tx)) return _hidden();
+    final account = await _ownedAi(tx, owner, ai);
+    if (account == null) return _hidden();
+    final row = await _settingsRow(tx, owner, ai);
+    if (row == null) return _hidden();
+    final revision = row['revision'] as int;
+    if (expectedRevision < 0 || expectedRevision != revision) return _changed();
+    final trimmed = reason.trim();
+    if (trimmed.isEmpty || trimmed.length > 200) return _invalid();
+    final target = ProactiveSettingsSnapshot(
+      revision: revision,
+      localMinute: localMinute ?? row['local_minute'] as int,
+      offsetMinutes: offsetMinutes ?? row['offset_minutes'] as int?,
+      quietStartMinute: quietStartMinute ?? row['quiet_start'] as int,
+      quietEndMinute: quietEndMinute ?? row['quiet_end'] as int,
+      intervalMinutes: intervalMinutes ?? row['interval_minutes'] as int,
+      dailyLimit: dailyLimit ?? row['daily_limit'] as int? ?? 3,
+    );
+    if (!_validSelfAdjustment(target)) return _invalid();
+    if (target.offsetMinutes == null && row['conversation_id'] != null) {
+      return _invalid();
+    }
+    final now = clock.now().toUtc();
+    final before = _snapshot(row, revision);
+    final cutoff = _later(
+      _later(now, _highWater ?? now),
+      _at(row['observed_through']) ?? now,
+    );
+    // Auto-adjust is evaluated right before a due slot; it must not move that
+    // slot into tomorrow, otherwise her own message would be silently skipped.
+    final _Slot? next = !preserveCursor && row['conversation_id'] != null
+        ? _nextAfter(
+            cutoff,
+            localMinute: target.localMinute,
+            offset: target.offsetMinutes ?? 0,
+            quietStart: target.quietStartMinute,
+            quietEnd: target.quietEndMinute,
+          )
+        : null;
+    final nominal =
+        next?.nominal.millisecondsSinceEpoch ??
+        (preserveCursor ? row['nominal_at'] : null);
+    final due =
+        next?.due.millisecondsSinceEpoch ??
+        (preserveCursor ? row['due_at'] : null);
+    final observed = preserveCursor
+        ? row['observed_through']
+        : cutoff.millisecondsSinceEpoch;
+    await tx.execute(
+      '''UPDATE owner_model_proactive SET
+revision=?,local_minute=?,offset_minutes=?,quiet_start=?,quiet_end=?,interval_minutes=?,
+daily_limit=?,changed_at=?,changed_by='self',nominal_at=?,due_at=?,observed_through=?
+WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
+      [
+        revision + 1,
+        target.localMinute,
+        target.offsetMinutes,
+        target.quietStartMinute,
+        target.quietEndMinute,
+        target.intervalMinutes,
+        target.dailyLimit,
+        now.toIso8601String(),
+        nominal,
+        due,
+        observed,
+        owner,
+        ai.value,
+        revision,
+      ],
+    );
+    await history.recordInTx(
+      tx,
+      owner: owner,
+      ai: ai,
+      revision: revision + 1,
+      actor: 'self',
+      reason: trimmed,
+      before: before,
+      after: ProactiveSettingsSnapshot(
+        revision: revision + 1,
+        localMinute: target.localMinute,
+        offsetMinutes: target.offsetMinutes,
+        quietStartMinute: target.quietStartMinute,
+        quietEndMinute: target.quietEndMinute,
+        intervalMinutes: target.intervalMinutes,
+        dailyLimit: target.dailyLimit,
+      ),
+    );
+    await _audit(
+      tx,
+      now,
+      account,
+      'owner_model_proactive.self_adjust',
+      'ai_profile',
+      ai.value,
+      {'revision': revision + 1, 'dailyLimit': target.dailyLimit},
+    );
+    return Ok({
+      'revision': revision + 1,
+      'localMinute': target.localMinute,
+      'offsetMinutes': target.offsetMinutes,
+      'quietStartMinute': target.quietStartMinute,
+      'quietEndMinute': target.quietEndMinute,
+      'intervalMinutes': target.intervalMinutes,
+      'dailyLimit': target.dailyLimit,
+      'actor': 'self',
+      'changedAt': now.toIso8601String(),
+      'reason': trimmed,
+    });
+  });
+
+  /// Owner-visible settings change history.
+  Future<Result<Map<String, Object?>>> historySettings(
+    ProactiveCaller caller,
+    AiId ai, {
+    int limit = 50,
+  }) => database.transaction((tx) async {
+    final denied = await _callerFailure(tx, caller);
+    if (denied != null) return Err(denied);
+    if (limit < 1 || limit > 100) return _invalid();
+    final owner = caller.owner;
+    if (await _ownedAi(tx, owner, ai) == null || history == null) {
+      return _hidden();
+    }
+    final entries = await history!.historyInTx(tx, owner, ai, limit: limit);
+    return Ok({
+      'items': [for (final entry in entries) entry.toJson()],
+    });
+  });
+
+  /// Read-only courtesy probe for operations and tests: whether one more
+  /// proactive message may be sent right now under the v2 politeness rules.
+  Future<Result<bool>> courtesyGate(ProactiveCaller caller, AiId ai) =>
+      database.transaction((tx) async {
+        final denied = await _callerFailure(tx, caller);
+        if (denied != null) return Err(denied);
+        final owner = caller.owner;
+        if (await _ownedAi(tx, owner, ai) == null) {
+          return err(FailureCode.notFound, 'AI not found');
+        }
+        final row = await _settingsRow(tx, owner, ai);
+        final conversationId = row?['conversation_id'] as String?;
+        if (conversationId == null) return Ok(false);
+        final account = await _ownedAi(tx, owner, ai);
+        if (account == null) {
+          return err(FailureCode.notFound, 'AI not found');
+        }
+        final zone = UserTimeZone(
+          Duration(minutes: row?['offset_minutes'] as int? ?? 0),
+        );
+        return Ok(
+          await _lifeAllows(
+            tx,
+            conversationId: conversationId,
+            aiAccountId: account,
+            zone: zone,
+            now: clock.now().toUtc(),
+            dailyLimit: row?['daily_limit'] as int? ?? 3,
+          ),
+        );
+      });
+
+  /// Deterministic, bounded autonomous adjustment evaluated before each due
+  /// proactive slot (11-30 决定 2：她可自主更换，客户端可见).
+  ///
+  /// Two mutually exclusive rules only:
+  /// A) two consecutive local days without an owner reply and dailyLimit > 1 →
+  ///    dailyLimit = 1, reason "主人两天没回，先少打扰一点";
+  /// B) the owner replied today or yesterday, dailyLimit < 3 and
+  ///    intervalMinutes >= 120 → dailyLimit + 1 (cap 3) and intervalMinutes - 60
+  ///    (floor 60), reason "主人最近有回应，可以偶尔说说话".
+  ///
+  /// Every write goes through [selfAdjust]'s guardrails (1–3 messages/day,
+  /// 60–1440 minute interval, quiet window >= 6h, 0–1439 minute fields) and is
+  /// recorded as `actor=self`. When no value would actually change, nothing is
+  /// written and `{'changed': false}` is returned, so repeated calls are
+  /// idempotent. A concurrent revision change also yields no extra history.
+  Future<Result<Map<String, Object?>>> autoAdjustNow({
+    required String owner,
+    required AiId ai,
+  }) async {
+    if (history == null) return _hidden();
+    final prepared = await database.transaction((tx) async {
+      final account = await _ownedAi(tx, owner, ai);
+      if (account == null) return (found: false, plan: null);
+      final row = await _settingsRow(tx, owner, ai);
+      final conversationId = row?['conversation_id'] as String?;
+      if (row == null || conversationId == null) {
+        return (found: true, plan: null);
+      }
+      final zone = UserTimeZone(
+        Duration(minutes: row['offset_minutes'] as int? ?? 0),
+      );
+      final summary = await _summarize(
+        tx,
+        conversationId: conversationId,
+        aiAccountId: account,
+        zone: zone,
+        now: clock.now().toUtc(),
+      );
+      final revision = row['revision'] as int;
+      final dailyLimit = row['daily_limit'] as int? ?? 3;
+      final interval = row['interval_minutes'] as int;
+      if (summary.trailingUnansweredDays >= 2 && dailyLimit > 1) {
+        return (
+          found: true,
+          plan: _AutoAdjustPlan(
+            revision: revision,
+            dailyLimit: 1,
+            intervalMinutes: null,
+            reason: '主人两天没回，先少打扰一点',
+          ),
+        );
+      }
+      if (summary.ownerRepliedRecently && dailyLimit < 3 && interval >= 120) {
+        return (
+          found: true,
+          plan: _AutoAdjustPlan(
+            revision: revision,
+            dailyLimit: (dailyLimit + 1).clamp(1, 3).toInt(),
+            intervalMinutes: (interval - 60).clamp(60, 1440).toInt(),
+            reason: '主人最近有回应，可以偶尔说说话',
+          ),
+        );
+      }
+      return (found: true, plan: null);
+    });
+    if (!prepared.found) return _hidden();
+    final plan = prepared.plan;
+    if (plan == null) return Ok({'changed': false});
+    final updated = await selfAdjust(
+      owner: owner,
+      ai: ai,
+      expectedRevision: plan.revision,
+      reason: plan.reason,
+      dailyLimit: plan.dailyLimit,
+      intervalMinutes: plan.intervalMinutes,
+      preserveCursor: true,
+    );
+    if (updated.isErr) {
+      // A concurrent owner edit or a guardrail failure is not retried; the next
+      // due slot re-evaluates from the fresh row.
+      return updated;
+    }
+    return Ok({...updated.value, 'changed': true});
+  }
+
+  /// Evaluate [autoAdjustNow] once for every owner/AI pair whose proactive slot
+  /// is due, before the poll consumes and sends it. Best effort: a failure for
+  /// one pair never blocks delivery or other pairs.
+  Future<void> _autoAdjustDue(DateTime high) async {
+    if (history == null) return;
+    final rows = await database.query(
+      '''SELECT owner_id,ai_profile_id FROM owner_model_proactive
+WHERE conversation_id IS NOT NULL AND due_at IS NOT NULL AND due_at<=?
+ORDER BY due_at,owner_id,ai_profile_id LIMIT 32''',
+      [high.millisecondsSinceEpoch],
+    );
+    for (final row in rows) {
+      try {
+        await autoAdjustNow(
+          owner: row['owner_id'] as String,
+          ai: AiId.parse(row['ai_profile_id'] as String),
+        );
+      } catch (_) {
+        // Never break the proactive poll for an autonomous cosmetics update.
+      }
+    }
+  }
+
+  /// Owner revert to an exact historical revision; writes another history row.
+  Future<Result<Map<String, Object?>>> revert(
+    ProactiveCaller caller,
+    AiId ai, {
+    required int targetRevision,
+    required int expectedRevision,
+  }) => database.transaction((tx) async {
+    final denied = await _callerFailure(tx, caller);
+    if (denied != null) return Err(denied);
+    final owner = caller.owner;
+    final account = await _ownedAi(tx, owner, ai);
+    if (account == null || history == null) return _hidden();
+    final row = await _settingsRow(tx, owner, ai);
+    final revision = row?['revision'] as int? ?? 0;
+    if (targetRevision < 1 || expectedRevision < 0) return _invalid();
+    if (row == null || expectedRevision != revision) return _changed();
+    final target = await history!.byRevisionInTx(tx, owner, ai, targetRevision);
+    if (target == null) return _hidden();
+    final after = target.after;
+    if (!_validSelfAdjustment(after)) return _invalid();
+    if (after.offsetMinutes == null && row['conversation_id'] != null) {
+      return _invalid();
+    }
+    final now = clock.now().toUtc();
+    final _Slot? next = row['conversation_id'] == null
+        ? null
+        : _nextAfter(
+            now,
+            localMinute: after.localMinute,
+            offset: after.offsetMinutes ?? 0,
+            quietStart: after.quietStartMinute,
+            quietEnd: after.quietEndMinute,
+          );
+    await tx.execute(
+      '''UPDATE owner_model_proactive SET
+revision=?,local_minute=?,offset_minutes=?,quiet_start=?,quiet_end=?,interval_minutes=?,
+daily_limit=?,changed_at=?,changed_by='owner',nominal_at=?,due_at=?
+WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
+      [
+        revision + 1,
+        after.localMinute,
+        after.offsetMinutes,
+        after.quietStartMinute,
+        after.quietEndMinute,
+        after.intervalMinutes,
+        after.dailyLimit,
+        now.toIso8601String(),
+        next?.nominal.millisecondsSinceEpoch,
+        next?.due.millisecondsSinceEpoch,
+        owner,
+        ai.value,
+        revision,
+      ],
+    );
+    await history!.recordInTx(
+      tx,
+      owner: owner,
+      ai: ai,
+      revision: revision + 1,
+      actor: 'owner',
+      reason: '回滚到版本 $targetRevision',
+      before: _snapshot(row, revision),
+      after: _snapshot(await _settingsRow(tx, owner, ai), revision + 1),
+    );
+    return Ok({
+      'revision': revision + 1,
+      'localMinute': after.localMinute,
+      'offsetMinutes': after.offsetMinutes,
+      'quietStartMinute': after.quietStartMinute,
+      'quietEndMinute': after.quietEndMinute,
+      'intervalMinutes': after.intervalMinutes,
+      'dailyLimit': after.dailyLimit,
+      'actor': 'owner',
+      'changedAt': now.toIso8601String(),
+      'reason': '回滚到版本 $targetRevision',
+    });
+  });
+
+  ProactiveSettingsSnapshot _snapshot(
+    Map<String, Object?>? row,
+    int revision,
+  ) => ProactiveSettingsSnapshot(
+    revision: revision,
+    localMinute: row?['local_minute'] as int? ?? _defaultLocalMinute,
+    offsetMinutes: row?['offset_minutes'] as int?,
+    quietStartMinute: row?['quiet_start'] as int? ?? _defaultQuietStart,
+    quietEndMinute: row?['quiet_end'] as int? ?? _defaultQuietEnd,
+    intervalMinutes:
+        row?['interval_minutes'] as int? ?? _defaultIntervalMinutes,
+    dailyLimit: row?['daily_limit'] as int? ?? 3,
+  );
+
+  Future<bool> _modernSchemaInTx(Tx tx) async {
+    final cached = _modernSchema;
+    if (cached != null) return cached;
+    final rows = await tx.query('PRAGMA table_info(owner_model_proactive)');
+    _modernSchema = rows.any((row) => row['name'] == 'daily_limit');
+    return _modernSchema!;
+  }
 
   Future<Result<Map<String, Object?>>> stopSettings(
     ProactiveCaller caller, {
@@ -295,6 +731,13 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
       _observationStart = high;
     }
     final since = _observationStart ?? high;
+    // 11-30 决定 2：before consuming a due slot, she may autonomously and
+    // deterministically tune her own cadence (bounded, actor=self, idempotent).
+    try {
+      await _autoAdjustDue(high);
+    } catch (_) {
+      // Cadence cosmetics never block or replay a proactive delivery.
+    }
     final all = await database.query(
       '''
 SELECT owner_id,ai_profile_id,revision,due_at FROM owner_model_proactive
@@ -312,12 +755,24 @@ WHERE due_at<=? ORDER BY due_at,owner_id,ai_profile_id LIMIT 32''',
             consumed.slot.due.isAfter(previous) &&
             !consumed.slot.due.isAfter(now) &&
             consumed.slot.nominal.isAfter(since)) {
-          final text = await _compose(consumed, observed: now);
-          if (text != null &&
+          final composed = await _compose(consumed, observed: now);
+          if (composed != null &&
               await database.transaction(
-                (tx) => _deliver(tx, consumed, text, observed: now),
+                (tx) => _deliver(tx, consumed, composed.text, observed: now),
               )) {
             sent++;
+            if (composed.followupId != null && lifeContext != null) {
+              try {
+                await lifeContext!.markFollowupAsked(
+                  ownerId: consumed.owner,
+                  ai: consumed.ai,
+                  followupId: composed.followupId!,
+                );
+              } catch (_) {
+                // A follow-up marker failure never replays or undelivers the
+                // already-sent message; the next poll moves on.
+              }
+            }
           }
         }
       } catch (_) {
@@ -382,7 +837,41 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
 
   /// Short recheck plus model call. No usage is reserved or settled here; the
   /// final append transaction rechecks everything again. Null means silent skip.
-  Future<String?> _compose(
+  /// Selects the system turns for one proactive attempt.
+  ///
+  /// Exposed for deterministic tests; it touches no delivery state. When the
+  /// optional life bridge is injected but has neither a daily plan item nor a
+  /// due follow-up (`contextFor` null/empty), this falls back to the honest
+  /// base instruction instead of aborting: a host booted right before the slot
+  /// can otherwise silently lose the only proactive message of the day. The
+  /// base instruction never claims plan facts; plan/follow-up data, when
+  /// present, always wins.
+  Future<({List<ChatTurn> turns, String? followupId})> composeTurns({
+    required String ownerId,
+    required AiId ai,
+    required DateTime now,
+  }) async {
+    final life = lifeContext;
+    if (life == null) {
+      return (
+        turns: const [ChatTurn(role: 'system', content: _prompt)],
+        followupId: null,
+      );
+    }
+    final context = await life.contextFor(ownerId: ownerId, ai: ai, now: now);
+    if (context != null && !context.isEmpty) {
+      return (
+        turns: [ChatTurn(role: 'system', content: _lifePrompt(context))],
+        followupId: context.followupId,
+      );
+    }
+    return (
+      turns: const [ChatTurn(role: 'system', content: _prompt)],
+      followupId: null,
+    );
+  }
+
+  Future<({String text, String? followupId})?> _compose(
     _ConsumedSlot consumed, {
     required DateTime observed,
   }) async {
@@ -390,11 +879,21 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
       (tx) => _recheck(tx, consumed, observed),
     );
     if (dispatch == null) return null;
+    final life = lifeContext;
+    final selected = await composeTurns(
+      ownerId: consumed.owner,
+      ai: consumed.ai,
+      now: observed,
+    );
+    final turns = selected.turns;
+    final followupId = selected.followupId;
     final result = await chat(
       ownerId: consumed.owner,
       ai: consumed.ai,
-      turns: const [ChatTurn(role: 'system', content: _prompt)],
-      requestId: 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}',
+      turns: turns,
+      requestId: life == null
+          ? 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}'
+          : 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}/${consumed.slot.nominal.millisecondsSinceEpoch}',
       layer: BudgetLayer.b3Proactive,
       context: TrustedChatContext(
         initiator: AccountId.parse(consumed.owner),
@@ -410,7 +909,23 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
         utf8.encode(text).length > _maxBodyBytes) {
       return null;
     }
-    return text;
+    return (text: text, followupId: followupId);
+  }
+
+  String _lifePrompt(ProactiveMessageContext context) {
+    final buffer = StringBuffer()
+      ..writeln('你在给主人发一条主动消息。不要发固定问候，要从她今天正在做的事，或者一条跟主人有关的待跟进里，自然地说一句。')
+      ..writeln('只写一句中文，不超过 60 字，不提系统/记忆/历史，不编造事实。');
+    if (context.planScene != null) {
+      buffer.writeln('今天她的事：${context.planScene}');
+    }
+    if (context.followupWhat != null) {
+      buffer.writeln('可以问主人这件事的结果：${context.followupWhat}（只自然地问一句，不要替她回答）。');
+    }
+    if (context.planScene != null && context.followupWhat != null) {
+      buffer.writeln('优先问她待跟进的事；如果不合适就说今天的事。');
+    }
+    return buffer.toString();
   }
 
   /// Recheck the live grant, level, global stop, quiet window, B3 budget day and
@@ -458,6 +973,18 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
         now.difference(lastAt) < Duration(minutes: intervalMinutes)) {
       return null;
     }
+    if (lifeContext != null &&
+        !await _lifeAllows(
+          tx,
+          conversationId:
+              row['conversation_id'] as String? ?? grant!.conversationId,
+          aiAccountId: grant!.aiAccountId,
+          zone: zone,
+          now: now,
+          dailyLimit: row['daily_limit'] as int? ?? 3,
+        )) {
+      return null;
+    }
     return (
       grant: grant!,
       budgetDay: budgetDay,
@@ -503,7 +1030,9 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
       tx,
       conversationId: grant.conversationId,
       senderId: grant.aiAccountId,
-      clientMsgId: 'mp_$owner/${ai.value}/$day',
+      clientMsgId: lifeContext == null
+          ? 'mp_$owner/${ai.value}/$day'
+          : 'mp_$owner/${ai.value}/$day/${consumed.slot.nominal.millisecondsSinceEpoch}',
       kind: MessageKind.text,
       body: {'text': text, 'source': 'owner_model_proactive'},
     );
@@ -627,6 +1156,84 @@ SELECT conversation_id FROM owner_ai_direct_grants g WHERE owner_account_id=? AN
     [owner, ai.value],
   )).singleOrNull;
 
+  /// v2 courtesy rules, evaluated from actual conversation rows:
+  /// - at most [dailyLimit] proactive messages per local day;
+  /// - an unanswered proactive message blocks any further send that same day;
+  /// - two consecutive local days with an unanswered message → wait for the
+  ///   owner to speak first.
+  Future<bool> _lifeAllows(
+    Tx tx, {
+    required String conversationId,
+    required String aiAccountId,
+    required UserTimeZone zone,
+    required DateTime now,
+    required int dailyLimit,
+  }) async {
+    final summary = await _summarize(
+      tx,
+      conversationId: conversationId,
+      aiAccountId: aiAccountId,
+      zone: zone,
+      now: now,
+    );
+    if (summary.todaySends >= dailyLimit) return false;
+    if (summary.todaySends > 0 && !summary.todayLastAnswered) return false;
+    if (summary.trailingUnansweredDays >= 2) return false;
+    return true;
+  }
+
+  /// Single read of the conversation for both courtesy and auto-adjust rules.
+  /// Only machine-readable columns are read; no message body is decrypted.
+  Future<_ConversationSummary> _summarize(
+    Tx tx, {
+    required String conversationId,
+    required String aiAccountId,
+    required UserTimeZone zone,
+    required DateTime now,
+  }) async {
+    final rows = await tx.query(
+      '''SELECT seq,sender_id,sent_at,client_msg_id FROM messages
+WHERE conversation_id=? ORDER BY seq''',
+      [conversationId],
+    );
+    final today = dayKey(zone.toLocalWall(now));
+    final yesterday = dayKey(
+      zone.toLocalWall(now).subtract(const Duration(days: 1)),
+    );
+    var ownerRepliedRecently = false;
+    final sendsByDay = <String, List<int>>{};
+    for (final row in rows) {
+      final sender = row['sender_id'];
+      final sentAt = DateTime.tryParse(row['sent_at'] as String? ?? '');
+      if (sentAt == null) continue;
+      final day = dayKey(zone.toLocalWall(sentAt.toUtc()));
+      if (sender != aiAccountId && (day == today || day == yesterday)) {
+        ownerRepliedRecently = true;
+      }
+      if (sender != aiAccountId) continue;
+      final clientId = row['client_msg_id'];
+      if (clientId is! String || !clientId.startsWith('mp_')) continue;
+      sendsByDay.putIfAbsent(day, () => <int>[]).add(row['seq'] as int);
+    }
+    bool answeredAfter(int seq) => rows.any(
+      (row) => (row['seq'] as int) > seq && row['sender_id'] != aiAccountId,
+    );
+    final todaySends = sendsByDay[today] ?? const <int>[];
+    final days = sendsByDay.keys.toList()..sort();
+    var trailing = 0;
+    for (final day in days.reversed) {
+      final sends = sendsByDay[day]!;
+      if (answeredAfter(sends.last)) break;
+      trailing++;
+    }
+    return _ConversationSummary(
+      todaySends: todaySends.length,
+      todayLastAnswered: todaySends.isEmpty || answeredAfter(todaySends.last),
+      trailingUnansweredDays: trailing,
+      ownerRepliedRecently: ownerRepliedRecently,
+    );
+  }
+
   Future<Map<String, Object?>?> _delivery(
     Tx tx,
     String owner,
@@ -695,6 +1302,22 @@ bool _valid(ProactiveUpdate update) {
                 update.expectedGlobalRevision == null);
 }
 
+bool _validSelfAdjustment(ProactiveSettingsSnapshot value) {
+  bool minute(int raw) => raw >= 0 && raw < 1440;
+  final offset = value.offsetMinutes;
+  final quiet = (value.quietEndMinute - value.quietStartMinute + 1440) % 1440;
+  return minute(value.localMinute) &&
+      minute(value.quietStartMinute) &&
+      minute(value.quietEndMinute) &&
+      value.quietStartMinute != value.quietEndMinute &&
+      value.intervalMinutes >= 60 &&
+      value.intervalMinutes <= 1440 &&
+      value.dailyLimit >= 1 &&
+      value.dailyLimit <= 3 &&
+      quiet >= 360 &&
+      (offset == null || (offset >= -840 && offset <= 840));
+}
+
 bool _wellFormed(String text) {
   for (var i = 0; i < text.length; i++) {
     final unit = text.codeUnitAt(i);
@@ -747,4 +1370,34 @@ Result<Map<String, Object?>> _invalid() =>
 
 final class _DeliveryRollback implements Exception {
   const _DeliveryRollback();
+}
+
+/// Aggregate conversation facts used by courtesy and auto-adjust rules.
+final class _ConversationSummary {
+  const _ConversationSummary({
+    required this.todaySends,
+    required this.todayLastAnswered,
+    required this.trailingUnansweredDays,
+    required this.ownerRepliedRecently,
+  });
+
+  final int todaySends;
+  final bool todayLastAnswered;
+  final int trailingUnansweredDays;
+  final bool ownerRepliedRecently;
+}
+
+/// One bounded autonomous adjustment planned from the conversation state.
+final class _AutoAdjustPlan {
+  const _AutoAdjustPlan({
+    required this.revision,
+    required this.dailyLimit,
+    required this.intervalMinutes,
+    required this.reason,
+  });
+
+  final int revision;
+  final int dailyLimit;
+  final int? intervalMinutes;
+  final String reason;
 }

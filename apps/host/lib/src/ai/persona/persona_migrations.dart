@@ -47,4 +47,26 @@ BEGIN SELECT RAISE(ABORT, 'persona history is immutable'); END;
 CREATE TRIGGER persona_history_no_delete BEFORE DELETE ON persona_history
 BEGIN SELECT RAISE(ABORT, 'persona history is immutable'); END;
 '''),
+  Migration(613, 'visible skipped messages for judge reply policy', '''
+CREATE TABLE ai_skipped_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  ai_profile_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  sender_account_id TEXT NOT NULL REFERENCES account(id),
+  policy TEXT NOT NULL CHECK(policy IN ('always','judge')),
+  streak INTEGER NOT NULL CHECK(streak >= 1),
+  answered INTEGER NOT NULL CHECK(answered IN (0, 1)),
+  encrypted_reason TEXT NOT NULL,
+  encrypted_excerpt TEXT NOT NULL,
+  CHECK(typeof(owner_id) = 'text' AND length(CAST(owner_id AS BLOB)) BETWEEN 1 AND 64 AND owner_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  CHECK(typeof(ai_profile_id) = 'text' AND length(CAST(ai_profile_id AS BLOB)) BETWEEN 1 AND 64 AND ai_profile_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  CHECK(typeof(conversation_id) = 'text' AND length(CAST(conversation_id AS BLOB)) BETWEEN 1 AND 64 AND conversation_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  CHECK(typeof(sender_account_id) = 'text' AND length(CAST(sender_account_id AS BLOB)) BETWEEN 1 AND 64 AND sender_account_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  CHECK(typeof(at) = 'text' AND length(CAST(at AS BLOB)) BETWEEN 1 AND 64)
+);
+CREATE INDEX ai_skipped_messages_owner_ai
+  ON ai_skipped_messages(owner_id, ai_profile_id, id);
+'''),
 ];

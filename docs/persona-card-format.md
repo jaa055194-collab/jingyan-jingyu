@@ -47,3 +47,25 @@
 - 导入内容只存在于当前编辑器内存和表单文本中；锁定、登出、账号/AI 切换或离开页面后不会保留导入摘要，切换 AI 时人格三层文本会被清空，避免把 A 的人格误写入 B。
 - 此处只校验结构与长度，不代表宿主已接受、已初始化或已启用；最终写入和版本/原因校验仍由现有按钮与宿主负责。
 - 该格式不是备份、迁移或插件格式，也不承载任何运行时权限。
+
+## 人格卡 v2（阶段五，宿主存储格式）
+
+第一期导入格式（`PRIVATE_AI_PERSONA_1`）继续有效。阶段五起，宿主加密卡 JSON 的 `layers` 里可以多一个可选的 `v2` 对象（`layers = {p0, p1, p2, v2?}`），由客户端 AI 运行配置页和宿主 API 读写；旧卡（无 `v2`）照常读取、回滚与展示。
+
+`v2` 结构（构造即校验，模型见 `packages/jingyu_core/lib/src/persona_v2.dart`）：
+
+| 字段 | 内容 | 约束 |
+| --- | --- | --- |
+| `voice.samples` | 5–20 段示例对话，每段 `{user, ai}` | 对数量 5–20，每段不超过单值上限 |
+| `voice.habits` | 口头禅/语气词/标点与表情习惯/一般句长 | 字符串列表 |
+| `voice.avoid` | 她绝不会说的话（套话黑名单） | 字符串列表 |
+| `life.routine` | 作息骨架（给范围不给死时间） | 字符串 |
+| `life.hobbies` | 长线爱好与进度单位，`[{name, unit}]` | 列表 |
+| `life.places` | 常去地点 | 字符串列表 |
+| `life.small_things` | 随机小事种子 | 字符串列表 |
+| `proactive` | `{closeness: 1–5, rememberWhen: [...]}` | closeness 1–5 |
+| `reply.policy` | `always` / `judge`，`forceAfterSkips` 默认 true | 枚举 |
+
+- 单值 ≤2000 码点、整卡 ≤64 KiB；只有 v2 指定字段允许数组。旧卡读取/回滚不受新增写入限额约束。
+- 引擎提示拼装顺序固定为：引擎规则 → 人格卡（含 v2）→ 示例对话 → 每轮变化块（预判条子等）→ 用户消息；见 `packages/jingyu_core/lib/src/persona_v2_prompt.dart`。
+- 客户端编辑走 `PATCH /api/v1/ai-profiles/{aiId}/persona`（`{expectedVersion, reason, diff:{v2: ...}}`，v2 整块替换，传 null 删除）；文件导入仍沿用第一期格式，不自动写入宿主。

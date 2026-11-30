@@ -60,7 +60,7 @@ class PersonaCard {
     if (utf8.encode(text).length > personaCardMaxBytes) {
       throw const FormatException('人格卡超过 64 KiB');
     }
-    final raw = _StrictJsonParser(text).parseDocument();
+    final raw = StrictJsonParser(text).parseDocument();
     if (raw is! Map<String, Object?>) {
       throw const FormatException('人格卡顶层必须是 JSON 对象');
     }
@@ -132,16 +132,19 @@ class PersonaCard {
 
 /// Minimal strict JSON parser with duplicate-key detection.
 ///
-/// The production card is two object levels deep, so a small depth limit keeps
-/// hostile nesting bounded. Values are returned as plain Dart maps/lists.
-class _StrictJsonParser {
-  _StrictJsonParser(this.source);
+/// The persona card is bounded depth, so a small depth limit keeps hostile
+/// nesting bounded. Values are returned as plain Dart maps/lists.
+///
+/// Shared with [PersonaCardV2Document] so both the legacy and v2 import paths
+/// reject duplicate keys, control characters and trailing content the same way.
+class StrictJsonParser {
+  StrictJsonParser(this.source);
 
   final String source;
   int index = 0;
   int depth = 0;
 
-  static const _maxDepth = 4;
+  static const _maxDepth = 8;
 
   Object? parseDocument() {
     final value = _value();

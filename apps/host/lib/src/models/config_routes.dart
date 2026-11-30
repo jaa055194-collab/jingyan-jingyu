@@ -6,6 +6,7 @@ import '../accounts/db_authenticator.dart';
 import '../audit/audit_log.dart';
 import '../storage/database.dart';
 import 'binding_matrix.dart';
+import 'binding_params.dart';
 import 'provider_registry.dart';
 
 /// Owner-scoped binding configuration. Budget routes are intentionally absent
@@ -92,7 +93,9 @@ void mountModelConfigRoutes(
     if (ai == null || cap == null) return invalid();
     final body = request.body;
     if (body is! Map<String, Object?> ||
-        body.length != 2 ||
+        body.keys.any(
+          (key) => !const {'providerId', 'model', 'params'}.contains(key),
+        ) ||
         !body.containsKey('providerId') ||
         !body.containsKey('model')) {
       return invalid();
@@ -105,11 +108,24 @@ void mountModelConfigRoutes(
     } on FormatException {
       return invalid();
     }
+    BindingParams? params;
+    if (body.containsKey('params')) {
+      final parsed = BindingParams.parse(body['params']);
+      if (parsed case Err<BindingParams>(:final failure)) {
+        return HostResponse.failure(failure);
+      }
+      params = parsed.value;
+    }
     final result = await matrix(
       request,
-    ).set(ai, cap, providerId: providerId, model: model);
+    ).set(ai, cap, providerId: providerId, model: model, params: params);
     if (result.isOk) await record(request, 'binding.set', ai, cap);
-    return HostResponse.fromResult(result, (binding) => binding.toJson());
+    return HostResponse.fromResult(
+      result,
+      (binding) => params == null
+          ? binding.toJson()
+          : binding.toDetailedJson(),
+    );
   });
 
   router.delete(Routes.aiBinding, (request) async {

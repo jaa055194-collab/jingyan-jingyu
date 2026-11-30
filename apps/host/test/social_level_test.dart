@@ -238,7 +238,9 @@ void main() {
         ...allMigrations,
         ...accountsMigrations,
         aiIdentityMigration,
-        ...personaMigrations,
+        // The fixture is a pre-603 database: 阶段五 appended 613 to
+        // personaMigrations after 603, so keep only the versions below 603.
+        ...personaMigrations.where((migration) => migration.version < 603),
         ...lifeMigrations,
       ];
       var db = await SqliteDatabase.open(path, migrations: beforeMigrations);

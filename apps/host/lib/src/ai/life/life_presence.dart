@@ -1,0 +1,293 @@
+import 'dart:convert';
+
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../../storage/database.dart';
+import '../../world/presence.dart';
+import 'life_engine.dart';
+import 'life_rules.dart';
+
+/// Street-facing place derived from the life location enum.
+///
+/// `home` is her own space (the owner's villa), `street` the public street,
+/// `friend` another owner's space and `villa` a separate villa. Only [kind] and
+/// an optional [spaceId] are exposed to clients; the mapping never invents a
+/// location that the life engine did not select.
+final class LifePlace {
+  const LifePlace({
+    required this.kind,
+    required this.spaceId,
+    required this.label,
+  });
+
+  final String kind;
+  final String spaceId;
+  final String label;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind,
+    'spaceId': spaceId,
+    'label': label,
+  };
+}
+
+/// Persisted projection of one AI's life state onto world presence.
+final class LifePresenceSnapshot {
+  const LifePresenceSnapshot({
+    required this.place,
+    required this.statusLabel,
+    required this.presence,
+    required this.updatedAt,
+  });
+
+  final LifePlace place;
+  final String statusLabel;
+  final String presence;
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'place': place.toJson(),
+    'statusLabel': statusLabel,
+    'presence': presence,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+}
+
+/// Bridges the rule life engine's state into the existing world presence service.
+///
+/// It reuses [PresenceService] (`registerResident` + `move`) and never mutates
+/// visit/contact semantics. When the host is offline or the AI is away, only the
+/// persisted label becomes "离开"; the last known position is frozen instead of
+/// being fabricated.
+final class LifePresenceBridge {
+  LifePresenceBridge({
+    required this.database,
+    required this.presence,
+    required this.clock,
+  });
+
+  final Database database;
+  final PresenceService presence;
+  final Clock clock;
+
+  static LifePlace placeFor(LifeLocation location, String owner) =>
+      switch (location) {
+        LifeLocation.home => LifePlace(
+          kind: 'home',
+          spaceId: owner,
+          label: lifeLocationLabels[location]!,
+        ),
+        LifeLocation.neighborhood => LifePlace(
+          kind: 'street',
+          spaceId: 'street',
+          label: lifeLocationLabels[location]!,
+        ),
+        LifeLocation.friendsHome => LifePlace(
+          kind: 'friend',
+          spaceId: 'friend',
+          label: lifeLocationLabels[location]!,
+        ),
+        LifeLocation.villa => LifePlace(
+          kind: 'villa',
+          spaceId: 'villa',
+          label: lifeLocationLabels[location]!,
+        ),
+      };
+
+  /// Writes the mapping for one heartbeat record. Best effort: a world-presence
+  /// failure must never break the life heartbeat.
+  Future<void> sync({
+    required String owner,
+    required AiId ai,
+    required String aiAccountId,
+    required LifeState state,
+  }) async {
+    final place = placeFor(state.location, owner);
+    final statusLabel = _statusLabel(state, place);
+    final shortLabel = _shortLabel(state, place);
+    final now = clock.now().toUtc();
+    try {
+      await database.execute(
+        '''INSERT INTO life_presence
+(owner_id,ai_profile_id,ai_account_id,place_kind,space_id,status_label,updated_at)
+VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
+ai_account_id=excluded.ai_account_id,place_kind=excluded.place_kind,
+space_id=excluded.space_id,status_label=excluded.status_label,updated_at=excluded.updated_at''',
+        [
+          owner,
+          ai.value,
+          aiAccountId,
+          place.kind,
+          place.spaceId,
+          jsonEncode({
+            'label': shortLabel,
+            'status': statusLabel,
+            'presence': state.presence.name,
+          }),
+          now.toIso8601String(),
+        ],
+      );
+    } catch (_) {
+      return;
+    }
+    try {
+      final writer = presence is AiLifePresenceWriter
+          ? presence as AiLifePresenceWriter
+          : null;
+      final label = _shortLabel(state, place);
+      if (writer != null) {
+        await writer.upsertAiPresence(
+          aiAccountId: aiAccountId,
+          homeSpaceId: owner,
+          spaceId: place.spaceId,
+          position: _position(aiAccountId),
+          motion: _motion(state),
+          label: label,
+          status: _wireStatus(state.presence),
+        );
+      } else {
+        await presence.registerResident(
+          residentId: aiAccountId,
+          homeSpaceId: owner,
+        );
+        await presence.move(
+          residentId: aiAccountId,
+          spaceId: place.spaceId,
+          position: _position(aiAccountId),
+          motion: _motion(state),
+        );
+      }
+    } catch (_) {
+      // World presence is a display mirror; the life state stays authoritative.
+    }
+  }
+
+  /// Persisted place/status, or null before the first heartbeat.
+  Future<LifePresenceSnapshot?> record(String owner, AiId ai) async {
+    final rows = await database.query(
+      'SELECT * FROM life_presence WHERE owner_id=? AND ai_profile_id=?',
+      [owner, ai.value],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.single;
+    final kind = row['place_kind'] as String?;
+    final spaceId = row['space_id'] as String?;
+    final label = row['status_label'] as String?;
+    final updatedAt = DateTime.tryParse(row['updated_at'] as String? ?? '');
+    if (kind == null || spaceId == null || label == null || updatedAt == null) {
+      return null;
+    }
+    var statusLabel = label;
+    var presenceName = 'offline';
+    try {
+      final decoded = jsonDecode(label);
+      if (decoded is Map<String, dynamic>) {
+        statusLabel =
+            decoded['status'] as String? ??
+            decoded['label'] as String? ??
+            label;
+        presenceName = decoded['presence'] as String? ?? 'offline';
+      }
+    } catch (_) {
+      // Older rows store the bare label.
+    }
+    return LifePresenceSnapshot(
+      place: LifePlace(kind: kind, spaceId: spaceId, label: _placeLabel(kind)),
+      statusLabel: statusLabel,
+      presence: presenceName,
+      updatedAt: updatedAt,
+    );
+  }
+
+  /// Marks every persisted AI as left without changing its last position.
+  Future<void> markHostOffline() async {
+    final rows = await database.query(
+      'SELECT owner_id,ai_profile_id,status_label FROM life_presence',
+    );
+    for (final row in rows) {
+      final raw = row['status_label'];
+      var presenceName = 'offline';
+      if (raw is String) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map<String, dynamic>) {
+            presenceName = decoded['presence'] as String? ?? 'offline';
+          }
+        } catch (_) {}
+      }
+      await database.execute(
+        'UPDATE life_presence SET status_label=?,updated_at=? WHERE owner_id=? AND ai_profile_id=?',
+        [
+          jsonEncode({'label': '离开', 'status': '离开', 'presence': presenceName}),
+          clock.now().toUtc().toIso8601String(),
+          row['owner_id'],
+          row['ai_profile_id'],
+        ],
+      );
+    }
+  }
+
+  String _statusLabel(LifeState state, LifePlace place) {
+    if (state.presence == LifePresence.offline ||
+        state.presence == LifePresence.away) {
+      return '离开';
+    }
+    return '${lifePresenceLabels[state.presence]} · ${lifeActivityLabels[state.activity]} · ${place.label}';
+  }
+
+  /// ≤32-character street label, e.g. "在家看书".
+  String _shortLabel(LifeState state, LifePlace place) {
+    if (state.presence == LifePresence.offline ||
+        state.presence == LifePresence.away) {
+      return '离开';
+    }
+    final prefix = switch (place.kind) {
+      'home' => '在家',
+      'street' => '在街区',
+      'friend' => '在朋友家',
+      'villa' => '在别墅',
+      _ => '在',
+    };
+    return '$prefix${lifeActivityLabels[state.activity]!}';
+  }
+
+  String _wireStatus(LifePresence presence) => switch (presence) {
+    LifePresence.available => 'online',
+    LifePresence.busy => 'busy',
+    LifePresence.away => 'away',
+    LifePresence.offline => 'offline',
+  };
+
+  String _placeLabel(String kind) => switch (kind) {
+    'home' => '家里',
+    'street' => '街区',
+    'friend' => '朋友家',
+    'villa' => '别墅',
+    _ => '家里',
+  };
+
+  Position _position(String aiAccountId) {
+    final bytes = utf8.encode(aiAccountId);
+    var hash = 0;
+    for (final byte in bytes) {
+      hash = (hash * 33 + byte) & 0x7fffffff;
+    }
+    return Position(2 + (hash % 90) / 10, 0, 2 + ((hash >> 8) % 90) / 10);
+  }
+
+  PresenceMotion _motion(LifeState state) {
+    if (state.presence == LifePresence.offline ||
+        state.presence == LifePresence.away) {
+      return PresenceMotion.idle;
+    }
+    if (state.location == LifeLocation.neighborhood) return PresenceMotion.walk;
+    return switch (state.activity) {
+      LifeActivity.sleeping => PresenceMotion.sit,
+      LifeActivity.reading ||
+      LifeActivity.writing ||
+      LifeActivity.writingDiary => PresenceMotion.sit,
+      _ => PresenceMotion.idle,
+    };
+  }
+}

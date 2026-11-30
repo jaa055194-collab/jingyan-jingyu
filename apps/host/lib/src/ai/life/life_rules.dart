@@ -126,9 +126,7 @@ int _focusFor(LifeActivity activity, Random random) {
   final base = switch (activity) {
     LifeActivity.sleeping => 0,
     LifeActivity.waking => 20,
-    LifeActivity.washing ||
-    LifeActivity.cooking ||
-    LifeActivity.eating => 35,
+    LifeActivity.washing || LifeActivity.cooking || LifeActivity.eating => 35,
     LifeActivity.daydreaming ||
     LifeActivity.lookingOutside ||
     LifeActivity.listeningToMusic => 55,
@@ -138,7 +136,13 @@ int _focusFor(LifeActivity activity, Random random) {
   return (base + random.nextInt(11)).clamp(0, 100);
 }
 
-int _walk(int value, Random random, {required int low, required int high, required int step}) {
+int _walk(
+  int value,
+  Random random, {
+  required int low,
+  required int high,
+  required int step,
+}) {
   final delta = random.nextInt(step * 2 + 1) - step;
   return (value + delta).clamp(low, high);
 }
@@ -155,18 +159,12 @@ LifeMood _moodFor(
   // flicker; occasionally move towards the activity's natural tone.
   if (previous != null && random.nextInt(10) < 6) return previous.mood;
   final options = switch (activity) {
-    LifeActivity.listeningToMusic || LifeActivity.eating => [
-      LifeMood.happy,
-      LifeMood.calm,
-    ],
-    LifeActivity.reading || LifeActivity.writing => [
-      LifeMood.focused,
-      LifeMood.curious,
-    ],
-    LifeActivity.lookingOutside || LifeActivity.daydreaming => [
-      LifeMood.curious,
-      LifeMood.neutral,
-    ],
+    LifeActivity.listeningToMusic ||
+    LifeActivity.eating => [LifeMood.happy, LifeMood.calm],
+    LifeActivity.reading ||
+    LifeActivity.writing => [LifeMood.focused, LifeMood.curious],
+    LifeActivity.lookingOutside ||
+    LifeActivity.daydreaming => [LifeMood.curious, LifeMood.neutral],
     LifeActivity.waitingForYou => [LifeMood.neutral, LifeMood.calm],
     LifeActivity.bathing || LifeActivity.washing => [LifeMood.calm],
     _ => [LifeMood.neutral, LifeMood.calm],

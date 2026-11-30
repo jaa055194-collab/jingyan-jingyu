@@ -460,4 +460,72 @@ void main() {
       expect(audit.entries, isEmpty);
     },
   );
+
+  test('PUT binding with params persists bounded request parameters', () async {
+    final response = await call(
+      'PUT',
+      '$path/${ai.value}/bindings/chatFast',
+      body: {
+        'providerId': 'provider',
+        'model': 'deepseek-flash',
+        'params': {
+          'temperature': 1.3,
+          'top_p': 0.9,
+          'thinking': false,
+          'json_mode': true,
+          'max_tokens': 150,
+          'timeout_ms': 1500,
+        },
+      },
+    );
+    expect(response.status, 200);
+    expect(response.json, {
+      'owner_id': owner.value,
+      'ai_profile_id': ai.value,
+      'capability': 'chatFast',
+      'provider_id': 'provider',
+      'model': 'deepseek-flash',
+      'params': {
+        'temperature': 1.3,
+        'top_p': 0.9,
+        'thinking': false,
+        'json_mode': true,
+        'max_tokens': 150,
+        'timeout_ms': 1500,
+      },
+    });
+    final row = (await db.query(
+      'SELECT * FROM model_binding_params WHERE owner_id = ? AND ai_profile_id = ? AND capability = ?',
+      [owner.value, ai.value, 'chatFast'],
+    )).single;
+    expect(row['temperature'], 1.3);
+    expect(row['top_p'], 0.9);
+    expect(row['thinking'], 0);
+    expect(row['json_mode'], 1);
+    expect(row['max_tokens'], 150);
+    expect(row['timeout_ms'], 1500);
+
+    for (final params in <Object?>[
+      {'temperature': 2.1},
+      {'top_p': 0},
+      {'thinking': 'no'},
+      {'max_tokens': 0},
+      {'timeout_ms': 0},
+      {'unknown': 1},
+    ]) {
+      expect(
+        (await call(
+          'PUT',
+          '$path/${ai.value}/bindings/chat',
+          body: {
+            'providerId': 'provider',
+            'model': 'main-model',
+            'params': params,
+          },
+        )).status,
+        400,
+        reason: '$params',
+      );
+    }
+  });
 }

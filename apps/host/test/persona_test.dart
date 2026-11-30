@@ -169,7 +169,8 @@ VALUES (?,?,?,?,0,?,0,0)''',
           expect(raw, isNot(contains(plaintext)));
         }
       }
-      expect(await db.schemaVersion(), 601);
+      // 601 persona cards + 613 可见略过记录（W1 阶段五追加）。
+      expect(await db.schemaVersion(), 613);
     },
   );
 
