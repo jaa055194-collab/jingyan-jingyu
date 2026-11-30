@@ -2,7 +2,7 @@
 
 - 工单：`phase-persona-v21-ab47bcd44251`
 - 分支：`agent/phase-persona-v21-ab47bcd44251`
-- 基线：`origin/main 58bf0fd`（阶段三语音合并后）
+- 基线：`origin/main 58bf0fd`（阶段三语音合并后；本分支已 rebase 到阶段四合并后的 main `fa83b0a`）
 - 授权来源（飞书，内部自用产品）：
   - [『鲸言鲸语』人格框架改进方案 v2.1](https://gcnvm1vcuqry.feishu.cn/docx/N7jldER6UouADkx883gcDttOnbh)（11-30 四项决定）
   - [『鲸言鲸语』人格框架改进方案 v2 讨论稿](https://gcnvm1vcuqry.feishu.cn/docx/LpbQdxwFaoqJ5zxXMk6cq2S5nbe)
