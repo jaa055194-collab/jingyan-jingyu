@@ -125,9 +125,13 @@ ContextualChat内部组合已将当前加密人格卡→固定system上下文→
 
 默认 `BrainLivenessModule`（name `brain`）注册 `BrainLivenessSettings`/`OwnerReplyLiveness` 并挂载 `GET/PUT /api/v1/ai-profiles/{aiId}/liveness`（真实bearer/设备/账号同事务复核，CAS revision，缺失行=产品默认开，跨owner 404/匿名401/坏输入400）；Migration610只存两个布尔开关与revision。本人AI私聊自动回复链（`OwnerAiDirectReplyObserver` 可选liveness，无注入时行为不变）现支持：简单消息命中内置通用梗层（12条）由S1直答、S2调用数0、`source=s1`；复杂消息在既有fresh/绑定/记忆/预算链通过后追加中性S1衬垫（`嗯……`）→1–4s拟人延迟→单轮领域卡组（≤500码点，含人格P1立场）注入S2 system；衬垫不是attempt的reply，模型失败时attempt如实失败且最多留衬垫；领域卡上下文超额时本地校验失败的调用不带卡重试一次（未计量）。卡组不写消息历史。`brain_owner_liveness_test` 7项、`brain_liveness_host_test` 5项与既有brain单测通过。仍缺用户/圈内/个人梗持久化与共享、提议收件箱（FR-56）、embedding语义命中、operator领域卡/RSS维护、群聊S2、S1计费、预算观、客户端开关UI与真实provider/真机；AC-33/34仍为部分（REQ-069）。
 
+## 阶段六：群聊协作工具、闪照与语音消息转写（2026-11-30，FR-24/FR-20/FR-19 子集）
+
+默认宿主新增 `GroupToolsModule`（name `group_tools`）与 Migration 320–323/330–331：群投票（问题+2–10 选项/截止/多选/匿名/一票可改/宿主计数）、群接龙（宿主 position、一人一条改不换位）、群待办（指派本群成员、任何成员完成/重开、creator/群主编辑删除）、群相册（图片附件登记 ≤8MiB、sha256 校验下发、上传者/群主删除连附件）、群文件（文件附件登记、内容 ≤8MiB、删除连附件）、群日历（显式 UTC offset、窗口过滤、可选关联本人 AI 已确认约定）；正文 AES-GCM 列加密、审计仅 id、成员+`history_visibility='joined'` 历史边界同事务、非成员 404。Migration 217 与 `FlashPhotoService` 接入 `MessagesModule`：闪照 Android-only、查看一次 5 秒按查看者焚毁、差集过滤（含全隐页边界）、C-2 各入口 fail-closed、7 天 TTL 惰性清理。语音消息客户端新增 Android AudioRecord 16kHz 单声道 WAV 录制/发送/播放与逐条 ASR 转写（复用既有无状态 `/voice/transcription`；宿主语音附件 mime 增加 `audio/wav`）。客户端新增群工具 Hub（六入口）、六个工具页与严格解析 API；离线/锁屏诚实不可用、不本地伪造权威结果。验证：宿主新增 76 项定向测试全绿 + 真实宿主 HTTP 冒烟 77/77；客户端全量 1998 passed / 3 skipped / 3 failed（3 个失败与 `fa83b0a` 基线相同，无新增失败）；Before/After headless 证据 + 模拟器启动截图见 `apps/client_flutter/evidence/{group-tools,flash-photo,voice-transcription}/`。仍未完成：语音消息 AAC-LC 48k m4a/波形/变速/续播、闪照截屏检测、群相册自动聚合与「那年今天」、群日历编辑与推送提醒、实时 WebSocket、真机验证。详见 `docs/requirements-traceability.md` REQ-077–085 与 `docs/acceptance.md` §K。
+
 ## 明确未完成
 
-M03/M04仍缺群管理员角色、AI好友预授权/群自动发言接线、朋友圈/话题/共享相册、闪照、实时WebSocket、客户端读位点同步/跨端未读；消息撤回/编辑/定时仅完成服务端能力，无客户端入口与定时“未发出”通知。本轮已补：收藏专用盲索引、附件上传与文本类内容提取（服务端）、客户端本地索引纯 Dart 能力。仍未完成：真实二进制正文抽取（PDF/DOCX）、附件与消息发送/UI 接线、8MiB 流式上传适配、客户端本地索引接入 M11 外壳。
+M03/M04仍缺群管理员角色、AI好友预授权/群自动发言接线、朋友圈图片/语音动态与 FR-28/29 分享、「那年今天」、实时WebSocket、客户端读位点同步/跨端未读；消息撤回/编辑/定时仅完成服务端能力，无客户端入口与定时“未发出”通知。阶段六已补：群投票/接龙/待办/群相册/群文件/群日历（含 FR-53 约定引用）、闪照（FR-20/C-6）、语音消息 WAV 录制/发送/播放与逐条转写（非 AAC-LC 格式）、群工具 Hub 与客户端入口。仍未完成：真实二进制正文抽取（PDF/DOCX）、附件与消息发送/UI 接线（阶段六已补群相册/群文件/语音消息路径）、8MiB 流式上传适配、客户端本地索引接入 M11 外壳、真机验证。
 
 M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关于我/日记/约定/时间线/重生成/提议收件箱）、M07快慢脑其余（用户梗库/提议收件箱/预算观/群S2/S1计费）、M08语音通话、M09创造性功能、M10世界、M12其余与M13全量验收尚未交付。阶段一已默认装配本人私聊的S1/S2衬垫/节奏/梗+S2领域卡，以及60s规则生活心跳/P2联动/只读生活面（REQ-069/070），但不构成 M07/M06 全量或完整AI聊天产品。M11由独立PR #8推进，不能把该草案视为已通过Android/Windows验收。
 
