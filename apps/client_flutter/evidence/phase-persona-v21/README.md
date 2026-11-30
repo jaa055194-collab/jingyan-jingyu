@@ -14,7 +14,7 @@
 
 | 项 | Before | After |
 |---|---|---|
-| 代码版本 | `baseline-58bf0fd` 独立 worktree，detached HEAD = `58bf0fd91121f088cbccf3dd460dcd0f3fb3e2d8`（origin/main 基线） | 工单分支 `agent/phase-persona-v21-ab47bcd44251`，**After commit = `3c7a746`**（本工单统一提交）。截图在该提交前的同一客户端 UI 树上捕获；提交时客户端 UI 文件与捕获树一致，其后仅宿主/测试修复与本文档更新。 |
+| 代码版本 | `baseline-58bf0fd` 独立 worktree，detached HEAD = `58bf0fd91121f088cbccf3dd460dcd0f3fb3e2d8`（origin/main 基线） | 工单分支 `agent/phase-persona-v21-ab47bcd44251`，**After commit = `b248b65`**（rebase 到阶段四合并后的 main `fa83b0a` 后的代码提交；其后仅文档/证据标识更新）。截图在该提交前的同一客户端 UI 树上捕获；提交时客户端 UI 文件与捕获树一致。 |
 | Flutter | 3.50.0（framework revision `ab2912035e`） | 同左 |
 | Dart | 3.14.0 | 同左 |
 | 平台 | Windows 11（Flutter test widget 引擎） | 同左 |
