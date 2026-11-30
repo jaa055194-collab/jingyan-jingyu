@@ -1,7 +1,7 @@
 # 阶段六：聊天群协作工具、闪照与语音消息转写（Android）
 
 工单：`phase-group-moments-6c49debddef9`（`6c49debddef977ca793a9416fad2e02d`）
-基线：`main fa83b0a`（PR #201 合并树）；分支 `agent/phase-group-moments-6c49debddef9`。
+基线：`main 043c5e0`（PR #203 合并后的 main，含阶段五人格框架 v2.1；本分支已 rebase 到该基线）；分支 `agent/phase-group-moments-6c49debddef9`。
 授权：飞书 2026-11-30 「进行下一项目开发，不需要 windows 端了（暂停 Windows 客户端开发，依然将 Windows 作为联机服务器）。下一步计划是什么」+
 「按照计划进行开发」；机器人确认的计划 = 群投票、接龙、待办、群相册、群文件、群日历、闪照、语音消息转写。
 硬约束：Windows 客户端继续暂停（宿主仍可跑在 Windows）；Android 端保持完整独立运行；开发与测试静音。
@@ -56,9 +56,9 @@
 
 ## 6. 验证
 
-- 宿主：`apps/host` `dart analyze --fatal-infos` **No issues found**；新增 76 项定向测试全绿（群投票 13 / 群接龙 12 / 群待办 10 / 群日历 10 / 群相册 6 / 群文件 8 / 闪照 17，真实 SQLite + Router/Pipeline/loopback HTTP；加密列无明文、审计无正文、权限/历史边界、FakeClock 闪照焚毁、差集全隐页边界）；真实宿主进程 HTTP 冒烟 77/77（`verify/host-smoke/`）。
-- 客户端：`flutter analyze --no-pub` **No issues found**；新增 171 项定向测试全绿（群工具 API/Hub/页面 53 + 相册/文件/日历 71 + 闪照/语音 47）；全量 `flutter test --no-pub --timeout=180s` = **1998 passed / 3 skipped / 3 failed**，3 个失败与基线 `fa83b0a` 完全相同（基线 worktree 定向复跑同样 3 失败），无新增失败。
-- Android：`flutter build apk --debug --no-pub` 成功，模拟器（Android 16/API 36）安装启动；Before/After headless 证据与模拟器截图见 `apps/client_flutter/evidence/group-tools/`、`flash-photo/`、`voice-transcription/`（真机未连接，如实记录）。
+- 宿主：`apps/host` `dart analyze --fatal-infos` **No issues found**；新增 76 项定向测试全绿（群投票 13 / 群接龙 12 / 群待办 10 / 群日历 10 / 群相册 6 / 群文件 8 / 闪照 17，真实 SQLite + Router/Pipeline/loopback HTTP；加密列无明文、审计无正文、权限/历史边界、FakeClock 闪照焚毁、差集全隐页边界）；全量 `dart test -r compact` = **2008 passed / 17 skipped / 1 failed**（唯一失败为与本票无关的 `guarded_http_test` TLS 超时负载敏感用例，空闲定向复跑 19/19 通过）；真实宿主进程 HTTP 冒烟 77/77（`verify/host-smoke/`）。
+- 客户端：`flutter analyze --no-pub` **No issues found**；新增 171 项定向测试全绿（群工具 API/Hub/页面 53 + 相册/文件/日历 71 + 闪照/语音 47）；全量 `flutter test --no-pub --timeout=180s` = **2090 passed / 3 skipped / 20 failed**，20 个失败全部是当前 main `043c5e0` 既存失败（`settings_chat_model_picker_test` 10 + `settings_persona_history_route_test` 10；在干净基线 worktree 逐文件复跑得到完全相同的 20 项），本票无新增失败。
+- Android：`flutter build apk --debug --no-pub` 成功（rebase 后重建），模拟器（Android 16/API 36）安装启动；Before/After headless 证据（rebase 后按新基线 `043c5e0` 重摄，画面/哈希与旧基线逐字节一致）与模拟器截图见 `apps/client_flutter/evidence/group-tools/`、`flash-photo/`、`voice-transcription/`（真机未连接，如实记录）。
 - CI：`.github/workflows/ci.yml` 只跑 `tool/check.ps1`（不含 Flutter），客户端检查在本地执行并记录。
 
 （具体命令、通过数字、APK SHA-256、截图路径在 PR 描述与 `docs/acceptance.md` 阶段六 §K 中给出。）
