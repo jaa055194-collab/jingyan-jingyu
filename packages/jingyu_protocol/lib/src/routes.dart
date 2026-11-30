@@ -569,4 +569,85 @@ abstract final class Routes {
   /// 群语音房点名 AI 参与（POST `{text}`）。
   static const String voiceRoomAiPrompt =
       '$prefix/conversations/{conversationId}/voice-room/ai-prompt';
+
+  // ---------------------------------------------------------------------------
+  // 阶段六：群协作工具（FR-24；仅追加，不改既有路径）
+  // ---------------------------------------------------------------------------
+
+  /// 群投票：GET 列表 / POST 新建。
+  static const String groupPolls =
+      '$prefix/conversations/{conversationId}/polls';
+
+  /// 单个投票：GET 详情与结果（含本人投票）。
+  static const String groupPoll =
+      '$prefix/conversations/{conversationId}/polls/{pollId}';
+
+  /// 本人投票：POST 投票（已投则替换）/ DELETE 撤销本人投票。
+  static const String groupPollVotes =
+      '$prefix/conversations/{conversationId}/polls/{pollId}/votes';
+
+  /// 群接龙：GET 列表 / POST 新建。
+  static const String groupChains =
+      '$prefix/conversations/{conversationId}/chains';
+
+  /// 单个接龙：GET 详情（含条目）/ PATCH 关闭 / DELETE 仅创建者或群主。
+  static const String groupChain =
+      '$prefix/conversations/{conversationId}/chains/{chainId}';
+
+  /// 接龙条目：POST 追加或替换本人的一条 / DELETE 撤销本人条目。
+  static const String groupChainEntries =
+      '$prefix/conversations/{conversationId}/chains/{chainId}/entries';
+
+  /// 群待办：GET 列表 / POST 新建。
+  static const String groupTodos =
+      '$prefix/conversations/{conversationId}/todos';
+
+  /// 单个待办：PATCH 状态（任何成员）/ DELETE 仅创建者或群主。
+  static const String groupTodo =
+      '$prefix/conversations/{conversationId}/todos/{todoId}';
+
+  /// 群相册：GET 列表 / POST 登记一张本人已上传的图片附件。
+  static const String groupAlbum =
+      '$prefix/conversations/{conversationId}/album';
+
+  /// 单张相册条目：DELETE 仅上传者或群主（连同附件）。
+  static const String groupAlbumItem =
+      '$prefix/conversations/{conversationId}/album/{itemId}';
+
+  /// 相册图片字节（有界 base64 JSON，仅当前成员）。
+  static const String groupAlbumItemImage =
+      '$prefix/conversations/{conversationId}/album/{itemId}/image';
+
+  /// 群文件：GET 列表 / POST 登记一个本人已上传的文件附件。
+  static const String groupFiles =
+      '$prefix/conversations/{conversationId}/files';
+
+  /// 单个群文件：DELETE 仅上传者或群主（连同附件）。
+  static const String groupFile =
+      '$prefix/conversations/{conversationId}/files/{fileId}';
+
+  /// 群文件内容（有界 base64 JSON，仅当前成员）。
+  static const String groupFileContent =
+      '$prefix/conversations/{conversationId}/files/{fileId}/content';
+
+  /// 群日历：GET 列表（可选 from/to）/ POST 新建。
+  static const String groupCalendar =
+      '$prefix/conversations/{conversationId}/calendar';
+
+  /// 单个群日历事件：DELETE 仅创建者或群主。
+  static const String groupCalendarEvent =
+      '$prefix/conversations/{conversationId}/calendar/{eventId}';
+
+  // ---------------------------------------------------------------------------
+  // 阶段六：闪照（FR-20 / 决策 C-6；Android-only；仅追加）
+  // ---------------------------------------------------------------------------
+
+  /// 打开一条闪照：POST，返回 5 秒内有效的有界图片字节；每个查看者一次。
+  static const String messageFlashPhoto =
+      '$prefix/conversations/{conversationId}/messages/{messageId}/flash';
+
+  /// 在当前查看者处销毁一条已打开的闪照：POST（幂等）。打开 5 秒后服务端
+  /// 也自动视为已销毁；销毁后该查看者的差集同步不再返回这条消息。
+  static const String messageFlashPhotoConsume =
+      '$prefix/conversations/{conversationId}/messages/{messageId}/flash/consume';
 }

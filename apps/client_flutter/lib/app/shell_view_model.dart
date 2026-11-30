@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
+import '../net/flash_photo_api.dart';
 import '../net/host_connection.dart' show HostReadCancellation;
 import '../net/favorites_api.dart' show FavoriteSaveOutcome;
 import '../net/message_operations_api.dart'
@@ -149,6 +150,41 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// Explicitly opens the image referenced by a canonical message. Returns
   /// null when the request is stale, refused or unavailable; never throws.
   Future<MessageImage?> openImageAttachment(String messageId) async => null;
+
+  /// True when this platform may send flash photos (Android only in this
+  /// slice). The other platforms show the honest unsupported state.
+  bool get supportsFlashPhoto => false;
+
+  /// Picks one image, uploads it as an image attachment and sends it as a
+  /// `flash` message. The list row shows only a sent placeholder; bytes are
+  /// fetched later through [openFlashPhoto]. Nothing is fabricated locally.
+  Future<void> sendFlashPhoto() async {}
+
+  /// One explicit view-once open. Returns null when the request is stale,
+  /// refused or unavailable; the caller must not cache the bytes.
+  Future<FlashPhotoOpen?> openFlashPhoto(String messageId) async => null;
+
+  /// Burns this viewer's copy after the view ends. Hiding the local row must
+  /// not depend on this network write succeeding.
+  Future<void> consumeFlashPhoto(String messageId) async {}
+
+  /// True when this platform can record voice messages (Android only).
+  bool get supportsVoiceRecording => false;
+
+  /// True while one recording is running; the runtime auto-stops at the cap.
+  bool get voiceRecording => false;
+
+  Future<void> startVoiceRecording() async {}
+  Future<void> stopVoiceRecording() async {}
+  Future<void> cancelVoiceRecording() async {}
+
+  /// One explicit transcription of a visible WAV audio message. Returns the
+  /// host-confirmed text or null (stale/refused/unavailable). The result stays
+  /// in memory for the current session only and never enters AI context.
+  Future<String?> transcribeVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+  }) async => null;
 
   /// A pin for one authenticated, unlocked chat selection. Old controls must
   /// present the context originally rendered, not capture a new one on tap.
@@ -394,6 +430,10 @@ class ShellMessage {
     this.edited = false,
     this.recalled = false,
     this.operationEligible = false,
+    this.viewOnce = false,
+    this.viewOnceOpenedLocal = false,
+    this.transcript,
+    this.transcriptPending = false,
   });
   final String id;
   final String text;
@@ -426,6 +466,21 @@ class ShellMessage {
   /// Runtime says this canonical row is visible and actionable in the current
   /// session. UI still checks the per-action preconditions.
   final bool operationEligible;
+
+  /// True for a canonical `flash` message row. The bubble renders a
+  /// placeholder and an explicit one-shot open action, never a thumbnail.
+  final bool viewOnce;
+
+  /// This device already burned the flash row: the open action is hidden and
+  /// the host's next sync prunes the row for this viewer.
+  final bool viewOnceOpenedLocal;
+
+  /// Host-confirmed transcription of one visible WAV audio message. Held in
+  /// memory only and never written to disk or sent to any AI context.
+  final String? transcript;
+
+  /// One explicit transcription request is in flight for this row.
+  final bool transcriptPending;
 
   bool get canEdit => operationEligible && outgoing && canCopy;
 

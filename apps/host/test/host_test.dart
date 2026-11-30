@@ -215,6 +215,7 @@ void main() {
         'messages',
         'attachments',
         'social',
+        'group_tools',
         'moments',
         'world',
         'models',

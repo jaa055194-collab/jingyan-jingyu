@@ -25,8 +25,12 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQUEST_PICK_ATTACHMENT = 1201
         private const val REQUEST_SAVE_BACKUP = 1202
-        private const val REQUEST_RECORD_AUDIO = 1203
+private const val REQUEST_RECORD_AUDIO = 1203
         private const val REQUEST_CAMERA = 1204
+        // Stage-six voice messages use their own request code so the call-media
+        // capture flow above and the WAV voice recorder never share a pending
+        // permission result.
+        private const val REQUEST_VOICE_RECORD = 1301
         private const val PICK_LIVE2D_ZIP_REQUEST = 1401
         private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
         // Serialize read/replace/delete across Activity recreation, including
@@ -61,6 +65,8 @@ class MainActivity : FlutterActivity() {
     private var live2dZipWorker: Thread? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var voiceActivityResumed = false
+    private val voiceRecorder by lazy { VoiceRecorder() }
+    private var pendingVoiceStartResult: MethodChannel.Result? = null
     private val voicePlayback by lazy {
         VoiceMessagePlayback(this) { method, payload ->
             if (::channel.isInitialized) channel.invokeMethod(method, payload)
@@ -109,6 +115,12 @@ class MainActivity : FlutterActivity() {
                     }
                     "stopVoiceMessage" -> {
                         call.argument<Number>("requestId")?.toLong()?.let { voicePlayback.stop(it) }
+                        result.success(null)
+                    }
+                    "startVoiceRecording" -> startVoiceRecording(result)
+                    "stopVoiceRecording" -> result.success(voiceRecorder.stop())
+                    "cancelVoiceRecording" -> {
+                        voiceRecorder.cancel()
                         result.success(null)
                     }
                     "storeSession" -> {
@@ -260,7 +272,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun startVoiceCapture(result: MethodChannel.Result) {
+private fun startVoiceCapture(result: MethodChannel.Result) {
         if (pendingRecordPermissionResult != null) {
             result.success(mapOf("ok" to false, "reason" to "busy"))
             return
@@ -296,6 +308,20 @@ class MainActivity : FlutterActivity() {
     private fun hasPermission(permission: String): Boolean =
         checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    private fun startVoiceRecording(result: MethodChannel.Result) {
+        if (pendingVoiceStartResult != null) {
+            result.error("busy", "A recording start is already pending", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingVoiceStartResult = result
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_VOICE_RECORD)
+            return
+        }
+        result.success(voiceRecorder.start())
+    }
     private fun handlePrivateAiVault(call: MethodCall, result: MethodChannel.Result) {
         val arguments = call.arguments as? Map<*, *>
         val scope = arguments?.get("scope") as? String
@@ -523,6 +549,7 @@ class MainActivity : FlutterActivity() {
         voicePlayback.setForeground(false)
         // 隐私优先：退到后台立即停采集（通话页重新接听/启用麦克风才恢复）。
         voiceCallMedia.stopCapture()
+        voiceRecorder.cancel()
         authenticated = false
         cancelBiometric()
         super.onStop()
@@ -553,6 +580,9 @@ class MainActivity : FlutterActivity() {
         pendingZip?.success(null)
         voiceActivityResumed = false
         voicePlayback.setForeground(false)
+        voiceRecorder.cancel()
+        pendingVoiceStartResult?.success(false)
+        pendingVoiceStartResult = null
         cancelBiometric()
         pendingFileResult?.success(null)
         pendingFileResult = null
@@ -655,6 +685,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_VOICE_RECORD) {
+            val pending = pendingVoiceStartResult
+            pendingVoiceStartResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pending?.success(if (granted) voiceRecorder.start() else false)
+            return
+        }
         if (requestCode == 1101 && ::channel.isInitialized) {
             channel.invokeMethod("notificationPermissionChanged", ShellNotifications.allowed(this))
             return
