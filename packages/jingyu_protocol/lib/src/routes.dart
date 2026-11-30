@@ -1,23 +1,35 @@
-﻿/// 璺敱甯搁噺銆?///
-/// 鎵€鏈?HTTP 璺緞闆嗕腑鍦ㄦ澶勶紝瀹㈡埛绔笌鏈嶅姟绔兘浠庤繖閲屽彇锛岀姝㈠悇鍐欏瓧绗︿覆瀛楅潰閲忋€?/// 鐗堟湰鍓嶇紑 `/api/v1`锛氱牬鍧忔€у彉鏇村繀椤绘姮鐗堟湰锛屼笉鍏佽鍘熷湴鏀硅涔夈€?library;
+/// 路由常量。
+///
+/// 所有 HTTP 路径集中在此处，客户端与服务端都从这里取，禁止各写字符串字面量。
+/// 版本前缀 `/api/v1`：破坏性变更必须抬版本，不允许原地改语义。
+library;
 
-/// HTTP/WS 璺敱琛ㄣ€?abstract final class Routes {
-  /// 鐗堟湰鍓嶇紑銆?  static const String prefix = '/api/v1';
+/// HTTP/WS 路由表。
+abstract final class Routes {
+  /// 版本前缀。
+  static const String prefix = '/api/v1';
 
-  /// 瀛樻椿鎺㈡祴锛堜笉闇€瑕佽璇侊級銆?  static const String health = '$prefix/health';
+  /// 存活探测（不需要认证）。
+  static const String health = '$prefix/health';
 
-  /// 瀹夸富鑳藉姏涓庣増鏈€?  static const String hostInfo = '$prefix/host';
+  /// 宿主能力与版本。
+  static const String hostInfo = '$prefix/host';
 
-  /// 鐧诲綍锛堟崲鍙栬澶?token锛夈€?  static const String authLogin = '$prefix/auth/login';
+  /// 登录（换取设备 token）。
+  static const String authLogin = '$prefix/auth/login';
 
-  /// 鍒锋柊璁惧 token銆?  static const String authRefresh = '$prefix/auth/refresh';
+  /// 刷新设备 token。
+  static const String authRefresh = '$prefix/auth/refresh';
 
-  /// 褰撳墠璐﹀彿鐨勮澶囧垪琛ㄣ€?  static const String authDevices = '$prefix/auth/devices';
+  /// 当前账号的设备列表。
+  static const String authDevices = '$prefix/auth/devices';
 
-  /// 杩滅▼涓嬬嚎鏌愯澶囷細`/auth/devices/{deviceId}/revoke`銆?  static const String authDeviceRevoke =
+  /// 远程下线某设备：`/auth/devices/{deviceId}/revoke`。
+  static const String authDeviceRevoke =
       '$prefix/auth/devices/{deviceId}/revoke';
 
-  /// 鍏戞崲閭€璇风爜鍒涘缓璐﹀彿銆?  static const String authInviteRedeem = '$prefix/auth/invites/redeem';
+  /// 兑换邀请码创建账号。
+  static const String authInviteRedeem = '$prefix/auth/invites/redeem';
 
   /// Current human operator's AI accounts; no implicit friendship or profile.
   static const String ownAiAccounts = '$prefix/accounts/me/ai';
@@ -29,7 +41,8 @@
   static const String ownerRuleGreetingStop =
       '$prefix/accounts/me/owner-rule-greetings';
 
-  /// 绠＄悊鍛樿处鍙峰厓鏁版嵁涓庤处鍙峰垱寤恒€?  static const String adminAccounts = '$prefix/admin/accounts';
+  /// 管理员账号元数据与账号创建。
+  static const String adminAccounts = '$prefix/admin/accounts';
   static const String adminUsage = '$prefix/admin/usage';
 
   /// Administrator resets a human account's password; existing sessions are revoked.
@@ -43,13 +56,15 @@
   /// Bounded administrator audit envelopes; no entry metadata or bodies.
   static const String adminAudit = '$prefix/admin/audit';
 
-  /// 绠＄悊鍛橀個璇风爜绠＄悊銆?  static const String adminInvites = '$prefix/admin/invites';
+  /// 管理员邀请码管理。
+  static const String adminInvites = '$prefix/admin/invites';
 
   /// Revoke an existing invitation by its metadata ID, never its secret code.
   static const String adminInviteRevoke =
       '$prefix/admin/invites/{inviteId}/revoke';
 
-  /// 浼氳瘽鍒楄〃銆?  static const String conversations = '$prefix/conversations';
+  /// 会话列表。
+  static const String conversations = '$prefix/conversations';
   static const String conversationPreferences =
       '$prefix/conversations/{conversationId}/preferences';
   static const String directConversations = '$prefix/direct-conversations';
@@ -107,12 +122,15 @@
   static const String topic = '$prefix/topics/{topicId}';
   static const String topicReferences = '$prefix/topics/{topicId}/references';
 
-  /// 鍏ㄥ眬娑堟伅鎼滅储锛堟湇鍔＄鎸夊彲瑙佹€ц繃婊わ級銆?  static const String search = '$prefix/search';
+  /// 全局消息搜索（服务端按可见性过滤）。
+  static const String search = '$prefix/search';
 
-  /// 鏀惰棌澶癸紙鏈汉绉佹湁锛夈€?  static const String favorites = '$prefix/favorites';
+  /// 收藏夹（本人私有）。
+  static const String favorites = '$prefix/favorites';
   static const String favorite = '$prefix/favorites/{favoriteId}';
 
-  /// 浼氳瘽鍐呮秷鎭細`/conversations/{conversationId}/messages`銆?  static const String messages =
+  /// 会话内消息：`/conversations/{conversationId}/messages`。
+  static const String messages =
       '$prefix/conversations/{conversationId}/messages';
 
   /// Original human owner's reply-attempt metadata for an exact source message.
@@ -158,25 +176,32 @@
   static const String messageVoiceAttachment =
       '$prefix/conversations/{conversationId}/messages/{messageId}/voice-attachment';
 
-  /// 鍗曚細璇濆樊闆嗗悓姝ワ細`/conversations/{conversationId}/sync`銆?  static const String sync = '$prefix/conversations/{conversationId}/sync';
+  /// 单会话差集同步：`/conversations/{conversationId}/sync`。
+  static const String sync = '$prefix/conversations/{conversationId}/sync';
 
-  /// 闄勪欢涓婁紶銆?  static const String attachments = '$prefix/attachments';
+  /// 附件上传。
+  static const String attachments = '$prefix/attachments';
 
-  /// 鍒嗙墖涓婁紶锛氬垵濮嬪寲涓€娆′笂浼犱細璇濄€?  static const String attachmentUploads = '$prefix/attachments/uploads';
+  /// 分片上传：初始化一次上传会话。
+  static const String attachmentUploads = '$prefix/attachments/uploads';
 
   /// Abort one pending upload owned by the caller.
   static const String attachmentUpload =
       '$prefix/attachments/uploads/{uploadId}';
 
-  /// 涓婁紶涓€涓垎鐗囷紱[index] 浠?0 璧锋寜搴忛€掑锛屾敮鎸佹柇鐐圭画浼犮€?  static const String attachmentUploadChunk =
+  /// 上传一个分片；[index] 从 0 起按序递增，支持断点续传。
+  static const String attachmentUploadChunk =
       '$prefix/attachments/uploads/{uploadId}/chunks/{index}';
 
-  /// 瀹屾垚涓婁紶锛氭牎楠屽ぇ灏忎笌 sha256锛岃惤搴撳苟鎶藉彇姝ｆ枃銆?  static const String attachmentUploadComplete =
+  /// 完成上传：校验大小与 sha256，落库并抽取正文。
+  static const String attachmentUploadComplete =
       '$prefix/attachments/uploads/{uploadId}/complete';
 
-  /// 鍗曚釜闄勪欢鍏冩暟鎹紙鍚彲閫夎В瀵嗘鏂囷級銆?  static const String attachment = '$prefix/attachments/{attachmentId}';
+  /// 单个附件元数据（含可选解密正文）。
+  static const String attachment = '$prefix/attachments/{attachmentId}';
 
-  /// 璁板繂绠＄悊銆?  static const String memories = '$prefix/memories';
+  /// 记忆管理。
+  static const String memories = '$prefix/memories';
 
   /// Separate, default-off consent to use fixed owner-only reply preferences.
   static const String aiOwnerReplyPreferences =
@@ -201,9 +226,10 @@
   static const String aiOwnerAutoMemoryEntry =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}';
 
-  // ---- M06 璁板繂涓庨櫔浼达紙闃舵浜岋級锛氬叧浜庢垜銆佹棩璁般€佺害瀹氥€佹彁璁敹浠剁 ----
+  // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
-  /// FR-51銆屽叧浜庢垜銆嶆。妗堬細owner 璇诲彇/鏁翠綋淇濆瓨锛汚I 鍙兘閫氳繃 proposals 鎻愯銆?  static const String aiAboutMe = '$prefix/ai-profiles/{aiId}/about-me';
+  /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
+  static const String aiAboutMe = '$prefix/ai-profiles/{aiId}/about-me';
   static const String aiAboutMeHistory =
       '$prefix/ai-profiles/{aiId}/about-me/history';
   static const String aiAboutMeRollback =
@@ -211,12 +237,14 @@
   static const String aiAboutMeProposals =
       '$prefix/ai-profiles/{aiId}/about-me/proposals';
 
-  /// FR-52 AI 鏃ヨ锛氬垪琛ㄣ€佹墜鍔ㄧ敓鎴愬綋澶┿€佸崟鏉¤鍙栵紙owner 鑾峰悓鎰忓悗鎵嶅洖姝ｆ枃锛夈€?  static const String aiDiary = '$prefix/ai-profiles/{aiId}/diary';
+  /// FR-52 AI 日记：列表、手动生成当天、单条读取（owner 获同意后才回正文）。
+  static const String aiDiary = '$prefix/ai-profiles/{aiId}/diary';
   static const String aiDiaryGenerate =
       '$prefix/ai-profiles/{aiId}/diary/generate';
   static const String aiDiaryEntry = '$prefix/ai-profiles/{aiId}/diary/{entryId}';
 
-  /// FR-53 绾﹀畾銆佹棩绋嬩笌鎻愰啋銆?  static const String aiCommitments = '$prefix/ai-profiles/{aiId}/commitments';
+  /// FR-53 约定、日程与提醒。
+  static const String aiCommitments = '$prefix/ai-profiles/{aiId}/commitments';
   static const String aiCommitmentCandidates =
       '$prefix/ai-profiles/{aiId}/commitments/candidates';
   static const String aiCommitmentReminders =
@@ -226,7 +254,8 @@
   static const String aiCommitmentReminderAck =
       '$prefix/ai-profiles/{aiId}/commitments/{commitmentId}/reminders/{kind}';
 
-  /// FR-56 缁熶竴鎻愯鏀朵欢绠憋紙寰呭喅浜嬮」鑱氬悎涓庨€愭潯瑁佸喅锛夈€?  static const String aiProposalInbox =
+  /// FR-56 统一提议收件箱（待决事项聚合与逐条裁决）。
+  static const String aiProposalInbox =
       '$prefix/ai-profiles/{aiId}/proposal-inbox';
   static const String aiProposalInboxItem =
       '$prefix/ai-profiles/{aiId}/proposal-inbox/{itemId}';
@@ -240,7 +269,8 @@
   static const String ownerModelProactiveStop =
       '$prefix/accounts/me/owner-model-proactive';
 
-  /// 妯″瀷鎺ュ叆閰嶇疆銆?  static const String modelProviders = '$prefix/model-providers';
+  /// 模型接入配置。
+  static const String modelProviders = '$prefix/model-providers';
   static const String modelProvider = '$prefix/model-providers/{providerId}';
 
   /// Saved provider model catalog discovery; normal body limits, no chat.
@@ -280,21 +310,26 @@
   static const String aiPersonaRevert =
       '$prefix/ai-profiles/{aiId}/persona/revert';
 
-  // ===== 闃舵浜旓細浜烘牸妗嗘灦 v2.1锛堜粎杩藉姞锛?====
-  /// 鍥炰笉鍥炵瓥鐣ワ紙persona card `reply.policy`锛夛細GET 璇诲彇锛孭UT CAS 鍐欏叆銆?  static const String aiReplyPolicy = '$prefix/ai-profiles/{aiId}/reply-policy';
+  // ===== 阶段五：人格框架 v2.1（仅追加）=====
+  /// 回不回策略（persona card `reply.policy`）：GET 读取，PUT CAS 写入。
+  static const String aiReplyPolicy = '$prefix/ai-profiles/{aiId}/reply-policy';
 
-  /// 濂圭暐杩囩殑娑堟伅锛坖udge 妯″紡涓嬬殑鍙璁板綍锛夛細GET 鍒楄〃锛孌ELETE 娓呯┖銆?  static const String aiSkippedMessages =
+  /// 她略过的消息（judge 模式下的可见记录）：GET 列表，DELETE 清空。
+  static const String aiSkippedMessages =
       '$prefix/ai-profiles/{aiId}/skipped-messages';
 
-  /// 濂逛細鑷繁鏀逛富鍔ㄦ秷鎭缃細鏈€杩戝彉鏇村巻鍙蹭笌涓€閿敼鍥炪€?  static const String aiOwnerModelProactiveHistory =
+  /// 她会自己改主动消息设置：最近变更历史与一键改回。
+  static const String aiOwnerModelProactiveHistory =
       '$prefix/ai-profiles/{aiId}/owner-model-proactive/history';
   static const String aiOwnerModelProactiveRevert =
       '$prefix/ai-profiles/{aiId}/owner-model-proactive/revert';
 
-  /// 濂圭殑鏃ュ父锛氫粖鏃ユ棩绋嬨€佹寜闇€琛ョ粏鑺傘€?  static const String aiLifePlan = '$prefix/ai-profiles/{aiId}/life/plan';
+  /// 她的日常：今日日程、按需补细节。
+  static const String aiLifePlan = '$prefix/ai-profiles/{aiId}/life/plan';
   static const String aiLifeDetail = '$prefix/ai-profiles/{aiId}/life/detail';
 
-  /// 鏈満灏忔ā鍨嬶細鐘舵€併€佺櫥璁?鏇存崲銆佸垏鎹㈢粦瀹氥€佸嵏杞藉洖閫€銆?  static const String modelProviderLocal = '$prefix/model-providers/local';
+  /// 本机小模型：状态、登记/更换、切换绑定、卸载回退。
+  static const String modelProviderLocal = '$prefix/model-providers/local';
   static const String modelProviderLocalStatus =
       '$prefix/model-providers/local/status';
   static const String modelProviderLocalSetup =
@@ -302,231 +337,317 @@
   static const String modelProviderLocalSwitch =
       '$prefix/model-providers/local/switch';
 
-  /// WebSocket 闀胯繛鎺ワ紙閫氱煡涓庡疄鏃朵簨浠讹級銆?  static const String stream = '$prefix/stream';
+  /// WebSocket 长连接（通知与实时事件）。
+  static const String stream = '$prefix/stream';
 
-  // ---- M08 voice锛氶煶鑹叉。妗堛€佺煭鏈熻瘯鍚エ鎹笌 1v1 閫氳瘽 ----
+  // ---- M08 voice：音色档案、短期试听票据与 1v1 通话 ----
 
-  /// 鏌?AI 鐨勯煶鑹叉。妗堬紙GET 璇诲彇锛夈€?  static const String aiVoiceProfile =
+  /// 某 AI 的音色档案（GET 读取）。
+  static const String aiVoiceProfile =
       '$prefix/ai-profiles/{aiId}/voice-profile';
 
-  /// 鏌?AI 鐨勭煭鏈熻瘯鍚?鍚堟垚浼氳瘽绁ㄦ嵁锛圥OST 绛惧彂锛? 鍒嗛挓鏈夋晥锛夈€?  static const String aiVoiceTicket = '$prefix/ai-profiles/{aiId}/voice-ticket';
+  /// 某 AI 的短期试听/合成会话票据（POST 签发，5 分钟有效）。
+  static const String aiVoiceTicket = '$prefix/ai-profiles/{aiId}/voice-ticket';
 
-  /// 鍒涘缓 1v1 閫氳瘽锛圥OST锛夈€?  static const String voiceCalls = '$prefix/voice/calls';
+  /// 创建 1v1 通话（POST）。
+  static const String voiceCalls = '$prefix/voice/calls';
 
-  /// 閫氳瘽鍒楄〃锛圙ET锛夛細褰撳墠璐﹀彿鍙閫氳瘽鍏冩暟鎹€備笌 [voiceCalls] 鍚岃矾寰勶紝鎸夋柟娉曞尯鍒嗐€?  static const String voiceCallList = '$prefix/voice/calls';
+  /// 通话列表（GET）：当前账号可见通话元数据。与 [voiceCalls] 同路径，按方法区分。
+  static const String voiceCallList = '$prefix/voice/calls';
 
-  /// 鍗曢€氶€氳瘽鐨勭姸鎬侊紙GET锛夈€?  static const String voiceCall = '$prefix/voice/calls/{callId}';
+  /// 单通通话的状态（GET）。
+  static const String voiceCall = '$prefix/voice/calls/{callId}';
 
-  /// 搴旂瓟閫氳瘽锛圥OST锛夈€?  static const String voiceCallAnswer = '$prefix/voice/calls/{callId}/answer';
+  /// 应答通话（POST）。
+  static const String voiceCallAnswer = '$prefix/voice/calls/{callId}/answer';
 
-  /// 缁撴潫閫氳瘽锛圥OST锛夈€?  static const String voiceCallEnd = '$prefix/voice/calls/{callId}/end';
+  /// 结束通话（POST）。
+  static const String voiceCallEnd = '$prefix/voice/calls/{callId}/end';
 
-  /// 鎵撴柇褰撳墠鍙戣█锛圥OST锛夛細鍙栨秷 LLM銆佹竻 TTS 闃熷垪銆佸仠鎾苟鏍囪鎴柇銆?  static const String voiceCallInterrupt =
+  /// 打断当前发言（POST）：取消 LLM、清 TTS 队列、停播并标记截断。
+  static const String voiceCallInterrupt =
       '$prefix/voice/calls/{callId}/interrupt';
 
-  /// 褰撳墠璐﹀彿鐨勬煇娈垫湰浜?AI 绉佽亰锛氱敤璇?AI 鍥哄畾闊宠壊鏈楄涓€娈垫枃鏈紙POST锛夈€?  ///
-  /// 瀹夸富鎸?`conversationId` 瑙ｆ瀽鍑哄凡鎺堟潈鐨?AI 妗ｆ涓庢湇鍔＄闊宠壊妗ｆ锛屽鎴风
-  /// 鍙嬁鍒版湁鐣岄煶棰戝瓧鑺傦紝姘镐笉鎺ヨЕ鍘傚晢 key锛團R-30/31銆丯FR-06锛夈€?  static const String conversationAiVoice =
+  /// 当前账号的某段本人 AI 私聊：用该 AI 固定音色朗读一段文本（POST）。
+  ///
+  /// 宿主按 `conversationId` 解析出已授权的 AI 档案与服务端音色档案，客户端
+  /// 只拿到有界音频字节，永不接触厂商 key（FR-30/31、NFR-06）。
+  static const String conversationAiVoice =
       '$prefix/conversations/{conversationId}/ai-voice';
 
-  /// 褰撳墠璐﹀彿鐨勮闊宠浆鍐欙紙POST锛夛細涓婁紶鏈夌晫 WAV/PCM 闊抽锛岃繑鍥炶瘑鍒枃鏈€?  ///
-  /// 澶嶇敤鏈満閰嶇疆鐨?ASR 鍘傚晢锛涗笉钀界洏鍘熷闊抽銆佷笉鍥炴樉鍘傚晢鍑嵁锛團R-30锛夈€?  static const String voiceTranscription = '$prefix/voice/transcription';
+  /// 当前账号的语音转写（POST）：上传有界 WAV/PCM 音频，返回识别文本。
+  ///
+  /// 复用本机配置的 ASR 厂商；不落盘原始音频、不回显厂商凭据（FR-30）。
+  static const String voiceTranscription = '$prefix/voice/transcription';
 
-  /// 鏈満璇煶鍘傚晢閰嶇疆鐘舵€侊紙GET锛夛細鍙繑鍥炴槸鍚﹀彲鐢ㄤ笌鍥哄畾鏍囩锛屼笉鍚瘑閽ャ€?  static const String voiceVendorStatus = '$prefix/voice/vendor-status';
+  /// 本机语音厂商配置状态（GET）：只返回是否可用与固定标签，不含密钥。
+  static const String voiceVendorStatus = '$prefix/voice/vendor-status';
 
-  // ===== M10 world锛氳鍖?鎴块棿/褰㈣薄锛堜粎杩藉姞锛?=====
+  // ===== M10 world：街区/房间/形象（仅追加） =====
 
-  /// 鎴块棿甯冨眬锛欸ET 璇诲彇 / PUT 淇濆瓨锛堝甫 expectedVersion 鐨?CAS锛夈€?  static const String worldSpaceLayout =
+  /// 房间布局：GET 读取 / PUT 保存（带 expectedVersion 的 CAS）。
+  static const String worldSpaceLayout =
       '$prefix/world/spaces/{spaceId}/layout';
 
-  /// 鏌愮┖闂村綋鍓?presence 浣嶇疆蹇収锛?鈥?Hz 涓嬪彂鐢卞鎴风杞/鎺ㄩ€侊級銆?  static const String worldSpacePresence =
+  /// 某空间当前 presence 位置快照（2–5Hz 下发由客户端轮询/推送）。
+  static const String worldSpacePresence =
       '$prefix/world/spaces/{spaceId}/presence';
 
-  /// 鍙戣捣鎷滆锛坴isitorId 鍙栬嚜璁よ瘉涓讳綋锛沚ody 鍚?hostOwnerId/location/閭€璇?token锛夈€?  static const String worldVisits = '$prefix/world/visits';
+  /// 发起拜访（visitorId 取自认证主体；body 含 hostOwnerId/location/邀请 token）。
+  static const String worldVisits = '$prefix/world/visits';
 
-  /// 缁撴潫鎷滆銆?  static const String worldVisitEnd = '$prefix/world/visits/{visitId}/end';
+  /// 结束拜访。
+  static const String worldVisitEnd = '$prefix/world/visits/{visitId}/end';
 
-  /// 瀵昏矾瓒呮椂/鍗′綇鍥炶嚜瀹躲€?  static const String worldVisitTimeout =
+  /// 寻路超时/卡住回自家。
+  static const String worldVisitTimeout =
       '$prefix/world/visits/{visitId}/timeout';
 
-  /// 涓讳汉缁欒瀹㈠彂瀹ゅ唴閭€璇凤紝杩斿洖涓€娆℃€?token銆?  static const String worldSpaceInvitations =
+  /// 主人给访客发室内邀请，返回一次性 token。
+  static const String worldSpaceInvitations =
       '$prefix/world/spaces/{spaceId}/invitations';
 
-  /// 褰㈣薄锛欸ET 鍒楄〃 / POST 鐧昏銆?  static const String worldAvatars = '$prefix/world/avatars';
+  /// 形象：GET 列表 / POST 登记。
+  static const String worldAvatars = '$prefix/world/avatars';
 
-  /// 鍚敤锛堝垏鎹級鏌愬舰璞°€?  static const String worldAvatarEnable =
+  /// 启用（切换）某形象。
+  static const String worldAvatarEnable =
       '$prefix/world/avatars/{avatarId}/enable';
 
-  /// 褰撳墠鍚敤褰㈣薄鐨?model_id + profile_rev 骞挎挱銆?  static const String worldAvatarActive = '$prefix/world/avatars/active';
+  /// 当前启用形象的 model_id + profile_rev 广播。
+  static const String worldAvatarActive = '$prefix/world/avatars/active';
 
   // ---------------------------------------------------------------------------
-  // M12 lifecycle锛堟湰鍒囩墖杩藉姞锛涘彧鏂板甯搁噺锛屼笉鏀规棦鏈夎矾寰勶級
+  // M12 lifecycle（本切片追加；只新增常量，不改既有路径）
   // ---------------------------------------------------------------------------
 
-  /// 褰撳墠璐﹀彿鐨勯厤棰濈敤閲忎笌纾佺洏鐘舵€併€?  static const String lifecycleQuota = '$prefix/lifecycle/quota';
+  /// 当前账号的配额用量与磁盘状态。
+  static const String lifecycleQuota = '$prefix/lifecycle/quota';
 
-  /// 涓婁紶棰勬锛氶厤棰?纾佺洏璇勪及骞跺崰鐢ㄤ竴涓苟鍙戜笂浼犲悕棰濓紙杩斿洖 permitId锛夈€?  static const String lifecycleUploadPreview =
+  /// 上传预检：配额/磁盘评估并占用一个并发上传名额（返回 permitId）。
+  static const String lifecycleUploadPreview =
       '$prefix/lifecycle/uploads/preview';
 
-  /// 涓婁紶璁扮敤閲忥細閲婃斁棰勬鍗犵敤鐨勫悕棰濆苟绱姞宸茬敤瀛楄妭銆?  static const String lifecycleUploadCommit =
+  /// 上传记用量：释放预检占用的名额并累加已用字节。
+  static const String lifecycleUploadCommit =
       '$prefix/lifecycle/uploads/commit';
 
-  /// 瀵煎嚭褰撳墠璐﹀彿鏁版嵁锛圝SON 瀵煎嚭鍐呭锛涙枃浠舵祦鎺ュ彛鍙楅檺鏃剁殑鏇夸唬锛夈€?  static const String lifecycleExport = '$prefix/lifecycle/export';
+  /// 导出当前账号数据（JSON 导出内容；文件流接口受限时的替代）。
+  static const String lifecycleExport = '$prefix/lifecycle/export';
 
-  /// 瀵煎叆鍒板綋鍓嶈处鍙凤紙浠呬汉鏍?/ 浜烘牸 + 鑱婂ぉ璁板綍锛夈€?  static const String lifecycleImport = '$prefix/lifecycle/import';
+  /// 导入到当前账号（仅人格 / 人格 + 聊天记录）。
+  static const String lifecycleImport = '$prefix/lifecycle/import';
 
-  /// 绂诲紑鍓嶅璞℃竻鐐癸紙褰撳墠璐﹀彿锛夈€?  static const String lifecycleDepartureSurvey =
+  /// 离开前对象清点（当前账号）。
+  static const String lifecycleDepartureSurvey =
       '$prefix/lifecycle/departure/survey';
 
-  /// 绂诲紑骞剁敓鎴愬垹闄ゅ洖鎵э紙褰撳墠璐﹀彿锛夈€?  static const String lifecycleDepartureReceipt = '$prefix/lifecycle/departure';
+  /// 离开并生成删除回执（当前账号）。
+  static const String lifecycleDepartureReceipt = '$prefix/lifecycle/departure';
 
-  /// 娓呯悊绛栫暐鍙棰勮锛堝綋鍓嶈处鍙凤紱灏嗘彁閱?灏嗚繃鏈熷璞¤鏁帮紝涓嶆墽琛屽垹闄わ級銆?  static const String lifecycleCleanupPreview =
+  /// 清理策略只读预览（当前账号；将提醒/将过期对象计数，不执行删除）。
+  static const String lifecycleCleanupPreview =
       '$prefix/lifecycle/cleanup/preview';
 
   /// Owner-only consent for report scopes and radio generation.
   static const String creativeOwnerConsent =
       '$prefix/creative/authorizations/{aiId}';
 
-  /// CR-03 鍏崇郴鍛ㄦ姤/骞存姤锛堟湰浜哄彧璇伙紝鎸?owner 杩囨护锛夈€?  static const String creativeReports = '$prefix/creative/reports';
+  /// CR-03 关系周报/年报（本人只读，按 owner 过滤）。
+  static const String creativeReports = '$prefix/creative/reports';
   static const String creativeReport =
       '$prefix/creative/reports/{aiId}/{kind}/{periodKey}';
 
-  /// CR-07 娣卞鐢靛彴锛堟湰浜哄彧璇伙紝鎸?owner 杩囨护锛夈€?  static const String creativeRadio = '$prefix/creative/radio';
+  /// CR-07 深夜电台（本人只读，按 owner 过滤）。
+  static const String creativeRadio = '$prefix/creative/radio';
   static const String creativeRadioEpisode =
       '$prefix/creative/radio/{aiId}/{dateKey}';
 
   // ---------------------------------------------------------------------------
-  // CR-02 鏃堕棿鑳跺泭锛堟湰浜虹鏈夛紱姝ｆ枃鍔犲瘑锛屽埌鏈熷墠浠讳綍璺緞閮戒笉鍙锛?  // ---------------------------------------------------------------------------
+  // CR-02 时间胶囊（本人私有；正文加密，到期前任何路径都不可读）
+  // ---------------------------------------------------------------------------
 
-  /// 褰撳墠璐﹀彿鐨勬椂闂磋兌鍥婂垪琛紙GET锛変笌鏂板缓鑳跺泭锛圥OST锛夈€?  /// 鍒楄〃鍙惈 id/鐩爣 AI/寮€鍚椂闂?鐘舵€?鍒涘缓鏃堕棿锛屼笉鍚鏂囥€?  static const String timeCapsules = '$prefix/time-capsules';
+  /// 当前账号的时间胶囊列表（GET）与新建胶囊（POST）。
+  /// 列表只含 id/目标 AI/开启时间/状态/创建时间，不含正文。
+  static const String timeCapsules = '$prefix/time-capsules';
 
-  /// 鍙栨秷鏌愪釜鏈埌鏈熴€佹湭鎶曢€掔殑鏈汉鑳跺泭锛圖ELETE锛夈€?  static const String timeCapsule = '$prefix/time-capsules/{capsuleId}';
+  /// 取消某个未到期、未投递的本人胶囊（DELETE）。
+  static const String timeCapsule = '$prefix/time-capsules/{capsuleId}';
 
-  /// 浠呭湪鏈嶅姟绔椂閽熷凡鍒板紑鍚椂闂村悗瑙ｅ瘑杩斿洖姝ｆ枃锛圙ET锛屾湰浜猴級銆?  static const String timeCapsuleContent =
+  /// 仅在服务端时钟已到开启时间后解密返回正文（GET，本人）。
+  static const String timeCapsuleContent =
       '$prefix/time-capsules/{capsuleId}/content';
 
-  // ---- M路鏈嬪弸鍦堬紙FR-26/FR-27锛夛細鍔ㄦ€佷俊鎭祦涓庝簰鍔?----
+  // ---- M·朋友圈（FR-26/FR-27）：动态信息流与互动 ----
 
-  /// 鍔ㄦ€佷俊鎭祦锛欸ET 鎷夊彇锛坅fterSeq/limit/topic 鍙€夛級+ POST 鍙戝竷銆?  static const String moments = '$prefix/moments';
+  /// 动态信息流：GET 拉取（afterSeq/limit/topic 可选）+ POST 发布。
+  static const String moments = '$prefix/moments';
 
-  /// 鍗曟潯鍔ㄦ€侊細DELETE 鍒犻櫎鏈汉鍔ㄦ€併€?  static const String moment = '$prefix/moments/{momentId}';
+  /// 单条动态：DELETE 删除本人动态。
+  static const String moment = '$prefix/moments/{momentId}';
 
-  /// 鐐硅禐锛歅OST 鐐硅禐 / DELETE 鍙栨秷锛堝潎骞傜瓑锛夈€?  static const String momentLikes = '$prefix/moments/{momentId}/likes';
+  /// 点赞：POST 点赞 / DELETE 取消（均幂等）。
+  static const String momentLikes = '$prefix/moments/{momentId}/likes';
 
-  /// 璇勮锛欸ET 鍒楀嚭鍙璇勮 / POST 鍙戣〃銆?  static const String momentComments = '$prefix/moments/{momentId}/comments';
+  /// 评论：GET 列出可见评论 / POST 发表。
+  static const String momentComments = '$prefix/moments/{momentId}/comments';
 
-  /// 鍗曟潯璇勮锛欴ELETE 浠呰瘎璁烘湰浜哄彲鍒犮€?  static const String momentComment =
+  /// 单条评论：DELETE 仅评论本人可删。
+  static const String momentComment =
       '$prefix/moments/{momentId}/comments/{commentId}';
 
-  // ---- CR-06 鍏卞悓鐩爣锛堟瘡鏃ヤ範鎯墦鍗★紝浠呰拷鍔狅級----
+  // ---- CR-06 共同目标（每日习惯打卡，仅追加）----
 
-  /// 褰撳墠浜虹被绠＄悊鐨勭洰鏍囧垪琛紙鏈汉 + 鏈汉鍚嶄笅 AI锛涘惈瀛樻。锛夈€?  static const String goals = '$prefix/goals';
+  /// 当前人类管理的目标列表（本人 + 本人名下 AI；含存档）。
+  static const String goals = '$prefix/goals';
 
-  /// 鍗曚釜鐩爣锛歅ATCH 淇敼鏍囬/澶囨敞鎴栧綊妗ｇ姸鎬侊紙涓嶅垹闄ゅ巻鍙诧級銆?  static const String goal = '$prefix/goals/{goalId}';
+  /// 单个目标：PATCH 修改标题/备注或归档状态（不删除历史）。
+  static const String goal = '$prefix/goals/{goalId}';
 
-  /// 鐩爣鐨勫綋鏃ユ墦鍗★細POST 鎵撳崱锛堝悓鏃ュ箓绛夛級/ DELETE 鎾ら攢褰撴棩鎵撳崱銆?  /// 鏃ユ湡鍙敱瀹夸富鐢ㄦ湇鍔＄ clock + 鐩爣鏄惧紡 UTC offset 璁＄畻锛屽鎴风涓嶄紶銆?  static const String goalChecks = '$prefix/goals/{goalId}/checks';
+  /// 目标的当日打卡：POST 打卡（同日幂等）/ DELETE 撤销当日打卡。
+  /// 日期只由宿主用服务端 clock + 目标显式 UTC offset 计算，客户端不传。
+  static const String goalChecks = '$prefix/goals/{goalId}/checks';
 
   // ---------------------------------------------------------------------------
-  // M08 闃舵涓冿細璇煶涓庨€氳瘽瀹屾暣鍖栵紙浠呰拷鍔狅紱涓嶆敼鏃㈡湁璺緞/璇箟锛?  // ---------------------------------------------------------------------------
+  // M08 阶段七：语音与通话完整化（仅追加；不改既有路径/语义）
+  // ---------------------------------------------------------------------------
 
-  /// 闊宠壊宸ヤ綔鍙板啓鍏ワ細POST 鍒涘缓妗ｆ骞剁珛鍗虫縺娲伙紙涓?GET 妗ｆ鍚岃矾寰勩€佹寜鏂规硶鍖哄垎锛夈€?  static const String aiVoiceProfileHistory =
+  /// 音色工作台写入：POST 创建档案并立即激活（与 GET 档案同路径、按方法区分）。
+  static const String aiVoiceProfileHistory =
       '$prefix/ai-profiles/{aiId}/voice-profile/history';
 
-  /// 鐧昏鏂板弬鏁帮紙鍙ヨ竟鐣屽墠涓嶇敓鏁堬級銆?  static const String aiVoiceProfileParams =
+  /// 登记新参数（句边界前不生效）。
+  static const String aiVoiceProfileParams =
       '$prefix/ai-profiles/{aiId}/voice-profile/params';
 
-  /// 鎶婂緟鐢熸晥鍙傛暟鎻愬崌涓哄綋鍓?revision锛堝彞杈圭晫锛夈€?  static const String aiVoiceProfileApply =
+  /// 把待生效参数提升为当前 revision（句边界）。
+  static const String aiVoiceProfileApply =
       '$prefix/ai-profiles/{aiId}/voice-profile/apply';
 
-  /// 鍥炴粴鍒板巻鍙?revision锛堝悓鏍峰彧鍦ㄥ彞杈圭晫鐢熸晥锛夈€?  static const String aiVoiceProfileRollback =
+  /// 回滚到历史 revision（同样只在句边界生效）。
+  static const String aiVoiceProfileRollback =
       '$prefix/ai-profiles/{aiId}/voice-profile/rollback';
 
-  /// 璇?AI 鐨勫悓鎰忓０鏄庤褰曪紙鍒犻櫎妗ｆ鍚庝粛鍙锛夈€?  static const String aiVoiceProfileConsents =
+  /// 该 AI 的同意声明记录（删除档案后仍可读）。
+  static const String aiVoiceProfileConsents =
       '$prefix/ai-profiles/{aiId}/voice-profile/consents';
 
-  /// 瀵煎叆鏍锋湰鐨勮川妫€鍏冩暟鎹櫥璁帮紙涓嶄繚瀛橀煶棰戞槑鏂囷級銆?  static const String aiVoiceProfileSamples =
+  /// 导入样本的质检元数据登记（不保存音频明文）。
+  static const String aiVoiceProfileSamples =
       '$prefix/ai-profiles/{aiId}/voice-profile/samples';
 
-  /// 宸ヤ綔鍙拌瘯鍚?A-B锛氱敤褰撳墠鎴栧緟鐢熸晥 revision 鍚堟垚涓€娈垫枃鏈紝浠呰繑鍥炴湁鐣岄煶棰戝瓧鑺傘€?  static const String aiVoiceProfilePreview =
+  /// 工作台试听/A-B：用当前或待生效 revision 合成一段文本，仅返回有界音频字节。
+  static const String aiVoiceProfilePreview =
       '$prefix/ai-profiles/{aiId}/voice-profile/preview';
 
-  /// 褰撳墠璐﹀彿鍙粦瀹氱殑鍘傚晢闊宠壊鐩綍锛涘巶鍟嗕笉鎻愪緵鐩綍鏃惰瘹瀹炶繑鍥?unavailable銆?  static const String voiceAccountVoices = '$prefix/voice/account-voices';
+  /// 当前账号可绑定的厂商音色目录；厂商不提供目录时诚实返回 unavailable。
+  static const String voiceAccountVoices = '$prefix/voice/account-voices';
 
-  /// 1v1 閫氳瘽瀹炴椂濯掍綋浼氳瘽锛圵ebSocket upgrade锛汢earer 璁よ瘉 + 閫氳瘽褰掑睘鏍￠獙锛夈€?  static const String voiceCallStream = '$prefix/voice/calls/{callId}/stream';
+  /// 1v1 通话实时媒体会话（WebSocket upgrade；Bearer 认证 + 通话归属校验）。
+  static const String voiceCallStream = '$prefix/voice/calls/{callId}/stream';
 
-  /// 鏌愭 1v1 浼氳瘽鑳藉惁鍙戣捣璇煶閫氳瘽锛氳繑鍥炶浼氳瘽瀵瑰簲鐨勬湰浜?AI锛坧rofile id 涓?  /// account id锛夈€備粎 owner鈫旀湰浜?AI 鐨?canonical 绉佽亰鍙В鏋愶紝鍏跺畠 404銆?  static const String voiceCallTarget =
+  /// 某段 1v1 会话能否发起语音通话：返回该会话对应的本人 AI（profile id 与
+  /// account id）。仅 owner↔本人 AI 的 canonical 私聊可解析，其它 404。
+  static const String voiceCallTarget =
       '$prefix/conversations/{conversationId}/voice-call-target';
 
-  /// 缇よ闊虫埧鐘舵€侊紙GET锛氭槸鍚︽寕璧枫€佸弬涓庤€呫€丄I 鏃佸惉寮€鍏筹級銆?  static const String voiceRoom = '$prefix/conversations/{conversationId}/voice-room';
+  /// 群语音房状态（GET：是否挂起、参与者、AI 旁听开关）。
+  static const String voiceRoom = '$prefix/conversations/{conversationId}/voice-room';
 
-  /// 缇よ闊虫埧瀹炴椂浼氳瘽锛圵ebSocket upgrade锛涙垚鍛樻牎楠岋級銆?  static const String voiceRoomStream =
+  /// 群语音房实时会话（WebSocket upgrade；成员校验）。
+  static const String voiceRoomStream =
       '$prefix/conversations/{conversationId}/voice-room/stream';
 
-  /// 缇よ闊虫埧 AI 鏃佸惉鍊欓€夛紙GET 鍒楄〃锛汸OST 瑁佸喅鍗曟潯锛夈€?  static const String voiceRoomCandidates =
+  /// 群语音房 AI 旁听候选（GET 列表；POST 裁决单条）。
+  static const String voiceRoomCandidates =
       '$prefix/conversations/{conversationId}/voice-room/candidates';
 
-  /// 鍗曟潯鏃佸惉鍊欓€夛細POST `{action:'confirm'|'discard'}`銆?  static const String voiceRoomCandidate =
+  /// 单条旁听候选：POST `{action:'confirm'|'discard'}`。
+  static const String voiceRoomCandidate =
       '$prefix/conversations/{conversationId}/voice-room/candidates/{candidateId}';
 
-  /// 缇よ闊虫埧鐐瑰悕 AI 鍙備笌锛圥OST `{text}`锛夈€?  static const String voiceRoomAiPrompt =
+  /// 群语音房点名 AI 参与（POST `{text}`）。
+  static const String voiceRoomAiPrompt =
       '$prefix/conversations/{conversationId}/voice-room/ai-prompt';
-  // 闃舵鍏細缇ゅ崗浣滃伐鍏凤紙FR-24锛涗粎杩藉姞锛屼笉鏀规棦鏈夎矾寰勶級
+
+  // ---------------------------------------------------------------------------
+  // 阶段六：群协作工具（FR-24；仅追加，不改既有路径）
   // ---------------------------------------------------------------------------
 
-  /// 缇ゆ姇绁細GET 鍒楄〃 / POST 鏂板缓銆?  static const String groupPolls =
+  /// 群投票：GET 列表 / POST 新建。
+  static const String groupPolls =
       '$prefix/conversations/{conversationId}/polls';
 
-  /// 鍗曚釜鎶曠エ锛欸ET 璇︽儏涓庣粨鏋滐紙鍚湰浜烘姇绁級銆?  static const String groupPoll =
+  /// 单个投票：GET 详情与结果（含本人投票）。
+  static const String groupPoll =
       '$prefix/conversations/{conversationId}/polls/{pollId}';
 
-  /// 鏈汉鎶曠エ锛歅OST 鎶曠エ锛堝凡鎶曞垯鏇挎崲锛? DELETE 鎾ら攢鏈汉鎶曠エ銆?  static const String groupPollVotes =
+  /// 本人投票：POST 投票（已投则替换）/ DELETE 撤销本人投票。
+  static const String groupPollVotes =
       '$prefix/conversations/{conversationId}/polls/{pollId}/votes';
 
-  /// 缇ゆ帴榫欙細GET 鍒楄〃 / POST 鏂板缓銆?  static const String groupChains =
+  /// 群接龙：GET 列表 / POST 新建。
+  static const String groupChains =
       '$prefix/conversations/{conversationId}/chains';
 
-  /// 鍗曚釜鎺ラ緳锛欸ET 璇︽儏锛堝惈鏉＄洰锛? PATCH 鍏抽棴 / DELETE 浠呭垱寤鸿€呮垨缇や富銆?  static const String groupChain =
+  /// 单个接龙：GET 详情（含条目）/ PATCH 关闭 / DELETE 仅创建者或群主。
+  static const String groupChain =
       '$prefix/conversations/{conversationId}/chains/{chainId}';
 
-  /// 鎺ラ緳鏉＄洰锛歅OST 杩藉姞鎴栨浛鎹㈡湰浜虹殑涓€鏉?/ DELETE 鎾ら攢鏈汉鏉＄洰銆?  static const String groupChainEntries =
+  /// 接龙条目：POST 追加或替换本人的一条 / DELETE 撤销本人条目。
+  static const String groupChainEntries =
       '$prefix/conversations/{conversationId}/chains/{chainId}/entries';
 
-  /// 缇ゅ緟鍔烇細GET 鍒楄〃 / POST 鏂板缓銆?  static const String groupTodos =
+  /// 群待办：GET 列表 / POST 新建。
+  static const String groupTodos =
       '$prefix/conversations/{conversationId}/todos';
 
-  /// 鍗曚釜寰呭姙锛歅ATCH 鐘舵€侊紙浠讳綍鎴愬憳锛? DELETE 浠呭垱寤鸿€呮垨缇や富銆?  static const String groupTodo =
+  /// 单个待办：PATCH 状态（任何成员）/ DELETE 仅创建者或群主。
+  static const String groupTodo =
       '$prefix/conversations/{conversationId}/todos/{todoId}';
 
-  /// 缇ょ浉鍐岋細GET 鍒楄〃 / POST 鐧昏涓€寮犳湰浜哄凡涓婁紶鐨勫浘鐗囬檮浠躲€?  static const String groupAlbum =
+  /// 群相册：GET 列表 / POST 登记一张本人已上传的图片附件。
+  static const String groupAlbum =
       '$prefix/conversations/{conversationId}/album';
 
-  /// 鍗曞紶鐩稿唽鏉＄洰锛欴ELETE 浠呬笂浼犺€呮垨缇や富锛堣繛鍚岄檮浠讹級銆?  static const String groupAlbumItem =
+  /// 单张相册条目：DELETE 仅上传者或群主（连同附件）。
+  static const String groupAlbumItem =
       '$prefix/conversations/{conversationId}/album/{itemId}';
 
-  /// 鐩稿唽鍥剧墖瀛楄妭锛堟湁鐣?base64 JSON锛屼粎褰撳墠鎴愬憳锛夈€?  static const String groupAlbumItemImage =
+  /// 相册图片字节（有界 base64 JSON，仅当前成员）。
+  static const String groupAlbumItemImage =
       '$prefix/conversations/{conversationId}/album/{itemId}/image';
 
-  /// 缇ゆ枃浠讹細GET 鍒楄〃 / POST 鐧昏涓€涓湰浜哄凡涓婁紶鐨勬枃浠堕檮浠躲€?  static const String groupFiles =
+  /// 群文件：GET 列表 / POST 登记一个本人已上传的文件附件。
+  static const String groupFiles =
       '$prefix/conversations/{conversationId}/files';
 
-  /// 鍗曚釜缇ゆ枃浠讹細DELETE 浠呬笂浼犺€呮垨缇や富锛堣繛鍚岄檮浠讹級銆?  static const String groupFile =
+  /// 单个群文件：DELETE 仅上传者或群主（连同附件）。
+  static const String groupFile =
       '$prefix/conversations/{conversationId}/files/{fileId}';
 
-  /// 缇ゆ枃浠跺唴瀹癸紙鏈夌晫 base64 JSON锛屼粎褰撳墠鎴愬憳锛夈€?  static const String groupFileContent =
+  /// 群文件内容（有界 base64 JSON，仅当前成员）。
+  static const String groupFileContent =
       '$prefix/conversations/{conversationId}/files/{fileId}/content';
 
-  /// 缇ゆ棩鍘嗭細GET 鍒楄〃锛堝彲閫?from/to锛? POST 鏂板缓銆?  static const String groupCalendar =
+  /// 群日历：GET 列表（可选 from/to）/ POST 新建。
+  static const String groupCalendar =
       '$prefix/conversations/{conversationId}/calendar';
 
-  /// 鍗曚釜缇ゆ棩鍘嗕簨浠讹細DELETE 浠呭垱寤鸿€呮垨缇や富銆?  static const String groupCalendarEvent =
+  /// 单个群日历事件：DELETE 仅创建者或群主。
+  static const String groupCalendarEvent =
       '$prefix/conversations/{conversationId}/calendar/{eventId}';
 
   // ---------------------------------------------------------------------------
-  // 闃舵鍏細闂収锛團R-20 / 鍐崇瓥 C-6锛汚ndroid-only锛涗粎杩藉姞锛?  // ---------------------------------------------------------------------------
+  // 阶段六：闪照（FR-20 / 决策 C-6；Android-only；仅追加）
+  // ---------------------------------------------------------------------------
 
-  /// 鎵撳紑涓€鏉￠棯鐓э細POST锛岃繑鍥?5 绉掑唴鏈夋晥鐨勬湁鐣屽浘鐗囧瓧鑺傦紱姣忎釜鏌ョ湅鑰呬竴娆°€?  static const String messageFlashPhoto =
+  /// 打开一条闪照：POST，返回 5 秒内有效的有界图片字节；每个查看者一次。
+  static const String messageFlashPhoto =
       '$prefix/conversations/{conversationId}/messages/{messageId}/flash';
 
-  /// 鍦ㄥ綋鍓嶆煡鐪嬭€呭閿€姣佷竴鏉″凡鎵撳紑鐨勯棯鐓э細POST锛堝箓绛夛級銆傛墦寮€ 5 绉掑悗鏈嶅姟绔?  /// 涔熻嚜鍔ㄨ涓哄凡閿€姣侊紱閿€姣佸悗璇ユ煡鐪嬭€呯殑宸泦鍚屾涓嶅啀杩斿洖杩欐潯娑堟伅銆?  static const String messageFlashPhotoConsume =
+  /// 在当前查看者处销毁一条已打开的闪照：POST（幂等）。打开 5 秒后服务端
+  /// 也自动视为已销毁；销毁后该查看者的差集同步不再返回这条消息。
+  static const String messageFlashPhotoConsume =
       '$prefix/conversations/{conversationId}/messages/{messageId}/flash/consume';
 }
