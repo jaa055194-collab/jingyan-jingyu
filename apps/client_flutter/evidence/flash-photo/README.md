@@ -1,7 +1,7 @@
 # 阶段六：闪照（FR-20 / 决策 C-6）—— 证据
 
 **状态：After 捕获已完成（headless widget render）。** 闪照是纯新增界面（聊天 composer 的「闪照」动作、
-全屏查看 dialog、已焚毁占位），基线 `fa83b0abfdaea750f1a9b8f65135e3970b63ca8a` 无此入口，
+全屏查看 dialog、已焚毁占位），基线（rebase 后 PR 基底 `043c5e0`；旧基线 `fa83b0a` 同样）无此入口，
 无法提供 Before 对照；README 如实说明「基线不可达」。
 
 ## 场景
@@ -34,6 +34,7 @@
    字节清除、内存/磁盘残留、截屏检测不在本切片（Android 无可靠截屏检测 API，契约 §8.5）。
 2. `expiresInMs=60000` 仅为截图窗口；生产值为 5000，不能拿截图里的「60 秒」当产品行为。
 3. 闪照字节只在显式打开时由宿主下发（`POST .../flash`），本证据未连接真实宿主，未验证网络/授权/一次性状态。
-4. 真机（LIO-AN00）在证据捕获期间未连接；候选 APK 在模拟器上的冒烟只到「登录并进入群聊」，
-   登录后 App 处于「离线」态，闪照打开/焚毁未在设备上走通（详见 [群工具 README](../group-tools/README.md) §3/§7
-   与 `<ticket>/verify/PHASE-B-record.md`）；不声明设备验收。
+4. 真机（LIO-AN00）在证据捕获期间未连接；候选 APK 在模拟器上的冒烟只到「登录并进入群聊」
+   （rebase 后重建 APK `B581C70C…` 重装后登录一次成功，但 App 仍为「离线」；群工具入口诚实显示
+   「宿主未连接，群工具需要在线使用。」），闪照打开/焚毁未在设备上走通（详见
+   [群工具 README](../group-tools/README.md) §3/§7 与 `<ticket>/verify/PHASE-B-record.md`）；不声明设备验收。
