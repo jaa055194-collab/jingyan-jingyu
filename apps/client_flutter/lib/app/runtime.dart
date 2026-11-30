@@ -15,6 +15,7 @@ import '../attachments/pending_attachments.dart';
 import '../data/file_persistence.dart';
 import '../data/account_snapshots.dart';
 import '../data/android_private_ai_vault.dart';
+import '../data/offline_sticky_repository.dart';
 import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/vault_blob_store.dart';
@@ -38,6 +39,7 @@ import '../net/moments_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/scheduled_messages_scope.dart';
+import '../net/sticky_api.dart';
 import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
 import '../net/world_api.dart';
@@ -104,6 +106,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   HostConnection? connection;
   OfflineMomentsRepository? _offlineMoments;
   OfflineWorldDataSource? _offlineWorld;
+  final Map<String, OfflineStickyRepository> _offlineSticky = {};
+  // Host-authoritative member pair for each direct conversation. This is the
+  // proof used by the sticky chat banner: both the signed-in owner and one of
+  // the owner's enabled AI accounts must be present in the same canonical
+  // direct conversation. Names and titles are never accepted as proof.
+  Map<String, Set<String>> _directConversationAccounts = const {};
   Timer? reconnect;
   Map<String, Object?> preferences = {};
   List<ShellConversation> _conversations = [];
@@ -386,6 +394,100 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// previous one's in-memory state. Null while unauthenticated.
   OfflineMomentsRepository? get offlineMoments => _offlineMoments;
   OfflineWorldDataSource? get offlineWorld => _offlineWorld;
+
+  /// Account/AI-partitioned encrypted sticky board, recreated for each
+  /// published session and dropped on lock/logout/switch. Null when the caller
+  /// is not the current unlocked owner of an enabled own AI.
+  OfflineStickyRepository? stickyRepositoryFor(String aiAccountId) {
+    if (!_controllersReady ||
+        !authenticated ||
+        _sessionRejected ||
+        locked ||
+        _switching ||
+        !_activeOwnAi(aiAccountId)) {
+      return null;
+    }
+    final existing = _offlineSticky[aiAccountId];
+    if (existing != null) return existing;
+    final persistence = shell.persistence;
+    final owner = connectedAccountId;
+    if (owner == null) return null;
+    final generation = _generation;
+    final repo = _createOfflineSticky(
+      persistence,
+      owner,
+      aiAccountId,
+      generation,
+    );
+    if (repo != null) _offlineSticky[aiAccountId] = repo;
+    return repo;
+  }
+
+  /// Online-only convenience writes for the board; offline returns null so the
+  /// page disables approval-like actions instead of queuing them.
+  StickyApi? stickyApiFor(String aiAccountId) {
+    final session = connection;
+    if (session == null ||
+        !_offlineOnline ||
+        !_activeOwnAi(aiAccountId)) {
+      return null;
+    }
+    return StickyApi(session);
+  }
+
+  /// The AI whose canonical owner-direct chat is [conversationId], or null.
+  /// Group chats, disabled AIs and other people's AI never resolve.
+  /// Explicit CR-12 route/screen session predicate. It includes authentication,
+  /// lock, switching, account, the owner-AI session generation and live AI
+  /// ownership, so a lock can dismiss the root board even when its displayed
+  /// sessionContext value is unchanged.
+  bool stickySessionActive(
+    String aiAccountId, {
+    required Object? expectedContext,
+    required String? expectedAccount,
+  }) =>
+      _controllersReady &&
+      authenticated &&
+      !_sessionRejected &&
+      !locked &&
+      !_switching &&
+      connectedAccountId == expectedAccount &&
+      ownAiSessionContext == expectedContext &&
+      _activeOwnAi(aiAccountId);
+
+  String? stickyAiForConversation(String conversationId) {
+    if (!_controllersReady ||
+        !authenticated ||
+        _sessionRejected ||
+        locked ||
+        _switching) {
+      return null;
+    }
+    final conversation = _conversations.where((row) => row.id == conversationId);
+    if (conversation.isEmpty || conversation.first.kind == 'group') return null;
+    final owner = connectedAccountId;
+    final directAccounts = _directConversationAccounts[conversationId];
+    if (owner != null &&
+        directAccounts != null &&
+        directAccounts.contains(owner)) {
+      for (final ai in _ownAiAccounts) {
+        if (!ai.disabled && directAccounts.contains(ai.accountId)) {
+          return ai.accountId;
+        }
+      }
+    }
+    for (final ai in _ownAiAccounts) {
+      if (ai.disabled) continue;
+      final state = _ownAiDirect[ai.accountId];
+      if (state != null &&
+          state.phase == ShellOwnAiDirectPhase.ready &&
+          state.enabled == true &&
+          state.conversationId == conversationId) {
+        return ai.accountId;
+      }
+    }
+    return null;
+  }
 
   /// Rebuilds the shell after a page completed a cache-backed repository read
   /// or mutation, so banner timestamps and pending counts are read from the
@@ -2438,6 +2540,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await next.initialize();
       await nextConsent.initialize();
       final saved = await snapshot.read() ?? const <String, Object?>{};
+      final cachedOwnAi = _decodeCachedOwnAi(saved['ownAiAccounts']);
       return _PreparedSnapshot(
         snapshot,
         next,
@@ -2446,7 +2549,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         credentials != null && saved['chatEntered'] == true,
         _decodeCachedConversations(saved['conversations']),
         decodePendingAttachments(saved['pendingAttachments']),
-        _decodeCachedOwnAi(saved['ownAiAccounts']),
+        cachedOwnAi,
+        _decodeStickyDirectMembers(
+          saved['stickyDirectMembers'],
+          ownerAccountId: credentials?.accountId,
+          ownAiAccounts: cachedOwnAi,
+        ),
       );
     } catch (_) {
       await transport?.close();
@@ -2486,6 +2594,24 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       );
     }
     return rows;
+  }
+
+  /// Extracts the host's fixed member pair for each direct conversation. A row
+  /// with missing/non-string participants is skipped: it can never prove an
+  /// owner↔own-AI conversation and therefore never enables the sticky banner.
+  static Map<String, Set<String>> _directAccountsById(List directs) {
+    final result = <String, Set<String>>{};
+    for (final row in directs) {
+      if (row is! Map) continue;
+      final id = row['id'];
+      final low = row['accountLow'];
+      final high = row['accountHigh'];
+      if (id is! String || low is! String || high is! String) continue;
+      final accounts = {low, high};
+      if (accounts.length != 2) continue;
+      result[id] = Set<String>.unmodifiable(accounts);
+    }
+    return Map<String, Set<String>>.unmodifiable(result);
   }
 
   /// Reads the last accepted own-AI directory for this account. The encrypted
@@ -2541,6 +2667,85 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     } catch (_) {
       // In-memory ownership stays authoritative; retry on the next update.
     }
+  }
+
+  /// Encrypted, account-partitioned proof for the sticky chat banner. It stores
+  /// only conversations whose fixed member pair is the current owner plus one
+  /// of the owner's enabled AI accounts. Friend/other-AI pairs and groups are
+  /// never written, even when the host returns them in the conversation refresh.
+  Map<String, List<String>> _ownedStickyDirectMembers() {
+    final owner = connectedAccountId;
+    if (owner == null) return const {};
+    final enabledAis = {
+      for (final ai in _ownAiAccounts)
+        if (!ai.disabled) ai.accountId,
+    };
+    final result = <String, List<String>>{};
+    for (final entry in _directConversationAccounts.entries) {
+      final members = entry.value;
+      if (members.length != 2 || !members.contains(owner)) continue;
+      final ownAis = [
+        for (final member in members)
+          if (enabledAis.contains(member)) member,
+      ];
+      if (ownAis.length != 1) continue;
+      result[entry.key] = [owner, ownAis.single];
+    }
+    return Map<String, List<String>>.unmodifiable(result);
+  }
+
+  Future<void> _cacheStickyDirectMembers() async {
+    if (!_controllersReady || !authenticated || _sessionRejected) return;
+    final owner = connectedAccountId;
+    if (owner == null) return;
+    final persistence = shell.persistence;
+    try {
+      await writeClientSection(persistence, 'stickyDirectMembers', {
+        'version': 1,
+        'ownerAccountId': owner,
+        'conversations': _ownedStickyDirectMembers(),
+      });
+    } catch (_) {
+      // A failed cache write must not turn a healthy refresh into an offline
+      // state; the next successful refresh or own-AI publish retries it.
+    }
+  }
+
+  /// Restores only rows that still prove the current owner plus one enabled AI
+  /// from the same account snapshot. Anything malformed, a former owner, a
+  /// deleted/disabled AI, or a friend/group pair is dropped.
+  static Map<String, Set<String>> _decodeStickyDirectMembers(
+    Object? raw, {
+    required String? ownerAccountId,
+    required List<ShellOwnedAi> ownAiAccounts,
+  }) {
+    if (ownerAccountId == null ||
+        raw is! Map ||
+        raw['version'] != 1 ||
+        raw['ownerAccountId'] != ownerAccountId ||
+        raw['conversations'] is! Map) {
+      return const {};
+    }
+    final enabledAis = {
+      for (final ai in ownAiAccounts)
+        if (!ai.disabled) ai.accountId,
+    };
+    if (enabledAis.isEmpty) return const {};
+    final result = <String, Set<String>>{};
+    for (final entry in (raw['conversations'] as Map).entries) {
+      final id = entry.key;
+      final members = entry.value;
+      if (id is! String || id.isEmpty || members is! List) continue;
+      if (members.length != 2 ||
+          members.any((member) => member is! String) ||
+          !members.contains(ownerAccountId)) {
+        continue;
+      }
+      final other = members.firstWhere((member) => member != ownerAccountId);
+      if (!enabledAis.contains(other)) continue;
+      result[id] = Set<String>.unmodifiable({ownerAccountId, other as String});
+    }
+    return Map<String, Set<String>>.unmodifiable(result);
   }
 
   static Map<String, Object?> _encodeCachedConversations(
@@ -2617,6 +2822,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _ownAiLoaded = prepared.ownAiAccounts.isNotEmpty;
     _ownAiNotice = null;
     _ownAiDirectorySynced = false;
+    _directConversationAccounts = prepared.stickyDirectAccounts;
     _controllersReady = true;
     _rebuildOfflineSessions();
   }
@@ -2653,6 +2859,57 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _offlineWorld = owner == null || persistence == null
         ? null
         : _createOfflineWorld(persistence, owner);
+    _rebuildStickyRepositories();
+  }
+
+  /// Every enabled own AI gets a restored sticky partition, so a relaunch can
+  /// replay a persisted clear queue even before its board is opened. The
+  /// repositories hold no decrypted rows until read.
+  void _rebuildStickyRepositories() {
+    _offlineSticky.clear();
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    if (persistence == null || owner == null) return;
+    final generation = _generation;
+    for (final ai in _ownAiAccounts) {
+      if (ai.disabled) continue;
+      final repo = _createOfflineSticky(
+        persistence,
+        owner,
+        ai.accountId,
+        generation,
+      );
+      if (repo != null) _offlineSticky[ai.accountId] = repo;
+    }
+  }
+
+  OfflineStickyRepository? _createOfflineSticky(
+    ClientPersistence persistence,
+    String owner,
+    String aiAccountId,
+    int generation,
+  ) {
+    try {
+      return OfflineStickyRepository(
+        storage: persistence,
+        accountId: owner,
+        aiAccountId: aiAccountId,
+        api: () => StickyApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+        isAllowed: () =>
+            _current(generation) &&
+            authenticated &&
+            !_sessionRejected &&
+            !locked &&
+            !_switching &&
+            connectedAccountId == owner &&
+            _activeOwnAi(aiAccountId),
+      );
+    } catch (_) {
+      // A corrupt/unopenable partition is an honest local gap; the page shows
+      // its failed state rather than taking the whole shell down.
+      return null;
+    }
   }
 
   OfflineMomentsRepository? _createOfflineMoments(
@@ -2706,6 +2963,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _dropOfflineSessions() {
     _offlineMoments = null;
     _offlineWorld = null;
+    _offlineSticky.clear();
+    // Keep the owner+own-AI fixed member proof across a lock so an offline
+    // unlock can still show the cached canonical chat banner. It contains ids
+    // only, never正文; logout/account switch replaces it from the prepared
+    // account snapshot in _publishSnapshot.
     _discardVoiceRecording();
     _discardFlashTranscriptState();
   }
@@ -2934,6 +3196,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (groups is! List || directs is! List) {
         throw const FormatException('宿主会话列表响应无效');
       }
+      _directConversationAccounts = _directAccountsById(directs);
+      await _cacheStickyDirectMembers();
       final conversations = mapConversations(groups: groups, directs: directs);
       final previous = _cachedConversations;
       _conversations = conversations;
@@ -2988,6 +3252,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // account switch mid-flush cannot publish into the next session.
       final momentsAtStart = _offlineMoments;
       final worldAtStart = _offlineWorld;
+      final stickyAtStart = Map<String, OfflineStickyRepository>.of(
+        _offlineSticky,
+      );
       try {
         await momentsAtStart?.flush();
       } on FormatException {
@@ -3010,6 +3277,28 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       if (!_canSync(generation, epoch) ||
           !identical(_offlineWorld, worldAtStart) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      // Replay each account+AI clear queue once. A conflict is handled inside
+      // the repository (pull host latest, never force-retry); here we only keep
+      // transient failures for the next refresh and never mark the shell
+      // offline for a local cache problem.
+      for (final sticky in stickyAtStart.values) {
+        if (!_canSync(generation, epoch) ||
+            !_offlineSticky.containsValue(sticky) ||
+            !identical(connection, sessionConnection)) {
+          return;
+        }
+        try {
+          await sticky.flush();
+        } on FormatException {
+          // Corrupt partition fails closed; the queue stays untouched.
+        } catch (_) {
+          // Transient failures keep the durable queue for a later refresh.
+        }
+      }
+      if (!_canSync(generation, epoch) ||
           !identical(connection, sessionConnection)) {
         return;
       }
@@ -3406,6 +3695,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final credentials = _credentials;
       if (credentials != null) await _saveAndroidOwnAiDirectory(credentials);
       await _cacheOwnAiDirectory();
+      await _cacheStickyDirectMembers();
       return true;
     } catch (_) {
       // A failed directory check is not evidence of ownership changes. Keep
@@ -3461,6 +3751,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // The street cache only holds self + own-AI villas; a new ownership
     // snapshot changes which villas an offline street may include.
     _rebuildOfflineWorld();
+    // A new ownership snapshot also establishes the exact set of canonical
+    // sticky partitions; removed/disabled AI rows lose access immediately.
+    _rebuildStickyRepositories();
   }
 
   void _ownAiFailure(
@@ -3693,6 +3986,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         unawaited(_saveAndroidOwnAiDirectory(credentials));
       }
       await _cacheOwnAiDirectory();
+      await _cacheStickyDirectMembers();
     } catch (error) {
       _ownAiFailure(error, generation, session);
     }
@@ -3768,6 +4062,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _publishOwnAi(rows);
         _ownAiDirectorySynced = true;
         await _cacheOwnAiDirectory();
+        await _cacheStickyDirectMembers();
       }
     } catch (error) {
       if (error is HostRequestException &&
@@ -4899,6 +5194,7 @@ class _PreparedSnapshot {
     this.conversations,
     this.pendingAttachments,
     this.ownAiAccounts,
+    this.stickyDirectAccounts,
   );
   final ClientPersistence storage;
   final ClientShellController shell;
@@ -4917,4 +5213,9 @@ class _PreparedSnapshot {
   /// offline world cache only knows which villas are the owner's own through
   /// this list; it is never another account's data.
   final List<ShellOwnedAi> ownAiAccounts;
+
+  /// Restored encrypted owner+own-AI fixed member pairs, used only to prove the
+  /// canonical sticky chat banner offline. Friend/other-AI pairs are never
+  /// persisted or restored.
+  final Map<String, Set<String>> stickyDirectAccounts;
 }
