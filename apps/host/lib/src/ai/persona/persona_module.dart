@@ -7,6 +7,17 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import 'persona_service.dart';
+import 'reply_policy.dart';
+import 'skipped_messages.dart';
+
+/// 人格相关服务在同一事务边界下的组合：当前 operator 的人格、回不回配置与
+/// 略过记录。所有权/身份校验由 [PersonaModule] 的认证边界与各服务的同事务查询
+/// 共同完成。
+typedef _PersonaScope = ({
+  SqlitePersonaService persona,
+  PersonaReplyPolicyService replyPolicy,
+  SkippedMessagesStore skips,
+});
 
 /// Explicit owner configuration only; no model/self-iteration or memory routes.
 class PersonaModule extends HostModule {
@@ -34,8 +45,7 @@ class PersonaModule extends HostModule {
 
   Future<HostResponse> _handle(
     HostRequest request,
-    Future<HostResponse> Function(SqlitePersonaService service, AiId ai)
-    action, {
+    Future<HostResponse> Function(_PersonaScope scope, AiId ai) action, {
     Set<String> allowedQuery = const {},
   }) async {
     final current = await authenticate(request);
@@ -55,13 +65,23 @@ class PersonaModule extends HostModule {
     if (request.query.keys.any((key) => !allowedQuery.contains(key))) {
       return _bad();
     }
+    final persona = SqlitePersonaService.forOwner(
+      ownerId: current.accountId,
+      actorAccountId: current.accountId,
+      database: database,
+      cipher: cipher,
+      clock: clock,
+    );
     return action(
-      SqlitePersonaService.forOwner(
-        ownerId: current.accountId,
-        actorAccountId: current.accountId,
-        database: database,
-        cipher: cipher,
-        clock: clock,
+      (
+        persona: persona,
+        replyPolicy: PersonaReplyPolicyService(persona: persona),
+        skips: SkippedMessagesStore.forOwner(
+          ownerId: current.accountId,
+          database: database,
+          cipher: cipher,
+          clock: clock,
+        ),
       ),
       ai,
     );
@@ -132,16 +152,41 @@ class PersonaModule extends HostModule {
       ? int.tryParse(value)
       : null;
 
+  Future<HostResponse> _replyPolicyView(_PersonaScope scope, AiId ai) async {
+    final view = await scope.replyPolicy.read(ai);
+    if (view case Err<ReplyPolicyView>(:final failure)) {
+      return HostResponse.failure(failure);
+    }
+    final streak = await scope.skips.currentStreak(ai);
+    if (streak case Err<int>(:final failure)) {
+      return HostResponse.failure(failure);
+    }
+    return HostResponse.ok(view.value.withStreak(streak.value).toJson());
+  }
+
+  Map<String, Object?> _skippedPage(SkippedMessagesPage page) => {
+    'items': [for (final item in page.items) item.toJson()],
+    'total': page.total,
+  };
+
+  /// True when this GET handler received a body it must reject.
+  bool _hasBody(HostRequest request) {
+    final length = request.headers['content-length'];
+    return request.body != null ||
+        (length != null && int.tryParse(length) != 0) ||
+        request.headers.containsKey('transfer-encoding');
+  }
+
   @override
   void mount(Router router) {
     router.get(
       Routes.aiPersonaHistory,
-      (request) => _handle(request, (service, ai) async {
+      (request) => _handle(request, (scope, ai) async {
         final after = _decimal(request.query['afterVersion'], 0);
         final limit = _decimal(request.query['limit'], 50);
         if (after == null || limit == null) return _bad();
         return HostResponse.fromResult(
-          await service.historyPage(ai, afterVersion: after, limit: limit),
+          await scope.persona.historyPage(ai, afterVersion: after, limit: limit),
           (page) => {
             'changes': page.changes.map(_historyChange).toList(),
             'nextAfterVersion': page.nextAfterVersion,
@@ -152,7 +197,7 @@ class PersonaModule extends HostModule {
 
     router.post(
       Routes.aiPersonaRevert,
-      (request) => _handle(request, (service, ai) async {
+      (request) => _handle(request, (scope, ai) async {
         final json = _body(request, const {
           'changeId',
           'expectedVersion',
@@ -169,7 +214,7 @@ class PersonaModule extends HostModule {
           return _bad();
         }
         return HostResponse.fromResult(
-          await service.revert(
+          await scope.persona.revert(
             ai,
             id,
             expectedVersion: version,
@@ -182,26 +227,35 @@ class PersonaModule extends HostModule {
 
     router.get(
       Routes.aiPersona,
-      (request) => _handle(request, (service, ai) async {
-        return HostResponse.fromResult(await service.current(ai), _card);
+      (request) => _handle(request, (scope, ai) async {
+        return HostResponse.fromResult(await scope.persona.current(ai), _card);
       }),
     );
 
     router.post(
       Routes.aiPersonaInitialize,
-      (request) => _handle(request, (service, ai) async {
-        final json = _body(request, const {'p0', 'p1', 'p2'});
-        if (json == null || json.length != 3) return _bad();
+      (request) => _handle(request, (scope, ai) async {
+        final json = _body(request, const {'p0', 'p1', 'p2', 'v2'});
+        if (json == null || json.length < 3) return _bad();
         final p0 = _map(json['p0'], nullable: false);
         final p1 = _map(json['p1'], nullable: false);
         final p2 = _map(json['p2'], nullable: false);
         if (p0 == null || p1 == null || p2 == null) return _bad();
-        final result = await service.initialize(
+        final PersonaCardV2? v2;
+        try {
+          v2 = json.containsKey('v2')
+              ? PersonaCardV2.fromJson(json['v2'])
+              : null;
+        } on FormatException {
+          return _bad();
+        }
+        final result = await scope.persona.initialize(
           ai,
           initial: PersonaLayers(
             p0: p0.cast<String, String>(),
             p1: p1.cast<String, String>(),
             p2: p2.cast<String, String>(),
+            v2: v2,
           ),
         );
         return HostResponse.fromResult(result, _card);
@@ -211,7 +265,7 @@ class PersonaModule extends HostModule {
     router.add(
       'PATCH',
       Routes.aiPersona,
-      (request) => _handle(request, (service, ai) async {
+      (request) => _handle(request, (scope, ai) async {
         final json = _body(request, const {
           'expectedVersion',
           'reason',
@@ -226,7 +280,7 @@ class PersonaModule extends HostModule {
             reason is! String ||
             rawDiff is! Map ||
             rawDiff.keys.any(
-              (key) => !const {'p0', 'p1', 'p2'}.contains(key),
+              (key) => !const {'p0', 'p1', 'p2', 'v2'}.contains(key),
             )) {
           return _bad();
         }
@@ -237,9 +291,23 @@ class PersonaModule extends HostModule {
         final p1 = layer('p1');
         final p2 = layer('p2');
         if (p0 == null || p1 == null || p2 == null) return _bad();
-        final result = await service.edit(
+        final PersonaCardV2? v2;
+        try {
+          v2 = rawDiff.containsKey('v2') && rawDiff['v2'] != null
+              ? PersonaCardV2.fromJson(rawDiff['v2'])
+              : null;
+        } on FormatException {
+          return _bad();
+        }
+        final result = await scope.persona.edit(
           ai,
-          PersonaDiff(p0: p0, p1: p1, p2: p2),
+          PersonaDiff(
+            p0: p0,
+            p1: p1,
+            p2: p2,
+            v2: v2,
+            replaceV2: rawDiff.containsKey('v2'),
+          ),
           expectedVersion: version,
           reason: reason,
         );
@@ -249,18 +317,103 @@ class PersonaModule extends HostModule {
 
     router.put(
       Routes.aiPersonaLock,
-      (request) => _handle(request, (service, ai) async {
+      (request) => _handle(request, (scope, ai) async {
         final json = _body(request, const {'expectedVersion', 'locked'});
         if (json == null || json.length != 2) return _bad();
         final version = json['expectedVersion'];
         final locked = json['locked'];
         if (version is! int || version < 1 || locked is! bool) return _bad();
-        final result = await service.lock(
+        final result = await scope.persona.lock(
           ai,
           locked: locked,
           expectedVersion: version,
         );
         return HostResponse.fromResult(result, (change) => _change(ai, change));
+      }),
+    );
+
+    // v2.1 §4：回不回开关（persona card v2.reply，同一 CAS/历史）。
+    router.get(
+      Routes.aiReplyPolicy,
+      (request) => _handle(request, (scope, ai) async {
+        if (_hasBody(request)) return _bad();
+        return _replyPolicyView(scope, ai);
+      }),
+    );
+
+    router.put(
+      Routes.aiReplyPolicy,
+      (request) => _handle(request, (scope, ai) async {
+        final json = _body(request, const {
+          'policy',
+          'forceAfterSkips',
+          'expectedRevision',
+        });
+        if (json == null || json.length < 2 || json.length > 3) return _bad();
+        final rawPolicy = json['policy'];
+        final revision = json['expectedRevision'];
+        final rawForce = json['forceAfterSkips'];
+        if (rawPolicy is! String ||
+            revision is! int ||
+            revision < 1 ||
+            (json.containsKey('forceAfterSkips') && rawForce is! bool)) {
+          return _bad();
+        }
+        final ReplyPolicy policy;
+        try {
+          policy = ReplyPolicy.parse(rawPolicy);
+        } on FormatException {
+          return _bad();
+        }
+        final current = await scope.replyPolicy.read(ai);
+        if (current case Err<ReplyPolicyView>(:final failure)) {
+          return HostResponse.failure(failure);
+        }
+        // Absent forceAfterSkips keeps the current value (PATCH-style body).
+        final force = rawForce is bool
+            ? rawForce
+            : current.value.forceAfterSkips;
+        // Idempotent PUT: identical current value at the expected revision is a
+        // success without a new persona version/history entry.
+        if (current.value.revision == revision &&
+            current.value.policy == policy &&
+            current.value.forceAfterSkips == force) {
+          return _replyPolicyView(scope, ai);
+        }
+        final written = await scope.replyPolicy.write(
+          ai,
+          policy: policy,
+          forceAfterSkips: force,
+          expectedRevision: revision,
+        );
+        if (written case Err<ReplyPolicyView>(:final failure)) {
+          return HostResponse.failure(failure);
+        }
+        return _replyPolicyView(scope, ai);
+      }),
+    );
+
+    // v2.1 §4：她略过的消息（judge 模式下每一条都可见、可清空）。
+    router.get(
+      Routes.aiSkippedMessages,
+      (request) => _handle(request, (scope, ai) async {
+        final limit = _decimal(request.query['limit'], 50);
+        if (limit == null || limit < 1 || limit > 100) return _bad();
+        return HostResponse.fromResult(
+          await scope.skips.list(ai, limit: limit),
+          _skippedPage,
+        );
+      }, allowedQuery: const {'limit'}),
+    );
+
+    router.delete(
+      Routes.aiSkippedMessages,
+      (request) => _handle(request, (scope, ai) async {
+        if (_hasBody(request)) return _bad();
+        return HostResponse.fromResult(
+          await scope.skips.clear(ai),
+          (cleared) => {'cleared': cleared},
+        );
       }),
     );
   }

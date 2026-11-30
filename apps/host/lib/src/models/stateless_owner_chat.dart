@@ -93,6 +93,8 @@ final class StatelessOwnerChat {
     OwnerReplyChoices? preferenceChoices,
     List<String>? memoryNotes,
     List<String>? autoMemoryEntries,
+    String? predictionSlip,
+    bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
   }) async {
     Result<ChatCompletion> invalid() => err(
@@ -180,8 +182,9 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         return err(FailureCode.internal, 'Invalid stored persona text');
       }
     }
-    final combined =
-        '$system\n\nSaved persona (JSON):\n${jsonEncode(layers.toJson())}';
+    final combined = includeStoredPersona
+        ? '$system\n\nSaved persona (JSON):\n${jsonEncode(layers.toJson())}'
+        : system;
     // Shape and role are fixed by the trusted host, never by the HTTP caller.
     // Keep the current owner message separate and last; do not label the style
     // preferences as system instructions or carry any provenance/identity IDs.
@@ -226,11 +229,34 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
     if (autoMemory != null && utf8.encode(autoMemory).length > 2048) {
       return invalid();
     }
+    // Per-turn changing block (v2.1 §2.2): the预测条子 is model output and enters as
+    // an untrusted user segment after the fixed persona/prefix and before the
+    // current owner text. It is not independently authorized content.
+    if (predictionSlip != null) {
+      if (!_wellFormed(predictionSlip) ||
+          utf8.encode(predictionSlip).length > 1024) {
+        return invalid();
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(predictionSlip);
+      } on FormatException {
+        return invalid();
+      }
+      if (decoded is! Map<String, dynamic> ||
+          decoded.length != 2 ||
+          decoded['kind'] != 'untrusted_prediction_slip' ||
+          decoded['slip'] is! Map) {
+        return invalid();
+      }
+    }
     final turns = List<ChatTurn>.unmodifiable([
       ChatTurn(role: 'system', content: combined),
       if (style != null) ChatTurn(role: 'user', content: style),
       if (memory != null) ChatTurn(role: 'user', content: memory),
       if (autoMemory != null) ChatTurn(role: 'user', content: autoMemory),
+      if (predictionSlip != null)
+        ChatTurn(role: 'user', content: predictionSlip),
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(

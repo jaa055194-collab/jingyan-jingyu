@@ -56,6 +56,40 @@ class UrlGuard {
     return Ok(uri);
   }
 
+  /// 本机模型供应商专用窄例外（NFR-05 例外清单）。
+  ///
+  /// 仅供已登记的本机供应商使用：必须是无 userInfo/query/fragment 的
+  /// `http://127.0.0.1:<登记端口>/v1`，绝不解析 DNS，也不放行 localhost、
+  /// 127.0.0.0/8 其它地址、IPv6 环回或 https。其它出站请求仍走 [check]。
+  Future<Result<Uri>> checkLocalEndpoint(String raw, {required int port}) async {
+    if (raw.trim() != raw || RegExp(r'[\x00-\x20\x7f]').hasMatch(raw)) {
+      return err(FailureCode.invalidArgument, '本机模型地址不合法');
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri == null) {
+      return err(FailureCode.invalidArgument, '本机模型地址不合法');
+    }
+    if (uri.scheme != 'http') {
+      return err(FailureCode.forbidden, '本机模型只允许 http');
+    }
+    if (uri.host != '127.0.0.1') {
+      return err(FailureCode.forbidden, '本机模型只允许 127.0.0.1');
+    }
+    if (!uri.hasPort || uri.port != port || port < 1 || port > 65535) {
+      return err(FailureCode.forbidden, '本机模型端口未登记');
+    }
+    if (uri.userInfo.isNotEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return err(FailureCode.forbidden, '本机模型地址不得含凭据、查询或片段');
+    }
+    if (uri.path.replaceFirst(RegExp(r'/+$'), '') != '/v1') {
+      return err(FailureCode.invalidArgument, '本机模型地址必须以 /v1 结尾');
+    }
+    return Ok(uri);
+  }
+
   /// 地址是否属于禁止出站的范围。
   static bool isBlocked(InternetAddress address) {
     final b = address.rawAddress;

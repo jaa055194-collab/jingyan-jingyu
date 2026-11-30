@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
@@ -32,12 +33,20 @@ class OwnerPersonaCard {
     this.aiProfileId,
     this.version,
     this.locked,
-    Map<String, Map<String, String>> layers,
-  ) : layers = Map.unmodifiable(layers);
+    Map<String, Map<String, String>> layers, {
+    this.v2,
+    this.v2Json,
+  }) : layers = Map.unmodifiable(layers);
   final String aiProfileId;
   final int version;
   final bool locked;
   final Map<String, Map<String, String>> layers;
+
+  /// 可选的人格卡 v2 共享模型（`layers.v2`）；旧卡为 null。
+  final PersonaCardV2? v2;
+
+  /// 同一 v2 对象的原始 JSON，供编辑表单整块回填/透传；旧卡为 null。
+  final Map<String, Object?>? v2Json;
 }
 
 class OwnerModelBinding {
@@ -133,7 +142,12 @@ class OwnerAiReadinessApi {
         _bad();
       }
       final rawLayers = _object(json['layers']);
-      _exact(rawLayers, const {'p0', 'p1', 'p2'});
+      if (!['p0', 'p1', 'p2'].every(rawLayers.containsKey) ||
+          rawLayers.keys.any(
+            (key) => !const {'p0', 'p1', 'p2', 'v2'}.contains(key),
+          )) {
+        _bad();
+      }
       final layers = <String, Map<String, String>>{};
       for (final name in ['p0', 'p1', 'p2']) {
         final raw = _object(rawLayers[name]);
@@ -152,8 +166,27 @@ class OwnerAiReadinessApi {
         }
         layers[name] = Map.unmodifiable(layer);
       }
+      PersonaCardV2? v2;
+      Map<String, Object?>? v2Json;
+      if (rawLayers.containsKey('v2')) {
+        final raw = _object(rawLayers['v2']);
+        try {
+          v2 = PersonaCardV2.fromJson(raw);
+        } on FormatException {
+          _bad();
+        }
+        if (utf8.encode(jsonEncode(raw)).length > 64 * 1024) _bad();
+        v2Json = Map.unmodifiable(raw);
+      }
       return _present(
-        OwnerPersonaCard._(identity.profileId, version, locked, layers),
+        OwnerPersonaCard._(
+          identity.profileId,
+          version,
+          locked,
+          layers,
+          v2: v2,
+          v2Json: v2Json,
+        ),
       );
     },
     retryAuthentication: retryAuthentication,

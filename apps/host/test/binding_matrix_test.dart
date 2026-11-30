@@ -395,7 +395,7 @@ void main() {
       migrations: migrations,
     );
     scopes();
-    expect(await db.schemaVersion(), 502);
+    expect(await db.schemaVersion(), 616);
     expect((await alice.resolve(ai, chat)).value.model, 'durable');
     expect((await alice.clear(ai, chat)).isOk, isTrue);
     expect(

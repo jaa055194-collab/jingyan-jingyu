@@ -5,13 +5,29 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../../storage/database.dart';
 
 enum LifeActivity {
-  sleeping, waking, washing, cooking, eating, reading, writing, daydreaming,
-  tidying, wateringPlants, lookingOutside, listeningToMusic, bathing,
-  writingDiary, waitingForYou,
+  sleeping,
+  waking,
+  washing,
+  cooking,
+  eating,
+  reading,
+  writing,
+  daydreaming,
+  tidying,
+  wateringPlants,
+  lookingOutside,
+  listeningToMusic,
+  bathing,
+  writingDiary,
+  waitingForYou,
 }
+
 enum LifeLocation { home, neighborhood, friendsHome, villa }
+
 enum LifeMood { calm, happy, sad, tired, focused, curious, neutral }
+
 enum LifePresence { available, busy, away, offline }
+
 enum LifeRecordKind { activity, gap }
 
 final class LifeState {
@@ -48,11 +64,8 @@ final class LifeRecord {
   final DateTime? gapStart;
 }
 
-typedef LifeRuleSelector = LifeState Function(
-  AiId ai,
-  DateTime now,
-  LifeState? previous,
-);
+typedef LifeRuleSelector =
+    LifeState Function(AiId ai, DateTime now, LifeState? previous);
 
 /// Durable rule-only 60-second heartbeat. No model, proactive, or timer calls.
 final class LifeEngine {
@@ -77,7 +90,11 @@ final class LifeEngine {
 
   static Duration _checkThreshold(Duration value) {
     if (value < const Duration(seconds: 60)) {
-      throw ArgumentError.value(value, 'gapThreshold', 'must be at least 60 seconds');
+      throw ArgumentError.value(
+        value,
+        'gapThreshold',
+        'must be at least 60 seconds',
+      );
     }
     return value;
   }
@@ -87,14 +104,18 @@ final class LifeEngine {
     final now = _clock.now();
     try {
       return await _db.transaction((tx) async {
-        if (!await _identity(tx, ai)) return err(FailureCode.notFound, 'AI not found');
+        if (!await _identity(tx, ai)) {
+          return err(FailureCode.notFound, 'AI not found');
+        }
         final row = (await tx.query(
           'SELECT * FROM life_state WHERE owner_id=? AND ai_profile_id=?',
           [_ownerId, ai.value],
         )).firstOrNull;
         final previous = row == null ? null : _state(row);
         if (row != null) {
-          final lastHeartbeat = DateTime.parse(row['last_heartbeat_at'] as String);
+          final lastHeartbeat = DateTime.parse(
+            row['last_heartbeat_at'] as String,
+          );
           if (!now.isAfter(lastHeartbeat)) return const Ok(null);
           final elapsed = now.difference(lastHeartbeat);
           if (elapsed > _gapThreshold) {
@@ -103,16 +124,37 @@ final class LifeEngine {
               '''INSERT INTO activity_log
 (id,owner_id,ai_profile_id,kind,at,gap_start)
 VALUES (?,?,?,?,?,?)''',
-              [gap, _ownerId, ai.value, 'gap', now.toIso8601String(), lastHeartbeat.toIso8601String()],
+              [
+                gap,
+                _ownerId,
+                ai.value,
+                'gap',
+                now.toIso8601String(),
+                lastHeartbeat.toIso8601String(),
+              ],
             );
             await tx.execute(
               'UPDATE life_state SET last_heartbeat_at=?,last_activity_at=? WHERE owner_id=? AND ai_profile_id=?',
-              [now.toIso8601String(), now.toIso8601String(), _ownerId, ai.value],
+              [
+                now.toIso8601String(),
+                now.toIso8601String(),
+                _ownerId,
+                ai.value,
+              ],
             );
-            return Ok(LifeRecord(id: gap, ai: ai, kind: LifeRecordKind.gap,
-              at: now, gapStart: lastHeartbeat));
+            return Ok(
+              LifeRecord(
+                id: gap,
+                ai: ai,
+                kind: LifeRecordKind.gap,
+                at: now,
+                gapStart: lastHeartbeat,
+              ),
+            );
           }
-          final lastActivity = DateTime.parse(row['last_activity_at'] as String);
+          final lastActivity = DateTime.parse(
+            row['last_activity_at'] as String,
+          );
           if (now.difference(lastActivity) < const Duration(seconds: 60)) {
             await tx.execute(
               'UPDATE life_state SET last_heartbeat_at=? WHERE owner_id=? AND ai_profile_id=?',
@@ -128,8 +170,19 @@ VALUES (?,?,?,?,?,?)''',
           '''INSERT INTO activity_log
 (id,owner_id,ai_profile_id,kind,at,activity,location,energy,mood,presence,focus)
 VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
-          [id, _ownerId, ai.value, 'activity', now.toIso8601String(), state.activity.name,
-            state.location.name, state.energy, state.mood.name, state.presence.name, state.focus],
+          [
+            id,
+            _ownerId,
+            ai.value,
+            'activity',
+            now.toIso8601String(),
+            state.activity.name,
+            state.location.name,
+            state.energy,
+            state.mood.name,
+            state.presence.name,
+            state.focus,
+          ],
         );
         await tx.execute(
           '''INSERT INTO life_state
@@ -139,10 +192,28 @@ ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
 last_heartbeat_at=excluded.last_heartbeat_at,last_activity_at=excluded.last_activity_at,
 activity=excluded.activity,location=excluded.location,energy=excluded.energy,
 mood=excluded.mood,presence=excluded.presence,focus=excluded.focus''',
-          [_ownerId, ai.value, now.toIso8601String(), now.toIso8601String(), state.activity.name,
-            state.location.name, state.energy, state.mood.name, state.presence.name, state.focus],
+          [
+            _ownerId,
+            ai.value,
+            now.toIso8601String(),
+            now.toIso8601String(),
+            state.activity.name,
+            state.location.name,
+            state.energy,
+            state.mood.name,
+            state.presence.name,
+            state.focus,
+          ],
         );
-        return Ok(LifeRecord(id: id, ai: ai, kind: LifeRecordKind.activity, at: now, state: state));
+        return Ok(
+          LifeRecord(
+            id: id,
+            ai: ai,
+            kind: LifeRecordKind.activity,
+            at: now,
+            state: state,
+          ),
+        );
       });
     } on FormatException {
       return err(FailureCode.internal, 'Invalid stored life state');
@@ -151,13 +222,21 @@ mood=excluded.mood,presence=excluded.presence,focus=excluded.focus''',
     }
   }
 
-  Future<Result<List<LifeRecord>>> recentActivity(AiId ai, {int limit = 50}) async {
+  Future<Result<List<LifeRecord>>> recentActivity(
+    AiId ai, {
+    int limit = 50,
+  }) async {
     if (limit < 1 || limit > 100) {
-      return err(FailureCode.invalidArgument, 'limit must be between 1 and 100');
+      return err(
+        FailureCode.invalidArgument,
+        'limit must be between 1 and 100',
+      );
     }
     try {
       return await _db.transaction((tx) async {
-        if (!await _identity(tx, ai)) return err(FailureCode.notFound, 'AI not found');
+        if (!await _identity(tx, ai)) {
+          return err(FailureCode.notFound, 'AI not found');
+        }
         final rows = await tx.query(
           '''SELECT * FROM activity_log
 WHERE owner_id=? AND ai_profile_id=? ORDER BY at DESC,id DESC LIMIT ?''',
@@ -176,7 +255,9 @@ WHERE owner_id=? AND ai_profile_id=? ORDER BY at DESC,id DESC LIMIT ?''',
   Future<Result<LifeState?>> currentState(AiId ai) async {
     try {
       return await _db.transaction((tx) async {
-        if (!await _identity(tx, ai)) return err(FailureCode.notFound, 'AI not found');
+        if (!await _identity(tx, ai)) {
+          return err(FailureCode.notFound, 'AI not found');
+        }
         final row = (await tx.query(
           'SELECT * FROM life_state WHERE owner_id=? AND ai_profile_id=?',
           [_ownerId, ai.value],
@@ -188,14 +269,16 @@ WHERE owner_id=? AND ai_profile_id=? ORDER BY at DESC,id DESC LIMIT ?''',
     }
   }
 
-  Future<bool> _identity(Tx tx, AiId ai) async => (await tx.query(
-    '''SELECT p.id FROM ai_profile p
+  Future<bool> _identity(Tx tx, AiId ai) async =>
+      (await tx.query(
+        '''SELECT p.id FROM ai_profile p
 JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
 JOIN ai_operator o ON o.ai_id=a.id
 JOIN account owner ON owner.id=o.operator_id AND owner.kind='human' AND owner.disabled=0
 WHERE p.id=? AND o.operator_id=?''',
-    [ai.value, _ownerId],
-  )).length == 1;
+        [ai.value, _ownerId],
+      )).length ==
+      1;
 
   LifeState _state(Map<String, Object?> row) => LifeState(
     activity: LifeActivity.values.byName(row['activity'] as String),
@@ -214,12 +297,17 @@ WHERE p.id=? AND o.operator_id=?''',
       kind: kind,
       at: DateTime.parse(row['at'] as String),
       state: kind == LifeRecordKind.activity ? _state(row) : null,
-      gapStart: kind == LifeRecordKind.gap ? DateTime.parse(row['gap_start'] as String) : null,
+      gapStart: kind == LifeRecordKind.gap
+          ? DateTime.parse(row['gap_start'] as String)
+          : null,
     );
   }
 
   void _validateState(LifeState state) {
-    if (state.energy < 0 || state.energy > 100 || state.focus < 0 || state.focus > 100) {
+    if (state.energy < 0 ||
+        state.energy > 100 ||
+        state.focus < 0 ||
+        state.focus > 100) {
       throw ArgumentError('Life state values must be between 0 and 100');
     }
   }

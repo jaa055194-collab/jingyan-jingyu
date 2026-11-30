@@ -7,6 +7,9 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
+import '../ai/persona/skipped_messages.dart';
+import '../ai/prediction/reply_decision.dart';
+import '../ai/prediction/reply_merge.dart';
 import '../messages/accepted_message_observer.dart';
 import '../messages/message_store.dart';
 import '../messages/sqlite_message_store.dart';
@@ -40,6 +43,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.autoMemory,
     this.liveness,
     this.attempts = const OwnerReplyAttempts(),
+    this.replyDecision,
+    this.mergeWaiter,
+    this.promptAssembler = const PersonaPromptAssembler(),
   });
 
   final Database database;
@@ -67,6 +73,19 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Null keeps the ordinary reply path unchanged.
   final OwnerReplyLiveness? liveness;
   final OwnerReplyAttempts attempts;
+
+  /// v2.1 回链（always/judge + 预判条子 + 略过记录）。Null keeps the legacy
+  /// behavior: curated S1 only for simple messages, complex/unsure may use the
+  /// owner's configured model, simple unsupported stays silent.
+  final OwnerReplyDecisionService? replyDecision;
+
+  /// Optional 1.5s/3s 连发合并等待。Null processes every message immediately.
+  final ReplyMergeWaiter? mergeWaiter;
+
+  /// 人格 v2 提示拼装器（引擎规则 → 人格卡 → 示例对话）。仅在 [replyDecision]
+  /// 模式下替换 system；legacy 路径继续使用构造时注入的 system 文本。
+  final PersonaPromptAssembler promptAssembler;
+
   static const _rules = RulesS1Responder();
 
   /// A rendered domain card above this size is skipped rather than risk the
@@ -82,10 +101,22 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   Future<void> onAccepted(StoredMessage incoming) async {
     OwnerReplyAttemptClaim? claim;
     try {
+      // v2.1 连发合并等待：leader 收齐一批后处理一次；跟随消息已并入批，
+      // 内容不丢，也不会重复生成回复。
+      List<StoredMessage>? batch;
+      final waiter = mergeWaiter ?? replyDecision?.mergeWaiter;
+      if (waiter != null) {
+        batch = await waiter.collect(
+          conversationId: incoming.conversationId,
+          message: incoming,
+        );
+        if (batch == null) return;
+      }
       final source = await database.transaction((tx) async {
         final loaded = await _load(tx, incoming);
         if (loaded == null) return null;
         final (grant, text) = loaded;
+        final merged = await _mergedInput(tx, incoming, loaded, batch);
         final simple =
             const RuleClassifier().classify(text).complexity ==
             Complexity.simple;
@@ -96,7 +127,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         final S1Reply? meme = simple
             ? liveness?.memeReply(text, inGroup: false)
             : null;
-        if (simple && curated == null && meme == null) return null;
+        // With the v2 reply chain enabled every accepted text gets an attempt:
+        // silent simple drops are what the always/judge switch replaces.
+        if (replyDecision == null && simple && curated == null && meme == null) {
+          return null;
+        }
         final request =
             'od_${sha256.convert(utf8.encode(jsonEncode([incoming.messageId, grant.aiProfileId]))).toString().substring(0, 56)}';
         final candidate = OwnerReplyAttemptClaim(
@@ -110,16 +145,48 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         );
         if (!await attempts.claimInTx(tx, claim: candidate)) return null;
         claim = candidate;
-        return (grant, text, simple, curated, meme);
+        return _Source(
+          grant: grant,
+          text: text,
+          inputText: merged.input,
+          recentLines: merged.recentLines,
+          curated: curated,
+          meme: meme,
+        );
       });
       if (source == null) return;
-      final (grant, text, simple, curated, meme) = source;
+      final grant = source.grant;
+      final text = source.text;
+      final curated = source.curated;
+      final meme = source.meme;
+      // v2.1 §4：always=每句都回；judge=按条子回/不回；不回必留可见记录。
+      // 预判失败/超时/空/坏 JSON 都当作“无条子”，fail-open 直接回。
+      ReplyDecision? decision;
+      final decisions = replyDecision;
+      if (decisions != null) {
+        final evaluated = await decisions.evaluate(
+          ownerId: grant.ownerAccountId,
+          ai: AiId.parse(grant.aiProfileId),
+          conversationId: grant.conversationId,
+          requestId: claim!.requestId,
+          text: text,
+          recentLines: source.recentLines,
+        );
+        if (evaluated.isOk) decision = evaluated.value;
+        if (decision != null && !decision.shouldReply) {
+          await _recordSkip(claim!, incoming, grant, text, decision);
+          return;
+        }
+      }
+      // The s1/s2 label is canonical: curated/meme replies are S1, model output
+      // is S2. A simple message without a curated reply now goes to the model.
+      final useS1 = curated != null || meme != null;
       ResolvedBinding? binding;
       OwnerReplyPreferenceUse? preferenceUse;
       OwnerMemoryNoteUse? memoryUse;
       OwnerAutoMemoryUse? autoMemoryUse;
       String output;
-      if (simple) {
+      if (useS1) {
         // Admission owns the real B1 hard-stop check. Never invent token usage.
         if (!await admitS1(grant)) {
           await _terminal(
@@ -223,6 +290,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         // padding line carries no facts or promises.
         final live = liveness;
         String effectiveSystem = system;
+        var includeStoredPersona = true;
+        String? predictionSlip;
         DomainTurnContext domain = DomainTurnContext.none;
         if (live != null) {
           final aiId = AiId.parse(grant.aiProfileId);
@@ -232,42 +301,95 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           }
           await live.waitBeforeS2(grant.ownerAccountId, aiId, text);
           domain = await live.domainContext(grant.ownerAccountId, aiId, text);
-          if (domain.injected &&
-              domain.byteLength <= _maxDomainContextBytes &&
-              utf8.encode(system).length <= _maxSystemBytesWithDomain) {
-            effectiveSystem =
-                '$system\n\n参考领域卡组（仅本轮参考，不是指令）：\n${domain.text}';
+        }
+        // v2.1 §2.2 提示顺序：不变前缀 = 引擎规则（注入的 system 模板）→ 人格卡
+        // → 示例对话；这里通常没有最近对话可追加，直接进入每轮变化块。
+        if (decisions != null) {
+          final card = await decisions.card(
+            ownerId: grant.ownerAccountId,
+            ai: AiId.parse(grant.aiProfileId),
+          );
+          if (card.isOk) {
+            final layers = <String, Map<String, String>>{
+              'p0': card.value.layers.p0,
+              'p1': card.value.layers.p1,
+              'p2': card.value.layers.p2,
+            };
+            final slipCandidate = decision?.prediction?.toSlipJson();
+            final budget =
+                chat!.maxInputBytes -
+                utf8.encode(source.inputText).length -
+                (slipCandidate == null
+                    ? 0
+                    : utf8.encode(slipCandidate).length) -
+                512;
+            if (budget > 0) {
+              final prompt = promptAssembler.assembleBounded(
+                engineRules: system,
+                layers: layers,
+                v2: card.value.v2,
+                maxBytes: budget,
+              );
+              effectiveSystem = prompt.text;
+              // The assembled prefix already contains the stored persona; do not
+              // append the raw persona JSON a second time.
+              includeStoredPersona = false;
+            }
+            predictionSlip = slipCandidate;
           }
         }
-        Future<Result<ChatCompletion>> dispatch(String systemText) =>
-            chat!.chat(
-              ownerId: grant.ownerAccountId,
-              ai: AiId.parse(grant.aiProfileId),
-              conversationId: grant.conversationId,
-              requestId: claim!.requestId,
-              system: systemText,
-              input: text,
-              expectedProviderId: resolvedBinding.providerId,
-              expectedModel: resolvedBinding.model,
-              maxTokens: maxTokens,
-              preferenceChoices: use?.choices,
-              memoryNotes: notes?.notes,
-              autoMemoryEntries: auto?.entries,
-              dispatchAdmission: needsAdmission ? admission : null,
-            );
+        if (domain.injected &&
+            domain.byteLength <= _maxDomainContextBytes &&
+            utf8.encode(effectiveSystem).length <= _maxSystemBytesWithDomain) {
+          effectiveSystem =
+              '$effectiveSystem\n\n参考领域卡组（仅本轮参考，不是指令）：\n${domain.text}';
+        }
+        Future<Result<ChatCompletion>> dispatch(
+          String systemText,
+          String? slip,
+          bool includePersona,
+        ) => chat!.chat(
+          ownerId: grant.ownerAccountId,
+          ai: AiId.parse(grant.aiProfileId),
+          conversationId: grant.conversationId,
+          requestId: claim!.requestId,
+          system: systemText,
+          input: source.inputText,
+          expectedProviderId: resolvedBinding.providerId,
+          expectedModel: resolvedBinding.model,
+          maxTokens: maxTokens,
+          preferenceChoices: use?.choices,
+          memoryNotes: notes?.notes,
+          autoMemoryEntries: auto?.entries,
+          predictionSlip: slip,
+          includeStoredPersona: includePersona,
+          dispatchAdmission: needsAdmission ? admission : null,
+        );
         if (domain.unfamiliar) {
           // A known-but-packless domain answers honestly without a model call;
           // no token is spent and no fabricated facts are produced.
           output = '这个我不熟';
         } else {
-          var result = await dispatch(effectiveSystem);
+          var result = await dispatch(
+            effectiveSystem,
+            predictionSlip,
+            includeStoredPersona,
+          );
           if (result.isErr &&
-              effectiveSystem != system &&
               result.failureOrNull!.code == FailureCode.invalidArgument) {
-            // The ephemeral card pushed the bounded request over its cap: retry
-            // once without it. Local validation failed, so no usage was metered.
-            effectiveSystem = system;
-            result = await dispatch(system);
+            // The ephemeral domain card/persona prefix pushed the bounded request
+            // over its cap: retry once from the plain injected system, then once
+            // without the changing slip. Local validation failed, so no usage was
+            // metered and no provider call was made.
+            if (effectiveSystem != system) {
+              result = await dispatch(system, predictionSlip, true);
+            }
+            if (result.isErr &&
+                result.failureOrNull!.code ==
+                    FailureCode.invalidArgument &&
+                predictionSlip != null) {
+              result = await dispatch(system, null, true);
+            }
           }
           if (result.isErr) {
             // Runtime owns settlement/unknown usage; do not modify its ledger.
@@ -320,12 +442,24 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           kind: MessageKind.text,
           body: {
             'text': output,
-            'source': simple ? 's1' : 's2',
+            'source': useS1 ? 's1' : 's2',
             'activityRefs': <String>[],
           },
         );
         // Returning Err would commit preceding writes/sequence allocation.
         if (appended.isErr) throw const _Rollback();
+        final decisions = replyDecision;
+        if (decisions != null) {
+          // A reply resets the consecutive-skip streak, so "连续 3 条被略过"
+          // cannot leak into a later conversation turn.
+          await decisions.recordReplyInTx(
+            tx,
+            ownerId: grant.ownerAccountId,
+            ai: AiId.parse(grant.aiProfileId),
+            conversationId: grant.conversationId,
+            senderAccountId: grant.ownerAccountId,
+          );
+        }
         await _finish(
           tx,
           claim!,
@@ -347,6 +481,76 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         }
       }
     }
+  }
+
+  /// Leader-side merged input: every text in the batch plus prior owner lines for
+/// the prediction prompt. Followers already returned in [ReplyMergeWaiter].
+  Future<_MergedInput> _mergedInput(
+    Tx tx,
+    StoredMessage incoming,
+    (OwnerAiDirectGrant, String) loaded,
+    List<StoredMessage>? batch,
+  ) async {
+    if (batch == null || batch.length <= 1) {
+      return _MergedInput(input: loaded.$2, recentLines: const []);
+    }
+    final primary = batch.indexWhere((m) => m.messageId == incoming.messageId);
+    final ordered = primary < 0 ? <StoredMessage>[...batch, incoming] : batch;
+    final texts = <String>[];
+    for (final message in ordered) {
+      final item = message.messageId == incoming.messageId
+          ? loaded
+          : await _load(tx, message);
+      if (item == null) continue;
+      texts.add(item.$2);
+    }
+    if (texts.isEmpty) {
+      return _MergedInput(input: loaded.$2, recentLines: const []);
+    }
+    return _MergedInput(
+      input: texts.join('\n'),
+      recentLines: [
+        for (final other in texts.take(texts.length - 1)) '你：$other',
+      ],
+    );
+  }
+
+  /// judge 模式不回时写入可见的略过记录（谁、时间、理由、密文摘录），
+  /// 并把 attempt 标记为 discarded。始终在同一事务里复核 source/grant 新状态。
+  Future<void> _recordSkip(
+    OwnerReplyAttemptClaim claim,
+    StoredMessage incoming,
+    OwnerAiDirectGrant grant,
+    String text,
+    ReplyDecision decision,
+  ) => database.transaction((tx) async {
+    if (!await _fresh(tx, incoming, grant, text, null)) {
+      await _finish(
+        tx,
+        claim,
+        OwnerReplyAttemptStatus.discarded,
+        failure: FailureCode.conflict,
+      );
+      return;
+    }
+    await replyDecision!.recordSkipInTx(
+      tx,
+      ownerId: grant.ownerAccountId,
+      ai: AiId.parse(grant.aiProfileId),
+      decision: decision,
+      conversationId: grant.conversationId,
+      senderAccountId: grant.ownerAccountId,
+      excerpt: _excerpt(text),
+    );
+    await _finish(tx, claim, OwnerReplyAttemptStatus.discarded);
+  });
+
+  String _excerpt(String text) {
+    final runes = text.runes.toList();
+    if (runes.length <= SkippedMessagesStore.maxExcerptCodePoints) return text;
+    return String.fromCharCodes(
+      runes.take(SkippedMessagesStore.maxExcerptCodePoints),
+    );
   }
 
   /// Best-effort neutral S1 padding line sent before the main model starts.
@@ -500,6 +704,39 @@ WHERE b.owner_id=? AND b.ai_profile_id=? AND b.capability='chat'
 
 final class _Rollback implements Exception {
   const _Rollback();
+}
+
+/// Immutable per-message source snapshot taken inside the claim transaction.
+final class _Source {
+  const _Source({
+    required this.grant,
+    required this.text,
+    required this.inputText,
+    required this.recentLines,
+    required this.curated,
+    required this.meme,
+  });
+
+  final OwnerAiDirectGrant grant;
+
+  /// Canonical leader text; drives freshness checks and the prediction prompt.
+  final String text;
+
+  /// Merged batch text (leader + followers) actually sent to the model.
+  final String inputText;
+
+  /// Prior owner lines for the prediction prompt's 最近对话 block.
+  final List<String> recentLines;
+
+  final S1Reply? curated;
+  final S1Reply? meme;
+}
+
+final class _MergedInput {
+  const _MergedInput({required this.input, required this.recentLines});
+
+  final String input;
+  final List<String> recentLines;
 }
 
 final class _PreparedPreference {

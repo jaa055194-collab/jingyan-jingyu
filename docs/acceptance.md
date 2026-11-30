@@ -362,6 +362,7 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 | 统一提议收件箱首片 | FR-56；AC-28 局部；口径 C-3 | Migration 612；`ProposalInboxService`（聚合关于我提议/日记分享/约定候选，逐条同意/拒绝，过期惰性失效并审计，跨 owner 404）；3 路由；客户端 `ProposalInboxScreen`（计数/类型/显式裁决） | 宿主 `companion_routes_test` 提议/候选/过期/越权/坏输入 8/8；客户端 `companion_api_test`（9）+ `companion_screen_test`（9）；Android 只读缓存复用 Keystore `ClientPersistence` 并测试离线回退 | **已实现并自动化验证（三类事项切片）**；人格 P0、pending 记忆、朋友圈/生图审批、便利贴、胶囊 AI 时机、主动消息预检未登记；无服务端批量接口；未真机 |
 | Android 离线可读 | 最新需求：安卓尽可能独立运行 | `CompanionCache` 复用 #197 Keystore `ClientPersistence`：GET 成功写本机加密缓存、宿主不可达时回退并标注「离线缓存」；写操作只在连接可用时发起 | `companion_api_test` 离线回退用例；写操作在 `_fromCache` 时 UI 禁用 | **已实现并自动化验证（读缓存）**；离线写队列/双向同步未接入（由 Android 本地优先工单持有）；未真机 |
 
+
 **本表未做/未验证**：真机与真实宿主端到端；真实模型生成日记；真实模型/规则抽取约定；系统通知推送；人格 P0 与 pending 记忆进收件箱；朋友圈分享与 AI 作者审批；农历提醒换算；离线写队列与同步合并。
 
 ## J. 阶段四增量：安卓 3D 世界与朋友圈离线化（2026-11-30，ticket phase-android-offline-world-312764eaa557）
@@ -379,3 +380,20 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 | Before/After 证据 | 交付要求：UI 改动需同场景对比 | headless 截图（412×915、DPR1、浅色、simhei+MaterialIcons，真实 `ClientRuntime` + 合成 loopback 宿主；在线同步过一次→503 离线重启） | `apps/client_flutter/evidence/offline-moments/README.md`、`offline-world/README.md` 与 PNG（SHA-256 记录） | **已提供**（组件级渲染，非真机/模拟器；3D WebView 场景本体为占位） |
 
 **本表未做/未验证**：真机与真实宿主端到端（所有证据为 headless Flutter 渲染 + 回环/真实 SQLite 宿主测试）；3D 场景截图；编辑已发布动态；图片/语音/生成图动态；AI 自主发动态与 operator 审批；结构化 `@自己的 AI`；朋友圈实时增量与删除墓碑；离线点赞/评论队列；好友/他人内容的离线缓存；街区地块跨用户同步；自己的 AI 在其他用户街景可见；旧版宿主兼容（需同版本升级）；全量客户端套件不在 CI（`tool/check.ps1` 不含 client_flutter），本票自行运行并记录。以上缺口不因本表而关闭。
+
+## K. 阶段五增量：人格框架 v2.1（2026-11-30，ticket phase-persona-v21-ab47bcd44251）
+
+> 产品代码基线 `origin/main 58bf0fd`（阶段三语音合并后；本分支已 rebase 到阶段四合并后的 main `fa83b0a`）。本票按 v2.1 四项决定交付纵向首片：默认宿主装配 + 客户端入口 + 自动化测试 + Before/After 证据；不包含最近对话/旧聊天检索/梗注入、日记夜间整理、本地小模型评测集与内置推理运行时，也未真机。
+> 通过定向测试不代表整套产品验收通过；缺口不因本表关闭。
+
+| 项 | 规格 | 实现（合并后） | 本次验证 | 状态与缺口 |
+|---|---|---|---|---|
+| 人格卡 v2 + 模型插座 | v2.1 §1；v2 §2.2/2.3 | 共享 `jingyu_core` 的 `PersonaCardV2`/`PersonaPromptAssembler`；宿主加密卡 `layers.v2`（旧卡兼容、CAS/历史/回滚）、`persona_module` 读写；绑定参数表与适配器（temperature/思考开关/JSON/max_tokens/超时）；客户端人格卡 v2 编辑/导入与设置页 | jingyu_core 11/11；host persona v2 服务/HTTP 测试；适配器参数测试；client persona v2 API/卡测试；Before/After 见 `apps/client_flutter/evidence/phase-persona-v21/` | **已实现并自动化验证（v2 卡与参数子集）**；宿主直回无“最近对话”块；旧聊天检索/梗释义未注入；主聊天后备链未做 |
+| 预判 + 回不回开关 + 略过记录 | v2.1 §1/§4 | `ChatFastReplyPrediction`（b1FastBrain、JSON、1.5s、fail-open）；`OwnerReplyDecisionService`（always/judge、连续 3 条强制回、1.5s/3s 连发合并）；Migration 613 `ai_skipped_messages`；PersonaModule 4 条路由；客户端「回不回」卡与「她略过的消息」页 | 预判解析/超时测试；judge/always/连续略过/合并测试；HTTP 路由/迁移测试；client API/UI 测试；证据同上 | **已实现并自动化验证**；`wait_more` 由 3s 总上限统一约束；合并等待使发送响应最多多等 3s；未真机 |
+| 本机小模型供应商 | v2.1 §1；NFR-05 例外 | Provider `kind=local` + `local_model_configs`（615/616）；`LocalModelService` status/setup/switch/uninstall；`UrlGuard.checkLocalEndpoint` 与 in-process 本机 transport（默认空 allow-list）；客户端本机小模型设置页 | 本地供应商 24/24（负例/切换/卸载/owner 隔离）；url_guard 例外测试；client API/页面测试 | **已实现并自动化验证**；不内置推理运行时/权重下载，需本机运行 OpenAI 兼容服务；状态不主动探活；本地路由操作最早注册 AI；模型目录发现仍走云 worker |
+| 主动消息可调/自改/可见 | v2.1 §2 | Migration 619 历史表 + 当前行 actor/changedAt/dailyLimit；`OwnerModelProactive` 自改护栏、确定性自动触发（两天无回应降频、有回应回升）、history/revert；客户端主动消息卡（来源/历史/一键改回） | 自改/护栏/回滚/可见字段测试；courtesy 上限/未回不发测试；legacy proactive 29 项不回归；client API/UI 测试 | **已实现并自动化验证**；自动自调为确定性规则（非模型自由决策）；未真机 |
+| 她的日常 + 街景 | v2.1 §3；v2 §4.2 | Migration 617（scheduler_state/详情/爱好/presence）+618（小事/跟进）；`LifeScheduler`（每早模型排日程、失败退规则、过午重排、关机 gap）、`LifePresenceBridge`；客户端生活页与街景「她的状态」卡 | 日程/回退/重排/gap/细节幂等/爱好/跟进测试；presence 映射/离线测试；client life API/页面/street3d 测试 | **已实现并自动化验证**；v1 3D 协议无公共街道空间（街区/朋友家/别墅为符号 spaceId，3D 不绘制、卡片如实说明）；b0Life 额度不足退纯规则；未真机 |
+| Android 独立运行 | 用户明确要求保持 | 新增客户端 UI 在未连接宿主时进入明确不可用/离线态；直连路径改用共享人格 v2 拼装（旧卡逐字节不变），离线/待同步/5 轮历史语义未改 | 直连人格 v2 测试 4/4 + 既有 android_private_ai 回归；基线/候选 debug APK 构建与 AVD 离线启动冒烟见证据 README | **已实现并自动化/模拟器验证**；未真机，未在真机验证音频/性能 |
+
+**本票未做/未验证**：真机、真实模型 Provider 的预判/生活/主动消息端到端；最近对话块与旧聊天检索/梗注入；日记夜间整理；本地小模型评测集；内置推理运行时/权重下载；主聊天模型后备链；3D 公共街道空间协议；以上缺口不因本表而关闭。
+

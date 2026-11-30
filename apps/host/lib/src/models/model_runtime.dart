@@ -1,5 +1,6 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../security/guarded_http.dart';
 import '../security/process_http.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
@@ -21,14 +22,25 @@ final class ModelRuntime {
     required UrlGuard urlGuard,
     required Clock clock,
     required OpenAiCompatibleChatAdapter adapter,
+    OpenAiCompatibleChatAdapter? localAdapter,
+    bool allowLocalEndpoints = false,
+    Duration localTransportTimeout = const Duration(seconds: 15),
+    int localTransportMaxResponseBytes = 4 * 1024 * 1024,
   }) : _db = db,
        _cipher = cipher,
        _guard = urlGuard,
        _clock = clock,
-       _adapter = adapter;
+       _adapter = adapter,
+       _localAdapter = localAdapter,
+       _allowLocalEndpoints = allowLocalEndpoints,
+       _localTransportTimeout = localTransportTimeout,
+       _localTransportMaxResponseBytes = localTransportMaxResponseBytes;
 
   /// Production composition: deployer supplies both trusted absolute paths.
-  /// Each outbound request runs through the bounded guarded worker process.
+  /// Each outbound cloud request runs through the bounded guarded worker process.
+  /// Local-model requests use a separate in-process guarded transport restricted
+  /// to the current owner's registered loopback ports (the worker rejects all
+  /// loopback addresses by design; see NFR-05 exception list).
   factory ModelRuntime.withProcess({
     required Database db,
     required ColumnCipher cipher,
@@ -52,6 +64,9 @@ final class ModelRuntime {
         autoUncompress: true,
       ).request,
     ),
+    allowLocalEndpoints: true,
+    localTransportTimeout: timeout,
+    localTransportMaxResponseBytes: maxResponseBytes,
   );
 
   final Database _db;
@@ -59,6 +74,36 @@ final class ModelRuntime {
   final UrlGuard _guard;
   final Clock _clock;
   final OpenAiCompatibleChatAdapter _adapter;
+  final OpenAiCompatibleChatAdapter? _localAdapter;
+  final bool _allowLocalEndpoints;
+  final Duration _localTransportTimeout;
+  final int _localTransportMaxResponseBytes;
+
+  /// Builds a per-call local adapter whose loopback allow-list is exactly the
+  /// current owner's enabled `local_model_configs` ports. Default is empty, so
+  /// an unregistered owner gets no local exception at all.
+  Future<OpenAiCompatibleChatAdapter?> _localAdapterFor(String ownerId) async {
+    if (_localAdapter != null) return _localAdapter;
+    if (!_allowLocalEndpoints) return null;
+    final table = await _db.query(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'local_model_configs'",
+    );
+    if (table.isEmpty) return null;
+    final rows = await _db.query(
+      'SELECT DISTINCT endpoint_port FROM local_model_configs WHERE owner_id = ? AND enabled = 1',
+      [ownerId],
+    );
+    final ports = {for (final row in rows) row['endpoint_port'] as int};
+    if (ports.isEmpty) return null;
+    return OpenAiCompatibleChatAdapter(
+      GuardedHttpTransport(
+        timeout: _localTransportTimeout,
+        maxResponseBytes: _localTransportMaxResponseBytes,
+        autoUncompress: true,
+        allowedLocalPorts: ports,
+      ),
+    );
+  }
 
   Future<Result<ChatCompletion>> chat({
     required String ownerId,
@@ -79,6 +124,7 @@ final class ModelRuntime {
     if (config case Err<BudgetConfigurationView>(:final failure)) {
       return Err(failure);
     }
+    final localAdapter = await _localAdapterFor(ownerId);
     return ModelGateway.forOwner(
       ownerId: ownerId,
       db: _db,
@@ -88,6 +134,7 @@ final class ModelRuntime {
       dayForClock: (clock) =>
           BudgetDay.fromClock(clock, offsetMinutes: config.value.offsetMinutes),
       adapter: _adapter,
+      localAdapter: localAdapter,
     ).chat(
       ai,
       turns,

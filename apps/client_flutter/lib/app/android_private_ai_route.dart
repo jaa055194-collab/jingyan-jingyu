@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/chat/android_private_ai_screen.dart';
@@ -156,23 +157,54 @@ Future<PrivateAiProfile> _loadProfile(
     }
   }
   final p0 = card.layers['p0']!;
-  final p1 = card.layers['p1']!;
-  final p2 = card.layers['p2']!;
-  String line(String name, Map<String, String> layer) =>
-      '$name：${layer.entries.map((entry) => '${entry.key}=${entry.value}').join('；')}';
   return (
     profileId: identity.profileId,
     personaName: p0['name'] ?? p0['称呼'] ?? ai.displayName,
-    personaText: [
-      line('P0 核心', p0),
-      line('P1 风格', p1),
-      line('P2 情绪', p2),
-    ].join('\n'),
+    personaText: privateAiPersonaPrompt(card.layers, card.v2),
     personaVersion: card.version,
     model: chatBinding?.model,
     endpoint: endpoint,
   );
 }
+
+/// The system persona block the Android direct-chat path sends to the phone's
+/// configured model.
+///
+/// Legacy cards (`v2 == null`) and v2 cards without a voice block keep the
+/// exact historical three-line text, byte for byte. When the card has
+/// `voice.samples/habits/avoid`, the shared [PersonaPromptAssembler] builds the
+/// persona block instead: neutral engine rules, then p0/p1/p2, the voice
+/// habits/avoid list and the example conversation.
+///
+/// The direct path always replies (it never runs the host prediction or judge
+/// machinery), so the assembled `reply` is pinned to `always`; `life` and
+/// `proactive` never enter this prompt.
+String privateAiPersonaPrompt(
+  Map<String, Map<String, String>> layers,
+  PersonaCardV2? v2,
+) {
+  String line(String name, Map<String, String> layer) =>
+      '$name：${layer.entries.map((entry) => '${entry.key}=${entry.value}').join('；')}';
+  final legacy = [
+    line('P0 核心', layers['p0']!),
+    line('P1 风格', layers['p1']!),
+    line('P2 情绪', layers['p2']!),
+  ].join('\n');
+  final voice = v2?.voice;
+  if (voice == null) return legacy;
+  return const PersonaPromptAssembler().assemble(
+    engineRules: _directEngineRules,
+    layers: layers,
+    v2: PersonaCardV2(
+      voice: voice,
+      reply: const PersonaReplyV2(policy: ReplyPolicy.always),
+    ),
+  );
+}
+
+/// The direct path has no host engine-prompt template; keep this block neutral
+/// and free of any tone or persona content.
+const _directEngineRules = '你是用户本人的 AI 伙伴。请保持下面的人格设定与说话方式，用自然的中文聊天。';
 
 Future<String?> _loadBehavior(
   ClientRuntime runtime,

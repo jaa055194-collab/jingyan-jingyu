@@ -112,6 +112,7 @@ final class GuardedHttpTransport {
     this.timeout = const Duration(seconds: 15),
     this.maxResponseBytes = 4 * 1024 * 1024,
     this.autoUncompress = false,
+    this.allowedLocalPorts = const <int>{},
   }) : _resolve = resolver ?? InternetAddress.lookup,
        _securityContext = securityContext,
        _connector = connector {
@@ -125,6 +126,13 @@ final class GuardedHttpTransport {
   final PinnedConnector _connector;
   final Duration timeout;
   final int maxResponseBytes;
+
+  /// 本机模型窄例外：仅当目标为字面量 `http://127.0.0.1:<port>/...` 且端口
+  /// 属于该集合时才跳过“拒绝环回”检查。集合由生产装配按当前 owner 已登记的
+  /// `local_model_configs` 注入；默认空集 = 全部拒绝。localhost 别名、https、
+  /// 127.0.0.0/8 其它地址、IPv6 环回和重定向仍然拒绝。该例外不绕过
+  /// `UrlGuard.checkLocalEndpoint`，后者在网关调用时还会再校验登记端口。
+  final Set<int> allowedLocalPorts;
 
   /// Opt-in transparent decompression for providers that always gzip (PR#93
   /// diagnosis). Default stays false so production responses are never silently
@@ -152,17 +160,34 @@ final class GuardedHttpTransport {
         return err(FailureCode.forbidden, '拒绝不安全的请求 URL');
       }
       final host = uri.host.toLowerCase();
-      if (host == 'localhost' || host.endsWith('.localhost')) {
+      final literal = InternetAddress.tryParse(host);
+      // Only a literal 127.0.0.1 target on an explicitly allowed registered
+      // port may bypass the loopback rejection. Everything else keeps the
+      // original policy, including localhost aliases and other 127/8 hosts.
+      final localAllowed =
+          uri.scheme == 'http' &&
+          host == '127.0.0.1' &&
+          literal != null &&
+          allowedLocalPorts.contains(uri.port);
+      if (!localAllowed &&
+          (host == 'localhost' || host.endsWith('.localhost'))) {
         return err(FailureCode.forbidden, '拒绝本机地址');
       }
-      final literal = InternetAddress.tryParse(host);
-      final addresses = literal == null ? await _resolve(host) : [literal];
+      if (localAllowed &&
+          (uri.hasQuery ||
+              uri.userInfo.isNotEmpty ||
+              uri.authority.contains('@'))) {
+        return err(FailureCode.forbidden, '拒绝不安全的请求 URL');
+      }
+      final addresses = localAllowed
+          ? [literal]
+          : (literal == null ? await _resolve(host) : [literal]);
       // A timed-out DNS operation may complete later, but must never connect.
       if (finished) throw const _RequestExpired();
       if (addresses.isEmpty) {
         return err(FailureCode.unavailable, 'DNS 无结果');
       }
-      if (addresses.any(UrlGuard.isBlocked)) {
+      if (!localAllowed && addresses.any(UrlGuard.isBlocked)) {
         return err(FailureCode.forbidden, '拒绝私有、环回或保留地址');
       }
       final pinned = addresses.first;

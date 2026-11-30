@@ -13,11 +13,16 @@ import '../../net/companion_api.dart';
 import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/goals_api.dart';
+import '../../net/life_api.dart';
 import '../../net/lifecycle_api.dart';
+import '../../net/local_model_api.dart';
 import '../../net/own_ai_api.dart';
 import '../../platform/native_platform.dart';
 import '../../net/ai_config_write_api.dart';
 import '../../net/model_diagnostics_api.dart';
+import '../../net/persona_v2_api.dart';
+import '../../net/reply_policy_api.dart';
+import '../../net/skipped_messages_api.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_auto_memory_api.dart';
@@ -48,6 +53,8 @@ import '../lifecycle/backup_file_preview.dart';
 import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
+import '../life/life_screen.dart';
+import '../model_center/local_model_settings_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../search/search_screen.dart';
@@ -230,6 +237,7 @@ class SettingsScreen extends StatelessWidget {
     final direct = connection == null ? null : OwnerAiDirectApi(connection);
     final catalog = connection == null ? null : ModelDiagnosticsApi(connection);
     final history = connection == null ? null : PersonaHistoryApi(connection);
+    final personaV2Api = connection == null ? null : PersonaV2Api(connection);
     final androidDetails =
         androidAi == null ||
             connection == null ||
@@ -260,6 +268,31 @@ class SettingsScreen extends StatelessWidget {
               retryAuthentication: false,
             ),
       readPersonaHistory: history?.read,
+      // v2.1：回不回开关、略过消息、人格卡 v2 读写、她的生活入口（仅追加可选注入）。
+      replyPolicy: connection == null ? null : ReplyPolicyApi(connection),
+      skippedMessages: connection == null
+          ? null
+          : SkippedMessagesApi(connection),
+      personaV2Load: personaV2Api?.loadV2,
+      personaV2Save: personaV2Api?.saveV2,
+      onOpenLife: connection == null || runtime == null
+          ? null
+          : (profileId, aiLabel) {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => LifeScreen(
+                    api: LifeApi(
+                      connection,
+                      cache: CompanionCache(runtime.storage),
+                    ),
+                    aiProfileId: profileId,
+                    aiDisplayName: aiLabel,
+                    sessionContext: () => runtime.ownAiSessionContext,
+                    sessionChanges: runtime,
+                  ),
+                ),
+              );
+            },
       replyPreferences: connection == null
           ? null
           : OwnerReplyPreferencesApi(connection),
@@ -1110,6 +1143,35 @@ class SettingsScreen extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAiConfig(context),
+            ),
+            ListTile(
+              key: const Key('open-local-model'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.memory_outlined),
+              title: const Text('本机小模型'),
+              subtitle: const Text(
+                '预判默认 deepseek-flash；可登记并切换到本机 OpenAI 兼容模型，'
+                '更换/卸载只改绑定，卸载后回退原绑定。需在本机运行兼容服务。',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                final runtime = model;
+                final connection =
+                    runtime is ClientRuntime &&
+                        runtime.authenticated &&
+                        !runtime.locked
+                    ? runtime.connection
+                    : null;
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LocalModelSettingsScreen(
+                      api: connection == null
+                          ? null
+                          : LocalModelApi(connection),
+                    ),
+                  ),
+                );
+              },
             ),
             const Divider(height: 32),
             const JySectionHeader(title: '创作与陪伴'),
