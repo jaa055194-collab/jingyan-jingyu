@@ -64,7 +64,10 @@ void main() {
       );
       // M3：成功提示使用 bundle 名而非文件名，且不暗示插件已在运行。
       expect(find.textContaining('已保存插件：示例插件'), findsOneWidget);
-      expect(find.textContaining('运行适配器接入前不会运行'), findsOneWidget);
+      expect(
+        find.text('已保存插件：示例插件（本地安装完成，当前平台尚未接入运行适配器）'),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 5));
     });
 

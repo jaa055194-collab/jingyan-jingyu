@@ -1,0 +1,210 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/status_panel.dart';
+import 'plugin_page_gateway.dart';
+import 'plugin_runtime_controller.dart';
+import 'plugin_webview_android.dart';
+
+/// 页面插件运行页：Android WebView + 现有沙箱会话 + 页面能力网关。
+///
+/// 页面只从已暂存的包目录加载；会话启动后由现有 [PluginSandboxSession]
+/// 负责权限、限流和 JSON-RPC 编解码。能力范围见 [PluginPageGateway]。
+class PluginPageScreen extends StatefulWidget {
+  const PluginPageScreen({super.key, required this.target});
+
+  final PluginPageTarget target;
+
+  @override
+  State<PluginPageScreen> createState() => _PluginPageScreenState();
+}
+
+class _PluginPageScreenState extends State<PluginPageScreen>
+    with WidgetsBindingObserver {
+  late String _title = widget.target.bundle.name;
+  PluginWebViewController? _controller;
+  StreamSubscription<String>? _messages;
+  StreamSubscription<PluginWebViewFailure>? _failures;
+  PluginSandbox? _sandbox;
+  PluginSandboxSession? _session;
+  PluginWebViewFailure? _failure;
+  final List<String> _pendingMessages = <String>[];
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _controller;
+    if (controller == null) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      unawaited(controller.pause());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(controller.resume());
+    }
+  }
+
+  void _attach(PluginWebViewController controller) {
+    if (_disposed) return;
+    _controller = controller;
+    _messages = controller.messages.listen(_onMessage);
+    _failures = controller.failures.listen(_onFailure);
+    unawaited(_openSession(controller));
+  }
+
+  Future<void> _openSession(PluginWebViewController controller) async {
+    final target = widget.target;
+    final gateway = PluginPageGateway(
+      bundleId: target.bundle.bundleId,
+      pluginId: target.entry.id,
+      platform: Platform.isAndroid ? 'android' : 'windows',
+      onTitle: _setTitle,
+      onClose: _close,
+      onToast: _toast,
+    );
+    final sandbox = PluginSandbox();
+    try {
+      final session = await sandbox.open(
+        policy: target.launch.policy,
+        channel: _SandboxChannel(controller),
+        gateway: gateway,
+      );
+      if (_disposed) {
+        await sandbox.closeAll();
+        return;
+      }
+      _sandbox = sandbox;
+      _session = session;
+      final pending = List<String>.of(_pendingMessages);
+      _pendingMessages.clear();
+      for (final raw in pending) {
+        unawaited(_handleRaw(session, raw));
+      }
+    } on Object catch (error) {
+      if (_disposed) return;
+      setState(() {
+        _failure = PluginWebViewFailure(
+          PluginWebViewFailureKind.badConfiguration,
+          '插件页面通道启动失败：$error',
+        );
+      });
+      await sandbox.closeAll();
+    }
+  }
+
+  void _onMessage(String raw) {
+    final session = _session;
+    if (session == null) {
+      if (_pendingMessages.length >= 64) _pendingMessages.removeAt(0);
+      _pendingMessages.add(raw);
+      return;
+    }
+    unawaited(_handleRaw(session, raw));
+  }
+
+  Future<void> _handleRaw(PluginSandboxSession session, String raw) async {
+    try {
+      await session.handleRaw(raw);
+    } on Object {
+      // A stopped session is expected during navigation; a live failure is
+      // already reflected through the native failure channel.
+    }
+  }
+
+  void _onFailure(PluginWebViewFailure failure) {
+    if (_disposed || _failure != null) return;
+    setState(() => _failure = failure);
+    unawaited(_sandbox?.closeAll());
+  }
+
+  void _setTitle(String title) {
+    if (!mounted || _disposed) return;
+    setState(() => _title = title);
+  }
+
+  void _close() {
+    if (!mounted || _disposed) return;
+    Navigator.of(context).maybePop();
+  }
+
+  void _toast(String message) {
+    if (!mounted || _disposed) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_messages?.cancel());
+    unawaited(_failures?.cancel());
+    unawaited(_sandbox?.closeAll());
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final failure = _failure;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            key: const Key('plugin-page-close'),
+            tooltip: '关闭插件页',
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+      body: failure != null
+          ? StatusPanel(
+              icon: Icons.error_outline,
+              tone: StatusTone.offline,
+              title: '插件页面无法运行',
+              titleKey: const Key('plugin-page-failure'),
+              detail: failure.detail,
+            )
+          : Platform.isAndroid
+          ? PluginWebViewAndroidView(
+              launch: widget.target.launch,
+              assetRootPath: widget.target.stagedRoot.path,
+              onCreated: _attach,
+            )
+          : const StatusPanel(
+              icon: Icons.devices_other_outlined,
+              tone: StatusTone.offline,
+              title: '当前平台暂不支持运行插件页面',
+              titleKey: Key('plugin-page-unsupported'),
+              detail: '插件页面运行适配器目前只在 Android 提供；'
+                  'Windows 端将在后续批次接入。',
+            ),
+    );
+  }
+}
+
+class _SandboxChannel implements PluginSandboxChannel {
+  _SandboxChannel(this.controller);
+
+  final PluginWebViewController controller;
+
+  @override
+  Future<void> send(String message) => controller.send(message);
+
+  @override
+  Future<void> close() async {
+    controller.dispose();
+  }
+}

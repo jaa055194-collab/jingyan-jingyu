@@ -14,10 +14,10 @@
 
 明确未实现（不得表述为已实现）：
 
-- **WebView / Dart 插件运行适配器与 slot 渲染**：插件包的加载、沙箱策略与能力桥已有纯 Dart 内核（见 [03-plugin-runtime.md](03-plugin-runtime.md)），但 `apps/client_flutter` 尚未实现 Android WebView / Windows WebView2 窗口宿主，也没有把插件注册的插槽渲染到界面。**启用状态只代表管理器状态，不代表插件正在运行。**
-- 私有 Git 拉取、局域网索引、公共在线市场、HMR 热重载、动态生成插件、真实签名验证。
-- 插件配置自动表单（只展示 `configSchema` 是否存在，不生成表单）。
-- 真机实测（按本 ticket 明确跳过，由需求方最后统一提供真机）。
+- **WebView 页面运行已接入（Android B1）**：插件详情页可在启用后运行 WebView 页面；宿主能力目前仅 `host` / `ui.chrome` / `storage`，且 storage 只在会话内有效。见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
+- **仍未实现**：Windows WebView2 适配、宿主 UI slot 渲染（`ui.registerSlot`）、Dart 运行行、Agent/Host 扩展、私有 Git/局域网市场、HMR、动态生成插件、真实签名。
+- **插件配置自动表单**：只展示 `configSchema` 是否存在，不生成表单，运行页也不校验配置值。
+- **真机实测**：按本 ticket 明确跳过，由需求方最后统一提供真机；仓库内只保留模拟器/真机可复跑的集成测试。
 
 ## 2. 界面
 
@@ -36,7 +36,8 @@
 
 顶部概览卡展示：已安装数量、已启用数量、市场条目数量，并给出诚实说明：
 
-> 插件在设备本地管理；WebView / Dart 运行适配器接入前，启用状态不代表插件已在运行。
+> Android：插件在设备本地管理，已可运行 WebView 页面插件；宿主 UI slot 与 Agent 扩展仍待接入。  
+> 未接入运行适配器的平台：启用状态只代表管理器记录，不代表插件正在运行。
 
 两个 Tab：
 
@@ -104,6 +105,12 @@
 | `apps/client_flutter/test/plugin_install_flow_test.dart` | 包预览、权限、确认安装/更新、非法包错误、pre-release 版本更新判定、详情页包文件状态不闪报错。 |
 | `apps/client_flutter/test/plugin_market_screen_test.dart` | 市场空态、加入包（含依赖未装）、从市场安装、移出、sha 不匹配与包文件缺失拒绝。 |
 | `apps/client_flutter/test/settings_plugin_entries_test.dart` | 设置页两个入口可见并可打开插件中心对应 Tab。 |
+| `apps/client_flutter/test/plugin_runtime_staging_test.dart` | 页面插件暂存、复用、越界路径与坏 hash 拒绝。 |
+| `apps/client_flutter/test/plugin_runtime_controller_test.dart` | 页面启动前读取/校验，停用、缺包、无形、坏包和不支持平台的可读失败。 |
+| `apps/client_flutter/test/plugin_page_gateway_test.dart` | 页面最小能力网关：host/ui.chrome/storage、不暴露密钥、未实现能力显式失败。 |
+| `apps/client_flutter/test/plugin_page_screen_test.dart` | 页面宿主的非 Android 诚实不可用状态、标题与关闭动作。 |
+| `apps/client_flutter/test/plugin_details_runtime_action_test.dart` | 启用插件在详情页显示运行动作，点击后进入页面宿主。 |
+| `apps/client_flutter/integration_test/plugin_page_android_test.dart` | Android 真机/模拟器：实际 WebView 加载页面并经桥改标题。 |
 
 验证口径：`flutter analyze` 无问题；上述测试与全量 `flutter test` 通过。UI 改动在 PR 描述中附同一场景、同一视口与主题的 Before/After 实际渲染截图；不把 widget 渲染截图当作真机证据。
 

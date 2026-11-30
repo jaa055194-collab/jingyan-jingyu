@@ -11,22 +11,22 @@
 - **加载**：插件包字节 → 安全校验 → 有界解包 → `PluginBundle` 强类型解析 → 运行期描述（runtime / entry / slots / permissions / configSchema / network）；校验 API 版本、平台、入口文件、配置 schema 与依赖。
 - **管理器**：安装 / 更新 / 启用 / 停用 / 卸载 / 配置；权限审批为硬要求；依赖检查；版本递增检查；状态快照持久化（存储由调用方注入）。
 - **沙箱策略与能力桥**：每个插件独立 origin、固定 CSP、默认禁网；JSON-RPC 2.0 编解码、方法白名单 + scope 校验、消息大小/深度限制、限流、并发上限、调用超时与无正文审计。
+- **Android 页面运行（B1）**：`PluginWebLaunch` 把已校验 WebView 行映射为每 bundle 唯一的私有 HTTPS origin；`apps/client_flutter` 的 `jingyu/plugin_view` 平台视图只从已暂存目录加载，使用 `WebViewAssetLoader`、固定 CSP、禁网、禁下载/新窗口/定位/文件选择并阻断外链导航；页面通过 `JingyuPluginBridge` 接入既有 `PluginSandboxSession`。详见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
 
 ### 1.2 明确未实现（不得当作完整插件系统或 M11 验收）
 
-- **Flutter WebView 平台适配器与 UI**：Android WebView / Windows WebView2 的窗口宿主、导航/下载/DevTools/文件访问/设备权限的实际拦截、slot 渲染层。
-- **安装 UI / 插件管理器 UI / 配置自动表单**。
-- **私有插件市场**（本地目录 / 私有 Git / 局域网索引）。
-- **HMR 热重载**与**动态生成插件**（生成 → 校验 → 用户确认 → 沙箱加载 → 回滚）。
+- **Windows WebView2 平台适配器**：Android 页面宿主已接入；Windows 端仍缺窗口宿主与同等的导航/下载/文件访问/设备权限拦截。
+- **宿主 UI slot 渲染层**：页面插件只能全屏显示；`ui.registerSlot` 尚不支持，会话/侧栏/设置等 slot 未渲染。
+- **配置自动表单、远程市场、HMR 与动态生成插件**：安装 UI 和设备本地私有市场已有，但缺少配置表单、私有 Git/局域网索引、热重载和“生成 → 确认 → 运行 → 回滚”。
 - **真实签名**：当前只有 sha256 完整性校验，能发现包内容与预期哈希不一致，但不证明发布者身份。
-- **preset 组合、JS SDK 包（`@jingyu/plugin-sdk`）**。
+- **preset 组合、公开 JS SDK 包（`@jingyu/plugin-sdk`）**：已有桥协议常量、示例页面和包构建工具，但没有正式发布的 SDK 包。
 - `runtime: dart` 的宿主插件只完成描述、平台与依赖校验；**不提供进程隔离、源码审查或安装执行机制**。
 
 ### 1.3 残余风险（如实记录）
 
-- **WebView 引擎 0day**：CSP、origin 隔离、禁网与导航约束只能降低风险，无法防御 WebView 内核漏洞；真实平台适配器上线前，本切片提供的只是策略数据，不是已生效的隔离。
+- **WebView 引擎 0day**：CSP、origin 隔离、禁网与导航约束只能降低风险，无法防御 WebView 内核漏洞；Android 适配器已按 §5.1 加固，Windows 尚未接入。
 - **宿主 Dart 插件 = 信任其代码**：`runtime: dart` 在宿主进程内运行，拥有全能力；本切片只做声明级校验，不能把“通过加载检查”当作安全背书。
-- **策略与执行分离**：导航、下载、DevTools、文件访问、地理位置等开关由平台适配器落实；纯 Dart 层无法证明它们在双端真实生效。
+- **策略与执行分离**：Android 平台视图已落实当前开关，但 Windows 仍未落实；跨端“插件已安全隔离”的对外表述仍不成立。
 - **`network: host-gateway` 不等于直连**：它表示出站仍须经宿主网关（如 `UrlGuard`），本切片不实现网关，也不扩大任何网络访问范围。
 - **持久化由外层负责**：`PluginManagerStore` 只定义接口；落盘加密、备份、损坏恢复与多进程并发由平台外壳实现。
 - **包完整性不等于来源可信**：sha256 可被篡改者连同包一起替换；可选签名的验证留待后续。
@@ -40,6 +40,10 @@
 | `jingyu_plugin_runtime/lib/src/plugin_loader.dart` | `loadPluginBundle`：包字节 → `PluginBundle` → `LoadedPluginBundle` / `LoadedPluginEntry` 运行期描述。 |
 | `jingyu_plugin_runtime/lib/src/plugin_manager.dart` | `PluginManager`：安装、更新、启停、卸载、配置、权限审批、依赖与持久化快照。 |
 | `jingyu_plugin_runtime/lib/src/plugin_sandbox.dart` | `PluginSandboxPolicy` / `PluginSandboxSession` / `PluginSandbox`：策略生成、JSON-RPC 能力桥、限流、超时、审计。 |
+| `jingyu_plugin_runtime/lib/src/plugin_web_launch.dart` | `PluginWebLaunch`：把已校验 WebView 行映射为私有 HTTPS origin、入口路径、CSP 与平台视图参数。 |
+| `apps/client_flutter/lib/features/plugins/plugin_runtime_staging.dart` | 应用私有暂存：只写已校验包内文件，先写临时目录再 rename。 |
+| `apps/client_flutter/android/.../PluginWebViewPlatformView.kt` | Android `jingyu/plugin_view` 平台视图：`WebViewAssetLoader`、固定 CSP、导航/下载/文件/定位拦截、`JingyuPluginBridge`。 |
+| `apps/client_flutter/lib/features/plugins/plugin_page_screen.dart` | 页面宿主：把原生消息送入既有沙箱会话，接上 `PluginPageGateway` 的最小能力。 |
 | `jingyu_plugin_runtime/lib/jingyu_plugin_runtime.dart` | 统一导出以上三块能力。 |
 
 依赖方向：`jingyu_plugin_runtime` 依赖 `jingyu_core` + `jingyu_protocol` + `jingyu_client_kit`，**不 import Flutter，也不 import `dart:io`**；平台 IO 与 WebView 由调用方注入。
@@ -129,7 +133,7 @@ abstract class PluginManagerStore {
 
 | 字段 | 规则 |
 |---|---|
-| `origin` | `jingyu-plugin://<encoded bundleId>/<encoded pluginId>`；bundleId 先转小写、两段都做 `Uri.encodeComponent`；拒绝空值与 `..`。 |
+| `origin` | 逻辑策略 origin：`jingyu-plugin://<encoded bundleId>/<encoded pluginId>`；Android 平台视图再映射为每 bundle 唯一的 `https://<24 位哈希>.plugin.jingyu.invalid`，只由本机 `WebViewAssetLoader` 从暂存目录应答。 |
 | `csp` | 固定为公开常量 `pluginSandboxCsp`，见 §5.2。 |
 | `permissions` | 取自 `LoadedPluginEntry.permissions`（bundle 分发层字符串 scope，不并入旧 `PluginCapability` 枚举）。 |
 | `allowedMethods` | `PluginBridgeApi.methods` 中 scope 属于 `permissions` 的方法名集合。 |
@@ -265,8 +269,15 @@ Future<void> runPlugin(Uint8List packageBytes) async {
 | `jingyu_plugin_runtime/test/plugin_manager_test.dart` | 安装成功/重复/未审批/权限不足/依赖；多行 bundle；启停依赖；卸载依赖；更新版本/降级/换 id/新增权限；持久化恢复；store 失败回滚；配置序列化；严格快照解析。 |
 | `jingyu_plugin_runtime/test/plugin_sandbox_test.dart` | 允许/拒绝、scope、未知方法、非法 slot、超长消息、畸形 JSON、限流、超时、停止、事件、审计不含参数；origin / CSP / 平台开关默认关闭。 |
 | `jingyu_plugin_runtime/test/plugin_module_e2e_test.dart` | 加载 → 安装 → 沙箱调用 → 持久化恢复全链路；更新只接受更高版本并保留配置；安装失败不进入管理器状态。 |
+| `jingyu_plugin_runtime/test/plugin_web_launch_test.dart` | 私有 HTTPS origin 稳定且按 bundle 隔离、入口路径/参数、非 WebView/缺入口/越界路径拒绝。 |
+| `apps/client_flutter/test/plugin_runtime_staging_test.dart` | 暂存全部文件、复用同 sha、越界路径拒绝、非法哈希不触盘。 |
+| `apps/client_flutter/test/plugin_runtime_controller_test.dart` | 启用、来源选择、停用/缺包/无形/坏包/平台不支持的可解释失败。 |
+| `apps/client_flutter/test/plugin_page_gateway_test.dart` | host/ui.chrome/storage 最小能力、未实现能力显式失败、不暴露密钥。 |
+| `apps/client_flutter/test/plugin_page_screen_test.dart` | 非 Android 诚实不可用状态、标题/关闭动作。 |
+| `apps/client_flutter/test/plugin_details_runtime_action_test.dart` | 启用插件显示运行动作，点击后进入页面宿主。 |
+| `apps/client_flutter/integration_test/plugin_page_android_test.dart` | Android 真机/模拟器：安装真实 bundle → 打开 WebView → 页面经桥改标题 → AppBar 收到。 |
 
-2026-11-28 本工作树实测（Windows）：`jingyu_protocol` 60 项、`jingyu_client_kit` 309 项（含 `plugin_package_extractor_test` 16 项）、`jingyu_plugin_runtime` 127 项（含 `plugin_module_e2e_test` 3 项）测试通过；三包 `dart analyze --fatal-infos` 均无问题。
+2026-12-01 本工作树实测（Windows）：`jingyu_plugin_runtime` 174 项测试通过（含新增 `plugin_web_launch_test`），`dart analyze --fatal-infos` 无问题。`jingyu_protocol` 60 项、`jingyu_client_kit` 309 项沿用 2026-11-28 记录。
 
 运行方式（各包目录内）：
 
@@ -289,10 +300,10 @@ dart test
 | SDK 类型 / `@jingyu/plugin-sdk` | 未实现；当前只有 Dart 侧方法目录常量。 |
 | 单测 | 见 §7。 |
 
-阶段 1 之外、但**不依赖 M11 可先做**的纯逻辑，本切片也提前实现了管理器状态机（对应 v3 阶段 4/6 的前置）与沙箱策略/能力桥（对应 v3 阶段 3 的前置）。真实 Slot 渲染框架（阶段 2）、WebView 沙箱宿主（阶段 3）、管理器 UI/HMR（阶段 4）、私有市场（阶段 5）、动态生成（阶段 6）均未开始，必须等 M11 外壳与后续排期；因此本切片不等于完整 M11 验收，也不等于 v3 全部阶段完成。
+阶段 1 之外，管理器状态机（阶段 4/6 前置）与沙箱策略/能力桥（阶段 3 前置）已提前实现；本切片还接入了 Android 页面宿主，但真实 Slot 渲染（阶段 2）、Windows WebView2（阶段 3）、HMR（阶段 4）、私有 Git/局域网市场（阶段 5）、动态生成（阶段 6）仍未开始。页面宿主沿用既有沙箱会话，但不等于完整 M11 验收或 v3 全部阶段完成。
 
 ## 9. 验证口径与残余缺口
 
 - 验证命令：各包 `dart pub get && dart analyze --fatal-infos && dart test`；仓库级检查由 `tool/check.ps1` 统一执行（Lead 集成时复核）。
-- 通过单元测试只能证明纯 Dart 逻辑与策略数据正确，不能证明：WebView 隔离在 Android/Windows 真机生效、安装 UI 可用、包来源可信、签名验证完成、插件生态完整。
-- 后续接入 WebView 平台适配器时，必须把 §5.1 的平台约束逐项落实并补真机证据；在此之前，任何“插件已安全隔离”的对外表述都不成立。
+- 通过单元测试只能证明纯 Dart 逻辑与策略数据正确；Android 页面适配器必须另跑 `integration_test/plugin_page_android_test.dart` 才能证明真实 WebView 加载和桥往返。Windows 隔离、签名、完整 slot 渲染和插件生态仍未验证。
+- Windows 接入时必须逐项落实 §5.1 的平台约束；Android 已有页面级证据，但“所有插件能力已安全隔离”的表述仍不成立。
