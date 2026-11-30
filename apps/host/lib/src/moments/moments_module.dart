@@ -95,11 +95,13 @@ void mountMomentRoutes(
     final body = request.jsonObject().valueOrNull;
     if (body == null) return invalid();
     const required = {'text', 'visibility'};
-    const allowed = {'text', 'visibility', 'topics'};
+    const allowed = {'text', 'visibility', 'topics', 'clientMomentId'};
     if (!required.every(body.containsKey) ||
         body.keys.any((key) => !allowed.contains(key)) ||
         body['text'] is! String ||
-        body['visibility'] is! String) {
+        body['visibility'] is! String ||
+        (body['clientMomentId'] != null &&
+            body['clientMomentId'] is! String)) {
       return invalid();
     }
     final rawTopics = body['topics'];
@@ -116,6 +118,7 @@ void mountMomentRoutes(
         text: body['text'] as String,
         visibility: body['visibility'] as String,
         topics: topics,
+        clientMomentId: body['clientMomentId'] as String?,
       ),
     );
   });

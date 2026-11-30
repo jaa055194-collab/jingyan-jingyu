@@ -1,0 +1,88 @@
+{
+  "mode": "after",
+  "scenario": "world",
+  "onlineOwnAiCount": 1,
+  "onlineLayoutGets": 3,
+  "onlinePresenceGets": 9,
+  "onlineFriendLists": 1,
+  "storage": {
+    "available": true,
+    "bytes": 1683,
+    "hasMomentsSection": false,
+    "hasWorldSection": true,
+    "hasSelfMoment": false,
+    "hasFriendMoment": false,
+    "hasSelfSpace": true,
+    "hasOwnAiSpace": true,
+    "hasFriendSpace": false,
+    "hasOwnAiDirectory": true
+  },
+  "offlineOwnAiCount": 1,
+  "world": {
+    "momentsFeed": false,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": false,
+    "pendingSyncLabel": false,
+    "showsOwnText": false,
+    "showsEarlierOwnText": false,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": true
+  },
+  "capture-world": {
+    "file": "PRIVATE_LOCAL_PATH_4\\verify\\after/after-world.png",
+    "bytes": 74372,
+    "sha256": "2305a7ade84c150e28406336addc3fbba99ef193ebcb8415b60bc45634275f5f"
+  },
+  "street3d": {
+    "momentsFeed": false,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": true,
+    "pendingSyncLabel": false,
+    "showsOwnText": false,
+    "showsEarlierOwnText": false,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": true,
+    "street3dLoading": false,
+    "worldVillaCard": false
+  },
+  "capture-street3d": {
+    "file": "PRIVATE_LOCAL_PATH_4\\verify\\after/after-street3d.png",
+    "bytes": 14455,
+    "sha256": "d87de13df0c52c514b3ddea875f1a1e402e6efb2b097a10e4cfd276a567a67d9"
+  },
+  "worldAfterStreet": {
+    "momentsFeed": false,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": true,
+    "pendingSyncLabel": false,
+    "showsOwnText": false,
+    "showsEarlierOwnText": false,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": true
+  },
+  "capture-world-warm": {
+    "file": "PRIVATE_LOCAL_PATH_4\\verify\\after/after-world-warm.png",
+    "bytes": 76634,
+    "sha256": "e1a572c041cbcd381718dc387ff86c8d19f6a9caca4e78f8eb792db0faf2d3e7"
+  },
+  "worldVillaEditState": {
+    "pendingText": true,
+    "savedFeedback": true
+  },
+  "capture-world-villa-pending": {
+    "file": "PRIVATE_LOCAL_PATH_4\\verify\\after/after-world-villa-pending.png",
+    "bytes": 78173,
+    "sha256": "0dbab9dec045ca84825a29f704d384172ec17a4a0a7126fcf0c7e299c44811f3"
+  },
+  "pngWritten": 6
+}

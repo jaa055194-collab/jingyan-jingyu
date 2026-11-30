@@ -105,6 +105,12 @@ class _Problem {
     tone: StatusTone.offline,
     canRetry: false,
   );
+  static const offlineCacheEmpty = _Problem(
+    Icons.home_outlined,
+    '本机还没有街区缓存',
+    '离线时只能查看本机加密缓存。先连接宿主读取一次街区，或到「世界」页编辑自己的别墅后再回来。',
+    tone: StatusTone.empty,
+  );
   static const unreachable = _Problem(
     Icons.cloud_off_outlined,
     '暂时连不上宿主',
@@ -158,6 +164,9 @@ class _Problem {
 
   static _Problem forLoadError(Object error) {
     if (error is! HostRequestException) return loadFailed;
+    if (error.failure.details['offlineCacheEmpty'] == true) {
+      return offlineCacheEmpty;
+    }
     return switch (error.failure.code) {
       FailureCode.unauthenticated || FailureCode.forbidden => denied,
       FailureCode.unavailable => unreachable,
@@ -190,6 +199,7 @@ class _Street3DScreenState extends State<Street3DScreen>
   int _loads = 0;
   int _lastT = 0;
   int _failedPolls = 0;
+  final Map<String, int> _sentVersions = {};
   bool _acked = false;
   bool _laidOut = false;
   bool _ready = false;
@@ -322,8 +332,33 @@ class _Street3DScreenState extends State<Street3DScreen>
     final street = _street;
     if (!_acked || _laidOut || street == null) return;
     _laidOut = true;
-    _send(_host.layout(street.spaces));
+    _send(_host.layout(_stampForPage(street.spaces)));
     _startPolling();
+  }
+
+  /// The page only rebuilds a villa when its version strictly increases. Use a
+  /// per-space monotonic display version on every send, including re-sends
+  /// after an edit where the host receipt may equal the draft version.
+  List<Street3DSpace> _stampForPage(List<Street3DSpace> spaces) => [
+    for (final space in spaces) _withMonotonicVersion(space),
+  ];
+
+  Street3DSpace _withMonotonicVersion(Street3DSpace space) {
+    final id = space.layout.spaceId;
+    final display = space.displayVersion ?? 0;
+    final base = space.layout.version > display
+        ? space.layout.version
+        : display;
+    final last = _sentVersions[id] ?? 0;
+    final version = last >= base ? last + 1 : base;
+    _sentVersions[id] = version;
+    return Street3DSpace(
+      layout: space.layout,
+      slot: space.slot,
+      label: space.label,
+      relation: space.relation,
+      displayVersion: version,
+    );
   }
 
   void _startPolling() {
@@ -331,7 +366,10 @@ class _Street3DScreenState extends State<Street3DScreen>
     final street = _street;
     if (_paused || !_laidOut || _problem != null) return;
     if (street == null || street.spaces.isEmpty) return;
+    // Keep the first (or last cached) presence frame, but an offline street has
+    // no live position authority to poll.
     unawaited(_poll());
+    if (street.offline) return;
     _timer = Timer.periodic(widget.presenceInterval, (_) => unawaited(_poll()));
   }
 
@@ -410,21 +448,48 @@ class _Street3DScreenState extends State<Street3DScreen>
       _failedPolls = 0;
       _surfaceKey = UniqueKey();
     });
-    if (_street == null) _load();
+    // A cached street can become live after reconnecting: reload it instead of
+    // rendering the frozen copy forever.
+    final street = _street;
+    if (street == null || street.offline) _load();
   }
 
   String? _bannerText() {
-    if (_failedPolls >= _quietFailures) return '暂时读不到居民的位置，正在重试。';
     final street = _street;
-    if (street == null) return null;
-    if (street.spaces.isEmpty) {
-      return '街区里还没有别墅：自己、自己的 AI 或好友保存房间布局后，别墅会出现在这条街上。';
+    final notes = <String>[];
+    if (street?.offline == true) {
+      final cachedAt = street!.cachedAt;
+      notes.add(
+        cachedAt == null
+            ? '离线：显示本机加密缓存。'
+            : '离线：显示本机加密缓存（上次同步 ${_clockLabel(cachedAt)}）。',
+      );
+      notes.add('居民位置已冻结，联网后恢复实时更新。');
+    } else if (_failedPolls >= _quietFailures) {
+      notes.add('暂时读不到居民的位置，正在重试。');
     }
-    final notes = [
-      if (street.failedSpaces > 0) '有 ${street.failedSpaces} 栋别墅暂时读取失败，没有显示。',
-      if (street.friendsFailed) '好友列表暂时读取失败，好友的别墅没有显示。',
-    ];
+    if (street == null) return notes.isEmpty ? null : notes.join('\n');
+    if (street.pendingVillaSync) notes.add('你的别墅改动待联网同步。');
+    final syncNotice = street.syncNotice;
+    if (syncNotice != null && syncNotice.isNotEmpty) notes.add(syncNotice);
+    if (!street.offline) {
+      if (street.spaces.isEmpty) {
+        notes.add('街区里还没有别墅：自己、自己的 AI 或好友保存房间布局后，别墅会出现在这条街上。');
+      }
+      if (street.failedSpaces > 0) {
+        notes.add('有 ${street.failedSpaces} 栋别墅暂时读取失败，没有显示。');
+      }
+      if (street.friendsFailed) {
+        notes.add('好友列表暂时读取失败，好友的别墅没有显示。');
+      }
+    }
     return notes.isEmpty ? null : notes.join('\n');
+  }
+
+  static String _clockLabel(DateTime at) {
+    final local = at.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(local.hour)}:${two(local.minute)}';
   }
 
   @override

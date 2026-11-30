@@ -314,11 +314,20 @@ class WorldAvatarActive {
   }
 }
 
-/// Read-only world API. No UI, no rendering, no secret handling.
+/// World API: read adapters plus owner-only CAS layout saves.
 class WorldApi {
   WorldApi(this.connection);
 
   final HostConnection connection;
+
+  /// Host `RoomStyle` wire values accepted by the layout endpoint.
+  static const Set<String> _styles = {
+    'seaside',
+    'forest',
+    'modern',
+    'cyber',
+    'chinese_courtyard',
+  };
 
   String _spaceId(String raw) {
     try {
@@ -342,6 +351,118 @@ class WorldApi {
       return WorldSpaceLayout.fromJson(json);
     } on FormatException {
       throw const FormatException('世界布局响应无效');
+    }
+  }
+
+  /// PUT the owner's own space layout with optimistic concurrency.
+  ///
+  /// [expectedVersion] is the version last read from the host; `0` creates the
+  /// first layout. A version mismatch surfaces as [HostRequestException] with
+  /// [FailureCode.conflict] so the caller can reconcile and retry once.
+  /// Authentication is never replayed here: a write may already be applied.
+  Future<WorldSpaceLayout> saveLayout({
+    required String spaceId,
+    required int expectedVersion,
+    required String style,
+    String? mainColor,
+    required List<WorldRoomLayout> rooms,
+  }) async {
+    final id = _spaceId(spaceId);
+    _validateLayoutSave(
+      expectedVersion: expectedVersion,
+      style: style,
+      mainColor: mainColor,
+      rooms: rooms,
+    );
+    try {
+      final json = await connection.request(
+        'PUT',
+        Routes.worldSpaceLayout.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {
+          'expectedVersion': expectedVersion,
+          'style': style,
+          'mainColor': mainColor,
+          'rooms': [
+            for (final room in rooms)
+              {
+                'roomId': room.roomId,
+                'name': room.name,
+                'furniture': [
+                  for (final item in room.furniture)
+                    {
+                      'itemId': item.itemId,
+                      'assetId': item.assetId,
+                      'x': item.x,
+                      'y': item.y,
+                      'z': item.z,
+                      'rotation': item.rotation,
+                    },
+                ],
+              },
+          ],
+        },
+        retryAuthentication: false,
+      );
+      return WorldSpaceLayout.fromJson(json);
+    } on HostRequestException {
+      rethrow;
+    } on FormatException {
+      throw const FormatException('世界布局保存响应无效');
+    }
+  }
+
+  /// Mirrors the host layout validator so bad input never reaches the wire.
+  void _validateLayoutSave({
+    required int expectedVersion,
+    required String style,
+    required String? mainColor,
+    required List<WorldRoomLayout> rooms,
+  }) {
+    if (expectedVersion < 0) {
+      throw const FormatException('期望版本号不能为负数');
+    }
+    if (!_styles.contains(style)) {
+      throw const FormatException('未知的别墅风格');
+    }
+    final color = mainColor;
+    if (color != null && (color.isEmpty || color.length > 32)) {
+      throw const FormatException('主色格式非法');
+    }
+    if (rooms.isEmpty) {
+      throw const FormatException('别墅至少需要一个房间');
+    }
+    final roomIds = <String>{};
+    for (final room in rooms) {
+      if (room.roomId.isEmpty || room.roomId.length > 64) {
+        throw const FormatException('房间标识非法');
+      }
+      if (!roomIds.add(room.roomId)) {
+        throw const FormatException('房间标识重复');
+      }
+      if (room.name.length > 128) {
+        throw const FormatException('房间名称过长');
+      }
+      final itemIds = <String>{};
+      for (final item in room.furniture) {
+        if (item.itemId.isEmpty || item.itemId.length > 64) {
+          throw const FormatException('家具标识非法');
+        }
+        if (!itemIds.add(item.itemId)) {
+          throw const FormatException('家具标识重复');
+        }
+        if (item.assetId.isEmpty || item.assetId.length > 128) {
+          throw const FormatException('家具素材标识非法');
+        }
+        if (!item.x.isFinite ||
+            !item.y.isFinite ||
+            !item.z.isFinite ||
+            !item.rotation.isFinite) {
+          throw const FormatException('家具坐标非法');
+        }
+      }
     }
   }
 

@@ -53,6 +53,8 @@ void main() {
       expect(find.textContaining('尚未接入'), findsOneWidget); // honest 3D-pending
       expect(find.textContaining('各端本地'), findsOneWidget); // per-device model
       expect(find.byKey(const Key('world-open-perf')), findsOneWidget);
+      // Without an injected villa callback the new card stays hidden.
+      expect(find.byKey(const Key('world-villa-card')), findsNothing);
       await tester.tap(find.byKey(const Key('world-open-setup')));
       expect(setup, 1);
     },
@@ -74,6 +76,82 @@ void main() {
     expect(find.textContaining('应用锁已开启'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     model.dispose();
+  });
+
+  testWidgets('my villa card saves the selected style and colour', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 4000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    var calls = 0;
+    String? savedStyle;
+    String? savedColor;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(
+            model: model,
+            onOpenSetup: () {},
+            onSaveVilla: ({required String style, String? mainColor}) async {
+              calls += 1;
+              savedStyle = style;
+              savedColor = mainColor;
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('world-villa-card')), findsOneWidget);
+    expect(find.textContaining('还没有保存过'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('world-villa-style-forest')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('world-villa-color-暮紫')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('world-villa-save')));
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 1);
+    expect(savedStyle, 'forest');
+    expect(savedColor, '#8A7BB8');
+    expect(find.textContaining('已保存到本机'), findsOneWidget);
+  });
+
+  testWidgets('my villa card reflects pending, cache and failure state', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 4000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(
+            model: model,
+            onOpenSetup: () {},
+            onSaveVilla: ({required String style, String? mainColor}) async {},
+            villa: WorldVillaSummary(
+              style: 'cyber',
+              mainColor: '#8A7BB8',
+              pendingSync: true,
+              cachedAt: DateTime.utc(2026, 11, 30, 3, 25),
+              failedNotice: '别墅布局同步冲突，稍后重试',
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('别墅改动待联网同步。'), findsOneWidget);
+    expect(find.textContaining('本机加密缓存'), findsOneWidget);
+    expect(find.textContaining('别墅布局同步冲突'), findsOneWidget);
+    final chip = tester.widget<ChoiceChip>(
+      find.byKey(const Key('world-villa-style-cyber')),
+    );
+    expect(chip.selected, isTrue);
   });
 
   testWidgets('onboarded world hides setup button', (tester) async {

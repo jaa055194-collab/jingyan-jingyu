@@ -128,6 +128,7 @@ void main() {
       ).loadStreet();
       expect(partly.spaceIds, ['alice']);
       expect(partly.failedSpaces, 1);
+      expect(partly.failedSpaceIds, {'bob'});
       await expectLater(
         _source(layouts: {'alice': _down}).loadStreet(),
         throwsA(same(_down)),
@@ -139,6 +140,7 @@ void main() {
     final street = await _source().loadStreet();
     expect(street.spaces, isEmpty);
     expect(street.failedSpaces, 0);
+    expect(street.failedSpaceIds, isEmpty);
   });
 
   test('an owner with no villa leaves its place to the next; a failed one keeps it', () async {

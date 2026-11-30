@@ -70,12 +70,17 @@ class Street3DSpace {
     this.slot,
     this.label,
     this.relation = Street3DRelation.other,
+    this.displayVersion,
   });
 
   final WorldSpaceLayout layout;
   final int? slot;
   final String? label;
   final Street3DRelation relation;
+
+  /// Monotonic version shown to the page; the page only rebuilds a villa when
+  /// this strictly increases. Null falls back to [layout.version].
+  final int? displayVersion;
 
   /// The layout as GET /world/spaces/{spaceId}/layout serves it, plus the
   /// street fields slot, label and relation.
@@ -86,7 +91,7 @@ class Street3DSpace {
     final label = street3dLabel(this.label);
     return {
       'spaceId': layout.spaceId,
-      'version': layout.version,
+      'version': displayVersion ?? layout.version,
       'style': layout.style,
       'mainColor': layout.mainColor,
       'rooms': [

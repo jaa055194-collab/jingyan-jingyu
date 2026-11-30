@@ -51,6 +51,13 @@ abstract class GroupAiPolicy {
 5. 群记忆 scope 用 `GroupScope`，话题用 `TopicScope`（`jingyu_core/memory.dart`）。
 6. 朋友圈可见性用 `ViewerContext.canSee`，服务端逐条判定；拉黑先判。
 
+## 客户端离线（阶段四，2026-11-30）
+
+- 宿主仍是动态可见性/发布的权威。客户端的「本机离线朋友圈」只缓存当前账号**本人**的行（`moments.offline.v1`，Android 为 Keystore 加密），好友/他人动态不落盘、离线不展示；离线时不能用缓存推导任何写权限。
+- 离线发布幂等：`POST /moments` 接受可选 `clientMomentId`（1–64 位 id 字符集），同一作者同一 key 重复提交返回既有动态，不新增行、不消耗 `moment_seq`、不重复审计；缺失时保持旧行为。Migration 311 加列 + `(author_account_id, client_moment_id)` 部分唯一索引（NULL 不受约束）；并发落地靠唯一索引兜底回查。
+- 离线只支持本人人类文字动态的发布/删除与重放；编辑已发布动态（宿主无 PATCH）、图片/语音、结构化 `@自己的 AI`、AI 自主发动态/评论仍未实现（AI 作者写入仍 fail-closed 403）；离线点赞/评论不做队列（诚实提示需联网）。
+- 旧宿主对未知 body 字段返回 400；客户端把这种情况标为同步失败并保留提示，不静默丢弃，也不退回无 key 重发；部署时客户端与宿主需同版本升级。
+
 ## 验收
 
 - [ ] AC-03 加好友需对方同意；AI 无 operator 预授权不能主动加好友。

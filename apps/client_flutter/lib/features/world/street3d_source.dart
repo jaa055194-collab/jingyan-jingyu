@@ -20,7 +20,12 @@ class Street3DStreet {
     required this.spaces,
     this.people = const <String, Street3DPerson>{},
     this.failedSpaces = 0,
+    this.failedSpaceIds = const <String>{},
     this.friendsFailed = false,
+    this.offline = false,
+    this.cachedAt,
+    this.pendingVillaSync = false,
+    this.syncNotice,
   });
 
   final List<Street3DSpace> spaces;
@@ -31,8 +36,26 @@ class Street3DStreet {
   /// Villas whose layout exists but could not be read this time.
   final int failedSpaces;
 
+  /// Space ids of villas that failed this read (not 404/no-villa).
+  ///
+  /// Offline caching keeps its previous row for these ids so a transient read
+  /// failure cannot erase a villa from the encrypted cache.
+  final Set<String> failedSpaceIds;
+
   /// The friend list could not be read, so no friend's villa is shown.
   final bool friendsFailed;
+
+  /// This street came from the encrypted local cache, not a live host read.
+  final bool offline;
+
+  /// When the cache shown as [offline] was written; null without cache data.
+  final DateTime? cachedAt;
+
+  /// The owner's villa has local edits waiting for a host sync.
+  final bool pendingVillaSync;
+
+  /// Honest extra notice from the offline world layer (sync failure etc.).
+  final String? syncNotice;
 
   List<String> get spaceIds => [
     for (final space in spaces) space.layout.spaceId,
@@ -137,6 +160,7 @@ class HostStreet3DDataSource implements Street3DDataSource {
     }
     final spaces = <Street3DSpace>[];
     var failed = 0;
+    final failedIds = <String>{};
     Object? firstError;
     // Owners are read in order, in batches. An owner with no villa takes no
     // place, so the next owner's villa can have it; a villa that could not be
@@ -165,6 +189,7 @@ class HostStreet3DDataSource implements Street3DDataSource {
           );
         } else if (error != null) {
           failed += 1;
+          failedIds.add(batch[i].id);
           firstError ??= error;
         }
       }
@@ -175,6 +200,7 @@ class HostStreet3DDataSource implements Street3DDataSource {
       spaces: spaces,
       people: people,
       failedSpaces: failed,
+      failedSpaceIds: Set<String>.unmodifiable(failedIds),
       friendsFailed: friendsFailed,
     );
   }

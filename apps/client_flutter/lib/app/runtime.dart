@@ -19,22 +19,27 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/vault_blob_store.dart';
 import '../features/inbox/foreground_message_activity.dart';
+import '../features/moments/moments_offline.dart';
 import '../features/plugins/plugin_controller.dart';
+import '../features/world/world_offline.dart';
 import '../net/account_auth.dart';
 import '../net/attachment_api.dart';
 import '../net/attachment_send_flow.dart';
 import '../net/attachment_upload_api.dart';
 import '../net/chat_pins_api.dart';
 import '../net/favorites_api.dart';
+import '../net/friends_api.dart';
 import '../net/host_connection.dart';
 import '../net/group_api.dart';
 import '../net/message_operations_api.dart';
 import '../net/message_reactions_api.dart';
+import '../net/moments_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/scheduled_messages_scope.dart';
 import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
+import '../net/world_api.dart';
 import '../platform/native_platform.dart';
 import 'conversation_mapping.dart';
 import 'shell_view_model.dart';
@@ -96,6 +101,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   PluginHost? plugins;
   PluginController? _pluginController;
   HostConnection? connection;
+  OfflineMomentsRepository? _offlineMoments;
+  OfflineWorldDataSource? _offlineWorld;
   Timer? reconnect;
   Map<String, Object?> preferences = {};
   List<ShellConversation> _conversations = [];
@@ -110,6 +117,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   List<ShellOwnedAi> _ownAiAccounts = [];
   String? _ownAiNotice;
   bool _ownAiLoaded = false;
+
+  /// True once this session has successfully read the host's own-AI directory.
+  /// One bounded read per session keeps a first login capable of showing its
+  /// own AI villas offline without waiting for the AI-directory screen.
+  bool _ownAiDirectorySynced = false;
   final _ownAiDirect = <String, ShellOwnAiDirectState>{};
   Object _ownAiDirectEpoch = Object();
   static int _nextVoiceRequestId = 0;
@@ -354,6 +366,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool get online => _online;
   @override
   String? get error => _error;
+
+  /// Account-scoped encrypted offline caches. Recreated for every published
+  /// session and dropped on logout/lock so another account can never reuse the
+  /// previous one's in-memory state. Null while unauthenticated.
+  OfflineMomentsRepository? get offlineMoments => _offlineMoments;
+  OfflineWorldDataSource? get offlineWorld => _offlineWorld;
+
+  /// Rebuilds the shell after a page completed a cache-backed repository read
+  /// or mutation, so banner timestamps and pending counts are read from the
+  /// repository's current state. It never issues a network request.
+  void notifyOfflineCachesChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   bool get _shareIntakeOpen =>
       !_disposed &&
@@ -1557,6 +1582,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _invalidateOwnAiDirect();
           _invalidateSharedTextContext();
           if (appLock.enabled) _historySyncEpoch++;
+          // A lock is a new epoch for the cached offline content too: the
+          // instances hold decrypted rows and queued writes of that session.
+          _dropOfflineSessions();
         },
       );
       await appLock.initialize();
@@ -1800,6 +1828,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _ownAiAccounts = [];
           _ownAiNotice = null;
           _resetVoiceVendorStatus();
+          _dropOfflineSessions();
           _chatEntered = false;
         }
         _online = false;
@@ -1858,6 +1887,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         credentials != null && saved['chatEntered'] == true,
         _decodeCachedConversations(saved['conversations']),
         decodePendingAttachments(saved['pendingAttachments']),
+        _decodeCachedOwnAi(saved['ownAiAccounts']),
       );
     } catch (_) {
       await transport?.close();
@@ -1897,6 +1927,61 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       );
     }
     return rows;
+  }
+
+  /// Reads the last accepted own-AI directory for this account. The encrypted
+  /// account snapshot is the cross-platform counterpart of the Android-only
+  /// vault copy: it lets an offline relaunch know which AI villas belong to the
+  /// signed-in human. Malformed rows are ignored; the next online refresh wins.
+  static List<ShellOwnedAi> _decodeCachedOwnAi(Object? raw) {
+    if (raw is! Map || raw['version'] != 1 || raw['accounts'] is! List) {
+      return const <ShellOwnedAi>[];
+    }
+    final pattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+    final rows = <ShellOwnedAi>[];
+    final seen = <String>{};
+    for (final item in raw['accounts'] as List) {
+      if (item is! Map) continue;
+      final id = item['accountId'];
+      final name = item['displayName'];
+      final disabled = item['disabled'];
+      if (id is! String ||
+          !pattern.hasMatch(id) ||
+          name is! String ||
+          name.trim().isEmpty ||
+          name.length > 100 ||
+          disabled is! bool) {
+        continue;
+      }
+      if (!seen.add(id)) continue;
+      rows.add(
+        ShellOwnedAi(accountId: id, displayName: name, disabled: disabled),
+      );
+    }
+    return rows;
+  }
+
+  /// Best-effort write of the own-AI directory into the account snapshot. It
+  /// only carries this human's own AI ids/names (never another account's data).
+  Future<void> _cacheOwnAiDirectory() async {
+    if (!_controllersReady || !authenticated || _sessionRejected) return;
+    final persistence = shell.persistence;
+    final rows = [
+      for (final ai in _ownAiAccounts)
+        {
+          'accountId': ai.accountId,
+          'displayName': ai.displayName,
+          'disabled': ai.disabled,
+        },
+    ];
+    try {
+      await writeClientSection(persistence, 'ownAiAccounts', {
+        'version': 1,
+        'accounts': rows,
+      });
+    } catch (_) {
+      // In-memory ownership stays authoritative; retry on the next update.
+    }
   }
 
   static Map<String, Object?> _encodeCachedConversations(
@@ -1969,7 +2054,99 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _cachedConversations = prepared.conversations;
     _pendingAttachments = prepared.pendingAttachments;
     _conversationCacheStale = true;
+    _ownAiAccounts = prepared.ownAiAccounts;
+    _ownAiLoaded = prepared.ownAiAccounts.isNotEmpty;
+    _ownAiNotice = null;
+    _ownAiDirectorySynced = false;
     _controllersReady = true;
+    _rebuildOfflineSessions();
+  }
+
+  /// A host call may only leave the device for the live, unlocked, accepted
+  /// session that owns the request; the offline caches use the same gate so a
+  /// cached feed never claims the host is reachable.
+  bool get _offlineOnline =>
+      !_disposed &&
+      _online &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected &&
+      connection != null;
+
+  HostConnection _offlineConnection() {
+    final session = connection;
+    if (session == null) {
+      throw const HostRequestException(Failure(FailureCode.unavailable, '离线'));
+    }
+    return session;
+  }
+
+  /// Creates the account-scoped offline cache pair for the published session.
+  /// Instances are recreated rather than reused so queued work and cached rows
+  /// can never cross an account/session boundary.
+  void _rebuildOfflineSessions() {
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    _offlineMoments = owner == null || persistence == null
+        ? null
+        : _createOfflineMoments(persistence, owner);
+    _offlineWorld = owner == null || persistence == null
+        ? null
+        : _createOfflineWorld(persistence, owner);
+  }
+
+  OfflineMomentsRepository? _createOfflineMoments(
+    ClientPersistence persistence,
+    String owner,
+  ) {
+    try {
+      return OfflineMomentsRepository(
+        storage: persistence,
+        ownerId: owner,
+        api: () => MomentsApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+      );
+    } catch (_) {
+      // A device-local cache that cannot be opened is an honest gap: the page
+      // shows its unconnected state instead of taking the online shell down.
+      return null;
+    }
+  }
+
+  OfflineWorldDataSource? _createOfflineWorld(
+    ClientPersistence persistence,
+    String owner,
+  ) {
+    try {
+      return OfflineWorldDataSource(
+        storage: persistence,
+        selfId: owner,
+        ownAis: List<ShellOwnedAi>.unmodifiable(_ownAiAccounts),
+        api: () => WorldApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+        // Online street reads keep showing friends' villas exactly as before;
+        // only self + own-AI rows are ever written to the encrypted cache.
+        readFriends: () => FriendsApi(_offlineConnection()).list(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Rebuilds only the world source so a fresh own-AI ownership snapshot is
+  /// visible to the street cache/editor without discarding the moments cache.
+  void _rebuildOfflineWorld() {
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    _offlineWorld = owner == null || persistence == null
+        ? null
+        : _createOfflineWorld(persistence, owner);
+  }
+
+  void _dropOfflineSessions() {
+    _offlineMoments = null;
+    _offlineWorld = null;
   }
 
   HostConnection? _submissionTransport;
@@ -1994,6 +2171,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _onboarded = false;
     _chatEntered = false;
     _online = false;
+    _dropOfflineSessions();
     _conversations = [];
     _cachedConversations = const [];
     _pendingAttachments = const [];
@@ -2001,6 +2179,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _ownAiAccounts = [];
     _ownAiNotice = null;
     _ownAiLoaded = false;
+    _ownAiDirectorySynced = false;
     _resetVoiceVendorStatus();
     final clearingAttachment = _clearAttachmentSelection();
     _selected = null;
@@ -2219,6 +2398,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       );
       if (!_canSync(generation, epoch)) return;
       await sessionShell.flush();
+
       for (final conversation in conversations) {
         if (!_canSync(generation, epoch)) return;
         final completed = await _syncConversation(
@@ -2236,6 +2416,45 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         );
         if (!completed) return;
       }
+
+      // Replay the account-scoped offline queues once the message outbox has
+      // drained and canonical history is synced, so the replay never delays
+      // this refresh's chat convergence. These flushes are contained here: a
+      // transient or corrupt local queue is not evidence that the host is
+      // offline, so it must never reach the outer catch that clears [_online].
+      // The local references are captured and re-checked so a logout/lock/
+      // account switch mid-flush cannot publish into the next session.
+      final momentsAtStart = _offlineMoments;
+      final worldAtStart = _offlineWorld;
+      try {
+        await momentsAtStart?.flush();
+      } on FormatException {
+        // The repository fails closed on a corrupt local cache; there is no
+        // logging channel in this layer and the queue stays untouched.
+      } catch (_) {
+        // Transient failures keep the queue for the next successful refresh.
+      }
+      if (!_canSync(generation, epoch) ||
+          !identical(_offlineMoments, momentsAtStart) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      try {
+        await worldAtStart?.flush();
+      } on FormatException {
+        // Same fail-closed local-cache contract as the moments queue above.
+      } catch (_) {
+        // Transient failures keep the pending villa overlay for the next sync.
+      }
+      if (!_canSync(generation, epoch) ||
+          !identical(_offlineWorld, worldAtStart) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      // Pending badges and cache timestamps are read from the repositories, so
+      // the shell needs a rebuild as soon as the replay finishes.
+      if (_current(generation)) notifyListeners();
+
       if (notice != null &&
           _canSync(generation, epoch) &&
           authenticated &&
@@ -2243,17 +2462,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           identical(shell, sessionShell)) {
         activity?.complete(notice);
       }
-      if (_canSync(generation, epoch) && Platform.isAndroid) {
-        await native.invoke<bool>('setForegroundService', {'enabled': true});
-        // The read-aloud gate needs the live ownership snapshot even before the
-        // user ever opens the AI directory screen; without it a first-login AI
-        // reply would never offer reading. Load once per session, then keep the
-        // existing refresh-only-if-loaded behavior.
-        if (_canSync(generation, epoch) &&
-            (_ownAiLoaded || _androidVoicePlayback) &&
-            !_busy) {
-          await _refreshAndroidOwnAiDirectory(generation, sessionConnection);
+      // One bounded own-AI directory read per session. The street cache only
+      // keeps self + own-AI villas, so a first login must know its own AI
+      // accounts before a later offline launch; this also feeds the read-aloud
+      // ownership gate. Android is the offline platform and restores the list
+      // from its Keystore vault; the desktop shell keeps its existing
+      // directory-on-demand behavior. A 403/offline/failed read returns false
+      // and simply retries on a later refresh without blocking the shell.
+      if (_canSync(generation, epoch) &&
+          Platform.isAndroid &&
+          !_ownAiDirectorySynced &&
+          !_busy &&
+          identical(connection, sessionConnection) &&
+          identical(shell, sessionShell)) {
+        final synced = await _refreshOwnAiDirectory(
+          generation,
+          sessionConnection,
+        );
+        if (synced && _canSync(generation, epoch)) {
+          _ownAiDirectorySynced = true;
         }
+      }
+      if (!_canSync(generation, epoch)) return;
+      if (Platform.isAndroid) {
+        await native.invoke<bool>('setForegroundService', {'enabled': true});
       }
       // Read-aloud availability is host-local config: re-read it on each refresh
       // so configuring the voice vendor enables the control without a restart.
@@ -2344,9 +2576,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _selected = null;
       _draft = '';
       _conversationsLoaded = false;
-      _ownAiAccounts = [];
+      // The snapshot may hold this account's last accepted own-AI directory;
+      // [_publishSnapshot] restored it. Only a fresh device identity starts
+      // empty, so do not wipe it here.
       _ownAiNotice = null;
-      _ownAiLoaded = false;
       _resetVoiceVendorStatus();
       await Future.wait<void>([
         clearingAttachment,
@@ -2433,6 +2666,28 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       notifyListeners();
     }
   }
+
+  /// Saves the owner's villa into the local encrypted cache first, then asks the
+  /// host to persist it when this session is online. Offline this is a complete
+  /// local operation whose replay is scheduled by [_performRefresh].
+  Future<void> saveOwnVilla({required String style, String? mainColor}) =>
+      _run(() async {
+        if (!authenticated || _sessionRejected || locked || _switching) {
+          throw const FormatException('请先解锁应用并连接宿主登录');
+        }
+        final world = _offlineWorld;
+        if (world == null) throw const FormatException('本机世界缓存不可用，请重新登录');
+        final generation = _generation;
+        final session = connection;
+        await world.saveOwnVilla(style: style, mainColor: mainColor);
+        if (!_current(generation) || locked) return;
+        // The offline save already updated the cache; an online save must also
+        // refresh so the read-only card reflects the host's echoed layout.
+        if (_online && session != null && identical(connection, session)) {
+          await _refresh();
+        }
+        if (_current(generation)) notifyListeners();
+      });
 
   @override
   Future<OwnAiChatEntry> checkOwnAiChatEntry(String aiAccountId) async {
@@ -2545,35 +2800,43 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _ownAiContext(int generation, HostConnection session) =>
       _ownAiCurrentSession(generation, session) && !locked;
 
-  Future<void> _refreshAndroidOwnAiDirectory(
+  /// Reads the host's own-AI directory once per session. Returns true when the
+  /// read completed for this session, so the caller can stop retrying it on
+  /// every refresh. A 403/offline/failed read returns false and never blocks
+  /// the refresh; cached rows stay published and every host mutation still
+  /// re-checks live ownership.
+  Future<bool> _refreshOwnAiDirectory(
     int generation,
     HostConnection session,
   ) async {
     final interaction = ownAiDirectContext;
-    if (interaction == null) return;
+    if (interaction == null) return false;
     try {
       final rows = await OwnAiApi(session).list();
       if (!_ownAiContext(generation, session) ||
           !identical(ownAiDirectContext, interaction) ||
           _busy) {
-        return;
+        return false;
       }
-      if (rows.length == _ownAiAccounts.length &&
+      final unchanged =
+          rows.length == _ownAiAccounts.length &&
           rows.indexed.every((entry) {
             final (index, row) = entry;
             final prior = _ownAiAccounts[index];
             return row.accountId == prior.accountId &&
                 row.displayName == prior.displayName &&
                 row.disabled == prior.disabled;
-          })) {
-        return;
-      }
+          });
+      if (unchanged) return true;
       _publishOwnAi(rows);
       final credentials = _credentials;
       if (credentials != null) await _saveAndroidOwnAiDirectory(credentials);
+      await _cacheOwnAiDirectory();
+      return true;
     } catch (_) {
       // A failed directory check is not evidence of ownership changes. Keep
       // the cached rows available; every host mutation checks live ownership.
+      return false;
     }
   }
 
@@ -2621,6 +2884,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           disabled: row.disabled,
         ),
     ];
+    // The street cache only holds self + own-AI villas; a new ownership
+    // snapshot changes which villas an offline street may include.
+    _rebuildOfflineWorld();
   }
 
   void _ownAiFailure(
@@ -2640,6 +2906,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _ownAiAccounts = [];
       _ownAiNotice = null;
       _ownAiLoaded = false;
+      _ownAiDirectorySynced = false;
+      _rebuildOfflineWorld();
       _resetVoiceVendorStatus();
       _error = '登录验证已失效，请重新登录';
       return;
@@ -2845,10 +3113,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final rows = await OwnAiApi(session).list();
       if (!_ownAiContext(generation, session)) return;
       _publishOwnAi(rows);
+      _ownAiDirectorySynced = true;
       _ownAiNotice = null;
       if (credentials != null) {
         unawaited(_saveAndroidOwnAiDirectory(credentials));
       }
+      await _cacheOwnAiDirectory();
     } catch (error) {
       _ownAiFailure(error, generation, session);
     }
@@ -2891,9 +3161,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           .where((row) => row.accountId != accountId)
           .toList();
       _invalidateOwnAiDirect();
+      _rebuildOfflineWorld();
       _ownAiNotice = '已移除「$name」。服务器上已有的聊天记录仍保留。';
       final credentials = _credentials;
       if (credentials != null) await _saveAndroidOwnAiDirectory(credentials);
+      await _cacheOwnAiDirectory();
     });
   }
 
@@ -2918,7 +3190,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     notifyListeners();
     try {
       final rows = await OwnAiApi(session).list();
-      if (_ownAiContext(generation, session)) _publishOwnAi(rows);
+      if (_ownAiContext(generation, session)) {
+        _publishOwnAi(rows);
+        _ownAiDirectorySynced = true;
+        await _cacheOwnAiDirectory();
+      }
     } catch (error) {
       if (error is HostRequestException &&
           error.failure.code == FailureCode.unauthenticated) {
@@ -3854,6 +4130,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!await appLock.unlockWithPin(pin)) {
       throw const FormatException('PIN 不正确');
     }
+    // The lock epoch dropped the decrypted offline caches; restore them for the
+    // still-published session before the post-unlock refresh.
+    _rebuildOfflineSessions();
     if (connection == null) return;
     final generation = _generation;
     final previous = _refreshWork;
@@ -3910,6 +4189,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (_disposed) return;
     _disposed = true;
     _discardVoice();
+    _dropOfflineSessions();
     _invalidateSharedTextContext(discard: true);
     ++_generation;
     _invalidateOwnAiDirect();
@@ -4027,6 +4307,7 @@ class _PreparedSnapshot {
     this.chatEntered,
     this.conversations,
     this.pendingAttachments,
+    this.ownAiAccounts,
   );
   final ClientPersistence storage;
   final ClientShellController shell;
@@ -4040,4 +4321,9 @@ class _PreparedSnapshot {
 
   /// Attachments staged while the host was unreachable, in queue order.
   final List<PendingAttachment> pendingAttachments;
+
+  /// Last accepted own-AI directory restored from the account snapshot. The
+  /// offline world cache only knows which villas are the owner's own through
+  /// this list; it is never another account's data.
+  final List<ShellOwnedAi> ownAiAccounts;
 }
