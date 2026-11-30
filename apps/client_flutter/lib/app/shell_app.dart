@@ -654,6 +654,7 @@ class _ShellHomeState extends State<_ShellHome> {
                         model: model,
                         openRevision: _chatOpenRevision,
                         avatar: _chatAvatar(active: chatVisible),
+                        visible: chatVisible,
                       ),
                     ),
                   ),
@@ -673,7 +674,13 @@ class _ShellHomeState extends State<_ShellHome> {
                     model: model,
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
-                    onBack: () => setState(() => mobileChat = false),
+                    visible: chatVisible,
+                    onBack: () {
+                      // The shell back is not a route pop, so retire the old
+                      // chat callbacks before the next frame builds the list.
+                      widget.navigation.advance();
+                      setState(() => mobileChat = false);
+                    },
                   ),
                 ),
               ],
@@ -685,7 +692,7 @@ class _ShellHomeState extends State<_ShellHome> {
                   ? model.pluginController
                   : null,
               onBack: () => setState(() {
-                widget.navigation.generation++;
+                widget.navigation.advance();
                 settings = false;
               }),
               onOpenOwnAiChat: openOwnAiChat,
@@ -718,7 +725,7 @@ class _ShellHomeState extends State<_ShellHome> {
         onPopInvokedWithResult: (didPop, result) {
           if (didPop || !mounted) return;
           setState(() {
-            widget.navigation.generation++;
+            widget.navigation.advance();
             if (settings) {
               settings = false;
             } else if (backToChat) {
@@ -751,7 +758,9 @@ class _ShellHomeState extends State<_ShellHome> {
               IconButton(
                 tooltip: '设置',
                 onPressed: () => setState(() {
-                  widget.navigation.generation++;
+                  // Shell-level navigation must notify like a route change so
+                  // the chat pane retires its callbacks in the same frame.
+                  widget.navigation.advance();
                   settings = !settings;
                 }),
                 icon: const Icon(Icons.settings_outlined),
@@ -772,7 +781,7 @@ class _ShellHomeState extends State<_ShellHome> {
                         labelType: NavigationRailLabelType.all,
                         selectedIndex: destination,
                         onDestinationSelected: (value) => setState(() {
-                          widget.navigation.generation++;
+                          widget.navigation.advance();
                           destination = value;
                           settings = false;
                         }),
@@ -848,7 +857,7 @@ class _ShellHomeState extends State<_ShellHome> {
               : JyDock(
                   selectedIndex: destination,
                   onSelected: (value) => setState(() {
-                    widget.navigation.generation++;
+                    widget.navigation.advance();
                     destination = value;
                     mobileChat = false;
                   }),
