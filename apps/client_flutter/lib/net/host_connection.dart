@@ -332,7 +332,8 @@ class HostConnection {
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
   Future<void> sync(
     SyncRequestFrame frame,
-    Future<void> Function(MessageEventFrame) accept, {
+    Future<void> Function(MessageEventFrame message, {int? nextAfterSeq})
+    accept, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
     void Function()? checkActive,
   }) async {
@@ -351,17 +352,24 @@ class HostConnection {
       final floor = page['firstVisibleSeq'];
       final rows = page['messages'];
       final hasMore = page['hasMore'];
+      final scannedCursor = page['nextAfterSeq'];
       if ((page.containsKey('firstVisibleSeq') &&
               (floor is! int || floor < 1)) ||
+          (page.containsKey('nextAfterSeq') &&
+              (scannedCursor is! int || scannedCursor < after)) ||
           rows is! List ||
           hasMore is! bool ||
-          (hasMore && rows.isEmpty)) {
+          (hasMore && scannedCursor is int && scannedCursor == after) ||
+          (hasMore && rows.isEmpty && scannedCursor == null)) {
         throw const FormatException('差集响应无效');
       }
 
       var next = after;
       if (floor is int && applyHistoryFloor != null && floor - 1 > next) {
         next = floor - 1;
+      }
+      if (scannedCursor is int && scannedCursor < next) {
+        throw const FormatException('差集响应无效');
       }
       final messages = <MessageEventFrame>[];
       for (final row in rows) {
@@ -371,7 +379,8 @@ class HostConnection {
         final message = decodeMessage(row);
         if (message.conversationId != frame.conversationId ||
             message.seq <= next ||
-            message.seq != next + 1) {
+            (scannedCursor == null && message.seq != next + 1) ||
+            (scannedCursor is int && message.seq > scannedCursor)) {
           throw const FormatException('差集会话或序号不匹配');
         }
         // Parsed numeric overflow can be non-finite; the snapshot cannot
@@ -388,10 +397,13 @@ class HostConnection {
         await applyHistoryFloor(floor);
       }
       for (final message in messages) {
-        await accept(message);
+        await accept(
+          message,
+          nextAfterSeq: scannedCursor is int ? scannedCursor : null,
+        );
       }
       if (!hasMore) return;
-      after = next;
+      after = scannedCursor is int ? scannedCursor : next;
     }
   }
 

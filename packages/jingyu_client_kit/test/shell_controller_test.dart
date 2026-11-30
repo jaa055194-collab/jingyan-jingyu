@@ -150,6 +150,28 @@ void main() {
     },
   );
 
+  test('a scanned flash gap persists the visible row without recursive resync', () async {
+    final requests = <SyncRequestFrame>[];
+    final store = MemoryPersistence();
+    final shell = historyShell(store, requests: requests);
+    await shell.initialize();
+
+    expect(
+      await shell.acceptMessage(message(2), nextAfterSeq: 2),
+      MergeOutcome.applied,
+    );
+    expect(shell.lastSeqFor('c'), 2);
+    expect(shell.messagesFor('c').map((m) => m.seq), [2]);
+    expect(requests, isEmpty);
+
+    final reboot = historyShell(store, requests: requests);
+    await reboot.initialize();
+    expect(reboot.lastSeqFor('c'), 2);
+    expect(reboot.messagesFor('c').map((m) => m.seq), [2]);
+    expect(await reboot.acceptMessage(message(3)), MergeOutcome.applied);
+    expect(requests, isEmpty);
+  });
+
   test('rejoin prunes only restricted messages without rewinding', () async {
     final store = MemoryPersistence();
     final shell = historyShell(store);

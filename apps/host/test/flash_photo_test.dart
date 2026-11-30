@@ -551,7 +551,13 @@ void main() {
     final json = response.json as Map;
     final messages = (json['messages'] as List).cast<Map<String, Object?>>();
     expect(messages.map((m) => m['messageId']), [textId]);
+    expect(messages.single['seq'], 3);
     expect(json['hasMore'], isFalse, reason: 'a page never lies about more');
+    expect(
+      json['nextAfterSeq'],
+      3,
+      reason: 'the scanned cursor includes the two hidden flash rows',
+    );
 
     // An unburned viewer keeps the old single-page behavior.
     final untouched = await get(
@@ -562,6 +568,31 @@ void main() {
     expect(untouched.status, 200, reason: '${untouched.json}');
     expect((untouched.json as Map)['messages'] as List, hasLength(2));
     expect((untouched.json as Map)['hasMore'], isTrue);
+  });
+
+  test('sync reports the scanned cursor for a hidden gap between visible rows', () async {
+    final beforeId = messageIdOf(
+      await sendMessage(kind: 'text', body: {'text': 'before'}),
+    );
+    final flashId = messageIdOf(await sendFlash(await upload()));
+    expect((await openFlash(flashId)).status, 200);
+    clock.advance(const Duration(seconds: 5));
+    final afterId = messageIdOf(
+      await sendMessage(kind: 'text', body: {'text': 'after'}),
+    );
+
+    final response = await get(
+      path(Routes.sync),
+      token: 'token-a',
+      query: const {'afterSeq': '0', 'limit': '100'},
+    );
+    expect(response.status, 200, reason: '${response.json}');
+    final json = response.json as Map;
+    final messages = (json['messages'] as List).cast<Map<String, Object?>>();
+    expect(messages.map((m) => m['messageId']), [beforeId, afterId]);
+    expect(messages.map((m) => m['seq']), [1, 3]);
+    expect(json['nextAfterSeq'], 3);
+    expect(json['hasMore'], isFalse);
   });
 
   test('consume is 409 before open, idempotent after and hides sync', () async {

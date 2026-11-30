@@ -53,6 +53,7 @@ class _Connection extends HostConnection {
   _Connection() : super(Uri.parse('http://fixture.invalid'), 'fixture');
 
   final calls = <(String, String)>[];
+  final sharedReads = <(String, String)>[];
   final cursors = <int>[];
   Future<Map<String, Object?>>? resolving;
   Future<Map<String, Object?>> Function(int after)? reply;
@@ -66,6 +67,23 @@ class _Connection extends HostConnection {
     bool retryAuthentication = true,
     bool allowEmptySuccess = false,
   }) async {
+    // v2.1 的 AI 配置页为已解析档案自动读取人格卡（共享展示卡）。
+    // 记入 sharedReads，不进入 feature-specific calls/cursors 断言。
+    if (method == 'GET' && path.endsWith('/persona')) {
+      final profile = path.split('/')[4];
+      expect(profile, anyOf('profile-a', 'profile-b'));
+      sharedReads.add((method, path));
+      return {
+        'aiId': profile,
+        'version': 1,
+        'locked': false,
+        'layers': {
+          'p0': {'name': '示例角色'},
+          'p1': {'style': '示例风格'},
+          'p2': {'mood': '平静'},
+        },
+      };
+    }
     calls.add((method, path));
     if (method == 'POST' && path == _register) {
       final ai = body!['accountId']! as String;
@@ -238,6 +256,9 @@ void main() {
         'profileId': 'profile-a',
       });
       await tester.pumpAndSettle();
+      // The resolved profile inserts profile cards before the history section;
+      // the lazy ListView can unmount the old button position, so reveal it again.
+      await _show(tester, _read);
       expect(tester.widget<OutlinedButton>(_read).onPressed, isNotNull);
       expect(host.calls, [('POST', _register)]);
     },

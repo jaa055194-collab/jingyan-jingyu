@@ -212,6 +212,14 @@ void main() {
       expect(cursor.lastSeq, 1);
       expect(cursor.acceptPage([2, 3, 5, 6]), 3);
     });
+
+    test('宿主明确扫描游标可以跨过已过滤的历史空洞', () {
+      final cursor = SyncCursor();
+      expect(cursor.accept(2, scannedThroughSeq: 2), MergeOutcome.applied);
+      expect(cursor.lastSeq, 2);
+      expect(cursor.accept(2, scannedThroughSeq: 2), MergeOutcome.duplicate);
+      expect(cursor.accept(4), MergeOutcome.gap);
+    });
   });
 
   group('Outbox', () {
