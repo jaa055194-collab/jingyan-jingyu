@@ -215,6 +215,52 @@ SELECT 1 FROM account_blocks WHERE (blocker=? AND target=?) OR (blocker=? AND ta
     return Ok(List<String>.unmodifiable(topics));
   }
 
+  /// 读取同一作者、同一 `clientMomentId` 的既有动态（离线队列重放时的幂等
+  /// 命中）。不存在返回 `Ok(null)`；既有行无法解密时 fail-closed 返回 internal。
+  ///
+  /// 必须在事务内调用。宿主的事务以 `BEGIN IMMEDIATE` 开始，先查后插在同一
+  /// 数据库文件上即使跨进程也是串行的；`moments_client_id` 唯一索引是额外防线。
+  Future<Result<Map<String, Object?>?>> _existingByClientMomentId(
+    Tx tx,
+    String authorAccountId,
+    String clientMomentId,
+  ) async {
+    final rows = await tx.query(
+      '''
+SELECT m.*, author.display_name AS author_name FROM moments m
+JOIN account author ON author.id=m.author_account_id
+WHERE m.author_account_id=? AND m.client_moment_id=?
+''',
+      [authorAccountId, clientMomentId],
+    );
+    if (rows.isEmpty) return const Ok(null);
+    final row = rows.single;
+    final momentId = row['id'] as String;
+    final topics = await _decodeTopics(tx, momentId);
+    if (topics.isErr) return Err(topics.failureOrNull!);
+    final text = _cipher.decrypt(
+      row['body'] as String,
+      aad: _momentAad(authorAccountId, momentId),
+    );
+    if (text.isErr) return _undecodable();
+    final counts = await _counts(tx, momentId, authorAccountId);
+    return Ok(
+      _momentJson(
+        id: momentId,
+        authorId: authorAccountId,
+        authorName: row['author_name'] as String,
+        visibility: row['visibility'] as String,
+        text: text.value,
+        topics: topics.value,
+        seq: row['seq'] as int,
+        createdAtMs: row['created_at'] as int,
+        likeCount: counts.likes,
+        commentCount: counts.comments,
+        likedByMe: counts.likedByMe,
+      ),
+    );
+  }
+
   Future<({int likes, int comments, bool likedByMe})> _counts(
     Tx tx,
     String momentId,
@@ -312,24 +358,40 @@ WHERE c.moment_id=?
   );
 
   /// 发布一条动态。作者必须是活跃人类账号；话题去空白后最多 5×30。
+  ///
+  /// 可选 [clientMomentId] 是客户端离线队列的幂等键（1–64 位
+  /// `[A-Za-z0-9_-]`，同一作者内唯一）。重复提交同一 key 直接返回既有动态，
+  /// 不新增行、不消耗 `moment_seq`、不重复写审计；缺失时保持旧行为。
   Future<Result<Map<String, Object?>>> publish({
     required String authorAccountId,
     required String text,
     required String visibility,
     List<String> topics = const [],
+    String? clientMomentId,
   }) async {
     if (!_validId(authorAccountId) ||
         !_visibilities.contains(visibility) ||
         text.trim().isEmpty ||
-        text.length > maxTextLength) {
+        text.length > maxTextLength ||
+        (clientMomentId != null && !_validId(clientMomentId))) {
       return _invalid();
     }
     final normalized = _normalizeTopics(topics);
     if (normalized.isErr) return Err(normalized.failureOrNull!);
     final cleanTopics = normalized.value;
+    final clientId = clientMomentId;
     return _database.transaction((tx) async {
       final author = await _writer(tx, authorAccountId);
       if (author.isErr) return Err(author.failureOrNull!);
+      if (clientId != null) {
+        final existing = await _existingByClientMomentId(
+          tx,
+          authorAccountId,
+          clientId,
+        );
+        if (existing.isErr) return Err(existing.failureOrNull!);
+        if (existing.value != null) return Ok(existing.value!);
+      }
       final String id;
       try {
         id = validateId(_newId(), kind: 'moment');
@@ -338,20 +400,35 @@ WHERE c.moment_id=?
       }
       final now = clock.now().toUtc();
       final seq = await _nextSeq(tx);
-      await tx.execute(
-        '''
-INSERT INTO moments(id, author_account_id, visibility, body, seq, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+      try {
+        await tx.execute(
+          '''
+INSERT INTO moments(id, author_account_id, visibility, body, seq, created_at, client_moment_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ''',
-        [
-          id,
-          authorAccountId,
-          visibility,
-          _cipher.encrypt(text, aad: _momentAad(authorAccountId, id)),
-          seq,
-          now.millisecondsSinceEpoch,
-        ],
-      );
+          [
+            id,
+            authorAccountId,
+            visibility,
+            _cipher.encrypt(text, aad: _momentAad(authorAccountId, id)),
+            seq,
+            now.millisecondsSinceEpoch,
+            clientId,
+          ],
+        );
+      } on Exception {
+        // 唯一索引兜底：同一 key 的并发请求如果在查重之后才落地，SQLite 的
+        // 约束失败只中止当前语句，事务仍可回查既有行并原样返回（不 500）。
+        if (clientId != null) {
+          final raced = await _existingByClientMomentId(
+            tx,
+            authorAccountId,
+            clientId,
+          );
+          if (raced.isOk && raced.value != null) return Ok(raced.value!);
+        }
+        rethrow;
+      }
       for (var ordinal = 0; ordinal < cleanTopics.length; ordinal++) {
         await tx.execute(
           'INSERT INTO moment_topics(moment_id, ordinal, topic) VALUES (?, ?, ?)',

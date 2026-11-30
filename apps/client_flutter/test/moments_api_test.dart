@@ -221,6 +221,50 @@ void main() {
     });
   });
 
+  test('create adds clientMomentId only when the offline queue supplies one', () async {
+    respond(momentJson(seq: 3, text: '离线重放'));
+    await api.create(
+      text: '离线重放',
+      visibility: MomentVisibility.friends,
+      clientMomentId: 'm1-1',
+    );
+    await api.create(text: '在线发布', visibility: MomentVisibility.friends);
+    expect(requests, hasLength(2));
+    // The legacy body stays byte-for-byte compatible: no clientMomentId key.
+    expect(jsonDecode(requests[0].$4), {
+      'text': '离线重放',
+      'visibility': 'friends',
+      'topics': <String>[],
+      'clientMomentId': 'm1-1',
+    });
+    expect(jsonDecode(requests[1].$4), {
+      'text': '在线发布',
+      'visibility': 'friends',
+      'topics': <String>[],
+    });
+  });
+
+  test('invalid clientMomentId never issues a request', () async {
+    var calls = 0;
+    server.listen((request) async {
+      calls++;
+      await request.drain<void>();
+      request.response.write(jsonEncode(momentJson()));
+      await request.response.close();
+    });
+    for (final bad in ['', 'x' * 65, 'bad!id', 'space key']) {
+      await expectLater(
+        api.create(
+          text: 'ok',
+          visibility: MomentVisibility.all,
+          clientMomentId: bad,
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(calls, 0);
+  });
+
   test('create validates locally and never retries a failed write', () async {
     var calls = 0;
     server.listen((request) async {

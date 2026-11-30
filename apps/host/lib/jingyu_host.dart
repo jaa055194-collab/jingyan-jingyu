@@ -255,6 +255,7 @@ List<HostModule> defaultModules(
       conversationPreferencesMigration,
       ownerAiDirectMigration,
       momentsMigration,
+      momentsIdempotencyMigration,
       ...modelsMigrations,
       aiIdentityMigration,
       ownerAiProfileInvalidationMigration,

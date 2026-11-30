@@ -45,3 +45,18 @@ CREATE TABLE moment_comments (
 CREATE INDEX moment_comments_moment ON moment_comments(moment_id, created_at, id);
 ''',
 );
+
+/// 离线发布幂等键（客户端离线队列重放时携带的 `clientMomentId`）。
+///
+/// 同一作者 + 同一 `clientMomentId` 最多一行；缺失/为 NULL 的旧行不受唯一
+/// 索引约束（SQLite 的 NULL 互不相等），因此旧库升级后行为完全不变。
+const momentsIdempotencyMigration = Migration(
+  311,
+  'moment client idempotency keys',
+  '''
+ALTER TABLE moments ADD COLUMN client_moment_id TEXT;
+CREATE UNIQUE INDEX moments_client_id
+  ON moments(author_account_id, client_moment_id)
+  WHERE client_moment_id IS NOT NULL;
+''',
+);
