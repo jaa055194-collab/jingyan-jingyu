@@ -11,6 +11,7 @@ import '../net/moments_api.dart';
 import '../net/notification_api.dart';
 import 'runtime.dart';
 import 'shell_view_model.dart';
+import 'voice_media.dart';
 import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/chat/chat_pane.dart';
@@ -675,6 +676,28 @@ class _ShellHomeState extends State<_ShellHome> {
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
                     visible: chatVisible,
+                    // 阶段七：Android 真实运行时时才显示通话入口；Windows 客户端
+                    // 继续暂停，不提供入口（宿主仍可作服务器）。
+                    onOpenVoiceCall:
+                        model is ClientRuntime &&
+                            defaultTargetPlatform == TargetPlatform.android
+                        ? (context, conversationId) =>
+                              openVoiceCallForConversation(
+                                context,
+                                model,
+                                conversationId,
+                              )
+                        : null,
+                    onOpenVoiceRoom:
+                        model is ClientRuntime &&
+                            defaultTargetPlatform == TargetPlatform.android
+                        ? (context, conversationId) =>
+                              openVoiceRoomForConversation(
+                                context,
+                                model,
+                                conversationId,
+                              )
+                        : null,
                     onBack: () {
                       // The shell back is not a route pop, so retire the old
                       // chat callbacks before the next frame builds the list.

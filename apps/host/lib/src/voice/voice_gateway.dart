@@ -396,6 +396,59 @@ class VoiceGateway {
     }
   }
 
+  /// 用调用方显式给定的档案合成（工作台 A/B 预览用）。
+  ///
+  /// 与 [speak] 不同：不读取、不写持久化档案，参数与音色完全来自 [profile]
+  /// （pending revision 预览即传入带 pendingParams 的临时档案）。失败语义与
+  /// [speak] 一致：厂商故障降级为 textOnly，绝不换音色。
+  Future<Result<SpeechOutcome>> speakWithProfile({
+    required VoiceProfile profile,
+    required String text,
+  }) async {
+    if (text.trim().isEmpty) {
+      return err<SpeechOutcome>(FailureCode.invalidArgument, 'text 不能为空');
+    }
+    try {
+      final synthesized = await _tts.synthesize(
+        provider: profile.provider,
+        model: profile.model,
+        voiceId: profile.voiceId,
+        text: text,
+        params: profile.params,
+      );
+      if (synthesized.isErr) {
+        return Ok<SpeechOutcome>(
+          SpeechOutcome.textOnly(
+            text: text,
+            provider: profile.provider,
+            voiceId: profile.voiceId,
+            downgradeReason: synthesized.failureOrNull!.code.name,
+          ),
+        );
+      }
+      return Ok<SpeechOutcome>(
+        SpeechOutcome.spoken(
+          text: text,
+          provider: profile.provider,
+          voiceId: profile.voiceId,
+          audioRef: synthesized.value.ref,
+          audio: synthesized.value.audio,
+          mimeType: synthesized.value.mimeType,
+          duration: synthesized.value.duration,
+        ),
+      );
+    } catch (_) {
+      return Ok<SpeechOutcome>(
+        SpeechOutcome.textOnly(
+          text: text,
+          provider: profile.provider,
+          voiceId: profile.voiceId,
+          downgradeReason: FailureCode.modelUnavailable.name,
+        ),
+      );
+    }
+  }
+
   /// 转写一段音频。转写失败不阻塞通话/播放，返回降级结果（仍为 Ok）。
   Future<Result<AsrOutcome>> transcribe({
     required AiId ai,

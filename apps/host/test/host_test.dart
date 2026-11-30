@@ -219,6 +219,7 @@ void main() {
         'world',
         'models',
         'voice',
+        'voice_sessions',
         'social_level',
         'group_rules',
         'owner_ai_reply_status',
