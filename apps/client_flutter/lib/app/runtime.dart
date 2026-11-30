@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -126,6 +126,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final _ownAiDirect = <String, ShellOwnAiDirectState>{};
   Object _ownAiDirectEpoch = Object();
   static int _nextVoiceRequestId = 0;
+  bool _androidNative = false;
   bool _androidVoicePlayback = false;
   bool _voiceFlutterResumed = true;
   bool _voiceNativeResumed = false;
@@ -2106,9 +2107,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final nativeState = await native.invoke<Object?>('initialize');
       if (!_current(generation)) return;
       if (nativeState is Map) {
+        _androidNative = nativeState['platform'] == 'android';
         _androidVoicePlayback =
-            nativeState['platform'] == 'android' &&
-            nativeState['voicePlaybackEpoch'] is int;
+            _androidNative && nativeState['voicePlaybackEpoch'] is int;
         if (_androidVoicePlayback) {
           _setNativeVoiceForeground(
             nativeState['voicePlaybackEpoch'],
@@ -2850,10 +2851,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await transport.sync(
         frame,
-        (message) async {
+        (message, {int? nextAfterSeq}) async {
           final outcome = await sessionShell.acceptMessage(
             message,
             checkActive: checkActive,
+            nextAfterSeq: nextAfterSeq,
           );
           if (!incoming &&
               outcome == MergeOutcome.applied &&
@@ -3044,8 +3046,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         }
       }
       if (!_canSync(generation, epoch)) return;
-      if (Platform.isAndroid) {
-        await native.invoke<bool>('setForegroundService', {'enabled': true});
+      if (_androidNative) {
+        try {
+          await native.invoke<bool>('setForegroundService', {'enabled': true});
+        } catch (_) {
+          // A missed foreground-service start is a platform capability issue,
+          // not evidence that the host is unreachable.
+        }
       }
       // Read-aloud availability is host-local config: re-read it on each refresh
       // so configuring the voice vendor enables the control without a restart.
@@ -3055,11 +3062,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           identical(connection, sessionConnection)) {
         await _refreshVoiceVendorStatus(generation, sessionConnection);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
       if (_current(generation) && _historySyncEpoch == epoch) {
         _online = false;
         // A failed read still ends "loading", so the UI can show offline.
         _conversationsLoaded = true;
+        // Old emulator logs could not distinguish transport, protocol or a
+        // platform callback. Type plus stack are diagnostic-only and carry no
+        // host body, credentials or message content.
+        debugPrint('Client refresh failed: ${error.runtimeType}');
+        debugPrint('$stackTrace');
       }
     }
     if (_current(generation)) notifyListeners();

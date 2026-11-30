@@ -373,4 +373,57 @@ void main() {
       },
     );
   }
+
+  test(
+    'sync accepts filtered flash gaps only with an explicit advancing cursor',
+    () async {
+      final requestedAfter = <String>[];
+      server.listen((request) async {
+        await request.drain<void>();
+        requestedAfter.add(request.uri.queryParameters['afterSeq'] ?? '');
+        final first = requestedAfter.length == 1;
+        request.response.write(
+          jsonEncode({
+            'messages': first
+                ? [_syncMessage(1, 'before'), _syncMessage(3, 'after')]
+                : <Object>[],
+            'hasMore': first,
+            if (first) 'nextAfterSeq': 3,
+          }),
+        );
+        await request.response.close();
+      });
+      final accepted = <MessageEventFrame>[];
+      final scanned = <int?>[];
+      await connection.sync(
+        SyncRequestFrame(
+          id: 'sync-flash-gap',
+          at: DateTime.utc(2026, 11, 30),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (message, {int? nextAfterSeq}) async {
+          accepted.add(message);
+          scanned.add(nextAfterSeq);
+        },
+      );
+      expect(accepted.map((message) => message.seq), [1, 3]);
+      expect(accepted.map((message) => message.body['text']), [
+        'before',
+        'after',
+      ]);
+      expect(requestedAfter, ['0', '3']);
+      expect(scanned, [3, 3]);
+    },
+  );
 }
+
+Map<String, Object?> _syncMessage(int seq, String text) => {
+  'conversationId': 'conversation-a',
+  'seq': seq,
+  'messageId': 'message-$seq',
+  'senderId': 'sender-a',
+  'kind': 'text',
+  'body': {'text': text},
+  'sentAt': '2026-11-30T00:00:0${seq}Z',
+};
