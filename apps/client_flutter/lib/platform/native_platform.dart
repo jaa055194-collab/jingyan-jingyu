@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 
@@ -56,6 +58,39 @@ class NativePlatform implements NativeLockAuth {
   Future<void> stopVoiceMessage(int requestId) =>
       invoke<void>('stopVoiceMessage', {'requestId': requestId});
 
+  /// Starts one foreground voice recording (16 kHz mono 16-bit PCM). Returns
+  /// false when the user denied the microphone permission or the platform
+  /// refused to start; a platform failure is reported as [FormatException].
+  Future<bool> startVoiceRecording() async {
+    try {
+      return await invoke<bool>('startVoiceRecording') == true;
+    } on PlatformException catch (error) {
+      throw FormatException('无法开始录音（${error.code}）');
+    }
+  }
+
+  /// Stops the current recording and returns the bounded WAV clip, or null when
+  /// nothing was recorded (already stopped/cancelled, or no samples).
+  Future<VoiceClip?> stopVoiceRecording() async {
+    final Object? raw;
+    try {
+      raw = await invoke<Object?>('stopVoiceRecording');
+    } on PlatformException catch (error) {
+      throw FormatException('无法结束录音（${error.code}）');
+    }
+    if (raw == null) return null;
+    return VoiceClip.fromPlatform(raw);
+  }
+
+  /// Cancels without producing media, releasing the microphone.
+  Future<void> cancelVoiceRecording() async {
+    try {
+      await invoke<void>('cancelVoiceRecording');
+    } on PlatformException catch (error) {
+      throw FormatException('无法取消录音（${error.code}）');
+    }
+  }
+
   Future<T?> invoke<T>(String method, [Map<String, Object?>? arguments]) =>
       channel.invokeMethod<T>(method, arguments);
   @override
@@ -106,6 +141,82 @@ class PlatformSavedFile {
   const PlatformSavedFile({required this.name, required this.bytes});
   final String name;
   final int bytes;
+}
+
+/// One finished voice recording produced by the Android AudioRecord channel.
+/// The bytes are a self-contained 44-byte-header WAV and are validated here
+/// before the upload flow sees them.
+class VoiceClip {
+  const VoiceClip({
+    required this.bytes,
+    required this.durationMs,
+    required this.sampleRate,
+  });
+
+  static const int sampleRateHz = 16000;
+  static const int maxBytes = 2 * 1024 * 1024;
+  static const int maxDurationMs = 60000;
+  static const int headerBytes = 44;
+
+  final Uint8List bytes;
+  final int durationMs;
+  final int sampleRate;
+
+  factory VoiceClip.fromPlatform(Object? raw) {
+    const invalid = FormatException('录音结果无效');
+    if (raw is! Map) throw invalid;
+    const keys = {'bytes', 'durationMs', 'sampleRate'};
+    if (raw.length != keys.length || !raw.keys.every(keys.contains)) {
+      throw invalid;
+    }
+    final bytes = raw['bytes'];
+    final durationMs = raw['durationMs'];
+    final sampleRate = raw['sampleRate'];
+    if (bytes is! Uint8List ||
+        bytes.length <= headerBytes ||
+        bytes.length > maxBytes ||
+        durationMs is! int ||
+        durationMs < 1 ||
+        durationMs > maxDurationMs ||
+        sampleRate is! int ||
+        sampleRate != sampleRateHz ||
+        !_isWave(bytes, durationMs)) {
+      throw invalid;
+    }
+    return VoiceClip(
+      bytes: bytes.asUnmodifiableView(),
+      durationMs: durationMs,
+      sampleRate: sampleRate,
+    );
+  }
+
+  /// Canonical PCM WAV: RIFF/WAVE, one 16-byte `fmt ` chunk (PCM, mono,
+  /// 16 kHz, 16-bit) and a `data` chunk matching the payload length.
+  static bool _isWave(Uint8List bytes, int durationMs) {
+    if (bytes.length < headerBytes + 2) return false;
+    final view = ByteData.sublistView(bytes);
+    // WAV chunks are little-endian; the four ASCII tags read the same either way.
+    bool tag(int offset, int value) => view.getUint32(offset) == value;
+    int u16(int offset) => view.getUint16(offset, Endian.little);
+    bool u32(int offset, int value) =>
+        view.getUint32(offset, Endian.little) == value;
+    final dataBytes = view.getUint32(40, Endian.little);
+    return tag(0, 0x52494646) &&
+        u32(4, bytes.length - 8) &&
+        tag(8, 0x57415645) &&
+        tag(12, 0x666d7420) &&
+        u32(16, 16) &&
+        u16(20) == 1 &&
+        u16(22) == 1 &&
+        u32(24, sampleRateHz) &&
+        u32(28, sampleRateHz * 2) &&
+        u16(32) == 2 &&
+        u16(34) == 16 &&
+        tag(36, 0x64617461) &&
+        dataBytes == bytes.length - headerBytes &&
+        dataBytes % 2 == 0 &&
+        (dataBytes ~/ 2) * 1000 ~/ sampleRateHz == durationMs;
+  }
 }
 
 class PickedAttachment {

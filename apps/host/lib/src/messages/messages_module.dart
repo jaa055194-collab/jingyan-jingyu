@@ -16,6 +16,7 @@ import 'attachments.dart';
 import 'accepted_message_observer.dart';
 import 'blind_index.dart';
 import 'favorites.dart';
+import 'flash_photos.dart';
 import 'message_store.dart';
 import 'pins.dart';
 import 'reactions.dart';
@@ -69,6 +70,7 @@ class MessagesModule extends HostModule {
     BlindIndexService? blind,
     FavoritesService? favorites,
     AttachmentService? attachments,
+    FlashPhotoService? flash,
     this.clock = const SystemClock(),
   }) : _store = store ?? InMemoryMessageStore(),
        _appendIncoming = appendIncoming,
@@ -79,7 +81,8 @@ class MessagesModule extends HostModule {
        _pins = pins,
        _blind = blind,
        _favorites = favorites,
-       _attachments = attachments;
+       _attachments = attachments,
+       _flash = flash;
 
   final MessageStore _store;
   final IncomingMessageAppend? _appendIncoming;
@@ -91,9 +94,14 @@ class MessagesModule extends HostModule {
   final BlindIndexService? _blind;
   final FavoritesService? _favorites;
   final AttachmentService? _attachments;
+  final FlashPhotoService? _flash;
   final Clock clock;
   late HostServices _services;
   Timer? _deliveryTimer;
+
+  /// 同步翻页上限：闪照被整页隐藏时最多继续向后取这么多页，避免一次请求
+  /// 长时间占用；超过时如实返回 `hasMore:false`，绝不返回空页 + hasMore。
+  static const int _maxFlashSyncPages = 100;
 
   @override
   String get name => 'messages';
@@ -155,6 +163,147 @@ class MessagesModule extends HostModule {
       Routes.messageVoiceAttachment,
       (request) => _messageAttachment(request, MessageKind.audio),
     );
+    router.post(Routes.messageFlashPhoto, _openFlash);
+    router.post(Routes.messageFlashPhotoConsume, _consumeFlash);
+  }
+
+  /// 闪照消息不进入任何模型/搜索/互动面（C-2）。消息作用域的操作在改动前
+  /// 先证明目标不是闪照行；未接闪照服务时保持既有行为。
+  Future<bool> _isFlashMessage(String conversationId, String messageId) async {
+    if (_flash == null) return false;
+    final message = await _store.read(
+      conversationId: conversationId,
+      messageId: messageId,
+    );
+    return message.isOk && message.value.kind == MessageKind.flash;
+  }
+
+  /// 闪照打开：成员 + 历史边界后下发一次性图片字节，并记录一次查看。
+  Future<HostResponse> _openFlash(HostRequest request) async {
+    final principal = request.principal!;
+    final conversationId = request.pathParams['conversationId']!;
+    final messageId = request.pathParams['messageId']!;
+    try {
+      validateId(conversationId, kind: 'conversation');
+      validateId(messageId, kind: 'message');
+    } on FormatException {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad id'),
+      );
+    }
+    final flash = _flash;
+    if (flash == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'flash photos unavailable'),
+      );
+    }
+    final notFound = HostResponse.failure(
+      const Failure(FailureCode.notFound, 'not visible'),
+    );
+    if (!await _members.canRead(principal.accountId, conversationId)) {
+      return notFound;
+    }
+    final history = _services.maybeGet<HistoryMembershipCheck>();
+    // Byte-serving must fail closed without the history boundary.
+    if (history == null) return notFound;
+    final first = await history.firstVisibleSeq(
+      principal.accountId,
+      conversationId,
+    );
+    if (first == null) return notFound;
+    final message = await _store.read(
+      conversationId: conversationId,
+      messageId: messageId,
+    );
+    if (message.isErr ||
+        message.value.kind != MessageKind.flash ||
+        message.value.seq < first ||
+        message.value.body['recalled'] == true) {
+      return notFound;
+    }
+    final opened = await flash.open(
+      viewerId: principal.accountId,
+      conversationId: conversationId,
+      messageId: messageId,
+    );
+    if (opened.isErr) return HostResponse.failure(opened.failureOrNull!);
+    // 焚毁审计在第一次打开（一次性查看被消耗）时记录：5 秒窗口后的自动焚毁
+    // 没有请求上下文，不能补记；这里只记 id，不记图片内容/文件名。
+    final audit = _services.maybeGet<AuditLog>();
+    if (audit != null) {
+      try {
+        await audit.record(
+          AuditEntry(
+            at: clock.now(),
+            actorId: principal.accountId,
+            action: 'message.flash.consume',
+            targetKind: 'message',
+            targetId: messageId,
+            meta: {
+              'conversationId': conversationId,
+              'viewerId': principal.accountId,
+            },
+          ),
+        );
+      } catch (_) {}
+    }
+    return HostResponse(
+      200,
+      json: opened.value.toJson(),
+      headers: const {
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    );
+  }
+
+  /// 闪照焚毁：幂等；从未打开过返回 409。成员/历史边界外统一 404。
+  Future<HostResponse> _consumeFlash(HostRequest request) async {
+    final principal = request.principal!;
+    final conversationId = request.pathParams['conversationId']!;
+    final messageId = request.pathParams['messageId']!;
+    try {
+      validateId(conversationId, kind: 'conversation');
+      validateId(messageId, kind: 'message');
+    } on FormatException {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad id'),
+      );
+    }
+    final flash = _flash;
+    if (flash == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'flash photos unavailable'),
+      );
+    }
+    final notFound = HostResponse.failure(
+      const Failure(FailureCode.notFound, 'not visible'),
+    );
+    if (!await _members.canRead(principal.accountId, conversationId)) {
+      return notFound;
+    }
+    final history = _services.maybeGet<HistoryMembershipCheck>();
+    if (history == null) return notFound;
+    final first = await history.firstVisibleSeq(
+      principal.accountId,
+      conversationId,
+    );
+    if (first == null) return notFound;
+    final message = await _store.read(
+      conversationId: conversationId,
+      messageId: messageId,
+    );
+    if (message.isErr ||
+        message.value.kind != MessageKind.flash ||
+        message.value.seq < first) {
+      return notFound;
+    }
+    final consumed = await flash.consume(
+      viewerId: principal.accountId,
+      conversationId: conversationId,
+      messageId: messageId,
+    );
+    return HostResponse.fromResult(consumed, (_) => {'consumed': true});
   }
 
   /// Message-scoped bounded attachment bytes. Authorization precedes any read:
@@ -282,6 +431,16 @@ class MessagesModule extends HostModule {
     final List<String>? tags = tagsRaw == null
         ? null
         : (tagsRaw as List).cast<String>();
+    // C-2：闪照消息不可被收藏（收藏会复制/渲染消息正文）。
+    final favoriteMessageId = json['messageId'];
+    final favoriteConversationId = json['conversationId'];
+    if (favoriteMessageId is String &&
+        favoriteConversationId is String &&
+        await _isFlashMessage(favoriteConversationId, favoriteMessageId)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'not visible'),
+      );
+    }
     final result = await favorites.add(
       ownerAccountId: principal.accountId,
       kind: kind,
@@ -413,6 +572,12 @@ class MessagesModule extends HostModule {
     if (pins == null) {
       return HostResponse.failure(
         const Failure(FailureCode.internal, 'pins unavailable'),
+      );
+    }
+    // C-2：闪照消息不可置顶（不进入置顶/收藏/模型面）。
+    if (await _isFlashMessage(conversationId, messageId)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'not visible'),
       );
     }
     final result = await pins.pin(
@@ -581,7 +746,16 @@ class MessagesModule extends HostModule {
       to: to,
       limit: limit,
     );
-    return HostResponse.fromResult(result, (hits) => {'hits': hits});
+    // C-2：闪照消息不进入搜索（含盲索引与逐页扫描两条路径）。
+    return HostResponse.fromResult(
+      result,
+      (hits) => {
+        'hits': [
+          for (final hit in hits)
+            if (hit['kind'] != MessageKind.flash.wire) hit,
+        ],
+      },
+    );
   }
 
   Future<HostResponse> _react(HostRequest request) async {
@@ -600,6 +774,12 @@ class MessagesModule extends HostModule {
     if (reactions == null) {
       return HostResponse.failure(
         const Failure(FailureCode.internal, 'reactions unavailable'),
+      );
+    }
+    // C-2：闪照消息不可被表情回应。
+    if (await _isFlashMessage(conversationId, messageId)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'not visible'),
       );
     }
     final body = request.jsonObject();
@@ -633,6 +813,12 @@ class MessagesModule extends HostModule {
     if (reactions == null) {
       return HostResponse.failure(
         const Failure(FailureCode.internal, 'reactions unavailable'),
+      );
+    }
+    // C-2：闪照消息不返回任何互动面。
+    if (await _isFlashMessage(conversationId, messageId)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'not visible'),
       );
     }
     final result = await reactions.list(
@@ -687,6 +873,12 @@ class MessagesModule extends HostModule {
     if (kind == null || content is! Map || deliverAt == null) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    // 闪照的登记只发生在 _send 的 append 之后；定时投递没有该步骤，拒绝。
+    if (kind == MessageKind.flash) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'flash cannot be scheduled'),
       );
     }
     final scheduledBody = content.cast<String, Object?>();
@@ -840,6 +1032,26 @@ class MessagesModule extends HostModule {
       }
     }
 
+    // 闪照：body 只允许 {attachmentId}，且附件必须是发送者本人上传到本会话的
+    // 光栅图片（≤8 MiB）。mention 已在上面按 kind==text 拒绝；这里的精确键集
+    // 再拒绝任何其它字段（包括 flash + mention 的组合）。
+    final flash = _flash;
+    if (kind == MessageKind.flash) {
+      if (flash == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.internal, 'flash photos unavailable'),
+        );
+      }
+      final flashCheck = await flash.validateSend(
+        senderId: principal.accountId,
+        conversationId: conversationId,
+        body: content.cast<String, Object?>(),
+      );
+      if (flashCheck.isErr) {
+        return HostResponse.failure(flashCheck.failureOrNull!);
+      }
+    }
+
     // A message may reference an attachment (image/file/audio/…). The reference
     // is accepted only for the sender's own attachment uploaded to this same
     // conversation; membership for posting was already checked above.
@@ -873,8 +1085,55 @@ class MessagesModule extends HostModule {
       kind: kind,
       body: content.cast<String, Object?>(),
     );
+    // 闪照 append 成功后登记一次性查看行；登记失败则撤回刚写入的消息并返回
+    // 内部错误，绝不留下无法打开/无法焚毁的死引用。重复发送（幂等命中）不再
+    // 登记，首次写入已经登记过。
+    if (kind == MessageKind.flash && result.isOk && !result.value.duplicate) {
+      final messageId = result.value.message.messageId;
+      Result<void> registered;
+      try {
+        registered = await flash!.register(
+          messageId: messageId,
+          conversationId: conversationId,
+          senderId: principal.accountId,
+          attachmentId: content['attachmentId']! as String,
+        );
+      } catch (_) {
+        registered = err(FailureCode.internal, 'flash registration failed');
+      }
+      if (registered.isErr) {
+        try {
+          await _store.recall(
+            conversationId: conversationId,
+            messageId: messageId,
+            senderId: principal.accountId,
+          );
+        } catch (_) {
+          // 撤回尽力而为；同步对未登记的闪照行同样失败关闭。
+        }
+        return HostResponse.failure(
+          const Failure(FailureCode.internal, 'flash registration failed'),
+        );
+      }
+      final audit = _services.maybeGet<AuditLog>();
+      if (audit != null) {
+        try {
+          await audit.record(
+            AuditEntry(
+              at: clock.now(),
+              actorId: principal.accountId,
+              action: 'message.flash.send',
+              targetKind: 'message',
+              targetId: messageId,
+              meta: {'conversationId': conversationId},
+            ),
+          );
+        } catch (_) {}
+      }
+    }
     final blind = _blind;
-    if (blind != null && result.isOk) {
+    // C-2：闪照正文（附件引用）绝不进入盲索引/搜索，也不进入模型上下文。
+    if (blind != null && result.isOk && kind != MessageKind.flash) {
       try {
         await blind.indexMessage(
           messageId: result.value.message.messageId,
@@ -913,6 +1172,12 @@ class MessagesModule extends HostModule {
       );
     }
     if (!await _members.canPost(principal.accountId, conversationId)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'not visible'),
+      );
+    }
+    // C-2：闪照消息不可编辑（正文只允许发送时的那一个附件引用）。
+    if (await _isFlashMessage(conversationId, messageId)) {
       return HostResponse.failure(
         const Failure(FailureCode.notFound, 'not visible'),
       );
@@ -1159,18 +1424,49 @@ class MessagesModule extends HostModule {
       if (first - 1 > visibleAfter) visibleAfter = first - 1;
       if (first > 1) firstVisibleSeq = first;
     }
-    final page = await _store.since(
-      conversationId: conversationId,
-      afterSeq: visibleAfter,
-      limit: limit,
-    );
-    return HostResponse.fromResult(
-      page,
-      (p) => {
-        'messages': [for (final m in p.messages) m.toPayload()],
-        'hasMore': p.hasMore,
-        'firstVisibleSeq': ?firstVisibleSeq,
-      },
-    );
+    // 闪照按查看者过滤：已焚毁（5 秒到期/显式 consume）或 7 天过期的消息不再
+    // 返回给该查看者；未焚毁的闪照行保留（发送者「已发送」占位）。
+    //
+    // 严格客户端拒绝 `messages:[] && hasMore:true`（空页会被当成刷新失败），
+    // 而一个窗口可能整页都是已焚毁的闪照行。此时在服务端继续向后翻页，直到
+    // 拿到可见消息或存储耗尽；响应形状保持不变（不引入新游标）。
+    final flash = _flash;
+    final visible = <StoredMessage>[];
+    var hasMore = false;
+    var pages = 0;
+    while (true) {
+      final page = await _store.since(
+        conversationId: conversationId,
+        afterSeq: visibleAfter,
+        limit: limit,
+      );
+      if (page.isErr) return HostResponse.fromResult(page);
+      final stored = page.value;
+      hasMore = stored.hasMore;
+      if (flash == null || stored.messages.isEmpty) {
+        visible.addAll(stored.messages);
+        break;
+      }
+      final pageVisible = await flash.filterVisible(
+        conversationId: conversationId,
+        viewerId: principal.accountId,
+        messages: stored.messages,
+      );
+      visible.addAll(pageVisible);
+      if (pageVisible.isNotEmpty) break;
+      // 整页都隐藏了：按本页最后一条已检查消息推进游标，继续向后翻。
+      visibleAfter = stored.messages.last.seq;
+      pages++;
+      if (!stored.hasMore || pages >= _maxFlashSyncPages) {
+        // 存储耗尽，或达到翻页上限：如实结束，不谎报还有更多。
+        hasMore = false;
+        break;
+      }
+    }
+    return HostResponse.ok({
+      'messages': [for (final m in visible) m.toPayload()],
+      'hasMore': hasMore,
+      'firstVisibleSeq': ?firstVisibleSeq,
+    });
   }
 }

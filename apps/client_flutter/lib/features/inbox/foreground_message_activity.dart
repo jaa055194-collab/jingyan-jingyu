@@ -109,6 +109,10 @@ class ForegroundMessageRefresh {
         case MessageKind.generatedImage || MessageKind.card:
           // No supported canonical shape for these additional kinds here.
           return false;
+        case MessageKind.flash:
+          // FR-20 / C-6: flash photos are opened explicitly from the chat pane;
+          // they must never produce a foreground notification or preview.
+          return false;
       }
     } on FormatException {
       return false;

@@ -11,11 +11,15 @@ import '../../ui/jy_surfaces.dart';
 import '../../ui/jy_tokens.dart';
 import '../../ui/jy_typography.dart';
 import '../favorites/favorites_screen.dart';
+import '../group_tools/group_tools_hub.dart';
 import 'chat_pins_dialog.dart';
+import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
 import 'message_operations_ui.dart';
 import 'scheduled_messages_dialog.dart';
 import 'voice_message_playback.dart';
+import 'voice_recorder_control.dart';
+import 'voice_transcription_control.dart';
 
 class ConversationList extends StatelessWidget {
   const ConversationList({
@@ -736,6 +740,53 @@ class _ChatPaneState extends State<ChatPane> {
     provider.evict();
   }
 
+  /// One explicit, host-authorised flash open. The countdown comes from the
+  /// host (`expiresInMs`); the bytes live only inside this dialog. When the
+  /// view ends (countdown or close) the row is burned locally and the burn is
+  /// reported; a failed burn never resurrects the content.
+  Future<void> _openFlash(ShellMessage message) async {
+    final model = widget.model;
+    final account = model.connectedAccountId;
+    final conversation = model.selectedConversationId;
+    final session = model.ownAiSessionContext;
+    if (!_isVoiceViewCurrent() || account == null || conversation == null) {
+      return;
+    }
+    final photo = await model.openFlashPhoto(message.id);
+    if (!mounted) return;
+    if (photo == null) {
+      if (!model.locked) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('闪照暂不可用；不会自动重试。')),
+          );
+      }
+      return;
+    }
+    if (!model.authenticated ||
+        model.locked ||
+        model.connectedAccountId != account ||
+        model.selectedConversationId != conversation ||
+        model.ownAiSessionContext != session) {
+      return;
+    }
+    // Decode inside a bounded 1080 px box; the dialog evicts both providers.
+    final provider = ResizeImage(
+      MemoryImage(photo.bytes),
+      width: 1080,
+      height: 1080,
+      policy: ResizeImagePolicy.fit,
+    );
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          FlashPhotoView(provider: provider, expiresInMs: photo.expiresInMs),
+    );
+    await model.consumeFlashPhoto(message.id);
+  }
+
   Future<void> attach(String kind) async {
     final model = widget.model;
     final account = model.connectedAccountId;
@@ -843,6 +894,13 @@ class _ChatPaneState extends State<ChatPane> {
     final canManageAttachment =
         model.authenticated && !model.busy && !model.locked;
     final canSendAttachment = canManageAttachment && model.online;
+    final recording = model.supportsVoiceRecording && model.voiceRecording;
+    final canRecord =
+        model.supportsVoiceRecording &&
+        model.authenticated &&
+        model.online &&
+        !model.locked &&
+        !model.busy;
     final showVoice =
         model.supportsVoicePlayback && model.authenticated && !model.locked;
     // Read-aloud is offered only where the host-synthesised audio can actually
@@ -859,7 +917,22 @@ class _ChatPaneState extends State<ChatPane> {
     // Both controls share the runtime's single playback slot.
     final playbackActive = voiceActive || isPlaying(assistantVoice);
     final scheduleScope = model.scheduledMessagesScope(conversationId);
+    final isGroup = model.conversations.any(
+      (item) => item.id == conversationId && item.kind == 'group',
+    );
     final chatActions = <Widget>[
+      if (isGroup)
+        IconButton(
+          key: const Key('open-group-tools'),
+          tooltip: '群工具',
+          icon: const Icon(Icons.widgets_outlined),
+          onPressed: model.busy
+              ? null
+              : () {
+                  if (!_isVoiceViewCurrent()) return;
+                  openGroupTools(context, model, conversationId);
+                },
+        ),
       if (scheduleScope != null)
         IconButton(
           key: const Key('open-scheduled-messages'),
@@ -1042,6 +1115,23 @@ class _ChatPaneState extends State<ChatPane> {
                                         color: JyPalette.of(context).text2,
                                       ),
                                 )
+                              else if (message.viewOnce)
+                                Text(
+                                  message.text,
+                                  key: Key(
+                                    message.outgoing
+                                        ? 'flash-sent-${message.id}'
+                                        : message.viewOnceOpenedLocal
+                                        ? 'flash-destroyed-${message.id}'
+                                        : 'flash-hint-${message.id}',
+                                  ),
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: message.outgoing
+                                            ? JyPalette.of(context).onSignal
+                                            : JyPalette.of(context).text1,
+                                      ),
+                                )
                               else
                                 SelectableText(
                                   message.text,
@@ -1051,6 +1141,24 @@ class _ChatPaneState extends State<ChatPane> {
                                             ? JyPalette.of(context).onSignal
                                             : JyPalette.of(context).text1,
                                       ),
+                                ),
+                              if (!message.recalled &&
+                                  message.viewOnce &&
+                                  !message.outgoing &&
+                                  !message.viewOnceOpenedLocal)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    key: Key('open-flash-${message.id}'),
+                                    onPressed: model.online && !model.busy
+                                        ? () => _openFlash(message)
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.visibility_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('查看闪照（仅一次）'),
+                                  ),
                                 ),
                               if (!message.recalled &&
                                   message.imageAttachment &&
@@ -1072,18 +1180,41 @@ class _ChatPaneState extends State<ChatPane> {
                               if (!message.recalled &&
                                   showVoice &&
                                   message.voiceAttachment)
-                                VoiceMessagePlaybackControl(
-                                  messageId: message.id,
-                                  phase: voice?.messageId == message.id
-                                      ? voice?.phase
-                                      : null,
-                                  onPlay:
-                                      model.online &&
-                                          !model.busy &&
-                                          !playbackActive
-                                      ? () => _playVoice(message)
-                                      : null,
-                                  onStop: _stopVoice,
+                                // Playback and transcription share one wrapped
+                                // row so an extra control never pushes the
+                                // oldest bubbles out of the pane.
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.start,
+                                  spacing: JySpace.sm,
+                                  runSpacing: JySpace.xs,
+                                  children: [
+                                    VoiceMessagePlaybackControl(
+                                      messageId: message.id,
+                                      phase: voice?.messageId == message.id
+                                          ? voice?.phase
+                                          : null,
+                                      onPlay:
+                                          model.online &&
+                                              !model.busy &&
+                                              !playbackActive
+                                          ? () => _playVoice(message)
+                                          : null,
+                                      onStop: _stopVoice,
+                                    ),
+                                    VoiceTranscriptionControl(
+                                      messageId: message.id,
+                                      transcript: message.transcript,
+                                      pending: message.transcriptPending,
+                                      onTranscribe:
+                                          model.online && !model.busy
+                                          ? () => model.transcribeVoice(
+                                              message.id,
+                                              viewIsCurrent:
+                                                  _voiceViewIsCurrent,
+                                            )
+                                          : null,
+                                    ),
+                                  ],
                                 ),
                               if (!message.recalled &&
                                   showAssistantVoice &&
@@ -1242,44 +1373,78 @@ class _ChatPaneState extends State<ChatPane> {
               horizontal: JySpace.sm,
               vertical: JySpace.xs,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  tooltip: '添加图片',
-                  onPressed: canManageAttachment ? () => attach('image') : null,
-                  icon: const Icon(Icons.image_outlined),
-                ),
-                IconButton(
-                  tooltip: '添加文件',
-                  onPressed: canManageAttachment ? () => attach('file') : null,
-                  icon: const Icon(Icons.attach_file),
-                ),
-                Expanded(
-                  child: TextField(
-                    key: const Key('composer'),
-                    controller: composer,
-                    minLines: 1,
-                    maxLines: 5,
-                    // Stays enabled while busy: disabling it drops focus and
-                    // closes the keyboard mid-typing. Only sending waits.
-                    onChanged: model.updateDraft,
-                    decoration: const InputDecoration(
-                      hintText: '输入消息',
-                      border: OutlineInputBorder(),
+            child: recording
+                ? Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: VoiceRecorderControl(
+                      recording: true,
+                      enabled: true,
+                      onStart: model.startVoiceRecording,
+                      onStop: model.stopVoiceRecording,
+                      onCancel: model.cancelVoiceRecording,
                     ),
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (model.supportsVoiceRecording)
+                        VoiceRecorderControl(
+                          recording: false,
+                          enabled: canRecord,
+                          onStart: model.startVoiceRecording,
+                          onStop: model.stopVoiceRecording,
+                          onCancel: model.cancelVoiceRecording,
+                        ),
+                      if (model.supportsFlashPhoto)
+                        IconButton(
+                          key: const Key('send-flash-photo'),
+                          tooltip: '发送闪照（查看后销毁）',
+                          onPressed: canSendAttachment && !model.busy
+                              ? model.sendFlashPhoto
+                              : null,
+                          icon: const Icon(Icons.visibility_outlined),
+                        ),
+                      IconButton(
+                        tooltip: '添加图片',
+                        onPressed: canManageAttachment
+                            ? () => attach('image')
+                            : null,
+                        icon: const Icon(Icons.image_outlined),
+                      ),
+                      IconButton(
+                        tooltip: '添加文件',
+                        onPressed: canManageAttachment
+                            ? () => attach('file')
+                            : null,
+                        icon: const Icon(Icons.attach_file),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          key: const Key('composer'),
+                          controller: composer,
+                          minLines: 1,
+                          maxLines: 5,
+                          // Stays enabled while busy: disabling it drops focus
+                          // and closes the keyboard mid-typing. Only sending
+                          // waits.
+                          onChanged: model.updateDraft,
+                          decoration: const InputDecoration(
+                            hintText: '输入消息',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        tooltip: '发送',
+                        onPressed:
+                            model.busy || model.draft.trim().isEmpty
+                            ? null
+                            : model.sendMessage,
+                        icon: const Icon(Icons.send),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: '发送',
-                  onPressed: model.busy || model.draft.trim().isEmpty
-                      ? null
-                      : model.sendMessage,
-                  icon: const Icon(Icons.send),
-                ),
-              ],
-            ),
           ),
         ),
       ],
