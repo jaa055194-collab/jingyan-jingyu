@@ -130,6 +130,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
   _VoiceAttempt? _voiceAttempt;
+  /// 通话/群语音房的一次性宿主音频（mp3/wav bytes）播放槽：与消息朗读共用同一
+  /// 原生播放通道，同一时刻只允许一个；不写消息历史、不落盘。
+  int? _voiceBytesRequestId;
+  bool _voiceBytesActive = false;
   bool _voiceVendorStatusRead = false;
   bool _voiceVendorConfigured = false;
 
@@ -1209,6 +1213,61 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _online &&
       _voiceForeground;
 
+  /// 当前宿主的 origin（通话/语音房的 WebSocket 连接用；未登录为 null）。
+  Uri? get hostBase => _credentials?.host;
+
+  /// 当前可用的短期访问 token（WebSocket 握手用；未登录为 null）。
+  String? get accessToken => _credentials?.accessToken;
+
+  /// 通话/群语音房音频：把宿主返回的有界 mp3/wav bytes 交给同一个原生播放槽。
+  ///
+  /// 不自动调用；调用方必须是用户显式操作或服务端下行后的显式播放。播放前
+  /// 会拒绝与消息朗读并发，不写历史、不落盘。返回 false 表示未播放
+  /// （平台不可用/前台不可用/字节非法/已有其它播放）。
+  Future<bool> playVoiceBytes(Uint8List bytes) async {
+    if (!_canReadVoice ||
+        bytes.isEmpty ||
+        bytes.length > 2 * 1024 * 1024) {
+      return false;
+    }
+    if (_voiceAttempt?.active ?? false) return false;
+    if (_voiceBytesActive) {
+      stopVoiceBytes();
+    }
+    final epoch = _voiceForegroundEpoch;
+    if (epoch == null) return false;
+    final requestId = ++_nextVoiceRequestId;
+    _voiceBytesRequestId = requestId;
+    _voiceBytesActive = true;
+    try {
+      final started = await Future.any<bool>([
+        native
+            .playVoiceMessage(
+              requestId: requestId,
+              epoch: epoch,
+              bytes: bytes,
+            )
+            .timeout(const Duration(seconds: 12)),
+        Future<void>.delayed(const Duration(seconds: 13)).then((_) => false),
+      ]);
+      if (_voiceBytesRequestId != requestId) return false;
+      if (!started) _voiceBytesActive = false;
+      return started;
+    } catch (_) {
+      if (_voiceBytesRequestId == requestId) _voiceBytesActive = false;
+      return false;
+    }
+  }
+
+  /// 停止当前一次性音频播放（通话/语音房在打断、结束、切后台、锁屏时调用）。
+  void stopVoiceBytes() {
+    final requestId = _voiceBytesRequestId;
+    if (requestId == null || !_voiceBytesActive) return;
+    _voiceBytesActive = false;
+    _voiceBytesRequestId = null;
+    native.stopVoiceMessage(requestId).ignore();
+  }
+
   @override
   ShellVoicePlayback? get voicePlayback {
     final attempt = _currentVoiceAttempt(_VoiceKind.attachment);
@@ -1452,6 +1511,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   bool _discardVoice() {
+    stopVoiceBytes();
     final attempt = _voiceAttempt;
     if (attempt == null) return false;
     _voiceAttempt = null;
@@ -1489,6 +1549,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   void _finishNativeVoice(Object? requestId, Object? failed) {
+    if (requestId is int && requestId == _voiceBytesRequestId) {
+      _voiceBytesActive = false;
+      _voiceBytesRequestId = null;
+      return;
+    }
     final attempt = _voiceAttempt;
     if (attempt == null ||
         !attempt.nativeStarted ||

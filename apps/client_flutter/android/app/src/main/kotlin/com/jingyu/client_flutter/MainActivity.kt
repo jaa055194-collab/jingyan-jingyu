@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val REQUEST_PICK_ATTACHMENT = 1201
         private const val REQUEST_SAVE_BACKUP = 1202
+        private const val REQUEST_RECORD_AUDIO = 1203
+        private const val REQUEST_CAMERA = 1204
         private const val PICK_LIVE2D_ZIP_REQUEST = 1401
         private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
         // Serialize read/replace/delete across Activity recreation, including
@@ -35,6 +37,16 @@ class MainActivity : FlutterActivity() {
     private val privateAiVault by lazy { PrivateAiVault(applicationContext) }
 
     private lateinit var channel: MethodChannel
+    private lateinit var voiceCallChannel: MethodChannel
+    private var pendingRecordPermissionResult: MethodChannel.Result? = null
+    private var pendingCameraPermissionResult: MethodChannel.Result? = null
+    private val voiceCallMedia by lazy {
+        VoiceCallMedia(applicationContext) { method, payload ->
+            mainHandler.post {
+                if (::voiceCallChannel.isInitialized) voiceCallChannel.invokeMethod(method, payload)
+            }
+        }
+    }
     private lateinit var pinStore: PinStore
     private var pendingShare: Map<String, Any?>? = null
     private var pendingFileResult: MethodChannel.Result? = null
@@ -229,7 +241,60 @@ class MainActivity : FlutterActivity() {
                 result.error("platform_error", error.message, null)
             }
         }
+        // 阶段七：1v1 通话的原生采集与按需相机（不播放任何声音）。
+        voiceCallChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/voice_call")
+        voiceCallChannel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "startCapture" -> startVoiceCapture(result)
+                    "stopCapture" -> {
+                        voiceCallMedia.stopCapture()
+                        result.success(null)
+                    }
+                    "captureVisionFrame" -> captureVisionFrame(result)
+                    else -> result.notImplemented()
+                }
+            } catch (_: Exception) {
+                result.error("voice_call_error", "Voice call media operation failed", null)
+            }
+        }
     }
+
+    private fun startVoiceCapture(result: MethodChannel.Result) {
+        if (pendingRecordPermissionResult != null) {
+            result.success(mapOf("ok" to false, "reason" to "busy"))
+            return
+        }
+        if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            val started = voiceCallMedia.startCapture()
+            result.success(mapOf("ok" to started, "reason" to if (started) "started" else "unavailable"))
+            return
+        }
+        pendingRecordPermissionResult = result
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+    }
+
+    private fun captureVisionFrame(result: MethodChannel.Result) {
+        if (pendingCameraPermissionResult != null) {
+            result.success(mapOf("ok" to false, "reason" to "busy"))
+            return
+        }
+        if (hasPermission(Manifest.permission.CAMERA)) {
+            runVisionCapture(result)
+            return
+        }
+        pendingCameraPermissionResult = result
+        requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+    }
+
+    private fun runVisionCapture(result: MethodChannel.Result) {
+        voiceCallMedia.captureVisionFrame { payload ->
+            mainHandler.post { if (!isDestroyed) result.success(payload) }
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun handlePrivateAiVault(call: MethodCall, result: MethodChannel.Result) {
         val arguments = call.arguments as? Map<*, *>
@@ -456,6 +521,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         voicePlayback.setForeground(false)
+        // 隐私优先：退到后台立即停采集（通话页重新接听/启用麦克风才恢复）。
+        voiceCallMedia.stopCapture()
         authenticated = false
         cancelBiometric()
         super.onStop()
@@ -464,7 +531,9 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         voiceActivityResumed = false
         voicePlayback.setForeground(false)
+        voiceCallMedia.release()
         if (::channel.isInitialized) channel.setMethodCallHandler(null)
+        if (::voiceCallChannel.isInitialized) voiceCallChannel.setMethodCallHandler(null)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -491,6 +560,11 @@ class MainActivity : FlutterActivity() {
         pendingBackupResult = null
         pendingBackupBytes = null
         pendingBackupName = null
+        pendingRecordPermissionResult?.success(mapOf("ok" to false, "reason" to "unavailable"))
+        pendingRecordPermissionResult = null
+        pendingCameraPermissionResult?.success(mapOf("ok" to false, "reason" to "unavailable"))
+        pendingCameraPermissionResult = null
+        voiceCallMedia.release()
         filePickerExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -583,6 +657,32 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1101 && ::channel.isInitialized) {
             channel.invokeMethod("notificationPermissionChanged", ShellNotifications.allowed(this))
+            return
+        }
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            val pending = pendingRecordPermissionResult
+            pendingRecordPermissionResult = null
+            if (pending != null) {
+                if (granted) {
+                    val started = voiceCallMedia.startCapture()
+                    pending.success(mapOf("ok" to started, "reason" to if (started) "started" else "unavailable"))
+                } else {
+                    pending.success(mapOf("ok" to false, "reason" to "permission_denied"))
+                }
+            }
+            return
+        }
+        if (requestCode == REQUEST_CAMERA) {
+            val pending = pendingCameraPermissionResult
+            pendingCameraPermissionResult = null
+            if (pending != null) {
+                if (granted) {
+                    runVisionCapture(pending)
+                } else {
+                    pending.success(mapOf("ok" to false, "reason" to "permission_denied"))
+                }
+            }
         }
     }
 

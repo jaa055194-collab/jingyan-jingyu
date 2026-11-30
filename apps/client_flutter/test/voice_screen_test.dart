@@ -126,7 +126,7 @@ void main() {
       expect(find.textContaining('ai_'), findsOneWidget);
       expect(find.textContaining('不代表音色可用'), findsOneWidget);
       expect(find.textContaining('当前入口未接线宿主连接'), findsOneWidget);
-      // The entry help text (settings) explains why the id is explicit.
+      // The entry help text (settings) explains the workbench scope honestly.
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -135,11 +135,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final entry = find.byKey(const Key('open-voice-profile'));
+      final entry = find.byKey(const Key('open-voice-workbench'));
       await tester.scrollUntilVisible(entry, 300);
       await tester.pumpAndSettle();
-      expect(find.textContaining('宿主按档案而非账户寻址'), findsOneWidget);
-      expect(find.textContaining('仅元数据'), findsOneWidget);
+      expect(find.text('音色工作台'), findsWidgets);
+      expect(find.textContaining('绑定已有音色'), findsOneWidget);
+      expect(find.textContaining('厂商克隆与到期保活未接入时如实标注'), findsOneWidget);
     },
   );
 
@@ -164,7 +165,7 @@ void main() {
     },
   );
 
-  testWidgets('settings developer entry opens the read-only voice screen', (
+  testWidgets('settings developer entry opens the voice workbench launcher', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -176,19 +177,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final entry = find.byKey(const Key('open-voice-profile'));
+    final entry = find.byKey(const Key('open-voice-workbench'));
     await tester.scrollUntilVisible(entry, 300);
     await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
 
-    expect(find.text('语音音色'), findsOneWidget);
-    // Test model is not the runtime: no connection, reading disabled.
+    // Workbench is addressed by AI profile id; this test model is not the
+    // runtime and has no own-AI list, so the launcher shows its honest empty
+    // state instead of guessing an id.
+    expect(find.text('音色工作台'), findsWidgets);
     expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('voice-read')))
-          .onPressed,
-      isNull,
+      find.byKey(const Key('voice-workbench-launcher-empty')),
+      findsOneWidget,
     );
   });
 }

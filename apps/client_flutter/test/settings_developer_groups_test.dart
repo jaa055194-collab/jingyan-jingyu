@@ -9,7 +9,7 @@ import 'ui_test.dart' show TestShellModel;
 const _readOnlyKeys = <String>[
   'open-module-test',
   'open-world-status',
-  'open-voice-profile',
+  'open-voice-workbench',
   'open-ai-config',
   'open-lifecycle-status',
 ];
