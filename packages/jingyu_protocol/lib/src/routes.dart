@@ -260,6 +260,33 @@ abstract final class Routes {
   static const String aiProposalInboxItem =
       '$prefix/ai-profiles/{aiId}/proposal-inbox/{itemId}';
 
+  // ---- CR-12 便利贴（仅追加；本人与自己 AI 的 canonical 私聊）----
+
+  /// 目标板列表（GET）与一键清空（DELETE，CAS + clientOperationId）。
+  static const String aiStickyNotes =
+      '$prefix/ai-profiles/{aiId}/sticky-notes';
+
+  /// 单条便利贴（PATCH 修改/清除到期）。
+  static const String aiStickyNote =
+      '$prefix/ai-profiles/{aiId}/sticky-notes/{noteId}';
+
+  /// 收件箱候选的确认/拒绝（POST `{decision:'approve'|'reject'}`）。
+  static const String aiStickyNoteDecision =
+      '$prefix/ai-profiles/{aiId}/sticky-notes/{noteId}/decision';
+
+  /// 升级为 FR-53 候选约定（POST `{expectedRevision}`）。
+  static const String aiStickyNoteUpgrade =
+      '$prefix/ai-profiles/{aiId}/sticky-notes/{noteId}/upgrade';
+
+  /// 页面位点提醒列表（GET）。本模块不注册 GET 单条便利贴，因此不会与
+  /// `{noteId}` 形状冲突；注册顺序仍把 reminders 放在单条路由之前。
+  static const String aiStickyNoteReminders =
+      '$prefix/ai-profiles/{aiId}/sticky-notes/reminders';
+
+  /// 页面提醒回执（POST `{expectedRevision}`）。
+  static const String aiStickyNoteReminderAck =
+      '$prefix/ai-profiles/{aiId}/sticky-notes/{noteId}/reminder-ack';
+
 
   /// Separate, default-off settings for a model-driven proactive message to the
   /// owner's own private chat; unlike the fixed rule greeting this invokes the

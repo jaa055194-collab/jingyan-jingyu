@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
+import '../../data/offline_sticky_repository.dart';
 import '../../net/companion_api.dart';
 import '../../net/own_ai_api.dart';
+import '../../net/sticky_api.dart';
 import '../../ui/ui.dart';
+import '../sticky/sticky_notes_screen.dart';
 import 'about_me_screen.dart';
 import 'companion_common.dart';
 import 'diary_screen.dart';
@@ -19,12 +22,24 @@ class CompanionHomeScreen extends StatefulWidget {
     super.key,
     this.api,
     this.loadOwnedAi,
+    this.stickyRepositoryFor,
+    this.stickyActionsFor,
+    this.stickySessionActive,
     this.sessionContext,
     this.sessionChanges,
   });
 
   final CompanionApi? api;
   final Future<List<OwnedAiAccount>> Function()? loadOwnedAi;
+
+  /// Account/AI-scoped encrypted board, available offline when the runtime
+  /// restored `ownAiAccounts`. Only canonical own-AI entries are exposed.
+  final OfflineStickyRepository? Function(String aiAccountId)?
+  stickyRepositoryFor;
+  final StickyActions? Function(String aiAccountId)? stickyActionsFor;
+
+  /// Explicit lock/account/AI predicate used by the CR-12 target-board route.
+  final bool Function(String aiAccountId)? stickySessionActive;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
 
@@ -139,9 +154,32 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
     );
   }
 
+  void _openSticky(OwnedAiAccount ai) {
+    final repository = widget.stickyRepositoryFor?.call(ai.accountId);
+    bool active() => widget.stickySessionActive?.call(ai.accountId) ?? true;
+    if (repository == null || !_sessionMatches || !active()) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => JySessionDismiss(
+          active: active,
+          changes: widget.sessionChanges,
+          child: StickyNotesScreen(
+            repository: repository,
+            actions: widget.stickyActionsFor?.call(ai.accountId),
+            aiAccountId: ai.accountId,
+            aiDisplayName: ai.displayName,
+            sessionContext: widget.sessionContext,
+            sessionChanges: widget.sessionChanges,
+            sessionActive: active,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bound = widget.api != null && widget.loadOwnedAi != null;
+    final bound = widget.api != null || widget.loadOwnedAi != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('记忆与陪伴'),
@@ -205,7 +243,11 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
     }
     final ais = _ais ?? const <OwnedAiAccount>[];
     final ai = _selectedAi;
+    final stickyRepository = ai == null
+        ? null
+        : widget.stickyRepositoryFor?.call(ai.accountId);
     final text = Theme.of(context).textTheme;
+    final onlineCompanion = widget.api != null;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -261,6 +303,12 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                     ),
             ),
             if (ai != null) ...[
+              if (!onlineCompanion)
+                const CompanionHint(
+                  '当前离线：只可打开本机加密的便利贴缓存；'
+                  '关于我、日记、约定和收件箱需要连接宿主。',
+                ),
+              if (onlineCompanion) ...[
               _EntryTile(
                 entryKey: const Key('open-about-me'),
                 icon: Icons.badge_outlined,
@@ -321,6 +369,15 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                   ),
                 ),
               ),
+              ],
+              if (stickyRepository != null)
+                _EntryTile(
+                  entryKey: const Key('open-sticky-notes'),
+                  icon: Icons.sticky_note_2_outlined,
+                  title: '便利贴',
+                  subtitle: '已确认的待办、承诺、链接与想法；离线可读，清空可待同步',
+                  onTap: () => _openSticky(ai),
+                ),
             ],
           ],
           const SizedBox(height: JySpace.md),
@@ -328,7 +385,8 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: Text(
-                '本片已接通：关于我、日记数据与分享审批、约定与提醒位点、统一收件箱。'
+                '本片已接通：关于我、日记数据与分享审批、约定与提醒位点、'
+                '统一收件箱与已确认便利贴目标板。'
                 '尚未接入：模型自动写日记/抽取约定（需 B0 预算模型调用）、'
                 '系统通知推送、人格 P0 与 pending 记忆的收件箱登记。',
                 key: const Key('companion-gaps'),

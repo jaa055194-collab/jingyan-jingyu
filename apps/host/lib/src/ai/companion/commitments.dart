@@ -198,6 +198,9 @@ final class CommitmentService {
   }
 
   /// 规则/模型从对话提取的候选；owner 在收件箱确认前不生效。
+  ///
+  /// [dedupeKey] 仅供可信的宿主内部集成（CR-12 便利贴升级）显式指定稳定
+  /// 去重键；缺省仍按既有 AI/startsAt/title 哈希，既有行为不变。
   Future<Result<Map<String, Object?>>> createCandidate({
     required String ownerAccountId,
     required String aiAccountId,
@@ -211,12 +214,17 @@ final class CommitmentService {
     List<String> sourceMessageIds = const <String>[],
     String? detail,
     String? endsAt,
+    String? dedupeKey,
   }) async {
     if (!const {'user_stated', 'model_claim'}.contains(evidenceLevel) ||
         !const {'chat_rule', 'model_extract'}.contains(source) ||
         confidence < 0 ||
         confidence > maxConfidence) {
       return err(FailureCode.invalidArgument, 'Invalid candidate metadata');
+    }
+    if (dedupeKey != null &&
+        (dedupeKey.trim().isEmpty || dedupeKey.length > 128)) {
+      return err(FailureCode.invalidArgument, 'Invalid candidate dedupe key');
     }
     final validated = _validateBasic(
       title: title,
@@ -229,11 +237,13 @@ final class CommitmentService {
     );
     if (validated.isErr) return Err(validated.failureOrNull!);
     final value = validated.value;
-    final dedupe = sha256
-        .convert(
-          utf8.encode('$aiAccountId|${value.startsAt}|${value.title}'),
-        )
-        .toString();
+    final dedupe =
+        dedupeKey ??
+        sha256
+            .convert(
+              utf8.encode('$aiAccountId|${value.startsAt}|${value.title}'),
+            )
+            .toString();
     return _insert(
       ownerAccountId: ownerAccountId,
       aiAccountId: aiAccountId,
@@ -248,7 +258,7 @@ final class CommitmentService {
       confidence: confidence,
       quote: value.quote,
       sourceMessageIds: sourceMessageIds,
-      dedupeKey: 'candidate:$dedupe',
+      dedupeKey: dedupeKey == null ? 'candidate:$dedupe' : dedupe,
       candidateExpiresAt: clock.now().toUtc().add(candidateTtl),
     );
   }
@@ -557,7 +567,9 @@ ORDER BY r.due_at LIMIT 50
         'WHERE id = ? AND ai_account_id = ? AND owner_account_id = ?',
         [commitmentId, aiAccountId, ownerAccountId],
       );
-      if (owned.isEmpty) return err(FailureCode.notFound, 'Commitment not found');
+      if (owned.isEmpty) {
+        return err(FailureCode.notFound, 'Commitment not found');
+      }
       final changed = await tx.execute(
         'UPDATE companion_commitment_reminders SET delivered_at = ? '
         'WHERE commitment_id = ? AND reminder_kind = ? AND delivered_at IS NULL',
@@ -680,7 +692,9 @@ ORDER BY r.due_at LIMIT 50
         tx,
         at: now,
         actorId: ownerAccountId,
-        action: status == 'candidate' ? 'commitment.candidate' : 'commitment.create',
+        action: status == 'candidate'
+            ? 'commitment.candidate'
+            : 'commitment.create',
         targetKind: 'commitment',
         targetId: id,
         meta: {'owner': ownerAccountId, 'ai': aiAccountId, 'source': source},
@@ -709,6 +723,38 @@ ORDER BY r.due_at LIMIT 50
       commitmentId,
     ]),
   );
+
+  /// CR-12 upgrade 在调用方已开启的事务里重读真实 candidate 状态。
+  ///
+  /// 不做 lazy-expire：调用方需要看到原始 status/candidateExpiresAt 并自行
+  /// 拒绝过期候选，避免两阶段 dedupe 把便利贴链到过期或已被裁决的约定。
+  /// 仅返回既有 CommitmentView wire，不暴露额外私有字段。
+  Future<Result<Map<String, Object?>>> readForStickyInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String commitmentId,
+  }) async {
+    if (!isValidId(ownerAccountId) ||
+        !isValidId(aiAccountId, kind: 'ai') ||
+        !isValidId(commitmentId)) {
+      return err(FailureCode.invalidArgument, 'Invalid sticky candidate ids');
+    }
+    if (!await _ensureOwned(tx, ownerAccountId, aiAccountId)) {
+      return err(FailureCode.notFound, 'AI not found');
+    }
+    final row = (await tx.query(
+      'SELECT * FROM companion_commitments WHERE id=? AND owner_account_id=? '
+      'AND ai_account_id=?',
+      [commitmentId, ownerAccountId, aiAccountId],
+    )).firstOrNull;
+    if (row == null) {
+      return err(FailureCode.notFound, 'Commitment candidate not found');
+    }
+    final view = await _renderInTx(tx, row);
+    if (view.isErr) return Err(view.failureOrNull!);
+    return Ok(view.value.toJson());
+  }
 
   /// 收件箱读取时惰性让过期候选失效（与 [list] 内部同一逻辑）。
   Future<void> expireCandidatesInTransaction(
@@ -948,7 +994,9 @@ ORDER BY r.due_at LIMIT 50
     String? normalizedEnd;
     if (endsAt != null) {
       final end = DateTime.tryParse(endsAt);
-      if (end == null || !end.isAfter(start) || end.isAfter(start.add(const Duration(days: 30)))) {
+      if (end == null ||
+          !end.isAfter(start) ||
+          end.isAfter(start.add(const Duration(days: 30)))) {
         return err(FailureCode.invalidArgument, 'Invalid endsAt');
       }
       normalizedEnd = end.toUtc().toIso8601String();

@@ -147,3 +147,12 @@ M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关
 - **表**：Migration 720 `voice_rooms`、721 `voice_room_candidates`（候选正文密文，AAD 绑定 candidateId）；不新增音频/blob 表。
 - **验证与证据**：命令/数字/exit code 与 AC-11/13/21 的「部分（子集）」判定见 [`docs/acceptance.md` §L](acceptance.md)。本机实测（修复前快照）：host analyze 0 issue、定向 94/94 通过、全量 **2025 passed / 17 skipped / 2 failed**（2 项为默认装配断言清单未同步——Lead 已更新迁移清单补 720/721、模块清单补 `voice_sessions`，最终以 PR CI 为准）；protocol analyze 0 issue、**65/65 通过**；client analyze 0 issue、全量 **2008 passed / 3 skipped / 24 failed**（其中 20 项在同一基线 worktree 同样失败=本机既有环境问题，3 项旧「语音音色」入口测试已由 Lead 更新，1 项并发 flake 隔离复跑通过）。Before/After（headless widget render，390×844/DPR1/浅色，Before = 本地快照 `3232a28` / GitHub main `043c5e0`）见 [`apps/client_flutter/evidence/phase-seven/`](../apps/client_flutter/evidence/phase-seven/README.md)。
 - **明确未完成**：真实视觉模型出站链路（默认不可用）；厂商音色克隆/目录/到期保活；真机音频输出、AEC/回声消除、Tailscale 真机端到端；群聊 S2 模型链（点名默认可能 `model_unavailable`）；服务端混音/全双工；候选确认自动注入群记忆；Windows 客户端通话/工作台/语音房（继续暂停，仅宿主可作服务器）。不据此声明 AC-11/13/21 全量验收。
+
+## 阶段九：CR-12 便利贴（2026-12-01，ticket `phase-remaining-gaps-0f846251d53f`）
+
+基线为 PR #206 合并后的 main `5e34d72`（本分支内容相同）。本切片交付 CR-12 的宿主 + Android 纵向主路径；Windows 客户端继续暂停，开发/测试静音，无模型调用与付费服务。
+
+- **宿主**：Migration 812（`sticky_notes`/`sticky_note_boards`/`sticky_note_operations`）；`StickyNoteService` + `StickyNoteObserver` 只从 `owner_ai_direct_sources` 证明的 owner↔本人 AI canonical 私聊识别显式待办/承诺/链接/想法候选；正文/quote AES-GCM 加密，审计无正文；六个认证路由覆盖 list/decision/due/clear/upgrade/reminders/ack；一键清空 board CAS + clientOperationId 幂等；升级只创建 FR-53 candidate。`ProposalInboxService` 通过本地 `StickyInboxPort` 聚合/同事务裁决 `sticky_candidate`，依赖方向为 M09→M06。
+- **Android**：`StickyApi` 严格解析与共享 Routes（limit 100）；`OfflineStickyRepository` 按 account+AI 加密分区，只缓存本人 AI confirmed 行，离线清空持久队列、CAS/operation 幂等、409 拉取最新、损坏 fail-closed、写后 `applyNote` 更新缓存；目标板/收件箱/聊天顶部 banner 接线；canonical direct 成员对只持久化 owner+一个 enabled own AI，离线重启仍可显示缓存 banner；「记忆与陪伴」离线使用 runtime 恢复的 own-AI 目录；锁屏由 `JySessionDismiss` + `sessionActive` pop 目标板 route 并清正文。
+- **验证与证据**：命令/数字见 [`docs/acceptance.md` §N](acceptance.md)；实现边界见 [`docs/phase-nine/sticky-notes.md`](phase-nine/sticky-notes.md)；Before/After 见 `apps/client_flutter/evidence/sticky-phase-nine/`。
+- **明确未完成**：模型自然语言抽取；系统通知/后台调度；升级受既有 FR-53 标题≤100 与 startsAt 范围限制（超出时如实 400，便利贴保留）；upgrade 两阶段未做崩溃注入证明；`stickyDirectMembers` best-effort；未真机。
