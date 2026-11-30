@@ -1,0 +1,60 @@
+{
+  "mode": "before",
+  "scenario": "world",
+  "onlineOwnAiCount": 1,
+  "onlineLayoutGets": 3,
+  "onlinePresenceGets": 12,
+  "onlineFriendLists": 1,
+  "storage": {
+    "available": true,
+    "bytes": 567,
+    "hasMomentsSection": false,
+    "hasWorldSection": false,
+    "hasSelfMoment": false,
+    "hasFriendMoment": false,
+    "hasSelfSpace": true,
+    "hasOwnAiSpace": false,
+    "hasFriendSpace": false,
+    "hasOwnAiDirectory": false
+  },
+  "offlineOwnAiCount": 0,
+  "world": {
+    "momentsFeed": false,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": false,
+    "pendingSyncLabel": false,
+    "showsOwnText": false,
+    "showsEarlierOwnText": false,
+    "showsFriendText": false,
+    "street3dProblem": false,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": false
+  },
+  "capture-world": {
+    "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\phase-android-offline-world-312764eaa557\\verify\\baseline/before-world.png",
+    "bytes": 75221,
+    "sha256": "19621d136af5adc509b5e31df781f9d130fece68e8aeb6527d600dfbcdfbfd05"
+  },
+  "street3d": {
+    "momentsFeed": false,
+    "momentsUnbound": false,
+    "momentsUnavailable": false,
+    "offlineCacheBanner": false,
+    "pendingSyncLabel": false,
+    "showsOwnText": false,
+    "showsEarlierOwnText": false,
+    "showsFriendText": false,
+    "street3dProblem": true,
+    "street3dBanner": false,
+    "street3dLoading": false,
+    "worldVillaCard": false
+  },
+  "capture-street3d": {
+    "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\phase-android-offline-world-312764eaa557\\verify\\baseline/before-street3d.png",
+    "bytes": 15561,
+    "sha256": "577a720aac7e17a8bd177bec6bf146ce78e34d5b76737213743d574ab3ae2774"
+  },
+  "pngWritten": 3
+}

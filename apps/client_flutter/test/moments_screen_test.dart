@@ -69,6 +69,11 @@ Future<void> pumpMoments(
   String? myAccountId = 'owner',
   Object? Function()? sessionContext,
   Listenable? sessionChanges,
+  bool offline = false,
+  DateTime? cachedAt,
+  bool Function(String id)? isPending,
+  int pendingCount = 0,
+  int failedCount = 0,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -88,6 +93,11 @@ Future<void> pumpMoments(
           myAccountId: myAccountId,
           sessionContext: sessionContext,
           sessionChanges: sessionChanges,
+          offline: offline,
+          cachedAt: cachedAt,
+          isPending: isPending,
+          pendingCount: pendingCount,
+          failedCount: failedCount,
         ),
       ),
     ),
@@ -401,5 +411,145 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('moments-session-invalid')), findsOneWidget);
     expect(find.text('今天的晚霞很好看'), findsNothing);
+  });
+
+  group('offline states', () {
+    testWidgets('offline banner shows last sync, pending and failed counts', (
+      tester,
+    ) async {
+      await pumpMoments(
+        tester,
+        offline: true,
+        cachedAt: DateTime.utc(2026, 11, 20, 8, 30),
+        pendingCount: 2,
+        failedCount: 1,
+        loadFeed: ({afterSeq, limit = 20, topic}) async =>
+            feed([moment()]),
+      );
+      expect(find.byKey(const Key('moments-offline-banner')), findsOneWidget);
+      expect(find.textContaining('离线：显示本机加密缓存'), findsOneWidget);
+      expect(find.textContaining('上次同步 11-20 08:30 UTC'), findsOneWidget);
+      expect(find.textContaining('2 条动态待联网同步'), findsOneWidget);
+      expect(find.textContaining('1 条同步失败'), findsOneWidget);
+      expect(find.textContaining('点赞与评论需联网'), findsWidgets);
+      expect(find.textContaining('离线：只展示本机加密缓存'), findsOneWidget);
+    });
+
+    testWidgets('pending rows get a 待同步 tag and synced rows do not', (
+      tester,
+    ) async {
+      await pumpMoments(
+        tester,
+        isPending: (id) => id == 'mine-1',
+        loadFeed: ({afterSeq, limit = 20, topic}) async => feed([
+          moment(id: 'mine-1', text: '待同步的动态'),
+          moment(id: 'mine-2', text: '已同步的动态'),
+        ]),
+      );
+      expect(
+        find.byKey(const ValueKey('moments-pending-mine-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('moments-pending-mine-2')),
+        findsNothing,
+      );
+      expect(find.text('待同步'), findsOneWidget);
+      // No banner when online with nothing queued.
+      expect(find.byKey(const Key('moments-offline-banner')), findsNothing);
+    });
+
+    testWidgets('online pending count gets a sync banner without offline text', (
+      tester,
+    ) async {
+      await pumpMoments(
+        tester,
+        pendingCount: 3,
+        loadFeed: ({afterSeq, limit = 20, topic}) async =>
+            feed([moment()]),
+      );
+      expect(find.byKey(const Key('moments-offline-banner')), findsOneWidget);
+      expect(find.textContaining('3 条动态待联网同步'), findsOneWidget);
+      expect(find.textContaining('离线：'), findsNothing);
+    });
+
+    testWidgets('offline disables like and comment while keeping delete', (
+      tester,
+    ) async {
+      await pumpMoments(
+        tester,
+        offline: true,
+        loadFeed: ({afterSeq, limit = 20, topic}) async =>
+            feed([moment()]),
+        like: (_) async => const MomentLikeState(liked: true, likeCount: 1),
+        unlike: (_) async => const MomentLikeState(liked: false, likeCount: 0),
+        loadComments: (_) async => [comment()],
+        deleteMoment: (_) async {},
+      );
+      final likeButton = tester.widget<TextButton>(
+        find.byKey(const Key('moments-like-moment-1')),
+      );
+      expect(likeButton.onPressed, isNull);
+      final commentButton = tester.widget<TextButton>(
+        find.byKey(const Key('moments-comments-moment-1')),
+      );
+      expect(commentButton.onPressed, isNull);
+      expect(
+        find.byKey(const Key('moments-delete-moment-1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('offline publish is available and reports local persistence', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      final queued = moment(
+        id: 'm1-1',
+        authorId: 'owner',
+        text: '新发布的离线动态',
+        visibility: MomentVisibility.all,
+        seq: 1,
+      );
+      await pumpMoments(
+        tester,
+        offline: true,
+        isPending: (id) => id == 'm1-1',
+        loadFeed: ({afterSeq, limit = 20, topic}) async => feed(const []),
+        publish: ({required text, required visibility, required topics}) async {
+          calls.add(text);
+          return queued;
+        },
+      );
+      await tester.tap(find.byKey(const Key('moments-open-compose')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('离线：发布会先存本机加密缓存'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const Key('moments-compose-text')),
+        '新发布的离线动态',
+      );
+      await tester.tap(find.byKey(const Key('moments-compose-submit')));
+      await tester.pumpAndSettle();
+      expect(calls, ['新发布的离线动态']);
+      expect(find.text('新发布的离线动态'), findsOneWidget);
+      expect(find.textContaining('已保存到本机，联网后自动同步'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('moments-pending-m1-1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an offline empty cache is reported honestly', (tester) async {
+      await pumpMoments(
+        tester,
+        offline: true,
+        loadFeed: ({afterSeq, limit = 20, topic}) async => feed(const []),
+      );
+      expect(find.textContaining('本机还没有缓存动态'), findsOneWidget);
+      expect(find.textContaining('当天没有可见动态'), findsNothing);
+    });
   });
 }

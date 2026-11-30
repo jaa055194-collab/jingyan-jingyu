@@ -6,8 +6,8 @@ import '../ui/jy_dock.dart';
 import '../ui/jy_presence.dart';
 import '../ui/jy_surfaces.dart';
 import '../ui/jy_tokens.dart';
-import '../net/moments_api.dart';
 import '../net/host_connection.dart';
+import '../net/moments_api.dart';
 import '../net/notification_api.dart';
 import 'runtime.dart';
 import 'shell_view_model.dart';
@@ -300,7 +300,10 @@ class _ShellHomeState extends State<_ShellHome> {
 
   /// The 3D street opens above the shell, so it follows the session itself:
   /// the unlock screen covers it while the app is locked, and another
-  /// signed-in account or connection gets a new street.
+  /// signed-in account or session gets a new street. A signed-in account now
+  /// uses the account-scoped offline source, so cached villas still render
+  /// while the host is unreachable; only a missing session keeps the honest
+  /// "no host connection" problem.
   void openStreet3D() {
     final model = widget.model;
     Navigator.of(context).push(
@@ -310,17 +313,21 @@ class _ShellHomeState extends State<_ShellHome> {
           builder: (_, _) {
             if (!model.ready) return const ShellSplash();
             if (model.locked) return UnlockScreen(model: model);
-            final connection = model is ClientRuntime ? model.connection : null;
+            final runtime = model is ClientRuntime ? model : null;
+            final offlineWorld = runtime?.offlineWorld;
             final selfId = model.connectedAccountId;
+            // Non-runtime test doubles keep the honest unconnected street; the
+            // real client always reads through its offline source.
+            final Street3DDataSource? source =
+                offlineWorld != null && selfId != null && model.authenticated
+                ? offlineWorld
+                : null;
             return Street3DScreen(
-              key: ValueKey((connection, selfId)),
-              source: connection == null || selfId == null
-                  ? null
-                  : HostStreet3DDataSource.connected(
-                      connection,
-                      selfId: selfId,
-                      ownAis: model.ownAiAccounts,
-                    ),
+              // Session identity, not the transport object: an account or
+              // session switch rebuilds the page, while reconnecting the same
+              // session keeps the cached street visible.
+              key: ValueKey((selfId, model.ownAiSessionContext, model.locked)),
+              source: source,
               surfaceBuilder: defaultTargetPlatform == TargetPlatform.android
                   ? Street3DAndroidSurface.build
                   : null,
@@ -353,30 +360,57 @@ class _ShellHomeState extends State<_ShellHome> {
     setState(() => _avatarRevision++);
   }
 
-  Widget world() => WorldScreen(
-    model: widget.model,
-    onOpenSetup: openWorldSetup,
-    onOpenStreet: openStreet3D,
-    onAvatarEnabled: _onAvatarEnabled,
-  );
+  Widget world() {
+    final model = widget.model;
+    final runtime = model is ClientRuntime ? model : null;
+    final world = runtime?.offlineWorld;
+    // Only the runtime's account-scoped cache can say what the owner's villa is;
+    // a non-runtime test double keeps the old card-free page.
+    final ownVilla = world?.cachedOwnVilla;
+    final WorldVillaSummary? villa = world == null || ownVilla == null
+        ? null
+        : WorldVillaSummary(
+            style: ownVilla.style,
+            mainColor: ownVilla.mainColor,
+            pendingSync: world.pendingVillaSync,
+            cachedAt: world.cachedAt,
+            failedNotice: world.failedNotice,
+          );
+    return WorldScreen(
+      model: model,
+      onOpenSetup: openWorldSetup,
+      onOpenStreet: openStreet3D,
+      onAvatarEnabled: _onAvatarEnabled,
+      // The editor writes to the encrypted local cache first and only then
+      // reaches the host; without a published session the card stays hidden.
+      onSaveVilla: world == null || !model.authenticated || model.locked
+          ? null
+          : runtime!.saveOwnVilla,
+      villa: villa,
+    );
+  }
 
-  /// 动态 tab：FR-26/27 朋友圈信息流。只有已认证、未锁定且存在活连接的会话
-  /// 才接入宿主路由；其余情况 MomentsScreen 保持诚实的未连接态，不伪造内容。
-  /// 会话/账号/连接变化后旧回执失效，页面按 sessionContext 清除已加载内容。
+  /// 动态 tab：FR-26/27 朋友圈信息流。已认证、未锁定且有会话身份时接入当前
+  /// 账号的离线缓存/队列（联网时由它直读宿主）；只有未登录、锁定或没有账号
+  /// 缓存实例时才保持诚实的未连接态，不伪造内容。
+  ///
+  /// 会话/账号变化后旧回执失效：sessionContext 用 owner + 会话代数 + 在线态，
+  /// key 同一组身份（不含 transport 对象）。离线↔在线切换会重建页面，使重连
+  /// 后立即从宿主的权威 feed 刷新，而不是把离线缓存当成最新状态继续展示。
   Widget moments() {
     final model = widget.model;
     if (model is! ClientRuntime) return const MomentsScreen();
-    final connection = model.connection;
+    final repository = model.offlineMoments;
     final owner = model.connectedAccountId;
     final session = model.ownAiSessionContext;
-    if (connection == null ||
+    final online = model.online;
+    if (repository == null ||
         !model.authenticated ||
         model.locked ||
         owner == null ||
         session == null) {
       return const MomentsScreen();
     }
-    final api = MomentsApi(connection);
     Object? sessionContext() {
       if (!mounted ||
           !identical(widget.model, model) ||
@@ -384,27 +418,75 @@ class _ShellHomeState extends State<_ShellHome> {
           model.locked ||
           model.connectedAccountId != owner ||
           model.ownAiSessionContext != session ||
-          !identical(model.connection, connection)) {
+          model.online != online ||
+          !identical(model.offlineMoments, repository)) {
         return null;
       }
-      return (owner, session, connection);
+      return (owner, session, online);
     }
 
-    // The key is stable for the lifetime of one host connection: the screen
-    // itself tracks the opening session and clears loaded data when the account,
-    // session epoch or connection no longer match. Re-keying on every account
-    // change would silently reload a fresh feed instead of invalidating the view.
+    // The repository updates its offline flag, cache timestamp and pending
+    // counts inside these calls; the shell rebuild afterwards reads that live
+    // state for the banner and badges without issuing a network request.
+    Future<MomentFeed> loadFeed({
+      int? afterSeq,
+      int limit = 20,
+      String? topic,
+    }) async {
+      try {
+        return await repository.loadFeed(
+          afterSeq: afterSeq,
+          limit: limit,
+          topic: topic,
+        );
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    Future<Moment> publish({
+      required String text,
+      required MomentVisibility visibility,
+      required List<String> topics,
+    }) async {
+      try {
+        return await repository.create(
+          text: text,
+          visibility: visibility,
+          topics: topics,
+        );
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    Future<void> deleteMoment(String momentId) async {
+      try {
+        await repository.deleteMoment(momentId);
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    // The key is the session identity (plus the honest online state). An account
+    // or session change must never reuse the previous account's loaded rows; a
+    // reconnect deliberately reloads the authoritative feed.
     return MomentsScreen(
-      key: ObjectKey(connection),
-      loadFeed: api.list,
-      publish: api.create,
-      deleteMoment: api.delete,
-      like: api.like,
-      unlike: api.unlike,
-      loadComments: api.listComments,
-      addComment: api.addComment,
-      deleteComment: api.deleteComment,
+      key: ValueKey((owner, session, online, model.locked)),
+      loadFeed: loadFeed,
+      publish: publish,
+      deleteMoment: deleteMoment,
+      like: repository.like,
+      unlike: repository.unlike,
+      loadComments: repository.listComments,
+      addComment: repository.addComment,
+      deleteComment: repository.deleteComment,
       myAccountId: owner,
+      offline: repository.offline,
+      cachedAt: repository.cachedAt,
+      isPending: repository.isPending,
+      pendingCount: repository.pendingCount,
+      failedCount: repository.failedCount,
       sessionContext: sessionContext,
       sessionChanges: model,
     );

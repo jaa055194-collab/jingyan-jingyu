@@ -3,15 +3,20 @@ import 'dart:async';
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_app.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/moments/moments_offline.dart';
 import 'package:client_flutter/net/host_connection.dart';
+import 'package:client_flutter/net/moments_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_test.dart' show TestShellModel;
 
-/// The main 动态 destination is now the FR-26/27 moments feed. This double
-/// implements the exact bounded-read the moments API uses, so the shell wiring
-/// runs for real without opening a socket (widget tests use fake async).
+/// The main 动态 destination is the FR-26/27 moments feed. Since the offline
+/// phase it is backed by the account-scoped [OfflineMomentsRepository]: online it
+/// reads the host through the canned connection below, offline it serves the
+/// encrypted cache without needing a live transport. That is exactly what the
+/// shell wiring must exercise without opening a socket.
 class _CannedConnection extends HostConnection {
   _CannedConnection({this.waitForFeed})
     : super(Uri.parse('http://canned.invalid'), 'fixture');
@@ -52,10 +57,45 @@ class _CannedConnection extends HostConnection {
   }
 }
 
+/// Minimal in-memory [ClientPersistence] so the real repository can cache the
+/// feed without touching a device store.
+class _MemoryPersistence implements ClientPersistence {
+  Map<String, Object?>? snapshot;
+
+  @override
+  Future<Map<String, Object?>?> read() async =>
+      snapshot == null ? null : Map<String, Object?>.of(snapshot!);
+
+  @override
+  Future<void> write(Map<String, Object?> value) async =>
+      snapshot = Map<String, Object?>.of(value);
+}
+
 class _ConnectedShell extends ClientRuntime {
-  _ConnectedShell(HostConnection live) {
-    connection = live;
+  _ConnectedShell(HostConnection idle) {
+    connection = idle;
+    offlineMoments = _repository();
   }
+
+  final storageDouble = _MemoryPersistence();
+
+  @override
+  OfflineMomentsRepository? offlineMoments;
+
+  /// The shell must not consult [connection] to decide whether the moments tab
+  /// is usable; this flag only drives the repository's own online check.
+  bool onlineForRepository = true;
+
+  OfflineMomentsRepository _repository({String owner = 'owner'}) =>
+      OfflineMomentsRepository(
+        storage: storageDouble,
+        ownerId: owner,
+        api: () {
+          final live = connection;
+          return live == null ? throw const FormatException('离线') : MomentsApi(live);
+        },
+        isOnline: () => onlineForRepository && connection != null,
+      );
 
   @override
   bool get ready => true;
@@ -68,7 +108,7 @@ class _ConnectedShell extends ClientRuntime {
   @override
   bool locked = false;
   @override
-  bool get online => true;
+  bool get online => onlineForRepository;
   @override
   String? get error => null;
   @override
@@ -80,8 +120,10 @@ class _ConnectedShell extends ClientRuntime {
     switch (interruption) {
       case 'logout':
         connectedAccountId = null;
+        offlineMoments = null;
       case 'account':
         connectedAccountId = 'replacement-owner';
+        offlineMoments = _repository(owner: 'replacement-owner');
       case 'session':
         ownAiSessionContext = Object();
     }
@@ -130,7 +172,7 @@ void main() {
     expect(find.byKey(const Key('moments-open-compose')), findsNothing);
   });
 
-  testWidgets('with a live connection the 动态 tab loads the host feed', (
+  testWidgets('with a live repository the 动态 tab loads the host feed', (
     tester,
   ) async {
     final connection = _CannedConnection();
@@ -148,9 +190,30 @@ void main() {
     expect(connection.reads.single.$2, {'limit': '20'});
   });
 
+  testWidgets('the cached feed is available without any live transport', (
+    tester,
+  ) async {
+    final connection = _CannedConnection();
+    addTearDown(connection.close);
+    final model = _ConnectedShell(connection);
+    // Seed the encrypted-style cache with one online read, then take the
+    // transport away: the shell must still open the cached feed.
+    await model.offlineMoments!.loadFeed(limit: 20);
+    expect(connection.reads, hasLength(1));
+    model.onlineForRepository = false;
+    model.connection = null;
+    model.notifyListeners();
+    await tester.pumpWidget(WhaleChatApp(model: model));
+    await tester.tap(find.text('动态'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('moments-feed')), findsOneWidget);
+    expect(find.text('宿主返回的动态正文'), findsOneWidget);
+    expect(connection.reads, hasLength(1), reason: 'offline must not call the host');
+  });
+
   for (final interruption in ['logout', 'account', 'session']) {
     testWidgets(
-      'a changed session clears the loaded 动态 feed on $interruption',
+      'a changed session replaces the loaded 动态 feed on $interruption',
       (tester) async {
         final connection = _CannedConnection();
         addTearDown(connection.close);
@@ -161,8 +224,17 @@ void main() {
         expect(find.text('宿主返回的动态正文'), findsOneWidget);
         model.interrupt(interruption);
         await tester.pumpAndSettle();
-        expect(find.text('宿主返回的动态正文'), findsNothing);
-        expect(connection.reads, hasLength(1), reason: 'no implicit reload');
+        if (interruption == 'logout') {
+          // Signed out: the honest unbound state, and no further host read.
+          expect(find.byKey(const Key('moments-unbound')), findsOneWidget);
+          expect(find.text('宿主返回的动态正文'), findsNothing);
+          expect(connection.reads, hasLength(1));
+        } else {
+          // A new account/session identity rebuilds the page and reads the
+          // authoritative feed once instead of keeping the old rows.
+          expect(find.text('宿主返回的动态正文'), findsOneWidget);
+          expect(connection.reads, hasLength(2));
+        }
       },
     );
 
@@ -179,10 +251,25 @@ void main() {
       expect(connection.reads, hasLength(1));
       model.interrupt(interruption);
       await tester.pump();
+      if (interruption == 'account') {
+        // A different account gets its own repository instance, so the rebuilt
+        // page starts its bounded read immediately.
+        expect(connection.reads, hasLength(2));
+      } else if (interruption == 'session') {
+        // The same repository serializes reads: the rebuilt page's read waits
+        // for the gated one to finish.
+        expect(connection.reads, hasLength(1));
+      }
       gate.complete();
       await tester.pumpAndSettle();
-      expect(find.text('宿主返回的动态正文'), findsNothing);
-      expect(connection.reads, hasLength(1));
+      if (interruption == 'logout') {
+        expect(find.text('宿主返回的动态正文'), findsNothing);
+        expect(connection.reads, hasLength(1));
+        expect(find.byKey(const Key('moments-unbound')), findsOneWidget);
+      } else {
+        expect(find.text('宿主返回的动态正文'), findsOneWidget);
+        expect(connection.reads, hasLength(2));
+      }
       expect(tester.takeException(), isNull);
     });
   }

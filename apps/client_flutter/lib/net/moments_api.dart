@@ -254,13 +254,27 @@ class MomentsApi {
     });
   }
 
-  Future<Moment> create({
+  /// 发布一条动态。
+///
+/// [clientMomentId] 是离线队列重放时的幂等键：非空时随请求体发送，宿主按
+/// 「作者 + key」去重并原样返回既有动态；为空时保持旧请求体（不含该字段）。
+/// 旧版宿主对未知 body 字段严格拒绝（400），因此该字段只在需要幂等时出现，
+/// 且客户端遇到 `invalidArgument` 时按永久失败保留待同步行、不静默丢弃。
+Future<Moment> create({
     required String text,
     required MomentVisibility visibility,
     List<String> topics = const [],
+    String? clientMomentId,
   }) async {
     if (text.trim().isEmpty || text.length > Moment.maxTextLength) {
       throw const FormatException('动态正文需为 1–2000 字');
+    }
+    if (clientMomentId != null) {
+      try {
+        validateId(clientMomentId, kind: 'clientMomentId');
+      } on FormatException {
+        throw const FormatException('离线动态标识非法');
+      }
     }
     final cleanTopics = <String>[];
     final seen = <String>{};
@@ -283,6 +297,7 @@ class MomentsApi {
           'text': text,
           'visibility': visibility.wire,
           'topics': cleanTopics,
+          'clientMomentId': ?clientMomentId,
         },
         retryAuthentication: false,
       );

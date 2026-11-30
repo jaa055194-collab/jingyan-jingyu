@@ -52,6 +52,11 @@ class MomentsScreen extends StatefulWidget {
     this.myAccountId,
     this.sessionContext,
     this.sessionChanges,
+    this.offline = false,
+    this.cachedAt,
+    this.isPending,
+    this.pendingCount = 0,
+    this.failedCount = 0,
   });
 
   /// 宿主信息流读取。Null 表示当前没有可用连接，页面显示诚实的未连接态。
@@ -72,6 +77,22 @@ class MomentsScreen extends StatefulWidget {
   /// 非空的当前会话身份；变化后清除已加载内容。同账号解锁后旧回执也不再生效。
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
+
+  /// 最近一次读取来自本机加密缓存（离线或宿主瞬态不可用）。离线时页面显示
+  /// 顶部 banner、发布/删除先存本机，点赞与评论按钮禁用并说明需要联网。
+  final bool offline;
+
+  /// 缓存写入时间（UTC），用于 banner 的「上次同步」时间。
+  final DateTime? cachedAt;
+
+  /// 该 id 是否有未同步的本地操作（离线发布用本地临时 id）。
+  final bool Function(String id)? isPending;
+
+  /// 待同步发布 + 删除条数。
+  final int pendingCount;
+
+  /// 同步永久失败、等待下次重试的条数。
+  final int failedCount;
 
   @override
   State<MomentsScreen> createState() => _MomentsScreenState();
@@ -165,6 +186,33 @@ class _MomentsScreenState extends State<MomentsScreen> {
       FailureCode.internal => _LoadFailure.unavailable,
       _ => _LoadFailure.failed,
     };
+  }
+
+  /// 顶部同步 banner 文案：离线缓存说明 + 待同步/失败计数（在线且无待同步
+  /// 内容时为 null，不占空间）。
+  String? get _syncBannerMessage {
+    final parts = <String>[];
+    if (widget.offline) {
+      final cachedAt = widget.cachedAt;
+      parts.add(
+        '离线：显示本机加密缓存'
+        '（${cachedAt == null ? '上次同步时间未知' : '上次同步 ${_syncTime(cachedAt)}'}）。'
+        '发布与删除会先存本机，联网后自动同步；点赞与评论需联网。',
+      );
+    }
+    if (widget.pendingCount > 0) {
+      parts.add('${widget.pendingCount} 条动态待联网同步。');
+    }
+    if (widget.failedCount > 0) {
+      parts.add('${widget.failedCount} 条同步失败，联网后重试。');
+    }
+    return parts.isEmpty ? null : parts.join(' ');
+  }
+
+  static String _syncTime(DateTime value) {
+    final utc = value.toUtc();
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${two(utc.month)}-${two(utc.day)} ${two(utc.hour)}:${two(utc.minute)} UTC';
   }
 
   Future<void> _load({MomentsFeedLoader? loader, int? afterSeq}) async {
@@ -270,14 +318,19 @@ class _MomentsScreenState extends State<MomentsScreen> {
       builder: (_) => JySessionDismiss(
         changes: _sessionChanges,
         active: () => _sessionMatches,
-        child: _ComposeSheet(publisher: publisher),
+        child: _ComposeSheet(
+          publisher: publisher,
+          offline: widget.offline,
+        ),
       ),
     );
     if (!mounted || !_sessionMatches || moment == null) return;
     final current = _moments ?? const <Moment>[];
+    final queued =
+        widget.offline || (widget.isPending?.call(moment.id) ?? false);
     setState(() {
       _failure = null;
-      _notice = '已发布到动态。';
+      _notice = queued ? '已保存到本机，联网后自动同步。' : '已发布到动态。';
       _moments = List<Moment>.unmodifiable([
         moment,
         for (final row in current)
@@ -359,6 +412,17 @@ class _MomentsScreenState extends State<MomentsScreen> {
           ),
           child: Column(
             children: [
+              if (_syncBannerMessage case final String message)
+                Padding(
+                  padding: const EdgeInsets.only(top: JySpace.xs),
+                  child: JyBanner(
+                    key: const Key('moments-offline-banner'),
+                    message: message,
+                    kind: widget.failedCount > 0
+                        ? JyBannerKind.error
+                        : JyBannerKind.info,
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
                 child: Row(
@@ -367,6 +431,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
                       child: Text(
                         _loading
                             ? '正在读取宿主动态…'
+                            : widget.offline
+                            ? '离线：只展示本机加密缓存的本人动态；点赞与评论需联网。'
                             : '只读展示宿主返回的当前可见动态；发布、点赞与评论需宿主回执。',
                         style: text.bodySmall?.copyWith(color: palette.text3),
                       ),
@@ -483,8 +549,14 @@ class _MomentsScreenState extends State<MomentsScreen> {
           child: StatusPanel(
             key: const Key('moments-empty'),
             icon: Icons.dynamic_feed_outlined,
-            title: '还没有动态',
-            detail: widget.publish == null ? '当前没有可见动态。' : '发布第一条动态，或等待好友分享。',
+            title: widget.offline ? '本机还没有缓存动态' : '还没有动态',
+            detail: widget.offline
+                ? (widget.publish == null
+                      ? '离线时只显示本人缓存动态；联网后会自动更新。'
+                      : '离线时可以发布，内容先存本机，联网后自动同步。')
+                : (widget.publish == null
+                      ? '当前没有可见动态。'
+                      : '发布第一条动态，或等待好友分享。'),
             action: widget.publish == null
                 ? null
                 : FilledButton(
@@ -527,8 +599,11 @@ class _MomentsScreenState extends State<MomentsScreen> {
                 mine:
                     widget.myAccountId != null &&
                     moment.authorId == widget.myAccountId,
-                canLike: widget.like != null || widget.unlike != null,
-                canComment: widget.loadComments != null,
+                pending: widget.isPending?.call(moment.id) ?? false,
+                canLike:
+                    !widget.offline &&
+                    (widget.like != null || widget.unlike != null),
+                canComment: !widget.offline && widget.loadComments != null,
                 canDelete:
                     widget.deleteMoment != null &&
                     moment.authorId == widget.myAccountId,
@@ -548,6 +623,7 @@ class _MomentCard extends StatelessWidget {
   const _MomentCard({
     required this.moment,
     required this.mine,
+    required this.pending,
     required this.canLike,
     required this.canComment,
     required this.canDelete,
@@ -558,6 +634,9 @@ class _MomentCard extends StatelessWidget {
 
   final Moment moment;
   final bool mine;
+
+  /// 本地未同步（离线发布/删除尚未被宿主确认）。
+  final bool pending;
   final bool canLike;
   final bool canComment;
   final bool canDelete;
@@ -608,6 +687,29 @@ class _MomentCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (pending)
+                  Padding(
+                    padding: const EdgeInsets.only(left: JySpace.xs),
+                    child: DecoratedBox(
+                      key: ValueKey('moments-pending-${moment.id}'),
+                      decoration: ShapeDecoration(
+                        color: palette.signalSoft,
+                        shape: JyShapes.pill,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: JySpace.sm,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          '待同步',
+                          style: text.labelSmall?.copyWith(
+                            color: palette.onSignalSoft,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (canDelete)
                   IconButton(
                     key: ValueKey('moments-delete-${moment.id}'),
@@ -693,8 +795,11 @@ class _MomentCard extends StatelessWidget {
 }
 
 class _ComposeSheet extends StatefulWidget {
-  const _ComposeSheet({required this.publisher});
+  const _ComposeSheet({required this.publisher, required this.offline});
   final MomentPublisher publisher;
+
+  /// 离线发布只会先写入本机加密队列；文案必须诚实说明稍后自动同步。
+  final bool offline;
 
   @override
   State<_ComposeSheet> createState() => _ComposeSheetState();
@@ -857,7 +962,9 @@ class _ComposeSheetState extends State<_ComposeSheet> {
             ),
             const SizedBox(height: JySpace.xs),
             Text(
-              '发布只在宿主接受后生效；本页不会自动重试失败的发布。',
+              widget.offline
+                  ? '离线：发布会先存本机加密缓存，联网后自动同步。'
+                  : '发布只在宿主接受后生效；本页不会自动重试失败的发布。',
               style: text.labelSmall?.copyWith(color: palette.text3),
             ),
           ],
