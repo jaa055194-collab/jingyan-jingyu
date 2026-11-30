@@ -507,4 +507,66 @@ abstract final class Routes {
   /// 目标的当日打卡：POST 打卡（同日幂等）/ DELETE 撤销当日打卡。
   /// 日期只由宿主用服务端 clock + 目标显式 UTC offset 计算，客户端不传。
   static const String goalChecks = '$prefix/goals/{goalId}/checks';
+
+  // ---------------------------------------------------------------------------
+  // M08 阶段七：语音与通话完整化（仅追加；不改既有路径/语义）
+  // ---------------------------------------------------------------------------
+
+  /// 音色工作台写入：POST 创建档案并立即激活（与 GET 档案同路径、按方法区分）。
+  static const String aiVoiceProfileHistory =
+      '$prefix/ai-profiles/{aiId}/voice-profile/history';
+
+  /// 登记新参数（句边界前不生效）。
+  static const String aiVoiceProfileParams =
+      '$prefix/ai-profiles/{aiId}/voice-profile/params';
+
+  /// 把待生效参数提升为当前 revision（句边界）。
+  static const String aiVoiceProfileApply =
+      '$prefix/ai-profiles/{aiId}/voice-profile/apply';
+
+  /// 回滚到历史 revision（同样只在句边界生效）。
+  static const String aiVoiceProfileRollback =
+      '$prefix/ai-profiles/{aiId}/voice-profile/rollback';
+
+  /// 该 AI 的同意声明记录（删除档案后仍可读）。
+  static const String aiVoiceProfileConsents =
+      '$prefix/ai-profiles/{aiId}/voice-profile/consents';
+
+  /// 导入样本的质检元数据登记（不保存音频明文）。
+  static const String aiVoiceProfileSamples =
+      '$prefix/ai-profiles/{aiId}/voice-profile/samples';
+
+  /// 工作台试听/A-B：用当前或待生效 revision 合成一段文本，仅返回有界音频字节。
+  static const String aiVoiceProfilePreview =
+      '$prefix/ai-profiles/{aiId}/voice-profile/preview';
+
+  /// 当前账号可绑定的厂商音色目录；厂商不提供目录时诚实返回 unavailable。
+  static const String voiceAccountVoices = '$prefix/voice/account-voices';
+
+  /// 1v1 通话实时媒体会话（WebSocket upgrade；Bearer 认证 + 通话归属校验）。
+  static const String voiceCallStream = '$prefix/voice/calls/{callId}/stream';
+
+  /// 某段 1v1 会话能否发起语音通话：返回该会话对应的本人 AI（profile id 与
+  /// account id）。仅 owner↔本人 AI 的 canonical 私聊可解析，其它 404。
+  static const String voiceCallTarget =
+      '$prefix/conversations/{conversationId}/voice-call-target';
+
+  /// 群语音房状态（GET：是否挂起、参与者、AI 旁听开关）。
+  static const String voiceRoom = '$prefix/conversations/{conversationId}/voice-room';
+
+  /// 群语音房实时会话（WebSocket upgrade；成员校验）。
+  static const String voiceRoomStream =
+      '$prefix/conversations/{conversationId}/voice-room/stream';
+
+  /// 群语音房 AI 旁听候选（GET 列表；POST 裁决单条）。
+  static const String voiceRoomCandidates =
+      '$prefix/conversations/{conversationId}/voice-room/candidates';
+
+  /// 单条旁听候选：POST `{action:'confirm'|'discard'}`。
+  static const String voiceRoomCandidate =
+      '$prefix/conversations/{conversationId}/voice-room/candidates/{candidateId}';
+
+  /// 群语音房点名 AI 参与（POST `{text}`）。
+  static const String voiceRoomAiPrompt =
+      '$prefix/conversations/{conversationId}/voice-room/ai-prompt';
 }

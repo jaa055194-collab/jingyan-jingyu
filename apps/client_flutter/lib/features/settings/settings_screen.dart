@@ -34,7 +34,6 @@ import '../../net/owner_social_level_api.dart';
 import '../../net/persona_history_api.dart';
 import '../../net/search_api.dart';
 import '../../net/time_capsules_api.dart';
-import '../../net/voice_api.dart';
 import '../../net/voice_call_api.dart';
 import '../../net/world_api.dart';
 import '../../ui/ui.dart';
@@ -59,7 +58,7 @@ import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../search/search_screen.dart';
 import '../voice/voice_call_list_screen.dart';
-import '../voice/voice_screen.dart';
+import '../voice/voice_workbench_launcher.dart';
 import '../world/world_status_screen.dart';
 import 'android_ai_directory_screen.dart';
 import 'device_sessions_screen.dart';
@@ -940,29 +939,19 @@ class SettingsScreen extends StatelessWidget {
               },
             ),
             ListTile(
-              key: const Key('open-voice-profile'),
+              key: const Key('open-voice-workbench'),
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.graphic_eq_outlined),
-              title: const Text('语音音色'),
+              title: const Text('音色工作台'),
               subtitle: const Text(
-                '只读查看某 AI 的音色档案（provider/model/voiceId/revision）。'
-                '需显式输入 AI 档案 id：宿主按档案而非账户寻址，客户端不做推断；'
-                '仅元数据，不代表可用、已授权或可发起语音。',
+                '为本人 AI 绑定已有音色、调整参数 revision、A/B 试听、回滚或删除档案；'
+                '厂商克隆与到期保活未接入时如实标注，不伪造可用。',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
-                final runtime = model;
-                final connection = runtime is ClientRuntime
-                    ? runtime.connection
-                    : null;
-                Future<VoiceProfileView> Function(String aiId)? loadProfile;
-                if (connection != null) {
-                  final api = VoiceApi(connection);
-                  loadProfile = (aiId) => api.readProfile(aiId);
-                }
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => VoiceScreen(loadProfile: loadProfile),
+                    builder: (_) => VoiceWorkbenchLauncherScreen(model: model),
                   ),
                 );
               },

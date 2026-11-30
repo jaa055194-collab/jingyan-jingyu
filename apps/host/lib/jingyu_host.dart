@@ -148,9 +148,17 @@ import 'src/creative/reports/sqlite_reports_store.dart';
 import 'src/voice/doubao_asr_adapter.dart';
 import 'src/voice/doubao_tts_adapter.dart';
 import 'src/voice/doubao_voice_config.dart';
+import 'src/voice/call_media.dart';
+import 'src/voice/sqlite_calls.dart';
+import 'src/voice/sqlite_voice_profiles.dart';
+import 'src/voice/vision_understanding.dart';
 import 'src/voice/voice_gateway.dart';
 import 'src/voice/voice_migrations.dart';
 import 'src/voice/voice_module.dart';
+import 'src/voice/voice_ownership.dart';
+import 'src/voice/voice_rooms.dart';
+import 'src/voice/voice_sessions_module.dart';
+import 'src/voice/voice_stream.dart';
 import 'src/world/world_migrations.dart';
 import 'src/world/world_module.dart';
 import 'src/world/sqlite_avatar_registry.dart';
@@ -207,11 +215,14 @@ export 'src/voice/voice_module.dart';
 
 /// 已装配好的宿主。
 class Host {
-  Host._(this.registry, this.pipeline, this.auth);
+  Host._(this.registry, this.pipeline, this.auth, {this.voiceStreams});
 
   final Registry registry;
   final Pipeline pipeline;
   final AccountsDomain auth;
+
+  /// 语音实时会话（WebSocket）承载层；没有装配语音会话模块时为 null。
+  final VoiceStreamServer? voiceStreams;
 
   Future<List<Object>> shutdown() => registry.shutdown();
 }
@@ -533,6 +544,16 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     runtime: runtime,
   );
+  // 阶段七：通话/语音房的文本大脑与主动回复共用同一条有界、可预算的
+  // StatelessOwnerChat 通道；runtime 缺失时保持 null（只降文字/不可用）。
+  final statelessChat = runtime == null
+      ? null
+      : StatelessOwnerChat.fromRuntime(
+          db: storage.database,
+          cipher: storage.cipher,
+          clock: clock,
+          runtime: runtime,
+        );
   final ownerReplies = OwnerAiDirectReplyObserver(
     database: storage.database,
     cipher: storage.cipher,
@@ -554,14 +575,7 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     autoMemory: ownerAutoMemory,
     liveness: brainLiveness,
     replyDecision: replyDecision,
-    chat: runtime == null
-        ? null
-        : StatelessOwnerChat.fromRuntime(
-            db: storage.database,
-            cipher: storage.cipher,
-            clock: clock,
-            runtime: runtime,
-          ),
+    chat: statelessChat,
   );
   // M06 持续生活引擎：existing 60s rule engine, now default-assembled with a
   // production rule selector. Offline time pauses life and returns exactly one
@@ -738,6 +752,59 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
+  // M08 阶段七：同一组语音实例同时供给 HTTP 路由与实时会话（1v1 通话/群语音房），
+  // 保证某 AI 的音色档案在朗读、试听与通话中是同一份。厂商适配器未配置时保持
+  // 既有的“只降文字”语义，宿主照常启动。
+  final voiceProfiles = SqliteVoiceProfiles(
+    database: storage.database,
+    clock: clock,
+  );
+  final voiceGateway = VoiceGateway(
+    profiles: voiceProfiles,
+    tts: ttsAdapter ?? const UnavailableTtsAdapter(),
+    asr: asrAdapter ?? const UnavailableAsrAdapter(),
+    clock: clock,
+    defaultBinding: defaultVoice,
+  );
+  final voiceCalls = SqliteCallService(database: storage.database, clock: clock);
+  final callBrain = runtime == null
+      ? null
+      : buildCallBrain(
+          database: storage.database,
+          cipher: storage.cipher,
+          clock: clock,
+          chat: statelessChat,
+        );
+  final callMedia = CallMediaService(
+    database: storage.database,
+    clock: clock,
+    voice: voiceGateway,
+    profiles: voiceProfiles,
+    calls: voiceCalls,
+    messages: messages,
+    cipher: storage.cipher,
+    brain: callBrain,
+    vision: buildVisionUnderstanding(),
+  );
+  Future<String?> voiceRoomDisplayName(String accountId) async {
+    final rows = await storage.database.query(
+      'SELECT display_name FROM account WHERE id = ? AND disabled = 0',
+      [accountId],
+    );
+    if (rows.isEmpty) return null;
+    final value = rows.single['display_name'];
+    return value is String ? value : null;
+  }
+
+  final voiceRooms = VoiceRoomService(
+    database: storage.database,
+    clock: clock,
+    cipher: storage.cipher,
+    voice: voiceGateway,
+    messages: messages,
+    displayName: voiceRoomDisplayName,
+    brain: callBrain,
+  );
   return [
     SystemModule(
       config: config,
@@ -788,13 +855,19 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       urlGuard: urlGuard,
       clock: clock,
     ),
-    VoiceModule.persistent(
-      database: storage.database,
-      clock: clock,
-      tts: ttsAdapter,
-      asr: asrAdapter,
-      defaultVoice: defaultVoice,
+    VoiceModule.explicit(
+      profiles: voiceProfiles,
+      gateway: voiceGateway,
+      calls: voiceCalls,
+      ownership: DatabaseVoiceOwnership(storage.database),
       vendorStatus: vendorStatus,
+    ),
+    VoiceSessionsModule(
+      callMedia: callMedia,
+      rooms: voiceRooms,
+      database: storage.database,
+      authenticate: DbAuthenticator(accounts).call,
+      gateway: voiceGateway,
     ),
     SocialLevelModule(
       service: levels,
@@ -937,10 +1010,15 @@ Future<Host> buildHost({
   await registry.boot();
 
   final auth = registry.services.get<AccountsDomain>();
+  final authenticate = DbAuthenticator(auth).call;
   final pipeline = Pipeline(
     router: registry.router,
-    authenticate: DbAuthenticator(auth).call,
+    authenticate: authenticate,
     onError: (error, stack, _) => onError?.call(error, stack),
   );
-  return Host._(registry, pipeline, auth);
+  final voiceHub = registry.services.maybeGet<VoiceSessionHub>();
+  final voiceStreams = voiceHub == null
+      ? null
+      : VoiceStreamServer(hub: voiceHub, authenticate: authenticate);
+  return Host._(registry, pipeline, auth, voiceStreams: voiceStreams);
 }

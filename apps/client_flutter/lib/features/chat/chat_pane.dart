@@ -510,10 +510,19 @@ class ChatPane extends StatefulWidget {
     this.openRevision = 0,
     this.avatar,
     this.visible = true,
+    this.onOpenVoiceCall,
+    this.onOpenVoiceRoom,
   });
   final ShellViewModel model;
   final VoidCallback? onBack;
   final int openRevision;
+
+  /// 阶段七：由 app 层接线。为 null 时不显示对应入口（未接线/平台不支持）。
+  /// 通话入口只对 1:1 会话显示；语音房入口只对群会话显示。
+  final Future<void> Function(BuildContext context, String conversationId)?
+  onOpenVoiceCall;
+  final Future<void> Function(BuildContext context, String conversationId)?
+  onOpenVoiceRoom;
 
   /// Shown fixed (not scrolling) between the header and the messages; the
   /// shell passes the Live2D avatar card on Android.
@@ -828,6 +837,7 @@ class _ChatPaneState extends State<ChatPane> {
     final selected = model.conversations.where(
       (c) => c.id == model.selectedConversationId,
     );
+    final selectedConversation = selected.isEmpty ? null : selected.first;
     final title = selected.isEmpty ? '聊天' : selected.first.title;
     final attachmentName = model.selectedAttachmentName;
     final canManageAttachment =
@@ -894,6 +904,36 @@ class _ChatPaneState extends State<ChatPane> {
                     groupId: model.selectedConversationId,
                   ),
                 )
+              : null,
+        ),
+      // 阶段七：1:1 会话显示语音通话入口；群会话显示群语音房入口。
+      // 回调为 null 表示当前平台/runtime 未接线，入口完全不渲染（不伪造可用）。
+      if (widget.onOpenVoiceCall != null &&
+          selectedConversation != null &&
+          selectedConversation.kind != 'group')
+        IconButton(
+          key: const Key('open-voice-call'),
+          tooltip: '语音通话（仅本人 AI 私聊）',
+          icon: const Icon(Icons.call_outlined),
+          onPressed: !model.busy && model.online && !model.locked
+              ? () {
+                  if (!_isVoiceViewCurrent()) return;
+                  widget.onOpenVoiceCall!(context, conversationId);
+                }
+              : null,
+        ),
+      if (widget.onOpenVoiceRoom != null &&
+          selectedConversation != null &&
+          selectedConversation.kind == 'group')
+        IconButton(
+          key: const Key('open-voice-room'),
+          tooltip: '群语音房',
+          icon: const Icon(Icons.mic_none_outlined),
+          onPressed: !model.busy && !model.locked
+              ? () {
+                  if (!_isVoiceViewCurrent()) return;
+                  widget.onOpenVoiceRoom!(context, conversationId);
+                }
               : null,
         ),
     ];
