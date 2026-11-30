@@ -3,6 +3,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import '../../data/plugin_market_repository.dart';
 import '../../data/plugin_state_store.dart';
+import 'plugin_runtime_controller.dart';
 
 /// 从平台文件选择器拿到的一个插件包（已读入内存）。
 class PickedPluginPackage {
@@ -30,6 +31,7 @@ class PluginController extends ChangeNotifier {
     required this.platform,
     this.packageFiles,
     this.packagePicker,
+    this.runtime,
   });
 
   final PluginManager manager;
@@ -40,8 +42,21 @@ class PluginController extends ChangeNotifier {
   /// 安装成功后落盘的插件包字节存储（可选；为空时只保存元数据）。
   final PluginPackageStore? packageFiles;
 
+  /// 页面插件运行编排（可选；测试和未接入平台时为空）。
+  final PluginRuntimeController? runtime;
+
   /// 可选的文件选择注入（测试用）。
   final PluginPackagePicker? packagePicker;
+
+  /// 当前平台是否可运行 Android WebView 页面插件。
+  bool get canLaunchPlugins => runtime?.supported ?? false;
+
+  /// 读取、校验并暂存页面插件；失败返回可读原因，不抛给 UI。
+  Future<PluginLaunchResult?> prepareLaunch(String bundleId) async {
+    final controller = runtime;
+    if (controller == null) return null;
+    return controller.prepare(bundleId);
+  }
 
   bool _initializing = false;
   bool _ready = false;

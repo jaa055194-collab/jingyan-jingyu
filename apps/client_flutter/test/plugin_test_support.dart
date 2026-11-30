@@ -9,6 +9,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:client_flutter/data/plugin_market_repository.dart';
 import 'package:client_flutter/data/plugin_state_store.dart';
 import 'package:client_flutter/features/plugins/plugin_controller.dart';
+import 'package:client_flutter/features/plugins/plugin_runtime_controller.dart';
 
 /// 构造一个可通过 `loadPluginBundle` 校验的真实插件包。
 BuiltPluginPackage buildTestPluginPackage({
@@ -108,6 +109,7 @@ class PluginTestRig {
     PluginPackageStore? packageFiles,
     bool memory = false,
     bool allowPicker = true,
+    bool runtimeSupported = false,
   }) : temp = Directory.systemTemp.createTempSync('plugin_ui_test_') {
     manager = PluginManager(
       store: managerStore ?? InMemoryPluginManagerStore(),
@@ -135,6 +137,17 @@ class PluginTestRig {
             : PluginPackageFileStore(
                 Directory('${temp.path}${Platform.pathSeparator}packages'),
               ));
+    runtime = runtimeSupported
+        ? PluginRuntimeController(
+            manager: manager,
+            packages: this.packageFiles,
+            stagingRoot: Directory(
+              '${temp.path}${Platform.pathSeparator}runtime',
+            ),
+            platform: 'android',
+            supportedOverride: true,
+          )
+        : null;
     controller = PluginController(
       manager: manager,
       market: market,
@@ -142,6 +155,7 @@ class PluginTestRig {
       packageFiles: this.packageFiles,
       platform: 'windows',
       packagePicker: allowPicker ? () async => nextPick : null,
+      runtime: runtime,
     );
   }
 
@@ -151,6 +165,7 @@ class PluginTestRig {
   late final PluginMarketPackageRepository marketRepository;
   late final PluginMarketPackageRepository packages;
   late final PluginPackageStore packageFiles;
+  late final PluginRuntimeController? runtime;
   late final PluginController controller;
 
   /// 下一次 `pickPackage()` 返回的值。

@@ -54,7 +54,12 @@ void main() {
       expect(find.text('已启用 0'), findsOneWidget);
       expect(find.text('市场条目 0'), findsOneWidget);
       expect(find.byKey(const Key('plugin-honest-note')), findsOneWidget);
-      expect(find.textContaining('启用状态不代表插件已在运行'), findsOneWidget);
+      expect(
+        find.text(
+          '插件在设备本地管理；当前平台尚未接入运行适配器，启用状态不代表插件已在运行。',
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('plugin-installed-empty')), findsOneWidget);
       expect(
         find.byKey(const Key('plugin-installed-empty-import')),

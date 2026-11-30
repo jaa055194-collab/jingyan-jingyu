@@ -23,7 +23,7 @@
 - 版本：3.0.x
 - 许可证：BSD-3-Clause
 - 上游：<https://github.com/dart-lang/crypto>
-- 用途：计算插件包字节的 sha256，用于完整性比对（`validatePluginPackage`）。
+- 用途：计算插件包字节的 sha256，用于完整性比对（`validatePluginPackage`）；并为每个插件 bundle 派生稳定的私有 WebView origin（`PluginWebLaunch`）。
 
 ### path（传递依赖）
 
