@@ -11,6 +11,7 @@ import 'usage_routes.dart';
 import 'usage_trend_routes.dart';
 import 'model_runtime.dart';
 import 'openai_chat_adapter.dart';
+import 'local_model_routes.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -56,13 +57,25 @@ class ModelsModule extends HostModule {
 
   @override
   void mount(Router router) {
+    final accounts = _accounts;
+    if (accounts != null) {
+      // Register before the generic /model-providers/{providerId} DELETE so the
+      // literal /model-providers/local uninstall route wins for that path.
+      mountLocalModelRoutes(
+        router,
+        db: db,
+        cipher: cipher,
+        clock: clock,
+        accounts: accounts,
+        audit: _audit,
+      );
+    }
     router.get(Routes.modelProviders, _list);
     router.post(Routes.modelProviders, _create);
     router.get(Routes.modelProvider, _get);
     router.get(Routes.modelProviderModels, _discoverModels);
     router.put(Routes.modelProvider, _update);
     router.delete(Routes.modelProvider, _delete);
-    final accounts = _accounts;
     if (accounts != null) {
       mountAiRoutes(router, accounts: accounts, db: db);
       mountUsageRoutes(router, db: db, clock: clock, accounts: accounts);
@@ -145,6 +158,7 @@ class ModelsModule extends HostModule {
     'api_key',
     'capabilities',
     'enabled',
+    'kind',
   };
 
   Map<String, Object?>? _body(HostRequest request, {required bool create}) {
@@ -159,6 +173,10 @@ class ModelsModule extends HostModule {
       }
     }
     if (body.containsKey('enabled') && body['enabled'] is! bool) return null;
+    if (body.containsKey('kind') &&
+        !ProviderKind.values.any((kind) => kind.name == body['kind'])) {
+      return null;
+    }
     if (create || body.containsKey('capabilities')) {
       final capabilities = body['capabilities'];
       if (capabilities is! List ||
@@ -174,6 +192,10 @@ class ModelsModule extends HostModule {
     }
     return body;
   }
+
+  ProviderKind? _kind(Object? raw) => raw is String
+      ? ProviderKind.values.byName(raw)
+      : null;
 
   Set<ProviderCapability> _capabilities(Object? raw) => (raw as List)
       .map((value) => ProviderCapability.values.byName(value as String))
@@ -211,6 +233,9 @@ class ModelsModule extends HostModule {
       apiKey: body['api_key'] as String,
       capabilities: _capabilities(body['capabilities']),
       enabled: body['enabled'] as bool? ?? true,
+      kind: body.containsKey('kind')
+          ? _kind(body['kind']) ?? ProviderKind.cloud
+          : ProviderKind.cloud,
     );
     if (result case Ok<ProviderView>(:final value)) {
       await _record(request, 'provider.create', value.id);
@@ -230,6 +255,7 @@ class ModelsModule extends HostModule {
           ? _capabilities(body['capabilities'])
           : null,
       enabled: body['enabled'] as bool?,
+      kind: _kind(body['kind']),
     );
     if (result case Ok<ProviderView>(:final value)) {
       await _record(request, 'provider.update', value.id);

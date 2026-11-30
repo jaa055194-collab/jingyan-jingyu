@@ -11,6 +11,23 @@ const preferencesRegister = '/api/v1/ai-profiles/register';
 String preferencesPath(String profile) =>
     '/api/v1/ai-profiles/$profile/owner-reply-preferences';
 
+/// v2.1 的 AI 配置页会为已解析档案自动读取人格卡（v2 展示卡）。
+/// 这是页面共享的读取，不属于本测试覆盖的回复偏好功能：记入 [sharedReads]
+/// 允许列表，不参与 feature-specific 的 [calls] 断言。
+String preferencesPersonaPath(String profile) =>
+    '/api/v1/ai-profiles/$profile/persona';
+
+Map<String, Object?> preferencesPersona(String profile) => {
+  'aiId': profile,
+  'version': 1,
+  'locked': false,
+  'layers': {
+    'p0': {'name': '示例角色'},
+    'p1': {'style': '示例风格'},
+    'p2': {'mood': '平静'},
+  },
+};
+
 const syntheticTarget = <String, Object?>{
   'providerId': 'fixture-provider',
   'model': 'fixture-chat-model',
@@ -39,6 +56,7 @@ class PreferencesConnection extends HostConnection {
     : super(Uri.parse('http://fixture.invalid'), 'fixture');
 
   final calls = <(String method, String path)>[];
+  final sharedReads = <(String method, String path)>[];
   final writes = <Map<String, Object?>>[];
   final states = <String, Map<String, Object?>>{
     preferencesProfile: preferenceReply(),
@@ -76,6 +94,15 @@ class PreferencesConnection extends HostConnection {
     bool retryAuthentication = true,
     bool allowEmptySuccess = false,
   }) async {
+    // v2.1：AI 配置页自动读取人格卡（共享 v2 展示卡），作为允许的共享读取，
+    // 不计入本功能自己的 calls 断言。
+    if (method == 'GET' && path.endsWith('/persona')) {
+      final profile = path.split('/')[4];
+      expect(path, preferencesPersonaPath(profile));
+      expect(states, contains(profile));
+      sharedReads.add((method, path));
+      return preferencesPersona(profile);
+    }
     calls.add((method, path));
     if (method == 'POST' && path == preferencesRegister) {
       final ai = body!['accountId']! as String;

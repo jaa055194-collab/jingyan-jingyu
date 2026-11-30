@@ -1,0 +1,178 @@
+﻿collectedAt=2026-11-30T10:52:54+08:00
+repoHead=58bf0fd91121f088cbccf3dd460dcd0f3fb3e2d8
+note=检查原始日志本地生成、不提交；本文件由 W6 生成，用于记录最终工作树与证据哈希。
+status:
+ M apps/client_flutter/lib/app/android_private_ai_route.dart
+ M apps/client_flutter/lib/features/ai_config/ai_config_editor.dart
+ M apps/client_flutter/lib/features/ai_config/ai_config_panel.dart
+ M apps/client_flutter/lib/features/ai_config/android_ai_config_details.dart
+ M apps/client_flutter/lib/features/ai_config/owner_model_proactive_card.dart
+ M apps/client_flutter/lib/features/ai_config/persona_card_import.dart
+ M apps/client_flutter/lib/features/ai_config/persona_history_screen.dart
+ M apps/client_flutter/lib/features/settings/settings_screen.dart
+ M apps/client_flutter/lib/features/world/street3d_screen.dart
+ M apps/client_flutter/lib/features/world/street3d_source.dart
+ M apps/client_flutter/lib/net/owner_ai_readiness_api.dart
+ M apps/client_flutter/lib/net/owner_model_proactive_api.dart
+ M apps/client_flutter/lib/net/persona_history_api.dart
+ M apps/client_flutter/lib/net/world_api.dart
+ M apps/client_flutter/test/support/owner_reply_preferences_fixture.dart
+ M apps/client_flutter/test/support/owner_rule_greeting_fixture.dart
+ M apps/host/lib/jingyu_host.dart
+ M apps/host/lib/src/ai/life/life_engine.dart
+ M apps/host/lib/src/ai/life/life_module.dart
+ M apps/host/lib/src/ai/life/life_persona_sync.dart
+ M apps/host/lib/src/ai/life/life_persona_sync_migration.dart
+ M apps/host/lib/src/ai/life/life_rules.dart
+ M apps/host/lib/src/ai/life/life_service.dart
+ M apps/host/lib/src/ai/life/owner_model_proactive.dart
+ M apps/host/lib/src/ai/life/owner_model_proactive_module.dart
+ M apps/host/lib/src/ai/persona/persona_migrations.dart
+ M apps/host/lib/src/ai/persona/persona_module.dart
+ M apps/host/lib/src/ai/persona/persona_service.dart
+ M apps/host/lib/src/brain/owner_ai_direct_reply_observer.dart
+ M apps/host/lib/src/models/binding_matrix.dart
+ M apps/host/lib/src/models/config_routes.dart
+ M apps/host/lib/src/models/model_gateway.dart
+ M apps/host/lib/src/models/model_runtime.dart
+ M apps/host/lib/src/models/models_migrations.dart
+ M apps/host/lib/src/models/models_module.dart
+ M apps/host/lib/src/models/openai_chat_adapter.dart
+ M apps/host/lib/src/models/provider_model_discovery.dart
+ M apps/host/lib/src/models/provider_registry.dart
+ M apps/host/lib/src/models/stateless_owner_chat.dart
+ M apps/host/lib/src/security/guarded_http.dart
+ M apps/host/lib/src/security/url_guard.dart
+ M apps/host/lib/src/storage/migrations.dart
+ M apps/host/lib/src/world/presence.dart
+ M apps/host/lib/src/world/sqlite_presence_service.dart
+ M apps/host/test/binding_matrix_test.dart
+ M apps/host/test/brain_owner_liveness_test.dart
+ M apps/host/test/host_models_assembly_test.dart
+ M apps/host/test/model_config_routes_test.dart
+ M apps/host/test/model_gateway_test.dart
+ M apps/host/test/models_routes_test.dart
+ M apps/host/test/owner_ai_direct_reply_observer_test.dart
+ M apps/host/test/persona_test.dart
+ M apps/host/test/provider_registry_test.dart
+ M apps/host/test/social_level_test.dart
+ M docs/acceptance.md
+ M docs/host-setup.md
+ M docs/persona-card-format.md
+ M docs/requirements-traceability.md
+ M packages/jingyu_core/lib/jingyu_core.dart
+ M packages/jingyu_protocol/lib/src/routes.dart
+?? apps/client_flutter/evidence/phase-persona-v21/
+?? apps/client_flutter/lib/features/ai_config/persona_card_v2.dart
+?? apps/client_flutter/lib/features/ai_config/persona_v2_card.dart
+?? apps/client_flutter/lib/features/ai_config/reply_policy_card.dart
+?? apps/client_flutter/lib/features/ai_config/skipped_messages_screen.dart
+?? apps/client_flutter/lib/features/life/
+?? apps/client_flutter/lib/features/model_center/
+?? apps/client_flutter/lib/net/life_api.dart
+?? apps/client_flutter/lib/net/local_model_api.dart
+?? apps/client_flutter/lib/net/persona_v2_api.dart
+?? apps/client_flutter/lib/net/reply_policy_api.dart
+?? apps/client_flutter/lib/net/skipped_messages_api.dart
+?? apps/client_flutter/test/ai_config_life_entry_test.dart
+?? apps/client_flutter/test/android_private_ai_persona_v2_test.dart
+?? apps/client_flutter/test/life_api_test.dart
+?? apps/client_flutter/test/life_screen_test.dart
+?? apps/client_flutter/test/local_model_api_test.dart
+?? apps/client_flutter/test/local_model_settings_screen_test.dart
+?? apps/client_flutter/test/owner_model_proactive_v21_api_test.dart
+?? apps/client_flutter/test/persona_card_v2_test.dart
+?? apps/client_flutter/test/persona_v2_api_test.dart
+?? apps/client_flutter/test/persona_v2_card_test.dart
+?? apps/client_flutter/test/persona_v2_readiness_history_test.dart
+?? apps/client_flutter/test/proactive_history_ui_test.dart
+?? apps/client_flutter/test/reply_policy_api_test.dart
+?? apps/client_flutter/test/reply_policy_ui_test.dart
+?? apps/client_flutter/test/skipped_messages_api_test.dart
+?? apps/client_flutter/test/street3d_life_test.dart
+?? apps/host/lib/src/ai/life/life_plan.dart
+?? apps/host/lib/src/ai/life/life_presence.dart
+?? apps/host/lib/src/ai/life/life_scheduler.dart
+?? apps/host/lib/src/ai/life/life_scheduler_migration.dart
+?? apps/host/lib/src/ai/life/life_small_things_migration.dart
+?? apps/host/lib/src/ai/life/owner_model_proactive_history_migration.dart
+?? apps/host/lib/src/ai/life/proactive_history.dart
+?? apps/host/lib/src/ai/life/proactive_life_context.dart
+?? apps/host/lib/src/ai/persona/reply_policy.dart
+?? apps/host/lib/src/ai/persona/reply_prompt_templates.dart
+?? apps/host/lib/src/ai/persona/skipped_messages.dart
+?? apps/host/lib/src/ai/prediction/
+?? apps/host/lib/src/models/binding_params.dart
+?? apps/host/lib/src/models/local_model_config_migration.dart
+?? apps/host/lib/src/models/local_model_routes.dart
+?? apps/host/lib/src/models/local_model_service.dart
+?? apps/host/lib/src/models/model_binding_params_migration.dart
+?? apps/host/test/life_presence_test.dart
+?? apps/host/test/life_routes_test.dart
+?? apps/host/test/life_scheduler_test.dart
+?? apps/host/test/local_model_service_test.dart
+?? apps/host/test/model_socket_test.dart
+?? apps/host/test/openai_chat_adapter_params_test.dart
+?? apps/host/test/owner_model_proactive_v2_test.dart
+?? apps/host/test/owner_reply_decision_observer_test.dart
+?? apps/host/test/persona_reply_policy_http_test.dart
+?? apps/host/test/persona_v2_service_test.dart
+?? apps/host/test/reply_prediction_test.dart
+?? apps/host/test/url_guard_local_test.dart
+?? docs/phase-five/
+?? packages/jingyu_core/lib/src/persona_v2.dart
+?? packages/jingyu_core/lib/src/persona_v2_prompt.dart
+?? packages/jingyu_core/test/persona_v2_test.dart
+?? tool/capture_persona_v21.ps1
+?? tool/run_phase_checks.ps1
+evidence hashes (png + drivers + README):
+F2B5C2EBCF6D8DAE93D2EE80EBDB0BE9265EF3C227D22BB9C1B9AAAA2BF7002D  69348  after\ai-config-persona.png
+E57070034FEB3EB5A7CBC01D8A8A87E54B1FFF16C8F0D0E271F18A77F3E2419C  67876  after\ai-config-persona-v2.png
+0CF5D65AA68608EBD398CB87BF8CDA32F71BE803AB3DD5697E3517FA9ACC465B  60325  after\ai-config-proactive.png
+E1C9A3A63E031842D7691FAFD7BD62FBBC4DB99681E107C4E098525951D92DD2  72772  after\ai-config-proactive-history.png
+EBDFEC3E021B8DC29409F33E729255BA1F4A06E695847EBC171E815BE59330A2  63745  after\ai-config-reply-policy.png
+58655152D436A5E1630242686391B55FAC77C3AA6F1A12644D685C22F72AE252  49292  after\ai-life-now.png
+17715E6416E9D9A2B981D211183A615F3D04F7083C6C3025B698FC170462B043  52723  after\ai-life-plan.png
+CB33E9B35D4B04BA17F7A8FEF8662C951CC1D886CDCB95597A4E32A80D7CCFF9  63907  after\local-model-settings.png
+989638636C52F02139E69142E180AA8D2477DC4BDBA5BBCC362184D6D0CB6C78  61726  after\settings-ai-entry.png
+629B5BCB6F2C8A0F5AF6979ED0DC81427A634391C0745C6D2B99A812D13A4037  51015  after\settings-top.png
+557FFA805AA152E7CE3423CFB2FE185EF151954FC204F792219F77DA5A7A8AD1  28582  after\skipped-messages.png
+0871C9A8B0939CAE85CAFBC6BE2A09DB2EA553F71EB3476295CF587E1BEFC6F4  21172  after\street3d.png
+CA2E024608B965CAAD5A8F2BE33286E210BFF0A6CDC32CE3B53F608B0BD21A74  22001  after\street3d-her-away.png
+5F9166656BECB20B8B6222C799198F0EF2CAC02A1C48D38A47274512579EB167  22378  after\street3d-her-status.png
+1A9FDB9AEB46364B60647786BDC603CDA288B76828BFA883472CDD61BA6E5F61  74089  after\world-street-entry.png
+CA1CE2951715A92F625146B31DD15D3DEA6506A6DCCC73ACBECE97BF95C72A4A  70878  after\world-top.png
+EDB5C8A0170D8322F8328A03E25C034FFE14D0D90177A77DBB7D7E15011F4E88  16275  after_panels_capture_test.dart
+79D473A52405D91456A1C39262214E38E9F068AF08BE5BA0E7CC517E23CF3967  168616  android-after\after-offline-launch.png
+9DA0EAB3F835D1CEB27F3CBF6823720EC72D1F2A9F36557631B3FA262C5001AD  97089  android-baseline\baseline-offline-launch.png
+A16E0B4B60AEE05AD1A1AC85EC706F6D045F65F9E6BD32F6AAF6262E4C4C4AFA  168291  android-baseline\baseline-offline-onboarding.png
+73CC7C7BF52F000C7D67199E4023AF2AEDED93C05DB47493D63BF8BD6E449F27  59537  before\ai-config-persona.png
+1207B97CC7B1BAF907452931277F119456367AC35D03078F1C38E8D4954C2545  59302  before\settings-ai-entry.png
+629B5BCB6F2C8A0F5AF6979ED0DC81427A634391C0745C6D2B99A812D13A4037  51015  before\settings-top.png
+760443E1B71FAB0252F793CD755A93D10C2661DD8EE02BA48725E58E3F8FDAC5  17017  before\street3d.png
+1A9FDB9AEB46364B60647786BDC603CDA288B76828BFA883472CDD61BA6E5F61  74089  before\world-street-entry.png
+CA1CE2951715A92F625146B31DD15D3DEA6506A6DCCC73ACBECE97BF95C72A4A  70878  before\world-top.png
+E1CE98EDBA126B709461363E47CE5A9B207F96BAA7410E29E6B46FA0CDA20DB2  11502  persona_v21_capture_test.dart
+AE64656B8A200C4F2D13AD9E82B8604DA281C880BB6EDDAFFFE532FD6882757D  28635  README.md
+218CD94BFB6AFF5B883844DB5D1115F447E128417319F6558E53B93EB4734036  8577  street3d_after_capture_test.dart
+0B8DDEFCF0080CCA1F5D0887EEA23D36D404CEF6BF2A3B18C313F93F3CB6BD6A  8324  street3d_capture_test.dart
+key source hashes:
+07FF77BD53CECBFC8C4F3FE609AA7E117D8E1DEF1ED2D6E95E2FC90EDC1B4D07  apps/client_flutter/lib/app/android_private_ai_route.dart
+16E6836554E429B0256EBAB390D4ECA5053C23B52F6FEC9C9446A43BCC02FDE0  apps/client_flutter/test/android_private_ai_persona_v2_test.dart
+12BBD1CC2514342C5A4A17C8C284BD48EFD19ED00FE82E90626BC84C46F8F7E0  apps/client_flutter/test/support/owner_reply_preferences_fixture.dart
+5B747EFABF28FF4055BBCE290D84E354646DA5016ADA77863A04E73ADF23203C  apps/client_flutter/test/support/owner_rule_greeting_fixture.dart
+E05948377E2C94CC21A0CD69E8626BCAC354FA609D075B0252FB4374B4B4866D  apps/client_flutter/test/message_favorite_action_test.dart
+240C7E446B1A5EAAC35162C046F623BC2FFD54282F181881534CE4C52E0A0DBE  apps/client_flutter/lib/net/owner_ai_readiness_api.dart
+7E2ED138BB200CE5E4E0B148DA22A969A9AA0C6A6B64BD1AA58196D1D16C9573  apps/client_flutter/lib/features/ai_config/ai_config_editor.dart
+0C6CBE2718AC10C790BCB37DE305EBE03CBFBB46F209FC2216602F86888AAF14  apps/client_flutter/lib/features/ai_config/reply_policy_card.dart
+33DAFF33373965457644A793609718C6E94BB51EBC074399961B77995E14ABAF  apps/client_flutter/lib/features/ai_config/persona_v2_card.dart
+30B68530D0AF138D4DCF10CF7F6D0D2431A4B2CF8EBE8498A62CF93BE6D5D966  apps/client_flutter/lib/features/ai_config/owner_model_proactive_card.dart
+3525F0441B23EB774EA8D363795B1A1F3F965A05E30C77292FCBFA9CA0738F01  apps/client_flutter/lib/features/ai_config/skipped_messages_screen.dart
+92A65429BF5999D63E0074EF69CB12A95518A9E1A7069AA6E69785B18D706C61  apps/client_flutter/lib/features/life/life_screen.dart
+6D930E4D0771677BD3B331CD3CE2C004F0DAC3614092AFF3123DBDFE5564DECC  apps/client_flutter/lib/features/model_center/local_model_settings_screen.dart
+EC25C49BBAB20793F571B70132F95FD027FA866A9A690BCAA56B0CE126066E65  apps/client_flutter/lib/features/settings/settings_screen.dart
+14729F543537ABB23D2B4842CB1B280C5ABE5FFBEA00E5F6E1961CAD575BE473  apps/client_flutter/lib/features/world/street3d_screen.dart
+159D4AF648D11A3E9C4A87980AAA4DC54000873D3457E5C5F89A76946C378389  apps/client_flutter/lib/features/world/street3d_source.dart
+EFC9A73897407B1011970363D15A8DBD7E92F964A968FC0348944A54BDB4037F  packages/jingyu_core/lib/src/persona_v2.dart
+A0785B3322AB9B3E2D064D4E321D5AAF1DE89ABD76EBCD10B47EE249F0570025  packages/jingyu_core/lib/src/persona_v2_prompt.dart
+AA7C1672105DA4B7E538D344DE4FF8482DF55C8391D59E1D52588424ED61FBA5  packages/jingyu_protocol/lib/src/routes.dart

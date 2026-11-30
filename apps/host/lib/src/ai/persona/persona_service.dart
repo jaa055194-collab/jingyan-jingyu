@@ -8,11 +8,16 @@ import '../../storage/database.dart';
 
 /// Explicit initial values for all three layers. Keys belong to their declared
 /// layer; this internal service accepts no chat text or model tool arguments.
+///
+/// The optional [v2] carries the 人格卡 v2 block (voice/life/proactive/reply).
+/// It is part of the same encrypted card and the same immutable history
+/// snapshots; legacy cards without it remain fully supported.
 final class PersonaLayers {
   PersonaLayers({
     required Map<String, String> p0,
     required Map<String, String> p1,
     required Map<String, String> p2,
+    this.v2,
   }) : p0 = Map.unmodifiable(p0),
        p1 = Map.unmodifiable(p1),
        p2 = Map.unmodifiable(p2);
@@ -20,18 +25,29 @@ final class PersonaLayers {
   final Map<String, String> p0;
   final Map<String, String> p1;
   final Map<String, String> p2;
+  final PersonaCardV2? v2;
 
-  Map<String, Object?> toJson() => {'p0': p0, 'p1': p1, 'p2': p2};
+  Map<String, Object?> toJson() => {
+    'p0': p0,
+    'p1': p1,
+    'p2': p2,
+    if (v2 != null) 'v2': v2!.toJson(),
+  };
 }
 
 /// Field patches: an absent key preserves its value; null explicitly removes it.
 /// Each layer must remain nonempty. Actual changes, not a chat transcript, are
 /// stored in history. Layer classification is the trusted caller's duty.
+///
+/// [replaceV2] switches the whole v2 block: when true, [v2] is the new block and
+/// null removes it; when false the current block is preserved.
 final class PersonaDiff {
   PersonaDiff({
     Map<String, String?> p0 = const {},
     Map<String, String?> p1 = const {},
     Map<String, String?> p2 = const {},
+    this.v2,
+    this.replaceV2 = false,
   }) : p0 = Map.unmodifiable(p0),
        p1 = Map.unmodifiable(p1),
        p2 = Map.unmodifiable(p2);
@@ -39,8 +55,15 @@ final class PersonaDiff {
   final Map<String, String?> p0;
   final Map<String, String?> p1;
   final Map<String, String?> p2;
+  final PersonaCardV2? v2;
+  final bool replaceV2;
 
-  Map<String, Object?> toJson() => {'p0': p0, 'p1': p1, 'p2': p2};
+  Map<String, Object?> toJson() => {
+    'p0': p0,
+    'p1': p1,
+    'p2': p2,
+    if (replaceV2) 'v2': v2?.toJson(),
+  };
 }
 
 enum PersonaChangeKind { initialize, selfIterate, edit, revert, lock }
@@ -57,6 +80,9 @@ final class PersonaCard {
   final int version;
   final bool locked;
   final PersonaLayers layers;
+
+  /// Convenience view of the v2 block; null for legacy cards.
+  PersonaCardV2? get v2 => layers.v2;
 }
 
 final class PersonaChange {
@@ -126,6 +152,16 @@ abstract interface class PersonaService {
   Future<Result<PersonaChange>> edit(
     AiId ai,
     PersonaDiff diff, {
+    required int expectedVersion,
+    required String reason,
+  });
+
+  /// Owner-only whole-block replacement of the 人格卡 v2 block. Null removes it,
+  /// restoring a legacy-shaped card. Uses the same version CAS and immutable
+  /// history as [edit].
+  Future<Result<PersonaChange>> editV2(
+    AiId ai,
+    PersonaCardV2? v2, {
     required int expectedVersion,
     required String reason,
   });
@@ -207,7 +243,10 @@ WHERE p.id=? AND o.operator_id=? AND (?=owner.id OR ?=a.id)
 
   bool _text(String text) => text.trim().isNotEmpty && !_control.hasMatch(text);
   bool _key(String key) =>
-      _text(key) && key.trim() == key && !_keyControl.hasMatch(key);
+      _text(key) &&
+      key.trim() == key &&
+      key.runes.length <= PersonaV2Limits.maxKeyCodePoints &&
+      !_keyControl.hasMatch(key);
   bool _validLayers(PersonaLayers layers) =>
       [layers.p0, layers.p1, layers.p2].every(
         (layer) =>
@@ -216,6 +255,27 @@ WHERE p.id=? AND o.operator_id=? AND (?=owner.id OR ?=a.id)
               (entry) => _key(entry.key) && _text(entry.value),
             ),
       );
+
+  /// Limits are enforced on new content writes only: legacy cards already stored
+  /// above a v2 limit must stay readable, revertible and lockable.
+  bool _withinLimits(PersonaLayers layers) {
+    for (final layer in [layers.p0, layers.p1, layers.p2]) {
+      for (final entry in layer.entries) {
+        if (entry.key.runes.length > PersonaV2Limits.maxKeyCodePoints ||
+            entry.value.runes.length > PersonaV2Limits.maxFieldCodePoints) {
+          return false;
+        }
+      }
+    }
+    if (utf8.encode(jsonEncode(layers.toJson())).length >
+        PersonaV2Limits.maxCardBytes) {
+      return false;
+    }
+    // v2 values are validated by PersonaCardV2 construction; only the assembled
+    // card byte bound needs rechecking here.
+    return true;
+  }
+
   bool _validDiff(PersonaDiff diff) => [diff.p0, diff.p1, diff.p2].every(
     (layer) => layer.entries.every(
       (entry) =>
@@ -249,7 +309,9 @@ WHERE p.id=? AND o.operator_id=? AND (?=owner.id OR ?=a.id)
   }
 
   PersonaLayers _layers(Object? value) {
-    if (value is! Map<String, dynamic> || value.length != 3) {
+    if (value is! Map<String, dynamic> ||
+        (value.length != 3 && value.length != 4) ||
+        (value.length == 4 && !value.containsKey('v2'))) {
       throw const _InvalidStoredPersona();
     }
     Map<String, String> layer(String name) =>
@@ -258,19 +320,26 @@ WHERE p.id=? AND o.operator_id=? AND (?=owner.id OR ?=a.id)
       p0: layer('p0'),
       p1: layer('p1'),
       p2: layer('p2'),
+      v2: value.containsKey('v2') ? PersonaCardV2.fromJson(value['v2']) : null,
     );
     if (!_validLayers(result)) throw const _InvalidStoredPersona();
     return result;
   }
 
   PersonaDiff _diff(Object? value) {
-    if (value is! Map<String, dynamic> || value.length != 3) {
+    if (value is! Map<String, dynamic> ||
+        (value.length != 3 && value.length != 4) ||
+        (value.length == 4 && !value.containsKey('v2'))) {
       throw const _InvalidStoredPersona();
     }
     return PersonaDiff(
       p0: _map(value['p0'], nullable: true),
       p1: _map(value['p1'], nullable: true),
       p2: _map(value['p2'], nullable: true),
+      v2: value['v2'] == null
+          ? null
+          : PersonaCardV2.fromJson(value['v2']),
+      replaceV2: value.containsKey('v2'),
     );
   }
 
@@ -441,7 +510,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
     required PersonaLayers initial,
   }) => _withAi(ai, (tx, isOwner) async {
     if (!isOwner) return err(FailureCode.forbidden, 'Owner operation required');
-    if (!_validLayers(initial)) {
+    if (!_validLayers(initial) || !_withinLimits(initial)) {
       return err(
         FailureCode.invalidArgument,
         'All persona layers are required',
@@ -499,14 +568,27 @@ VALUES (?,?,1,0,?)''',
       if (before[key] != after[key]) key: after[key],
   };
 
-  PersonaDiff _difference(PersonaLayers before, PersonaLayers after) =>
-      PersonaDiff(
-        p0: _delta(before.p0, after.p0),
-        p1: _delta(before.p1, after.p1),
-        p2: _delta(before.p2, after.p2),
-      );
+  PersonaDiff _difference(PersonaLayers before, PersonaLayers after) {
+    final v2Changed = !_sameV2(before.v2, after.v2);
+    return PersonaDiff(
+      p0: _delta(before.p0, after.p0),
+      p1: _delta(before.p1, after.p1),
+      p2: _delta(before.p2, after.p2),
+      v2: v2Changed ? after.v2 : null,
+      replaceV2: v2Changed,
+    );
+  }
+
+  bool _sameV2(PersonaCardV2? a, PersonaCardV2? b) {
+    if (a == null || b == null) return a == b;
+    return a.sameContent(b);
+  }
+
   bool _empty(PersonaDiff diff) =>
-      diff.p0.isEmpty && diff.p1.isEmpty && diff.p2.isEmpty;
+      diff.p0.isEmpty &&
+      diff.p1.isEmpty &&
+      diff.p2.isEmpty &&
+      !diff.replaceV2;
 
   Future<Result<PersonaChange>> _write(
     Tx tx,
@@ -585,9 +667,10 @@ WHERE owner_id=? AND ai_profile_id=? AND version=?''',
       p0: _patch(before.layers.p0, diff.p0),
       p1: _patch(before.layers.p1, diff.p1),
       p2: _patch(before.layers.p2, diff.p2),
+      v2: diff.replaceV2 ? diff.v2 : before.layers.v2,
     );
     final actual = _difference(before.layers, after);
-    if (!_validLayers(after) || _empty(actual)) {
+    if (!_validLayers(after) || !_withinLimits(after) || _empty(actual)) {
       return err(
         FailureCode.invalidArgument,
         'Empty or invalid persona change',
@@ -635,6 +718,46 @@ WHERE owner_id=? AND ai_profile_id=? AND version=?''',
     reason: reason,
     evidenceIds: const [],
   );
+
+  @override
+  Future<Result<PersonaChange>> editV2(
+    AiId ai,
+    PersonaCardV2? v2, {
+    required int expectedVersion,
+    required String reason,
+  }) => _withAi(ai, (tx, isOwner) async {
+    if (!isOwner) return err(FailureCode.forbidden, 'Owner operation required');
+    if (expectedVersion < 1 || !_text(reason)) {
+      return err(FailureCode.invalidArgument, 'Invalid persona v2 change');
+    }
+    final before = await _current(tx, ai);
+    if (before == null) return err(FailureCode.notFound, 'Persona not found');
+    if (before.version != expectedVersion) {
+      return err(FailureCode.conflict, 'Persona version conflict');
+    }
+    if (_sameV2(before.layers.v2, v2)) {
+      return err(FailureCode.conflict, 'Persona already current');
+    }
+    final after = PersonaLayers(
+      p0: before.layers.p0,
+      p1: before.layers.p1,
+      p2: before.layers.p2,
+      v2: v2,
+    );
+    if (!_validLayers(after) || !_withinLimits(after)) {
+      return err(FailureCode.invalidArgument, 'Invalid persona v2 change');
+    }
+    return _write(
+      tx,
+      before,
+      after: after,
+      diff: _difference(before.layers, after),
+      kind: PersonaChangeKind.edit,
+      locked: before.locked,
+      reason: reason,
+      evidenceIds: const [],
+    );
+  });
 
   @override
   Future<Result<PersonaChange>> lock(

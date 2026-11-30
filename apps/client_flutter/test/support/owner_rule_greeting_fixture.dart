@@ -15,6 +15,23 @@ const greetingGlobalPath = '/api/v1/accounts/me/owner-rule-greetings';
 String greetingPath(String profile) =>
     '/api/v1/ai-profiles/$profile/owner-rule-greeting';
 
+/// v2.1 的 AI 配置页会为已解析档案自动读取人格卡（v2 展示卡）。
+/// 这是页面共享的读取，不属于本测试覆盖的规则问候功能：记入 [sharedReads]
+/// 允许列表，不参与 feature-specific 的 [calls] 断言。
+String greetingPersonaPath(String profile) =>
+    '/api/v1/ai-profiles/$profile/persona';
+
+Map<String, Object?> greetingPersona(String profile) => {
+  'aiId': profile,
+  'version': 1,
+  'locked': false,
+  'layers': {
+    'p0': {'name': '示例角色'},
+    'p1': {'style': '示例风格'},
+    'p2': {'mood': '平静'},
+  },
+};
+
 Map<String, Object?> greetingJson({
   int revision = 0,
   bool enabled = false,
@@ -46,6 +63,7 @@ class GreetingConnection extends HostConnection {
   GreetingConnection()
     : super(Uri.parse('http://greeting.invalid'), 'synthetic');
   final calls = <(String method, String path)>[];
+  final sharedReads = <(String method, String path)>[];
   final writes = <(String path, Map<String, Object?> body)>[];
   final settings = <String, Map<String, Object?>>{
     greetingProfileA: greetingJson(),
@@ -85,6 +103,15 @@ class GreetingConnection extends HostConnection {
     bool retryAuthentication = true,
     bool allowEmptySuccess = false,
   }) async {
+    // v2.1：AI 配置页自动读取人格卡（共享 v2 展示卡），作为允许的共享读取，
+    // 不计入本功能自己的 calls 断言。
+    if (method == 'GET' && path.endsWith('/persona')) {
+      final profile = path.split('/')[4];
+      expect(path, greetingPersonaPath(profile));
+      expect(profile, anyOf(greetingProfileA, greetingProfileB));
+      sharedReads.add((method, path));
+      return greetingPersona(profile);
+    }
     calls.add((method, path));
     if (method == 'POST' && path == greetingRegister) {
       final account = body!['accountId'];

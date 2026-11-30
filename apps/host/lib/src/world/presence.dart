@@ -57,6 +57,11 @@ enum VisitStatus {
 }
 
 /// presence 上的一位置快照。
+///
+/// [label]/[status] are optional life-expression fields used by the street view
+/// for the owner's own AI residents. They are absent for ordinary human/visitor
+/// records so existing JSON stays byte-identical; the street client parses them
+/// only when present.
 class PresenceRecord {
   const PresenceRecord({
     required this.residentId,
@@ -64,6 +69,8 @@ class PresenceRecord {
     required this.position,
     required this.motion,
     required this.updatedAt,
+    this.label,
+    this.status,
   });
 
   final String residentId;
@@ -72,12 +79,20 @@ class PresenceRecord {
   final PresenceMotion motion;
   final DateTime updatedAt;
 
+  /// Short status label (at most 32 characters), e.g. "在家看书".
+  final String? label;
+
+  /// One of `online|busy|away|offline`; null for records that predate life.
+  final String? status;
+
   Map<String, Object?> toJson() => {
     'residentId': residentId,
     'spaceId': spaceId,
     'position': position.toJson(),
     'motion': motion.wire,
     'updatedAt': updatedAt.toUtc().toIso8601String(),
+    if (label != null) 'label': label,
+    if (status != null) 'status': status,
   };
 }
 
@@ -186,6 +201,23 @@ class DefaultVisitAccessPolicy implements VisitAccessPolicy {
 /// 单户同时访客上限（FR-37）。
 const int maxVisitorsPerHost = 4;
 
+/// Optional world-presence capability used by the life engine to expose an AI
+/// resident's status in the street view. Implementations write the AI account as
+/// an ordinary resident (never a visit) so existing visit/door semantics are
+/// untouched.
+abstract interface class AiLifePresenceWriter {
+  /// Upserts one AI resident's position + short life label.
+  Future<Result<PresenceRecord>> upsertAiPresence({
+    required String aiAccountId,
+    required String homeSpaceId,
+    required String spaceId,
+    required Position position,
+    required PresenceMotion motion,
+    required String label,
+    required String status,
+  });
+}
+
 /// Presence 服务契约：位置权威 + 拜访/门锁权威都在宿主。
 abstract interface class PresenceService {
   /// 位置快照下发间隔，必须落在 2–5Hz（200–500ms，NFR-04）。
@@ -245,7 +277,7 @@ abstract interface class PresenceService {
 }
 
 /// 内存实现。
-class InMemoryPresenceService implements PresenceService {
+class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   InMemoryPresenceService({
     this.clock = const SystemClock(),
     VisitAccessPolicy? policy,
@@ -264,10 +296,64 @@ class InMemoryPresenceService implements PresenceService {
   final Map<String, ({String visitorId, String hostOwnerId})> _invitations =
       <String, ({String visitorId, String hostOwnerId})>{};
   final List<PresenceEvent> _events = <PresenceEvent>[];
+  final Map<String, ({String? label, String? status})> _lifeMeta =
+      <String, ({String? label, String? status})>{};
 
   static String Function() _counterIds() {
     var n = 0;
     return () => 'r${++n}';
+  }
+
+  PresenceRecord _decorate(PresenceRecord record) {
+    final meta = _lifeMeta[record.residentId];
+    if (meta == null) return record;
+    return PresenceRecord(
+      residentId: record.residentId,
+      spaceId: record.spaceId,
+      position: record.position,
+      motion: record.motion,
+      updatedAt: record.updatedAt,
+      label: meta.label,
+      status: meta.status,
+    );
+  }
+
+  @override
+  Future<Result<PresenceRecord>> upsertAiPresence({
+    required String aiAccountId,
+    required String homeSpaceId,
+    required String spaceId,
+    required Position position,
+    required PresenceMotion motion,
+    required String label,
+    required String status,
+  }) async {
+    try {
+      validateId(aiAccountId, kind: 'resident');
+      validateId(homeSpaceId, kind: 'space');
+      validateId(spaceId, kind: 'space');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'bad id');
+    }
+    if (!position.x.isFinite || !position.y.isFinite || !position.z.isFinite) {
+      return err(FailureCode.invalidArgument, 'non-finite position');
+    }
+    if (label.isEmpty || label.runes.length > 32 || !_validStatus(status)) {
+      return err(FailureCode.invalidArgument, 'bad life presence label');
+    }
+    _home[aiAccountId] = homeSpaceId;
+    final record = PresenceRecord(
+      residentId: aiAccountId,
+      spaceId: spaceId,
+      position: position,
+      motion: motion,
+      updatedAt: clock.now().toUtc(),
+      label: label,
+      status: status,
+    );
+    _records[aiAccountId] = record;
+    _lifeMeta[aiAccountId] = (label: label, status: status);
+    return Ok(record);
   }
 
   @override
@@ -344,7 +430,10 @@ class InMemoryPresenceService implements PresenceService {
       return err(FailureCode.invalidArgument, 'bad space id');
     }
     final list =
-        _records.values.where((record) => record.spaceId == spaceId).toList()
+        _records.values
+            .where((record) => record.spaceId == spaceId)
+            .map(_decorate)
+            .toList()
           ..sort((a, b) => a.residentId.compareTo(b.residentId));
     return Ok(List<PresenceRecord>.unmodifiable(list));
   }
@@ -353,7 +442,7 @@ class InMemoryPresenceService implements PresenceService {
   Future<Result<PresenceRecord>> record(String residentId) async {
     final record = _records[residentId];
     if (record == null) return err(FailureCode.notFound, 'resident not found');
-    return Ok(record);
+    return Ok(_decorate(record));
   }
 
   @override
@@ -548,3 +637,9 @@ class InMemoryPresenceService implements PresenceService {
     );
   }
 }
+
+bool _validStatus(String status) =>
+    status == 'online' ||
+    status == 'busy' ||
+    status == 'away' ||
+    status == 'offline';

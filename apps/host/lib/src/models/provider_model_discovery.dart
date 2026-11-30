@@ -54,7 +54,17 @@ final class ProviderModelDiscovery {
 
     try {
       final config = credential.value;
-      final checked = await _guard.check(config.baseUrl);
+      final Result<Uri> checked;
+      if (config.kind == ProviderKind.local) {
+        final port = config.localPort;
+        if (port == null) return _unavailable();
+        checked = await _guard.checkLocalEndpoint(
+          config.baseUrl,
+          port: port,
+        );
+      } else {
+        checked = await _guard.check(config.baseUrl);
+      }
       if (checked.isErr) {
         return checked.failureOrNull!.code == FailureCode.forbidden
             ? err(FailureCode.forbidden, 'Provider request blocked')

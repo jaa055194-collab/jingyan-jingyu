@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
+import '../../net/world_api.dart';
 import 'street3d_protocol.dart';
 import 'street3d_source.dart';
 
@@ -205,6 +206,8 @@ class _Street3DScreenState extends State<Street3DScreen>
   bool _ready = false;
   bool _paused = false;
   bool _polling = false;
+  List<WorldPresenceRecord> _records = const <WorldPresenceRecord>[];
+  String _herSignature = '';
 
   @override
   void initState() {
@@ -256,7 +259,11 @@ class _Street3DScreenState extends State<Street3DScreen>
     try {
       final street = await widget.source!.loadStreet();
       if (!mounted || load != _loads) return;
-      setState(() => _street = street);
+      setState(() {
+        _street = street;
+        _records = const <WorldPresenceRecord>[];
+        _herSignature = '';
+      });
       _sendLayout();
     } catch (error) {
       if (!mounted || load != _loads) return;
@@ -392,6 +399,7 @@ class _Street3DScreenState extends State<Street3DScreen>
           for (final record in records) street.resident(record),
         ]),
       );
+      _updateHerStatus(street, records);
       if (_failedPolls >= _quietFailures) {
         setState(() => _failedPolls = 0);
       } else {
@@ -404,6 +412,97 @@ class _Street3DScreenState extends State<Street3DScreen>
     } finally {
       _polling = false;
     }
+  }
+
+  /// Keeps the on-screen status of the owner's AI residents in step with the
+  /// host's optional life fields without rebuilding the page every 500 ms.
+  void _updateHerStatus(
+    Street3DStreet street,
+    List<WorldPresenceRecord> records,
+  ) {
+    final own = <String>{
+      for (final entry in street.people.entries)
+        if (entry.value.role == Street3DRole.ownAi) entry.key,
+    };
+    if (own.isEmpty) return;
+    final relevant = records
+        .where((record) => own.contains(record.residentId))
+        .toList(growable: false);
+    final signature = [
+      for (final record in relevant)
+        '${record.residentId}|${record.spaceId}|${record.status?.wire ?? ''}'
+            '|${record.label ?? ''}',
+    ].join(';');
+    if (signature == _herSignature) return;
+    setState(() {
+      _herSignature = signature;
+      _records = List<WorldPresenceRecord>.unmodifiable(relevant);
+    });
+  }
+
+  /// Where and how she is, from the presence runtime the host already sends.
+  ///
+  /// Returns one row per active own AI. A recorded resident with the optional
+  /// life fields shows the host's status tag; offline/away shows 「离开」. When
+  /// the host is unreachable nothing is invented: the row says she is away.
+  List<_HerStatus> _herStatuses() {
+    final street = _street;
+    if (street == null || !_ready) return const <_HerStatus>[];
+    final ais = <(String, String?)>[
+      for (final entry in street.people.entries)
+        if (entry.value.role == Street3DRole.ownAi)
+          (entry.key, entry.value.label),
+    ];
+    if (ais.isEmpty) return const <_HerStatus>[];
+    final unreachable = _problem != null || _failedPolls >= _quietFailures;
+    if (unreachable) {
+      return [
+        for (final (id, name) in ais)
+          _HerStatus(
+            accountId: id,
+            name: name ?? id,
+            status: '离开',
+            detail: '宿主不在线，她暂停了',
+          ),
+      ];
+    }
+    final byId = <String, WorldPresenceRecord>{
+      for (final record in _records) record.residentId: record,
+    };
+    final spaces = <String, Street3DSpace>{
+      for (final space in street.spaces) space.layout.spaceId: space,
+    };
+    return [
+      for (final (id, name) in ais)
+        if (byId[id] case final record?)
+          _HerStatus(
+            accountId: id,
+            name: name ?? id,
+            status: _statusOf(record),
+            place: spaces[record.spaceId]?.label,
+          )
+        else
+          _HerStatus(
+            accountId: id,
+            name: name ?? id,
+            detail: '不在已显示的街区里',
+          ),
+    ];
+  }
+
+  static String? _statusOf(WorldPresenceRecord record) {
+    final status = record.status;
+    if (status == WorldPresenceStatus.offline ||
+        status == WorldPresenceStatus.away) {
+      return '离开';
+    }
+    final label = record.label?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    return switch (status) {
+      WorldPresenceStatus.online => '在线',
+      WorldPresenceStatus.busy => '忙碌',
+      _ => null,
+    };
   }
 
   /// Presence times must increase strictly within one page session.
@@ -516,6 +615,7 @@ class _Street3DScreenState extends State<Street3DScreen>
       );
     } else {
       final banner = _bannerText();
+      final her = _herStatuses();
       body = Stack(
         children: [
           Positioned.fill(
@@ -530,6 +630,15 @@ class _Street3DScreenState extends State<Street3DScreen>
               left: 0,
               right: 0,
               child: LinearProgressIndicator(key: Key('street3d-loading')),
+            ),
+          if (her.isNotEmpty)
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: IgnorePointer(
+                child: _HerStatusCard(statuses: her),
+              ),
             ),
           if (banner != null)
             Positioned(
@@ -565,6 +674,139 @@ class _Banner extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Text(text, style: theme.textTheme.bodyMedium),
       ),
+    );
+  }
+}
+
+/// One own-AI row above the street: who she is, how she is and where she is.
+class _HerStatus {
+  const _HerStatus({
+    required this.accountId,
+    required this.name,
+    this.status,
+    this.place,
+    this.detail,
+  });
+
+  final String accountId;
+  final String name;
+
+  /// 宿主给的短状态（如「在线」「在家看书」）；没有来源时为 null，不编造。
+  final String? status;
+
+  /// 她所在别墅的显示名；未知时为 null。
+  final String? place;
+
+  /// 一句诚实的补充：宿主离线或她不在已显示的街区里。
+  final String? detail;
+}
+
+/// The owner's AI residents' current status, read from the same presence
+/// snapshots the street already polls; it never adds a position of its own.
+class _HerStatusCard extends StatelessWidget {
+  const _HerStatusCard({required this.statuses});
+
+  final List<_HerStatus> statuses;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = theme.colorScheme;
+    return Material(
+      key: const Key('street3d-her-status'),
+      color: palette.surfaceContainerHigh.withValues(alpha: 0.94),
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < statuses.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _HerStatusRow(status: statuses[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HerStatusRow extends StatelessWidget {
+  const _HerStatusRow({required this.status});
+
+  final _HerStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = theme.colorScheme;
+    final statusLabel = status.status;
+    final place = status.place;
+    final detail = status.detail;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.person_pin_circle_outlined,
+          size: 20,
+          color: palette.onSurfaceVariant,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      status.name,
+                      style: theme.textTheme.titleSmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (statusLabel != null) ...[
+                    const SizedBox(width: 8),
+                    DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: statusLabel == '离开'
+                            ? palette.surfaceContainerHighest
+                            : palette.secondaryContainer,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          statusLabel,
+                          key: Key('street3d-her-status-${status.accountId}'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: palette.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (place != null)
+                Text('在 $place', style: theme.textTheme.bodySmall),
+              if (detail != null)
+                Text(
+                  detail,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -154,7 +154,33 @@ class WorldSpaceLayout {
   }
 }
 
+/// The life expression state a resident's presence record may carry.
+///
+/// The host adds it only for the owner's own AI residents (生活→街景映射),
+/// optional and absent for ordinary human/visitor records; existing presence
+/// JSON stays byte-identical when [WorldPresenceRecord.status] is null.
+enum WorldPresenceStatus {
+  online('online'),
+  busy('busy'),
+  away('away'),
+  offline('offline');
+
+  const WorldPresenceStatus(this.wire);
+
+  final String wire;
+
+  static WorldPresenceStatus parse(Object? raw) {
+    for (final value in values) {
+      if (value.wire == raw) return value;
+    }
+    throw const FormatException('Invalid presence status');
+  }
+}
+
 /// One resident's presence snapshot (host is the position authority).
+///
+/// [label] and [status] are the optional life fields (≤32-character status tag
+/// and online state); they are parsed only when the host sends them.
 class WorldPresenceRecord {
   const WorldPresenceRecord({
     required this.residentId,
@@ -164,6 +190,8 @@ class WorldPresenceRecord {
     required this.z,
     required this.motion,
     required this.updatedAt,
+    this.label,
+    this.status,
   });
 
   final String residentId;
@@ -174,6 +202,12 @@ class WorldPresenceRecord {
   final String motion;
   final DateTime updatedAt;
 
+  /// 生活标签（例如「在家看书」），最多 32 字符；没有 `status` 的旧回执为 null。
+  final String? label;
+
+  /// 生活在线状态；没有该字段的旧回执为 null。
+  final WorldPresenceStatus? status;
+
   static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
 
   factory WorldPresenceRecord.fromJson(Object? value) {
@@ -183,6 +217,8 @@ class WorldPresenceRecord {
     final position = value['position'];
     final motion = value['motion'];
     final updatedAt = value['updatedAt'];
+    final rawLabel = value['label'];
+    final rawStatus = value['status'];
     if (residentId is! String ||
         residentId.isEmpty ||
         residentId.length > 64 ||
@@ -192,8 +228,15 @@ class WorldPresenceRecord {
         position is! Map ||
         motion is! String ||
         !_motions.contains(motion) ||
-        updatedAt is! String) {
+        updatedAt is! String ||
+        (rawLabel != null &&
+            (rawLabel is! String ||
+                rawLabel.trim().isEmpty ||
+                rawLabel.trim().length > 32))) {
       throw const FormatException('Invalid presence');
+    }
+    if (rawStatus != null) {
+      WorldPresenceStatus.parse(rawStatus);
     }
     final x = position['x'];
     final y = position['y'];
@@ -217,6 +260,10 @@ class WorldPresenceRecord {
       z: z.toDouble(),
       motion: motion,
       updatedAt: updated,
+      label: rawLabel is String ? rawLabel.trim() : null,
+      status: rawStatus == null
+          ? null
+          : WorldPresenceStatus.parse(rawStatus),
     );
   }
 }

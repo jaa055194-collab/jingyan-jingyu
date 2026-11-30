@@ -336,6 +336,8 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
       ?_ownerReplyPreferences(generation),
       ?_ownerRuleGreeting(generation),
       ?_ownerModelProactive(generation),
+      ?_replyPolicySection(generation),
+      ?_lifeEntry(generation),
     ];
     final online = _androidCanContactHost;
     return Scaffold(
@@ -575,6 +577,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
             widget.readPersonaHistory != null &&
             before != null)
           _personaHistory(generation),
+        ?_personaV2Section(generation),
       ] else ...[
         const SizedBox(height: 8),
         Text('每层至少保留一项。删除只会在保存后提交，可取消本次编辑。', style: text.bodySmall),

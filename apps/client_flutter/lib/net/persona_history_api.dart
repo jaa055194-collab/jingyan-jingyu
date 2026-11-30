@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
@@ -15,6 +17,9 @@ final class PersonaHistoryEntry {
     required this.lockedBefore,
     required this.lockedAfter,
     required Map<String, int> changedFields,
+    this.beforeV2,
+    this.afterV2,
+    this.diffV2,
   }) : changedFields = Map.unmodifiable(changedFields);
 
   final int version;
@@ -23,6 +28,11 @@ final class PersonaHistoryEntry {
   final bool? lockedBefore;
   final bool lockedAfter;
   final Map<String, int> changedFields;
+
+  /// 可选的人格卡 v2 快照/差异原始 JSON；旧记录为 null。
+  final Map<String, Object?>? beforeV2;
+  final Map<String, Object?>? afterV2;
+  final Map<String, Object?>? diffV2;
 }
 
 final class PersonaHistoryPage {
@@ -48,6 +58,7 @@ class PersonaHistoryApi {
   static const pageSize = 20;
   static const maxResponseBytes = 2 * 1024 * 1024;
   static const _layers = {'p0', 'p1', 'p2'};
+  static const _layerKeys = {'p0', 'p1', 'p2', 'v2'};
 
   Future<PersonaHistoryPage> read(
     String profileId, {
@@ -149,12 +160,34 @@ class PersonaHistoryApi {
       lockedBefore: before as bool?,
       lockedAfter: after,
       changedFields: changed,
+      beforeV2: initial ? null : _readV2(row['before']),
+      afterV2: _readV2(row['after']),
+      diffV2: _readV2(row['diff']),
     );
+  }
+
+  /// 读取 `layers.v2` 原始对象（旧记录可缺省），整块透传并做与宿主一致的校验。
+  static Map<String, Object?>? _readV2(Object? value) {
+    final layers = _object(value);
+    if (!layers.containsKey('v2')) return null;
+    final raw = layers['v2'];
+    if (raw == null) return null;
+    final v2 = _object(raw);
+    try {
+      PersonaCardV2.fromJson(v2);
+    } on FormatException {
+      _invalid();
+    }
+    if (utf8.encode(jsonEncode(v2)).length > 64 * 1024) _invalid();
+    return Map.unmodifiable(v2);
   }
 
   static Map<String, int> _readLayers(Object? value, {required bool diff}) {
     final layers = _object(value);
-    _exact(layers, _layers);
+    if (!_layers.every(layers.containsKey) ||
+        layers.keys.any((key) => !_layerKeys.contains(key))) {
+      _invalid();
+    }
     final counts = <String, int>{};
     for (final name in _layers) {
       final fields = _object(layers[name]);
@@ -165,6 +198,10 @@ class PersonaHistoryApi {
         _invalid();
       }
       if (diff) counts[name] = fields.length;
+    }
+    if (layers.containsKey('v2')) {
+      final v2 = _readV2(value);
+      if (diff && v2 != null) counts['v2'] = 1;
     }
     return counts;
   }

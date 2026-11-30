@@ -46,8 +46,10 @@ final class TrustedChatContext {
   final ChatDispatchAdmission? dispatchAdmission;
 }
 
-/// Owner-configured, single-call chat pipeline for B1, B2 and B3 only.
+/// Owner-configured, single-call chat pipeline for B0, B1, B2 and B3 only.
 ///
+/// B0 life calls map to the chat capability; a degraded B0 returns a clear
+/// failure so the life engine can fall back to pure rules (never B1 semantics).
 /// The host owns message persistence and upstream B1 rule responses. This class
 /// neither stores inbound messages nor implements other budget layers. No retry,
 /// fallback or completion cache is provided. Unknown provider usage stays pending
@@ -63,10 +65,12 @@ final class ModelGateway {
     required Clock clock,
     required BudgetDay Function(Clock) dayForClock,
     required OpenAiCompatibleChatAdapter adapter,
+    OpenAiCompatibleChatAdapter? localAdapter,
   }) : _ownerId = validateId(ownerId, kind: 'owner'),
        _db = db,
        _guard = urlGuard,
        _adapter = adapter,
+       _localAdapter = localAdapter,
        _bindings = BindingMatrix.forOwner(ownerId, db),
        _providers = ProviderRegistry.forOwner(
          ownerId: ownerId,
@@ -86,6 +90,7 @@ final class ModelGateway {
   final Database _db;
   final UrlGuard _guard;
   final OpenAiCompatibleChatAdapter _adapter;
+  final OpenAiCompatibleChatAdapter? _localAdapter;
   final BindingMatrix _bindings;
   final ProviderRegistry _providers;
   final UsageMeter _usage;
@@ -121,7 +126,8 @@ final class ModelGateway {
                 RegExp(r'[\x00-\x1f\x7f]').hasMatch(expectedModel))) {
       return err(FailureCode.invalidArgument, 'Invalid chat request');
     }
-    if (layer != BudgetLayer.b1FastBrain &&
+    if (layer != BudgetLayer.b0Life &&
+        layer != BudgetLayer.b1FastBrain &&
         layer != BudgetLayer.b2DeepChat &&
         layer != BudgetLayer.b3Proactive) {
       return err(FailureCode.invalidArgument, 'Unsupported chat budget layer');
@@ -157,7 +163,9 @@ final class ModelGateway {
         !allowDegradedLayer) {
       return err(
         FailureCode.budgetExhausted,
-        layer == BudgetLayer.b1FastBrain
+        layer == BudgetLayer.b0Life
+            ? 'B0 degraded; life planning falls back to rules'
+            : layer == BudgetLayer.b1FastBrain
             ? 'B1 degraded; upstream rule response required'
             : layer == BudgetLayer.b3Proactive
             ? 'B3 degraded; proactive messaging stays silent'
@@ -183,18 +191,41 @@ final class ModelGateway {
     if (credential case Err<ProviderGatewayConfig>(:final failure)) {
       return Err(failure);
     }
-    final endpoint = await _guard.check(credential.value.baseUrl);
+    final recipient = credential.value;
+    final Result<Uri> endpoint;
+    if (recipient.kind == ProviderKind.local) {
+      final port = recipient.localPort;
+      if (port == null) {
+        return err(FailureCode.modelUnavailable, 'Local model unavailable');
+      }
+      endpoint = await _guard.checkLocalEndpoint(
+        recipient.baseUrl,
+        port: port,
+      );
+    } else {
+      endpoint = await _guard.check(recipient.baseUrl);
+    }
     if (endpoint case Err<Uri>(:final failure)) return Err(failure);
+    final chatAdapter = recipient.kind == ProviderKind.local
+        ? _localAdapter
+        : _adapter;
+    if (chatAdapter == null) {
+      return err(FailureCode.modelUnavailable, 'Provider chat unavailable');
+    }
     // Keep the same immutable transport inputs across any later awaits. The
     // production adapter rejects redirects and independently checks DNS/TLS.
-    final recipient = credential.value;
     final requestTurns = List<ChatTurn>.unmodifiable(turns);
-    Future<Result<MeteredChatResponse>> dispatch() => _adapter.chatWithUsage(
+    final requestParams = binding.value.params;
+    Future<Result<MeteredChatResponse>> dispatch() => chatAdapter.chatWithUsage(
       baseUrl: endpoint.value,
       apiKey: recipient.apiKey,
       model: model,
       messages: requestTurns,
       maxTokens: maxTokens,
+      params: requestParams,
+      timeout: requestParams.timeoutMs == null
+          ? null
+          : Duration(milliseconds: requestParams.timeoutMs!),
     );
 
     final begun = await _usage.beginRequest(

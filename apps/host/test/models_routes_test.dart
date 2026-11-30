@@ -122,6 +122,7 @@ void main() {
         'key_mask': '****9876',
         'enabled': true,
         'capabilities': ['chat', 'chatFast', 'vision'],
+        'kind': 'cloud',
       });
       expect((await request('GET')).json, [view]);
       expect((await request('GET', at: path(id))).json, view);
@@ -151,6 +152,7 @@ void main() {
         'key_mask': '****9876',
         'enabled': false,
         'capabilities': ['tts', 'asr'],
+        'kind': 'cloud',
       });
       expect(
         (await db.query(

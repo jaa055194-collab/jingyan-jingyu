@@ -176,7 +176,8 @@ class _PersonaHistorySectionState extends State<PersonaHistorySection> {
                       '锁定：${entry.lockedBefore == null ? '' : '${_lockLabel(entry.lockedBefore!)} → '}${_lockLabel(entry.lockedAfter)}',
                     ),
                     Text(
-                      '变更字段数：P0 ${entry.changedFields['p0']} · P1 ${entry.changedFields['p1']} · P2 ${entry.changedFields['p2']}',
+                      '变更字段数：P0 ${entry.changedFields['p0']} · P1 ${entry.changedFields['p1']} · P2 ${entry.changedFields['p2']}'
+                      '${entry.changedFields['v2'] == null ? '' : ' · v2 ${entry.changedFields['v2']}'}',
                     ),
                   ],
                 ),

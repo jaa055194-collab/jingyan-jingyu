@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../security/guarded_http.dart';
+import 'binding_params.dart';
 
 /// Trusted injection boundary with exactly the guarded transport request shape.
 /// Production callers should use [OpenAiCompatibleChatAdapter] with a transport.
@@ -76,6 +77,8 @@ final class OpenAiCompatibleChatAdapter {
     required String model,
     required List<ChatTurn> messages,
     int? maxTokens,
+    BindingParams? params,
+    Duration? timeout,
   }) async {
     final result = await chatWithUsage(
       baseUrl: baseUrl,
@@ -83,6 +86,8 @@ final class OpenAiCompatibleChatAdapter {
       model: model,
       messages: messages,
       maxTokens: maxTokens,
+      params: params,
+      timeout: timeout,
     );
     if (result case Err<MeteredChatResponse>(:final failure)) {
       return Err(failure);
@@ -97,15 +102,22 @@ final class OpenAiCompatibleChatAdapter {
   /// access and retrieve the enabled provider credential before calling this.
   /// A successful outcome includes validated usage and may have no reply.
   /// [maxTokens] is an optional explicit request limit, never a default budget.
-  /// Valid input performs exactly one guarded request; invalid input performs
-  /// none. Transport failures never expose their original message or details.
+  /// [params] carries the persisted binding parameters (temperature, top_p,
+  /// thinking, JSON mode, max_tokens). An explicit [maxTokens] argument wins
+  /// over `params.maxTokens`; [timeout] bounds the whole guarded request and
+  /// comes from the binding's timeout_ms. Usage and failure semantics are
+  /// unchanged: invalid input performs no request and transport failures never
+  /// expose their original message or details.
   Future<Result<MeteredChatResponse>> chatWithUsage({
     required Uri baseUrl,
     required String apiKey,
     required String model,
     required List<ChatTurn> messages,
     int? maxTokens,
+    BindingParams? params,
+    Duration? timeout,
   }) async {
+    final effectiveMaxTokens = maxTokens ?? params?.maxTokens;
     if ((baseUrl.scheme != 'https' && baseUrl.scheme != 'http') ||
         baseUrl.host.isEmpty ||
         baseUrl.userInfo.isNotEmpty ||
@@ -123,32 +135,63 @@ final class OpenAiCompatibleChatAdapter {
               !const {'system', 'user', 'assistant'}.contains(turn.role) ||
               turn.content.trim().isEmpty,
         ) ||
-        (maxTokens != null && maxTokens <= 0)) {
+        (params != null && !params.isWithinBounds) ||
+        (timeout != null && timeout <= Duration.zero) ||
+        (effectiveMaxTokens != null && effectiveMaxTokens <= 0)) {
       return err(FailureCode.invalidArgument, 'Invalid chat request');
     }
 
     try {
       final path = baseUrl.path.replaceFirst(RegExp(r'/+$'), '');
       final endpoint = baseUrl.replace(path: '$path/chat/completions');
-      final result = await _request(
+      final requestMessages = [
+        for (final turn in messages)
+          {'role': turn.role, 'content': turn.content},
+      ];
+      final body = <String, Object?>{
+        'model': model,
+        'messages': requestMessages,
+        'stream': false,
+        'max_tokens': ?effectiveMaxTokens,
+        'temperature': ?params?.temperature,
+        'top_p': ?params?.topP,
+      };
+      if (params?.jsonMode == true) {
+        body['response_format'] = {'type': 'json_object'};
+      }
+      if (params?.thinking == false) {
+        // DeepSeek's documented hard switch; other OpenAI-compatible local
+        // servers (Qwen/llama.cpp) use enable_thinking:false. Qwen also honors
+        // the /no_think soft switch appended to the last user turn below.
+        if (model.toLowerCase().contains('deepseek')) {
+          body['thinking'] = {'type': 'disabled'};
+        } else {
+          body['enable_thinking'] = false;
+          if (model.toLowerCase().contains('qwen')) {
+            final lastUser = requestMessages.lastIndexWhere(
+              (message) => message['role'] == 'user',
+            );
+            if (lastUser >= 0) {
+              final content = requestMessages[lastUser]['content'] as String;
+              if (!content.trimRight().endsWith('/no_think')) {
+                requestMessages[lastUser]['content'] = '$content /no_think';
+              }
+            }
+          }
+        }
+      }
+      final pending = _request(
         'POST',
         endpoint,
         headers: {
           'content-type': 'application/json',
           'authorization': 'Bearer $apiKey',
         },
-        body: utf8.encode(
-          jsonEncode({
-            'model': model,
-            'messages': [
-              for (final turn in messages)
-                {'role': turn.role, 'content': turn.content},
-            ],
-            'stream': false,
-            'max_tokens': ?maxTokens,
-          }),
-        ),
+        body: utf8.encode(jsonEncode(body)),
       );
+      final result = timeout == null
+          ? await pending
+          : await pending.timeout(timeout);
       if (result case Err<GuardedResponse>(:final failure)) {
         return failure.code == FailureCode.forbidden
             ? err(FailureCode.forbidden, 'Provider request blocked')

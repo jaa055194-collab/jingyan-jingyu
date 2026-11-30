@@ -170,7 +170,7 @@ void main() {
             )).value['conversationId']
             as String;
     await db.execute(
-      "INSERT INTO providers VALUES('owner','provider','P','https://example.invalid','opaque','masked',1,'[\"chat\"]')",
+      "INSERT INTO providers (owner_id,id,name,base_url,encrypted_key,key_mask,enabled,capabilities,kind) VALUES('owner','provider','P','https://example.invalid','opaque','masked',1,'[\"chat\"]','cloud')",
     );
     await db.execute(
       "INSERT INTO model_bindings VALUES('owner','profile','chat','provider','model')",
