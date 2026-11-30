@@ -99,6 +99,11 @@ class AttachmentService {
     'image/bmp',
   };
 
+  /// 语音消息容器白名单：既有 M4A/AAC 与阶段六的 16kHz 单声道 16-bit WAV
+  /// （客户端录制 WAV 以复用既有 ASR 契约）。容器嗅探由 [_isVoiceContainer]
+  /// 按 MIME 选择；大小、owner、会话与 sha256 校验保持不变。
+  static const Set<String> _voiceMimeTypes = {'audio/mp4', 'audio/wav'};
+
   static const Set<String> _kinds = {
     'file',
     'image',
@@ -692,7 +697,7 @@ class AttachmentService {
     }
     if (voice) {
       if (row['kind'] != 'voice' ||
-          mime != 'audio/mp4' ||
+          !_voiceMimeTypes.contains(mime) ||
           path != '$senderId/$attachmentId') {
         return err(FailureCode.notFound, 'attachment not found');
       }
@@ -702,7 +707,7 @@ class AttachmentService {
     final bytes = await _readBoundedBlob(File('$_mediaDir/$path'), declared);
     if (bytes == null ||
         (voice &&
-            (!_isVoiceMp4Container(bytes) ||
+            (!_isVoiceContainer(bytes, mime) ||
                 sha256.convert(bytes).toString() != digest))) {
       return err(FailureCode.notFound, 'attachment not found');
     }
@@ -732,6 +737,23 @@ class AttachmentService {
       return null;
     }
   }
+
+  /// 语音容器嗅探：MIME 决定容器，避免把任意字节声明成 WAV 后放行。
+  static bool _isVoiceContainer(Uint8List bytes, String mime) =>
+      mime == 'audio/wav' ? _isWavContainer(bytes) : _isVoiceMp4Container(bytes);
+
+  /// RIFF/WAVE 头（16kHz 单声道 16-bit PCM 由客户端录制，服务端只做粗略
+  /// 容器识别，不解码、不校验采样参数）。
+  static bool _isWavContainer(Uint8List bytes) =>
+      bytes.length >= 12 &&
+      bytes[0] == 0x52 && // R
+      bytes[1] == 0x49 && // I
+      bytes[2] == 0x46 && // F
+      bytes[3] == 0x46 && // F
+      bytes[8] == 0x57 && // W
+      bytes[9] == 0x41 && // A
+      bytes[10] == 0x56 && // V
+      bytes[11] == 0x45; // E
 
   static bool _isVoiceMp4Container(Uint8List bytes) {
     final view = ByteData.sublistView(bytes);

@@ -118,11 +118,17 @@ import 'src/messages/favorite_blind_index.dart';
 import 'src/messages/favorites.dart';
 import 'src/messages/attachments.dart';
 import 'src/messages/attachments_module.dart';
+import 'src/messages/flash_migrations.dart';
+import 'src/messages/flash_photos.dart';
 import 'src/messages/messages_module.dart';
 import 'src/messages/pins.dart';
 import 'src/messages/reactions.dart';
 import 'src/messages/scheduled.dart';
 import 'src/messages/search.dart';
+import 'src/social/group_tools/group_calendar_migrations.dart';
+import 'src/social/group_tools/group_collab_migrations.dart';
+import 'src/social/group_tools/group_media_migrations.dart';
+import 'src/social/group_tools/group_tools_module.dart';
 import 'src/moments/moments_migration.dart';
 import 'src/moments/moments_module.dart';
 import 'src/moments/moments_service.dart';
@@ -265,9 +271,13 @@ List<HostModule> defaultModules(
       ...allMigrations,
       ...accountsMigrations,
       ...messagesMigrations,
+      flashPhotoMigration,
       ownerReplyAttemptsMigration,
       ownerAiDirectSourceMigration,
       ...socialMigrations,
+      ...groupCollabMigrations,
+      ...groupCalendarMigrations,
+      ...groupMediaMigrations,
       friendshipMigration,
       privateConversationMigration,
       groupAiMigration,
@@ -347,6 +357,13 @@ List<HostModule> defaultModules(
     cipher: storage.cipher,
     mediaDir: '${config.dataDir}/media',
     clock: clock,
+  );
+  // FR-20 / 决策 C-6：闪照按查看者一次打开、5 秒焚毁；字节只在显式打开时下发。
+  final flashPhotos = FlashPhotoService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    attachments: attachments,
   );
   final conversations = ConversationService(
     database: storage.database,
@@ -831,6 +848,7 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       blind: blindIndex,
       favorites: favorites,
       attachments: attachments,
+      flash: flashPhotos,
       clock: clock,
     ),
     AttachmentsModule(attachments: attachments),
@@ -839,6 +857,16 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       conversations: conversations,
       database: storage.database,
       clock: clock,
+    ),
+    // 阶段六 FR-24：群投票/接龙/待办/群相册/群文件/群日历。
+    GroupToolsModule(
+      database: storage.database,
+      cipher: storage.cipher,
+      clock: clock,
+      accounts: accounts,
+      audit: storage.auditLog,
+      attachments: attachments,
+      mediaDir: '${config.dataDir}/media',
     ),
     MomentsModule(moments: moments, accounts: accounts),
     WorldModule(
