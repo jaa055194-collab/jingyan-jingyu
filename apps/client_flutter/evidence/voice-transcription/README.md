@@ -40,10 +40,14 @@
 3. 真机音频输出、真实 `AudioRecord` 权限/录制、真实宿主 ASR（本机未配置豆包语音时 `/voice/transcription`
    诚实返回 503）均不在本证据范围；未连接真实宿主。
 4. 既有已知失败（旧基线 `fa83b0a` 全量）：`message_favorite_action_test:169`、`runtime_voice_playback_test:413`、
-   `voice_message_playback_test:164`；rebase 后 PR 基底 `043c5e0` 全量由 Lead 重跑为 2090 passed / 3 skipped /
-   20 failed（20 个均为 main 已有失败，文件/测试名与 rebased 分支一致；本阶段新增 171 tests 全部通过），
+   `voice_message_playback_test:164`；二次 rebase 后 PR 基底 `478a4ac` 全量由 Lead 重跑为 2183 passed / 3 skipped /
+   20 failed（10×settings_chat_model_picker + 10×settings_persona_history_route，均为 main `478a4ac` 已有失败，文件/测试名与 rebased 分支一致；本阶段新增 171 tests 全部通过），
    候选全量必须与基线失败对比，不得把既有失败当新回归或反之。
 5. 真机（<redacted-device>）在证据捕获期间未连接；候选 APK 在模拟器上的冒烟只到「登录并进入群聊」
-   （rebase 后重建 APK `B581C70C…` 重装后登录一次成功，但 App 仍为「离线」；群工具入口诚实显示
+   （最终 APK `AA7424F7…` 重装后登录一次成功，但 App 仍为「离线」；群工具入口诚实显示
    「宿主未连接，群工具需要在线使用。」），录音/转写未在设备上走通（详见
    [群工具 README](../group-tools/README.md) §3/§7 与 `<ticket>/verify/PHASE-B-record.md`）；不声明设备验收。
+
+> **二次 rebase 说明（2026-11-30）**：main 前进到 `478a4ac`（PR #205 阶段七语音与通话）后本目录 PNG 在
+> `baseline-478a4ac` 与 rebase 分支（`7f066cc`）重摄；**全部 PNG 与上一次证据逐字节一致**。
+> 最终候选 APK 为 `478a4ac`-rebase HEAD `7f066cc` 构建：`AA7424F7…` / 163,167,843 B（模拟器安装/启动/登录一次成功、仍离线，语音转写未在设备上走通）；全量测试（Lead）client 2183/3/20（20 个为 main `478a4ac` 既有失败）、host 2103/17/0；host_smoke 二次 rebase 后 77/77。
