@@ -1,10 +1,6 @@
 # 阶段六：群工具 / 闪照 / 语音转写 —— Before/After 证据
 
-本目录记录工单 `phase-group-moments-6c49debddef9` 的客户端 UI 证据。**状态（rebase 后最终版）：Before/After headless 捕获
-已在 `043c5e0` 基线与 rebase 分支重摄（SHA 与 rebase 前一致）；候选 APK 已在 rebase 分支重建（`B581C70C…`）并在模拟器
-安装/启动/登录（首次成功）/进入群聊截图；全量测试与真实宿主 HTTP 冒烟（rebase 后宿主，含 phase-5 新迁移）见 §7。
-设备上群工具六页/闪照打开/转写未走通（App 登录后仍停留在离线态；群工具入口点击后诚实显示「宿主未连接，群工具需要在线使用。」），
-如实见 §3 与 §7。**
+本目录记录工单 `phase-group-moments-6c49debddef9` 的客户端 UI 证据。**状态（478a4ac 最终版）：Before/After headless 捕获已在 `478a4ac` 基线与第二次 rebase 分支（`7f066cc`）重摄（SHA 与更早版本一致）；最终候选 APK 已在 HEAD `7f066cc` 重建（`AA7424F7…`，163,167,843 B）并在模拟器安装/启动/登录（一次成功）/进入群聊截图；真实宿主 HTTP 冒烟在 478a4ac-rebased 宿主（phase-5/7 迁移）上 **77/77**；全量测试（Lead）：host 2103/17/0、client 2183/3/20（20 个为 main 既有失败）。设备上群工具六页/闪照打开/转写未走通（App 登录后仍为离线；群工具入口诚实显示「宿主未连接，群工具需要在线使用。」），如实见 §3/§7。**
 
 所有 PNG 均为**真实 Flutter widget 渲染**（Windows widget harness，Android Material 平台），
 390 × 844 logical、DPR 1、浅色主题、font scale 1.0，数据全部为合成数据，不连接宿主。
@@ -14,8 +10,8 @@
 
 | 角色 | 修订 | 说明 |
 | --- | --- | --- |
-| Before（基线，rebase 后） | `043c5e07bd7ee5eb3f09206d753951a310a22bf5` | 干净 `git worktree`（detached，只读），main @ PR #203 合并树；本目录 Before PNG 已在该 revision 重摄（SHA 与旧基线 `fa83b0a` 逐字节相同） |
-| After（候选，rebase 后） | `1c0aac8949303c109147d02ffc3f1534c1209d09`（rebase 后分支头 a609ed3..1c0aac8） | Lead 后续 docs commit 可能前移；最终 PR head 以 PR 描述为准。rebase 后客户端渲染与 rebase 前逐字节一致（§2 注） |
+| Before（基线，二次 rebase 后） | `478a4ac299b1dc82258b793b6d1d8fc7df6a7dc7` | 干净 `git worktree`（detached，只读），main @ PR #205（阶段七语音与通话）合并树；本目录 Before PNG 已在该 revision 重摄（SHA 与 `fa83b0a`/`043c5e0` 逐字节相同） |
+| After（候选，二次 rebase 后） | 捕获时 HEAD `7f066cc381b40d580334e4ca4db1e190b00f642a`（478a4ac 上 7 commits + routes 集成修复）；最终 PR head `6ed0f88` 仅在其上加 docs commit（4 个 docs 文件，无代码/证据变化） | **二次 rebase 后 17 张 After + Before 全部与上一次捕获逐字节一致**（§2 注）；APK/设备/headless 证据对应 `7f066cc`，对 PR head `6ed0f88` 仍有效（docs-only 增量） |
 
 ## 2. 场景矩阵（同视口、同主题、同 fixture）
 
@@ -40,10 +36,12 @@
 > 「群工具」入口；composer 的闪照/录音动作需要模型声明 Android 能力，在 after-only 驱动
 > `after-chat-group-flash-voice` 中呈现（读 README 时请区分这两帧的模型状态）。
 >
-> **rebase 重摄（2026-11-30）**：main 前进到 `043c5e0`（PR #202/#203）后，分支 rebase，原 Before/After 证据全部在
-> rebase 后的树重摄：Before 在 `baseline-043c5e0` worktree（`043c5e0`），After 在 rebase 分支（`1c0aac8`）。
-> 结果：**Before PNG 与旧基线 `fa83b0a` 逐字节相同；17 张 After PNG 与 rebase 前逐字节相同**
-> （尺寸/主题/驱动/pubspec.lock 不变，phase-five 的 chat_pane 自动合并未改变这些 390×844 场景的渲染）。
+> **rebase 重摄（2026-11-30，两次）**：main 先后前进到 `043c5e0`（PR #202/#203）与 `478a4ac`（PR #205 阶段七语音与通话），
+> 分支两次 rebase；Before 在 `baseline-478a4ac` worktree（`478a4ac`，此前 `baseline-043c5e0`）重摄，After 在 rebase 分支
+> （当前 `7f066cc`，此前 `1c0aac8`）重摄。结果：**Before PNG 与 `fa83b0a`/`043c5e0` 逐字节相同；17 张 After PNG 两次 rebase 后
+> 均与原有证据逐字节相同**（尺寸/主题/驱动/pubspec.lock 不变）。**说明**：阶段七新增的通话/语音 UI 在本证据的群聊场景与
+> 工具页渲染中未出现（捕获用的 fake model 未声明通话能力；群聊 header 不展示 1v1 通话入口），因此没有视觉差异是全量截图对比的实测结果，
+> 不是遗漏；阶段七界面不在本工单证据范围。
 
 ## 3. 真机 / 模拟器证据
 
@@ -54,12 +52,12 @@
 | 屏幕 | `Physical size: 1080x2400`，`Physical density: 420`（DPR 2.625，逻辑约 411×914） |
 | 真机 `2KE0220227003042`（LIO-AN00） | Phase A/证据阶段 `adb devices -l` 均不可见（`adb kill-server/start-server` 后多次复查），见 §7 |
 | 基线 APK | `baseline-main\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk`，162,341,943 B，SHA-256 `9A7A723262B88E3AC26C943EA2741057A4F9D93EECF87B9F7F013C335C2613CB`（构建 348.9 s，`flutter build apk --debug --no-pub`） |
-| 候选 APK（rebase 后 `1c0aac8`） | `repo\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk`，**162,918,163 B，SHA-256 `B581C70C6611F76A0D4F7E74A28E116EEA4086546DC47141F32F15BC907BB5DF`**（`flutter build apk --debug --no-pub`，Gradle assembleDebug 531.3 s）；已安装到 rebased 模拟器并截图。pre-rebase `ded2284` 历史构建为 162,679,091 B / SHA-256 `181AA905AEF38B2D57D68FD8575D67D200C265D145454D7C91EB0227D3B310D1`（已被本构建取代） |
+| 候选 APK（最终，478a4ac-rebase `7f066cc`） | `repo\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk`，**163,167,843 B，SHA-256 `AA7424F72A8F9688F6D6EA9FBFD573F2BD14227800115BEEB5234829D376D886`**（`flutter build apk --debug --no-pub`，Gradle assembleDebug 324.8 s）；已安装到模拟器并截图。历史：`043c5e0`-rebase `1c0aac8` 为 162,918,163 B / `B581C70C…`；pre-rebase `ded2284` 为 162,679,091 B / `181AA905…`。 |
 | 安装/启动命令 | `adb uninstall com.jingyu.client_flutter` → `adb install -t <apk>` → `adb shell am start -n com.jingyu.client_flutter/.MainActivity` |
 | 基线模拟器截图 | [baseline-emulator-onboarding-fa83b0a.png](<baseline-emulator-onboarding-fa83b0a.png>)（1080×2400，SHA-256 `35F5254AF8E80ED72DCF668BBE05D0EC0F575D14D373F8B8F924387288FF33ED`）：**设备基线截图，于旧基线 fa83b0a 时采集**（设备首屏与树 revision 无关；rebase 后 Before widget 证据改在 `043c5e0`，见 §1/§5） |
 | 基线 logcat 摘录 | [baseline-emulator-logcat-fa83b0a.txt](<baseline-emulator-logcat-fa83b0a.txt>)（无 FATAL EXCEPTION / E/flutter；debug 首帧约 50 s） |
-| 候选模拟器截图（rebase 后 APK，真实模拟器，1080×2400） | [01-onboarding](<candidate-emulator-01-onboarding.png>)（`08093F41…`）→ [02-login-filled](<candidate-emulator-02-login-filled.png>)（`01E34697…`）→ [03-step1-character](<candidate-emulator-03-step1-character.png>)（`E4CFCC40…`）→ [04-chat-list](<candidate-emulator-04-chat-list.png>)（`A11962D9…`）→ [05-group-chat](<candidate-emulator-05-group-chat.png>)（`AA6EE5B0…`）→ [06-group-tools-offline](<candidate-emulator-06-group-tools-offline.png>)（`0D51198A…`）：rebase 后候选 APK 安装/启动/「已有账户」登录（**一次成功**）/跳过世界设置/进入群聊页；群聊页可见 header `open-group-tools`、composer「录制语音」「发送闪照（查看后销毁）」；点群工具后诚实显示「宿主未连接，群工具需要在线使用。」 |
-| 候选设备冒烟结论（诚实） | **安装/启动/登录/进入群聊成功；但登录后 App 显示「离线 · 消息将加入待发送队列」，无同步消息；群工具六页/闪照打开/转写未能在模拟器上完成**（群工具入口点击后显示诚实不可用文案）。rebase 后本次登录一次成功（新库+空闲机器，PBKDF2 延迟低于 15 s auth 超时）；pre-rebase 尝试曾出现 11.7–19.1 s 登录延迟与模拟器崩溃。详见 §7 与 [../verify 记录](../../../../../verify/PHASE-B-record.md) |
+| 候选模拟器截图（最终 APK `7f066cc`，真实模拟器，1080×2400） | [01-onboarding](<candidate-emulator-01-onboarding.png>)（`D609A6A5…`）→ [02-login-filled](<candidate-emulator-02-login-filled.png>)（`C060A1AF…`）→ [03-step1-character](<candidate-emulator-03-step1-character.png>)（`0D22F946…`）→ [04-chat-list](<candidate-emulator-04-chat-list.png>)（`A2276D70…`）→ [05-group-chat](<candidate-emulator-05-group-chat.png>)（`B322AEBB…`）→ [06-group-tools-offline](<candidate-emulator-06-group-tools-offline.png>)（`2A24EDC4…`）：安装/启动/「已有账户」登录（一次成功）/跳过世界设置/进入群聊页；群聊页可见群工具入口、**阶段七新增的「群语音房」入口**、录音与闪照动作；点群工具后诚实显示「宿主未连接，群工具需要在线使用。」 |
+| 候选设备冒烟结论（诚实） | **最终 APK 安装/启动/登录/进入群聊成功（登录一次成功）；但登录后 App 仍显示「离线」，群工具六页/闪照打开/转写未能在模拟器上完成**（群工具入口显示诚实不可用文案）。群聊页可见阶段七的「群语音房」入口（本工单不验收该功能）。离线根因无法从 logcat 确证（未捕获客户端 401/超时），不猜测；详见 §7。 |
 
 ## 4. SHA-256
 
@@ -71,7 +69,8 @@
 | SimHei `C:\Windows\Fonts\simhei.ttf` | `9B1959DB3B3ABEB7EFDAEC26EDF7DFE871A6039DE8D614AF7248575207BE629E`（9,745,792 B） |
 | Flutter `materialicons-regular.otf` | `D9865B671A09D683D13A863089D8825E0F61A37696CE5D7D448BC8023AA62453`（1,645,184 B） |
 | 基线 APK | `9A7A723262B88E3AC26C943EA2741057A4F9D93EECF87B9F7F013C335C2613CB`（162,341,943 B） |
-| 候选 APK（rebase 后 `1c0aac8`） | `B581C70C6611F76A0D4F7E74A28E116EEA4086546DC47141F32F15BC907BB5DF`（162,918,163 B） |
+| 候选 APK（最终，478a4ac-rebase `7f066cc`） | `AA7424F72A8F9688F6D6EA9FBFD573F2BD14227800115BEEB5234829D376D886`（163,167,843 B） |
+| 候选 APK（043c5e0-rebase `1c0aac8`，历史） | `B581C70C6611F76A0D4F7E74A28E116EEA4086546DC47141F32F15BC907BB5DF`（162,918,163 B） |
 | 候选 APK（pre-rebase `ded2284`，历史） | `181AA905AEF38B2D57D68FD8575D67D200C265D145454D7C91EB0227D3B310D1`（162,679,091 B） |
 
 | PNG（本目录，均 390×844） | SHA-256 |
@@ -89,14 +88,12 @@
 | after-group-files-390x844-light.png | `AE031C0323B0B455CC542CA7B24A997ECE53E1106AEC40B5B00A3E41BBB72E79` |
 | after-group-calendar-390x844-light.png | `FB2A29E12D4CA7B04180FD06DB0EEDFB3DD5AC3C9CF95274C6FF8D527C33D46E` |
 | baseline-emulator-onboarding-fa83b0a.png（1080×2400） | `35F5254AF8E80ED72DCF668BBE05D0EC0F575D14D373F8B8F924387288FF33ED` |
-| candidate-emulator-01-onboarding.png（1080×2400） | `08093F41C63B6DD01203E4A1109351539741F09E3831A7DEF68059EC0FD68D8E` |
-| candidate-emulator-02-login-filled.png（1080×2400） | `01E3469775CDAEF8AD3D90410F7BCA39FAA3FAA73EA66F7923BD63B7B2E23C09` |
-| candidate-emulator-03-step1-character.png（1080×2400） | `E4CFCC408B81116AD4B09C2272358F4D950281504C5F27E6E674C01CDA7E7EA1` |
-| candidate-emulator-04-chat-list.png（1080×2400） | `A11962D9C29F02EEF849B37770D68CB4E6F5E64460FAA58E9EBFAC10CA99AED8` |
-| candidate-emulator-05-group-chat.png（1080×2400） | `AA6EE5B00764F41A3AE4F407E48AB4398481CABB1D2F432360E8F10D0B38203D` |
-| candidate-emulator-06-group-tools-offline.png（1080×2400） | `0D51198A3EE19E1B936689DAC4915F120154B770DA09750F894EFCF895CF588C` |
-| flash-photo/after-flash-photo-dialog-390x844-light.png | `3F1FC4D5C50FC70246C15E5282BEC2DBA6D567FE8285E94B86B4EB305939F4CC` |
-| voice-transcription/*.png（5 张） | 见 [voice-transcription README](../voice-transcription/README.md) |
+| candidate-emulator-01-onboarding.png（1080×2400） | `D609A6A5AB9ABA0394BC4A8048A38C8628B091A023AB75EBD4944BD633FAE7F1` |
+| candidate-emulator-02-login-filled.png（1080×2400） | `C060A1AFB48534A0235B6B3BAF577872D4DB9271DC50A20C577EB985F075C6F7` |
+| candidate-emulator-03-step1-character.png（1080×2400） | `0D22F9468F7F0F5174928C7C221DDDFBE9605E25898589166501507252BB6A15` |
+| candidate-emulator-04-chat-list.png（1080×2400） | `A2276D7085CECCF22B9C66EFEFF3DCCDCE49AF20A50999090B78B5A39FBBD6D8` |
+| candidate-emulator-05-group-chat.png（1080×2400） | `B322AEBBE6D3AF20A425A15524BE5B77EF898EE594715F539A10FF1605727015` |
+| candidate-emulator-06-group-tools-offline.png（1080×2400） | `2A24EDC4343A78EF1684AFBB2BBAB9299CA9D6AF5AC77AD36A68BBD31D9C0DFC` |
 
 ## 5. 复现命令
 
@@ -104,10 +101,10 @@
 `C:\Windows\Fonts\simhei.ttf` 与 Flutter 自带的 `materialicons-regular.otf`。
 
 ```powershell
-# Before：干净基线 worktree（detached 043c5e0，rebase 后的 main），把同一驱动复制进基线后运行
-git -C <repo> worktree add --detach <ticket>\baseline-043c5e0 043c5e0
+# Before：干净基线 worktree（detached 478a4ac，二次 rebase 后的 main），把同一驱动复制进基线后运行
+git -C <repo> worktree add --detach <ticket>\baseline-478a4ac 478a4ac
 # 基线 worktree 长路径在 Windows 上超限时，用 subst 映射短路径（本次用 B:）
-subst B: <ticket>\baseline-043c5e0
+subst B: <ticket>\baseline-478a4ac
 cd B:\apps\client_flutter
 flutter pub get --offline
 New-Item -ItemType Directory -Force B:\apps\client_flutter\evidence\group-tools | Out-Null
@@ -115,7 +112,7 @@ Copy-Item <repo>\apps\client_flutter\evidence\group-tools\group_tools_capture_te
   B:\apps\client_flutter\evidence\group-tools\
 flutter test --no-pub evidence/group-tools/group_tools_capture_test.dart `
   --dart-define=CAPTURE_MODE=before `
-  --dart-define=CAPTURE_DIR=<ticket>\verify\shots\before-043c5e0 `
+  --dart-define=CAPTURE_DIR=<ticket>\verify\shots\before-478a4ac `
   --dart-define=CAPTURE_CJK_FONT=C:\Windows\Fonts\simhei.ttf `
   --dart-define=CAPTURE_ICON_FONT=<Flutter>\bin\cache\artifacts\material_fonts\materialicons-regular.otf
 
@@ -132,8 +129,8 @@ flutter test --no-pub evidence/group-tools/group_tools_after_capture_test.dart `
   --dart-define=CAPTURE_ICON_FONT=<Flutter>\bin\cache\artifacts\material_fonts\materialicons-regular.otf
 ```
 
-两次运行的实测：Before 驱动 `+1: All tests passed!`（9 s，rebase 后重摄）；After 共享驱动 `+1: All tests passed!`（12 s）；
-after-only 驱动 `+1: All tests passed!`（21 s，16 张 PNG）。
+最近一次（478a4ac）实测：Before 驱动 `+1: All tests passed!`（9 s，重摄）；After 共享驱动 `+1: All tests passed!`（20 s）；
+after-only 驱动 `+1: All tests passed!`（41 s，16 张 PNG）。
 
 ## 6. 捕获驱动与合成 fixture
 
@@ -155,8 +152,7 @@ after-only 驱动 `+1: All tests passed!`（21 s，16 张 PNG）。
    真机证据缺失，只有模拟器基线截图。若之后重连会补真机安装/启动截图。
 3. **候选 APK 模拟器冒烟只完成到「登录并进入群聊」**（rebase 后重跑同样如此）：登录后 App 显示「离线」
    （同步消息为空），群工具入口可点但诚实显示「宿主未连接，群工具需要在线使用。」；群工具六页/闪照打开/转写
-   未能在设备上走通。rebase 后本次登录一次成功；pre-rebase 尝试曾遇 15 s auth 超时 vs JIT 宿主 PBKDF2
-   11.7–19.1 s、及无窗口模拟器崩溃一次。离线根因无法从 logcat 确证（未捕获客户端 401/超时日志），不猜测；
+   未能在设备上走通。rebase 后（最终 APK `7f066cc`）本次登录一次成功；群聊页可见阶段七「群语音房」入口（本工单不验收该功能）；pre-rebase 尝试曾遇 15 s auth 超时 vs JIT 宿主 PBKDF2 11.7–19.1 s、及无窗口模拟器崩溃一次。离线根因无法从 logcat 确证（未捕获客户端 401/超时日志），不猜测；
    这些界面仅有 headless 证据（见 §2），不声明设备/真机验收。
 4. `before-chat-group` / `after-chat-group` 使用默认 `TestShellModel`（声明不支持新能力），因此
    composer 的闪照/录音按钮只在 after-only 驱动的 `after-chat-group-flash-voice` 中出现；
@@ -166,21 +162,15 @@ after-only 驱动 `+1: All tests passed!`（21 s，16 张 PNG）。
 6. 群相册缩略图是 `Image.memory` 真实异步解码的合成图；截图前用 `precacheImage` 预热，避免空白占位。
 7. 语音/转写证据使用 fake 回调与 fake platform 能力，只验证 UI 状态与命令顺序，**不是音频质量、WAV 兼容性或 ASR 准确率证据**。
 8. 未接实时 WebSocket：所有工具页靠显式刷新/操作回执更新，截图为静态帧。
-9. **全量测试（rebase 后）**：客户端 `flutter test --no-pub --timeout=180s` = **2090 passed / 3 skipped / 20 failed**；
-   20 个失败是 **main `043c5e0` 上已有的失败**（`settings_chat_model_picker_test.dart` 等，8 passed / 10 failed；
-   persona-history 文件同批确认），rebased 分支失败文件与测试名完全一致；本阶段新增的 171 个测试全部通过
-   → 无 rebase 引入的新回归。宿主 rebase 后全量 = 2008 passed / 17 skipped / 1 failed（`guarded_http_test.dart`
-   TLS 超时，负载 flake，定向复跑处理）。最终数字以 Lead 的 PR 描述为准。
-10. **rebase 重摄/重建**：Before/After 全部 headless PNG 已在 `043c5e0` 基线与 rebase 分支重摄，SHA-256 与 rebase 前
-    完全一致（见 §2 注）；候选 APK 已在 rebase 分支重建（`B581C70C…`，162,918,163 B）并重装模拟器；旧 pre-rebase
-    APK（`181AA905…`）仅作历史记录。真实宿主 HTTP 冒烟在 rebase 后宿主（含 phase-5 新迁移）上复跑 **77/77**。
+9. **全量测试（478a4ac rebase 后，Lead 执行）**：客户端 `flutter test --no-pub --timeout=180s` = **2183 passed / 3 skipped / 20 failed**；20 个失败是 **main `478a4ac` 上已有失败**（10 个 `settings_chat_model_picker_test` + 10 个 `settings_persona_history_route_test`；Lead 在干净 `baseline-478a4ac` worktree 上确认同一批失败），rebased 分支失败文件/测试名与 main 一致 → 无新回归。宿主 rebase 后全量 = **2103 passed / 17 skipped / 0 failed**（green）。最终数字以 Lead 的 PR 描述为准。
+10. **最终重建/重摄（478a4ac）**：Before/After 全部 headless PNG 在 `baseline-478a4ac` 与 rebase 分支（`7f066cc`）重摄，SHA-256 与更早证据完全一致；最终候选 APK 在 HEAD `7f066cc` 重建（`AA7424F7…`，163,167,843 B）并重装模拟器、重拍 6 张设备截图（哈希见 §4）；真实宿主 HTTP 冒烟在 478a4ac-rebased 宿主（phase-5/7 迁移，全新库）上 **77/77 通过**（run `run-20261130T113042Z`），随后停止宿主。
 
 ## 8. 关联验证（工单目录，不随仓库提交）
 
 - **宿主 HTTP 端到端冒烟**：`<ticket>\verify\host_smoke.py` 在一次性数据目录 + 端口 18188 上启动真实宿主，
   创建合成账号/群后跑 10 个 section、**77/77 项通过、0 失败**（含投票/接龙/待办/相册/文件/日历/闪照一次性/
-  焚毁/sync 过滤/ASR 诚实 503/审计无正文）。rebase 后在**含 phase-5 新迁移的全新数据目录**上复跑仍 **77/77**
-  （run `run-20261130T101400Z`）；结果与逐请求证据见
+  焚毁/sync 过滤/ASR 诚实 503/审计无正文）。二次 rebase 后在**含 phase-5/7 迁移的全新数据目录**上复跑仍 **77/77**
+  （最终 run `run-20261130T113042Z`；此前 rebase run `run-20261130T101400Z` 亦 77/77）；结果与逐请求证据见
   `<ticket>\verify\host-smoke\README.md`、`evidence/latest-results.md`、`evidence/latest-results.json`。
 - **模拟器/真机 E2E 步骤**（候选 APK 安装、`adb reverse`、应用内登录、六个工具页/闪照/转写路径）：
   `<ticket>\verify\emulator-e2e.md`。
