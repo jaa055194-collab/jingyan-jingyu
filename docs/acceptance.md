@@ -412,7 +412,7 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 | # | 目录 | 命令 | 结果 | EXIT |
 |---|---|---|---|---|
 | 1 | `apps/host` | `dart analyze --fatal-infos` | No issues found! | 0 |
-| 2 | `apps/host` | `dart test -r expanded --concurrency=1` | **2025 passed / 17 skipped / 2 failed（修复前快照）**（74:09；2 项失败均为本切片新增默认装配后**断言清单未同步**——Lead 已在发布前更新这两处测试：expected 迁移补 `720, 721`、expected 模块清单补 `voice_sessions`；verifier 未在修复后重跑全量，**最终以 PR CI（`tool/check.ps1`）为准**，不把修复前结果写成通过） | 1 |
+| 2 | `apps/host` | `dart test -r expanded --concurrency=1` | **2025 passed / 17 skipped / 2 failed（修复前快照）**（74:09；2 项失败均为本切片新增默认装配后**断言清单未同步**——Lead 已在发布前更新这两处测试并复跑通过；发布后 **PR CI 全量全绿，见 L.2 首条**） | 1（修复前）／PR CI 0 |
 | 3 | `apps/host` | `dart test test/call_media_test.dart test/vision_guard_test.dart test/call_brain_test.dart test/voice_room_test.dart test/voice_workbench_routes_test.dart test/voice_stream_test.dart -r expanded --concurrency=1` | **94 项通过**（`+94 All tests passed!`，45s；含 WS 401/404、视觉二次校验、打断/摘要卡、语音房密文候选与限流、工作台严格校验） | 0 |
 | 4 | `packages/jingyu_protocol` | `dart analyze --fatal-infos` | No issues found! | 0 |
 | 5 | `packages/jingyu_protocol` | `dart test` | **65 项通过**（`+65 All tests passed!`，含 `voice_session_test` 严格帧/上限/白名单） | 0 |
@@ -425,11 +425,14 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 
 ### L.2 回归与既有失败对照
 
+- **PR CI（发布后，权威全量）**：PR #205 的 Dart CI `check`（`tool/check.ps1`：7 个包
+  `dart pub get → analyze --fatal-infos → dart test` + 8 个 Node 套件）**全绿，10m47s**
+  （run `46390130301` / job `141750216140`，2026-11-30）。即上表 #2 修复后的宿主全量在 CI 通过；
+  CI 不含 `apps/client_flutter`（仓库既有策略），客户端全量以本机数字与既有失败对照为准。
 - **宿主全量（L.1 #2，修复前快照）2025 passed / 17 skipped / 2 failed**。两项失败不是运行时缺陷，而是本切片
   新增默认装配后的**既有断言清单未同步**：`host_models_assembly_test.dart:58` 的 expected 迁移列表缺
   `720, 721`；`host_test.dart`（约 `:209`）的 expected 模块清单缺 `voice_sessions`。**Lead 已在发布前更新
-  这两处测试**（Verifier 已独立复核根因并给出修复点）；修复后的宿主全量由 PR CI 执行，**本机未在修复后
-  重跑全量，故不把旧数字当最终通过**。
+  这两处测试**（Verifier 已独立复核根因并给出修复点）；修复后两文件复跑 30/30 通过，PR CI 全量亦通过。
 - **客户端全量（L.1 #7）2008 passed / 3 skipped / 24 failed**。同基线对照：在 `baseline-main`（`3232a28`）
   对同 5 个失败文件复跑 **37 passed / 20 failed**，其中 **20 项与当前树逐名一致**
   （`settings_chat_model_picker_test` 11 + `settings_persona_history_route_test` 9）→ 属本机既有环境
