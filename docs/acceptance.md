@@ -397,3 +397,107 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 
 **本票未做/未验证**：真机、真实模型 Provider 的预判/生活/主动消息端到端；最近对话块与旧聊天检索/梗注入；日记夜间整理；本地小模型评测集；内置推理运行时/权重下载；主聊天模型后备链；3D 公共街道空间协议；以上缺口不因本表而关闭。
 
+## L. 阶段七：语音与通话完整化（fresh，本工单实测，2026-11-30）
+
+> 工单：`6817d096ad941520e10542395b5e0587`（`phase-voice-calls-6817d096ad94`）；分支
+> `agent/phase-voice-calls-6817d096ad94`；基线 = GitHub `origin/main 043c5e0`（本地快照 commit
+> `3232a28`，实时会话骨架提交 `4da7fa0`）。本节由独立 verifier 在**当前工作树**重新运行，不引用
+> worker 汇报数字。范围：FR-31 音色工作台、FR-32 1v1 通话、FR-33 视觉隐私、FR-34 群语音房。
+> 环境：Windows 11、Dart 3.14.0 / Flutter 3.50.0；宿主临时数据目录；**全程静音**（没有调用任何真实
+> 播放/试听/接通；证据为 headless widget render + fake 适配器）。与阶段六并行：共享文件只在末尾追加。
+> 本节结论为「部分（子集）」，**不是** AC-11/13/21 整体验收通过。
+
+### L.1 实测命令与结果
+
+| # | 目录 | 命令 | 结果 | EXIT |
+|---|---|---|---|---|
+| 1 | `apps/host` | `dart analyze --fatal-infos` | No issues found! | 0 |
+| 2 | `apps/host` | `dart test -r expanded --concurrency=1` | **2025 passed / 17 skipped / 2 failed（修复前快照）**（74:09；2 项失败均为本切片新增默认装配后**断言清单未同步**——Lead 已在发布前更新这两处测试：expected 迁移补 `720, 721`、expected 模块清单补 `voice_sessions`；verifier 未在修复后重跑全量，**最终以 PR CI（`tool/check.ps1`）为准**，不把修复前结果写成通过） | 1 |
+| 3 | `apps/host` | `dart test test/call_media_test.dart test/vision_guard_test.dart test/call_brain_test.dart test/voice_room_test.dart test/voice_workbench_routes_test.dart test/voice_stream_test.dart -r expanded --concurrency=1` | **94 项通过**（`+94 All tests passed!`，45s；含 WS 401/404、视觉二次校验、打断/摘要卡、语音房密文候选与限流、工作台严格校验） | 0 |
+| 4 | `packages/jingyu_protocol` | `dart analyze --fatal-infos` | No issues found! | 0 |
+| 5 | `packages/jingyu_protocol` | `dart test` | **65 项通过**（`+65 All tests passed!`，含 `voice_session_test` 严格帧/上限/白名单） | 0 |
+| 6 | `apps/client_flutter` | `flutter analyze --no-pub` | **No issues found!**（20.8s；证据驱动脚本的 5 个问题已在本票内修正） | 0 |
+| 7 | `apps/client_flutter` | `flutter test --no-pub --timeout=180s` | **2008 passed / 3 skipped / 24 failed**（27:49；失败分类见 L.2：其中 20 项在同一基线 worktree 复跑同样失败，属本机既有环境问题；3 项为本票设置入口替换后的旧测试待更新；1 项为并发争抢 flake，隔离复跑通过） | 1 |
+| 8 | `apps/client_flutter` | `flutter test --no-pub --timeout=180s test/message_favorite_action_test.dart test/runtime_voice_playback_test.dart test/voice_message_playback_test.dart`（当前树；基线对照见 L.2） | **31 项通过**（历史三处“既有环境失败”在本机当前树不复现） | 0 |
+
+日志（工单内部，不随仓库分发）：`verify/host-analyze.log`、`verify/host-test.log`、`verify/protocol-analyze.log`、
+`verify/protocol-test.log`、`verify/client-analyze.log`、`verify/client-test.log`。
+
+### L.2 回归与既有失败对照
+
+- **宿主全量（L.1 #2，修复前快照）2025 passed / 17 skipped / 2 failed**。两项失败不是运行时缺陷，而是本切片
+  新增默认装配后的**既有断言清单未同步**：`host_models_assembly_test.dart:58` 的 expected 迁移列表缺
+  `720, 721`；`host_test.dart`（约 `:209`）的 expected 模块清单缺 `voice_sessions`。**Lead 已在发布前更新
+  这两处测试**（Verifier 已独立复核根因并给出修复点）；修复后的宿主全量由 PR CI 执行，**本机未在修复后
+  重跑全量，故不把旧数字当最终通过**。
+- **客户端全量（L.1 #7）2008 passed / 3 skipped / 24 failed**。同基线对照：在 `baseline-main`（`3232a28`）
+  对同 5 个失败文件复跑 **37 passed / 20 failed**，其中 **20 项与当前树逐名一致**
+  （`settings_chat_model_picker_test` 11 + `settings_persona_history_route_test` 9）→ 属本机既有环境
+  失败，不是本票回归。当前树多出的 4 项：
+  - `voice_screen_test` 2 项、`settings_developer_groups_test` 1 项：均为**旧「语音音色」只读入口
+    （`open-voice-profile`）被本切片替换为「音色工作台」后**未同步的旧测试（`scrollUntilVisible` 找不到
+    旧 key → `Bad state: No element`）。**Lead 已更新这些测试**（改用 `open-voice-workbench` /
+    `VoiceWorkbenchLauncherScreen` 空态），由 Lead 复跑确认。
+  - `chat_pins_ui_test` 1 项（explicit pin/unpin）：并发争抢下的 flake；verifier 隔离复跑该文件**通过**。
+- 客户端本切片新增/相关定向测试：worker/Lead 汇报 **126 项通过**（verifier 未单独复计数；这些用例包含在
+  本票全量 2008 passed 的覆盖范围内，新增的 voice_call/room/workbench 测试文件在全量中均通过）。
+- 本票基线为 `043c5e0`（本地快照 `3232a28`），阶段四/五文档里记录的三个失败属于更早的基线
+  （`58bf0fd`）；本机对 `message_favorite_action_test` / `runtime_voice_playback_test` /
+  `voice_message_playback_test` 在当前树单独复跑 **31/31 通过**（见 L.1 #8），不再复现。
+- 客户端全量尽快以干净环境/PR 后续单独复跑为准；本机数字受同批宿主全量与截图任务并发争抢影响，
+  不作为本票功能回归结论，也不掩盖上述已由 Lead 修复的旧测试项。
+
+### L.3 AC-11 / AC-13 / AC-21（部分（子集））
+
+| 编号 | 本票实测证据 | 结果 | 未覆盖（不因本表关闭） |
+|---|---|---|---|
+| AC-11 | 宿主工作台写路由（创建/绑定已有 voice_id、参数 stage/apply、历史/回滚、删除保留同意、样本元数据、current/pending A/B 预览、账户音色目录、认证/归属/严格校验、厂商目录与到期诚实标注）由真实 SQLite+AES+真实认证 HTTP 测试覆盖；客户端工作台页/入口与 A-B 摘要由 fake API widget 测试与 headless 截图覆盖（`docs/modules/M08-voice.md`、`evidence/phase-seven/`）。数字见 L.1/L.2 | **部分（子集）**：工作台写入与 UI 子集已验证；**不是**完整 AC-11 | 厂商“上传录音→克隆音色”接口、厂商音色目录、到期提醒/保活策略（未知，只展示诚实标签）；真实试听播放（真机音频）；未真机 |
+| AC-13 | 宿主通话管线（WS Bearer/归属、ringing→active、30s 未接、ASR→LLM→固定音色 TTS、打断三项清理与 `中途被打断` 标记、字幕不落历史、`kind=card` 摘要卡与幂等、原音视频不落盘）由 `call_media_test` 等覆盖；视觉帧双端校验、临时上下文、未配置诚实降级由 `vision_guard_test`/`call_media_test` 视觉用例覆盖；客户端通话页状态机/字幕开关/视觉开关由 fake stream/media widget 测试与 headless 截图覆盖 | **部分（子集）**：语音管线/打断/字幕/摘要卡/视觉隐私子集已验证；**不是**完整 AC-13 | 真实 Tailscale 真机通话、AEC/回声消除、真机音频输出与音频路由、相机权限全场景；真实视觉模型未配置（默认 `unavailable`）；未真机 |
+| AC-21 | 群语音房宿主（成员鉴权/进离广播/断线 leave/重复 join 幂等、WAV 内存转发不落盘不写消息、旁听候选 pending+AES-GCM 密文、点名 10s 限流与 `model_unavailable` 诚实降级、无人 5 分钟挂起、非成员 404）由 `voice_room_test` 覆盖；客户端房间页/入口由 fake widget 测试与 headless 截图（群会话 header 入口）覆盖 | **部分（子集）**：房间 presence/转发/候选/限流子集已验证；**不是**完整 AC-21 | 半双工推送式（无服务端混音/AEC）、无断线重连；候选确认不自动注入群记忆；默认宿主缺群聊 S2 模型链（点名可能 `model_unavailable`）；未真机 |
+
+### L.4 Before / After 证据
+
+- 目录：`apps/client_flutter/evidence/phase-seven/`（README.md + `before/` + `after/`）。视口与主题：
+  **390 × 844 逻辑像素、DPR 1、浅色主题**；字体 SimHei + MaterialIcons；同一合成 fixture。
+- Before：ticket 目录独立 worktree `baseline-main`（detached HEAD `3232a28`，对应 GitHub main
+  `043c5e0`），把共享驱动复制到 `baseline-main/apps/client_flutter/evidence/phase7-verify/` 后运行
+  `CAPTURE_MODE=before`；After：当前工作树运行 `CAPTURE_MODE=after`。驱动 SHA-256、PNG 尺寸断言与
+  SHA-256、fake 数据说明、未点任何发声操作的声明见该目录 README。
+- 覆盖场景：①聊天页 1:1 会话 header 通话入口（Before 无 / After 有 `open-voice-call`）；
+  ②群聊 header 群语音房入口（Before 无 / After 有 `open-voice-room`）；③设置页音色工作台入口
+  （Before 只有只读「语音音色」`open-voice-profile` / After「音色工作台」`open-voice-workbench`）；
+  ④After-only 新增页面：音色工作台（档案/A-B 预览）、工作台入口页、通话音视频进行页（fake host/media/stream，
+  显示 active/字幕/打断标记/视觉开关）。After-only 场景在基线上无对应界面，README 如实标注「新增页面 /
+  基线不可达」，不伪造 Before 图。
+- 限制：headless Flutter widget render（`RepaintBoundary.toImage()`），**不是真机/模拟器截图**；
+  After-only 通话页为 fake 依赖下的状态渲染，不建立真实 WebSocket、不启动 Android 麦克风/相机、
+  未播放任何声音。
+
+### L.5 独立复核点（verifier 自查，非仅采信 worker 报告）
+
+1. **原始音视频不落盘**：宿主/客户端新增语音代码静态扫描无 `File(`/`writeAsBytes`/`openWrite`
+   （仅厂商配置读取 `File(path)`）；`call_media_test`/`voice_room_test` 断言数据目录无 wav/mp3/jpg/png，
+   `voice_room_candidates.transcript` 原始列以 `v1:` 密文保存且不含明文（`SELECT transcript` 断言），
+   经本票重新执行（L.1 #3）。
+2. **隐私/密钥**：`git grep` 扫描 `sk-`/`gho_`/`ghp_` 真实 key 0 命中；tracked 文件中出现的
+   `user:...@` 邮箱均为 `example.test`/`example.invalid` 合成测试值；真实手机号规则仅命中
+   `quota_test.dart` 的字节常量（非手机号）；`voice-vendor.json` 不在仓库；工单新增文件/截图不含
+   飞书私密内容（仅产品需求描述与合成 fixture）。详细清单见工单报告。
+3. **鉴权边界**：`voice_stream_test` 断言 WS 无 Bearer → 401 不升级、错误路径/非语音 upgrade → 404；
+   `call_media_test` 断言非 owner/不存在/坏 id 的 `authorize=false`（→404），`voiceCallTarget` 仅解析
+   owner↔本人 AI 的 canonical 私聊（人类↔人类、群、他人 AI 404），由本票重新执行。
+4. **未知/未配置诚实**：视觉默认 `UnavailableVisionUnderstanding` → `vision{evidence:'unavailable'}`；
+   LLM 未配置 → `modelUnavailable`；群 AI 点名无 brain/TTS → `model_unavailable`；厂商目录不可用 →
+   `vendor_list_unavailable`；到期未知 → `vendorExpiryHint:'unknown'`。测试断言不出现伪造成功/伪造音频。
+5. **迁移**：`voiceMigrations` 编号静态扫描 = 700、701、702、703、710、720、721（无重复）；默认宿主
+   `jingyu_host.dart` 注入 `voiceMigrations` 与 `VoiceSessionsModule`，全量测试覆盖启动迁移（L.1 #2）。
+
+### L.6 限制与未覆盖（不当作已验收）
+
+- 视觉理解默认不可用（未配置视觉模型出站链路）；画面理解只以注入 Fake 验证管线与隐私边界。
+- 厂商音色克隆/目录/到期保活未知；真实试听播放与音频输出未在真机验证。
+- 通话是 VAD 分句整句上传，非全双工流式 ASR；无 AEC 真机数据、无 Tailscale 真机端到端。
+- 群语音房无服务端混音/AEC、无断线重连；默认宿主缺群聊 S2 模型链。
+- Windows 客户端通话/工作台/语音房入口不提供（继续暂停；宿主仍可作服务器）。
+- 客户端全量套件不在 CI（`tool/check.ps1` 不含 client_flutter），本票自行运行并记录。
+

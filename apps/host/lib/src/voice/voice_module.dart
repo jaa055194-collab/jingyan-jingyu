@@ -23,6 +23,7 @@ import 'voice_audio.dart';
 import 'voice_gateway.dart';
 import 'voice_ownership.dart';
 import 'voice_profiles.dart';
+import 'voice_workbench.dart';
 
 /// 本机语音厂商配置状态（只暴露布尔/固定标签，绝不含密钥或端点令牌）。
 class VoiceVendorStatus {
@@ -131,6 +132,26 @@ class VoiceModule extends HostModule {
     );
   }
 
+  /// 装配准备：由装配处显式提供同一组（profiles/gateway/calls）实例，便于通话
+  /// 实时管线与群语音房等旁路服务复用同一音色档案与厂商适配器（阶段七）。
+  factory VoiceModule.explicit({
+    required VoiceProfiles profiles,
+    required VoiceGateway gateway,
+    required CallService calls,
+    Duration sweepInterval = const Duration(seconds: 1),
+    Authenticator? authenticate,
+    VoiceOwnership? ownership,
+    VoiceVendorStatus vendorStatus = VoiceVendorStatus.unconfigured,
+  }) => VoiceModule._(
+    profiles: profiles,
+    gateway: gateway,
+    calls: calls,
+    sweepInterval: sweepInterval,
+    authenticate: authenticate,
+    ownership: ownership,
+    vendorStatus: vendorStatus,
+  );
+
   final VoiceProfiles profiles;
   final VoiceGateway gateway;
   final CallService calls;
@@ -185,6 +206,18 @@ class VoiceModule extends HostModule {
     router.post(Routes.conversationAiVoice, _speakConversationAiVoice);
     router.post(Routes.voiceTranscription, _transcribeVoiceAudio);
     router.get(Routes.voiceVendorStatus, _readVendorStatus);
+    // 阶段七音色工作台（FR-31，契约 §3.4）：只追加，不改既有路由语义。
+    // `Routes.aiVoiceProfile` 与既有只读 GET 同路径，按方法区分。
+    router.post(Routes.aiVoiceProfile, _createVoiceProfile);
+    router.get(Routes.aiVoiceProfileHistory, _readVoiceProfileHistory);
+    router.post(Routes.aiVoiceProfileParams, _stageVoiceProfileParams);
+    router.post(Routes.aiVoiceProfileApply, _applyVoiceProfileParams);
+    router.post(Routes.aiVoiceProfileRollback, _rollbackVoiceProfile);
+    router.get(Routes.aiVoiceProfileConsents, _readVoiceProfileConsents);
+    router.delete(Routes.aiVoiceProfile, _deleteVoiceProfile);
+    router.post(Routes.aiVoiceProfileSamples, _importVoiceProfileSample);
+    router.post(Routes.aiVoiceProfilePreview, _previewVoiceProfile);
+    router.get(Routes.voiceAccountVoices, _readAccountVoices);
   }
 
   @override
@@ -561,5 +594,272 @@ class VoiceModule extends HostModule {
     if (principal == null) return _unauthenticated();
     if (request.query.isNotEmpty || !_isEmptyBody(request)) return _invalid();
     return HostResponse.ok(vendorStatus.toJson());
+  }
+
+  // ---- 音色工作台（FR-31，契约 §3.4）----
+
+  /// 工作台路由已认证的 AI 归属结果。
+  ///
+  /// 只有当前账号拥有该 AI 才继续；未登录统一 401，非法标识 400，非本人 AI
+  /// 与不存在一样回 404（防探测）。
+  Future<Result<AiId>> _authorizeWorkbenchAi(HostRequest request) async {
+    final principal = await _principal(request);
+    if (principal == null) {
+      return err<AiId>(FailureCode.unauthenticated, 'Authentication required');
+    }
+    if (request.query.isNotEmpty) {
+      return err<AiId>(FailureCode.invalidArgument, '查询参数不受支持');
+    }
+    try {
+      final ai = AiId.parse(request.pathParams['aiId'] ?? '');
+      final owner = AccountId.parse(principal.accountId);
+      if (!await _owns(owner, ai)) {
+        return err<AiId>(FailureCode.notFound, 'Not found');
+      }
+      return Ok<AiId>(ai);
+    } on FormatException {
+      return err<AiId>(FailureCode.invalidArgument, '标识非法');
+    }
+  }
+
+  /// 创建工作台音色档案并立即激活（重复创建 409）。
+  Future<HostResponse> _createVoiceProfile(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final draft = parseVoiceProfileDraft(body.value);
+    if (draft.isErr) return HostResponse.failure(draft.failureOrNull!);
+    final value = draft.value;
+    final created = await profiles.create(
+      ai: authorized.value,
+      provider: value.provider,
+      model: value.model,
+      voiceId: value.voiceId,
+      consentRef: value.consentRef,
+      grantedBy: value.grantedBy,
+      params: value.params,
+    );
+    return HostResponse.fromResult(created, (profile) => profile.toJson());
+  }
+
+  /// revision 历史（只读；不含音频/正文）。
+  Future<HostResponse> _readVoiceProfileHistory(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    if (!_isEmptyBody(request)) return _invalid();
+    final history = await profiles.history(ai: authorized.value);
+    if (history.isErr) return HostResponse.failure(history.failureOrNull!);
+    return HostResponse.ok({
+      'revisions': [
+        for (final revision in history.value) revision.toJson(),
+      ],
+    });
+  }
+
+  /// 登记待生效参数（stage）；句边界前不改变当前 revision。
+  Future<HostResponse> _stageVoiceProfileParams(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final params = parseStageParamsBody(body.value);
+    if (params.isErr) return HostResponse.failure(params.failureOrNull!);
+    final staged = await profiles.stageParams(
+      ai: authorized.value,
+      params: params.value,
+    );
+    return HostResponse.fromResult(staged, (profile) => profile.toJson());
+  }
+
+  /// 句边界：把待生效参数提升为当前 revision。
+  Future<HostResponse> _applyVoiceProfileParams(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    if (!_isEmptyBody(request)) return _invalid();
+    final applied = await profiles.applyAtSentenceBoundary(
+      ai: authorized.value,
+    );
+    return HostResponse.fromResult(applied, (profile) => profile.toJson());
+  }
+
+  /// 回滚到历史 revision：仍只是 stage，需要随后 apply 才在句边界生效。
+  Future<HostResponse> _rollbackVoiceProfile(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final json = body.value;
+    if (json.length != 1 || !json.containsKey('revision')) return _invalid();
+    final revision = parseRollbackRevision(json['revision']);
+    if (revision.isErr) return HostResponse.failure(revision.failureOrNull!);
+    final rolled = await profiles.rollback(
+      ai: authorized.value,
+      revision: revision.value,
+    );
+    return HostResponse.fromResult(rolled, (profile) => profile.toJson());
+  }
+
+  /// 同意声明记录：删除档案后仍可读（FR-31）。
+  Future<HostResponse> _readVoiceProfileConsents(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    if (!_isEmptyBody(request)) return _invalid();
+    final consents = await profiles.consents(ai: authorized.value);
+    if (consents.isErr) return HostResponse.failure(consents.failureOrNull!);
+    return HostResponse.ok({
+      'consents': [for (final consent in consents.value) consent.toJson()],
+    });
+  }
+
+  /// 删除档案与音频引用，保留同意记录。
+  Future<HostResponse> _deleteVoiceProfile(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    if (!_isEmptyBody(request)) return _invalid();
+    final deleted = await profiles.delete(ai: authorized.value);
+    if (deleted.isErr) return HostResponse.failure(deleted.failureOrNull!);
+    final consents = await profiles.consents(ai: authorized.value);
+    if (consents.isErr) return HostResponse.failure(consents.failureOrNull!);
+    return HostResponse.ok({
+      'deleted': true,
+      'consents': [for (final consent in consents.value) consent.toJson()],
+    });
+  }
+
+  /// 登记样本质检元数据；不保存音频明文。任何校验失败统一 400。
+  Future<HostResponse> _importVoiceProfileSample(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final draft = parseVoiceSampleDraft(body.value);
+    if (draft.isErr) return _invalid();
+    final imported = await profiles.importSample(
+      ai: authorized.value,
+      sample: draft.value.sample,
+      consentRef: draft.value.consentRef,
+    );
+    if (imported.isErr) return _invalid();
+    return HostResponse.ok({'sampleId': imported.value});
+  }
+
+  /// 工作台试听/A-B：用当前 revision 或待生效参数合成一段文本。
+  ///
+  /// 复用 [VoiceGateway]（pending 时用 `speakWithProfile` 临时合成，不改变
+  /// 持久化档案）。响应与既有朗读路由同构，另加 `revision`；只回传有界字节，
+  /// 绝不含厂商 key，音频不落盘。
+  Future<HostResponse> _previewVoiceProfile(HostRequest request) async {
+    final authorized = await _authorizeWorkbenchAi(request);
+    if (authorized.isErr) {
+      return HostResponse.failure(authorized.failureOrNull!);
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) return _invalid();
+    final json = body.value;
+    const fields = <String>{'text', 'revision'};
+    if (json.keys.any((key) => !fields.contains(key))) return _invalid();
+    final text = parsePreviewText(json['text']);
+    if (text.isErr) return HostResponse.failure(text.failureOrNull!);
+    final pending = parsePreviewRevision(json['revision']);
+    if (pending.isErr) return HostResponse.failure(pending.failureOrNull!);
+
+    final bool usePending = pending.value;
+    final int revision;
+    Result<SpeechOutcome> spoken;
+    if (usePending) {
+      final profileResult = await profiles.get(ai: authorized.value);
+      if (profileResult.isErr) return _hidden();
+      final profile = profileResult.value;
+      final pendingParams = profile.pendingParams;
+      final pendingRevision = profile.pendingRevision;
+      if (pendingParams == null || pendingRevision == null) {
+        return _invalid();
+      }
+      revision = pendingRevision;
+      spoken = await gateway.speakWithProfile(
+        profile: profile.copyWith(params: pendingParams),
+        text: text.value,
+      );
+    } else {
+      spoken = await gateway.speak(ai: authorized.value, text: text.value);
+      if (spoken.isErr) {
+        return _voiceUnavailable(spoken.failureOrNull!);
+      }
+      final profileResult = await profiles.get(ai: authorized.value);
+      if (profileResult.isErr) return _hidden();
+      revision = profileResult.value.revision;
+    }
+    if (spoken.isErr) return _voiceUnavailable(spoken.failureOrNull!);
+    final outcome = spoken.value;
+    final audio = outcome.audio;
+    if (!outcome.hasPlayableAudio ||
+        audio == null ||
+        !VoiceAudioFormats.clientMimeTypes.contains(outcome.mimeType)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.modelUnavailable, '语音暂不可用，请使用文字'),
+      );
+    }
+    if (audio.length > maxSpeechBytes) {
+      return HostResponse.failure(
+        const Failure(FailureCode.modelUnavailable, '语音过长，请缩短文字'),
+      );
+    }
+    return HostResponse.ok({
+      'mime': outcome.mimeType,
+      'size': audio.length,
+      'sha256': sha256.convert(audio).toString(),
+      'dataBase64': base64Encode(audio),
+      'durationMs': outcome.duration.inMilliseconds,
+      'revision': revision,
+    });
+  }
+
+  /// 合成失败统一映射：没有档案/未配置厂商按"语音未配置"诚实回复。
+  HostResponse _voiceUnavailable(Failure failure) => HostResponse.failure(
+    failure.code == FailureCode.notFound
+        ? const Failure(FailureCode.modelUnavailable, '语音未配置')
+        : failure,
+  );
+
+  /// 当前账号可绑定的厂商音色目录。
+  ///
+  /// 厂商目录不可用时如实返回 `available:false` + 固定原因，只列出本机显式
+  /// 配置的默认音色，绝不伪造厂商目录（契约 §3.4 / AC-11）。
+  Future<HostResponse> _readAccountVoices(HostRequest request) async {
+    final principal = await _principal(request);
+    if (principal == null) return _unauthenticated();
+    if (request.query.isNotEmpty || !_isEmptyBody(request)) return _invalid();
+    final defaults = gateway.defaultBinding;
+    return HostResponse.ok({
+      'provider': defaults?.provider ?? vendorStatus.provider,
+      'available': false,
+      'reason': 'vendor_list_unavailable',
+      'voices': [
+        if (defaults != null)
+          {
+            'provider': defaults.provider,
+            'model': defaults.model,
+            'voiceId': defaults.voiceId,
+            'source': 'local-default',
+          },
+      ],
+    });
   }
 }

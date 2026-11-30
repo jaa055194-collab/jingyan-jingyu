@@ -5,6 +5,7 @@
 library;
 
 import '../storage/migrations.dart';
+import 'voice_room_migrations.dart';
 
 /// 音色档案与相关记录。
 const voiceProfileMigrations = <Migration>[
@@ -72,4 +73,5 @@ CREATE INDEX voice_calls_state ON voice_calls(state);
 const voiceMigrations = <Migration>[
   ...voiceProfileMigrations,
   ...voiceCallMigrations,
+  ...voiceRoomMigrations,
 ];

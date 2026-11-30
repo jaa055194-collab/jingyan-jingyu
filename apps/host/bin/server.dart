@@ -50,5 +50,5 @@ Future<void> main() async {
     exit(0);
   });
 
-  await serve(server, host.pipeline);
+  await serve(server, host.pipeline, voiceStreams: host.voiceStreams);
 }

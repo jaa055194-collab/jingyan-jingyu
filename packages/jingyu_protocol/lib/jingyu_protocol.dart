@@ -11,3 +11,4 @@ export 'src/error_codes.dart';
 export 'src/frames.dart';
 export 'src/plugin_bridge.dart';
 export 'src/routes.dart';
+export 'src/voice_session.dart';
