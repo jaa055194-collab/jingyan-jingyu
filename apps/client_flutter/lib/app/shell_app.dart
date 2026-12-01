@@ -17,6 +17,7 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/world/offline_home.dart';
 import '../features/world/street3d_android_surface.dart';
 import '../features/world/street3d_screen.dart';
 import '../features/world/street3d_source.dart';
@@ -330,6 +331,14 @@ class _ShellHomeState extends State<_ShellHome> {
               // session keeps the cached street visible.
               key: ValueKey((selfId, model.ownAiSessionContext, model.locked)),
               source: source,
+              homeRepository:
+                  source == null || runtime == null || selfId == null
+                  ? null
+                  : OfflineHomeRepository(
+                      storage: runtime.storage,
+                      selfId: selfId,
+                      ownAis: model.ownAiAccounts,
+                    ),
               surfaceBuilder: defaultTargetPlatform == TargetPlatform.android
                   ? Street3DAndroidSurface.build
                   : null,

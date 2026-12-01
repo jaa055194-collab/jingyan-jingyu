@@ -104,6 +104,57 @@ void main() {
     },
   );
 
+  test(
+    'offline-only chat keeps accepting turns at the bounded retention limit',
+    () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      fixture.online = false;
+
+      for (var turn = 1; turn <= 49; turn++) {
+        expect(await chat.send('offline turn $turn'), isTrue);
+      }
+
+      expect(chat.exchanges, hasLength(48));
+      expect(chat.exchanges.first.user, 'offline turn 2');
+      expect(chat.exchanges.last.user, 'offline turn 49');
+      expect(chat.notice, contains('最近 48 轮'));
+      expect(fixture.pushes, isEmpty);
+    },
+  );
+
+  test(
+    'turning sync off never evicts exchanges that still await the host',
+    () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      await chat.setSyncEnabled(true);
+      fixture.online = false;
+      expect(await chat.send('must reach the host later'), isTrue);
+      await chat.setSyncEnabled(false);
+
+      for (var turn = 1; turn <= 48; turn++) {
+        expect(await chat.send('local turn $turn'), isTrue);
+      }
+
+      final pending = chat.exchanges.singleWhere(
+        (row) => row.user == 'must reach the host later',
+      );
+      expect(pending.seq, isNull);
+      await chat.setSyncEnabled(true);
+      fixture.online = true;
+      await chat.sync();
+      expect(
+        fixture.server
+            .singleWhere((row) => row.user == 'must reach the host later')
+            .seq,
+        1,
+      );
+    },
+  );
+
   test('ambiguous sync retains the same exchange ID and never shares key or profile contents', () async {
     final fixture = _Fixture();
     final chat = await fixture.setup();

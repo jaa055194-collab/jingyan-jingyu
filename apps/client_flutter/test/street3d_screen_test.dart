@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:client_flutter/features/world/offline_home.dart';
 import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
 import 'package:client_flutter/features/world/street3d_source.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/world_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +28,7 @@ Street3DStreet _street({
   bool pendingVillaSync = false,
   String? syncNotice,
   int version = 1,
+  bool furnished = false,
 }) => Street3DStreet(
   spaces: [
     if (!empty)
@@ -35,7 +38,24 @@ Street3DStreet _street({
           version: version,
           style: 'seaside',
           mainColor: '#4f8fbf',
-          rooms: const [],
+          rooms: furnished
+              ? [
+                  const WorldRoomLayout(
+                    roomId: 'living',
+                    name: '客厅',
+                    furniture: [
+                      WorldFurniturePlacement(
+                        itemId: 'sofa',
+                        assetId: 'preset:sofa',
+                        x: 0,
+                        y: 0,
+                        z: 0,
+                        rotation: 0,
+                      ),
+                    ],
+                  ),
+                ]
+              : const [],
           updatedAt: _now,
         ),
         slot: 0,
@@ -67,6 +87,7 @@ class _Source implements Street3DDataSource {
   List<WorldPresenceRecord> records;
   Object? loadError;
   Object? presenceError;
+  Completer<List<WorldPresenceRecord>>? presenceGate;
   var loads = 0;
   var presenceCalls = 0;
 
@@ -81,6 +102,8 @@ class _Source implements Street3DDataSource {
   @override
   Future<List<WorldPresenceRecord>> presence(List<String> spaceIds) async {
     presenceCalls += 1;
+    final gate = presenceGate;
+    if (gate != null) await gate.future;
     final error = presenceError;
     if (error != null) throw error;
     return records;
@@ -89,6 +112,22 @@ class _Source implements Street3DDataSource {
 
 /// Stands in for the WebView: records what the screen sends and lets a test
 /// speak for the page.
+class _EmptyHomePersistence implements ClientPersistence {
+  var reads = 0;
+  var writes = 0;
+
+  @override
+  Future<Map<String, Object?>?> read() async {
+    reads += 1;
+    return null;
+  }
+
+  @override
+  Future<void> write(Map<String, Object?> value) async {
+    writes += 1;
+  }
+}
+
 class _Surface implements Street3DSurface {
   // Synchronous, so a test's page message is handled before its next pump.
   final _page = StreamController<String>.broadcast(sync: true);
@@ -164,15 +203,17 @@ class _ViewState extends State<_View> {
 }
 
 class _Harness {
-  _Harness(this.source, {this.android = true});
+  _Harness(this.source, {this.android = true, this.homeRepository});
 
   final _Source? source;
   final bool android;
+  final OfflineHomeRepository? homeRepository;
   final surfaces = <_Surface>[];
 
   Widget app() => MaterialApp(
     home: Street3DScreen(
       source: source,
+      homeRepository: homeRepository,
       surfaceBuilder: android
           ? (context, onCreated) => _View(onCreated, () {
               final surface = _Surface();
@@ -399,9 +440,7 @@ void main() {
   testWidgets('an offline street shows the sync notice from the world layer', (
     tester,
   ) async {
-    final source = _Source(
-      _street(offline: true, syncNotice: '别墅布局同步冲突，稍后重试'),
-    );
+    final source = _Source(_street(offline: true, syncNotice: '别墅布局同步冲突，稍后重试'));
     await _Harness(source).connect(tester);
     expect(find.textContaining('别墅布局同步冲突'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -471,6 +510,144 @@ void main() {
     expect(source.loads, 2);
     expect(h.surfaces, hasLength(2));
     expect(find.textContaining('离线：显示本机加密缓存'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'own villa tap enters a real interior and returns to the same street',
+    (tester) async {
+      final storage = _EmptyHomePersistence();
+      final repository = OfflineHomeRepository(
+        storage: storage,
+        selfId: 'alice',
+        ownAis: const [],
+      );
+      final source = _Source(_street(offline: true, furnished: true));
+      final page = await _Harness(
+        source,
+        homeRepository: repository,
+      ).connect(tester);
+      expect(page.payloads('home'), isEmpty);
+
+      page.say('tap', {'kind': 'villa', 'id': 'alice'});
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      final home = page.payloads('home').single;
+      expect(home['localDefault'], isTrue);
+      expect(((home['space'] as Map)['rooms'] as List), isNotEmpty);
+      expect(find.text('我的家（离线）'), findsOneWidget);
+      expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+      expect(source.presenceCalls, 1, reason: 'offline presence stays frozen');
+
+      expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('street3d-exit-home')));
+      await tester.pump();
+      expect(
+        page.sent.map((m) => m['type']),
+        containsAllInOrder(['home-exit', 'layout', 'focus', 'presence']),
+      );
+      expect(page.payloads('focus').last, {'kind': 'overview'});
+      expect(page.sent.last['type'], 'presence');
+      expect(find.text('3D 街区'), findsOneWidget);
+      expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+
+      // The same renderer never turns another user's exterior zoom into entry.
+      page.say('tap', {'kind': 'villa', 'id': 'bob'});
+      await tester.pump();
+      expect(page.payloads('home'), hasLength(1));
+      expect(find.text('3D 街区'), findsOneWidget);
+      expect(storage.writes, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'empty offline street gets a self-only default home, not an error',
+    (tester) async {
+      final storage = _EmptyHomePersistence();
+      final source = _Source(_street())
+        ..loadError = const HostRequestException(
+          Failure(
+            FailureCode.unavailable,
+            'cache empty',
+            details: {'offlineCacheEmpty': true},
+          ),
+        );
+      final page = await _Harness(
+        source,
+        homeRepository: OfflineHomeRepository(
+          storage: storage,
+          selfId: 'alice',
+          ownAis: const [],
+        ),
+      ).connect(tester);
+
+      expect(find.text('本机还没有街区缓存'), findsNothing);
+      final spaces = page.payloads('layout').single['spaces'] as List;
+      expect(spaces, hasLength(1));
+      expect((spaces.single as Map)['spaceId'], 'alice');
+      expect((spaces.single as Map)['label'], '本机默认自宅（未保存）');
+      expect(find.textContaining('待联网同步'), findsNothing);
+      expect(storage.writes, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a presence response crossing home entry is not published', (
+    tester,
+  ) async {
+    final source = _Source(_street())..presenceGate = Completer();
+    final page = await _Harness(
+      source,
+      homeRepository: OfflineHomeRepository(
+        storage: _EmptyHomePersistence(),
+        selfId: 'alice',
+        ownAis: const [],
+      ),
+    ).connect(tester);
+    expect(page.types, isNot(contains('presence')));
+
+    page.say('tap', {'kind': 'villa', 'id': 'alice'});
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+    source.presenceGate!.complete(source.records);
+    await tester.pump();
+
+    expect(page.types, isNot(contains('presence')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('resuming inside home does not restart street polling', (
+    tester,
+  ) async {
+    final source = _Source(_street(offline: true, furnished: true));
+    final page = await _Harness(
+      source,
+      homeRepository: OfflineHomeRepository(
+        storage: _EmptyHomePersistence(),
+        selfId: 'alice',
+        ownAis: const [],
+      ),
+    ).connect(tester);
+    page.say('tap', {'kind': 'villa', 'id': 'alice'});
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+    final callsInHome = source.presenceCalls;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+
+    expect(source.presenceCalls, callsInHome);
     await tester.pumpWidget(const SizedBox());
   });
 

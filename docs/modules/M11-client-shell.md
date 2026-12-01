@@ -38,6 +38,7 @@ apps/client_flutter/lib/
 7. Windows 通知必须建立带显式 AUMID 的开始菜单快捷方式；Android 标注"可能漏接"，30s 转未接。
 
 8. 离线可用性（阶段四）：当 `authenticated && !locked` 且本机加密缓存可用时，「动态」与「3D 街区」入口不再以 `connection != null` 为门槛，改用 `online` + 缓存可用性；离线显示缓存并对待同步内容诚实标注，锁屏/切号/session 失效时清空已解密内容。发布/删除动态与保存自己别墅等写操作离线先存本机队列，由 runtime 的 `_performRefresh` 在 `_online=true` 后按序幂等 flush（瞬态失败不打回离线状态，pending 不丢）。own AI 目录每会话持久化到账号快照 `ownAiAccounts`（只存 id/名称/disabled），离线重启后仍知道自己的 AI。
+9. 已配置设备日常离线（2026-12-01）：本人 AI 文字私聊以 `localOnlyIds` 区分仅本机保留与待同步，只有前者可按已披露的最近 48 轮策略轮换；旧快照和真实待同步行永不因关闭同步而删除。私聊语音入口读取同一加密 AI 作用域的 canonical profile 与显式语音配置，通话只走本机直连；锁屏/切号释放采集和传输。`Street3DScreen` 注入无宿主 API 的 `OfflineHomeRepository`，自宅可进入实际 three.js 内景，own_ai/friend/other 不作为自宅开放。零宿主首次安装不在此范围，跨用户功能仍保持宿主门禁。
 
 ## 验收
 

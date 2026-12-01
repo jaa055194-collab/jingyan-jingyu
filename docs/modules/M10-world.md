@@ -36,6 +36,8 @@ apps/host/lib/src/world/
 - 页面 version 单调：`Street3DScreen` 对离线草稿/重发使用独立只增的 `displayVersion`（`Street3DSpace.displayVersion` 覆盖 `layout.version`），因为页面只在 version 增大时重建别墅，否则编辑不生效。
 - 上述链路的验证边界：Flutter 侧单测与控件测试覆盖取消、重复点击占用、准备失败与清理路径；原生选择器仅做过 Windows 原生通道契约与 Android Kotlin 编译/流式拷贝检查，**未在真机或真实桌面会话上人工点选**。它不证明 PNG 可完整解码、模型可绘制或设备能承受纹理开销；Android 上的本机保存、映射与启用已接入（见上条，未在真机上验证），动作/表情/物理/姿态求值已接入但未在真机核对视觉与帧率，热切换已接入查看器协调器；VRM 回退仅接合成默认资产，尚未在真机验证。Windows 客户端不再开发，不接 WebView2 宿主。
 - Live2D 选择/导入由每位用户在自己的设备执行；不使用 `hostOnly` 插件门控。各设备独立保存模型文件与 profile，**不做跨端同步、不广播单一 model_id/profile_rev**；同一账号的手机与电脑可各自使用不同模型（如手机 B、电脑 C）。设备缺少本地模型或有效映射时回退 VRM，不下载他端模型。
+- 本机自宅内景（2026-12-01）：`OfflineHomeRepository` 仅以强制离线的 `OfflineWorldDataSource` 读取当前账号自己的布局与 self/ownAI 冻结或 idle presence，不含宿主 API，不写缓存。自宅点击通过 `home` 把完整 rooms/furniture 送入同一 three.js WebView，显示实际地板、天花、墙体与本地基础家具网格；`home-room` 切房、`home-exit` 返回街区。own_ai/friend/other 不得作为自宅进入，线上跨用户拜访仍由宿主权限决定。
+- 空缓存时，已配置账号可进入明确标注「未保存」的本机默认住宅；它只在内存生成，不写缓存、不产生待同步，只有用户显式保存编辑才进入既有同步队列。家具是基础几何而非资产专用模型；实体机 WebView/帧率另由 `integration_test/offline_daily_native_test.dart` 与设备验收区分。
 
 ## 规则
 
