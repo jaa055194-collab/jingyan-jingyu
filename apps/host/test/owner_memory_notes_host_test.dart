@@ -123,7 +123,7 @@ void main() {
         (await f.call(
           'PATCH',
           '$_notes/$id',
-          body: {'text': 'bad', 'expectedRevision': 1},
+          body: {'text': 'DO_NOT_LEAK_SENTINEL_7f3a', 'expectedRevision': 1},
         )).status,
         409,
       );
@@ -136,7 +136,7 @@ void main() {
       expect(cleared['revision'], 3);
       expect(await f.db.query('SELECT * FROM owner_memory_notes'), isEmpty);
       final audit = jsonEncode(await f.db.query('SELECT * FROM audit_log'));
-      for (final sentinel in ['喜欢桂花', '喜欢白色', 'bad']) {
+      for (final sentinel in ['喜欢桂花', '喜欢白色', 'DO_NOT_LEAK_SENTINEL_7f3a']) {
         expect(audit, isNot(contains(sentinel)));
       }
       expect(audit, contains('owner_memory_note.add'));
