@@ -111,6 +111,15 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 - 管理可观测性：运行状态、激活结果、失败原因、安装日志和可取消安装；测试覆盖失败恢复。
 - 如果未来允许依赖构建脚本，必须单独审批，不能沿用“zip 无脚本”的假设。
 
+#### B3a · 宿主版本边界与 inventory（本批已落地）
+
+- `PluginBundle` 可声明 `engines.jingyu` SemVer 范围；未声明不受限。加载器与 `PluginManager` 默认按当前运行时版本 `0.1.0` 评估，不兼容在组合边界拒绝，不进入激活。
+- 精确 `bundleId@version → runtimeVersion` 豁免可由调用方在用户显式确认风险后传入；不会自动继承到别的版本或运行时。`PluginManager` 不默认授予豁免。
+- 已安装快照持久化 `hostVersionConstraint`；旧快照没有该字段时保持兼容。`_copyBundle` 与更新保留范围。
+- `buildPluginInventory` 输出启用状态、兼容性、包文件存在证据和 `pageReady`；只有“启用 + 兼容 + Android WebView + 包证据存在”才是可启动，绝不把 metadataOnly 当作正在运行。
+- 测试：runtime 共 **188** 项通过（含兼容范围、豁免、恢复、inventory），`dart analyze --fatal-infos` 无问题。
+- 尚未覆盖：安装源/索引、安装日志与取消、跨设备分享；这些仍是 B3 后续工作，不据此声称 B3 全部完成。
+
 ### B4 · Host 扩展、HMR、动态包、MCP（P2）
 
 - Host 插件模型：服务/事件/工具/系统提示/会话投影/命令注册，带依赖注入、effect 清理、错误隔离和权限边界。
