@@ -228,6 +228,7 @@ void main() {
         'owner_memory_notes',
         'owner_auto_memory',
         'companion',
+        'sticky_notes',
         'brain',
         'android_private_chat',
         'owner_rule_greeting',

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
 import '../../ui/jy_palette.dart';
@@ -12,6 +13,7 @@ import '../../ui/jy_tokens.dart';
 import '../../ui/jy_typography.dart';
 import '../favorites/favorites_screen.dart';
 import '../group_tools/group_tools_hub.dart';
+import '../sticky/sticky_chat_banner.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
@@ -513,6 +515,7 @@ class ChatPane extends StatefulWidget {
     this.onBack,
     this.openRevision = 0,
     this.avatar,
+    this.stickyBinding,
     this.visible = true,
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
@@ -532,6 +535,11 @@ class ChatPane extends StatefulWidget {
   /// shell passes the Live2D avatar card on Android.
   final Widget? avatar;
 
+  /// Test/explicit binding for the canonical owner↔own-AI sticky banner. The
+  /// production shell resolves the same binding from the runtime, never from a
+  /// conversation title or a group chat.
+  final StickyConversationBinding? stickyBinding;
+
   /// Whether the shell currently shows this pane. The real shell switches
   /// Settings and tabs by rebuilding an [Offstage] branch instead of pushing a
   /// route, so the pane's [ModalRoute] stays current and neither deactivate
@@ -547,10 +555,41 @@ class _ChatPaneState extends State<ChatPane> {
   bool _paneActive = true;
   late bool _paneVisible = widget.visible;
   int _favoriteViewRevision = 0;
+  int _stickyBannerRevision = 0;
   List<Listenable> _navigationChanges = const [];
   bool _favoriteViewRefreshQueued = false;
   // Keep one tear-off so an old pane can stop only the attempt it owns.
   late final bool Function() _voiceViewIsCurrent = _isVoiceViewCurrent;
+  StickyConversationBinding? _runtimeStickyBinding(
+    ShellViewModel model,
+    String conversationId,
+  ) {
+    if (model is! ClientRuntime) return null;
+    final aiAccountId = model.stickyAiForConversation(conversationId);
+    if (aiAccountId == null) return null;
+    final repository = model.stickyRepositoryFor(aiAccountId);
+    if (repository == null) return null;
+    final ai = model.ownAiAccounts.where(
+      (row) => row.accountId == aiAccountId,
+    );
+    final expectedContext = model.ownAiSessionContext;
+    final expectedAccount = model.connectedAccountId;
+    return StickyConversationBinding(
+      conversationId: conversationId,
+      aiAccountId: aiAccountId,
+      aiDisplayName: ai.isEmpty ? '她的便利贴' : ai.first.displayName,
+      repository: repository,
+      actions: model.stickyApiFor(aiAccountId),
+      sessionContext: () => model.ownAiSessionContext,
+      sessionChanges: model,
+      active: () => model.stickySessionActive(
+        aiAccountId,
+        expectedContext: expectedContext,
+        expectedAccount: expectedAccount,
+      ),
+    );
+  }
+
   bool _isVoiceViewCurrent() =>
       mounted &&
       _paneActive &&
@@ -561,6 +600,7 @@ class _ChatPaneState extends State<ChatPane> {
     // The shell's Navigator observer reports even a push and pop between
     // frames. Retire the old control synchronously before any callback runs.
     _favoriteViewRevision++;
+    _stickyBannerRevision++;
     if (_favoriteViewRefreshQueued) return;
     _favoriteViewRefreshQueued = true;
     scheduleMicrotask(() {
@@ -581,6 +621,7 @@ class _ChatPaneState extends State<ChatPane> {
     final route = ModalRoute.of(context);
     if (!identical(route, _voiceRoute) || route?.isCurrent == false) {
       _favoriteViewRevision++;
+      _stickyBannerRevision++;
     }
     _voiceRoute = route;
     _removeNavigationListeners();
@@ -605,6 +646,10 @@ class _ChatPaneState extends State<ChatPane> {
         // shared playback slot exactly as leaving a route does.
         _favoriteViewRevision++;
         _stopVoice();
+      } else {
+        // Returning from the inbox/target board must re-read the board so a
+        // newly approved sticky note appears without restarting the chat.
+        _stickyBannerRevision++;
       }
     }
     if (!identical(oldWidget.model, widget.model)) {
@@ -920,6 +965,9 @@ class _ChatPaneState extends State<ChatPane> {
     final isGroup = model.conversations.any(
       (item) => item.id == conversationId && item.kind == 'group',
     );
+    final stickyBinding = isGroup
+        ? null
+        : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
     final chatActions = <Widget>[
       if (isGroup)
         IconButton(
@@ -1028,6 +1076,12 @@ class _ChatPaneState extends State<ChatPane> {
         ),
         const Divider(height: 1),
         ?widget.avatar,
+        if (stickyBinding != null)
+          StickyChatBanner(
+            binding: stickyBinding,
+            revision: _stickyBannerRevision + widget.openRevision,
+            visible: widget.visible,
+          ),
         if (showVoice && model.assistantVoiceNotice != null)
           Padding(
             key: const Key('assistant-voice-notice'),

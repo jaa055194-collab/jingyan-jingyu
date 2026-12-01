@@ -242,7 +242,8 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
               '待决 ${snapshot.total} 项 · '
               '档案 ${snapshot.counts[InboxItemType.aboutMe] ?? 0} · '
               '日记 ${snapshot.counts[InboxItemType.diaryShare] ?? 0} · '
-              '候选约定 ${snapshot.counts[InboxItemType.commitmentCandidate] ?? 0}',
+              '候选约定 ${snapshot.counts[InboxItemType.commitmentCandidate] ?? 0} · '
+              '便利贴 ${snapshot.counts[InboxItemType.stickyCandidate] ?? 0}',
               key: const Key('inbox-counts'),
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
@@ -345,6 +346,18 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
       final parsed = DateTime.tryParse(detail);
       if (parsed != null) return '约定时间：${formatCompanionMoment(parsed)}';
     }
+    if (item.type == InboxItemType.stickyCandidate) {
+      final kind = switch (item.stickyKind) {
+        'todo' => '待办',
+        'promise' => '承诺',
+        'link' => '链接',
+        'idea' => '想法',
+        _ => '便利贴',
+      };
+      return item.stickyDueAt == null
+          ? kind
+          : '$kind · 到期：${formatCompanionMoment(item.stickyDueAt!)}';
+    }
     return detail;
   }
 
@@ -352,6 +365,7 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
     InboxItemType.aboutMe => '同意修改',
     InboxItemType.diaryShare => '让她给我看',
     InboxItemType.commitmentCandidate => '确认约定',
+    InboxItemType.stickyCandidate => '确认便利贴',
   };
 }
 
@@ -367,6 +381,7 @@ class _InboxTypePill extends StatelessWidget {
       InboxItemType.aboutMe => '档案提议',
       InboxItemType.diaryShare => '日记分享',
       InboxItemType.commitmentCandidate => '约定候选',
+      InboxItemType.stickyCandidate => '便利贴候选',
     };
     return Container(
       padding: const EdgeInsets.symmetric(

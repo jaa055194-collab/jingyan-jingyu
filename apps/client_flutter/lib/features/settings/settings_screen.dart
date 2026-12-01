@@ -402,22 +402,90 @@ class SettingsScreen extends StatelessWidget {
     final runtime = shell is ClientRuntime ? shell : null;
     final connection = runtime?.connection;
     final sessionBound = shell.authenticated && !shell.locked;
-    final canRead = sessionBound && connection != null;
+    // A retained connection object can outlive connectivity. Offline runtime
+    // must read its encrypted own-AI snapshot, never issue a network refresh.
+    final canReadNetwork =
+        sessionBound && connection != null && (runtime?.online ?? true);
     final cache = runtime == null ? null : CompanionCache(runtime.storage);
-    final companionApi = canRead
+    final companionApi = canReadNetwork
         ? CompanionApi(connection, cache: cache)
         : null;
-    final ownAiApi = canRead ? OwnAiApi(connection) : null;
+    final ownAiApi = canReadNetwork ? OwnAiApi(connection) : null;
+    final cachedOwnAi = <OwnedAiAccount>[
+      if (runtime != null)
+        for (final ai in runtime.ownAiAccounts)
+          if (!ai.disabled)
+            OwnedAiAccount(
+              accountId: ai.accountId,
+              displayName: ai.displayName,
+              disabled: ai.disabled,
+            ),
+    ];
+    Future<List<OwnedAiAccount>> loadOwnedAi() async {
+      // The runtime-restored directory is the offline authority. A network
+      // refresh is attempted only online and only replaces a successful read;
+      // offline or failed reads keep the encrypted snapshot, including an
+      // honest empty list instead of a failed state.
+      if (runtime != null) {
+        if (runtime.online && ownAiApi != null) {
+          try {
+            return await ownAiApi.list();
+          } catch (_) {
+            return cachedOwnAi;
+          }
+        }
+        return cachedOwnAi;
+      }
+      if (ownAiApi != null) {
+        try {
+          return await ownAiApi.list();
+        } catch (_) {
+          if (cachedOwnAi.isNotEmpty) return cachedOwnAi;
+          rethrow;
+        }
+      }
+      return cachedOwnAi;
+    }
+
+    final stickyContext = runtime?.ownAiSessionContext;
+    final stickyOwner = runtime?.connectedAccountId;
+    bool stickySessionActive(String aiAccountId) =>
+        runtime?.stickySessionActive(
+          aiAccountId,
+          expectedContext: stickyContext,
+          expectedAccount: stickyOwner,
+        ) ??
+        false;
+
+    bool sessionActive() {
+      if (!sessionBound) return false;
+      final activeRuntime = runtime;
+      if (activeRuntime == null) return true;
+      return activeRuntime.authenticated &&
+          !activeRuntime.locked &&
+          activeRuntime.connectedAccountId == stickyOwner &&
+          activeRuntime.ownAiSessionContext == stickyContext;
+    }
+
     final sessionChanges = sessionBound ? runtime : null;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CompanionHomeScreen(
-          api: companionApi,
-          loadOwnedAi: ownAiApi?.list,
-          sessionContext: sessionChanges == null
-              ? null
-              : () => runtime!.ownAiSessionContext,
-          sessionChanges: sessionChanges,
+        builder: (_) => JySessionDismiss(
+          active: sessionActive,
+          changes: sessionChanges,
+          child: CompanionHomeScreen(
+            api: companionApi,
+            loadOwnedAi: runtime != null || ownAiApi != null
+                ? loadOwnedAi
+                : null,
+            stickyRepositoryFor: runtime?.stickyRepositoryFor,
+            stickyActionsFor: runtime?.stickyApiFor,
+            stickySessionActive: runtime == null ? null : stickySessionActive,
+            sessionContext: sessionChanges == null
+                ? null
+                : () => runtime!.ownAiSessionContext,
+            sessionChanges: sessionChanges,
+          ),
         ),
       ),
     );
