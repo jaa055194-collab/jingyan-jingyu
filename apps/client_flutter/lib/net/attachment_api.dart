@@ -59,13 +59,12 @@ class AttachmentMetadata {
         'extractionStatus',
         'createdAt',
       };
-      if (json.containsKey('extractedText')) {
-        // The host may include decrypted text for owners; this adapter is
-        // metadata-only and never parses or transports that field.
-        throw const FormatException();
-      }
-      if (json.length != keys.length ||
-          json.keys.any((key) => !keys.contains(key))) {
+      // Older hosts always include decrypted text for owners. Ignore that one
+      // field without reading or retaining it; every metadata field remains
+      // strict and any other unexpected key is still rejected.
+      final metadataKeys = json.keys.where((key) => key != 'extractedText');
+      if (metadataKeys.length != keys.length ||
+          metadataKeys.any((key) => !keys.contains(key))) {
         throw const FormatException();
       }
       final conversation = json['conversationId'];
@@ -283,6 +282,7 @@ class AttachmentApi {
       final json = await connection.request(
         'GET',
         path,
+        query: const {'includeExtractedText': 'false'},
         retryAuthentication: retryAuthentication,
       );
       return AttachmentMetadata.fromJson(json);

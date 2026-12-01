@@ -166,6 +166,37 @@ void main() {
       expect(res.status, 200);
     });
 
+    test('Android 可匿名读取宿主协议与已装配功能模块', () async {
+      final res = await host.pipeline.handle(
+        HostRequest(method: 'GET', path: Routes.hostCompatibility),
+      );
+      expect(res.status, 200);
+      expect(res.json, isA<Map<String, Object?>>());
+      final metadata = res.json as Map<String, Object?>;
+      expect(metadata.keys, {'hostVersion', 'protocolVersion', 'modules'});
+      expect(metadata['hostVersion'], '0.1.0');
+      expect(metadata['protocolVersion'], protocolVersion);
+      expect(metadata['modules'], isA<List<Object?>>());
+      final modules = metadata['modules'] as List<Object?>;
+      expect(
+        modules,
+        containsAll(<String>[
+          'accounts',
+          'messages',
+          'social',
+          'group_tools',
+          'voice',
+          'voice_sessions',
+          'moments',
+          'world',
+          'companion',
+          'sticky_notes',
+        ]),
+      );
+      expect(metadata, isNot(contains('services')));
+      expect(metadata, isNot(contains('isHostMachine')));
+    });
+
     test('host 信息只给管理员且管理响应不包含消息正文', () async {
       const secretBody = 'private message body excluded from admin metadata';
       final sent = await host.pipeline.handle(

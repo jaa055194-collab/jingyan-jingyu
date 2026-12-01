@@ -1257,6 +1257,31 @@ void main() {
       expect(ownerGet.status, 200);
       expect((ownerGet.json! as Map)['extractedText'], 'http text');
 
+      final metadataOnlyGet = await pipeline.handle(
+        HostRequest(
+          method: 'GET',
+          path: attachmentPath(attachmentId),
+          query: const {'includeExtractedText': 'false'},
+          headers: {'test-account': owner},
+        ),
+      );
+      expect(metadataOnlyGet.status, 200);
+      expect(
+        (metadataOnlyGet.json! as Map).containsKey('extractedText'),
+        isFalse,
+      );
+      expect(metadataOnlyGet.encodeBody(), isNot(contains('http text')));
+
+      final invalidMetadataOption = await pipeline.handle(
+        HostRequest(
+          method: 'GET',
+          path: attachmentPath(attachmentId),
+          query: const {'includeExtractedText': '1'},
+          headers: {'test-account': owner},
+        ),
+      );
+      expect(invalidMetadataOption.status, 400);
+
       final memberGet = await pipeline.handle(
         HostRequest(
           method: 'GET',
