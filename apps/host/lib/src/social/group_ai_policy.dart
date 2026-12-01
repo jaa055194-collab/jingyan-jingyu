@@ -6,14 +6,17 @@ import '../storage/database.dart';
 class GroupAiSettings {
   const GroupAiSettings({
     required this.dailyCap,
-    this.minInterval = const Duration(seconds: 30),
+    Duration? minInterval,
     this.maxPerRound = 1,
     this.autonomousInterjection = false,
     this.interjectionGap = const Duration(minutes: 10),
     this.hosting = false,
-  });
+  }) : minInterval = minInterval ?? const Duration(seconds: 30),
+       _minIntervalProvided = minInterval != null;
 
+  /// Group-shared baseline. Explicit owner updates require at least 30 seconds.
   final Duration minInterval;
+  final bool _minIntervalProvided;
   final int maxPerRound;
   final int dailyCap;
   final bool autonomousInterjection;
@@ -64,7 +67,7 @@ class GroupAiPolicy {
   }
 
   bool _validSettings(GroupAiSettings s) =>
-      s.minInterval >= Duration.zero &&
+      s.minInterval >= const Duration(seconds: 30) &&
       s.maxPerRound >= 1 &&
       s.dailyCap >= 0 &&
       s.interjectionGap >= Duration.zero;
@@ -136,15 +139,17 @@ class GroupAiPolicy {
       });
 
   /// Group owner controls shared cap, round limit, hosting, and autonomous mode.
-  /// AI-owner interval overrides are stored separately and preserved.
+  /// AI-owner interval overrides are stored separately and preserved. An explicit
+  /// [GroupAiSettings.minInterval] updates the group-shared baseline in this same
+  /// transaction; legacy callers that omit it preserve the stored value, or 30s
+  /// for a new row. [afterUpdate] receives the stored readback before commit so
+  /// consumers can keep their audit and response verification atomic with it.
   Future<Result<void>> updateSettings(
     ConversationId group,
-    GroupAiSettings settings,
-  ) => _db.transaction((tx) async {
-    // Group-owner updates cannot change the AI-owner interval field.
-    if (!_validId(group.value) ||
-        !_validSettings(settings) ||
-        settings.minInterval != const Duration(seconds: 30)) {
+    GroupAiSettings settings, {
+    Future<void> Function(Tx tx, GroupAiSettings settings)? afterUpdate,
+  }) => _db.transaction((tx) async {
+    if (!_validId(group.value) || !_validSettings(settings)) {
       return _invalid();
     }
     if (!await _groupOwner(tx, group.value)) return _forbidden();
@@ -152,7 +157,9 @@ class GroupAiPolicy {
       'SELECT min_interval_ms,hosting FROM group_ai_settings WHERE group_id=?',
       [group.value],
     );
-    final interval = old.isEmpty
+    final interval = settings._minIntervalProvided
+        ? settings.minInterval.inMilliseconds
+        : old.isEmpty
         ? _defaultIntervalMs
         : old.single['min_interval_ms'] as int;
     final turnedOff =
@@ -162,8 +169,9 @@ class GroupAiPolicy {
     await tx.execute(
       '''INSERT INTO group_ai_settings
       (group_id,min_interval_ms,max_per_round,daily_cap,autonomous_interjection,interjection_gap_ms,hosting,updated_at)
-      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET max_per_round=excluded.max_per_round,
-      daily_cap=excluded.daily_cap,autonomous_interjection=excluded.autonomous_interjection,
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET min_interval_ms=excluded.min_interval_ms,
+      max_per_round=excluded.max_per_round,daily_cap=excluded.daily_cap,
+      autonomous_interjection=excluded.autonomous_interjection,
       interjection_gap_ms=excluded.interjection_gap_ms,hosting=excluded.hosting,updated_at=excluded.updated_at''',
       [
         group.value,
@@ -176,6 +184,13 @@ class GroupAiPolicy {
         _clock.now().toUtc().millisecondsSinceEpoch,
       ],
     );
+    if (afterUpdate != null) {
+      final stored = await tx.query(
+        'SELECT * FROM group_ai_settings WHERE group_id=?',
+        [group.value],
+      );
+      await afterUpdate(tx, _readSettings(stored.single));
+    }
     return const Ok(null);
   });
 
