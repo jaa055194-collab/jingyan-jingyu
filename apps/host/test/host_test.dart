@@ -271,6 +271,13 @@ void main() {
         'creative_reports',
         'creative_radio',
         'time_capsules',
+        'canvas',
+        'voicemail',
+        'mood',
+        'hosting',
+        'gifts',
+        'museum',
+        'theater',
         'lifecycle',
       ]);
       final metadata = await host.pipeline.handle(
