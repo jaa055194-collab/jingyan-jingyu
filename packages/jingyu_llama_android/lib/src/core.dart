@@ -115,6 +115,11 @@ class JingyuLlamaCore {
   }
 
   Future<void> stop() async {
+    final active = _active;
+    final loading = _loadOperation;
+    // An idle close is a no-op: never arm native cancellation for the next job.
+    if (active == null && loading == null) return;
+
     JingyuLlamaException? signalFailure;
     try {
       _native.stop();
@@ -123,13 +128,20 @@ class JingyuLlamaCore {
     }
 
     JingyuLlamaException? joinFailure;
-    final active = _active;
     if (active != null) {
       try {
         _checkCode((await active).code);
       } on Object catch (error) {
         final sanitized = _sanitize(error);
         if (sanitized.code != 3) joinFailure = sanitized;
+      }
+    }
+    if (loading != null) {
+      try {
+        _checkCode(await loading);
+      } on Object catch (error) {
+        final sanitized = _sanitize(error);
+        if (sanitized.code != 3) joinFailure ??= sanitized;
       }
     }
 

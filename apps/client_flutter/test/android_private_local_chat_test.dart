@@ -1,7 +1,8 @@
 import 'package:client_flutter/app/android_private_ai_chat_controller.dart';
+import 'package:client_flutter/features/chat/android_private_ai_screen.dart';
 import 'package:client_flutter/features/model_center/android_local_model_controller.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test(
@@ -23,6 +24,78 @@ void main() {
       expect(fixture.remoteCalls, 0);
       expect(chat.exchanges.single.assistant, 'local reply');
       expect(chat.localOnlyAt(0), isTrue);
+    },
+  );
+
+  test('restart resolves persisted local intent before using saved remote config', () async {
+    // Break caught: choosing remote before asynchronous selection restoration.
+    final backend = _FakeLocalBackend(selected: false);
+    final fixture = _Fixture(backend: backend);
+    final configured = fixture.open();
+    await configured.initialize();
+    await configured.loadHostProfile();
+    expect(
+      await configured.configure(
+        endpoint: 'https://remote.example/v1/chat/completions',
+        model: 'remote-model',
+        apiKey: 'remote-key',
+      ),
+      isTrue,
+    );
+    configured.dispose();
+
+    backend.selected = false;
+    backend.onEnsure = () async {
+      backend.selected = true;
+    };
+    final reopened = fixture.open();
+    addTearDown(reopened.dispose);
+    await reopened.initialize();
+
+    expect(await reopened.send('after-restart'), isTrue);
+    expect(backend.ensureCalls, 3);
+    expect(backend.calls, 1);
+    expect(fixture.remoteCalls, 0);
+  });
+
+  testWidgets(
+    'reopened zero-config screen enables send after local restoration',
+    (tester) async {
+      // Break caught: the UI gate staying disabled even though send would restore local.
+      final backend = _FakeLocalBackend(selected: false);
+      final fixture = _Fixture(backend: backend);
+      final first = fixture.open();
+      await first.initialize();
+      await first.loadHostProfile();
+      first.dispose();
+
+      backend.onEnsure = () async {
+        backend.selected = true;
+      };
+      final reopened = fixture.open();
+      addTearDown(reopened.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: AndroidPrivateAiScreen(chat: reopened)),
+      );
+      await reopened.initialize();
+      await tester.pumpAndSettle();
+
+      expect(reopened.localConfigured, isTrue);
+      await tester.enterText(
+        find.byKey(const Key('private-ai-draft')),
+        'hello after restart',
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('private-ai-send')))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.byKey(const Key('private-ai-send')));
+      await tester.pumpAndSettle();
+      expect(backend.calls, 1);
+      expect(fixture.remoteCalls, 0);
     },
   );
 
@@ -95,9 +168,17 @@ final class _Fixture {
 final class _FakeLocalBackend implements DeviceLocalChatBackend {
   _FakeLocalBackend({required this.selected, this.fail = false});
 
-  final bool selected;
+  bool selected;
   final bool fail;
   var calls = 0;
+  var ensureCalls = 0;
+  Future<void> Function()? onEnsure;
+
+  @override
+  Future<void> ensureReady() async {
+    ensureCalls++;
+    await onEnsure?.call();
+  }
 
   @override
   bool get isSelected => selected;

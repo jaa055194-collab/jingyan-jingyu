@@ -24,6 +24,8 @@ typedef LocalModelResources = ({
 abstract interface class DeviceLocalChatBackend {
   bool get isSelected => false;
 
+  Future<void> ensureReady();
+
   Future<String?> replyIfLocal({
     required String persona,
     required String text,
@@ -48,6 +50,9 @@ final class DisabledDeviceLocalChatBackend implements DeviceLocalChatBackend {
 
   @override
   bool get isSelected => false;
+
+  @override
+  Future<void> ensureReady() async {}
 
   @override
   Future<String?> replyIfLocal({
@@ -299,6 +304,7 @@ final class AndroidLocalModelController extends AndroidLocalModelPort
     if (!_initialized || !_begin()) return;
     var selectionCleared = false;
     try {
+      await _engine.cancel();
       await _store.clearSelection();
       await _refresh();
       selectionCleared = true;
@@ -321,6 +327,7 @@ final class AndroidLocalModelController extends AndroidLocalModelPort
     var selectionCleared = false;
     var weightRemoved = false;
     try {
+      await _engine.cancel();
       await _refresh();
       if (_state?.selected == true) {
         await _store.clearSelection();
@@ -351,6 +358,14 @@ final class AndroidLocalModelController extends AndroidLocalModelPort
       await _refresh();
     } on Object {
       // Preserve the original sanitized action failure.
+    }
+  }
+
+  @override
+  Future<void> ensureReady() async {
+    await initialize();
+    if (!_initialized || _state == null) {
+      throw const LocalModelChatUnavailable();
     }
   }
 

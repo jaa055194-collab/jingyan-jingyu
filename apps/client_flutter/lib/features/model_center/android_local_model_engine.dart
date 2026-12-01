@@ -383,10 +383,11 @@ final class LlamaLocalModelEngine {
   }
 
   Future<void> unload() async {
-    if (_disposed || _loaded == null) return;
+    if (_disposed) return;
     if (_busy) {
       throw const LocalModelEngineException(LocalModelEngineFailure.busy);
     }
+    if (_loaded == null) return;
     _busy = true;
     try {
       await _adapter?.dispose();

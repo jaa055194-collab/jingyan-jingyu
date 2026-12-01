@@ -9,6 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _Chat extends AndroidPrivateAiChatPort {
+  static const _local = bool.fromEnvironment('CAPTURE_LOCAL');
+
+  @override
+  bool get localConfigured => _local;
   @override
   String get aiName => '小鲸';
   @override
@@ -77,7 +81,7 @@ Future<void> _loadFonts() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('capture real private AI screen after offline changes', (
+  testWidgets('capture real private AI screen in selected routing mode', (
     tester,
   ) async {
     await _loadFonts();

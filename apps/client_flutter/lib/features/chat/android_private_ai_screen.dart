@@ -260,7 +260,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
         children: [
           const Text('这是 Android 专属的本人 AI 私聊：只与你自己已登记的 AI 对话，不进入群聊，也不会发给其他人。'),
           const SizedBox(height: 8),
-          const Text('模型请求由手机直接发往你填写的模型服务；本机不运行大模型，需要网络访问该服务。宿主离线时仍可发送。'),
+          Text(_providerDisclosureFor(_chat)),
           const SizedBox(height: 8),
           const Text(
             'API 密钥只在本机加密保存。本机保留最近 48 轮；仅本机记录超额时移除较早项，待同步记录不会自动移除。开启同步即同意上传当前对话记录，不含密钥。',
@@ -392,7 +392,9 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
     final notice = _chat.notice ?? _localNotice;
     final theme = Theme.of(context);
     final name = _nonEmpty(_chat.aiName) ?? '我的 AI';
-    final model = _nonEmpty(_chat.model) ?? '未配置';
+    final model = _chat.localConfigured
+        ? '手机本机模型'
+        : _nonEmpty(_chat.model) ?? '未配置';
     final persona = _personaLabel(_chat);
     final reason = _blockReason;
     return Scaffold(
