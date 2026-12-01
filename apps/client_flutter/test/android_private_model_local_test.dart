@@ -137,6 +137,9 @@ final class _FakeLocalBackend implements DeviceLocalChatBackend {
   bool get isSelected => selected;
 
   @override
+  Future<void> ensureReady() async {}
+
+  @override
   Future<String?> replyIfLocal({
     required String persona,
     required String text,

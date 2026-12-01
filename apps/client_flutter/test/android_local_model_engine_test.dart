@@ -184,6 +184,35 @@ void main() {
     expect('current'.allMatches(prompt).length, 1);
   });
 
+  test('unload during a pending load is refused and no load commits afterward', () async {
+    // Break caught: treating no committed model as permission to delete/unload.
+    final adapter = _FakeAdapter();
+    adapter.loadGate = Completer<void>();
+    final engine = LlamaLocalModelEngine(
+      root: temp,
+      adapterFactory: () => adapter,
+    );
+    final file = await model();
+    final loading = engine.load(file, contextSize: 2048, threads: 4);
+    await adapter.loadStarted.future;
+
+    await expectLater(
+      engine.unload(),
+      throwsA(
+        isA<LocalModelEngineException>().having(
+          (e) => e.kind,
+          'kind',
+          LocalModelEngineFailure.busy,
+        ),
+      ),
+    );
+    await engine.cancel();
+    adapter.loadGate!.complete();
+    await expectLater(loading, throwsA(isA<LocalModelEngineException>()));
+    expect(engine.isLoaded, isFalse);
+    await engine.dispose();
+  });
+
   test('cancellation during native load prevents a later generation', () async {
     // Break caught: closing during load still starting inference after the caller left.
     final adapter = _FakeAdapter();

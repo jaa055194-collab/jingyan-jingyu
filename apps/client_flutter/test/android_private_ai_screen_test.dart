@@ -33,6 +33,8 @@ class _Chat extends AndroidPrivateAiChatPort {
   @override
   bool initialized = true;
   @override
+  bool localConfigured = false;
+  @override
   String? model;
   @override
   String? endpoint;
@@ -218,6 +220,26 @@ void main() {
       expect(find.textContaining('社交等级：L3'), findsOneWidget);
       expect(find.text('本机直连不运行宿主的问候或主动联系。'), findsOneWidget);
       expect(chat.profileReads, 0);
+    },
+  );
+
+  testWidgets(
+    'saved remote model plus local selection keeps header and welcome local',
+    (tester) async {
+      final chat = _Chat()..localConfigured = true;
+      await _open(tester, chat);
+      expect(find.textContaining('手机本机模型'), findsWidgets);
+      expect(find.textContaining('reef/chat-v3'), findsNothing);
+
+      await _menu(tester, 'welcome');
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('只在手机内置 llama.cpp'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('本机不运行大模型'), findsNothing);
     },
   );
 

@@ -126,9 +126,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   @override
   bool get localConfigured => isCurrent && _deviceLocal.isSelected;
   @override
-  String? get model => isCurrent
-      ? _saved.model ?? (_deviceLocal.isSelected ? '手机本机模型' : null)
-      : null;
+  String? get model =>
+      isCurrent ? (_deviceLocal.isSelected ? '手机本机模型' : _saved.model) : null;
   @override
   String? get endpoint => isCurrent ? _saved.endpoint : null;
   @override
@@ -227,6 +226,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         if (json != null) {
           _saved = _PrivateAiRecord.decode(json, _parseEndpoint);
         }
+        await _deviceLocal.ensureReady();
+        if (!isCurrent) return false;
         _initialized = true;
         return true;
       },
@@ -323,6 +324,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   @override
   Future<bool> send(String text) async {
     final sent = await _action(() async {
+      await _deviceLocal.ensureReady();
+      if (!isCurrent) return false;
       final record = _saved;
       final url = record.endpoint;
       final model = record.model;

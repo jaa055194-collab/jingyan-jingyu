@@ -18,7 +18,6 @@ void main() {
 
       expect(await generated, 'generated text');
       expect(native.calls, <Object>[
-        'stop',
         const LoadCall('model.gguf', 4096, 6),
         const GenerateCall('complete prompt', 42),
       ]);
@@ -63,6 +62,48 @@ void main() {
       await generatedError;
       expect(stopped, isTrue);
       expect(native.unloadCount, 0);
+    });
+
+    test('idle stop is a no-op and cannot poison a later generation', () async {
+      final native = FakeNative();
+      final llama = JingyuLlamaCore(native);
+      await llama.load(modelPath: 'model.gguf');
+      final initialStops = native.calls.where((call) => call == 'stop').length;
+
+      await llama.stop();
+      expect(native.calls.where((call) => call == 'stop').length, initialStops);
+
+      final generated = llama.generate(prompt: 'after idle close');
+      native.finishGenerate(const LlamaGenerationResult(0, 'ok'));
+      expect(await generated, 'ok');
+    });
+
+    test('a second idle stop after cancellation cannot poison retry', () async {
+      final native = FakeNative();
+      final llama = JingyuLlamaCore(native);
+      await llama.load(modelPath: 'model.gguf');
+      final first = llama.generate(prompt: 'first');
+      final firstError = expectLater(
+        first,
+        throwsA(isA<JingyuLlamaException>()
+            .having((error) => error.code, 'code', 3)),
+      );
+      final stopping = llama.stop();
+      native.finishGenerate(const LlamaGenerationResult(3, ''));
+      await stopping;
+      await firstError;
+
+      final stopsBeforeIdle =
+          native.calls.where((call) => call == 'stop').length;
+      await llama.stop();
+      expect(
+        native.calls.where((call) => call == 'stop').length,
+        stopsBeforeIdle,
+      );
+
+      final retry = llama.generate(prompt: 'retry');
+      native.finishGenerate(const LlamaGenerationResult(0, 'recovered'));
+      expect(await retry, 'recovered');
     });
 
     test('stop joins but does not hide a non-cancellation failure', () async {

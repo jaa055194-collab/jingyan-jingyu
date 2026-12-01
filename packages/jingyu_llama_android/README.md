@@ -32,9 +32,11 @@ class JingyuLlama {
 `load`, `generate`, and native unload run synchronously inside `Isolate.run`.
 `generate` returns one complete UTF-8 string. Only one generation can be active
 per instance; the native operation lock also rejects cross-instance concurrency.
-`stop` sets the native atomic stop flag and then awaits the tracked native
-future. It swallows only sanitized cancellation code 3. `dispose` performs the
-same stop/join and unloads only after native generation has terminated.
+`stop` sets the native atomic stop flag only when a load or generation is active,
+then awaits the tracked native future. Idle stop is a no-op, so closing a private
+chat route cannot poison the next reply. It swallows only sanitized cancellation
+code 3. `dispose` performs the same stop/join and unloads only after native
+generation has terminated.
 
 Failures throw `JingyuLlamaException`, whose `code` is the only detail:
 
