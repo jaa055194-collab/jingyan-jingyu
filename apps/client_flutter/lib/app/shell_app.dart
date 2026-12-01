@@ -14,6 +14,7 @@ import 'shell_view_model.dart';
 import 'voice_media.dart';
 import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/world/street3d_android_surface.dart';
@@ -621,6 +622,9 @@ class _ShellHomeState extends State<_ShellHome> {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 720;
       final model = widget.model;
+      final plugins = model is ClientRuntime && model.pluginControllerReady
+          ? model.pluginController
+          : null;
       final activity = model.foregroundMessageActivity;
       final showChat = destination == 0 && mobileChat && !settings;
       final chatActive = destination == 0 && !settings;
@@ -653,6 +657,7 @@ class _ShellHomeState extends State<_ShellHome> {
                       padding: EdgeInsets.zero,
                       child: ChatPane(
                         model: model,
+                        plugins: plugins,
                         openRevision: _chatOpenRevision,
                         avatar: _chatAvatar(active: chatVisible),
                         visible: chatVisible,
@@ -673,6 +678,7 @@ class _ShellHomeState extends State<_ShellHome> {
                   offstage: !mobileChat,
                   child: ChatPane(
                     model: model,
+                    plugins: plugins,
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
                     visible: chatVisible,
@@ -711,9 +717,7 @@ class _ShellHomeState extends State<_ShellHome> {
       final otherContent = settings
           ? SettingsScreen(
               model: model,
-              plugins: model is ClientRuntime && model.pluginControllerReady
-                  ? model.pluginController
-                  : null,
+              plugins: plugins,
               onBack: () => setState(() {
                 widget.navigation.advance();
                 settings = false;
@@ -737,6 +741,14 @@ class _ShellHomeState extends State<_ShellHome> {
         children: [
           Offstage(offstage: !chatActive, child: chatRoot),
           if (!chatActive && otherContent != null) otherContent,
+          if (plugins != null)
+            Positioned(
+              left: wide ? null : JySpace.lg,
+              right: JySpace.lg,
+              bottom: JySpace.lg,
+              width: wide ? 360 : null,
+              child: PluginSlotView(controller: plugins, slot: 'shell.overlay'),
+            ),
         ],
       );
       // System back steps out of the shell's own levels before leaving the
@@ -799,23 +811,56 @@ class _ShellHomeState extends State<_ShellHome> {
                     child: JySlab(
                       key: const Key('shell-nav-board'),
                       padding: EdgeInsets.zero,
-                      child: NavigationRail(
-                        backgroundColor: Colors.transparent,
-                        labelType: NavigationRailLabelType.all,
-                        selectedIndex: destination,
-                        onDestinationSelected: (value) => setState(() {
-                          widget.navigation.advance();
-                          destination = value;
-                          settings = false;
-                        }),
-                        destinations: [
-                          for (var i = 0; i < labels.length; i++)
-                            NavigationRailDestination(
-                              icon: Icon(icons[i]),
-                              selectedIcon: Icon(iconsSelected[i]),
-                              label: Text(labels[i]),
-                            ),
-                        ],
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([model, ?plugins]),
+                        builder: (context, _) {
+                          final showPluginEntries =
+                              plugins != null &&
+                              plugins.slots
+                                  .contributionsFor('shell.sidebar.entry')
+                                  .isNotEmpty;
+                          return Stack(
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: showPluginEntries ? 160 : 0,
+                                ),
+                                child: NavigationRail(
+                                  backgroundColor: Colors.transparent,
+                                  labelType: NavigationRailLabelType.all,
+                                  selectedIndex: destination,
+                                  onDestinationSelected: (value) =>
+                                      setState(() {
+                                        widget.navigation.advance();
+                                        destination = value;
+                                        settings = false;
+                                      }),
+                                  destinations: [
+                                    for (var i = 0; i < labels.length; i++)
+                                      NavigationRailDestination(
+                                        icon: Icon(icons[i]),
+                                        selectedIcon: Icon(iconsSelected[i]),
+                                        label: Text(labels[i]),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (showPluginEntries)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  height: 160,
+                                  child: SingleChildScrollView(
+                                    child: PluginSlotView(
+                                      controller: plugins,
+                                      slot: 'shell.sidebar.entry',
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),

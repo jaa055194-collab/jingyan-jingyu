@@ -14,6 +14,7 @@ import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import 'plugin_compatibility.dart';
+import 'plugin_config_schema.dart';
 import 'plugin_loader.dart';
 
 /// 插件安装来源。
@@ -769,7 +770,70 @@ class PluginManager {
     return _success(existing.bundleId);
   }
 
-  /// 写入插件配置（必须是 JSON 可序列化对象）。
+  /// Read a bundle's persisted configuration without exposing mutable state.
+  Map<String, Object?> configFor(String bundleId) {
+    final existing = _findBundle(bundleId);
+    if (existing == null) return const <String, Object?>{};
+    return _state.config[existing.bundleId] ?? const <String, Object?>{};
+  }
+
+  /// Resolve the combined schema for a bundle. Null means free-form JSON config,
+  /// preserving compatibility with packages that declare no config schema.
+  PluginConfigSchema? configSchemaFor(String bundleId) {
+    final existing = _findBundle(bundleId);
+    if (existing == null) return null;
+    final schemas = <PluginConfigSchema>[];
+    for (final entry in existing.entries) {
+      final raw = entry.configSchemaJson;
+      if (raw != null) schemas.add(validatePluginConfigSchema(raw));
+    }
+    if (schemas.isEmpty) return null;
+    return PluginConfigSchema.combine(schemas);
+  }
+
+  /// Defaults declared by the bundle's schema, or an empty object without one.
+  Map<String, Object?> configDefaults(String bundleId) =>
+      configSchemaFor(bundleId)?.defaults ?? const <String, Object?>{};
+
+  /// Validate without saving. The same path is used by setConfig and the form.
+  Future<PluginInstallOutcome> validateConfig(
+    String bundleId,
+    Map<String, Object?> config,
+  ) async {
+    final existing = _findBundle(bundleId);
+    if (existing == null) {
+      return _failure(PluginManagerIssueCode.notFound, '未找到插件包 $bundleId');
+    }
+    final Map<String, Object?> frozen;
+    try {
+      frozen = _jsonObjectFromUser(config);
+      final schema = configSchemaFor(existing.bundleId);
+      if (schema != null) {
+        final issues = schema.validate(frozen);
+        if (issues.isNotEmpty) {
+          final issue = issues.first;
+          return _failure(
+            PluginManagerIssueCode.invalidState,
+            '配置不符合 schema：${issues.map((item) => '$item').join('；')}',
+            path: issue.path,
+          );
+        }
+      }
+    } on FormatException catch (error) {
+      return _failure(
+        PluginManagerIssueCode.invalidState,
+        '配置不是合法的 JSON 对象：${error.message}',
+      );
+    } on PluginConfigSchemaException catch (error) {
+      return _failure(
+        PluginManagerIssueCode.invalidState,
+        '已安装插件的配置 schema 不合法：$error',
+      );
+    }
+    return _success(existing.bundleId);
+  }
+
+  /// 写入插件配置（必须是 JSON 可序列化对象，并满足已声明 schema）。
   Future<PluginInstallOutcome> setConfig(
     String bundleId,
     Map<String, Object?> config,
@@ -788,6 +852,8 @@ class PluginManager {
         '配置不是合法的 JSON 对象：${error.message}',
       );
     }
+    final validation = await validateConfig(existing.bundleId, frozenConfig);
+    if (!validation.ok) return validation;
 
     final nextConfig = <String, Map<String, Object?>>{
       for (final entry in _state.config.entries) entry.key: entry.value,

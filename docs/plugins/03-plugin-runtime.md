@@ -13,14 +13,15 @@
 - **沙箱策略与能力桥**：每个插件独立 origin、固定 CSP、默认禁网；JSON-RPC 2.0 编解码、方法白名单 + scope 校验、消息大小/深度限制、限流、并发上限、调用超时与无正文审计。
 - **Android 页面运行（B1）**：`PluginWebLaunch` 把已校验 WebView 行映射为每 bundle 唯一的私有 HTTPS origin；`apps/client_flutter` 的 `jingyu/plugin_view` 平台视图只从已暂存目录加载，使用 `WebViewAssetLoader`、固定 CSP、禁网、禁下载/新窗口/定位/文件选择并阻断外链导航；页面通过 `JingyuPluginBridge` 接入既有 `PluginSandboxSession`。详见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
 - **版本边界与 inventory（B3a）**：bundle 可声明 `engines.jingyu` SemVer 范围；`loadPluginBundle` 与 `PluginManager` 在组合边界拒绝不兼容运行时；精确豁免需由上层显式传入。安装快照保留范围；`buildPluginInventory` 把启用、兼容性和包文件证据分开呈现。
+- **B2 宿主槽位与配置**：`PluginSlotRegistry` 校验 owner、handle、slot、kind、entry、props 与 cardinality；宿主在输入区、设置、侧栏、overlay 和页面入口渲染受限 WebView / 宿主组件。配置 schema 使用有界子集并在加载和保存时校验，详情页可生成表单。SDK 源文件与示例见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。
 
 ### 1.2 明确未实现（不得当作完整插件系统或 M11 验收）
 
 - **Windows WebView2 平台适配器**：Android 页面宿主已接入；Windows 端仍缺窗口宿主与同等的导航/下载/文件访问/设备权限拦截。
-- **宿主 UI slot 渲染层**：页面插件只能全屏显示；`ui.registerSlot` 尚不支持，会话/侧栏/设置等 slot 未渲染。
-- **配置自动表单、远程市场、安装源扩展、HMR 与动态生成插件**：安装 UI 和设备本地私有市场已有；B3a 只覆盖版本边界与 inventory，尚未实现私有 Git/tarball/HTTP 索引、安装日志/取消、热重载和“生成 → 确认 → 运行 → 回滚”。
+- **全量 DSH 槽位与消息卡片**：B2 仅实现 07 文档列出的六个宿主锚点；动态消息卡片尚未接到消息气泡。
+- **远程市场、安装源扩展、HMR 与动态生成插件**：B3a 只覆盖版本边界与 inventory；私有 Git/tarball/HTTP 索引、安装日志/取消、热重载和“生成 → 确认 → 运行 → 回滚”仍未实现。
+- **公开 npm SDK**：已提供仓库内零依赖 JS SDK / 类型 / 示例与本地 check/pack；不发布 npm、不访问 registry。
 - **真实签名**：当前只有 sha256 完整性校验，能发现包内容与预期哈希不一致，但不证明发布者身份。
-- **preset 组合、公开 JS SDK 包（`@jingyu/plugin-sdk`）**：已有桥协议常量、示例页面和包构建工具，但没有正式发布的 SDK 包。
 - `runtime: dart` 的宿主插件只完成描述、平台与依赖校验；**不提供进程隔离、源码审查或安装执行机制**。
 
 ### 1.3 残余风险（如实记录）

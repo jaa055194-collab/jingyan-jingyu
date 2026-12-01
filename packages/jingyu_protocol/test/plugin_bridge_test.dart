@@ -60,6 +60,7 @@ void main() {
       'storage.remove': 'storage',
       'storage.keys': 'storage',
       'ui.registerSlot': 'ui.slot',
+      'ui.unregisterSlot': 'ui.slot',
       'ui.setTitle': 'ui.chrome',
       'ui.close': 'ui.chrome',
       'ui.toast': 'ui.chrome',
@@ -109,7 +110,7 @@ void main() {
       'notification.action',
     ];
 
-    test('方法目录覆盖 v3 §5 全部 27 个方法且 scope 正确', () {
+    test('方法目录覆盖 v3 §5 与 B2 注销能力共 28 个方法且 scope 正确', () {
       expect(
         PluginBridgeApi.methods.map((method) => method.name).toSet(),
         expectedMethods.keys.toSet(),

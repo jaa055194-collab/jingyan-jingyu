@@ -82,10 +82,7 @@ void main() {
 
     expect(titles, <String>['Android 插件已运行']);
     expect(channel.sent.length, 2); // host.ready + success response
-    expect(
-      jsonDecode(channel.sent.last)['result'],
-      isNull,
-    );
+    expect(jsonDecode(channel.sent.last)['result'], isNull);
     await session.stop();
   });
 
@@ -138,9 +135,70 @@ void main() {
       await gateway.invoke(_call('storage.remove', {'key': 'theme'})),
       isTrue,
     );
-    expect(await gateway.invoke(_call('storage.get', {'key': 'theme'})), isNull);
+    expect(
+      await gateway.invoke(_call('storage.get', {'key': 'theme'})),
+      isNull,
+    );
     expect(writes.last, isEmpty);
   });
+
+  test(
+    'slot and config capabilities use owner registry and validated persistence',
+    () async {
+      final registry = PluginSlotRegistry();
+      final entry = LoadedPluginEntry(
+        id: 'jingyu.demo.plugin.main',
+        runtime: PluginRuntime.webview,
+        entry: 'index.html',
+        slots: const ['settings.section'],
+        permissions: const {'ui.slot', 'config'},
+      );
+      var saved = <String, Object?>{};
+      final gateway = PluginPageGateway(
+        bundleId: 'jingyu.demo.plugin',
+        pluginId: entry.id,
+        platform: 'android',
+        onTitle: (_) {},
+        onClose: () {},
+        onToast: (_) {},
+        slots: registry,
+        slotEntry: entry,
+        readConfig: () => saved,
+        writeConfig: (config) async {
+          saved = Map<String, Object?>.from(config);
+          return true;
+        },
+      );
+
+      final registered = await gateway.invoke(
+        _call('ui.registerSlot', const <String, Object?>{
+          'slot': 'settings.section',
+          'handle': 'settings-demo',
+          'kind': 'webview',
+          'entry': 'settings.html',
+          'title': '插件设置',
+        }),
+      ) as Map<String, Object?>;
+      expect(registered['handle'], 'settings-demo');
+      expect(registry.contributionsFor('settings.section'), hasLength(1));
+
+      await gateway.invoke(
+        _call('settings.write', const <String, Object?>{
+          'config': <String, Object?>{'mode': 'quiet'},
+        }),
+      );
+      expect(saved, <String, Object?>{'mode': 'quiet'});
+      expect(await gateway.invoke(_call('settings.read')), saved);
+
+      expect(
+        await gateway.invoke(
+          _call('ui.unregisterSlot', const {'handle': 'settings-demo'}),
+        ),
+        isTrue,
+      );
+      expect(registry.contributionsFor('settings.section'), isEmpty);
+    },
+  );
 
   test('unsupported host capabilities fail explicitly', () async {
     final gateway = PluginPageGateway(

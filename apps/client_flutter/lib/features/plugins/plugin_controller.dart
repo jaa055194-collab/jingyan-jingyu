@@ -32,7 +32,13 @@ class PluginController extends ChangeNotifier {
     this.packageFiles,
     this.packagePicker,
     this.runtime,
-  });
+    PluginSlotRegistry? slotRegistry,
+  }) : slots = slotRegistry ?? PluginSlotRegistry() {
+    slots.onChanged = _notify;
+  }
+
+  /// Host-owned registry for schema-driven and constrained WebView slots.
+  final PluginSlotRegistry slots;
 
   final PluginManager manager;
   final PrivatePluginMarket market;
@@ -100,6 +106,34 @@ class PluginController extends ChangeNotifier {
     return null;
   }
 
+  Map<String, Object?> configFor(String bundleId) =>
+      manager.configFor(bundleId);
+
+  Map<String, Object?> configDefaults(String bundleId) =>
+      manager.configDefaults(bundleId);
+
+  PluginConfigSchema? configSchemaFor(String bundleId) =>
+      manager.configSchemaFor(bundleId);
+
+  /// Save schema-validated bundle config and refresh every listening surface.
+  Future<PluginInstallOutcome> setConfig(
+    String bundleId,
+    Map<String, Object?> value,
+  ) async {
+    if (!canWrite) {
+      return const PluginInstallOutcome(
+        ok: false,
+        issue: PluginManagerIssue(
+          PluginManagerIssueCode.invalidState,
+          '插件状态不可读，未写入配置',
+        ),
+      );
+    }
+    final outcome = await manager.setConfig(bundleId, value);
+    if (outcome.ok) _notify();
+    return outcome;
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -121,8 +155,16 @@ class PluginController extends ChangeNotifier {
   }
 
   Future<PluginInstallOutcome> setEnabled(String bundleId, bool enabled) async {
+    final bundle = installedBundle(bundleId);
     final outcome = await manager.setEnabled(bundleId, enabled);
-    if (outcome.ok) _notify();
+    if (outcome.ok) {
+      if (!enabled && bundle != null) {
+        for (final entry in bundle.entries) {
+          await slots.endSession(entry.id);
+        }
+      }
+      _notify();
+    }
     return outcome;
   }
 
@@ -130,6 +172,11 @@ class PluginController extends ChangeNotifier {
     final bundle = installedBundle(bundleId);
     final outcome = await manager.uninstall(bundleId);
     if (outcome.ok) {
+      if (bundle != null) {
+        for (final entry in bundle.entries) {
+          await slots.endSession(entry.id);
+        }
+      }
       if (!_disposed && bundle != null && packageFiles != null) {
         try {
           await packageFiles!.deletePackage(bundle.sha256Hex);
@@ -301,6 +348,7 @@ class PluginController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    slots.dispose();
     super.dispose();
   }
 }

@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "title": "槽位示例配置",
+  "required": ["greeting"],
+  "properties": {
+    "greeting": {
+      "type": "string",
+      "title": "问候语",
+      "default": "你好",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "mode": {
+      "type": "string",
+      "title": "模式",
+      "default": "quiet",
+      "enum": ["quiet", "loud"]
+    },
+    "limit": {
+      "type": "integer",
+      "title": "展示次数",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 3
+    }
+  }
+}

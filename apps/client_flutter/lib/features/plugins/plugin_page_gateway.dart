@@ -18,6 +18,10 @@ class PluginPageGateway implements PluginSandboxGateway {
     required this.onToast,
     Map<String, String> initialStorage = const <String, String>{},
     this.onStorageChanged,
+    this.slots,
+    this.slotEntry,
+    this.readConfig,
+    this.writeConfig,
   }) : _storage = Map<String, String>.from(initialStorage);
 
   final String bundleId;
@@ -27,6 +31,10 @@ class PluginPageGateway implements PluginSandboxGateway {
   final VoidCallback onClose;
   final void Function(String message) onToast;
   final void Function(Map<String, String> values)? onStorageChanged;
+  final PluginSlotRegistry? slots;
+  final LoadedPluginEntry? slotEntry;
+  final Map<String, Object?> Function()? readConfig;
+  final Future<Object?> Function(Map<String, Object?> config)? writeConfig;
 
   final Map<String, String> _storage;
 
@@ -73,18 +81,51 @@ class PluginPageGateway implements PluginSandboxGateway {
       case 'storage.keys':
         return _storage.keys.toList(growable: false);
       case 'ui.registerSlot':
-        throw UnsupportedError(
-          '页面插件暂不支持 ui.registerSlot；宿主 UI slot 将在后续批次开放',
+        final registry = slots;
+        final entry = slotEntry;
+        if (registry == null || entry == null) {
+          throw UnsupportedError('当前页面宿主未接入 slot 注册表');
+        }
+        final registration = registry.register(
+          pluginId: pluginId,
+          bundleId: bundleId,
+          params: request.params,
+          policy: PluginSandboxPolicy.forEntry(
+            bundleId: bundleId,
+            entry: entry,
+          ),
+          entry: entry,
         );
+        return registration.toJson();
+      case 'ui.unregisterSlot':
+        final registry = slots;
+        if (registry == null) {
+          throw UnsupportedError('当前页面宿主未接入 slot 注册表');
+        }
+        return registry.unregister(
+          pluginId: pluginId,
+          handle: _requiredString(request.params, 'handle'),
+        );
+      case 'settings.read':
+        final reader = readConfig;
+        if (reader == null) throw UnsupportedError('当前页面宿主未接入配置存储');
+        return reader();
+      case 'settings.write':
+        final writer = writeConfig;
+        if (writer == null) throw UnsupportedError('当前页面宿主未接入配置存储');
+        final config = request.params['config'];
+        if (config is! Map) {
+          throw ArgumentError.value(config, 'config', '必须是 JSON 对象');
+        }
+        return writer(Map<String, Object?>.from(config));
       default:
         throw UnsupportedError(
-          '页面插件暂不支持宿主能力 ${request.method}；当前只开放 host/ui.chrome/storage',
+          '页面插件暂不支持宿主能力 ${request.method}；当前只开放 host/ui/storage/config',
         );
     }
   }
 
-  Map<String, String> get storage =>
-      Map<String, String>.unmodifiable(_storage);
+  Map<String, String> get storage => Map<String, String>.unmodifiable(_storage);
 
   static String _requiredString(Map<String, Object?> params, String key) {
     final value = params[key];

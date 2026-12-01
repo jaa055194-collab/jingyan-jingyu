@@ -155,8 +155,8 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
               const SizedBox(height: JySpace.sm),
               Text(
                 controller.canLaunchPlugins
-                    ? '插件在设备本地管理；Android 已可运行 WebView 页面插件，'
-                          '宿主 UI slot 与 Agent 扩展仍待接入。'
+                    ? '插件在设备本地管理；Android 已支持 WebView 页面、'
+                          '六个受限宿主 slot 与配置表单；Agent 扩展仍待接入。'
                     : '插件在设备本地管理；当前平台尚未接入运行适配器，'
                           '启用状态不代表插件已在运行。',
                 key: const Key('plugin-honest-note'),
@@ -247,13 +247,15 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
       source: PluginInstallSource.imported,
     );
     if (!context.mounted || installed != true) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(
-      controller.canLaunchPlugins
-          ? '已保存插件：$name（可在详情页启用后运行 WebView 页面）'
-          : '已保存插件：$name（本地安装完成，当前平台尚未接入运行适配器）',
-    )));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          controller.canLaunchPlugins
+              ? '已保存插件：$name（可在详情页启用后运行 WebView 页面）'
+              : '已保存插件：$name（本地安装完成，当前平台尚未接入运行适配器）',
+        ),
+      ),
+    );
   }
 }
 
