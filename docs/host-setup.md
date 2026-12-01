@@ -110,3 +110,9 @@ dart run tool/voice_smoke.dart --data-dir $data
 - 出站地址检查的唯一例外：只放行字面量 `127.0.0.1` + 当前 owner 已启用登记端口 + `/v1`；`localhost`、其它 `127.0.0.0/8`、`::1`、`https`、带 query/fragment、重定向一律拒绝。cloud 请求路径与既有 worker 完全不变。其他本机/内网地址仍按 NFR-05 拒绝。
 - 切换/卸载：切到本机模型时保存切换前的绑定作为 fallback；卸载会删除登记并回退 fallback，无 fallback 时清除绑定（状态明确显示未配置），不会留下坏绑定。
 - 已知限制：`installed` 只表示“已登记且 provider enabled”，不主动探活本机服务；本地路由当前操作该 owner 最早注册的 AI 档案（多 AI 后续扩展）；本机模型目录发现仍走云 worker 通道。
+
+## 6. 旧版「本机作服务器」与桌面状态脚本
+
+旧桌面一键启动/浏览器状态页可以保留，但要把它配置的 `hostLauncher` 指向当前宿主包，并继续沿用原数据目录。只升级 Android、继续运行第一期旧宿主快照，不会自动获得后续语音、群工具、朋友圈、陪伴和便利贴能力。重写前的非 Dart 旧栈不在兼容范围内。
+
+当前宿主可用 `GET /api/v1/host/compatibility` 匿名核对协议版本和已装配模块。旧宿主升级步骤、模块对照、HTTPS 要求及语音/图片/视频压力边界见[宿主与 Android 兼容性](host-android-compatibility.md)。
