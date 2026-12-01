@@ -470,7 +470,8 @@ final class DueReminder {
 enum InboxItemType {
   aboutMe('about_me'),
   diaryShare('diary_share'),
-  commitmentCandidate('commitment_candidate');
+  commitmentCandidate('commitment_candidate'),
+  stickyCandidate('sticky_candidate');
 
   const InboxItemType(this.wire);
 
@@ -495,6 +496,10 @@ final class InboxItem {
     this.detail,
     this.expiresAt,
     this.metadata = const <String, Object?>{},
+    this.stickyNoteId,
+    this.stickyKind,
+    this.stickyRevision,
+    this.stickyDueAt,
   });
 
   final String itemId;
@@ -505,6 +510,12 @@ final class InboxItem {
   final DateTime? expiresAt;
   final DateTime createdAt;
   final Map<String, Object?> metadata;
+
+  /// Strictly parsed `sticky_candidate` metadata; never inferred from the title.
+  final String? stickyNoteId;
+  final String? stickyKind;
+  final int? stickyRevision;
+  final DateTime? stickyDueAt;
 
   static InboxItem fromJson(Object? value) {
     if (value is! Map ||
@@ -529,6 +540,40 @@ final class InboxItem {
     if (expiresAt != null && expiresAt is! String) {
       throw const FormatException('收件箱响应无效');
     }
+    final metadata = rawMeta is Map
+        ? rawMeta.cast<String, Object?>()
+        : const <String, Object?>{};
+    String? stickyNoteId;
+    String? stickyKind;
+    int? stickyRevision;
+    DateTime? stickyDueAt;
+    if (type == InboxItemType.stickyCandidate) {
+      final noteId = metadata['noteId'];
+      final kind = metadata['kind'];
+      final revision = metadata['revision'];
+      final dueAt = metadata['dueAt'];
+      if (noteId is! String || kind is! String || revision is! int) {
+        throw const FormatException('便利贴候选信息无效');
+      }
+      try {
+        validateId(noteId, kind: 'sticky');
+      } on FormatException {
+        throw const FormatException('便利贴候选信息无效');
+      }
+      if (!const {'todo', 'promise', 'link', 'idea'}.contains(kind) ||
+          revision < 1 ||
+          (dueAt != null && dueAt is! String)) {
+        throw const FormatException('便利贴候选信息无效');
+      }
+      final parsedDue = dueAt is String ? DateTime.tryParse(dueAt) : null;
+      if (dueAt != null && (parsedDue == null || !parsedDue.isUtc)) {
+        throw const FormatException('便利贴候选到期时间无效');
+      }
+      stickyNoteId = noteId;
+      stickyKind = kind;
+      stickyRevision = revision;
+      stickyDueAt = parsedDue;
+    }
     return InboxItem(
       itemId: value['itemId'] as String,
       type: type,
@@ -537,9 +582,11 @@ final class InboxItem {
       detail: detail as String?,
       expiresAt: expiresAt is String ? DateTime.parse(expiresAt) : null,
       createdAt: DateTime.parse(value['createdAt'] as String),
-      metadata: rawMeta is Map
-          ? rawMeta.cast<String, Object?>()
-          : const <String, Object?>{},
+      metadata: metadata,
+      stickyNoteId: stickyNoteId,
+      stickyKind: stickyKind,
+      stickyRevision: stickyRevision,
+      stickyDueAt: stickyDueAt,
     );
   }
 }

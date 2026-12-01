@@ -144,6 +144,10 @@ import 'src/creative/creative_time.dart';
 import 'src/creative/capsules/time_capsule_service.dart';
 import 'src/creative/capsules/time_capsules_migration.dart';
 import 'src/creative/capsules/time_capsules_module.dart';
+import 'src/creative/sticky/sticky_migrations.dart';
+import 'src/creative/sticky/sticky_module.dart';
+import 'src/creative/sticky/sticky_observer.dart';
+import 'src/creative/sticky/sticky_service.dart';
 import 'src/creative/radio/radio_models.dart';
 import 'src/creative/radio/radio_module.dart';
 import 'src/creative/radio/radio_service.dart';
@@ -206,6 +210,10 @@ export 'src/security/url_guard.dart';
 export 'src/creative/goals/goal_migrations.dart';
 export 'src/creative/goals/goal_service.dart';
 export 'src/creative/goals/goals_module.dart';
+export 'src/creative/sticky/sticky_migrations.dart';
+export 'src/creative/sticky/sticky_module.dart';
+export 'src/creative/sticky/sticky_observer.dart';
+export 'src/creative/sticky/sticky_service.dart';
 export 'src/ai/companion/about_me.dart';
 export 'src/ai/companion/commitments.dart';
 export 'src/ai/companion/companion_migrations.dart';
@@ -311,6 +319,7 @@ List<HostModule> defaultModules(
       ...creativeMigrations,
       timeCapsulesMigration,
       goalMigration,
+      stickyNoteMigration,
       ...voiceMigrations,
       ...worldMigrations,
       ...lifecycleMigrations,
@@ -638,9 +647,16 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
   final proactiveLife = lifeScheduler == null
       ? null
       : LifeProactiveContext(scheduler: lifeScheduler);
+  // Assigned after the companion/sticky services below; GroupRulesModule
+  // composes the fanout during registry.boot(), after defaultModules returns.
+  late final StickyNoteObserver stickyObserver;
   final groupRules = GroupRulesModule(
-    composeObserver: (rules) =>
-        AcceptedMessageFanout([rules, ownerReplies, ownerAutoMemory]),
+    composeObserver: (rules) => AcceptedMessageFanout([
+      rules,
+      ownerReplies,
+      ownerAutoMemory,
+      stickyObserver,
+    ]),
     dispatch: (incoming, target, reply) async {
       final first = await resolve(incoming, target);
       if (first == null || await budget(first) == null) return;
@@ -730,11 +746,56 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
+  // CR-12: rule-only sticky-note candidates in the owner's own authorized
+  // private chat. Upgrade bridges to the existing FR-53 candidate service with
+  // a stable `sticky:<noteId>` dedupe key; the candidate still needs inbox
+  // approval. No model, notification, group/third-party capture.
+  final stickyNoteService = StickyNoteService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+    createCommitmentCandidate: (request) async {
+      final created = await commitmentService.createCandidate(
+        ownerAccountId: request.ownerAccountId,
+        aiAccountId: request.aiAccountId,
+        title: request.title,
+        startsAt: request.startsAt,
+        utcOffsetMinutes: request.utcOffsetMinutes,
+        evidenceLevel: 'user_stated',
+        source: 'chat_rule',
+        confidence: 100,
+        quote: request.quote,
+        sourceMessageIds: request.sourceMessageIds,
+        dedupeKey: request.dedupeKey,
+      );
+      if (created.isErr) return Err(created.failureOrNull!);
+      final view = created.value['commitment'];
+      if (view is! Map) {
+        return err(FailureCode.internal, 'Commitment candidate is invalid');
+      }
+      return Ok(view.cast<String, Object?>());
+    },
+    readCommitmentCandidate:
+        (
+          tx, {
+          required ownerAccountId,
+          required aiAccountId,
+          required commitmentId,
+        }) => commitmentService.readForStickyInTransaction(
+          tx,
+          ownerAccountId: ownerAccountId,
+          aiAccountId: aiAccountId,
+          commitmentId: commitmentId,
+        ),
+  );
+  stickyObserver = StickyNoteObserver(service: stickyNoteService);
   final companionInbox = ProposalInboxService(
     database: storage.database,
     aboutMe: aboutMeService,
     diary: diaryService,
     commitments: commitmentService,
+    sticky: stickyNoteService,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
@@ -783,7 +844,10 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     defaultBinding: defaultVoice,
   );
-  final voiceCalls = SqliteCallService(database: storage.database, clock: clock);
+  final voiceCalls = SqliteCallService(
+    database: storage.database,
+    clock: clock,
+  );
   final callBrain = runtime == null
       ? null
       : buildCallBrain(
@@ -915,6 +979,10 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
       diary: diaryService,
       commitments: commitmentService,
       inbox: companionInbox,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    StickyNoteModule(
+      service: stickyNoteService,
       authenticate: DbAuthenticator(accounts).call,
     ),
     // M07 活人感默认装配：settings capability + the owner-direct reply adapter

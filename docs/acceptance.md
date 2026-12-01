@@ -528,3 +528,19 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 
 **本表未做/未验证**：真机（HUAWEI LIO-AN00 测试机开发期间从 adb 消失，最终未连接）；真实客户端 UI 对真实宿主的完整端到端（仅宿主 HTTP 冒烟 + 模拟器启动/部分截图）；朋友圈图片/语音动态、AI 自主发动态审批、FR-28 分享链路、FR-29「那年今天」；群精华/群管理员/群话题扩展；实时 WebSocket/推送；语音 AAC-LC 格式与波形/变速；闪照截屏检测；客户端全量套件不在 CI（`tool/check.ps1` 不含 client_flutter），本票自行运行并记录；Windows 客户端继续暂停。以上缺口不因本表而关闭。
 
+## N. 阶段九增量：CR-12 便利贴（2026-12-01，ticket phase-remaining-gaps-0f846251d53f）
+
+> 基线 `origin/main 5e34d72`（PR #206 合并后的 main；本分支从 e0ba51d 起步、同 tree）。本切片交付 CR-12 宿主 + Android 纵向主路径：规则候选→FR-56 收件箱确认→聊天顶部/目标板、到期页面位点、一键清空 CAS、升级 FR-53 candidate；Android 账号分区加密离线缓存、离线清空待同步、写后缓存、离线 canonical 证明、锁屏 route dismiss。Windows 客户端继续暂停；开发/测试静音，无模型调用、付费服务、真实用户数据或密钥。
+>
+> 证据：宿主真实 SQLite+AES+认证 HTTP；Android widget/runtime fake（含真实路由级锁屏测试）；Before/After 为 headless Flutter render（不是真机）。缺口不因本表关闭。
+
+| 项 | 规格 | 实现 | 本次验证 | 状态与缺口 |
+|---|---|---|---|---|
+| 宿主 CR-12 | v4.2 CR-12；FR-53/56；NFR-07/08 | Migration 812；StickyNoteService/Observer/Module；六个认证路由；审计无正文；StickyInboxPort；默认装配；grant stamp 复核、问句分类拒绝、upgrade 二阶段 state/content/expiry 校验 + 同事务重读 candidate | `sticky_service_test` 16、`sticky_routes_test`（含 MessagesModule owner-DM 端到端）、`sticky_inbox_port_test`；宿主定向（含 host_models_assembly/host_test）**74 passed**；`dart analyze --fatal-infos` No issues | **已实现并自动化验证（宿主/SQLite/HTTP）**；仅显式规则、无模型抽取/系统通知；upgrade 受 FR-53 标题/时间范围限制；两阶段未做真实崩溃注入 |
+| Android API/仓储/UI | v4.2 CR-12；NFR-03/07/09；Android 独立运行硬要求 | StickyApi 严格解析/limit 100；宿主达到 100 后第 101 条确认 conflict、不静默生效；OfflineStickyRepository account+AI Keystore 分区、clear 队列、CAS/operation 幂等、损坏 fail-closed、applyNote；目标板/收件箱/聊天 banner；离线 own-AI 目录；canonical 成员对持久化；`JySessionDismiss` + sessionActive 锁屏 route dismiss | 新增/受影响客户端定向 **67 passed**（含 100 条边界、真实 Settings 离线路径、banner/目标板路由锁屏、既有 companion）；`flutter analyze --no-pub` No issues；修复前全量 **2255 passed / 3 skipped / 0 failed**（32:54），修复后局部改动由 67 项定向覆盖、未再跑 33 分钟全量 | **已实现并自动化验证（组件/运行时级）**；未真机；`stickyDirectMembers` best-effort；离线仅清空入队，批准/修改/升级在线 |
+| Before/After | 交付要求：同场景/viewport/theme | Before = e0ba51d（与 main 5e34d72 同 tree）worktree；After = 本 PR 产品 UI（worktree snapshot blob 625b734b…） | 7 组 capture 命令 **11 passed / 0 failed**，13 PNG；390×844/DPR1/浅色主对比 + 目标板 7 态/深色/大字号；哈希/复跑/限制见 `apps/client_flutter/evidence/sticky-phase-nine/README.md` | **已提供（headless widget render，非真机）**；新增目标板/banner/generic 基线不存在，未伪造 Before；首页两帧均页首同锚点 |
+| 全量门禁 | 仓库 CI | `tool/check.ps1` + Flutter 全量 | 安卓修复前全量 2255/3/0；本次修复定向 67。宿主本机全量曾暴露 2 项新增模块/迁移期望清单失败，已修复并单跑 `host_models_assembly 17 + host_test 28 + sticky/companion 46` 全过；本机在线 `tool/check.ps1` 因无网络卡在 `pub get`，长尾全量以 PR CI 最终结果为准 | 以 PR CI 最终结果为准；不把本机定向或离线等价检查当作 CI 通过 |
+| Android 构建 | 可安装产物 | debug APK | `flutter build apk --debug --no-pub` 成功 446.9s，**163,264,191 B**，SHA-256 `BADBBDE7D2326D268E0BDB5BE02CF4F4E78481F0F02765C285BE37A4C33D78C5` | **构建通过**；无设备连接，未做安装/真机交互 |
+
+**明确未做/未验证**：真机/模拟器对真实宿主的完整 E2E；系统通知/后台调度；模型自然语言抽取；FR-53 范围外的便利贴升级（400 保留 note）；upgrade 真实进程崩溃注入；`stickyDirectMembers` 写失败场景的离线 banner；Windows 客户端 UI；CR-04/10、FR-25 群话题。AC-27 仍为部分，不能据此声明完整 CR-12 或全产品验收。
+

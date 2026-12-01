@@ -1,11 +1,17 @@
 /// FR-56「AI 提议收件箱」：所有需要 owner 决定的事项集中在一张待办页。
 ///
-/// 本片聚合三类由本模块产生、且带真实数据链路的待决事项：
+/// 本片聚合四类由数据链路产生的待决事项：
 /// * `about_me`：AI 的关于我档案修改提议（FR-51）；
 /// * `diary_share`：她写完好日记后问「要不要给你看」（FR-52 / 口径 C-3）；
-/// * `commitment_candidate`：从对话提取、需 owner 确认的约定候选（FR-53）。
+/// * `commitment_candidate`：从对话提取、需 owner 确认的约定候选（FR-53）；
+/// * `sticky_candidate`：规则从 owner↔自己 AI 私聊提取、待确认的便利贴
+///   候选（CR-12）。
 ///
-/// 人格 P0 提议、pending 记忆、朋友圈/生图审批、便利贴、时间胶囊 AI 时机、
+/// M06 只依赖本文件定义的最小 [StickyInboxPort]，不 import M09 具体实现；
+/// M09 的 StickyNoteService 实现该端口并由宿主装配注入。这样保持
+/// `docs/architecture/01-layering.md` 的 M09 → M06 依赖方向。
+///
+/// 人格 P0 提议、pending 记忆、朋友圈/生图审批、时间胶囊 AI 时机、
 /// 主动消息预检属于其它子域（FR-41/49/26/56），它们的待决项由各自模块通过
 /// 同一收件箱接口登记——本片尚未接入，UI 上如实标注缺口。
 ///
@@ -20,6 +26,38 @@ import 'about_me.dart';
 import 'commitments.dart';
 import 'companion_support.dart';
 import 'diary.dart';
+
+/// CR-12 便利贴接入 FR-56 的最小事务内端口。
+///
+/// 只暴露收件箱需要的 expire / pending / decide 三项能力；参数与返回均为
+/// 普通值类型，M06 因此不依赖 M09 的具体服务或存储。实现方必须在调用方
+/// 已开启的 [Tx] 内完成状态迁移与审计，避免跨事务裁决。
+abstract interface class StickyInboxPort {
+  /// 把过期候选转为 expired 并留一次审计。
+  Future<void> expireCandidatesInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required DateTime now,
+  });
+
+  /// 读取 pending 候选的完整便利贴视图（调用前已过期）。
+  Future<Result<List<Map<String, Object?>>>> pendingForInboxInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+  });
+
+  /// 在收件箱已开启的事务内确认/拒绝一条候选。
+  Future<Result<Map<String, Object?>>> decideInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String noteId,
+    required String decision,
+    required DateTime now,
+  });
+}
 
 /// 收件箱内的一条待决事项。
 final class InboxItemView {
@@ -63,6 +101,7 @@ final class ProposalInboxService {
     required AboutMeService aboutMe,
     required DiaryService diary,
     required CommitmentService commitments,
+    this.sticky,
     this.clock = const SystemClock(),
     CompanionAuditWriter? writeAudit,
   }) : _database = database,
@@ -75,17 +114,22 @@ final class ProposalInboxService {
   final AboutMeService _aboutMe;
   final DiaryService _diary;
   final CommitmentService _commitments;
+
+  /// CR-12 便利贴候选聚合；缺省 null 时旧三类收件箱行为完全不变。
+  final StickyInboxPort? sticky;
   final Clock clock;
   final CompanionAuditWriter? _writeAudit;
 
   static const String typeAboutMe = 'about_me';
   static const String typeDiaryShare = 'diary_share';
   static const String typeCommitmentCandidate = 'commitment_candidate';
+  static const String typeStickyCandidate = 'sticky_candidate';
 
   static const Set<String> knownTypes = <String>{
     typeAboutMe,
     typeDiaryShare,
     typeCommitmentCandidate,
+    typeStickyCandidate,
   };
 
   /// 列出当前 AI 的待决事项；读取时顺手让过期项失效（留审计）。
@@ -104,6 +148,12 @@ final class ProposalInboxService {
       await _expireAboutMeInTx(tx, ownerAccountId, aiAccountId, now);
       await _expireDiarySharesInTx(tx, ownerAccountId, aiAccountId, now);
       await _commitments.expireCandidatesInTransaction(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        now: now,
+      );
+      await sticky?.expireCandidatesInTransaction(
         tx,
         ownerAccountId: ownerAccountId,
         aiAccountId: aiAccountId,
@@ -139,7 +189,8 @@ final class ProposalInboxService {
         final fields = changes is Map
             ? [
                 for (final key in changes.keys)
-                  if (key is String && AboutMeProfile.allowedFields.contains(key))
+                  if (key is String &&
+                      AboutMeProfile.allowedFields.contains(key))
                     key,
               ]
             : const <String>[];
@@ -180,10 +231,7 @@ final class ProposalInboxService {
             aiAccountId: aiAccountId,
             detail: row['diary_day'] as String,
             expiresAt: row['expires_at'] as String,
-            metadata: <String, Object?>{
-              'offerId': id,
-              'day': row['diary_day'],
-            },
+            metadata: <String, Object?>{'offerId': id, 'day': row['diary_day']},
           ),
         );
       }
@@ -221,6 +269,39 @@ final class ProposalInboxService {
             },
           ),
         );
+      }
+
+      final stickyCandidates = await sticky?.pendingForInboxInTransaction(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+      );
+      if (stickyCandidates != null) {
+        if (stickyCandidates.isErr) {
+          return Err(stickyCandidates.failureOrNull!);
+        }
+        for (final note in stickyCandidates.value) {
+          final id = note['id']! as String;
+          final kind = note['kind']! as String;
+          final text = note['text']! as String;
+          items.add(
+            InboxItemView(
+              itemId: '$typeStickyCandidate:$id',
+              type: typeStickyCandidate,
+              title: '她提议生成便利贴：$text',
+              createdAt: note['createdAt']! as String,
+              aiAccountId: aiAccountId,
+              detail: kind,
+              expiresAt: note['proposalExpiresAt'] as String?,
+              metadata: <String, Object?>{
+                'noteId': id,
+                'kind': kind,
+                'revision': note['revision'],
+                'dueAt': note['dueAt'],
+              },
+            ),
+          );
+        }
       }
 
       items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -291,6 +372,22 @@ final class ProposalInboxService {
             ownerAccountId: ownerAccountId,
             aiAccountId: aiAccountId,
             commitmentId: parsed.id,
+            now: now,
+          );
+        case typeStickyCandidate:
+          final stickyService = sticky;
+          if (stickyService == null) {
+            return err(
+              FailureCode.invalidArgument,
+              'Sticky service unavailable',
+            );
+          }
+          return stickyService.decideInTransaction(
+            tx,
+            ownerAccountId: ownerAccountId,
+            aiAccountId: aiAccountId,
+            noteId: parsed.id,
+            decision: decision,
             now: now,
           );
         default:
@@ -377,15 +474,12 @@ final class ProposalInboxService {
     meta: meta,
   );
 
-  Future<bool> _ownsAi(
-    Tx tx,
-    String ownerAccountId,
-    String aiAccountId,
-  ) => isOwnedAiInTx(
-    tx,
-    ownerAccountId: ownerAccountId,
-    aiAccountId: aiAccountId,
-  );
+  Future<bool> _ownsAi(Tx tx, String ownerAccountId, String aiAccountId) =>
+      isOwnedAiInTx(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+      );
 
   static ({String type, String id})? _parseItemId(String itemId) {
     final separator = itemId.indexOf(':');
