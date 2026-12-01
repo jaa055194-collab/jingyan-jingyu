@@ -42,6 +42,15 @@ class SystemModule extends HostModule {
   void mount(Router router) {
     router.get(Routes.health, (_) async => HostResponse.ok({'status': 'ok'}), access: Access.public);
     router.get(
+      Routes.hostCompatibility,
+      (_) async => HostResponse.ok({
+        'hostVersion': config.hostVersion,
+        'protocolVersion': protocolVersion,
+        'modules': List<String>.unmodifiable(moduleNames().toList()..sort()),
+      }),
+      access: Access.public,
+    );
+    router.get(
       Routes.hostInfo,
       (request) async => HostResponse.ok({
         'isHostMachine': request.principal?.isAdmin == true &&

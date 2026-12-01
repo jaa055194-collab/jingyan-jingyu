@@ -12,8 +12,11 @@ abstract final class Routes {
   /// 存活探测（不需要认证）。
   static const String health = '$prefix/health';
 
-  /// 宿主能力与版本。
+  /// 宿主能力与版本（管理员详情）。
   static const String hostInfo = '$prefix/host';
+
+  /// Android 部署核对用的公开协议与功能模块清单，不含管理或服务详情。
+  static const String hostCompatibility = '$prefix/host/compatibility';
 
   /// 登录（换取设备 token）。
   static const String authLogin = '$prefix/auth/login';
