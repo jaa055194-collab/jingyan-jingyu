@@ -15,8 +15,8 @@
 明确未实现（不得表述为已实现）：
 
 - **WebView 页面运行已接入（Android B1）**：插件详情页可在启用后运行 WebView 页面；宿主能力目前仅 `host` / `ui.chrome` / `storage`，且 storage 只在会话内有效。见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
-- **仍未实现**：Windows WebView2 适配、宿主 UI slot 渲染（`ui.registerSlot`）、Dart 运行行、Agent/Host 扩展、私有 Git/局域网市场、HMR、动态生成插件、真实签名。
-- **插件配置自动表单**：只展示 `configSchema` 是否存在，不生成表单，运行页也不校验配置值。
+- **宿主 UI slot 与配置（Android B2）**：`ui.registerSlot` 已接入受限注册表与宿主锚点；配置 schema 会实际校验并生成原生表单，配置写入沿用管理器原子持久化。详见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。
+- **仍未实现**：Windows WebView2 适配、Dart 运行行、Agent/Host 扩展、私有 Git/局域网市场、HMR、动态生成插件、真实签名。
 - **真机实测**：按本 ticket 明确跳过，由需求方最后统一提供真机；仓库内只保留模拟器/真机可复跑的集成测试。
 
 ## 2. 界面
@@ -36,7 +36,7 @@
 
 顶部概览卡展示：已安装数量、已启用数量、市场条目数量，并给出诚实说明：
 
-> Android：插件在设备本地管理，已可运行 WebView 页面插件；宿主 UI slot 与 Agent 扩展仍待接入。  
+> Android：插件在设备本地管理，可运行 WebView 页面；B2 已接入六个受限宿主 slot 与配置表单。Agent 扩展仍待接入。
 > 未接入运行适配器的平台：启用状态只代表管理器记录，不代表插件正在运行。
 
 两个 Tab：
@@ -92,7 +92,7 @@
 - 权限审批：安装必须 `userApproved=true`；市场加入不安装、只保存本地包；从市场安装仍走同一审批与校验链路，安装时重新校验包字节。
 - 私有市场包与手动导入包一样**只证明完整性（sha256），不证明发布者身份**；没有签名验证。运行期隔离的残余风险与 [03-plugin-runtime.md](03-plugin-runtime.md) §1.3 相同。
 - `runtime: dart` 的插件在宿主进程内运行、拥有全能力；本 UI 不提供源码审查，不把“通过安装校验”当成安全背书。
-- 插件配置不是任意代码：界面只读展示 `configSchema` 元数据；配置编辑自动表单未实现。
+- 插件配置不是任意代码：声明的 schema 生成原生表单，保存时由 `PluginManager` 再校验并原子持久化。
 
 ## 5. 测试与验证
 

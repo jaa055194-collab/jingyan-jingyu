@@ -1122,6 +1122,89 @@ void main() {
       list.add(3);
       expect(manager.snapshot.config[_alpha]!['list'], <Object?>[1, 2]);
     });
+
+    test('setConfig 未声明 schema 时继续只保存可序列化配置', () async {
+      final manager = _newManager();
+      expect(
+        (await _install(manager, _buildPackage(bundleId: _alpha))).ok,
+        isTrue,
+      );
+      final outcome = await manager.setConfig(_alpha, <String, Object?>{
+        'note': 'free-form',
+      });
+      expect(outcome.ok, isTrue);
+    });
+  });
+
+  group('validateConfig', () {
+    test('按声明的 schema 拒绝坏配置且不写入', () async {
+      final store = _TestStore();
+      final manager = _newManager(store: store);
+      final package = _buildPackage(
+        bundleId: _alpha,
+        plugins: <Map<String, Object?>>[
+          _entry(id: _alphaEntry, configSchema: 'config.schema.json'),
+        ],
+        files: <String, List<int>>{
+          'index.html': utf8.encode('<html></html>'),
+          'config.schema.json': utf8.encode(
+            '{"type":"object","required":["mode"],"properties":{'
+            '"mode":{"type":"string","enum":["quiet","loud"]},'
+            '"limit":{"type":"integer","minimum":1,"maximum":3}}}',
+          ),
+        },
+      );
+      expect((await _install(manager, package)).ok, isTrue);
+      final saveCallsBefore = store.saveCalls;
+
+      final outcome = await manager.validateConfig(
+        _alpha,
+        const <String, Object?>{'mode': 'loud', 'limit': 4},
+      );
+      expect(outcome.ok, isFalse);
+      expect(outcome.issue!.code, PluginManagerIssueCode.invalidState);
+      expect(outcome.issue!.message, contains('/limit'));
+      expect(store.saveCalls, saveCallsBefore);
+
+      final badWrite = await manager.setConfig(_alpha, const <String, Object?>{
+        'mode': 'loud',
+        'limit': 4,
+      });
+      expect(badWrite.ok, isFalse);
+      expect(manager.snapshot.config, isEmpty);
+
+      final good = await manager.setConfig(_alpha, const <String, Object?>{
+        'mode': 'quiet',
+        'limit': 2,
+      });
+      expect(good.ok, isTrue);
+      expect(manager.snapshot.config[_alpha], <String, Object?>{
+        'mode': 'quiet',
+        'limit': 2,
+      });
+    });
+
+    test('schema 默认值可在管理器侧解析', () async {
+      final manager = _newManager();
+      final package = _buildPackage(
+        bundleId: _alpha,
+        plugins: <Map<String, Object?>>[
+          _entry(id: _alphaEntry, configSchema: 'schema.json'),
+        ],
+        files: <String, List<int>>{
+          'index.html': utf8.encode('<html></html>'),
+          'schema.json': utf8.encode(
+            '{"properties":{"mode":{"type":"string","default":"quiet"},'
+            '"enabled":{"type":"boolean","default":true}}}',
+          ),
+        },
+      );
+      expect((await _install(manager, package)).ok, isTrue);
+      expect(manager.configDefaults(_alpha), <String, Object?>{
+        'mode': 'quiet',
+        'enabled': true,
+      });
+    });
   });
 
   group('查询与状态', () {

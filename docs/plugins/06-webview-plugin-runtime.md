@@ -1,7 +1,7 @@
 # 06 · Android WebView 页面插件运行说明（B1）
 
 > 适用版本：插件 API v1、bundle 方案 v3、Android 外壳。  
-> 状态：页面级 WebView 插件已接入；宿主 UI slot、Dart 运行行、Agent 扩展、Windows WebView2 尚未接入。差距和后续批次见 [05-dsh-parity.md](05-dsh-parity.md)。
+> 状态：页面级 WebView 插件已接入；B2 的六个宿主 slot、配置表单和本地 SDK 见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。Dart 运行行、Agent 扩展、Windows WebView2 尚未接入。差距和后续批次见 [05-dsh-parity.md](05-dsh-parity.md)。
 
 ## 1. 能做什么
 
@@ -138,8 +138,8 @@ flutter test --no-pub integration_test/plugin_page_android_test.dart -d <device>
 ## 6. 当前限制
 
 - 仅 Android，且只运行 WebView 页面；`runtime: dart` 仍只有声明级校验。
-- 页面固定为全屏，不渲染宿主 slot；不能嵌入会话、侧栏或设置。
-- 配置 schema 只展示元数据，不生成表单，也不在运行页校验配置值。
+- B2 已加入六个宿主 slot 锚点、owner 清理和受限注册参数；slot 内容由受限 WebView 或宿主组件渲染，详见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。
+- B2 配置 schema 会在加载与保存时校验，详情页可生成配置表单；SDK 的 `settings.read/write` 走同一持久化边界。
 - 没有插件签名、动态生成、HMR、远程市场、MCP。
 - 页面 storage 不持久化。
 

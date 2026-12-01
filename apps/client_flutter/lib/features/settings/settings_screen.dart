@@ -56,6 +56,7 @@ import '../life/life_screen.dart';
 import '../model_center/local_model_settings_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
+import '../plugins/plugin_slot_view.dart';
 import '../search/search_screen.dart';
 import '../voice/voice_call_list_screen.dart';
 import '../voice/voice_workbench_launcher.dart';
@@ -839,6 +840,8 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            if (plugins != null)
+              PluginSlotView(controller: plugins!, slot: 'settings.section'),
             const SizedBox(height: JySpace.sm),
             const Divider(height: 32),
             const JySectionHeader(title: '通用'),
@@ -1325,11 +1328,11 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   dense: true,
                   visualDensity: VisualDensity.compact,
-                  leading: const JyIconTile(icon: Icons.favorite_outline_rounded),
-                  title: const Text('记忆与陪伴'),
-                  subtitle: const Text(
-                    '关于我 · AI 日记 · 约定日程 · 提议收件箱',
+                  leading: const JyIconTile(
+                    icon: Icons.favorite_outline_rounded,
                   ),
+                  title: const Text('记忆与陪伴'),
+                  subtitle: const Text('关于我 · AI 日记 · 约定日程 · 提议收件箱'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _openCompanion(context),
                 ),

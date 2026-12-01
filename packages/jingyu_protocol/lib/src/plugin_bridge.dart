@@ -282,6 +282,7 @@ abstract final class PluginBridgeApi {
     PluginBridgeMethod('storage.remove', 'storage', '删除插件私有存储键'),
     PluginBridgeMethod('storage.keys', 'storage', '列出插件私有存储键'),
     PluginBridgeMethod('ui.registerSlot', 'ui.slot', '向命名插槽注册 UI 内容'),
+    PluginBridgeMethod('ui.unregisterSlot', 'ui.slot', '按 owner 与句柄移除 UI 内容'),
     PluginBridgeMethod('ui.setTitle', 'ui.chrome', '设置插件页标题'),
     PluginBridgeMethod('ui.close', 'ui.chrome', '关闭插件页'),
     PluginBridgeMethod('ui.toast', 'ui.chrome', '显示轻提示'),
