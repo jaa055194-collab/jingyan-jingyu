@@ -53,6 +53,8 @@ import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
 import '../life/life_screen.dart';
+import '../model_center/android_local_model_controller.dart';
+import '../model_center/android_local_model_screen.dart';
 import '../model_center/local_model_settings_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
@@ -1233,6 +1235,25 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
+            if (Platform.isAndroid)
+              ListTile(
+                key: const Key('open-android-local-model'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.download_for_offline_outlined),
+                title: const Text('手机本机模型'),
+                subtitle: const Text(
+                  '内置 llama.cpp（ARM64）；按需下载并校验 GGUF，'
+                  '当前私聊仍需已有远程配置，零配置首次私聊尚未接通',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AndroidLocalModelScreen(
+                      controller: AndroidLocalModelController.shared,
+                    ),
+                  ),
+                ),
+              ),
             const Divider(height: 32),
             const JySectionHeader(title: '创作与陪伴'),
             const Text(
