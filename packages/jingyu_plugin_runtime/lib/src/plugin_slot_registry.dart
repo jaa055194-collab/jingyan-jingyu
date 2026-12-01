@@ -97,6 +97,10 @@ class PluginSlotRegistry {
 
   static const String webviewKind = 'webview';
   static const String hostKind = 'host';
+  static const String messageCardSlotPrefix = 'conversation.message.card.';
+  static final RegExp _messageCardTypePattern = RegExp(
+    r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$',
+  );
 
   static const List<PluginSlotDescriptor> catalog = <PluginSlotDescriptor>[
     PluginSlotDescriptor(
@@ -156,7 +160,24 @@ class PluginSlotRegistry {
     for (final descriptor in catalog) {
       if (descriptor.key == slot) return descriptor;
     }
+    final cardType = messageCardType(slot);
+    if (cardType != null) {
+      return PluginSlotDescriptor(
+        key: slot,
+        anchor: 'chat.message.card',
+        risk: PluginSlotRisk.embed,
+        maxContributions: 1,
+        allowedKinds: <String>{hostKind},
+      );
+    }
     return null;
+  }
+
+  /// The custom card type in a dynamic slot, or null for another/invalid slot.
+  static String? messageCardType(String slot) {
+    if (!slot.startsWith(messageCardSlotPrefix)) return null;
+    final type = slot.substring(messageCardSlotPrefix.length);
+    return _messageCardTypePattern.hasMatch(type) ? type : null;
   }
 
   static bool isSupportedSlot(String slot) => descriptorFor(slot) != null;
@@ -266,6 +287,9 @@ class PluginSlotRegistry {
       }
       _requireStringProp(props, 'label', 80);
       final action = props['action'];
+      if (messageCardType(slot) != null && action != null) {
+        throw ArgumentError('消息卡片不开放动作或导航');
+      }
       if (action != null &&
           (action is! String || !_actionPattern.hasMatch(action))) {
         throw ArgumentError.value(action, 'props.action', '动作名格式不合法');

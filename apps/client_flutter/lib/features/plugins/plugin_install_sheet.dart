@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import '../../ui/ui.dart';
 import 'plugin_controller.dart';
+import 'plugin_inspected_install_sheet.dart';
 import 'plugin_labels.dart';
 import 'plugin_permissions.dart';
 import 'plugin_widgets.dart';
@@ -15,17 +18,38 @@ Future<bool?> showPluginInstallSheet({
   required PickedPluginPackage package,
   required PluginBundleLoadResult preview,
   PluginInstallSource source = PluginInstallSource.imported,
-}) {
-  return showJySheet<bool>(
+  Object? signatureEnvelope,
+}) async {
+  final bundleId = preview.bundle?.bundle.id;
+  final prepared = await controller.production.inspectLocal(
+    package.bytes,
+    name: package.name,
+    source: source,
+    signatureEnvelope: signatureEnvelope,
+    update: bundleId != null && controller.installedBundle(bundleId) != null,
+  );
+  if (!context.mounted) return null;
+  return showInspectedPluginInstallSheet(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => PluginInstallSheet(
-      controller: controller,
-      package: package,
-      preview: preview,
-      source: source,
-    ),
+    controller: controller,
+    prepared: prepared,
+    source: source,
+    onSelectSignature: () async {
+      final picked = await controller.pickPackage();
+      if (picked == null) return prepared;
+      if (picked.bytes.length > 64 * 1024) {
+        throw const FormatException('签名 envelope 超过 64 KiB');
+      }
+      final envelope = jsonDecode(utf8.decode(picked.bytes));
+      return controller.production.inspectLocal(
+        package.bytes,
+        name: package.name,
+        source: source,
+        signatureEnvelope: envelope,
+        update:
+            bundleId != null && controller.installedBundle(bundleId) != null,
+      );
+    },
   );
 }
 

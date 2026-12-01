@@ -15,7 +15,7 @@ B2 的宿主 UI 扩展统一走 bundle / WebView 运行模型。旧编译期 `Cl
 | `shell.overlay` | 内容区浮动面板 | 受限 WebView；1 | overlay |
 | `page.plugin` | 插件详情运行入口 | 独立受限 WebView 页面；16 | embed |
 
-`conversation.message.card.<type>` 仍只存在于旧桥目录；B2 注册表会拒绝它，因为消息气泡渲染锚点尚未接入，不能形成“注册成功但不可见”的假状态。
+`conversation.message.card.<type>` 已接入 host-only 文本卡片（见 [11-plugin-production.md](11-plugin-production.md)）：仅 canonical 消息的精确 `cardType`、受限 `title` / `text` 与既有 owner 会话清理；不包含 WebView 正文桥、发送卡片或持久化。
 
 ### 注册参数
 

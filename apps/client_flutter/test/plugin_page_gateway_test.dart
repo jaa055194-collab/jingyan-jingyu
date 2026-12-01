@@ -200,6 +200,96 @@ void main() {
     },
   );
 
+  test(
+    'dynamic host cards register and unregister through the real gateway',
+    () async {
+      final registry = PluginSlotRegistry();
+      final entry = LoadedPluginEntry(
+        id: 'jingyu.demo.plugin.main',
+        runtime: PluginRuntime.webview,
+        entry: 'index.html',
+        slots: const ['conversation.message.card.vendor.custom'],
+        permissions: const {'ui.slot'},
+      );
+      final gateway = PluginPageGateway(
+        bundleId: 'jingyu.demo.plugin',
+        pluginId: entry.id,
+        platform: 'android',
+        onTitle: (_) {},
+        onClose: () {},
+        onToast: (_) {},
+        slots: registry,
+        slotEntry: entry,
+      );
+
+      final registered = await gateway.invoke(
+        _call('ui.registerSlot', const <String, Object?>{
+          'slot': 'conversation.message.card.vendor.custom',
+          'handle': 'custom-card',
+          'kind': 'host',
+          'props': <String, Object?>{'label': 'Custom card'},
+        }),
+      ) as Map<String, Object?>;
+      expect(registered['slot'], 'conversation.message.card.vendor.custom');
+      expect(
+        registry.contributionsFor('conversation.message.card.vendor.custom'),
+        hasLength(1),
+      );
+      expect(
+        await gateway.invoke(
+          _call('ui.unregisterSlot', const {'handle': 'custom-card'}),
+        ),
+        isTrue,
+      );
+      expect(
+        registry.contributionsFor('conversation.message.card.vendor.custom'),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'slot registration cannot exceed persisted granted permissions',
+    () async {
+      final registry = PluginSlotRegistry();
+      final entry = LoadedPluginEntry(
+        id: 'jingyu.demo.plugin.main',
+        runtime: PluginRuntime.webview,
+        entry: 'index.html',
+        slots: const ['settings.section'],
+        permissions: const {'ui.slot'},
+      );
+      final gateway = PluginPageGateway(
+        bundleId: 'jingyu.demo.plugin',
+        pluginId: entry.id,
+        platform: 'android',
+        onTitle: (_) {},
+        onClose: () {},
+        onToast: (_) {},
+        slots: registry,
+        slotEntry: entry,
+        policy: PluginSandboxPolicy.forEntry(
+          bundleId: 'jingyu.demo.plugin',
+          entry: entry,
+          grantedPermissions: const {'storage'},
+        ),
+      );
+
+      await expectLater(
+        gateway.invoke(
+          _call('ui.registerSlot', const <String, Object?>{
+            'slot': 'settings.section',
+            'handle': 'forbidden-slot',
+            'kind': 'host',
+            'props': <String, Object?>{'label': '不得注册'},
+          }),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(registry.contributionsFor('settings.section'), isEmpty);
+    },
+  );
+
   test('unsupported host capabilities fail explicitly', () async {
     final gateway = PluginPageGateway(
       bundleId: 'jingyu.demo.plugin',

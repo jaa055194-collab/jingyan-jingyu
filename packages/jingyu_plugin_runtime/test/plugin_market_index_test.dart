@@ -27,6 +27,7 @@ Map<String, Object?> _entry({
   List<String>? permissions,
   String? description,
   String? publisher,
+  Object? signature,
 }) {
   return <String, Object?>{
     'bundleId': bundleId,
@@ -39,6 +40,7 @@ Map<String, Object?> _entry({
     'publisher': ?publisher,
     'engines': ?engines,
     'permissions': ?permissions,
+    'signature': ?signature,
   };
 }
 
@@ -157,6 +159,12 @@ void main() {
               publisher: 'Example Publisher',
               engines: <String, Object?>{'jingyu': '>=0.1.0 <0.2.0'},
               permissions: <String>['host', 'storage'],
+              signature: <String, Object?>{
+                'schemaVersion': 1,
+                'algorithm': 'ed25519',
+                'keyId': _shaA,
+                'signature': 'untrusted-envelope-bytes',
+              },
             ),
           ]),
         );
@@ -184,6 +192,11 @@ void main() {
       expect(entry.platforms, <String>{'android', 'windows'});
       expect(entry.hostVersionConstraintRaw, '>=0.1.0 <0.2.0');
       expect(entry.permissions, <String>{'host', 'storage'});
+      expect(entry.signatureEnvelope?['keyId'], _shaA);
+      expect(
+        () => entry.signatureEnvelope!['keyId'] = 'changed',
+        throwsUnsupportedError,
+      );
       expect(() => entry.platforms.add('ios'), throwsUnsupportedError);
       expect(() => entry.permissions.add('chat'), throwsUnsupportedError);
       expect(

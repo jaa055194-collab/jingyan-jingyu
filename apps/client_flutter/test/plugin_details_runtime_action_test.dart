@@ -16,7 +16,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     await rig.initialize();
-    await rig.install(
+    await tester.runAsync(() => rig.install(
       buildTestPluginPackage(
         bundleId: 'jingyu.demo.notes',
         name: '便签面板',
@@ -24,7 +24,7 @@ void main() {
         permissions: const ['storage', 'ui.chrome'],
         slots: const ['page.plugin'],
       ),
-    );
+    ));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -36,15 +36,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final run = find.byKey(
-      const Key('plugin-details-run-jingyu.demo.notes'),
-    );
+    final run = find.byKey(const Key('plugin-details-run-jingyu.demo.notes'));
     expect(run, findsOneWidget);
     await tester.ensureVisible(run);
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(run);
-      await Future<void>.delayed(const Duration(seconds: 2));
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (find.byType(PluginPageScreen).evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await Future<void>.delayed(const Duration(milliseconds: 12));
+      }
     });
     await tester.pumpAndSettle();
 

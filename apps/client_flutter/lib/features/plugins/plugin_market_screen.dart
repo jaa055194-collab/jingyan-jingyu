@@ -9,6 +9,7 @@ import '../../ui/ui.dart';
 import 'plugin_controller.dart';
 import 'plugin_install_sheet.dart';
 import 'plugin_labels.dart';
+import 'plugin_remote_market_pane.dart';
 import 'plugin_widgets.dart';
 
 /// 私有市场 Tab：设备本地目录，不联网、不上传。
@@ -128,6 +129,7 @@ class _PluginMarketPaneState extends State<PluginMarketPane> {
               ],
             ),
           ),
+        PluginRemoteMarketPane(controller: controller),
       ],
     );
   }
