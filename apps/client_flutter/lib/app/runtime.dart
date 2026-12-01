@@ -3170,16 +3170,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             wasOnline: _online,
           );
     try {
-      // `/host` is administrator-only on the current host. A friend client
-      // legitimately receives 403; that must mean isHostMachine=false rather
-      // than taking the whole shell offline.
+      // `/host` is administrator-only on the current host and absent on older
+      // same-protocol hosts. A friend client legitimately receives 403; an old
+      // host may return 404. Both mean isHostMachine=false rather than taking
+      // the otherwise compatible chat shell offline.
       var isHostMachine = false;
       try {
         final info = await sessionConnection.request('GET', Routes.hostInfo);
         isHostMachine = info['isHostMachine'] == true;
       } on HostRequestException catch (error) {
         if (error.failure.code != FailureCode.forbidden &&
-            error.failure.code != FailureCode.unauthenticated) {
+            error.failure.code != FailureCode.unauthenticated &&
+            error.failure.code != FailureCode.notFound) {
           rethrow;
         }
       }

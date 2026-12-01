@@ -178,14 +178,23 @@ class AttachmentsModule extends HostModule {
     final principal = request.principal!;
     final attachmentId = request.pathParams['attachmentId']!;
     final members = _services.maybeGet<MembershipCheck>();
+    final rawIncludeText = request.query['includeExtractedText'];
+    if (rawIncludeText != null &&
+        rawIncludeText != 'true' &&
+        rawIncludeText != 'false') {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad includeExtractedText'),
+      );
+    }
     // Only the owner's read decrypts text: the service itself gates on
     // owner_account_id == caller, so a conversation member always gets
-    // metadata only even though this route is shared.
+    // metadata only even though this route is shared. Android's metadata-only
+    // screen opts out explicitly; the default remains backward compatible.
     final result = await _attachments.getAttachment(
       accountId: principal.accountId,
       attachmentId: attachmentId,
       canReadConversation: members?.canRead,
-      includeExtractedText: true,
+      includeExtractedText: rawIncludeText != 'false',
     );
     return HostResponse.fromResult(result);
   }

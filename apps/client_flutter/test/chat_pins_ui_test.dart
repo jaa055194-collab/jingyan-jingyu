@@ -191,6 +191,18 @@ void main() {
     },
   );
 
+  testWidgets('a legacy host without host-info still refreshes core chats', (
+    t,
+  ) async {
+    await _showChat(t, runtime);
+    fixture.hostInfoStatus = 404;
+    await t.runAsync(runtime.refreshConversations);
+    await t.pumpAndSettle();
+    expect(runtime.online, isTrue);
+    await _tapAndWait(t, _openPins, _pin(peerMessage));
+    expect(fixture.reads, 1);
+  });
+
   testWidgets(
     'an offline list prompts a read after reconnect and never implies empty',
     (t) async {

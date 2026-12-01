@@ -61,7 +61,10 @@ void main() {
     capture();
     final metadata = await api.readAttachment('attach-1');
     expect(requests.single.$1, 'GET');
-    expect(requests.single.$2, '/api/v1/attachments/attach-1');
+    expect(
+      requests.single.$2,
+      '/api/v1/attachments/attach-1?includeExtractedText=false',
+    );
     expect(requests.single.$3, 'Bearer fixture-token');
     expect(requests.single.$4, isEmpty);
     expect(metadata.kind, 'image');
@@ -76,7 +79,10 @@ void main() {
   test('URL-encodes the attachment id in the path', () async {
     capture();
     await api.readAttachment('abc_def-123');
-    expect(requests.single.$2, '/api/v1/attachments/abc_def-123');
+    expect(
+      requests.single.$2,
+      '/api/v1/attachments/abc_def-123?includeExtractedText=false',
+    );
   });
 
   test(
@@ -106,25 +112,22 @@ void main() {
     },
   );
 
-  test('decrypted text is never accepted or surfaced', () async {
+  test('legacy decrypted text is dropped and never surfaced', () async {
     server.listen((request) async {
       await request.drain<void>();
       request.response.write(
-        jsonEncode({..._metadata(), 'extractedText': 'PRIVATE $_secret'}),
+        jsonEncode({
+          ..._metadata(),
+          'extractionStatus': 'extracted',
+          'extractedText': 'PRIVATE $_secret',
+        }),
       );
       await request.response.close();
     });
-    await expectLater(
-      api.readAttachment('attach-1'),
-      throwsA(
-        predicate(
-          (error) =>
-              error is FormatException &&
-              error.source == null &&
-              !error.toString().contains(_secret),
-        ),
-      ),
-    );
+    final metadata = await api.readAttachment('attach-1');
+    expect(metadata.id, 'attach-1');
+    expect(metadata.extractionStatus, 'extracted');
+    expect(metadata.toString(), isNot(contains(_secret)));
   });
 
   test('not-found stays a safe failure with no leak', () async {
