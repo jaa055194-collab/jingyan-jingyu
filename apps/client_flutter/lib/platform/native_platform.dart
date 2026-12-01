@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -93,6 +94,30 @@ class NativePlatform implements NativeLockAuth {
 
   Future<T?> invoke<T>(String method, [Map<String, Object?>? arguments]) =>
       channel.invokeMethod<T>(method, arguments);
+
+  /// App-private no-backup directory for public, reproducible GGUF weights.
+  Future<Directory> localModelDirectory() async {
+    final raw = await invoke<String>('getLocalModelDirectory');
+    if (raw == null ||
+        raw.contains('\u0000') ||
+        !Uri.file(raw).isAbsolute ||
+        !Directory(raw).isAbsolute) {
+      throw const FormatException('本机模型目录无效');
+    }
+    return Directory(raw);
+  }
+
+  Future<int> localModelFreeSpace(Directory directory) async {
+    if (!directory.isAbsolute) {
+      throw const FormatException('本机模型目录无效');
+    }
+    final bytes = await invoke<int>('getLocalModelFreeSpace');
+    if (bytes == null || bytes < 0) {
+      throw const FormatException('本机可用空间无效');
+    }
+    return bytes;
+  }
+
   @override
   Future<bool> enrollPin(String pin) async {
     await invoke<void>('configurePin', {'pin': pin});

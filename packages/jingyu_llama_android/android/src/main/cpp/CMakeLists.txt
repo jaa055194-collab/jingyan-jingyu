@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(jingyu_llama_android LANGUAGES C CXX)
+
+set(JINGYU_LLAMA_ARCHIVE "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp-b8201.tar.gz")
+set(JINGYU_LLAMA_SHA256 "fd691e5ff562d7200480c56d181894b31aea5e7a11342b8513e2cc81e6dd03d7")
+file(SHA256 "${JINGYU_LLAMA_ARCHIVE}" JINGYU_LLAMA_ACTUAL_SHA256)
+if(NOT JINGYU_LLAMA_ACTUAL_SHA256 STREQUAL JINGYU_LLAMA_SHA256)
+  message(FATAL_ERROR
+    "llama.cpp archive SHA256 mismatch; expected ${JINGYU_LLAMA_SHA256}, got ${JINGYU_LLAMA_ACTUAL_SHA256}")
+endif()
+
+set(JINGYU_LLAMA_EXTRACT_ROOT "${CMAKE_CURRENT_BINARY_DIR}/jingyu-llama-b8201")
+file(REMOVE_RECURSE "${JINGYU_LLAMA_EXTRACT_ROOT}")
+file(MAKE_DIRECTORY "${JINGYU_LLAMA_EXTRACT_ROOT}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E tar xzf "${JINGYU_LLAMA_ARCHIVE}"
+  WORKING_DIRECTORY "${JINGYU_LLAMA_EXTRACT_ROOT}"
+  RESULT_VARIABLE JINGYU_LLAMA_EXTRACT_RESULT)
+if(NOT JINGYU_LLAMA_EXTRACT_RESULT EQUAL 0)
+  message(FATAL_ERROR "Failed to extract the verified llama.cpp archive")
+endif()
+set(JINGYU_LLAMA_SOURCE "${JINGYU_LLAMA_EXTRACT_ROOT}/llama.cpp")
+if(NOT EXISTS "${JINGYU_LLAMA_SOURCE}/LICENSE" OR
+   NOT EXISTS "${JINGYU_LLAMA_SOURCE}/include/llama.h" OR
+   NOT EXISTS "${JINGYU_LLAMA_SOURCE}/CMakeLists.txt")
+  message(FATAL_ERROR "The verified llama.cpp archive has an unexpected layout")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static llama/ggml libraries" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(LLAMA_BUILD_NUMBER 8201 CACHE STRING "Pinned llama.cpp build" FORCE)
+set(LLAMA_BUILD_COMMIT "unknown" CACHE STRING "Snapshot has no commit metadata" FORCE)
+set(LLAMA_USE_SYSTEM_GGML OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_UI OFF CACHE BOOL "" FORCE)
+set(LLAMA_USE_PREBUILT_UI OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD OFF CACHE BOOL "" FORCE)
+set(LLAMA_TOOLS_INSTALL OFF CACHE BOOL "" FORCE)
+set(LLAMA_TESTS_INSTALL OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LLAMA_LLGUIDANCE OFF CACHE BOOL "" FORCE)
+
+set(GGML_NATIVE OFF CACHE BOOL "Never target the build host" FORCE)
+set(GGML_BACKEND_DL OFF CACHE BOOL "Link the CPU backend statically" FORCE)
+set(GGML_CPU ON CACHE BOOL "" FORCE)
+set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "Avoid a network-fetched backend" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+set(GGML_HIP OFF CACHE BOOL "" FORCE)
+set(GGML_METAL OFF CACHE BOOL "" FORCE)
+set(GGML_OPENCL OFF CACHE BOOL "" FORCE)
+set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+set(GGML_RPC OFF CACHE BOOL "" FORCE)
+set(GGML_SYCL OFF CACHE BOOL "" FORCE)
+set(GGML_WEBGPU OFF CACHE BOOL "" FORCE)
+set(GGML_CCACHE OFF CACHE BOOL "Avoid host tooling dependencies" FORCE)
+# Do not accidentally embed a surrounding app repository's commit in ggml.
+set(GIT_EXE "" CACHE FILEPATH "Disable host repository metadata" FORCE)
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${JINGYU_LLAMA_SOURCE}"
+                "${CMAKE_CURRENT_BINARY_DIR}/llama.cpp-build")
+
+add_library(jingyu_llama SHARED jingyu_llama.cpp jingyu_llama.h)
+target_compile_features(jingyu_llama PRIVATE cxx_std_17)
+target_include_directories(jingyu_llama PRIVATE "${JINGYU_LLAMA_SOURCE}/include")
+target_compile_options(jingyu_llama PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
+target_link_libraries(jingyu_llama PRIVATE llama ggml)
+set_target_properties(jingyu_llama PROPERTIES OUTPUT_NAME jingyu_llama)

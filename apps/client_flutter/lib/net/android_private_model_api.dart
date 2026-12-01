@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../features/model_center/android_local_model_controller.dart';
+
 enum AndroidPrivateModelFailure {
   invalidInput,
   closed,
@@ -25,7 +27,10 @@ class AndroidPrivateModelException implements Exception {
 /// One explicit, non-streaming provider request. Does not use the host client,
 /// host credentials, an ambient proxy, redirects, retries, or fallback models.
 class AndroidPrivateModelApi {
-  AndroidPrivateModelApi({this.timeout = const Duration(seconds: 30)});
+  AndroidPrivateModelApi({
+    this.timeout = const Duration(seconds: 30),
+    DeviceLocalChatBackend? localBackend,
+  }) : _localBackend = localBackend ?? defaultDeviceLocalBackend();
 
   static const _maxBytes = 1024 * 1024;
   static const _maxContentUnits = 256 * 1024;
@@ -47,6 +52,7 @@ class AndroidPrivateModelApi {
   );
 
   final Duration timeout;
+  final DeviceLocalChatBackend _localBackend;
   final _active = <_ProviderCall>{};
   bool _closed = false;
 
@@ -108,6 +114,8 @@ class AndroidPrivateModelApi {
     } on FormatException {
       throw _invalidInput;
     }
+    final localAnswer = await _tryLocal(persona, text, history);
+    if (localAnswer != null) return localAnswer;
     if (apiKey.isEmpty ||
         apiKey.length > 4096 ||
         apiKey.codeUnits.any((unit) => unit < 0x21 || unit > 0x7e) ||
@@ -183,6 +191,40 @@ class AndroidPrivateModelApi {
     }
   }
 
+  Future<String?> _tryLocal(
+    String persona,
+    String text,
+    List<({String user, String assistant})> history,
+  ) async {
+    try {
+      final answer = await _localBackend
+          .replyIfLocal(persona: persona, text: text, history: history)
+          .timeout(timeout);
+      if (answer == null) return null;
+      if (_closed) throw _closedError;
+      if (answer.trim().isEmpty || utf8.encode(answer).length > 8192) {
+        throw _invalidResponse;
+      }
+      return answer;
+    } on AndroidPrivateModelException {
+      rethrow;
+    } on TimeoutException {
+      await _cancelLocal();
+      throw _timeoutError;
+    } on Object {
+      // A selected device backend is explicit: never retry privately via HTTPS.
+      throw _unavailable;
+    }
+  }
+
+  Future<void> _cancelLocal() async {
+    try {
+      await _localBackend.cancelLocalReply();
+    } on Object {
+      // Cancellation is best-effort; the caller still sees a sanitized timeout.
+    }
+  }
+
   Future<String> _send(
     _ProviderCall call,
     Uri endpoint,
@@ -251,6 +293,7 @@ class AndroidPrivateModelApi {
   void close() {
     if (_closed) return;
     _closed = true;
+    unawaited(_cancelLocal());
     for (final call in _active) {
       call.closed.complete(_closedError);
       call.dispose();
