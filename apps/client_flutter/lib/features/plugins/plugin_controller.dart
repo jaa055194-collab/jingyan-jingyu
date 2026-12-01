@@ -1,9 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:jingyu_plugin_runtime/plugin_b4.dart';
+import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
+import 'package:jingyu_plugin_runtime/plugin_signature.dart';
 
 import '../../data/plugin_market_repository.dart';
 import '../../data/plugin_state_store.dart';
 import 'plugin_runtime_controller.dart';
+import 'plugin_production_service.dart';
 
 /// 从平台文件选择器拿到的一个插件包（已读入内存）。
 class PickedPluginPackage {
@@ -33,9 +37,24 @@ class PluginController extends ChangeNotifier {
     this.packagePicker,
     this.runtime,
     PluginSlotRegistry? slotRegistry,
-  }) : slots = slotRegistry ?? PluginSlotRegistry() {
+    PluginProductionService? production,
+  }) : slots = slotRegistry ?? PluginSlotRegistry(),
+       production =
+           production ??
+           PluginProductionService(
+             manager: manager,
+             platform: platform,
+             packageFiles: packageFiles,
+           ) {
     slots.onChanged = _notify;
+    runtime?.adoptOperationLock(_operationLock);
   }
+
+  final PluginProductionService production;
+  final PluginOperationLock _operationLock = PluginOperationLock();
+
+  /// Shared with page preparation and future runtime adapters.
+  PluginOperationLock get operationLock => _operationLock;
 
   /// Host-owned registry for schema-driven and constrained WebView slots.
   final PluginSlotRegistry slots;
@@ -119,6 +138,11 @@ class PluginController extends ChangeNotifier {
   Future<PluginInstallOutcome> setConfig(
     String bundleId,
     Map<String, Object?> value,
+  ) => _operationLock.run(() => _setConfigUnlocked(bundleId, value));
+
+  Future<PluginInstallOutcome> _setConfigUnlocked(
+    String bundleId,
+    Map<String, Object?> value,
   ) async {
     if (!canWrite) {
       return const PluginInstallOutcome(
@@ -154,7 +178,13 @@ class PluginController extends ChangeNotifier {
     }
   }
 
-  Future<PluginInstallOutcome> setEnabled(String bundleId, bool enabled) async {
+  Future<PluginInstallOutcome> setEnabled(String bundleId, bool enabled) =>
+      _operationLock.run(() => _setEnabledUnlocked(bundleId, enabled));
+
+  Future<PluginInstallOutcome> _setEnabledUnlocked(
+    String bundleId,
+    bool enabled,
+  ) async {
     final bundle = installedBundle(bundleId);
     final outcome = await manager.setEnabled(bundleId, enabled);
     if (outcome.ok) {
@@ -168,7 +198,10 @@ class PluginController extends ChangeNotifier {
     return outcome;
   }
 
-  Future<PluginInstallOutcome> uninstall(String bundleId) async {
+  Future<PluginInstallOutcome> uninstall(String bundleId) =>
+      _operationLock.run(() => _uninstallUnlocked(bundleId));
+
+  Future<PluginInstallOutcome> _uninstallUnlocked(String bundleId) async {
     final bundle = installedBundle(bundleId);
     final outcome = await manager.uninstall(bundleId);
     if (outcome.ok) {
@@ -190,6 +223,97 @@ class PluginController extends ChangeNotifier {
     return outcome;
   }
 
+  void configureRemoteIndex(Uri uri, bool enabled) {
+    production.configureRemoteIndex(uri, enabled);
+    _notify();
+  }
+
+  void disableRemoteIndex() {
+    production.disableRemoteIndex();
+    _notify();
+  }
+
+  Future<PluginMarketIndexPage> searchRemote({
+    String query = '',
+    int offset = 0,
+    int limit = 50,
+    bool refresh = false,
+  }) => production.searchRemote(
+    query: query,
+    offset: offset,
+    limit: limit,
+    refresh: refresh,
+  );
+
+  Future<PluginPreparedInstallation> inspectRemote(
+    PluginMarketIndexEntry entry, {
+    bool update = false,
+  }) =>
+      _operationLock.run(() => production.inspectRemote(entry, update: update));
+
+  void configureTrust({
+    required Iterable<TrustedPublisherKey> trustedKeys,
+    Set<String> revokedKeyIds = const <String>{},
+    bool requireSignatures = false,
+  }) {
+    production.configureTrust(
+      trustedKeys: trustedKeys,
+      revokedKeyIds: revokedKeyIds,
+      requireSignatures: requireSignatures,
+    );
+    _notify();
+  }
+
+  Future<PluginApplyResult> applyPrepared(
+    PluginPreparedInstallation prepared, {
+    Set<String>? grantedPermissions,
+  }) => _operationLock.run(
+    () => _applyPreparedUnlocked(
+      prepared,
+      grantedPermissions: grantedPermissions,
+    ),
+  );
+
+  Future<PluginApplyResult> _applyPreparedUnlocked(
+    PluginPreparedInstallation prepared, {
+    Set<String>? grantedPermissions,
+  }) async {
+    if (prepared.inspection.source.kind ==
+            PluginInstallationSourceKind.remotePackage &&
+        !production.remoteEnabled) {
+      return const PluginApplyResult(
+        ok: false,
+        issue: PluginInstallationIssue(
+          PluginInstallationIssueCode.approvalRequired,
+          '远程索引已停用，请重新启用并检查插件包',
+        ),
+      );
+    }
+    final previous = installedBundle(prepared.inspection.bundle?.id ?? '');
+    final result = await prepared.apply(
+      userApproved: true,
+      grantedPermissions: grantedPermissions,
+    );
+    if (result.ok) {
+      _packageFileNotice = result.packageWriteFailed
+          ? '插件已安装，但插件包文件保存失败；请重新导入后再运行。'
+          : null;
+      if (!_disposed &&
+          !result.packageWriteFailed &&
+          previous != null &&
+          previous.sha256Hex != prepared.inspection.sha256Hex &&
+          packageFiles != null) {
+        try {
+          await packageFiles!.deletePackage(previous.sha256Hex);
+        } catch (_) {
+          _packageFileNotice = '旧版本插件包文件删除失败；可稍后手动清理。';
+        }
+      }
+      _notify();
+    }
+    return result;
+  }
+
   /// 安装或更新插件包。
   ///
   /// [update] 为 true 时调用 [PluginManager.update]，否则 [PluginManager.install]。
@@ -200,58 +324,65 @@ class PluginController extends ChangeNotifier {
     required PluginInstallSource source,
     required Set<String> grantedPermissions,
     String? expectedSha256Hex,
+    Object? signatureEnvelope,
+    bool update = false,
+  }) => _operationLock.run(
+    () => _installPackageUnlocked(
+      bytes,
+      source: source,
+      grantedPermissions: grantedPermissions,
+      expectedSha256Hex: expectedSha256Hex,
+      signatureEnvelope: signatureEnvelope,
+      update: update,
+    ),
+  );
+
+  Future<PluginInstallOutcome> _installPackageUnlocked(
+    Uint8List bytes, {
+    required PluginInstallSource source,
+    required Set<String> grantedPermissions,
+    String? expectedSha256Hex,
+    Object? signatureEnvelope,
     bool update = false,
   }) async {
-    // 更新前先记住旧 bundle 的 sha；更新成功后 manager 快照里只剩新 sha。
-    final previousBundles = update
-        ? manager.installed
-        : const <InstalledPluginBundle>[];
-    final outcome = update
-        ? await manager.update(
-            bytes,
-            grantedPermissions: grantedPermissions,
-            userApproved: true,
-            expectedSha256Hex: expectedSha256Hex,
-          )
-        : await manager.install(
-            bytes,
-            source: source,
-            grantedPermissions: grantedPermissions,
-            userApproved: true,
-            expectedSha256Hex: expectedSha256Hex,
-          );
-    if (outcome.ok && !_disposed) {
-      _packageFileNotice = null;
-      final bundleId = outcome.bundleId;
-      final bundle = bundleId == null ? null : installedBundle(bundleId);
-      if (bundle != null && packageFiles != null) {
-        try {
-          await packageFiles!.writePackage(bundle.sha256Hex, bytes);
-        } catch (_) {
-          _packageFileNotice =
-              '插件已${update ? '更新' : '安装'}，但插件包文件保存失败；运行适配器接入后需要重新导入。';
-        }
-        final previous = previousBundles
-            .where(
-              (item) =>
-                  item.bundleId.toLowerCase() == bundle.bundleId.toLowerCase(),
-            )
-            .firstOrNull;
-        if (previous != null && previous.sha256Hex != bundle.sha256Hex) {
-          try {
-            await packageFiles!.deletePackage(previous.sha256Hex);
-          } catch (_) {
-            _packageFileNotice =
-                '${_packageFileNotice ?? ''}旧版本插件包文件删除失败；可稍后手动清理。';
-          }
-        }
-      }
-      _notify();
-    }
+    final prepared = await production.inspectLocal(
+      bytes,
+      source: source,
+      signatureEnvelope: signatureEnvelope,
+      expectedSha256Hex: expectedSha256Hex,
+      update: update,
+    );
+    final result = await _applyPreparedUnlocked(
+      prepared,
+      grantedPermissions: grantedPermissions,
+    );
+    final outcome =
+        result.managerOutcome ??
+        PluginInstallOutcome(
+          ok: false,
+          issue: PluginManagerIssue(
+            result.issue?.code == PluginInstallationIssueCode.approvalRequired
+                ? PluginManagerIssueCode.approvalRequired
+                : PluginManagerIssueCode.loadFailed,
+            result.issue?.message ?? '插件检查失败',
+          ),
+        );
     return outcome;
   }
 
   Future<PrivateMarketOutcome> addToMarket(
+    Uint8List bytes, {
+    String? description,
+    String? publisher,
+  }) => _operationLock.run(
+    () => _addToMarketUnlocked(
+      bytes,
+      description: description,
+      publisher: publisher,
+    ),
+  );
+
+  Future<PrivateMarketOutcome> _addToMarketUnlocked(
     Uint8List bytes, {
     String? description,
     String? publisher,
@@ -295,7 +426,12 @@ class PluginController extends ChangeNotifier {
     return outcome;
   }
 
-  Future<PrivateMarketOutcome> removeFromMarket(String sha256Hex) async {
+  Future<PrivateMarketOutcome> removeFromMarket(String sha256Hex) =>
+      _operationLock.run(() => _removeFromMarketUnlocked(sha256Hex));
+
+  Future<PrivateMarketOutcome> _removeFromMarketUnlocked(
+    String sha256Hex,
+  ) async {
     final outcome = await market.removePackage(sha256Hex);
     if (outcome.ok) {
       try {
@@ -348,6 +484,7 @@ class PluginController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    production.dispose();
     slots.dispose();
     super.dispose();
   }

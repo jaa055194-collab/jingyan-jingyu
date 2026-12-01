@@ -82,9 +82,14 @@ class PluginWebLaunch {
   factory PluginWebLaunch.forEntry({
     required LoadedPluginBundle bundle,
     required LoadedPluginEntry entry,
+    Set<String>? grantedPermissions,
   }) {
     if (entry.runtime != PluginRuntime.webview) {
-      throw ArgumentError.value(entry.runtime.name, 'entry.runtime', '只支持 webview');
+      throw ArgumentError.value(
+        entry.runtime.name,
+        'entry.runtime',
+        '只支持 webview',
+      );
     }
     final rawEntry = entry.entry;
     if (rawEntry == null || rawEntry.isEmpty) {
@@ -100,10 +105,13 @@ class PluginWebLaunch {
     final policy = PluginSandboxPolicy.forEntry(
       bundleId: bundle.bundle.id,
       entry: entry,
+      grantedPermissions: grantedPermissions,
     );
     final digest = sha256
         .convert(
-          utf8.encode('jingyu-plugin-web-v1\n${bundle.bundle.id.toLowerCase()}'),
+          utf8.encode(
+            'jingyu-plugin-web-v1\n${bundle.bundle.id.toLowerCase()}',
+          ),
         )
         .toString();
     return PluginWebLaunch._(
@@ -125,15 +133,14 @@ class PluginWebLaunch {
         path.contains('\u0000')) {
       return false;
     }
-    return path.split('/').every(
-      (segment) =>
-          segment.isNotEmpty && segment != '.' && segment != '..',
-    );
+    return path
+        .split('/')
+        .every(
+          (segment) => segment.isNotEmpty && segment != '.' && segment != '..',
+        );
   }
 
   /// 对每个路径段单独编码，保留段之间的 `/`。
-  static String _encodePackagePath(String path) => path
-      .split('/')
-      .map((segment) => Uri.encodeComponent(segment))
-      .join('/');
+  static String _encodePackagePath(String path) =>
+      path.split('/').map((segment) => Uri.encodeComponent(segment)).join('/');
 }

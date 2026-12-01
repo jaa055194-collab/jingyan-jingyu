@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/plugins/plugin_center_screen.dart';
+import 'package:client_flutter/features/plugins/plugin_inspected_install_sheet.dart';
 
 import 'plugin_test_support.dart';
 
@@ -24,14 +25,67 @@ Future<void> _pumpMarket(WidgetTester tester, PluginTestRig rig) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
+  final description = finder.toString();
+  final sheet = find.byType(InspectedPluginInstallSheet);
+  if (description.contains('market-install-')) {
+    await _waitFor(tester, () => sheet.evaluate().isNotEmpty);
+  } else if (description.contains('plugin-confirm-') ||
+      description.contains('plugin-cancel-install')) {
+    await _waitFor(tester, () => sheet.evaluate().isEmpty);
+  } else if (description.contains('plugin-market-add-confirm') ||
+      description.contains('plugin-market-remove-confirm')) {
+    await _waitFor(tester, () => finder.evaluate().isEmpty);
+  } else if (description.contains('plugin-market-add')) {
+    await _waitFor(
+      tester,
+      () => find
+          .byKey(const Key('plugin-market-add-confirm'))
+          .evaluate()
+          .isNotEmpty,
+    );
+  } else if (description.contains('market-remove-')) {
+    await _waitFor(
+      tester,
+      () => find
+          .byKey(const Key('plugin-market-remove-confirm'))
+          .evaluate()
+          .isNotEmpty,
+    );
+  } else {
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _tapAndExpect(
+  WidgetTester tester,
+  Finder action,
+  Finder result,
+) async {
+  await tester.ensureVisible(action);
   await tester.pumpAndSettle();
+  await tester.tap(action);
+  await _waitFor(tester, () => result.evaluate().isNotEmpty);
+}
+
+Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
+  await tester.runAsync(() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+    if (!condition()) throw StateError('UI operation did not complete in 15s');
+  });
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 void main() {
@@ -80,7 +134,7 @@ void main() {
 
     testWidgets('从市场安装走同一预览/确认链路', (tester) async {
       final built = buildTestPluginPackage(permissions: const ['storage']);
-      await rig.controller.addToMarket(built.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(built.bytes));
       await _pumpMarket(tester, rig);
 
       await _tapAndSettle(
@@ -135,16 +189,17 @@ void main() {
 
     testWidgets('市场包 sha256 被篡改时拒绝安装', (tester) async {
       final built = buildTestPluginPackage();
-      await rig.controller.addToMarket(built.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(built.bytes));
       final repo = rig.marketRepository as InMemoryMarketPackageRepository;
       final tampered = Uint8List.fromList(built.bytes);
       tampered[tampered.length - 1] ^= 0xff;
       repo.packages[built.sha256Hex] = tampered;
       await _pumpMarket(tester, rig);
 
-      await _tapAndSettle(
+      await _tapAndExpect(
         tester,
         find.byKey(const Key('market-install-jingyu.demo.plugin')),
+        find.textContaining('sha256 与市场条目不一致'),
       );
       expect(find.textContaining('sha256 与市场条目不一致'), findsOneWidget);
       expect(rig.controller.installed, isEmpty);
@@ -153,13 +208,14 @@ void main() {
 
     testWidgets('市场包文件缺失时报告错误且不安装', (tester) async {
       final built = buildTestPluginPackage();
-      await rig.controller.addToMarket(built.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(built.bytes));
       await rig.marketRepository.deletePackage(built.sha256Hex);
       await _pumpMarket(tester, rig);
 
-      await _tapAndSettle(
+      await _tapAndExpect(
         tester,
         find.byKey(const Key('market-install-jingyu.demo.plugin')),
+        find.textContaining('市场包文件缺失'),
       );
       expect(find.textContaining('市场包文件缺失'), findsOneWidget);
       expect(rig.controller.installed, isEmpty);
@@ -167,11 +223,13 @@ void main() {
     });
 
     testWidgets('市场行：预发布已安装、市场正式版本可更新', (tester) async {
-      await rig.install(
-        buildTestPluginPackage(name: '版本测试', version: '1.0.0-alpha'),
+      await tester.runAsync(
+        () => rig.install(
+          buildTestPluginPackage(name: '版本测试', version: '1.0.0-alpha'),
+        ),
       );
       final stable = buildTestPluginPackage(name: '版本测试', version: '1.0.0');
-      await rig.controller.addToMarket(stable.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(stable.bytes));
       await _pumpMarket(tester, rig);
 
       // 1.0.0-alpha < 1.0.0：市场正式版可更新。
@@ -186,12 +244,14 @@ void main() {
     });
 
     testWidgets('市场行：正式版不能降级为预发布，build 参与排序', (tester) async {
-      await rig.install(buildTestPluginPackage(name: '版本测试'));
+      await tester.runAsync(
+        () => rig.install(buildTestPluginPackage(name: '版本测试')),
+      );
       final alpha = buildTestPluginPackage(
         name: '版本测试',
         version: '1.0.0-alpha',
       );
-      await rig.controller.addToMarket(alpha.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(alpha.bytes));
       await _pumpMarket(tester, rig);
 
       // 1.0.0 > 1.0.0-alpha：市场条目更旧，不能“更新”。
@@ -209,7 +269,7 @@ void main() {
         name: '版本测试',
         version: '1.0.0+build1',
       );
-      await rig.controller.addToMarket(buildNewer.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(buildNewer.bytes));
       await _pumpMarket(tester, rig);
       expect(
         tester
@@ -230,7 +290,7 @@ void main() {
         name: '一个名字非常非常长的插件用于验证窄屏布局不会溢出',
         permissions: const ['storage', 'chat.send', 'message.read'],
       );
-      await rig.controller.addToMarket(built.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(built.bytes));
       rig.nextPick = pickedPackage(built);
       await _pumpMarket(tester, rig);
       expect(tester.takeException(), isNull);
@@ -249,7 +309,7 @@ void main() {
 
     testWidgets('移出市场删除条目与包文件', (tester) async {
       final built = buildTestPluginPackage();
-      await rig.controller.addToMarket(built.bytes);
+      await tester.runAsync(() => rig.controller.addToMarket(built.bytes));
       await _pumpMarket(tester, rig);
       expect(
         find.byKey(const Key('market-row-jingyu.demo.plugin')),

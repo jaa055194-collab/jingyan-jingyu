@@ -114,10 +114,14 @@ class PluginSandboxPolicy {
   static PluginSandboxPolicy forEntry({
     required String bundleId,
     required LoadedPluginEntry entry,
+    Set<String>? grantedPermissions,
   }) {
+    final permissions = grantedPermissions == null
+        ? entry.permissions
+        : entry.permissions.intersection(grantedPermissions);
     final allowed = <String>{};
     for (final method in PluginBridgeApi.methods) {
-      if (entry.permissions.contains(method.scope)) {
+      if (permissions.contains(method.scope)) {
         allowed.add(method.name);
       }
     }
@@ -126,7 +130,7 @@ class PluginSandboxPolicy {
       bundleId: bundleId,
       origin: _pluginOrigin(bundleId: bundleId, pluginId: entry.id),
       csp: pluginSandboxCsp,
-      permissions: Set<String>.unmodifiable(entry.permissions),
+      permissions: Set<String>.unmodifiable(permissions),
       allowedMethods: Set<String>.unmodifiable(allowed),
       network: entry.network == 'host-gateway' ? 'host-gateway' : 'deny',
     );

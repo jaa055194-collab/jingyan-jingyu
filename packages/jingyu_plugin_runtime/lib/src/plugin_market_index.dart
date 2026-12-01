@@ -74,6 +74,7 @@ final class PluginMarketIndexEntry {
     this.description,
     this.publisher,
     this.hostVersionConstraintRaw,
+    this.signatureEnvelope,
   });
 
   final String bundleId;
@@ -88,6 +89,10 @@ final class PluginMarketIndexEntry {
   /// Display metadata only; installation recalculates permissions from the package.
   final Set<String> permissions;
   final String? hostVersionConstraintRaw;
+
+  /// Optional detached envelope supplied as untrusted verifier input. The
+  /// signature verifier, not this index, authenticates the trusted key.
+  final Map<String, Object?>? signatureEnvelope;
 }
 
 /// The actionable state of one exact market version.
@@ -647,6 +652,7 @@ final class PluginMarketIndex {
         'platforms',
         'permissions',
         'engines',
+        'signature',
       },
       basePath,
       pageUri,
@@ -752,6 +758,11 @@ final class PluginMarketIndex {
       platforms: platforms,
       permissions: permissions,
       hostVersionConstraintRaw: hostRequirement,
+      signatureEnvelope: json['signature'] == null
+          ? null
+          : Map<String, Object?>.unmodifiable(
+              _object(json['signature'], '$basePath.signature', pageUri),
+            ),
     );
   }
 

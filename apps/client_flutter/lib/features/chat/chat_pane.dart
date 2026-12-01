@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
@@ -15,6 +16,7 @@ import '../favorites/favorites_screen.dart';
 import '../group_tools/group_tools_hub.dart';
 import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
+import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
@@ -573,9 +575,7 @@ class _ChatPaneState extends State<ChatPane> {
     if (aiAccountId == null) return null;
     final repository = model.stickyRepositoryFor(aiAccountId);
     if (repository == null) return null;
-    final ai = model.ownAiAccounts.where(
-      (row) => row.accountId == aiAccountId,
-    );
+    final ai = model.ownAiAccounts.where((row) => row.accountId == aiAccountId);
     final expectedContext = model.ownAiSessionContext;
     final expectedAccount = model.connectedAccountId;
     return StickyConversationBinding(
@@ -891,6 +891,21 @@ class _ChatPaneState extends State<ChatPane> {
       );
     }
     final messages = model.messages;
+    final pluginCards = <String, PluginMessageCardContent>{};
+    if (widget.plugins != null &&
+        model is ClientRuntime &&
+        model.ready &&
+        model.authenticated &&
+        !model.locked) {
+      for (final row in model.shell.messagesFor(conversationId)) {
+        if (row.kind != MessageKind.card) continue;
+        final content = PluginMessageCardContent.fromBody(
+          row.messageId,
+          row.body,
+        );
+        if (content != null) pluginCards[row.messageId] = content;
+      }
+    }
     final messageIndices = {
       for (var i = 0; i < messages.length; i++)
         messages[i].id: messages.length - 1 - i,
@@ -1142,6 +1157,18 @@ class _ChatPaneState extends State<ChatPane> {
                       : null,
                   itemBuilder: (context, index) {
                     final message = messages[messages.length - 1 - index];
+                    final pluginCard =
+                        message.operationEligible && !message.recalled
+                        ? pluginCards[message.id]
+                        : null;
+                    Widget plainText() => SelectableText(
+                      message.text,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: message.outgoing
+                            ? JyPalette.of(context).onSignal
+                            : JyPalette.of(context).text1,
+                      ),
+                    );
                     return Align(
                       key: ValueKey(message.id),
                       alignment: message.outgoing
@@ -1188,16 +1215,15 @@ class _ChatPaneState extends State<ChatPane> {
                                             : JyPalette.of(context).text1,
                                       ),
                                 )
+                              else if (pluginCard != null &&
+                                  widget.plugins != null)
+                                PluginMessageCardView(
+                                  controller: widget.plugins!,
+                                  content: pluginCard,
+                                  fallback: plainText(),
+                                )
                               else
-                                SelectableText(
-                                  message.text,
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: message.outgoing
-                                            ? JyPalette.of(context).onSignal
-                                            : JyPalette.of(context).text1,
-                                      ),
-                                ),
+                                plainText(),
                               if (!message.recalled &&
                                   message.viewOnce &&
                                   !message.outgoing &&

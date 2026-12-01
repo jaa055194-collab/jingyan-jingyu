@@ -12,6 +12,19 @@ Widget _app(Widget home) => MaterialApp(
   home: home,
 );
 
+Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
+  await tester.runAsync(() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+    if (!condition()) throw StateError('UI operation did not complete in 15s');
+  });
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 /// 详情页是最后压入的路由；用它的 ListView 滚动，避免命中路由后面的列表。
 const _detailsListKey = Key('plugin-details-list');
 
@@ -55,9 +68,7 @@ void main() {
       expect(find.text('市场条目 0'), findsOneWidget);
       expect(find.byKey(const Key('plugin-honest-note')), findsOneWidget);
       expect(
-        find.text(
-          '插件在设备本地管理；当前平台尚未接入运行适配器，启用状态不代表插件已在运行。',
-        ),
+        find.text('插件在设备本地管理；当前平台尚未接入运行适配器，启用状态不代表插件已在运行。'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('plugin-installed-empty')), findsOneWidget);
@@ -68,8 +79,10 @@ void main() {
     });
 
     testWidgets('渲染真实 InstalledPluginBundle 并支持启停', (tester) async {
-      await rig.install(
-        buildTestPluginPackage(permissions: const ['storage', 'chat.send']),
+      await tester.runAsync(
+        () => rig.install(
+          buildTestPluginPackage(permissions: const ['storage', 'chat.send']),
+        ),
       );
       await tester.pumpWidget(
         _app(PluginCenterScreen(controller: rig.controller)),
@@ -87,19 +100,19 @@ void main() {
       await tester.tap(
         find.byKey(const Key('plugin-toggle-jingyu.demo.plugin')),
       );
-      await tester.pumpAndSettle();
+      await _waitFor(tester, () => !rig.manager.installed.single.enabled);
       expect(rig.manager.installed.single.enabled, isFalse);
       expect(find.text('已启用 0'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const Key('plugin-toggle-jingyu.demo.plugin')),
       );
-      await tester.pumpAndSettle();
+      await _waitFor(tester, () => rig.manager.installed.single.enabled);
       expect(rig.manager.installed.single.enabled, isTrue);
     });
 
     testWidgets('详情页展示权限、入口、sha256 与包文件已保存', (tester) async {
-      await rig.install(buildTestPluginPackage());
+      await tester.runAsync(() => rig.install(buildTestPluginPackage()));
       await tester.pumpWidget(
         _app(PluginCenterScreen(controller: rig.controller)),
       );
@@ -128,7 +141,7 @@ void main() {
 
     testWidgets('卸载需确认并刷新列表', (tester) async {
       final built = buildTestPluginPackage();
-      await rig.install(built);
+      await tester.runAsync(() => rig.install(built));
       await tester.pumpWidget(
         _app(PluginCenterScreen(controller: rig.controller)),
       );
@@ -139,7 +152,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('卸载插件'), findsOneWidget);
       await tester.tap(find.byKey(const Key('plugin-uninstall-confirm')));
-      await tester.pumpAndSettle();
+      await _waitFor(tester, () => rig.controller.installed.isEmpty);
       expect(rig.controller.installed, isEmpty);
       expect(
         find.byKey(const Key('plugin-row-jingyu.demo.plugin')),
@@ -151,18 +164,22 @@ void main() {
     });
 
     testWidgets('停用被其它插件依赖的 bundle 时显示管理器拒绝原因', (tester) async {
-      await rig.install(
-        buildTestPluginPackage(bundleId: 'jingyu.demo.base', name: '基础插件'),
+      await tester.runAsync(
+        () => rig.install(
+          buildTestPluginPackage(bundleId: 'jingyu.demo.base', name: '基础插件'),
+        ),
       );
-      await rig.install(
-        buildTestPluginPackage(
-          bundleId: 'jingyu.demo.dependent',
-          name: '依赖插件',
-          extraManifest: {
-            'dependencies': [
-              {'id': 'jingyu.demo.base.main', 'version': '^1.0.0'},
-            ],
-          },
+      await tester.runAsync(
+        () => rig.install(
+          buildTestPluginPackage(
+            bundleId: 'jingyu.demo.dependent',
+            name: '依赖插件',
+            extraManifest: {
+              'dependencies': [
+                {'id': 'jingyu.demo.base.main', 'version': '^1.0.0'},
+              ],
+            },
+          ),
         ),
       );
       await tester.pumpWidget(
@@ -171,7 +188,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('plugin-toggle-jingyu.demo.base')));
-      await tester.pumpAndSettle();
+      await _waitFor(
+        tester,
+        () => find.textContaining('无法停用').evaluate().isNotEmpty,
+      );
       expect(find.textContaining('无法停用'), findsOneWidget);
       expect(
         rig.manager.installed
@@ -183,7 +203,7 @@ void main() {
     });
 
     testWidgets('详情页启停不闪包文件缺失（缓存 hasPackageFile future）', (tester) async {
-      await rig.install(buildTestPluginPackage());
+      await tester.runAsync(() => rig.install(buildTestPluginPackage()));
       await tester.pumpWidget(
         _app(PluginCenterScreen(controller: rig.controller)),
       );
@@ -206,7 +226,10 @@ void main() {
       );
       await _scrollDetails(tester, toggle);
       await tester.tap(toggle);
-      await tester.pump();
+      await _waitFor(
+        tester,
+        () => !rig.controller.installedBundle('jingyu.demo.plugin')!.enabled,
+      );
       // 回到包文件状态：应仍是同一个 future（无 pending 帧 → 不闪“缺失”）。
       await _scrollDetails(tester, packageStatus, delta: 320);
       final futureAfter = tester
