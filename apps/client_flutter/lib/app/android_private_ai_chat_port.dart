@@ -21,6 +21,12 @@ abstract class AndroidPrivateAiChatPort extends ChangeNotifier {
   bool get syncEnabled;
   List<PrivateAiExchange> get exchanges;
 
+  /// Legacy/fake ports treat every unsynced row as host-pending, which is the
+  /// safe default for records created before local-only retention existed.
+  int get hostPendingCount =>
+      exchanges.where((turn) => turn.seq == null).length;
+  bool localOnlyAt(int index) => false;
+
   Future<bool> loadHostProfile();
   Future<bool> configure({
     required String endpoint,

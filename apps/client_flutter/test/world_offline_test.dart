@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/world_offline.dart';
 import 'package:client_flutter/net/friends_api.dart';
 import 'package:client_flutter/net/host_connection.dart';
@@ -269,18 +270,27 @@ void main() {
     expect(first.every((r) => r.residentId != 'bob'), isTrue);
   });
 
-  test('offline loadStreet with an empty cache throws a marked unavailable', () async {
+  test('offline loadStreet with an empty cache opens a local default own home', () async {
+    final storage = _MemoryPersistence();
+    final api = _FakeWorldApi();
     final source = _source(
-      storage: _MemoryPersistence(),
+      storage: storage,
+      api: api,
       isOnline: () => false,
     );
-    try {
-      await source.loadStreet();
-      fail('must throw');
-    } on HostRequestException catch (error) {
-      expect(error.failure.code, FailureCode.unavailable);
-      expect(error.failure.details['offlineCacheEmpty'], isTrue);
-    }
+
+    final street = await source.loadStreet();
+
+    expect(street.offline, isTrue);
+    expect(street.pendingVillaSync, isFalse);
+    expect(street.spaces, hasLength(1));
+    expect(street.spaces.single.relation, Street3DRelation.self);
+    expect(street.spaces.single.layout.spaceId, 'alice');
+    expect(street.spaces.single.layout.rooms, isNotEmpty);
+    expect(street.spaces.single.label, contains('本机'));
+    expect(storage.writes, 0);
+    expect(api.layoutCalls, 0);
+    expect(api.saves, isEmpty);
   });
 
   test('an online read that fails everywhere falls back to cache or rethrows', () async {

@@ -4,6 +4,10 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/chat/android_private_ai_screen.dart';
+import '../features/voice/offline_voice_call.dart';
+import '../features/voice/offline_voice_call_config_store.dart';
+import '../features/voice/offline_voice_call_route.dart';
+import '../features/voice/offline_voice_call_setup_screen.dart';
 import '../net/android_private_chat_sync_api.dart';
 import '../net/android_private_model_api.dart';
 import '../net/owner_ai_direct_api.dart';
@@ -15,6 +19,7 @@ import '../net/owner_social_level_api.dart';
 import 'android_private_ai_chat_controller.dart';
 import 'runtime.dart';
 import 'shell_view_model.dart';
+import 'voice_media.dart';
 
 /// Builds one Android-only self-AI route. The route owns controller disposal and
 /// never publishes into the ordinary conversation list.
@@ -91,6 +96,114 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
     unawaited(chat.initialize());
   }
 
+  void _notice(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openVoiceCall() async {
+    if (!chat.isCurrent || chat.busy) return;
+    final runtime = widget.runtime;
+    final ai = widget.ai;
+    final owner = runtime.connectedAccountId;
+    if (owner == null) return;
+    final chatRecord = await runtime.readAndroidPrivateAiVault(
+      'chat',
+      ai.accountId,
+    );
+    if (!mounted || !chat.isCurrent) return;
+    final profileId = chatRecord?['profileId'];
+    if (chatRecord == null || profileId is! String) {
+      _notice('请先在私聊中读取本人 AI 档案，再设置本机语音通话。');
+      return;
+    }
+    final voiceRecord = await runtime.readAndroidPrivateAiVault(
+      'voice-call',
+      ai.accountId,
+    );
+    if (!mounted || !chat.isCurrent) return;
+    OfflineVoiceRecordValues? values;
+    if (voiceRecord != null) {
+      try {
+        values = decodeOfflineVoiceRecord(voiceRecord);
+      } on FormatException {
+        values = null;
+      }
+    }
+    if (values == null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (setupContext) => OfflineVoiceCallSetupScreen(
+            chatRecord: chatRecord,
+            savedRecord: voiceRecord,
+            session: runtime,
+            isCurrent: () => chat.isCurrent,
+            onSave: (asr, tts) async {
+              if (!chat.isCurrent) return;
+              await runtime.writeAndroidPrivateAiVault(
+                'voice-call',
+                ai.accountId,
+                {...encodeOfflineVoiceRecord(asr, tts)},
+              );
+              if (!chat.isCurrent || !setupContext.mounted) return;
+              values = (asr: asr, tts: tts, doubao: null);
+              Navigator.of(setupContext).pop();
+            },
+            onSaveDoubao: (config) async {
+              if (!chat.isCurrent) return;
+              await runtime.writeAndroidPrivateAiVault(
+                'voice-call',
+                ai.accountId,
+                {...encodeOfflineDoubaoVoiceRecord(config)},
+              );
+              if (!chat.isCurrent || !setupContext.mounted) return;
+              values = (asr: null, tts: null, doubao: config);
+              Navigator.of(setupContext).pop();
+            },
+          ),
+        ),
+      );
+    }
+    final direct = values;
+    if (direct == null || !mounted || !chat.isCurrent) return;
+    final OfflineVoiceCallConfig config;
+    try {
+      config = OfflineVoiceCallConfig.fromCachedPrivateChat(
+        aiId: profileId,
+        ownerAccountId: owner,
+        record: chatRecord,
+        asr: direct.asr,
+        tts: direct.tts,
+        doubao: direct.doubao,
+      );
+    } on FormatException {
+      _notice('本人 AI 或语音配置不完整，请检查后重试。');
+      return;
+    }
+    final media = voiceCallMediaFor();
+    if (media == null) {
+      _notice('当前平台不支持本机语音采集。');
+      return;
+    }
+    final host = OfflineVoiceCallHost(config: config);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OfflineVoiceCallRoute(
+          conversationId: ai.displayName,
+          aiId: profileId,
+          host: host,
+          media: media,
+          session: runtime,
+          isCurrent: () => chat.isCurrent,
+          disposeHost: host.dispose,
+          playSpeech: runtime.playVoiceBytes,
+          stopSpeech: () async => runtime.stopVoiceBytes(),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     chat.dispose();
@@ -98,7 +211,8 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
   }
 
   @override
-  Widget build(BuildContext context) => AndroidPrivateAiScreen(chat: chat);
+  Widget build(BuildContext context) =>
+      AndroidPrivateAiScreen(chat: chat, onOpenVoiceCall: _openVoiceCall);
 }
 
 Future<PrivateAiProfile> _loadProfile(

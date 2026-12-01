@@ -1815,6 +1815,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _online &&
       _voiceForeground;
 
+  bool get _canPlayLocalVoiceBytes =>
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      _voiceForeground;
+
   /// 当前宿主的 origin（通话/语音房的 WebSocket 连接用；未登录为 null）。
   Uri? get hostBase => _credentials?.host;
 
@@ -1827,7 +1835,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// 会拒绝与消息朗读并发，不写历史、不落盘。返回 false 表示未播放
   /// （平台不可用/前台不可用/字节非法/已有其它播放）。
   Future<bool> playVoiceBytes(Uint8List bytes) async {
-    if (!_canReadVoice || bytes.isEmpty || bytes.length > 2 * 1024 * 1024) {
+    if (!_canPlayLocalVoiceBytes ||
+        bytes.isEmpty ||
+        bytes.length > 2 * 1024 * 1024) {
       return false;
     }
     if (_voiceAttempt?.active ?? false) return false;

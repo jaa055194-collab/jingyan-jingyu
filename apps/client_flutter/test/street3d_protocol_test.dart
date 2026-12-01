@@ -293,6 +293,131 @@ void main() {
       },
     );
 
+    test('home carries real rooms and furniture but only self and own AI', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final message = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('alice', rooms: 2, furniture: 2),
+          residents: [
+            Street3DResident(
+              record: _record('alice'),
+              label: '我',
+              role: Street3DRole.self,
+            ),
+            Street3DResident(
+              record: _record('ai1'),
+              label: '小鲸',
+              role: Street3DRole.ownAi,
+            ),
+            Street3DResident(
+              record: _record('bob'),
+              label: '阿青',
+              role: Street3DRole.friend,
+            ),
+            Street3DResident(
+              record: _record('ai2', spaceId: 'bob'),
+              role: Street3DRole.ownAi,
+            ),
+          ],
+          localDefault: true,
+          roomId: 'room1',
+        ),
+      );
+
+      expect(message['type'], 'home');
+      final payload = message['payload'] as Map<String, Object?>;
+      expect(payload['localDefault'], isTrue);
+      expect(payload['roomId'], 'room1');
+      final space = payload['space'] as Map<String, Object?>;
+      expect(space['spaceId'], 'alice');
+      expect(space['relation'], 'self');
+      final rooms = space['rooms'] as List;
+      expect(rooms, hasLength(2));
+      final furniture = (rooms.first as Map)['furniture'] as List;
+      expect(furniture, hasLength(2));
+      expect((furniture.first as Map)['assetId'], 'asset_0');
+      expect(
+        [
+          for (final resident in payload['residents'] as List)
+            (resident as Map)['residentId'],
+        ],
+        ['alice', 'ai1'],
+      );
+      expect(jsonEncode(payload), isNot(contains('阿青')));
+
+      expect(_decode(host.homeRoom('room1'))['payload'], {'roomId': 'room1'});
+      expect(_decode(host.homeExit())['type'], 'home-exit');
+      expect(
+        () => host.home(
+          selfId: 'alice',
+          layout: _layout('bob'),
+          residents: const [],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('home accepts host-valid Unicode IDs and rejects no renderable room', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final layout = WorldSpaceLayout(
+        spaceId: 'alice',
+        version: 1,
+        style: 'modern',
+        mainColor: null,
+        rooms: const [
+          WorldRoomLayout(
+            roomId: '客厅 一',
+            name: '客厅',
+            furniture: [
+              WorldFurniturePlacement(
+                itemId: '沙发-一',
+                assetId: 'asset:sofa',
+                x: 0,
+                y: 0,
+                z: 0,
+                rotation: 0,
+              ),
+            ],
+          ),
+        ],
+        updatedAt: _clock,
+      );
+      final payload =
+          _decode(
+                host.home(
+                  selfId: 'alice',
+                  layout: layout,
+                  residents: const [],
+                  roomId: '客厅 一',
+                ),
+              )['payload']
+              as Map<String, Object?>;
+      expect((payload['roomId']), '客厅 一');
+      final rooms = (payload['space'] as Map)['rooms'] as List;
+      expect(((rooms.single as Map)['roomId']), '客厅 一');
+      expect(
+        (((rooms.single as Map)['furniture'] as List).single as Map)['itemId'],
+        '沙发-一',
+      );
+      expect(_decode(host.homeRoom('客厅 一'))['payload'], {'roomId': '客厅 一'});
+
+      final invalid = WorldSpaceLayout(
+        spaceId: 'alice',
+        version: 1,
+        style: 'modern',
+        mainColor: null,
+        rooms: const [
+          WorldRoomLayout(roomId: 'bad\u0001', name: '坏房间', furniture: []),
+        ],
+        updatedAt: _clock,
+      );
+      expect(
+        () => host.home(selfId: 'alice', layout: invalid, residents: const []),
+        throwsArgumentError,
+      );
+    });
+
     test('pause, resume, theme and focus', () {
       final host = Street3DHostMessages(clock: () => _clock);
       Map<String, Object?> body(String json) {

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
+import 'offline_home.dart';
 import 'street3d_protocol.dart';
 import 'street3d_source.dart';
 
@@ -62,6 +63,7 @@ class Street3DScreen extends StatefulWidget {
     super.key,
     required this.source,
     required this.surfaceBuilder,
+    this.homeRepository,
     this.presenceInterval = const Duration(milliseconds: 500),
   });
 
@@ -70,6 +72,10 @@ class Street3DScreen extends StatefulWidget {
 
   /// Null on platforms that have no 3D host view yet (Windows).
   final Street3DSurfaceBuilder? surfaceBuilder;
+
+  /// Optional cache-only own-home entry. Supplying this enables the street ↔
+  /// interior transition without changing the existing source or host APIs.
+  final OfflineHomeRepository? homeRepository;
 
   final Duration presenceInterval;
 
@@ -208,6 +214,9 @@ class _Street3DScreenState extends State<Street3DScreen>
   bool _polling = false;
   List<WorldPresenceRecord> _records = const <WorldPresenceRecord>[];
   String _herSignature = '';
+  OfflineHomeSnapshot? _home;
+  int _homeRoomIndex = 0;
+  int _homeRequests = 0;
 
   @override
   void initState() {
@@ -257,10 +266,12 @@ class _Street3DScreenState extends State<Street3DScreen>
   Future<void> _load() async {
     final load = ++_loads;
     try {
-      final street = await widget.source!.loadStreet();
+      final street = await _readStreet();
       if (!mounted || load != _loads) return;
       setState(() {
         _street = street;
+        _home = null;
+        _homeRequests += 1;
         _records = const <WorldPresenceRecord>[];
         _herSignature = '';
       });
@@ -268,6 +279,27 @@ class _Street3DScreenState extends State<Street3DScreen>
     } catch (error) {
       if (!mounted || load != _loads) return;
       _fail(_Problem.forLoadError(error));
+    }
+  }
+
+  Future<Street3DStreet> _readStreet() async {
+    try {
+      return await widget.source!.loadStreet();
+    } on HostRequestException catch (error) {
+      final repository = widget.homeRepository;
+      if (error.failure.details['offlineCacheEmpty'] != true ||
+          repository == null) {
+        rethrow;
+      }
+      // No cached villa is not an error anymore: show one self-only exterior
+      // backed by the same furnished, non-persisted default used for entry.
+      final home = await repository.enter();
+      return Street3DStreet(
+        spaces: [home.streetSpace],
+        people: home.people,
+        offline: true,
+        pendingVillaSync: false,
+      );
     }
   }
 
@@ -313,12 +345,20 @@ class _Street3DScreenState extends State<Street3DScreen>
         _send(_host.helloAck(theme: theme));
         if (_paused) _send(_host.pause());
         _sendLayout();
+        if (_home != null) _sendHome();
         if (_ready) setState(() => _ready = false);
       case Street3DReady():
         if (!_ready) setState(() => _ready = true);
       case final Street3DTap tap:
-        // The page flies to a tapped villa itself; a tapped resident is followed.
-        if (tap.kind == 'resident') _send(_host.focusResident(tap.id));
+        // A resident is followed. Only the signed-in account's villa can enter
+        // the interior; all other villa taps retain the page's exterior zoom.
+        if (tap.kind == 'resident' && _home == null) {
+          _send(_host.focusResident(tap.id));
+        } else if (tap.kind == 'villa' &&
+            _home == null &&
+            tap.id == widget.homeRepository?.selfId) {
+          unawaited(_enterHome());
+        }
       case final Street3DPageError error:
         if (error.fatal) _fail(_Problem.forPageError(error.code));
       default:
@@ -333,6 +373,71 @@ class _Street3DScreenState extends State<Street3DScreen>
       Street3DSurfaceFailureKind.crashed => _Problem.crashed,
       Street3DSurfaceFailureKind.unsupported => _Problem.webViewTooOld,
     });
+  }
+
+  Future<void> _enterHome() async {
+    final repository = widget.homeRepository;
+    if (repository == null) return;
+    final request = ++_homeRequests;
+    try {
+      final home = await repository.enter();
+      if (!mounted || request != _homeRequests) return;
+      _stopPolling();
+      setState(() {
+        _home = home;
+        _homeRoomIndex = 0;
+        _ready = false;
+      });
+      _sendHome();
+    } catch (error) {
+      if (!mounted || request != _homeRequests) return;
+      _fail(_Problem.forLoadError(error));
+    }
+  }
+
+  WorldRoomLayout? get _homeRoom {
+    final rooms = _home?.layout.rooms;
+    if (rooms == null || rooms.isEmpty) return null;
+    return rooms[_homeRoomIndex.clamp(0, rooms.length - 1)];
+  }
+
+  void _sendHome() {
+    final home = _home;
+    final repository = widget.homeRepository;
+    if (!_acked || home == null || repository == null) return;
+    _stopPolling();
+    _send(
+      _host.home(
+        selfId: repository.selfId,
+        layout: home.layout,
+        residents: home.residents,
+        localDefault: home.localDefault,
+        roomId: _homeRoom?.roomId,
+      ),
+    );
+  }
+
+  void _selectHomeRoom(int index) {
+    final room = _home?.layout.rooms[index];
+    if (room == null || index == _homeRoomIndex) return;
+    setState(() => _homeRoomIndex = index);
+    _send(_host.homeRoom(room.roomId));
+  }
+
+  void _exitHome() {
+    if (_home == null) return;
+    _homeRequests += 1;
+    setState(() {
+      _home = null;
+      _homeRoomIndex = 0;
+      _ready = false;
+    });
+    _send(_host.homeExit());
+    _laidOut = false;
+    _sendLayout();
+    // Interior orbit mode has no meaningful street framing to restore. An
+    // explicit overview focus moves the same camera back to the street.
+    _send(_host.focusOverview());
   }
 
   void _sendLayout() {
@@ -371,7 +476,7 @@ class _Street3DScreenState extends State<Street3DScreen>
   void _startPolling() {
     _stopPolling();
     final street = _street;
-    if (_paused || !_laidOut || _problem != null) return;
+    if (_paused || !_laidOut || _problem != null || _home != null) return;
     if (street == null || street.spaces.isEmpty) return;
     // Keep the first (or last cached) presence frame, but an offline street has
     // no live position authority to poll.
@@ -389,11 +494,19 @@ class _Street3DScreenState extends State<Street3DScreen>
     final street = _street;
     final source = widget.source;
     if (_polling || _paused || street == null || source == null) return;
-    if (street.spaces.isEmpty) return;
+    if (street.spaces.isEmpty || _home != null) return;
+    final homeRequest = _homeRequests;
     _polling = true;
     try {
       final records = await source.presence(street.spaceIds);
-      if (!mounted || _paused || _surface == null) return;
+      if (!mounted ||
+          _paused ||
+          _home != null ||
+          _homeRequests != homeRequest ||
+          !identical(_street, street) ||
+          _surface == null) {
+        return;
+      }
       _send(
         _host.presence(_nextT(), [
           for (final record in records) street.resident(record),
@@ -447,7 +560,9 @@ class _Street3DScreenState extends State<Street3DScreen>
   /// the host is unreachable nothing is invented: the row says she is away.
   List<_HerStatus> _herStatuses() {
     final street = _street;
-    if (street == null || !_ready) return const <_HerStatus>[];
+    if (street == null || !_ready || _home != null) {
+      return const <_HerStatus>[];
+    }
     final ais = <(String, String?)>[
       for (final entry in street.people.entries)
         if (entry.value.role == Street3DRole.ownAi)
@@ -482,11 +597,7 @@ class _Street3DScreenState extends State<Street3DScreen>
             place: spaces[record.spaceId]?.label,
           )
         else
-          _HerStatus(
-            accountId: id,
-            name: name ?? id,
-            detail: '不在已显示的街区里',
-          ),
+          _HerStatus(accountId: id, name: name ?? id, detail: '不在已显示的街区里'),
     ];
   }
 
@@ -538,6 +649,8 @@ class _Street3DScreenState extends State<Street3DScreen>
       _acked = false;
       _laidOut = false;
       _ready = false;
+      _home = null;
+      _homeRequests += 1;
     });
   }
 
@@ -614,7 +727,8 @@ class _Street3DScreenState extends State<Street3DScreen>
             : null,
       );
     } else {
-      final banner = _bannerText();
+      final home = _home;
+      final banner = home == null ? _bannerText() : null;
       final her = _herStatuses();
       body = Stack(
         children: [
@@ -636,11 +750,36 @@ class _Street3DScreenState extends State<Street3DScreen>
               top: 12,
               left: 12,
               right: 12,
-              child: IgnorePointer(
-                child: _HerStatusCard(statuses: her),
+              child: IgnorePointer(child: _HerStatusCard(statuses: her)),
+            ),
+          if (home != null)
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: SafeArea(
+                child: _Banner(
+                  home.localDefault
+                      ? '本机默认自宅（未保存）\n仅在本机内存生成，不会自动同步。'
+                      : '离线：自己的家来自本机加密缓存，居民位置已冻结。',
+                ),
               ),
             ),
-          if (banner != null)
+          if (home != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: SafeArea(
+                child: _HomeControls(
+                  home: home,
+                  room: _homeRoom,
+                  roomIndex: _homeRoomIndex,
+                  onSelect: _selectHomeRoom,
+                ),
+              ),
+            )
+          else if (banner != null)
             Positioned(
               left: 12,
               right: 12,
@@ -651,7 +790,17 @@ class _Street3DScreenState extends State<Street3DScreen>
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('3D 街区')),
+      appBar: AppBar(
+        leading: _home == null
+            ? null
+            : IconButton(
+                key: const Key('street3d-exit-home'),
+                tooltip: '返回街区',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: _exitHome,
+              ),
+        title: Text(_home == null ? '3D 街区' : '我的家（离线）'),
+      ),
       body: body,
     );
   }
@@ -673,6 +822,64 @@ class _Banner extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Text(text, style: theme.textTheme.bodyMedium),
+      ),
+    );
+  }
+}
+
+class _HomeControls extends StatelessWidget {
+  const _HomeControls({
+    required this.home,
+    required this.room,
+    required this.roomIndex,
+    required this.onSelect,
+  });
+
+  final OfflineHomeSnapshot home;
+  final WorldRoomLayout? room;
+  final int roomIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = theme.colorScheme;
+    return Material(
+      key: const Key('street3d-home-interior'),
+      color: palette.surfaceContainerHigh.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '已进入室内 · ${room?.name ?? '空房间'}',
+              style: theme.textTheme.titleSmall,
+            ),
+            if (home.layout.rooms.length > 1)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < home.layout.rooms.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      ChoiceChip(
+                        key: Key(
+                          'street3d-home-room-${home.layout.rooms[i].roomId}',
+                        ),
+                        label: Text(home.layout.rooms[i].name),
+                        selected: i == roomIndex,
+                        onSelected: (_) => onSelect(i),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
