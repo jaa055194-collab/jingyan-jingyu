@@ -323,8 +323,7 @@ class OfflineWorldDataSource implements Street3DDataSource {
   }
 
   Future<Street3DStreet> _readHostStreet(WorldApi api) {
-    final readFriends =
-        _readFriends ?? () => FriendsApi(api.connection).list();
+    final readFriends = _readFriends ?? () => FriendsApi(api.connection).list();
     return HostStreet3DDataSource(
       selfId: _selfId,
       ownAis: _ownAis,
@@ -432,18 +431,50 @@ class OfflineWorldDataSource implements Street3DDataSource {
           layout: layout,
           slot: spaces.length,
           label: isSelf ? '我的别墅' : _aiLabel(id),
-          relation: isSelf
-              ? Street3DRelation.self
-              : Street3DRelation.ownAi,
+          relation: isSelf ? Street3DRelation.self : Street3DRelation.ownAi,
         ),
       );
     }
     if (spaces.isEmpty) {
-      throw const HostRequestException(
-        Failure(
-          FailureCode.unavailable,
-          '本机还没有可用的街区缓存',
-          details: {'offlineCacheEmpty': true},
+      // A returning account can enter a local starter home before the first
+      // host sync. It is deliberately memory-only: browsing must not create a
+      // pending upload; only saveOwnVilla persists and queues an explicit edit.
+      spaces.add(
+        Street3DSpace(
+          layout: WorldSpaceLayout(
+            spaceId: _selfId,
+            version: 1,
+            style: 'seaside',
+            mainColor: null,
+            rooms: const [
+              WorldRoomLayout(
+                roomId: 'room-1',
+                name: '客厅',
+                furniture: [
+                  WorldFurniturePlacement(
+                    itemId: 'starter-sofa',
+                    assetId: 'preset:seaside:sofa',
+                    x: -1,
+                    y: 0,
+                    z: 1,
+                    rotation: 0,
+                  ),
+                  WorldFurniturePlacement(
+                    itemId: 'starter-table',
+                    assetId: 'preset:seaside:table',
+                    x: 1,
+                    y: 0,
+                    z: 1,
+                    rotation: 0,
+                  ),
+                ],
+              ),
+            ],
+            updatedAt: cache.at ?? DateTime.now().toUtc(),
+          ),
+          slot: 0,
+          label: '我的家（本机）',
+          relation: Street3DRelation.self,
         ),
       );
     }
@@ -539,7 +570,8 @@ class OfflineWorldDataSource implements Street3DDataSource {
     final seen = <String>{};
     final records = <WorldPresenceRecord>[];
     for (final id in spaceIds) {
-      for (final record in cache.presence[id] ?? const <WorldPresenceRecord>[]) {
+      for (final record
+          in cache.presence[id] ?? const <WorldPresenceRecord>[]) {
         if (!_allowedIds.contains(record.residentId)) continue;
         if (seen.add(record.residentId)) records.add(record);
       }
@@ -640,7 +672,11 @@ class OfflineWorldDataSource implements Street3DDataSource {
       for (var roomIndex = 0; roomIndex < generated.rooms.length; roomIndex++) {
         final roomName = generated.rooms[roomIndex];
         final furniture = <WorldFurniturePlacement>[];
-        for (var itemIndex = 0; itemIndex < generated.furniture.length; itemIndex++) {
+        for (
+          var itemIndex = 0;
+          itemIndex < generated.furniture.length;
+          itemIndex++
+        ) {
           final item = generated.furniture[itemIndex];
           if (item['room'] != roomName) continue;
           furniture.add(

@@ -149,3 +149,12 @@ apps/client_flutter/evidence/phase-seven/   阶段七 headless Before/After（�
 - 未覆盖：真实视觉模型出站链路（默认 `UnavailableVisionUnderstanding`）；厂商克隆/音色目录/到期保活；
   真机音频输出/AEC/回声；Tailscale 真机端到端；群聊 S2 模型链（点名默认可能 `model_unavailable`）；
   服务端混音与全双工；Windows 客户端通话/工作台/语音房（继续暂停，仅宿主可作服务器）。
+
+## 已配置 Android 本机直连通话（2026-12-01）
+
+- 仅用于已完成首次安装与既有配置的本人 AI 私聊；不包含零宿主首次安装，也不把 canonical 群聊/他人 AI 通话改成本机模式。
+- `OfflineVoiceCallHost` + 进程内 `OfflineVoiceCallSessionStream` 复用既有通话页和原生 VAD WAV 采集；每轮新建 `DirectVoiceApi` 与 `AndroidPrivateModelApi`，经 `OfflineVoiceTurnPorts` 在打断、结束、关闭时真正取消 ASR/chat/TTS，并允许下一轮使用新实例。canonical `profileId` 必须与加密私聊记录一致。
+- ASR/TTS 地址、模型、密钥、固定 voice 与 WAV 格式由用户显式配置；配置写入当前账号/设备/AI 作用域的 Keystore vault。直接公网厂商是用户确认的例外，不声称断网推理，也不把宿主 key 导出到手机。
+- 本机模式没有视觉、宿主摘要卡、通话列表/恢复、普通消息或音频落盘；锁屏/切号停止采集与播放并退出。生产播放使用既有内存字节通道，自动化只用 fake/内存字节，不发声。
+- 证据：`offline_voice_call_test.dart`、`direct_voice_api_test.dart`、设置/记录/route/screen 测试及 `evidence/android-full-offline/`。真实厂商、实体机麦克风/音频路由/AEC 仍需单独验收。
+- **2026-12-01 豆包直连补充**：设置页可显式选择“豆包（火山引擎）”，记录 v2 保存 WSS ASR/TTS endpoint、resourceId、voiceModel、固定 voice、WAV/16k 和同一 key；旧 OpenAI 记录 v1 保持可读。每轮新建 `DirectDoubaoVoiceApi` 并复用同一取消边界，协议在客户端本地编解码，不导入宿主。真实豆包服务静音自检已通过（内存合成 102162 字节 WAV，ASR 回读匹配），全程无播放；本机验收不得触发系统播放器。

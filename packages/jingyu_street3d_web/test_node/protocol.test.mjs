@@ -225,14 +225,14 @@ describe('page -> host builders', () => {
   test('helloPayload advertises v1.0, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
       v: '1.0',
-      caps: ['tap', 'camera', 'stats', 'focus', 'theme'],
+      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
       renderer: { three: 'r160', webgl: 2 },
     });
     assert.equal(P.helloPayload({ webgl: 1 }).renderer.webgl, 1);
     assert.equal(P.helloPayload({ webgl: 3 }).renderer.webgl, 2);
     P.helloPayload().caps.push('x');
-    assert.equal(P.helloPayload().caps.length, 5);
+    assert.equal(P.helloPayload().caps.length, 6);
   });
 
   test('readyPayload, tapPayload and cameraPayload', () => {

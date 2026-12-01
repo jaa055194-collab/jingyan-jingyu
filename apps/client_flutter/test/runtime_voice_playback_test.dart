@@ -397,7 +397,9 @@ void main() {
         // This gate is awaited by the real HTTP server, outside fake async.
         f.mediaGate = Completer<void>();
         // Start with the newest playable row in the opening viewport.
-        final play = find.byKey(const Key('play-voice-voice-two')).hitTestable();
+        final play = find
+            .byKey(const Key('play-voice-voice-two'))
+            .hitTestable();
         await tester.tap(play);
         await f.mediaArrived.future.timeout(const Duration(seconds: 5));
         return true;
@@ -425,6 +427,40 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test(
+    'local direct-call audio still plays while the host is unreachable',
+    () async {
+      final f = await _Fixture.open();
+      await f.host.server.close(force: true);
+      await f.runtime.refreshConversations();
+      expect(f.runtime.online, isFalse);
+
+      expect(await f.runtime.playVoiceBytes(voiceSilence()), isTrue);
+      expect(f.methods, ['playVoiceMessage']);
+      expect(f.lastArgs['bytes'], orderedEquals(voiceSilence()));
+    },
+  );
+
+  test('offline host voice messages stay offline without a media request', () async {
+    final f = await _Fixture.open();
+    await f.host.server.close(force: true);
+    await f.runtime.refreshConversations();
+    expect(f.runtime.online, isFalse);
+    expect(f.runtime.connection, isNotNull);
+    expect(f.runtime.messages.where((row) => row.voiceAttachment), isNotEmpty);
+    expect(f.runtime.selectedConversationId, 'group');
+    expect(f.runtime.conversations.map((row) => row.id), contains('group'));
+    expect(
+      f.runtime.shell.messagesFor('group').where((row) => row.messageId == 'voice-one'),
+      isNotEmpty,
+    );
+
+    await f.play();
+
+    expect(f.mediaRequests, isEmpty);
+    expect(f.nativeCalls, isEmpty);
+  });
 
   test('host history floor removes eligibility and stops playing', () async {
     final f = await _Fixture.open();

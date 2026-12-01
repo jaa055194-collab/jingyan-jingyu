@@ -71,7 +71,7 @@ export function presencePayload(ms, t, startWallMs) {
 // The returned object stands in for Street3DBridge. host.received keeps the last 200 page
 // messages (the smoke test reads it); host.send / pause / resume let tests act as the host.
 export function createDemoHost({
-  hz = DEMO_HZ, config = {}, now = () => performance.now(), wallNow = () => Date.now(),
+  hz = DEMO_HZ, config = {}, home = false, now = () => performance.now(), wallNow = () => Date.now(),
   every = (fn, ms) => setInterval(fn, ms), cancel = (id) => clearInterval(id),
   deliver = (fn) => queueMicrotask(fn),
 } = {}) {
@@ -119,6 +119,29 @@ export function createDemoHost({
     stop();
     emit('hello-ack', { v: PROTOCOL_VERSION, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, ...config } });
     emit('layout', { spaces: DEMO_SPACES });
+    if (home) {
+      emit('home', {
+        space: {
+          ...DEMO_SPACES[0],
+          rooms: [
+            { roomId: 'living', name: '客厅', furniture: [
+              { itemId: 'demo-sofa', assetId: 'preset:seaside:sofa', x: 0, y: 0, z: 0, rotation: 0 },
+              { itemId: 'demo-table', assetId: 'preset:seaside:table', x: 1.5, y: 2, z: 0, rotation: 90 },
+            ] },
+            { roomId: 'study', name: '书房', furniture: [
+              { itemId: 'demo-desk', assetId: 'preset:seaside:desk', x: 4, y: 0, z: 0, rotation: 180 },
+            ] },
+          ],
+        },
+        residents: [
+          { residentId: 'demo-resident-1', spaceId: 'demo-home-1', x: -2, y: 0, z: -1, motion: 'idle', role: 'self', label: '我' },
+          { residentId: 'demo-resident-2', spaceId: 'demo-home-1', x: 2, y: 0, z: 1, motion: 'idle', role: 'own_ai', label: '小鲸' },
+        ],
+        localDefault: true,
+        roomId: 'living',
+      });
+      return;
+    }
     presence();
     run();
   }

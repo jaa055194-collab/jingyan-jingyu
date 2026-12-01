@@ -8,11 +8,12 @@ import { ACTOR_HEIGHT, ResidentActor } from './actor.js';
 import { Bridge, hostTransport } from './bridge.js';
 import { CameraRig, overviewView, residentView, villaView, wrap } from './camera.js';
 import { createDemoHost } from './demo-host.js';
+import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
 import { assignSlots, clampToPlot, localToStreet, plotOf, selectResidents, streetBounds } from './lots.js';
 import {
   cameraPayload, helloPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
-  validateFocus, validateHelloAck, validateLayout, validatePresence, validateTheme,
+  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePresence, validateTheme,
 } from './protocol.js';
 import { createStage } from './stage.js';
 import { buildStreet } from './street.js';
@@ -50,6 +51,10 @@ const tmp = new THREE.Vector3();
 let bridge = null;
 let stage = null;
 let street = null;
+let home = null;
+let homeSnapshot = null;
+let sceneMode = 'street';
+const homeActors = new Map();
 let rig = null;
 let bounds = streetBounds([]);
 let counts = { shown: 0, culled: 0, unplaced: 0 };
@@ -81,7 +86,9 @@ function demoConfig() {
 }
 
 function boot() {
-  const transport = hostTransport(window) ?? (params.get('demo') === '1' ? createDemoHost({ config: demoConfig() }) : null);
+  const transport = hostTransport(window) ?? (params.get('demo') === '1'
+    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1' })
+    : null);
   if (!transport) {
     showNotice(NOTICE.waiting);
     return;
@@ -123,6 +130,9 @@ function handle(msg) {
   else if (msg.type === 'resume') onResume();
   else if (msg.type === 'theme') onTheme(p, msg.id);
   else if (msg.type === 'focus') onFocus(p, msg.id);
+  else if (msg.type === 'home') onHome(p, msg.id);
+  else if (msg.type === 'home-room') onHomeRoom(p, msg.id);
+  else if (msg.type === 'home-exit') onHomeExit();
 }
 
 function reportErrors(errors, ref) {
@@ -174,6 +184,7 @@ function applyLayout(spaces) {
     if (!rec || (!e.stale && e.version > rec.space.version)) {
       rec?.villa.dispose();
       const villa = buildVilla({ ...e, slot }, { theme: config.theme });
+      villa.group.visible = sceneMode === 'street';
       stage.scene.add(villa.group);
       rec = { villa, space: null };
       villas.set(e.spaceId, rec);
@@ -256,6 +267,7 @@ function refreshResidents() {
     if (actors.has(id)) continue;
     const meta = interp.meta(id);
     const actor = new ResidentActor({ id, spaceId: meta.spaceId, role: meta.role, label: meta.label ?? '' });
+    actor.group.visible = sceneMode === 'street';
     actors.set(id, actor);
     stage.scene.add(actor.group);
     swapped = true;
@@ -289,6 +301,7 @@ function onTheme(p, ref) {
 function applyTheme(mode) {
   stage.setTheme(mode);
   street.setTheme(mode);
+  home?.setTheme(mode);
   for (const { villa } of villas.values()) villa.setTheme(mode);
   document.body.classList.toggle('theme-dark', mode === 'dark');
 }
@@ -316,6 +329,100 @@ function onFocus(p, ref) {
   }
 }
 
+// ---- own-home interior ----
+
+function setStreetVisible(visible) {
+  street.group.visible = visible;
+  for (const { villa } of villas.values()) villa.group.visible = visible;
+  for (const actor of actors.values()) actor.group.visible = visible;
+}
+
+function clearHome() {
+  for (const actor of homeActors.values()) actor.dispose();
+  homeActors.clear();
+  home?.dispose();
+  home = null;
+  homeSnapshot = null;
+}
+
+function frameHome({ redraw = false } = {}) {
+  if (!home || !homeSnapshot) return;
+  rig.setBounds({ minX: -0.5, maxX: 0.5, minZ: 0.2, maxZ: 1.2 }, { margin: 0, maxDistance: 6 });
+  const view = homeCameraView(lens());
+  stage.camera.fov = view.fov;
+  stage.camera.updateProjectionMatrix();
+  rig.jumpTo(view, { mode: 'home', spaceId: homeSnapshot.space.spaceId, quiet: true });
+  stage.fitShadow({ minX: -4.5, maxX: 4.5, minZ: -4.5, maxZ: 4.5 }, 3.2);
+  stage.shadowsDirty();
+  if (redraw) flags.readyPending = true;
+  overviewButton.hidden = true;
+  requestRender();
+}
+
+function onHome(p, ref) {
+  const r = validateHome(p);
+  reportErrors(r.errors, ref);
+  if (!r.home) return;
+  clearHome();
+  homeSnapshot = r.home;
+  sceneMode = 'home';
+  setStreetVisible(false);
+  home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
+  stage.scene.add(home.group);
+  for (const resident of r.home.residents) {
+    const actor = new ResidentActor({
+      id: resident.residentId,
+      spaceId: resident.spaceId,
+      role: resident.role,
+      label: resident.label ?? '',
+    });
+    const position = {
+      x: Math.min(3, Math.max(-3, resident.x)),
+      y: 0,
+      z: Math.min(3, Math.max(-3, resident.z)),
+      motion: 'idle',
+    };
+    actor.group.position.set(position.x, 0, position.z);
+    actor.group.userData.spaceId = resident.spaceId;
+    actor.update(position, 0);
+    homeActors.set(resident.residentId, actor);
+    home.group.add(actor.group);
+  }
+  counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
+  flags.laidOut = true;
+  frameHome({ redraw: true });
+}
+
+function onHomeRoom(p, ref) {
+  const r = validateHomeRoom(p);
+  if (!r.roomId || !home) {
+    reportErrors(r.errors, ref);
+    return;
+  }
+  if (!home.setRoom(r.roomId)) {
+    bridge.error('bad_payload', `home-room: room ${r.roomId} is not in the own home`, { ref });
+    return;
+  }
+  frameHome({ redraw: true });
+}
+
+function onHomeExit() {
+  if (sceneMode !== 'home') return;
+  clearHome();
+  sceneMode = 'street';
+  stage.camera.fov = 50;
+  stage.camera.updateProjectionMatrix();
+  setStreetVisible(true);
+  updateLimits();
+  fitShadow();
+  stage.shadowsDirty();
+  flags.readyPending = flags.laidOut;
+  reframe(true);
+  refreshResidents();
+  syncButton();
+  requestRender();
+}
+
 // ---- camera ----
 
 function flyOverview() {
@@ -337,8 +444,8 @@ function flyVilla(spaceId) {
 // The host hears about every finished flight it can act on, never about re-framing.
 function onArrive({ mode, spaceId, quiet }) {
   syncButton();
-  refreshResidents();
-  if (quiet) return;
+  if (sceneMode === 'street') refreshResidents();
+  if (quiet || mode === 'home') return;
   if (mode === 'overview') bridge.send('camera', cameraPayload('overview'));
   // camera knows only overview and villa: a resident focus reports the villa the resident is at.
   else if (spaceId) bridge.send('camera', cameraPayload('villa', spaceId));
@@ -351,7 +458,7 @@ function onUserMove() {
 
 function syncButton() {
   const mode = rig.flight ? rig.flight.mode : rig.mode;
-  overviewButton.hidden = !flags.laidOut || bridge.dead || mode === 'overview';
+  overviewButton.hidden = sceneMode === 'home' || !flags.laidOut || bridge.dead || mode === 'overview';
 }
 
 function sameView(a, b) {
@@ -364,7 +471,7 @@ function sameView(a, b) {
 // After a layout change or a resize, keeps the overview or the focused villa framed. A flight the
 // host or the user asked for finishes first; a dragged camera stays where it is.
 function reframe(jump) {
-  if (!rig || rig.dragging) return;
+  if (sceneMode === 'home' || !rig || rig.dragging) return;
   const f = rig.flight;
   if (f && !f.quiet) return;
   const mode = f ? f.mode : rig.mode;
@@ -423,28 +530,30 @@ function step(now) {
   lastFrame = now;
   const t0 = performance.now();
   let busy = rig.update(now);
-  for (const [id, actor] of actors) {
-    const s = interp.sample(id, now);
-    if (!s) continue;
-    const rec = villas.get(s.spaceId);
-    if (!rec) continue;
-    const c = clampToPlot(s.x, s.z);
-    const w = localToStreet(rec.space.slot, c.x, s.y, c.z);
-    actor.group.userData.spaceId = s.spaceId;
-    if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt)) busy = true;
-    if (!s.settled) busy = true;
+  if (sceneMode === 'street') {
+    for (const [id, actor] of actors) {
+      const s = interp.sample(id, now);
+      if (!s) continue;
+      const rec = villas.get(s.spaceId);
+      if (!rec) continue;
+      const c = clampToPlot(s.x, s.z);
+      const w = localToStreet(rec.space.slot, c.x, s.y, c.z);
+      actor.group.userData.spaceId = s.spaceId;
+      if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt)) busy = true;
+      if (!s.settled) busy = true;
+    }
   }
-  stage.setViewDistance(rig.view.radius);
+  stage.setViewDistance(sceneMode === 'home' ? 18 : rig.view.radius);
   perf.calls = stage.render();
   perf.frames += 1;
   perf.cpuMs += performance.now() - t0;
   if (flags.readyPending) {
     flags.readyPending = false;
-    bridge.send('ready', readyPayload({ restored: false, spaces: villas.size, residents: actors.size }));
+    bridge.send('ready', readyPayload({ restored: false, spaces: sceneMode === 'home' ? 1 : villas.size, residents: sceneMode === 'home' ? homeActors.size : actors.size }));
   }
   if (flags.restoredPending) {
     flags.restoredPending = false;
-    bridge.send('ready', readyPayload({ restored: true, spaces: villas.size, residents: actors.size }));
+    bridge.send('ready', readyPayload({ restored: true, spaces: sceneMode === 'home' ? 1 : villas.size, residents: sceneMode === 'home' ? homeActors.size : actors.size }));
   }
   return busy;
 }
@@ -452,6 +561,10 @@ function step(now) {
 function onResize() {
   if (!stage || stage.lost) return;
   stage.resize();
+  if (sceneMode === 'home') {
+    frameHome();
+    return;
+  }
   updateLimits();
   reframe(true);
   requestRender();
@@ -512,7 +625,7 @@ function bindTaps(canvas) {
 // Residents win within 28 px of their middle on screen; otherwise the ray picks a villa's plot.
 // Taps on the road or the field are not reported.
 function tapAt(clientX, clientY) {
-  if (!flags.laidOut || bridge.dead) return;
+  if (sceneMode === 'home' || !flags.laidOut || bridge.dead) return;
   const rect = stage.canvas.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;

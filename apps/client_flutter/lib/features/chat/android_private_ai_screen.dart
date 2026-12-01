@@ -7,7 +7,8 @@ const _providerDisclosure =
     '发送时，手机会把当前输入、所选本人 AI 的人格、最近最多 5 轮本机私聊直接发往所填的模型服务，不含群聊或与他人的消息。'
     '宿主离线也能直连；本机不运行大模型，仍需网络访问模型服务。';
 const _retentionDisclosure =
-    '本机仅保留最近约 48 轮记录。待同步记录满时会暂停发送，直至你开启同步并完成上传；不会丢弃待同步记录。';
+    '本机总共保留最近 48 轮记录；超出后，较早的仅本机记录会移除，不会移除待同步记录。'
+    '待同步满 48 轮会暂停发送，直至完成上传。开启同步即同意上传当前仅本机记录。';
 const _sessionExpired = '会话已失效';
 const _sessionRecovery = '已隐藏私聊记录和输入，请返回后重新进入。';
 
@@ -33,21 +34,34 @@ String _syncSummary(
 /// Presentation only. The Android route owns initialization and disposal of
 /// [chat]. No host/model requests are made merely by opening this screen.
 class AndroidPrivateAiScreen extends StatelessWidget {
-  const AndroidPrivateAiScreen({super.key, required this.chat});
+  const AndroidPrivateAiScreen({
+    super.key,
+    required this.chat,
+    this.onOpenVoiceCall,
+  });
 
   final AndroidPrivateAiChatPort chat;
+  final VoidCallback? onOpenVoiceCall;
 
   @override
-  Widget build(BuildContext context) =>
-      _PrivateAiSession(key: ObjectKey(chat), chat: chat);
+  Widget build(BuildContext context) => _PrivateAiSession(
+    key: ObjectKey(chat),
+    chat: chat,
+    onOpenVoiceCall: onOpenVoiceCall,
+  );
 }
 
 enum _ChatMenu { welcome, model, persona, sync }
 
 class _PrivateAiSession extends StatefulWidget {
-  const _PrivateAiSession({super.key, required this.chat});
+  const _PrivateAiSession({
+    super.key,
+    required this.chat,
+    this.onOpenVoiceCall,
+  });
 
   final AndroidPrivateAiChatPort chat;
+  final VoidCallback? onOpenVoiceCall;
 
   @override
   State<_PrivateAiSession> createState() => _PrivateAiSessionState();
@@ -68,8 +82,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
       _current && _chat.initialized && _chat.online && !_working;
   bool get _canSend => _current && _blockReason == null;
 
-  bool get _pendingAtLimit =>
-      _chat.exchanges.where((turn) => turn.seq == null).length >= 48;
+  bool get _pendingAtLimit => _chat.hostPendingCount >= 48;
 
   String? get _blockReason {
     if (_working) return '正在处理，请稍候';
@@ -243,7 +256,9 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
           const SizedBox(height: 8),
           const Text('模型请求由手机直接发往你填写的模型服务；本机不运行大模型，需要网络访问该服务。宿主离线时仍可发送。'),
           const SizedBox(height: 8),
-          const Text('API 密钥只在本机加密保存。默认只在本机保留最近约 48 轮；开启同步后仅同步对话记录，不含密钥。'),
+          const Text(
+            'API 密钥只在本机加密保存。本机保留最近 48 轮；仅本机记录超额时移除较早项，待同步记录不会自动移除。开启同步即同意上传当前对话记录，不含密钥。',
+          ),
           const SizedBox(height: 8),
           const Text(_profileDisclosure),
         ],
@@ -312,6 +327,13 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
         overflow: TextOverflow.ellipsis,
       ),
       actions: [
+        if (showPrivate && widget.onOpenVoiceCall != null)
+          IconButton(
+            key: const Key('private-ai-voice-call'),
+            tooltip: '本机语音通话',
+            onPressed: _working ? null : widget.onOpenVoiceCall,
+            icon: const Icon(Icons.call_outlined),
+          ),
         if (showPrivate)
           PopupMenuButton<_ChatMenu>(
             key: const Key('private-ai-menu'),
@@ -360,7 +382,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
     }
 
     final exchanges = _chat.exchanges;
-    final pending = exchanges.where((turn) => turn.seq == null).length;
+    final pending = _chat.hostPendingCount;
     final notice = _chat.notice ?? _localNotice;
     final theme = Theme.of(context);
     final name = _nonEmpty(_chat.aiName) ?? '我的 AI';
@@ -468,8 +490,12 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                             ],
                           ],
                           if (exchanges.isNotEmpty) const SizedBox(height: 16),
-                          for (final turn in exchanges)
-                            _ExchangeView(aiName: name, turn: turn),
+                          for (var index = 0; index < exchanges.length; index++)
+                            _ExchangeView(
+                              aiName: name,
+                              turn: exchanges[index],
+                              localOnly: _chat.localOnlyAt(index),
+                            ),
                         ],
                       ),
                     ),
@@ -636,10 +662,15 @@ class _ComposerHintState extends State<_ComposerHint> {
 }
 
 class _ExchangeView extends StatelessWidget {
-  const _ExchangeView({required this.aiName, required this.turn});
+  const _ExchangeView({
+    required this.aiName,
+    required this.turn,
+    this.localOnly = false,
+  });
 
   final String aiName;
   final PrivateAiExchange turn;
+  final bool localOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -654,7 +685,11 @@ class _ExchangeView extends StatelessWidget {
           _bubble(context, aiName, turn.assistant, sent: false),
           const SizedBox(height: 4),
           Text(
-            turn.seq == null ? '待同步（仅本机）' : '已同步 #${turn.seq}',
+            turn.seq != null
+                ? '已同步 #${turn.seq}'
+                : localOnly
+                ? '仅本机（不自动上传）'
+                : '待同步（仅本机）',
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

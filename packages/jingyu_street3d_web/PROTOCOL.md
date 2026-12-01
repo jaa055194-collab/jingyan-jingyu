@@ -48,7 +48,7 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `hello` | `{v:"1.0", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`。 |
+| `hello` | `{v:"1.0", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`。 |
 | `ready` | `{restored:bool, spaces:int, residents:int}` | 发送时机见第 3 节。 |
 | `tap` | `{kind:"villa"或"resident", id, spaceId?}` | 点别墅时 `id` 是 spaceId；点居民时 `id` 是 residentId，`spaceId` 是居民所在的空间。单指、移动小于 10 px、按下到抬起不到 300 ms 才算点击，其余都算拖动镜头。点地面不上报。 |
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
@@ -88,7 +88,7 @@
 - 最多 12 个空间，多出的丢弃，页面回 `bad_payload`。`spaceId` 必须匹配 `^[A-Za-z0-9_-]{1,64}$`（与 jingyu_core 的 `validateId` 一致）。
 - 同一个 `spaceId`：`version` 变大才重建别墅；`version` 不变时只更新 `slot`、`label`、`relation`（只移动，不重建）；`version` 变小则忽略这一条。
 - `style` 取宿主机 `RoomStyle.wire` 的值：`seaside`、`forest`、`modern`、`cyber`、`chinese_courtyard`，不认识的按 `modern` 处理。`mainColor` 接受 `#RRGGBB` 或 `#RGB`，非法时用该风格的默认色。
-- `rooms` 和 `furniture`：v1 只校验结构，不绘制。室内属于 FR-38/39，不在 v1 范围内。
+- 外景 `layout` 仍只用 `rooms` 数量决定楼层，不绘制家具；进入自己的家时使用下方 `home` 全量室内消息。
 
 ### `presence`
 
@@ -118,6 +118,18 @@ payload 都是 `{}`。
 
 `{kind:"overview"或"villa"或"resident", id?}`：镜头飞到全景、某栋别墅或某个居民。到位后页面回一条 `camera`。
 
+### `home`（可选）
+
+`{space:Space, residents:[Resident, ...], localDefault:bool, roomId?}`：把同一个 three.js 场景切到本人住宅的真实室内，而非外景缩放。`space.relation` 必须为 `self`，包含完整房间和家具；居民只接受同一空间的 `self` / `own_ai`，最多 8 个。`localDefault=true` 表示没有本账号缓存时生成、仅存在内存中的本机默认自宅，不代表已保存或待同步。家具沿用内置生成器坐标：`x/y` 为房间内地面坐标，`z` 为离地高度，`rotation` 为角度；页面用本地几何体绘制，不下载素材。`roomId`/`itemId` 使用宿主布局允许的有界文本：1–64 个 UTF-16 码元、不得含控制字符；不套用街区 ASCII `ID_RE`。没有任何可渲染房间时整条 `home` 被拒绝。
+
+### `home-room`（可选）
+
+`{roomId}`：切换到 `home.space.rooms` 中的另一个房间并重建该房间的家具网格。
+
+### `home-exit`（可选）
+
+payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居民状态。
+
 ## 6. 坐标
 
 - 单位米，右手系，+y 向上，地面 y = 0。朝向由页面根据插值速度计算，宿主不发朝向。
@@ -144,7 +156,7 @@ payload 都是 `{}`。
 以下 id 均为合成数据。
 
 ```json
-{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.0","caps":["tap","camera","stats","focus","theme"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","webgl":2}}}
+{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.0","caps":["tap","camera","stats","focus","theme","home"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","webgl":2}}}
 {"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.0","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0}}}
 {"v":1,"type":"layout","ts":1764057600060,"payload":{"spaces":[{"spaceId":"demo-home-1","version":3,"style":"seaside","mainColor":"#4F8FBF","rooms":[],"slot":0,"label":"我的别墅","relation":"self"}]}}
 {"v":1,"type":"presence","id":"p-42","ts":1764057600300,"payload":{"t":125000,"residents":[{"residentId":"demo-resident-1","spaceId":"demo-home-1","x":-1.5,"y":0,"z":-3,"motion":"walk","updatedAt":"2026-11-25T08:00:00Z","role":"self"}]}}
@@ -155,3 +167,4 @@ payload 都是 `{}`。
 ## 9. 变更记录
 
 - 1.0（2026-11-25）：首版。
+- 1.1（2026-12-01）：新增向后兼容的 `home`、`home-room`、`home-exit`，支持本机自己的家的真实室内与家具渲染。

@@ -25,6 +25,14 @@ final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 /// Whether [id] can name a space or a resident on the page.
 bool isStreet3DId(String id) => _idPattern.hasMatch(id);
 
+/// Room and furniture IDs come from host layouts, which allow any bounded text
+/// rather than the street's ASCII id pattern. Keep the bridge, the visible room
+/// list and the renderer on one non-empty, bounded, control-free rule.
+bool isHomeRenderableId(String id) =>
+    id.isNotEmpty &&
+    id.length <= 64 &&
+    !id.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f);
+
 /// [text] trimmed and cut to [street3dMaxLabelLength] characters; null when
 /// nothing is left.
 String? street3dLabel(String? text) {
@@ -242,6 +250,97 @@ class Street3DHostMessages {
     if (byTime != 0) return byTime;
     return a.record.residentId.compareTo(b.record.residentId);
   }
+
+  /// Enters a real interior scene for [selfId]. Unlike the street's exterior
+  /// layout message, this always carries full room and furniture data. The
+  /// protocol is a second privacy boundary: friends, visitors, other spaces and
+  /// duplicate residents are never sent to the home renderer.
+  String home({
+    required String selfId,
+    required WorldSpaceLayout layout,
+    required List<Street3DResident> residents,
+    bool localDefault = false,
+    String? roomId,
+  }) {
+    if (!isStreet3DId(selfId) || layout.spaceId != selfId) {
+      throw ArgumentError('home layout must belong to selfId');
+    }
+    final renderable = renderableHomeLayout(layout);
+    if (roomId != null &&
+        !renderable.rooms.any((room) => room.roomId == roomId)) {
+      throw ArgumentError('home roomId must exist in the own layout');
+    }
+    final seen = <String>{};
+    final ownResidents = [
+      for (final resident in residents)
+        if ((resident.role == Street3DRole.self ||
+                resident.role == Street3DRole.ownAi) &&
+            resident.record.spaceId == selfId &&
+            isStreet3DId(resident.record.residentId) &&
+            seen.add(resident.record.residentId))
+          resident,
+    ].take(street3dMaxResidents).toList(growable: false);
+    final json = _encode('home', {
+      'space': Street3DSpace(
+        layout: renderable,
+        label: localDefault ? '本机默认自宅（未保存）' : '我的家',
+        relation: Street3DRelation.self,
+      ).toJson(),
+      'residents': [for (final resident in ownResidents) resident.toJson()],
+      'localDefault': localDefault,
+      'roomId': ?roomId,
+    });
+    if (utf8.encode(json).length > street3dMaxMessageBytes) {
+      throw ArgumentError('home layout is larger than 256 KiB');
+    }
+    return json;
+  }
+
+  static WorldSpaceLayout renderableHomeLayout(WorldSpaceLayout layout) {
+    final rooms = <WorldRoomLayout>[];
+    final roomIds = <String>{};
+    for (final room in layout.rooms) {
+      if (!isHomeRenderableId(room.roomId) || !roomIds.add(room.roomId)) {
+        continue;
+      }
+      final itemIds = <String>{};
+      final furniture = <WorldFurniturePlacement>[];
+      for (final item in room.furniture) {
+        if (isHomeRenderableId(item.itemId) && itemIds.add(item.itemId)) {
+          furniture.add(item);
+        }
+      }
+      rooms.add(
+        WorldRoomLayout(
+          roomId: room.roomId,
+          name: room.name,
+          furniture: List<WorldFurniturePlacement>.unmodifiable(furniture),
+        ),
+      );
+    }
+    if (rooms.isEmpty) {
+      throw ArgumentError('home layout has no renderable room');
+    }
+    return WorldSpaceLayout(
+      spaceId: layout.spaceId,
+      version: layout.version,
+      style: layout.style,
+      mainColor: layout.mainColor,
+      rooms: List<WorldRoomLayout>.unmodifiable(rooms),
+      updatedAt: layout.updatedAt,
+    );
+  }
+
+  /// Switches the existing interior to another cached room.
+  String homeRoom(String roomId) {
+    if (!isHomeRenderableId(roomId)) {
+      throw ArgumentError('invalid home roomId');
+    }
+    return _encode('home-room', {'roomId': roomId});
+  }
+
+  /// Leaves the interior and restores the already cached street scene.
+  String homeExit() => _encode('home-exit', const {});
 
   /// Stop drawing, for example while the app is in the background.
   String pause() => _encode('pause', const {});
