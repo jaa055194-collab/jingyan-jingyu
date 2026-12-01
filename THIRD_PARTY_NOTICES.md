@@ -25,6 +25,13 @@
 - 上游：<https://github.com/dart-lang/crypto>
 - 用途：计算插件包字节的 sha256，用于完整性比对（`validatePluginPackage`）；并为每个插件 bundle 派生稳定的私有 WebView origin（`PluginWebLaunch`）。
 
+### cryptography
+
+- 版本：2.9.0（B5 直接依赖，约束 `^2.9.0`）
+- 许可证：Apache-2.0
+- 上游：<https://github.com/dint-dev/cryptography>
+- 用途：插件发布者 detached Ed25519 签名的验签；签名绑定实际加载的 bundle id/version 与归档 sha256，信任键、撤销与有效期由调用方注入，不进行联网密钥发现。
+
 ### path（传递依赖）
 
 - 版本：随依赖解析（1.9.x）
