@@ -6,6 +6,11 @@ const _profileDisclosure = '需要连接宿主，未登记时会建立档案；�
 const _providerDisclosure =
     '发送时，手机会把当前输入、所选本人 AI 的人格、最近最多 5 轮本机私聊直接发往所填的模型服务，不含群聊或与他人的消息。'
     '宿主离线也能直连；本机不运行大模型，仍需网络访问模型服务。';
+
+String _providerDisclosureFor(AndroidPrivateAiChatPort chat) =>
+    chat.localConfigured
+    ? '发送时，当前输入、所选本人 AI 的人格与最近最多 5 轮本机私聊只在手机内置 llama.cpp 中处理，不发送到远程模型服务。'
+    : _providerDisclosure;
 const _retentionDisclosure =
     '本机总共保留最近 48 轮记录；超出后，较早的仅本机记录会移除，不会移除待同步记录。'
     '待同步满 48 轮会暂停发送，直至完成上传。开启同步即同意上传当前仅本机记录。';
@@ -89,9 +94,10 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
     if (!_chat.initialized) return '本机私聊数据尚未读取';
     if (_pendingAtLimit) return '本机待同步记录已满（约 48 轮），请先开启同步并同步';
     if (_nonEmpty(_chat.personaText) == null) return '请先读取本人 AI 的人格';
-    if (_nonEmpty(_chat.endpoint) == null ||
-        _nonEmpty(_chat.model) == null ||
-        !_chat.keyConfigured) {
+    if (!_chat.localConfigured &&
+        (_nonEmpty(_chat.endpoint) == null ||
+            _nonEmpty(_chat.model) == null ||
+            !_chat.keyConfigured)) {
       return '请先设置模型、地址与本机密钥';
     }
     return null;
@@ -438,7 +444,11 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                           const SizedBox(height: 4),
                           Text(
                             '${_chat.online ? '宿主在线' : '宿主离线'} · '
-                            '${_chat.keyConfigured ? '已保存本机密钥' : '未保存本机密钥'}',
+                            '${_chat.keyConfigured
+                                ? '已保存本机密钥'
+                                : _chat.localConfigured
+                                ? '本机模型无需 API 密钥'
+                                : '未保存本机密钥'}',
                             style: theme.textTheme.bodySmall,
                           ),
                           Text(
@@ -458,7 +468,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               style: theme.textTheme.titleSmall,
                             ),
                             const SizedBox(height: 8),
-                            const Text(_providerDisclosure),
+                            Text(_providerDisclosureFor(_chat)),
                             if (_chat.initialized &&
                                 _nonEmpty(_chat.personaText) == null) ...[
                               const SizedBox(height: 8),
@@ -476,6 +486,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                                 ),
                               ),
                             ] else if (_chat.initialized &&
+                                !_chat.localConfigured &&
                                 !_chat.keyConfigured) ...[
                               const SizedBox(height: 8),
                               Align(
@@ -522,7 +533,10 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _ComposerHint(
-                              reason ?? '直连模型服务 · 不在本机运行大模型',
+                              reason ??
+                                  (_chat.localConfigured
+                                      ? '本机 llama.cpp · 不发送到远程模型服务'
+                                      : '直连模型服务 · 不在本机运行大模型'),
                               maxLines: compact ? 1 : 2,
                             ),
                             const SizedBox(height: 4),

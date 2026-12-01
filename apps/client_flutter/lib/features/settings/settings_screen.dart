@@ -1243,7 +1243,7 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('手机本机模型'),
                 subtitle: const Text(
                   '内置 llama.cpp（ARM64）；按需下载并校验 GGUF，'
-                  '当前私聊仍需已有远程配置，零配置首次私聊尚未接通',
+                  '试运行通过后用于本人 AI 手机私聊，无需另装兼容服务',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(

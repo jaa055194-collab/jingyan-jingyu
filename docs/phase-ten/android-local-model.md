@@ -2,7 +2,7 @@
 
 ## 范围与当前状态
 
-本切片把 **Android 设备资源** 与既有「宿主同机 OpenAI 兼容服务」分开：
+本切片把 **Android 设备资源** 与既有「宿主同机 OpenAI 兼容服务」分开，并接进已合并的 Android 本人 AI 私聊路径：
 
 - 仓库内 `packages/jingyu_llama_android` 以 Dart FFI + C++ 直接封装固定归档中的 llama.cpp b8201；支持 Android ARM64 / API 26+，当前不提供 x86_64 原生推理。每次生成创建独立 context/sampler，不保留跨回复或账号的 KV 状态；包装层不写 prompt/path/token 日志。
 - 设置 →「手机本机模型」提供权重下载、完整性校验、原生加载与试运行、显式本机/远程切换、替换和卸载。
@@ -10,7 +10,7 @@
 - 不启动 HTTP 服务，不把 GGUF 字节经 MethodChannel 传输，不把宿主 bearer 或 API key 用于模型下载，不播放音频。
 - 既有宿主 `/model-providers/local/*`、`chatFast` 和 deepseek-flash 设置保持原样。
 
-**当前不是完整首次使用闭环**：现有 `AndroidPrivateAiChatController` 在调用注入的 `generate` 之前仍要求私聊记录中存在远程 HTTPS endpoint/model/key。本票为避开同时进行的全离线工单，没有修改它的 route/controller/port。因而已经配置过远程私聊的设备可以在运行时切换本机；完全没有远程配置的新设备仍需等全离线工单合并后，给 controller 增加明确的本机配置分支。宿主 B1/chatFast 也尚未迁移到手机；若需要该能力，必须另做有 owner/device/AI/model digest 绑定、deadline 和 token usage 的认证设备推理桥，不能用手机 loopback 冒充宿主本机服务。
+**当前仍不是真机验收闭环**：自动化覆盖了本地路由、人格/历史传递、失败报错、重启恢复和 controller 集成；真实 ARM64 `.so` 推理、外部权重下载和性能/内存/发热需要明早真机验收。宿主 B1/chatFast 尚未迁移到手机；若需要该能力，必须另做有 owner/device/AI/model digest 绑定、deadline 和 token usage 的认证设备推理桥，不能用手机 loopback 冒充宿主本机服务。
 
 ## 权重生命周期
 
@@ -46,4 +46,4 @@
 4. 在已经配置过远程私聊的记录上切本机，断网后完成一条本人 AI 私聊，确认没有 `/chat/completions` 请求；失败后确认没有云端重试。
 5. 替换校验失败保留旧模型；卸载后释放内存并回收磁盘；切回远程保留原配置。
 6. 锁屏、退后台、账号切换、进程被杀后的 selection 和原生资源状态。
-7. 全离线工单合并后补「零远程配置的首次本机私聊」验收；宿主 B1/chatFast 不在本切片已验证范围内。
+7. ARM64 真机验收零远程配置的首次本机私聊、连续多轮、账号切换、进程重启和无网络推理；宿主 B1/chatFast 不在本切片已验证范围内。
