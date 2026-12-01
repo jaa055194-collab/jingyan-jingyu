@@ -136,6 +136,27 @@ import 'src/creative/creative_activity_writer.dart';
 import 'src/creative/creative_adapters.dart';
 import 'src/creative/creative_authorization_module.dart';
 import 'src/creative/creative_migrations.dart';
+import 'src/creative/canvas/canvas_migrations.dart';
+import 'src/creative/canvas/canvas_module.dart';
+import 'src/creative/canvas/canvas_service.dart';
+import 'src/creative/voicemail/voicemail_migrations.dart';
+import 'src/creative/voicemail/voicemail_module.dart';
+import 'src/creative/voicemail/voicemail_service.dart';
+import 'src/creative/mood/mood_migrations.dart';
+import 'src/creative/mood/mood_module.dart';
+import 'src/creative/mood/mood_service.dart';
+import 'src/creative/hosting/hosting_migrations.dart';
+import 'src/creative/hosting/hosting_module.dart';
+import 'src/creative/hosting/hosting_service.dart';
+import 'src/creative/gifts/gifts_migrations.dart';
+import 'src/creative/gifts/gifts_module.dart';
+import 'src/creative/gifts/gifts_service.dart';
+import 'src/creative/museum/museum_migrations.dart';
+import 'src/creative/museum/museum_module.dart';
+import 'src/creative/museum/museum_service.dart';
+import 'src/creative/theater/theater_migrations.dart';
+import 'src/creative/theater/theater_module.dart';
+import 'src/creative/theater/theater_service.dart';
 import 'src/creative/goals/goal_migrations.dart';
 import 'src/creative/goals/goal_service.dart';
 import 'src/creative/goals/goals_module.dart';
@@ -200,6 +221,29 @@ export 'src/accounts/db_authenticator.dart';
 export 'src/config.dart';
 export 'src/creative/capsules/time_capsule_service.dart';
 export 'src/creative/capsules/time_capsules_module.dart';
+export 'src/creative/canvas/canvas_migrations.dart';
+export 'src/creative/canvas/canvas_models.dart';
+export 'src/creative/canvas/canvas_module.dart';
+export 'src/creative/canvas/canvas_service.dart';
+export 'src/creative/voicemail/voicemail_migrations.dart';
+export 'src/creative/voicemail/voicemail_module.dart';
+export 'src/creative/voicemail/voicemail_service.dart';
+export 'src/creative/mood/mood_migrations.dart';
+export 'src/creative/mood/mood_module.dart';
+export 'src/creative/mood/mood_service.dart';
+export 'src/creative/hosting/hosting_migrations.dart';
+export 'src/creative/hosting/hosting_module.dart';
+export 'src/creative/hosting/hosting_service.dart';
+export 'src/creative/gifts/gifts_migrations.dart';
+export 'src/creative/gifts/gifts_module.dart';
+export 'src/creative/gifts/gifts_service.dart';
+export 'src/creative/museum/museum_migrations.dart';
+export 'src/creative/museum/museum_module.dart';
+export 'src/creative/museum/museum_service.dart';
+export 'src/creative/theater/theater_migrations.dart';
+export 'src/creative/theater/theater_models.dart';
+export 'src/creative/theater/theater_module.dart';
+export 'src/creative/theater/theater_service.dart';
 export 'src/http_server.dart';
 export 'src/messages/message_store.dart';
 export 'src/messages/messages_module.dart';
@@ -320,6 +364,13 @@ List<HostModule> defaultModules(
       timeCapsulesMigration,
       goalMigration,
       stickyNoteMigration,
+      canvasMigration,
+      voicemailMigration,
+      moodMigration,
+      hostingMigration,
+      giftsMigration,
+      museumMigration,
+      theaterMigration,
       ...voiceMigrations,
       ...worldMigrations,
       ...lifecycleMigrations,
@@ -830,6 +881,81 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
+  // CR-01 灵魂画布：服务端分配笔画 seq 的差集同步源，AI 参与默认 off，导出只存
+  // 带“共创”标注的清单；无实时推送、无模型自动作画（端口不装配）。
+  final canvasService = CanvasService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  // CR-11 语音信箱：本人留言与 AI 主动留言（日限+静默窗闸门）。转写端口未配置
+  // 时保持 pending/失败降级，绝不伪造转写；附件归属在留言事务内用 Tx 直接
+  // 校验（仅本人上传的 voice/audio 附件可作为留言音频；事务 Zone 内不能再调
+  // 外层 Database）。
+  final voicemailService = VoicemailService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+    attachmentExists:
+        (
+          tx, {
+          required String ownerAccountId,
+          required String attachmentId,
+        }) async {
+          final rows = await tx.query(
+            'SELECT owner_account_id, kind, mime FROM attachments WHERE id=?',
+            [attachmentId],
+          );
+          if (rows.isEmpty) return false;
+          final row = rows.single;
+          return row['owner_account_id'] == ownerAccountId &&
+              row['kind'] == 'voice' &&
+              (row['mime']! as String).startsWith('audio/');
+        },
+  );
+  // CR-04 情绪天气：双方今日天气手选/可选推断；AI 关怀只做闸门评估与事件
+  // 记录（默认关闭、每日 1 次、静默窗），不接生产主动发言链。
+  final moodService = MoodService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  // CR-08 AI 群主持人：复用 M04 group_ai_settings，开启即按口径 A-4 联动自主
+  // 插话；≥30s 间隔、每日上限、关闭立即生效，实际发言仍由既有群触发链负责。
+  final hostingService = HostingService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  // CR-09 生成式礼物：approvalRequired 固定开启，批准才送达，转赠需对方接受，
+  // 全部标注“生成”；本片不生图、不投递消息（FR-59 生成与内容审核在生成侧）。
+  final giftsService = GiftsService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  // CR-10 记忆博物馆：AI 提议一律待人批准才上墙，ownerOnly/both 隐私分级，
+  // 可撤下；生产记忆/相册授权源未接，sourceConfirmed 只是声明并如实标注。
+  final museumService = MuseumService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  // CR-05 双人小剧场：剧本/世界书、加密回合、存档快照续玩、带“生成”标注的
+  // 集锦与人工审查后才生效的呈现层风格预设；Narrator 未配置时回合如实返回
+  // modelUnavailable，剧场内容不写人格卡或正式记忆。
+  final theaterService = TheaterService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
   // M08 阶段七：同一组语音实例同时供给 HTTP 路由与实时会话（1v1 通话/群语音房），
   // 保证某 AI 的音色档案在朗读、试听与通话中是同一份。厂商适配器未配置时保持
   // 既有的“只降文字”语义，宿主照常启动。
@@ -1052,6 +1178,34 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     // capsule stays sealed and is retried, never delivered elsewhere.
     TimeCapsulesModule(
       service: timeCapsuleService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    CanvasModule(
+      service: canvasService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    VoicemailModule(
+      service: voicemailService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    MoodModule(
+      service: moodService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    HostingModule(
+      service: hostingService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    GiftsModule(
+      service: giftsService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    MuseumModule(
+      service: museumService,
+      authenticate: DbAuthenticator(accounts).call,
+    ),
+    TheaterModule(
+      service: theaterService,
       authenticate: DbAuthenticator(accounts).call,
     ),
     LifecycleModule(
