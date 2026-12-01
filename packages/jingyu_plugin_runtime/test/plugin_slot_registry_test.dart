@@ -40,8 +40,18 @@ void main() {
         PluginSlotRegistry.descriptorFor('conversation.row.decoration'),
         isNull,
       );
+      final card = PluginSlotRegistry.descriptorFor(
+        'conversation.message.card.demo',
+      );
+      expect(card, isNotNull);
+      expect(card!.anchor, 'chat.message.card');
+      expect(card.maxContributions, 1);
       expect(
-        PluginSlotRegistry.descriptorFor('conversation.message.card.demo'),
+        PluginSlotRegistry.descriptorFor('conversation.message.card.'),
+        isNull,
+      );
+      expect(
+        PluginSlotRegistry.descriptorFor('conversation.message.card../bad'),
         isNull,
       );
     });
@@ -69,6 +79,58 @@ void main() {
         () => registration.props['label'] = 'changed',
         throwsUnsupportedError,
       );
+    });
+
+    test('动态消息卡片只允许 host 模板并随 owner 会话清理', () async {
+      final registry = PluginSlotRegistry();
+      const slot = 'conversation.message.card.vendor.custom';
+      final entry = _entry(id: 'plugin.a', slots: const [slot]);
+      final policy = PluginSandboxPolicy.forEntry(
+        bundleId: 'bundle.a',
+        entry: entry,
+      );
+      final params = _validParams(slot: slot)
+        ..['kind'] = 'host'
+        ..remove('entry')
+        ..['props'] = <String, Object?>{'label': 'Custom card'};
+      final registration = registry.register(
+        pluginId: entry.id,
+        bundleId: 'bundle.a',
+        params: params,
+        policy: policy,
+        entry: entry,
+      );
+      expect(registration.slot, slot);
+      expect(registration.kind, PluginSlotRegistry.hostKind);
+      expect(registration.entryUrl, isNull);
+      await registry.endSession(entry.id);
+      expect(registry.contributionsFor(slot), isEmpty);
+      expect(
+        () => registry.register(
+          pluginId: entry.id,
+          bundleId: 'bundle.a',
+          params: _validParams(slot: slot),
+          policy: policy,
+          entry: entry,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => registry.register(
+          pluginId: entry.id,
+          bundleId: 'bundle.a',
+          params: Map<String, Object?>.of(params)
+            ..['handle'] = 'with-action'
+            ..['props'] = <String, Object?>{
+              'label': 'Custom card',
+              'action': 'open.external',
+            },
+          policy: policy,
+          entry: entry,
+        ),
+        throwsArgumentError,
+      );
+      expect(registry.contributionsFor(slot), isEmpty);
     });
 
     test('entry 非安全包路径或不在声明 slots 时拒绝', () {

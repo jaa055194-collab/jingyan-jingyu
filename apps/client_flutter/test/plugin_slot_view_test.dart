@@ -54,7 +54,7 @@ void main() {
   testWidgets(
     'settings slot renders host-owned action and opens constrained page',
     (tester) async {
-      final rig = await _rig();
+      final rig = (await tester.runAsync(_rig)) as PluginTestRig;
       addTearDown(rig.dispose);
       _register(rig, 'settings.section', host: true);
       await tester.pumpWidget(
@@ -79,7 +79,15 @@ void main() {
             ),
           ),
         );
-        await Future<void>.delayed(const Duration(seconds: 2));
+        final deadline = DateTime.now().add(const Duration(seconds: 15));
+        while (find
+                .byKey(const Key('plugin-page-unsupported'))
+                .evaluate()
+                .isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await Future<void>.delayed(const Duration(milliseconds: 12));
+        }
       });
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('plugin-page-unsupported')), findsOneWidget);
@@ -89,7 +97,7 @@ void main() {
   testWidgets(
     'composer actions and dock are real host anchors with honest WebView fallback',
     (tester) async {
-      final rig = await _rig();
+      final rig = (await tester.runAsync(_rig)) as PluginTestRig;
       addTearDown(rig.dispose);
       _register(
         rig,

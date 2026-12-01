@@ -15,9 +15,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/plugins/plugin_center_screen.dart';
-import 'package:client_flutter/features/plugins/plugin_install_sheet.dart';
+import 'package:client_flutter/features/plugins/plugin_inspected_install_sheet.dart';
+import 'package:client_flutter/features/plugins/plugin_remote_market_pane.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
 
+import '../test/plugin_production_test_support.dart';
 import '../test/plugin_test_support.dart';
 import '../test/ui_test.dart' show TestShellModel;
 
@@ -53,10 +55,37 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1;
     tester.view.devicePixelRatio = 1;
 
-    final rig = PluginTestRig(memory: true);
+    final remotePackage = buildTestPluginPackage(
+      bundleId: 'jingyu.demo.remote',
+      name: '远程便签',
+      version: '1.0.0',
+    );
+    final indexUri = Uri.parse('https://market.example/index.json');
+    final packageUri = Uri.parse('https://market.example/remote.jingyu-plugin');
+    final transport = FakePluginTransport({
+      packageUri.toString(): remotePackage.bytes,
+    });
+    transport.addJson(indexUri, <String, Object?>{
+      'schemaVersion': 1,
+      'entries': <Object?>[
+        <String, Object?>{
+          'bundleId': 'jingyu.demo.remote',
+          'name': '远程便签',
+          'publisher': '索引声明发布者',
+          'version': '1.0.0',
+          'source': packageUri.toString(),
+          'sha256': remotePackage.sha256Hex,
+          'platforms': ['windows'],
+          'permissions': ['storage'],
+        },
+      ],
+    });
+    final rig = PluginTestRig(memory: true, httpTransport: transport);
     addTearDown(rig.dispose);
     await rig.initialize();
-    await rig.install(
+    rig.controller.configureRemoteIndex(indexUri, true);
+    await rig.controller.searchRemote();
+    await tester.runAsync(() => rig.install(
       buildTestPluginPackage(
         bundleId: 'jingyu.demo.notes',
         name: '便签面板',
@@ -64,16 +93,16 @@ void main() {
         permissions: const ['storage', 'ui.slot'],
         slots: const ['settings.section', 'chat.sidebar'],
       ),
-    );
+    ));
     final weather = buildTestPluginPackage(
       bundleId: 'jingyu.demo.weather',
       name: '天气贴纸',
       version: '0.9.0',
       permissions: const ['chat.read'],
     );
-    await rig.install(weather);
+    await tester.runAsync(() => rig.install(weather));
     await rig.controller.setEnabled('jingyu.demo.weather', false);
-    await rig.controller.addToMarket(
+    await tester.runAsync(() => rig.controller.addToMarket(
       buildTestPluginPackage(
         bundleId: 'jingyu.demo.notes',
         name: '便签面板',
@@ -82,8 +111,8 @@ void main() {
       ).bytes,
       description: '便签面板下一版本，新增发送消息权限。',
       publisher: '本机开发',
-    );
-    await rig.controller.addToMarket(
+    ));
+    await tester.runAsync(() => rig.controller.addToMarket(
       buildTestPluginPackage(
         bundleId: 'jingyu.demo.music',
         name: '音乐盒',
@@ -92,7 +121,7 @@ void main() {
       ).bytes,
       description: '本地音乐收藏与通知。',
       publisher: '本机开发',
-    );
+    ));
 
     final boundary = GlobalKey();
 
@@ -100,8 +129,9 @@ void main() {
       String name,
       Size size,
       Brightness brightness,
-      Widget child,
-    ) async {
+      Widget child, {
+      Future<void> Function()? prepare,
+    }) async {
       tester.view.physicalSize = size;
       await tester.pumpWidget(
         MaterialApp(
@@ -113,6 +143,7 @@ void main() {
           ),
         ),
       );
+      if (prepare != null) await prepare();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final paint =
@@ -158,6 +189,17 @@ void main() {
       version: '1.4.0',
       permissions: const ['storage', 'ui.slot', 'chat.send', 'notify'],
     );
+    final signature = await signTestPackage(
+      previewPackage.bytes,
+      'jingyu.demo.notes',
+      '1.4.0',
+    );
+    rig.controller.configureTrust(trustedKeys: [signature.key]);
+    final prepared = await rig.controller.production.inspectLocal(
+      previewPackage.bytes,
+      signatureEnvelope: signature.envelope,
+      update: true,
+    );
     for (final entry in const <String, Size>{
       '412x915': Size(412, 915),
       '1280x800': Size(1280, 800),
@@ -180,15 +222,34 @@ void main() {
           controller: rig.controller,
           initialTab: PluginCenterTab.market,
         ),
+        prepare: () => tester.tap(find.byTooltip('展开远程索引')),
+      );
+      await capture(
+        'after-plugin-remote-index-${entry.key}',
+        entry.value,
+        Brightness.light,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: PluginRemoteMarketPane(
+              key: const ValueKey('remote-evidence'),
+              controller: rig.controller,
+            ),
+          ),
+        ),
+        prepare: () async {
+          await tester.ensureVisible(find.byTooltip('展开远程索引'));
+          await tester.tap(find.byTooltip('展开远程索引'));
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('plugin-remote-search')));
+        },
       );
       await capture(
         'after-plugin-install-preview-${entry.key}',
         entry.value,
         Brightness.light,
-        PluginInstallSheet(
+        InspectedPluginInstallSheet(
           controller: rig.controller,
-          package: pickedPackage(previewPackage),
-          preview: rig.controller.preview(previewPackage.bytes),
+          prepared: prepared,
         ),
       );
     }

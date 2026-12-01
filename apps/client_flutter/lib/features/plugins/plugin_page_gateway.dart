@@ -20,6 +20,7 @@ class PluginPageGateway implements PluginSandboxGateway {
     this.onStorageChanged,
     this.slots,
     this.slotEntry,
+    this.policy,
     this.readConfig,
     this.writeConfig,
   }) : _storage = Map<String, String>.from(initialStorage);
@@ -33,6 +34,7 @@ class PluginPageGateway implements PluginSandboxGateway {
   final void Function(Map<String, String> values)? onStorageChanged;
   final PluginSlotRegistry? slots;
   final LoadedPluginEntry? slotEntry;
+  final PluginSandboxPolicy? policy;
   final Map<String, Object?> Function()? readConfig;
   final Future<Object?> Function(Map<String, Object?> config)? writeConfig;
 
@@ -90,10 +92,9 @@ class PluginPageGateway implements PluginSandboxGateway {
           pluginId: pluginId,
           bundleId: bundleId,
           params: request.params,
-          policy: PluginSandboxPolicy.forEntry(
-            bundleId: bundleId,
-            entry: entry,
-          ),
+          policy:
+              policy ??
+              PluginSandboxPolicy.forEntry(bundleId: bundleId, entry: entry),
           entry: entry,
         );
         return registration.toJson();

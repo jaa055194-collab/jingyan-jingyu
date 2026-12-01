@@ -69,6 +69,19 @@ BuiltPluginPackage _configurablePackage() => buildPluginPackage(
   },
 );
 
+Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
+  await tester.runAsync(() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+    if (!condition()) throw StateError('UI operation did not complete in 15s');
+  });
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 void main() {
   testWidgets(
     'schema form applies defaults, rejects bad values and saves valid config',
@@ -77,7 +90,7 @@ void main() {
       final rig = PluginTestRig(memory: true, managerStore: store);
       addTearDown(rig.dispose);
       await rig.initialize();
-      await rig.install(_configurablePackage());
+      await tester.runAsync(() => rig.install(_configurablePackage()));
 
       await tester.pumpWidget(
         MaterialApp(
@@ -106,7 +119,10 @@ void main() {
 
       await tester.enterText(find.byKey(const Key('plugin-config-limit')), '4');
       await tester.tap(find.byKey(const Key('plugin-config-save')));
-      await tester.pumpAndSettle();
+      await _waitFor(
+        tester,
+        () => find.textContaining('/limit').evaluate().isNotEmpty,
+      );
       expect(find.textContaining('/limit'), findsWidgets);
       expect(store.state?.config, isEmpty);
 
@@ -117,7 +133,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('plugin-config-save')));
-      await tester.pumpAndSettle();
+      await _waitFor(
+        tester,
+        () => store.state?.config['jingyu.demo.config']?['limit'] == 2,
+      );
       expect(find.text('配置已保存'), findsOneWidget);
       expect(store.state?.config['jingyu.demo.config'], <String, Object?>{
         'greeting': '你好',
@@ -136,7 +155,7 @@ void main() {
     final rig = PluginTestRig(memory: true);
     addTearDown(rig.dispose);
     await rig.initialize();
-    await rig.install(_configurablePackage());
+    await tester.runAsync(() => rig.install(_configurablePackage()));
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
