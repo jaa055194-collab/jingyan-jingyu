@@ -340,6 +340,25 @@ void main() {
       expect(r.ok, isFalse);
       expect(_has(r, PluginLoadIssueCode.configInvalid), isTrue);
     });
+
+    test('不支持的字段类型或非法默认值 => configInvalid', () {
+      for (final schema in <String>[
+        '{"properties":{"bad":{"type":"date"}}}',
+        '{"properties":{"bad":{"type":"boolean","default":"yes"}}}',
+        '{"properties":{"bad":{"type":"string","unknown":true}}}',
+      ]) {
+        final built = _build(
+          bundle: bundleWithConfig('config.json'),
+          files: {
+            'web/index.html': utf8.encode('<html></html>'),
+            'config.json': utf8.encode(schema),
+          },
+        );
+        final result = loadPluginBundle(built.bytes, platform: 'android');
+        expect(result.ok, isFalse, reason: schema);
+        expect(_has(result, PluginLoadIssueCode.configInvalid), isTrue);
+      }
+    });
   });
 
   group('loadPluginBundle：依赖', () {

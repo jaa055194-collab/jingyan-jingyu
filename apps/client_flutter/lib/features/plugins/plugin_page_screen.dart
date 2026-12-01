@@ -5,6 +5,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
+import 'plugin_controller.dart';
 import 'plugin_page_gateway.dart';
 import 'plugin_runtime_controller.dart';
 import 'plugin_webview_android.dart';
@@ -14,9 +15,18 @@ import 'plugin_webview_android.dart';
 /// 页面只从已暂存的包目录加载；会话启动后由现有 [PluginSandboxSession]
 /// 负责权限、限流和 JSON-RPC 编解码。能力范围见 [PluginPageGateway]。
 class PluginPageScreen extends StatefulWidget {
-  const PluginPageScreen({super.key, required this.target});
+  const PluginPageScreen({
+    super.key,
+    required this.target,
+    this.plugins,
+    this.embedded = false,
+    this.onClose,
+  });
 
   final PluginPageTarget target;
+  final PluginController? plugins;
+  final bool embedded;
+  final VoidCallback? onClose;
 
   @override
   State<PluginPageScreen> createState() => _PluginPageScreenState();
@@ -63,6 +73,7 @@ class _PluginPageScreenState extends State<PluginPageScreen>
 
   Future<void> _openSession(PluginWebViewController controller) async {
     final target = widget.target;
+    final plugins = widget.plugins;
     final gateway = PluginPageGateway(
       bundleId: target.bundle.bundleId,
       pluginId: target.entry.id,
@@ -70,6 +81,23 @@ class _PluginPageScreenState extends State<PluginPageScreen>
       onTitle: _setTitle,
       onClose: _close,
       onToast: _toast,
+      slots: plugins?.slots,
+      slotEntry: target.entry,
+      readConfig: plugins == null
+          ? null
+          : () => plugins.configFor(target.bundle.bundleId),
+      writeConfig: plugins == null
+          ? null
+          : (config) async {
+              final outcome = await plugins.setConfig(
+                target.bundle.bundleId,
+                config,
+              );
+              if (!outcome.ok) {
+                throw ArgumentError(outcome.issue?.message ?? '配置保存失败');
+              }
+              return true;
+            },
     );
     final sandbox = PluginSandbox();
     try {
@@ -77,6 +105,9 @@ class _PluginPageScreenState extends State<PluginPageScreen>
         policy: target.launch.policy,
         channel: _SandboxChannel(controller),
         gateway: gateway,
+        onStop: (pluginId) async {
+          await plugins?.slots.endSession(pluginId);
+        },
       );
       if (_disposed) {
         await sandbox.closeAll();
@@ -133,14 +164,18 @@ class _PluginPageScreenState extends State<PluginPageScreen>
 
   void _close() {
     if (!mounted || _disposed) return;
-    Navigator.of(context).maybePop();
+    final onClose = widget.onClose;
+    if (onClose != null) {
+      onClose();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   void _toast(String message) {
     if (!mounted || _disposed) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -157,6 +192,30 @@ class _PluginPageScreenState extends State<PluginPageScreen>
   @override
   Widget build(BuildContext context) {
     final failure = _failure;
+    final body = failure != null
+        ? StatusPanel(
+            icon: Icons.error_outline,
+            tone: StatusTone.offline,
+            title: '插件页面无法运行',
+            titleKey: const Key('plugin-page-failure'),
+            detail: failure.detail,
+          )
+        : Platform.isAndroid
+        ? PluginWebViewAndroidView(
+            launch: widget.target.launch,
+            assetRootPath: widget.target.stagedRoot.path,
+            onCreated: _attach,
+          )
+        : const StatusPanel(
+            icon: Icons.devices_other_outlined,
+            tone: StatusTone.offline,
+            title: '当前平台暂不支持运行插件页面',
+            titleKey: Key('plugin-page-unsupported'),
+            detail:
+                '插件页面运行适配器目前只在 Android 提供；'
+                'Windows 端将在后续批次接入。',
+          );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(
         title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -164,33 +223,12 @@ class _PluginPageScreenState extends State<PluginPageScreen>
           IconButton(
             key: const Key('plugin-page-close'),
             tooltip: '关闭插件页',
-            onPressed: () => Navigator.of(context).maybePop(),
+            onPressed: _close,
             icon: const Icon(Icons.close),
           ),
         ],
       ),
-      body: failure != null
-          ? StatusPanel(
-              icon: Icons.error_outline,
-              tone: StatusTone.offline,
-              title: '插件页面无法运行',
-              titleKey: const Key('plugin-page-failure'),
-              detail: failure.detail,
-            )
-          : Platform.isAndroid
-          ? PluginWebViewAndroidView(
-              launch: widget.target.launch,
-              assetRootPath: widget.target.stagedRoot.path,
-              onCreated: _attach,
-            )
-          : const StatusPanel(
-              icon: Icons.devices_other_outlined,
-              tone: StatusTone.offline,
-              title: '当前平台暂不支持运行插件页面',
-              titleKey: Key('plugin-page-unsupported'),
-              detail: '插件页面运行适配器目前只在 Android 提供；'
-                  'Windows 端将在后续批次接入。',
-            ),
+      body: body,
     );
   }
 }
