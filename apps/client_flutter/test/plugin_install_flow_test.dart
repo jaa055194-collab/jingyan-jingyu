@@ -143,7 +143,9 @@ void main() {
     });
 
     testWidgets('更新判定：预发布低于正式版本', (tester) async {
-      await tester.runAsync(() => rig.install(buildTestPluginPackage(version: '1.0.0-alpha')));
+      await tester.runAsync(
+        () => rig.install(buildTestPluginPackage(version: '1.0.0-alpha')),
+      );
       rig.nextPick = pickedPackage(buildTestPluginPackage(version: '1.0.0'));
       await _pumpCenter(tester, rig);
       await _tapAndSettle(tester, find.byKey(const Key('plugin-import')));
@@ -163,7 +165,9 @@ void main() {
     });
 
     testWidgets('更新判定：正式版本不能“更新”为预发布版本', (tester) async {
-      await tester.runAsync(() => rig.install(buildTestPluginPackage(version: '1.0.0')));
+      await tester.runAsync(
+        () => rig.install(buildTestPluginPackage(version: '1.0.0')),
+      );
       rig.nextPick = pickedPackage(
         buildTestPluginPackage(version: '1.0.0-alpha'),
       );
@@ -178,7 +182,9 @@ void main() {
     });
 
     testWidgets('更新判定：build 元数据参与 pub_semver 排序', (tester) async {
-      await tester.runAsync(() => rig.install(buildTestPluginPackage(version: '1.0.0')));
+      await tester.runAsync(
+        () => rig.install(buildTestPluginPackage(version: '1.0.0')),
+      );
 
       // 1.0.0 → 1.0.0+build1 视为更新。
       rig.nextPick = pickedPackage(
@@ -193,11 +199,13 @@ void main() {
       );
 
       // 1.0.0+build1 → 1.0.0+build2 视为更新。
-      await rig.controller.installPackage(
-        buildTestPluginPackage(version: '1.0.0+build1').bytes,
-        source: PluginInstallSource.imported,
-        grantedPermissions: const {'storage'},
-        update: true,
+      await tester.runAsync(
+        () => rig.controller.installPackage(
+          buildTestPluginPackage(version: '1.0.0+build1').bytes,
+          source: PluginInstallSource.imported,
+          grantedPermissions: const {'storage'},
+          update: true,
+        ),
       );
       rig.nextPick = pickedPackage(
         buildTestPluginPackage(version: '1.0.0+build2'),
