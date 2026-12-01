@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_plugin_runtime/plugin_signature.dart';
 import 'package:jingyu_plugin_runtime/src/plugin_ecosystem_common.dart';
 import 'package:jingyu_plugin_runtime/src/plugin_installation.dart';
 import 'package:jingyu_plugin_runtime/src/plugin_manager.dart';
@@ -91,6 +94,50 @@ PluginInstallationSource _local({String? expectedSha256Hex}) {
   );
 }
 
+Future<({SimpleKeyPair keyPair, TrustedPublisherKey trustedKey})>
+_signingIdentity() async {
+  final keyPair = await Ed25519().newKeyPair();
+  final publicKey = await keyPair.extractPublicKey();
+  return (
+    keyPair: keyPair,
+    trustedKey: TrustedPublisherKey(publicKeyBytes: publicKey.bytes),
+  );
+}
+
+Future<Map<String, Object?>> _signedEnvelope(
+  SimpleKeyPair keyPair, {
+  required BuiltPluginPackage built,
+  String version = '1.0.0',
+}) async {
+  final publicKey = await keyPair.extractPublicKey();
+  final id = utf8.encode('com.example.demo');
+  final encodedVersion = utf8.encode(version);
+  final signature = await Ed25519().sign(<int>[
+    ...ascii.encode('jingyu.plugin.package.signature.v1'),
+    0,
+    ..._uint32be(id.length),
+    ...id,
+    ..._uint32be(encodedVersion.length),
+    ...encodedVersion,
+    ...sha256.convert(built.bytes).bytes,
+  ], keyPair: keyPair);
+  return <String, Object?>{
+    'schemaVersion': 1,
+    'algorithm': 'ed25519',
+    'keyId': sha256.convert(publicKey.bytes).toString(),
+    'signature': signature.bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join(),
+  };
+}
+
+List<int> _uint32be(int value) => <int>[
+  (value >> 24) & 0xff,
+  (value >> 16) & 0xff,
+  (value >> 8) & 0xff,
+  value & 0xff,
+];
+
 void main() {
   group('inspect', () {
     test(
@@ -129,6 +176,137 @@ void main() {
           isTrue,
         );
         expect(logs.last.fields['sha256'], built.sha256Hex);
+      },
+    );
+
+    test('accepts a valid detached publisher signature', () async {
+      final built = _package();
+      final identity = await _signingIdentity();
+      final reader = _FakeReader(<PluginSourceReadResult>[
+        PluginSourceReadResult.success(built.bytes),
+      ]);
+      final installer = PluginInstaller(
+        manager: _manager(InMemoryPluginManagerStore()),
+        reader: reader,
+        platform: 'windows',
+        signatureVerifier: PluginSignatureVerifier(
+          trustStore: PluginSignatureTrustStore(
+            trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
+          ),
+          policy: PluginSignaturePolicy.optional,
+        ),
+      );
+
+      final inspection = await installer.inspect(
+        _local(),
+        signatureEnvelope: await _signedEnvelope(
+          identity.keyPair,
+          built: built,
+        ),
+      );
+
+      expect(inspection.ok, isTrue, reason: '${inspection.issue}');
+      expect(inspection.signature?.status, PluginSignatureStatus.verified);
+      expect(inspection.signature?.isPublisherVerified, isTrue);
+    });
+
+    test('keeps unsigned inspection compatible without a verifier', () async {
+      final built = _package();
+      final reader = _FakeReader(<PluginSourceReadResult>[
+        PluginSourceReadResult.success(built.bytes),
+      ]);
+      final installer = _installer(
+        _manager(InMemoryPluginManagerStore()),
+        reader,
+      );
+
+      final inspection = await installer.inspect(_local());
+
+      expect(inspection.ok, isTrue, reason: '${inspection.issue}');
+      expect(
+        inspection.signature?.status,
+        PluginSignatureStatus.unsignedAllowed,
+      );
+      expect(inspection.signature?.isPublisherVerified, isFalse);
+    });
+
+    test(
+      'fails closed when a signed package has no configured verifier',
+      () async {
+        final built = _package();
+        final identity = await _signingIdentity();
+        final reader = _FakeReader(<PluginSourceReadResult>[
+          PluginSourceReadResult.success(built.bytes),
+        ]);
+        final store = InMemoryPluginManagerStore();
+        final manager = _manager(store);
+        final installer = _installer(manager, reader);
+
+        final inspection = await installer.inspect(
+          _local(),
+          signatureEnvelope: await _signedEnvelope(
+            identity.keyPair,
+            built: built,
+          ),
+        );
+        final outcome = await installer.install(
+          inspection,
+          userApproved: true,
+          grantedPermissions: const <String>{},
+        );
+
+        expect(inspection.ok, isFalse);
+        expect(inspection.signature?.status, PluginSignatureStatus.unknownKey);
+        expect(
+          inspection.issue?.code,
+          PluginInstallationIssueCode.signatureInvalid,
+        );
+        expect(outcome.ok, isFalse);
+        expect(manager.installed, isEmpty);
+        expect(store.saveCalls, 0);
+      },
+    );
+
+    test(
+      'rejects an invalid signature without downgrading to unsigned',
+      () async {
+        final built = _package();
+        final identity = await _signingIdentity();
+        final reader = _FakeReader(<PluginSourceReadResult>[
+          PluginSourceReadResult.success(built.bytes),
+        ]);
+        final store = InMemoryPluginManagerStore();
+        final manager = _manager(store);
+        final installer = PluginInstaller(
+          manager: manager,
+          reader: reader,
+          platform: 'windows',
+          signatureVerifier: PluginSignatureVerifier(
+            trustStore: PluginSignatureTrustStore(
+              trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
+            ),
+            policy: PluginSignaturePolicy.optional,
+          ),
+        );
+        final envelope = await _signedEnvelope(identity.keyPair, built: built);
+        envelope['signature'] = '0' * 128;
+
+        final inspection = await installer.inspect(
+          _local(),
+          signatureEnvelope: envelope,
+        );
+
+        expect(inspection.ok, isFalse);
+        expect(
+          inspection.signature?.status,
+          PluginSignatureStatus.invalidSignature,
+        );
+        expect(
+          inspection.issue?.code,
+          PluginInstallationIssueCode.signatureInvalid,
+        );
+        expect(manager.installed, isEmpty);
+        expect(store.saveCalls, 0);
       },
     );
 
@@ -367,6 +545,207 @@ void main() {
         expect(manager.installed.single.source, PluginInstallSource.market);
       },
     );
+
+    test(
+      'cross-installer apply cannot bypass a required signature policy',
+      () async {
+        final built = _package();
+        final store = InMemoryPluginManagerStore();
+        final manager = _manager(store);
+        final reader = _FakeReader(<PluginSourceReadResult>[
+          PluginSourceReadResult.success(built.bytes),
+        ]);
+        final inspection = await _installer(manager, reader).inspect(_local());
+        final requiredInstaller = PluginInstaller(
+          manager: manager,
+          reader: reader,
+          platform: 'windows',
+          signatureVerifier: PluginSignatureVerifier(
+            trustStore: PluginSignatureTrustStore(
+              trustedKeys: const <TrustedPublisherKey>[],
+            ),
+          ),
+        );
+
+        final result = await requiredInstaller.install(
+          inspection,
+          userApproved: true,
+        );
+
+        expect(result.ok, isFalse);
+        expect(
+          result.issue?.code,
+          PluginInstallationIssueCode.signatureInvalid,
+        );
+        expect(manager.installed, isEmpty);
+        expect(store.saveCalls, 0);
+      },
+    );
+
+    test('cross-installer apply rechecks the current trusted keys', () async {
+      final built = _package();
+      final identity = await _signingIdentity();
+      final otherIdentity = await _signingIdentity();
+      final store = InMemoryPluginManagerStore();
+      final manager = _manager(store);
+      final reader = _FakeReader(<PluginSourceReadResult>[
+        PluginSourceReadResult.success(built.bytes),
+      ]);
+      final inspectingInstaller = PluginInstaller(
+        manager: manager,
+        reader: reader,
+        platform: 'windows',
+        signatureVerifier: PluginSignatureVerifier(
+          trustStore: PluginSignatureTrustStore(
+            trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
+          ),
+          policy: PluginSignaturePolicy.optional,
+        ),
+      );
+      final inspection = await inspectingInstaller.inspect(
+        _local(),
+        signatureEnvelope: await _signedEnvelope(
+          identity.keyPair,
+          built: built,
+        ),
+      );
+      final applyingInstaller = PluginInstaller(
+        manager: manager,
+        reader: reader,
+        platform: 'windows',
+        signatureVerifier: PluginSignatureVerifier(
+          trustStore: PluginSignatureTrustStore(
+            trustedKeys: <TrustedPublisherKey>[otherIdentity.trustedKey],
+          ),
+        ),
+      );
+
+      final result = await applyingInstaller.install(
+        inspection,
+        userApproved: true,
+      );
+
+      expect(result.ok, isFalse);
+      expect(result.issue?.code, PluginInstallationIssueCode.signatureInvalid);
+      expect(manager.installed, isEmpty);
+      expect(store.saveCalls, 0);
+    });
+
+    test(
+      'cross-installer update cannot bypass a required signature policy',
+      () async {
+        final first = _package();
+        final next = _package(version: '1.0.1');
+        final store = InMemoryPluginManagerStore();
+        final manager = _manager(store);
+        final reader = _FakeReader(<PluginSourceReadResult>[
+          PluginSourceReadResult.success(first.bytes),
+          PluginSourceReadResult.success(next.bytes),
+        ]);
+        final installer = _installer(manager, reader);
+        final initial = await installer.inspect(_local());
+        expect(
+          (await installer.install(initial, userApproved: true)).ok,
+          isTrue,
+        );
+        final updateInspection = await installer.inspect(_local());
+        final requiredInstaller = PluginInstaller(
+          manager: manager,
+          reader: reader,
+          platform: 'windows',
+          signatureVerifier: PluginSignatureVerifier(
+            trustStore: PluginSignatureTrustStore(
+              trustedKeys: const <TrustedPublisherKey>[],
+            ),
+          ),
+        );
+
+        final result = await requiredInstaller.update(
+          updateInspection,
+          userApproved: true,
+        );
+
+        expect(result.ok, isFalse);
+        expect(
+          result.issue?.code,
+          PluginInstallationIssueCode.signatureInvalid,
+        );
+        expect(manager.installed.single.version.toString(), '1.0.0');
+        expect(store.saveCalls, 1);
+      },
+    );
+
+    test('cross-installer update rechecks the current trusted keys', () async {
+      final first = _package();
+      final next = _package(version: '1.0.1');
+      final identity = await _signingIdentity();
+      final otherIdentity = await _signingIdentity();
+      final store = InMemoryPluginManagerStore();
+      final manager = _manager(store);
+      final verifier = PluginSignatureVerifier(
+        trustStore: PluginSignatureTrustStore(
+          trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
+        ),
+        policy: PluginSignaturePolicy.optional,
+      );
+      final inspectingInstaller = PluginInstaller(
+        manager: manager,
+        reader: _FakeReader(<PluginSourceReadResult>[]),
+        platform: 'windows',
+        signatureVerifier: verifier,
+      );
+      final installInspection = await PluginInstaller(
+        manager: manager,
+        reader: _FakeReader(<PluginSourceReadResult>[
+          PluginSourceReadResult.success(first.bytes),
+        ]),
+        platform: 'windows',
+      ).inspect(_local());
+      expect(
+        (await inspectingInstaller.install(
+          installInspection,
+          userApproved: true,
+        )).ok,
+        isTrue,
+      );
+      final reader = _FakeReader(<PluginSourceReadResult>[
+        PluginSourceReadResult.success(next.bytes),
+      ]);
+      final signedInstaller = PluginInstaller(
+        manager: manager,
+        reader: reader,
+        platform: 'windows',
+        signatureVerifier: verifier,
+      );
+      final updateInspection = await signedInstaller.inspect(
+        _local(),
+        signatureEnvelope: await _signedEnvelope(
+          identity.keyPair,
+          built: next,
+          version: '1.0.1',
+        ),
+      );
+      final applyingInstaller = PluginInstaller(
+        manager: manager,
+        reader: reader,
+        platform: 'windows',
+        signatureVerifier: PluginSignatureVerifier(
+          trustStore: PluginSignatureTrustStore(
+            trustedKeys: <TrustedPublisherKey>[otherIdentity.trustedKey],
+          ),
+        ),
+      );
+
+      final result = await applyingInstaller.update(
+        updateInspection,
+        userApproved: true,
+      );
+
+      expect(result.ok, isFalse);
+      expect(result.issue?.code, PluginInstallationIssueCode.signatureInvalid);
+      expect(manager.installed.single.version.toString(), '1.0.0');
+      expect(store.saveCalls, 1);
+    });
 
     test('cancellation before an approved install prevents mutation', () async {
       final built = _package();
