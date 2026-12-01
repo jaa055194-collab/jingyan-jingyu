@@ -12,12 +12,13 @@
 - **管理器**：安装 / 更新 / 启用 / 停用 / 卸载 / 配置；权限审批为硬要求；依赖检查；版本递增检查；状态快照持久化（存储由调用方注入）。
 - **沙箱策略与能力桥**：每个插件独立 origin、固定 CSP、默认禁网；JSON-RPC 2.0 编解码、方法白名单 + scope 校验、消息大小/深度限制、限流、并发上限、调用超时与无正文审计。
 - **Android 页面运行（B1）**：`PluginWebLaunch` 把已校验 WebView 行映射为每 bundle 唯一的私有 HTTPS origin；`apps/client_flutter` 的 `jingyu/plugin_view` 平台视图只从已暂存目录加载，使用 `WebViewAssetLoader`、固定 CSP、禁网、禁下载/新窗口/定位/文件选择并阻断外链导航；页面通过 `JingyuPluginBridge` 接入既有 `PluginSandboxSession`。详见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
+- **版本边界与 inventory（B3a）**：bundle 可声明 `engines.jingyu` SemVer 范围；`loadPluginBundle` 与 `PluginManager` 在组合边界拒绝不兼容运行时；精确豁免需由上层显式传入。安装快照保留范围；`buildPluginInventory` 把启用、兼容性和包文件证据分开呈现。
 
 ### 1.2 明确未实现（不得当作完整插件系统或 M11 验收）
 
 - **Windows WebView2 平台适配器**：Android 页面宿主已接入；Windows 端仍缺窗口宿主与同等的导航/下载/文件访问/设备权限拦截。
 - **宿主 UI slot 渲染层**：页面插件只能全屏显示；`ui.registerSlot` 尚不支持，会话/侧栏/设置等 slot 未渲染。
-- **配置自动表单、远程市场、HMR 与动态生成插件**：安装 UI 和设备本地私有市场已有，但缺少配置表单、私有 Git/局域网索引、热重载和“生成 → 确认 → 运行 → 回滚”。
+- **配置自动表单、远程市场、安装源扩展、HMR 与动态生成插件**：安装 UI 和设备本地私有市场已有；B3a 只覆盖版本边界与 inventory，尚未实现私有 Git/tarball/HTTP 索引、安装日志/取消、热重载和“生成 → 确认 → 运行 → 回滚”。
 - **真实签名**：当前只有 sha256 完整性校验，能发现包内容与预期哈希不一致，但不证明发布者身份。
 - **preset 组合、公开 JS SDK 包（`@jingyu/plugin-sdk`）**：已有桥协议常量、示例页面和包构建工具，但没有正式发布的 SDK 包。
 - `runtime: dart` 的宿主插件只完成描述、平台与依赖校验；**不提供进程隔离、源码审查或安装执行机制**。
@@ -40,6 +41,8 @@
 | `jingyu_plugin_runtime/lib/src/plugin_loader.dart` | `loadPluginBundle`：包字节 → `PluginBundle` → `LoadedPluginBundle` / `LoadedPluginEntry` 运行期描述。 |
 | `jingyu_plugin_runtime/lib/src/plugin_manager.dart` | `PluginManager`：安装、更新、启停、卸载、配置、权限审批、依赖与持久化快照。 |
 | `jingyu_plugin_runtime/lib/src/plugin_sandbox.dart` | `PluginSandboxPolicy` / `PluginSandboxSession` / `PluginSandbox`：策略生成、JSON-RPC 能力桥、限流、超时、审计。 |
+| `jingyu_plugin_runtime/lib/src/plugin_compatibility.dart` | `engines.jingyu` 与精确豁免的兼容性评估、错误说明。 |
+| `jingyu_plugin_runtime/lib/src/plugin_inventory.dart` | `buildPluginInventory`：启用、兼容、包证据与页面可启动条件的只读投影。 |
 | `jingyu_plugin_runtime/lib/src/plugin_web_launch.dart` | `PluginWebLaunch`：把已校验 WebView 行映射为私有 HTTPS origin、入口路径、CSP 与平台视图参数。 |
 | `apps/client_flutter/lib/features/plugins/plugin_runtime_staging.dart` | 应用私有暂存：只写已校验包内文件，先写临时目录再 rename。 |
 | `apps/client_flutter/android/.../PluginWebViewPlatformView.kt` | Android `jingyu/plugin_view` 平台视图：`WebViewAssetLoader`、固定 CSP、导航/下载/文件/定位拦截、`JingyuPluginBridge`。 |
@@ -270,6 +273,8 @@ Future<void> runPlugin(Uint8List packageBytes) async {
 | `jingyu_plugin_runtime/test/plugin_sandbox_test.dart` | 允许/拒绝、scope、未知方法、非法 slot、超长消息、畸形 JSON、限流、超时、停止、事件、审计不含参数；origin / CSP / 平台开关默认关闭。 |
 | `jingyu_plugin_runtime/test/plugin_module_e2e_test.dart` | 加载 → 安装 → 沙箱调用 → 持久化恢复全链路；更新只接受更高版本并保留配置；安装失败不进入管理器状态。 |
 | `jingyu_plugin_runtime/test/plugin_web_launch_test.dart` | 私有 HTTPS origin 稳定且按 bundle 隔离、入口路径/参数、非 WebView/缺入口/越界路径拒绝。 |
+| `jingyu_plugin_runtime/test/plugin_compatibility_test.dart` | `engines.jingyu` 解析/拒绝、兼容/不兼容、非法运行时、精确豁免和 `PluginManager` 边界。 |
+| `jingyu_plugin_runtime/test/plugin_inventory_test.dart` | 启用、兼容、页面可用性、缺包、精确豁免、快照恢复与旧快照兼容。 |
 | `apps/client_flutter/test/plugin_runtime_staging_test.dart` | 暂存全部文件、复用同 sha、越界路径拒绝、非法哈希不触盘。 |
 | `apps/client_flutter/test/plugin_runtime_controller_test.dart` | 启用、来源选择、停用/缺包/无形/坏包/平台不支持的可解释失败。 |
 | `apps/client_flutter/test/plugin_page_gateway_test.dart` | host/ui.chrome/storage 最小能力、未实现能力显式失败、不暴露密钥。 |
@@ -277,7 +282,7 @@ Future<void> runPlugin(Uint8List packageBytes) async {
 | `apps/client_flutter/test/plugin_details_runtime_action_test.dart` | 启用插件显示运行动作，点击后进入页面宿主。 |
 | `apps/client_flutter/integration_test/plugin_page_android_test.dart` | Android 真机/模拟器：安装真实 bundle → 打开 WebView → 页面经桥改标题 → AppBar 收到。 |
 
-2026-12-01 本工作树实测（Windows）：`jingyu_plugin_runtime` 174 项测试通过（含新增 `plugin_web_launch_test`），`dart analyze --fatal-infos` 无问题。`jingyu_protocol` 60 项、`jingyu_client_kit` 309 项沿用 2026-11-28 记录。
+2026-12-01 本工作树实测（Windows）：`jingyu_plugin_runtime` 188 项测试通过（含 `plugin_web_launch_test`、`plugin_compatibility_test`、`plugin_inventory_test`），`dart analyze --fatal-infos` 无问题。`jingyu_protocol` 60 项、`jingyu_client_kit` 309 项沿用 2026-11-28 记录。
 
 运行方式（各包目录内）：
 

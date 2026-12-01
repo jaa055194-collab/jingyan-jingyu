@@ -9,6 +9,8 @@
 library;
 
 export 'src/plugin_loader.dart';
+export 'src/plugin_compatibility.dart';
+export 'src/plugin_inventory.dart';
 export 'src/plugin_manager.dart';
 export 'src/plugin_market.dart';
 export 'src/plugin_sandbox.dart';
