@@ -340,12 +340,6 @@ class _AndroidLocalModelScreenState extends State<AndroidLocalModelScreen> {
                 '这里的选择只用于 Android 本人 AI 私聊；宿主“本机小模型”里的外部兼容服务设置不变。'
                 '本机加载或生成失败会明确报错，不会静默把同一条消息发送到云端。',
               ),
-              const SizedBox(height: JySpace.xs),
-              const Text(
-                '当前版本仍需已有远程 endpoint / model / key 配置才能进入私聊模型调用；'
-                '零远程配置的首次本机私聊尚未接通，请先不要仅为此下载大模型。',
-                key: Key('device-local-first-chat-limit'),
-              ),
               const SizedBox(height: JySpace.sm),
               TextButton.icon(
                 key: const Key('device-local-licenses'),

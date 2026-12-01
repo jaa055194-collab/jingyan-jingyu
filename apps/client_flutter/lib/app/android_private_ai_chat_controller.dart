@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../features/model_center/android_local_model_controller.dart';
 import 'android_private_ai_chat_port.dart';
 
 typedef PrivateAiProfile = ({
@@ -60,7 +61,9 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       String assistant,
     )
     push,
-  }) : _session = session,
+    DeviceLocalChatBackend? deviceLocal,
+  }) : _deviceLocal = deviceLocal ?? defaultDeviceLocalBackend(),
+       _session = session,
        _current = isSessionCurrent,
        _hostOnline = isHostOnline,
        _read = read,
@@ -99,6 +102,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   )
   _list;
   final Future<int> Function(String, String, String, String) _push;
+  final DeviceLocalChatBackend _deviceLocal;
 
   static const _limit = 48;
   static const _userBytes = 4096;
@@ -120,7 +124,11 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   @override
   bool get online => isCurrent && _hostOnline();
   @override
-  String? get model => isCurrent ? _saved.model : null;
+  bool get localConfigured => isCurrent && _deviceLocal.isSelected;
+  @override
+  String? get model => isCurrent
+      ? _saved.model ?? (_deviceLocal.isSelected ? '手机本机模型' : null)
+      : null;
   @override
   String? get endpoint => isCurrent ? _saved.endpoint : null;
   @override
@@ -320,10 +328,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       final model = record.model;
       final key = record.key;
       final persona = record.personaText;
-      if (url == null || model == null || key == null || persona == null) {
+      if (persona == null) {
         return _reject('请先读取人格并设置手机的模型和 API 密钥。');
       }
-      if (!_text(text, _userBytes) || text.contains(key)) {
+      if (!_text(text, _userBytes) || (key != null && text.contains(key))) {
         return _reject('消息为空、过长或包含密钥，未发送。');
       }
       final hostPending = record.exchanges.where(
@@ -333,11 +341,29 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         return _reject('本机待同步记录已满。连接宿主并同步后可继续私聊。');
       }
       final tail = record.exchanges.reversed.take(5).toList().reversed;
-      final answer = await _generate(url, model, key, persona, text, [
+      final history = [
         for (final turn in tail) (user: turn.user, assistant: turn.assistant),
-      ]);
+      ];
+      final String answer;
+      if (_deviceLocal.isSelected) {
+        final local = await _deviceLocal.replyIfLocal(
+          persona: persona,
+          text: text,
+          history: history,
+        );
+        if (local == null) {
+          return _reject('本机模型选择已变化，请重新确认；未发送到远程服务。');
+        }
+        answer = local;
+      } else {
+        if (url == null || model == null || key == null) {
+          return _reject('请先读取人格并设置手机的模型和 API 密钥。');
+        }
+        answer = await _generate(url, model, key, persona, text, history);
+      }
       if (!isCurrent) return false;
-      if (!_text(answer, _assistantBytes) || answer.contains(key)) {
+      if (!_text(answer, _assistantBytes) ||
+          (key != null && answer.contains(key))) {
         return _reject('模型返回了无效内容，未保存；输入仍可重试。');
       }
       final id = List.generate(

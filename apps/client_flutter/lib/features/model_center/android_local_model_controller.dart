@@ -22,6 +22,8 @@ typedef LocalModelResources = ({
 /// A null result means local routing is off; an exception must never trigger a
 /// silent cloud retry by the caller.
 abstract interface class DeviceLocalChatBackend {
+  bool get isSelected => false;
+
   Future<String?> replyIfLocal({
     required String persona,
     required String text,
@@ -43,6 +45,9 @@ final class LocalModelChatUnavailable implements Exception {
 /// the existing remote behavior. The Android controller replaces this default.
 final class DisabledDeviceLocalChatBackend implements DeviceLocalChatBackend {
   const DisabledDeviceLocalChatBackend();
+
+  @override
+  bool get isSelected => false;
 
   @override
   Future<String?> replyIfLocal({
@@ -141,6 +146,8 @@ final class AndroidLocalModelController extends AndroidLocalModelPort
   DeviceLocalBackend get backend => _state?.selected == true
       ? DeviceLocalBackend.local
       : DeviceLocalBackend.remote;
+  @override
+  bool get isSelected => backend == DeviceLocalBackend.local;
   @override
   double? get downloadProgress => _downloadProgress;
   @override

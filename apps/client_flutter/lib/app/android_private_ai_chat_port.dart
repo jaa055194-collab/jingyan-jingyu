@@ -10,6 +10,7 @@ abstract class AndroidPrivateAiChatPort extends ChangeNotifier {
   bool get busy;
   bool get online;
   bool get initialized;
+  bool get localConfigured => false;
   String? get model;
   String? get endpoint;
   String? get personaName;
