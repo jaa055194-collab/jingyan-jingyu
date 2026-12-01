@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 
+import 'plugin_compatibility.dart';
+
 /// 加载问题代码。
 enum PluginLoadIssueCode {
   packageInvalid,
@@ -18,6 +20,7 @@ enum PluginLoadIssueCode {
   configInvalid,
   dependencyUnmet,
   duplicatePluginId,
+  runtimeVersionIncompatible,
 }
 
 /// 一条加载问题。
@@ -102,6 +105,9 @@ PluginBundleLoadResult loadPluginBundle(
   Map<String, String> installedVersions = const <String, String>{},
   PluginPackageLimits packageLimits = const PluginPackageLimits(),
   String? expectedSha256Hex,
+  String hostRuntimeVersion = jingyuPluginRuntimeVersion,
+  Map<String, List<String>> compatibilityExemptions =
+      const <String, List<String>>{},
 }) {
   final extraction = extractPluginPackage(
     bytes,
@@ -184,6 +190,20 @@ PluginBundleLoadResult loadPluginBundle(
       PluginLoadIssue(
         PluginLoadIssueCode.apiVersionMismatch,
         'bundle apiVersion ${bundle.apiVersion} 与宿主 $hostApiVersion 不一致',
+      ),
+    );
+  }
+  final compatibility = evaluatePluginCompatibility(
+    bundle,
+    runtimeVersion: hostRuntimeVersion,
+    exemptions: compatibilityExemptions,
+  );
+  if (!compatibility.allowed) {
+    issues.add(
+      PluginLoadIssue(
+        PluginLoadIssueCode.runtimeVersionIncompatible,
+        compatibility.message,
+        path: bundle.id,
       ),
     );
   }

@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:pub_semver/pub_semver.dart';
 
+import 'plugin_compatibility.dart';
 import 'plugin_loader.dart';
 
 /// 插件安装来源。
@@ -59,6 +60,7 @@ class InstalledPluginBundle {
     required this.enabled,
     required this.grantedPermissions,
     this.dependencies = const <PluginDependency>[],
+    this.hostVersionConstraintRaw,
   });
 
   final String bundleId;
@@ -77,6 +79,22 @@ class InstalledPluginBundle {
   /// 快照中持久化为 `{id, version}` 列表。
   final List<PluginDependency> dependencies;
 
+  /// 来自 `engines.jingyu` 的可选宿主运行时范围。
+  final String? hostVersionConstraintRaw;
+
+  /// 判断已安装快照中的宿主运行时兼容性；无范围时不受限。
+  bool isRuntimeCompatible(String runtimeVersion) {
+    final raw = hostVersionConstraintRaw;
+    if (raw == null) return true;
+    try {
+      return VersionConstraint.parse(
+        raw,
+      ).allows(Version.parse(runtimeVersion));
+    } on FormatException {
+      return false;
+    }
+  }
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'bundleId': bundleId,
@@ -92,6 +110,8 @@ class InstalledPluginBundle {
         for (final dependency in dependencies)
           <String, Object?>{'id': dependency.id, 'version': dependency.raw},
       ],
+      if (hostVersionConstraintRaw != null)
+        'hostVersionConstraint': hostVersionConstraintRaw,
     };
   }
 
@@ -108,6 +128,7 @@ class InstalledPluginBundle {
       'enabled',
       'grantedPermissions',
       'dependencies',
+      'hostVersionConstraint',
     };
     for (final key in json.keys) {
       if (!allowed.contains(key)) {
@@ -186,6 +207,20 @@ class InstalledPluginBundle {
         PluginDependency.fromJson(rawDependency),
     ];
 
+    final rawHostConstraint = json['hostVersionConstraint'];
+    if (rawHostConstraint != null) {
+      if (rawHostConstraint is! String || rawHostConstraint.trim().isEmpty) {
+        throw const FormatException('hostVersionConstraint 必须是非空字符串');
+      }
+      try {
+        VersionConstraint.parse(rawHostConstraint);
+      } on FormatException catch (error) {
+        throw FormatException(
+          'hostVersionConstraint 区间非法：$rawHostConstraint（${error.message}）',
+        );
+      }
+    }
+
     return InstalledPluginBundle(
       bundleId: bundleId,
       name: name,
@@ -197,6 +232,7 @@ class InstalledPluginBundle {
       enabled: rawEnabled,
       grantedPermissions: Set<String>.unmodifiable(grantedPermissions),
       dependencies: List<PluginDependency>.unmodifiable(dependencies),
+      hostVersionConstraintRaw: rawHostConstraint as String?,
     );
   }
 }
@@ -334,17 +370,29 @@ class PluginManager {
     required String platform,
     int hostApiVersion = pluginApiVersion,
     PluginPackageLimits packageLimits = const PluginPackageLimits(),
+    String hostRuntimeVersion = jingyuPluginRuntimeVersion,
+    Map<String, List<String>> compatibilityExemptions =
+        const <String, List<String>>{},
     DateTime Function()? clock,
   }) : _store = store,
        _platform = platform,
        _hostApiVersion = hostApiVersion,
        _packageLimits = packageLimits,
+       _hostRuntimeVersion = hostRuntimeVersion,
+       _compatibilityExemptions = Map<String, List<String>>.unmodifiable(
+         <String, List<String>>{
+           for (final entry in compatibilityExemptions.entries)
+             entry.key: List<String>.unmodifiable(entry.value),
+         },
+       ),
        _clock = clock ?? DateTime.now;
 
   final PluginManagerStore _store;
   final String _platform;
   final int _hostApiVersion;
   final PluginPackageLimits _packageLimits;
+  final String _hostRuntimeVersion;
+  final Map<String, List<String>> _compatibilityExemptions;
   final DateTime Function() _clock;
 
   PluginManagerState _state = const PluginManagerState();
@@ -496,6 +544,7 @@ class PluginManager {
           dependencies: List<PluginDependency>.unmodifiable(
             bundle.dependencies,
           ),
+          hostVersionConstraintRaw: bundle.hostVersionConstraintRaw,
         ),
       ]),
       config: _state.config,
@@ -621,6 +670,7 @@ class PluginManager {
       enabled: existing.enabled,
       grantedPermissions: Set<String>.unmodifiable(requestedPermissions),
       dependencies: List<PluginDependency>.unmodifiable(bundle.dependencies),
+      hostVersionConstraintRaw: bundle.hostVersionConstraintRaw,
     );
     final next = PluginManagerState(
       schemaVersion: 1,
@@ -763,6 +813,8 @@ class PluginManager {
       installedVersions: installedVersions,
       packageLimits: _packageLimits,
       expectedSha256Hex: expectedSha256Hex,
+      hostRuntimeVersion: _hostRuntimeVersion,
+      compatibilityExemptions: _compatibilityExemptions,
     );
   }
 
@@ -932,6 +984,7 @@ class PluginManager {
       enabled: enabled,
       grantedPermissions: bundle.grantedPermissions,
       dependencies: bundle.dependencies,
+      hostVersionConstraintRaw: bundle.hostVersionConstraintRaw,
     );
   }
 }

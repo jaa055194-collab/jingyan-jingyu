@@ -197,6 +197,8 @@ class PluginBundle {
     required this.dependencies,
     required this.platforms,
     required this.integritySha256,
+    this.hostVersionConstraint,
+    this.hostVersionConstraintRaw,
   });
 
   final String id;
@@ -226,6 +228,12 @@ class PluginBundle {
 
   /// 期望的整包 sha256（可选，用于完整性比对；与签名不同）。
   final String? integritySha256;
+
+  /// 可选的宿主运行时 SemVer 范围，来自 `engines.jingyu`。
+  final VersionConstraint? hostVersionConstraint;
+
+  /// 原始宿主版本区间，用于诊断与展示。
+  final String? hostVersionConstraintRaw;
 
   static final RegExp _idPattern =
       RegExp(r'^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$');
@@ -320,6 +328,25 @@ class PluginBundle {
       integritySha256 = rawSha;
     }
 
+    VersionConstraint? hostVersionConstraint;
+    String? hostVersionConstraintRaw;
+    final engines = json['engines'];
+    if (engines != null) {
+      if (engines is! Map) throw const FormatException('engines 必须是对象');
+      final rawHost = engines['jingyu'];
+      if (rawHost != null) {
+        if (rawHost is! String || rawHost.trim().isEmpty) {
+          throw const FormatException('engines.jingyu 必须是非空 SemVer 区间');
+        }
+        try {
+          hostVersionConstraint = VersionConstraint.parse(rawHost);
+        } on FormatException catch (error) {
+          throw FormatException('engines.jingyu 区间非法：$rawHost（${error.message}）');
+        }
+        hostVersionConstraintRaw = rawHost;
+      }
+    }
+
     return PluginBundle._(
       id: id,
       name: reqString('name'),
@@ -332,11 +359,25 @@ class PluginBundle {
       dependencies: List.unmodifiable(dependencies),
       platforms: {for (final p in rawPlatforms) p as String},
       integritySha256: integritySha256,
+      hostVersionConstraint: hostVersionConstraint,
+      hostVersionConstraintRaw: hostVersionConstraintRaw,
     );
   }
 
   /// 是否与宿主插件 API 主版本兼容（与 [PluginHost.load] 的语义一致：相等）。
   bool isApiCompatible(int hostApiVersion) => apiVersion == hostApiVersion;
+
+  /// 判断给定宿主运行时版本是否满足 `engines.jingyu`。
+  /// 未声明范围时不受限；非法运行时版本直接返回 false，不静默通过。
+  bool isRuntimeCompatible(String runtimeVersion) {
+    final constraint = hostVersionConstraint;
+    if (constraint == null) return true;
+    try {
+      return constraint.allows(Version.parse(runtimeVersion));
+    } on FormatException {
+      return false;
+    }
+  }
 
   /// 检查依赖是否被满足。[installedVersions] 为已安装插件 id -> 版本字符串。
   ///
