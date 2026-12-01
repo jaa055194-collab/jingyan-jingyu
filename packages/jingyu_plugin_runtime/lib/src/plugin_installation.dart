@@ -13,6 +13,7 @@ import 'plugin_compatibility.dart';
 import 'plugin_ecosystem_common.dart';
 import 'plugin_loader.dart';
 import 'plugin_manager.dart';
+import 'plugin_signature.dart';
 
 enum PluginInstallationSourceKind {
   localPackage,
@@ -98,6 +99,7 @@ enum PluginInstallationIssueCode {
   packageInvalid,
   installFailed,
   updateFailed,
+  signatureInvalid,
 }
 
 final class PluginInstallationIssue {
@@ -181,10 +183,13 @@ final class PluginInspection {
     this.permissions = const <String>{},
     this.sha256Hex,
     this.resolvedCommit,
+    this.signature,
     this.loadIssues = const <PluginLoadIssue>[],
     this.issue,
+    Map<String, Object?>? signatureEnvelope,
     Uint8List? bytes,
-  }) : _bytes = bytes;
+  }) : _bytes = bytes,
+       _signatureEnvelope = signatureEnvelope;
 
   final bool ok;
   final PluginInstallationSource source;
@@ -192,9 +197,11 @@ final class PluginInspection {
   final Set<String> permissions;
   final String? sha256Hex;
   final String? resolvedCommit;
+  final PluginSignatureVerificationResult? signature;
   final List<PluginLoadIssue> loadIssues;
   final PluginInstallationIssue? issue;
   final Uint8List? _bytes;
+  final Map<String, Object?>? _signatureEnvelope;
 }
 
 final class PluginInstallationResult {
@@ -231,6 +238,7 @@ final class PluginInstaller {
     PluginInstallSource installSource = PluginInstallSource.imported,
     DateTime Function()? clock,
     void Function(PluginInstallationLogEntry entry)? onLog,
+    PluginSignatureVerifier? signatureVerifier,
   }) : _manager = manager,
        _reader = reader,
        _platform = platform,
@@ -244,7 +252,15 @@ final class PluginInstaller {
            }),
        _installSource = installSource,
        _clock = clock ?? DateTime.now,
-       _onLog = onLog;
+       _onLog = onLog,
+       _signatureVerifier =
+           signatureVerifier ??
+           PluginSignatureVerifier(
+             trustStore: PluginSignatureTrustStore(
+               trustedKeys: const <TrustedPublisherKey>[],
+             ),
+             policy: PluginSignaturePolicy.optional,
+           );
 
   final PluginManager _manager;
   final PluginSourceReader _reader;
@@ -256,6 +272,7 @@ final class PluginInstaller {
   final PluginInstallSource _installSource;
   final DateTime Function() _clock;
   final void Function(PluginInstallationLogEntry entry)? _onLog;
+  final PluginSignatureVerifier _signatureVerifier;
 
   final List<PluginInstallationLogEntry> _logs = <PluginInstallationLogEntry>[];
   var _sequence = 0;
@@ -265,6 +282,7 @@ final class PluginInstaller {
 
   Future<PluginInspection> inspect(
     PluginInstallationSource source, {
+    Object? signatureEnvelope,
     PluginOperationCancellation? cancellation,
   }) async {
     _log('inspect', 'read', 'Reading plugin source', source);
@@ -348,6 +366,42 @@ final class PluginInstaller {
     final permissions = Set<String>.unmodifiable(<String>{
       for (final entry in inspected.entries) ...entry.permissions,
     });
+    final signature = await _signatureVerifier.verify(
+      loadResult: loaded,
+      retainedPackageBytes: bytes,
+      envelope: signatureEnvelope,
+      now: _clock(),
+    );
+    if (!signature.accepted) {
+      const issue = PluginInstallationIssue(
+        PluginInstallationIssueCode.signatureInvalid,
+        'Plugin publisher signature verification failed',
+      );
+      _log(
+        'inspect',
+        'signature',
+        'Plugin publisher signature verification failed',
+        source,
+        level: PluginInstallationLogLevel.error,
+        issueCode: issue.code,
+        fields: <String, Object?>{
+          'status': signature.status.name,
+          'sha256': inspected.sha256Hex,
+          if (signature.keyId != null) 'keyId': signature.keyId,
+        },
+      );
+      return PluginInspection._(
+        ok: false,
+        source: source,
+        bundle: inspected.bundle,
+        permissions: permissions,
+        sha256Hex: inspected.sha256Hex,
+        resolvedCommit: read.resolvedCommit,
+        signature: signature,
+        loadIssues: issues,
+        issue: issue,
+      );
+    }
     _log(
       'inspect',
       'inspect',
@@ -357,6 +411,8 @@ final class PluginInstaller {
         'bundleId': inspected.bundle.id,
         'version': inspected.bundle.version.toString(),
         'sha256': inspected.sha256Hex,
+        'signature': signature.status.name,
+        if (signature.keyId != null) 'keyId': signature.keyId,
         if (read.resolvedCommit != null) 'commit': read.resolvedCommit,
       },
     );
@@ -367,7 +423,15 @@ final class PluginInstaller {
       permissions: permissions,
       sha256Hex: inspected.sha256Hex,
       resolvedCommit: read.resolvedCommit,
+      signature: signature,
       loadIssues: issues,
+      signatureEnvelope: signatureEnvelope == null
+          ? null
+          : Map<String, Object?>.unmodifiable(
+              Map<String, Object?>.from(
+                (signatureEnvelope as Map).cast<String, Object?>(),
+              ),
+            ),
       bytes: bytes,
     );
   }
@@ -445,6 +509,51 @@ final class PluginInstaller {
           'Recorded install source must be imported or market',
         ),
       );
+    }
+
+    // A caller may deliberately inspect with one installer and apply with
+    // another (for example imported -> market). Re-run the current installer's
+    // signature policy against the retained bytes/envelope so that this
+    // composition cannot bypass required signatures or a different trust set.
+    try {
+      final rechecked = loadPluginBundle(
+        inspection._bytes,
+        platform: _platform,
+        hostApiVersion: _hostApiVersion,
+        installedVersions: _manager.installedVersions,
+        packageLimits: _packageLimits,
+        expectedSha256Hex: source.expectedSha256Hex,
+        hostRuntimeVersion: _hostRuntimeVersion,
+        compatibilityExemptions: _compatibilityExemptions,
+      );
+      final signature = await _signatureVerifier.verify(
+        loadResult: rechecked,
+        retainedPackageBytes: inspection._bytes,
+        envelope: inspection._signatureEnvelope,
+        now: _clock(),
+      );
+      if (!signature.accepted) {
+        return _applyFailure(
+          operation,
+          source,
+          const PluginInstallationIssue(
+            PluginInstallationIssueCode.signatureInvalid,
+            'Plugin publisher signature verification failed',
+          ),
+        );
+      }
+    } on Object {
+      return _applyFailure(
+        operation,
+        source,
+        const PluginInstallationIssue(
+          PluginInstallationIssueCode.signatureInvalid,
+          'Plugin publisher signature verification failed',
+        ),
+      );
+    }
+    if (cancellation?.isCancelled ?? false) {
+      return _applyFailure(operation, source, _cancelledIssue);
     }
 
     _log(operation, 'apply', 'Applying inspected package', source);
