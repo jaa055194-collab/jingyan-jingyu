@@ -83,6 +83,7 @@ class _PluginPageScreenState extends State<PluginPageScreen>
       onToast: _toast,
       slots: plugins?.slots,
       slotEntry: target.entry,
+      policy: target.launch.policy,
       readConfig: plugins == null
           ? null
           : () => plugins.configFor(target.bundle.bundleId),

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:jingyu_plugin_runtime/plugin_b4.dart';
 
 import '../../data/plugin_state_store.dart';
 import 'plugin_runtime_staging.dart';
@@ -69,12 +70,23 @@ class PluginRuntimeController {
     required this.stagingRoot,
     required this.platform,
     bool? supportedOverride,
-  }) : supported = supportedOverride ?? Platform.isAndroid;
+    PluginOperationLock? operationLock,
+  }) : supported = supportedOverride ?? Platform.isAndroid,
+       _operationLock = operationLock ?? PluginOperationLock();
 
   final PluginManager manager;
   final PluginPackageStore packages;
   final Directory stagingRoot;
   final String platform;
+  PluginOperationLock _operationLock;
+
+  PluginOperationLock get operationLock => _operationLock;
+
+  /// Called by the owning controller before any operation starts.
+  void adoptOperationLock(PluginOperationLock lock) {
+    if (identical(lock, _operationLock)) return;
+    _operationLock = lock;
+  }
 
   /// 当前平台是否具备页面运行适配器（Android 已接入；Windows 待接）。
   final bool supported;
@@ -83,7 +95,10 @@ class PluginRuntimeController {
       PluginLaunchResult.failure(PluginLaunchFailure(code, message));
 
   /// 读取、重新校验、解包并暂存指定 bundle。
-  Future<PluginLaunchResult> prepare(String bundleId) async {
+  Future<PluginLaunchResult> prepare(String bundleId) =>
+      _operationLock.run(() => _prepareUnlocked(bundleId));
+
+  Future<PluginLaunchResult> _prepareUnlocked(String bundleId) async {
     if (!supported) {
       return _failure(
         PluginLaunchProblem.unsupportedPlatform,
@@ -159,7 +174,11 @@ class PluginRuntimeController {
 
     final PluginWebLaunch launch;
     try {
-      launch = PluginWebLaunch.forEntry(bundle: loaded, entry: entry);
+      launch = PluginWebLaunch.forEntry(
+        bundle: loaded,
+        entry: entry,
+        grantedPermissions: installed.grantedPermissions,
+      );
     } on ArgumentError catch (error) {
       return _failure(
         PluginLaunchProblem.packageInvalid,
@@ -180,10 +199,13 @@ class PluginRuntimeController {
   /// Resolve a registered slot to an entry in the same already validated bundle.
   /// A host component uses the plugin's normal page entry; a WebView slot may
   /// select another safe package file, which is checked against loaded.files.
-  Future<PluginLaunchResult> prepareSlot(
+  Future<PluginLaunchResult> prepareSlot(PluginSlotRegistration registration) =>
+      _operationLock.run(() => _prepareSlotUnlocked(registration));
+
+  Future<PluginLaunchResult> _prepareSlotUnlocked(
     PluginSlotRegistration registration,
   ) async {
-    final prepared = await prepare(registration.bundleId);
+    final prepared = await _prepareUnlocked(registration.bundleId);
     if (!prepared.ok) return prepared;
     final target = prepared.target!;
     LoadedPluginEntry? source;
@@ -225,7 +247,11 @@ class PluginRuntimeController {
           bundle: target.bundle,
           loaded: target.loaded,
           entry: entry,
-          launch: PluginWebLaunch.forEntry(bundle: target.loaded, entry: entry),
+          launch: PluginWebLaunch.forEntry(
+            bundle: target.loaded,
+            entry: entry,
+            grantedPermissions: target.bundle.grantedPermissions,
+          ),
           stagedRoot: target.stagedRoot,
         ),
       );

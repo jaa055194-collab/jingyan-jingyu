@@ -4,15 +4,14 @@ import 'dart:typed_data';
 import 'package:client_flutter/features/plugins/plugin_runtime_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import 'plugin_test_support.dart';
 
 PluginRuntimeController _runtime(PluginTestRig rig) => PluginRuntimeController(
   manager: rig.manager,
   packages: rig.packageFiles,
-  stagingRoot: Directory(
-    '${rig.temp.path}${Platform.pathSeparator}runtime',
-  ),
+  stagingRoot: Directory('${rig.temp.path}${Platform.pathSeparator}runtime'),
   platform: 'android',
   supportedOverride: true,
 );
@@ -29,23 +28,79 @@ void main() {
     rig.dispose();
   });
 
-  test('prepares a loaded, enabled WebView page from the local package', () async {
-    final built = buildTestPluginPackage();
-    await rig.install(built);
+  test(
+    'prepares a loaded, enabled WebView page from the local package',
+    () async {
+      final built = buildTestPluginPackage();
+      await rig.install(built);
 
-    final result = await _runtime(rig).prepare('jingyu.demo.plugin');
+      final result = await _runtime(rig).prepare('jingyu.demo.plugin');
+
+      expect(result.ok, isTrue);
+      final target = result.target!;
+      expect(target.bundle.bundleId, 'jingyu.demo.plugin');
+      expect(target.entry.runtime, PluginRuntime.webview);
+      expect(target.launch.entry, 'index.html');
+      expect(target.launch.originHost, endsWith('.plugin.jingyu.invalid'));
+      expect(
+        File('${target.stagedRoot.path}${Platform.pathSeparator}index.html')
+            .readAsStringSync(),
+        contains('demo'),
+      );
+    },
+  );
+
+  test('launch policy intersects manifest permissions with persisted grants', () async {
+    final store = InMemoryPluginManagerStore();
+    final restrictedRig = PluginTestRig(memory: true, managerStore: store);
+    addTearDown(restrictedRig.dispose);
+    await restrictedRig.initialize();
+    await restrictedRig.install(
+      buildTestPluginPackage(
+        permissions: const ['storage', 'chat.send', 'ui.slot'],
+      ),
+    );
+    final installed = restrictedRig.controller.installed.single;
+    await store.save(
+      PluginManagerState(
+        bundles: [
+          InstalledPluginBundle(
+            bundleId: installed.bundleId,
+            name: installed.name,
+            version: installed.version,
+            entries: installed.entries,
+            sha256Hex: installed.sha256Hex,
+            source: installed.source,
+            installedAt: installed.installedAt,
+            enabled: true,
+            grantedPermissions: const {'storage'},
+          ),
+        ],
+      ),
+    );
+    final manager = PluginManager(store: store, platform: 'windows');
+    await manager.restore();
+    final controller = PluginRuntimeController(
+      manager: manager,
+      packages: restrictedRig.packageFiles,
+      stagingRoot: Directory(
+        '${restrictedRig.temp.path}${Platform.pathSeparator}restricted-runtime',
+      ),
+      platform: 'android',
+      supportedOverride: true,
+    );
+
+    final result = await controller.prepare('jingyu.demo.plugin');
 
     expect(result.ok, isTrue);
-    final target = result.target!;
-    expect(target.bundle.bundleId, 'jingyu.demo.plugin');
-    expect(target.entry.runtime, PluginRuntime.webview);
-    expect(target.launch.entry, 'index.html');
-    expect(target.launch.originHost, endsWith('.plugin.jingyu.invalid'));
+    expect(result.target!.launch.policy.permissions, {'storage'});
     expect(
-      File(
-        '${target.stagedRoot.path}${Platform.pathSeparator}index.html',
-      ).readAsStringSync(),
-      contains('demo'),
+      result.target!.launch.policy.allowedMethods,
+      isNot(contains('chat.sendText')),
+    );
+    expect(
+      result.target!.launch.policy.allowedMethods,
+      isNot(contains('ui.registerSlot')),
     );
   });
 

@@ -5,11 +5,14 @@ import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
+import 'package:jingyu_plugin_runtime/plugin_signature.dart';
 
 import 'package:client_flutter/data/plugin_market_repository.dart';
 import 'package:client_flutter/data/plugin_state_store.dart';
 import 'package:client_flutter/features/plugins/plugin_controller.dart';
 import 'package:client_flutter/features/plugins/plugin_runtime_controller.dart';
+import 'package:client_flutter/features/plugins/plugin_production_service.dart';
 
 /// 构造一个可通过 `loadPluginBundle` 校验的真实插件包。
 BuiltPluginPackage buildTestPluginPackage({
@@ -110,6 +113,8 @@ class PluginTestRig {
     bool memory = false,
     bool allowPicker = true,
     bool runtimeSupported = false,
+    PluginHttpTransport? httpTransport,
+    PluginSignatureVerifier? signatureVerifier,
   }) : temp = Directory.systemTemp.createTempSync('plugin_ui_test_') {
     manager = PluginManager(
       store: managerStore ?? InMemoryPluginManagerStore(),
@@ -156,6 +161,16 @@ class PluginTestRig {
       platform: 'windows',
       packagePicker: allowPicker ? () async => nextPick : null,
       runtime: runtime,
+      production:
+          httpTransport == null && signatureVerifier == null
+          ? null
+          : PluginProductionService(
+              manager: manager,
+              platform: 'windows',
+              packageFiles: this.packageFiles,
+              httpTransport: httpTransport,
+              signatureVerifier: signatureVerifier,
+            ),
     );
   }
 

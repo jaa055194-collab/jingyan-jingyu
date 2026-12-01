@@ -89,7 +89,13 @@ final page = await market.search(
       "source": "packages/demo-1.2.0.jingyu-plugin",
       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "platforms": ["android", "windows"],
-      "engines": {"jingyu": ">=0.1.0 <0.2.0"}
+      "engines": {"jingyu": ">=0.1.0 <0.2.0"},
+      "signature": {
+        "schemaVersion": 1,
+        "algorithm": "ed25519",
+        "keyId": "<64 lowercase hex>",
+        "signature": "<128 lowercase hex>"
+      }
     }
   ],
   "next": "index-page-2.json"
@@ -98,7 +104,7 @@ final page = await market.search(
 
 `next` 可相对当前页，但只允许同源 HTTP(S)；页数、条目数、响应字节、JSON 深度和字符串/集合尺寸均有上限。第一次或 `refresh=true` 的读取只有全部页合法才发布缓存；任一页失败会作废旧缓存，不发布部分页，也不继续静默展示旧索引。重叠刷新使用单调 generation，较慢旧响应可以返回自己的完整结果，但不能覆盖较新快照。成功后的搜索只过滤缓存，不把 query 发给服务器。索引不设置 cookies、授权头或上传内容，相对 `source` 可指向包 CDN，但与 `remotePackage` 一样拒绝凭据、query 和 fragment；分页 `next` 自身的 query 只用于同源翻页。
 
-每行包含 `available / installed / updateAvailable / installedNewer / incompatible / unsupportedPlatform` 之一，并保留宿主兼容性、已安装快照与诊断。版本使用 `pub_semver` 精确比较；非法已安装 id 重复或版本数据会 fail-closed，不静默忽略。索引条目的 name/version/permissions/platform/engines 只用于发现与预览，下载后仍须用 `remotePackage` 对真实包执行第 2 节检查。
+每行包含 `available / installed / updateAvailable / installedNewer / incompatible / unsupportedPlatform` 之一，并保留宿主兼容性、已安装快照与诊断。版本使用 `pub_semver` 精确比较；非法已安装 id 重复或版本数据会 fail-closed，不静默忽略。索引条目的 name/version/permissions/platform/engines 只用于发现与预览，下载后仍须用 `remotePackage` 对真实包执行第 2 节检查。可选 `signature` 按 B5 detached envelope 透传，但它只是不可信验签输入；必须另有本机信任公钥，且实际包的 id/version 也必须与索引一致，不能由索引自证发布者。生产 UI、独立信任配置和禁用生命周期见 [11-plugin-production.md](11-plugin-production.md)。
 
 ## 4. IO 与 Android 离线边界
 
