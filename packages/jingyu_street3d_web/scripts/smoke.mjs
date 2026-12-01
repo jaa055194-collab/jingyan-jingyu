@@ -15,7 +15,7 @@ const profile = join(dirname(out), 'edge-profile');
 mkdirSync(profile, { recursive: true });
 
 const { server, url } = await startServer({ port: 0 });
-const page = `${url}web/index.html?demo=1`;
+const page = `${url}web/index.html?demo=1${process.env.STREET3D_HOME === '1' ? '&home=1' : ''}`;
 const args = [
   '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
   '--hide-scrollbars', '--mute-audio', '--force-device-scale-factor=1',

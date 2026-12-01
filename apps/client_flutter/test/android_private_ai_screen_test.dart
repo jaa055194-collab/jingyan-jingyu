@@ -52,6 +52,12 @@ class _Chat extends AndroidPrivateAiChatPort {
   bool syncEnabled = false;
   @override
   List<PrivateAiExchange> exchanges = [];
+  int? pendingCount;
+  final localIndexes = <int>{};
+  @override
+  int get hostPendingCount => pendingCount ?? super.hostPendingCount;
+  @override
+  bool localOnlyAt(int index) => localIndexes.contains(index);
 
   int profileReads = 0;
   final settings = <({String endpoint, String model, String? apiKey})>[];
@@ -121,6 +127,7 @@ Future<void> _open(
   _Chat chat, {
   Size size = const Size(375, 812),
   double textScale = 1,
+  VoidCallback? onOpenVoiceCall,
 }) async {
   addTearDown(chat.dispose);
   tester.view.devicePixelRatio = 1;
@@ -138,7 +145,10 @@ Future<void> _open(
             .copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: AndroidPrivateAiScreen(chat: chat),
+      home: AndroidPrivateAiScreen(
+        chat: chat,
+        onOpenVoiceCall: onOpenVoiceCall,
+      ),
     ),
   );
   await tester.pump();
@@ -180,6 +190,21 @@ void main() {
     expect(find.textContaining('版本 7').hitTestable(), findsWidgets);
     expect(find.text('温和地倾听，回答保持简短。'), findsOneWidget);
   });
+
+  testWidgets(
+    'voice entry is an explicit action without opening the microphone',
+    (tester) async {
+      final chat = _Chat();
+      var opened = 0;
+      await _open(tester, chat, onOpenVoiceCall: () => opened++);
+
+      await tester.tap(_key('voice-call'));
+
+      expect(opened, 1);
+      expect(chat.sends, isEmpty);
+      expect(chat.profileReads, 0);
+    },
+  );
 
   testWidgets(
     'cached host behavior is visible offline without implying local execution',
@@ -405,6 +430,28 @@ void main() {
   );
 
   testWidgets(
+    'a full local-only window stays sendable and discloses rolling retention',
+    (tester) async {
+      final chat = _Chat()
+        ..pendingCount = 0
+        ..localIndexes.addAll(List.generate(48, (index) => index))
+        ..exchanges = List.generate(
+          48,
+          (index) =>
+              (user: 'local $index', assistant: 'answer $index', seq: null),
+        );
+      await _open(tester, chat);
+      await _enter(tester, 'draft', 'continue offline');
+
+      expect(tester.widget<IconButton>(_key('send')).onPressed, isNotNull);
+      expect(find.text('仅本机（不自动上传）'), findsWidgets);
+      await _menu(tester, 'sync-settings');
+      expect(find.textContaining('较早的仅本机记录会移除'), findsWidgets);
+      expect(find.textContaining('不会移除待同步记录'), findsWidgets);
+    },
+  );
+
+  testWidgets(
     'sync is opt-in and manual upload requires both consent and an online host',
     (tester) async {
       final chat = _Chat();
@@ -413,7 +460,7 @@ void main() {
       expect(tester.widget<SwitchListTile>(_key('sync-switch')).value, isFalse);
       expect(tester.widget<FilledButton>(_key('sync-now')).onPressed, isNull);
       expect(find.textContaining('不上传 API 密钥'), findsWidgets);
-      expect(find.textContaining('约 48 轮'), findsWidgets);
+      expect(find.textContaining('48 轮'), findsWidgets);
       await _tap(tester, 'sync-switch');
       expect(chat.syncChoices, [true]);
       expect(chat.syncCalls, 0);

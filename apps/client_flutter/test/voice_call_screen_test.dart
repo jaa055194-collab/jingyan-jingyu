@@ -43,8 +43,7 @@ class _FakeStream implements VoiceCallSessionStream {
 
   final List<String> calls = <String>[];
   final List<Uint8List> utterances = <Uint8List>[];
-  final List<(Uint8List, String, int)> visions =
-      <(Uint8List, String, int)>[];
+  final List<(Uint8List, String, int)> visions = <(Uint8List, String, int)>[];
 
   VoiceCallStreamFailure? connectFailure;
   VoiceCallStreamStatus _status = VoiceCallStreamStatus.idle;
@@ -132,8 +131,7 @@ class _FakeStream implements VoiceCallSessionStream {
 }
 
 class _FakeHost implements VoiceCallHost {
-  _FakeHost({DateTime? startedAt})
-    : startedAt = startedAt ?? _testTime;
+  _FakeHost({DateTime? startedAt}) : startedAt = startedAt ?? _testTime;
 
   final DateTime startedAt;
   final List<String> actions = <String>[];
@@ -149,14 +147,12 @@ class _FakeHost implements VoiceCallHost {
   VoiceCallState? readState;
   String? lastCallId;
 
-  VoiceCallSnapshot _snapshot(
-    String callId,
-    VoiceCallState currentState,
-  ) {
+  VoiceCallSnapshot _snapshot(String callId, VoiceCallState currentState) {
     final answered = currentState == VoiceCallState.ringing
         ? null
         : startedAt.add(const Duration(seconds: 3));
-    final ended = currentState == VoiceCallState.ended ||
+    final ended =
+        currentState == VoiceCallState.ended ||
             currentState == VoiceCallState.missed
         ? startedAt.add(const Duration(minutes: 1))
         : null;
@@ -280,21 +276,23 @@ class _Recorder {
   final List<Uint8List> played = <Uint8List>[];
   int stopCalls = 0;
   bool playResult = true;
+  Completer<void>? stopGate;
+  Completer<bool>? playGate;
 
   Future<bool> play(Uint8List bytes) async {
     played.add(bytes);
+    final gate = playGate;
+    if (gate != null) return gate.future;
     return playResult;
   }
 
   Future<void> stop() async {
     stopCalls += 1;
+    await stopGate?.future;
   }
 }
 
-Future<void> _pump(
-  WidgetTester tester,
-  Widget screen,
-) async {
+Future<void> _pump(WidgetTester tester, Widget screen) async {
   // 高视口：通话页是可滚动长页，避免 ListView 懒构建让断言找不到控件。
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(420, 1800);
@@ -303,10 +301,7 @@ Future<void> _pump(
     tester.view.resetDevicePixelRatio();
   });
   await tester.pumpWidget(
-    MaterialApp(
-      theme: ThemeData(useMaterial3: true),
-      home: screen,
-    ),
+    MaterialApp(theme: ThemeData(useMaterial3: true), home: screen),
   );
   await tester.pump();
 }
@@ -324,6 +319,7 @@ VoiceCallScreen _screen({
   Duration ringTimeout = const Duration(seconds: 30),
   bool subtitlesInitiallyOn = true,
   bool visionInitiallyOn = true,
+  bool localMode = false,
 }) => VoiceCallScreen(
   conversationId: 'conv-1',
   aiId: 'ai-1',
@@ -336,6 +332,7 @@ VoiceCallScreen _screen({
   ringTimeout: ringTimeout,
   subtitlesInitiallyOn: subtitlesInitiallyOn,
   visionInitiallyOn: visionInitiallyOn,
+  localMode: localMode,
 );
 
 Future<_FakeHost> _startCall(
@@ -345,10 +342,7 @@ Future<_FakeHost> _startCall(
   _Recorder? recorder,
 }) async {
   final target = host ?? _FakeHost();
-  await _pump(
-    tester,
-    _screen(host: target, media: media, recorder: recorder),
-  );
+  await _pump(tester, _screen(host: target, media: media, recorder: recorder));
   await tester.tap(find.byKey(const Key('voice-call-start')));
   await _pumpFrames(tester);
   return target;
@@ -378,6 +372,33 @@ Future<void> _dispose(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('local mode hides vision and never claims a host summary', (
+    tester,
+  ) async {
+    final media = _FakeMedia();
+    await _pump(
+      tester,
+      _screen(
+        host: _FakeHost(),
+        media: media,
+        recorder: _Recorder(),
+        localMode: true,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('voice-call-start')));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const Key('voice-call-answer')));
+    await _pumpFrames(tester);
+
+    expect(find.textContaining('本机直连'), findsWidgets);
+    expect(find.text('让她看'), findsNothing);
+    expect(find.text('视觉理解'), findsNothing);
+    await tester.tap(find.byKey(const Key('voice-call-end')));
+    await _pumpFrames(tester);
+    expect(find.textContaining('不生成宿主摘要卡'), findsWidgets);
+    expect(media.visionCalls, 0);
+  });
 
   testWidgets('unbound host is honest and the start button is disabled', (
     tester,
@@ -435,12 +456,7 @@ void main() {
     final host = _FakeHost();
     final media = _FakeMedia();
     final recorder = _Recorder();
-    await _answerCall(
-      tester,
-      host: host,
-      media: media,
-      recorder: recorder,
-    );
+    await _answerCall(tester, host: host, media: media, recorder: recorder);
 
     expect(host.actions, contains('answer'));
     expect(host.stream!.calls, contains('answer'));
@@ -524,10 +540,7 @@ void main() {
     final host = _FakeHost();
     final media = _FakeMedia();
     final recorder = _Recorder();
-    await _pump(
-      tester,
-      _screen(host: host, media: media, recorder: recorder),
-    );
+    await _pump(tester, _screen(host: host, media: media, recorder: recorder));
     await tester.tap(find.byKey(const Key('voice-call-start')));
     await _pumpFrames(tester);
     // 响铃阶段收到 speech 不播放（也不该有声音）。
@@ -594,6 +607,61 @@ void main() {
     expect(host.stream!.calls, contains('interrupt'));
     expect(recorder.stopCalls, greaterThanOrEqualTo(1));
     expect(find.textContaining('已打断当前发言'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('interrupt during pre-play stop prevents stale audio from starting', (
+    tester,
+  ) async {
+    final host = _FakeHost();
+    final recorder = _Recorder()..stopGate = Completer<void>();
+    await _answerCall(tester, host: host, recorder: recorder);
+    host.stream!.emit(
+      VoiceCallSpeechEvent(
+        _frame('speech'),
+        seq: 1,
+        mime: 'audio/wav',
+        durationMs: 100,
+        text: 'stale speech',
+        mouth: const <double>[],
+        bytes: _wavBytes(),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('voice-call-interrupt')));
+    recorder.stopGate!.complete();
+    await _pumpFrames(tester);
+
+    expect(recorder.played, isEmpty);
+    expect(host.stream!.calls, contains('interrupt'));
+    await _dispose(tester);
+  });
+
+  testWidgets('interrupt invalidates a late player completion', (tester) async {
+    final host = _FakeHost();
+    final recorder = _Recorder()..playGate = Completer<bool>();
+    await _answerCall(tester, host: host, recorder: recorder);
+    host.stream!.emit(
+      VoiceCallSpeechEvent(
+        _frame('speech'),
+        seq: 1,
+        mime: 'audio/wav',
+        durationMs: 100,
+        text: 'stale completion',
+        mouth: const <double>[],
+        bytes: _wavBytes(),
+      ),
+    );
+    await tester.pump();
+    expect(recorder.played, hasLength(1));
+    await tester.tap(find.byKey(const Key('voice-call-interrupt')));
+    recorder.playGate!.complete(true);
+    await _pumpFrames(tester);
+
+    final speaking = tester.widget<Text>(
+      find.byKey(const Key('voice-call-speaking')),
+    );
+    expect(speaking.data, isNot(contains('AI 正在说话')));
     await _dispose(tester);
   });
 
@@ -673,12 +741,7 @@ void main() {
     final host = _FakeHost();
     final media = _FakeMedia();
     final recorder = _Recorder();
-    await _answerCall(
-      tester,
-      host: host,
-      media: media,
-      recorder: recorder,
-    );
+    await _answerCall(tester, host: host, media: media, recorder: recorder);
     await tester.tap(find.byKey(const Key('voice-call-end')));
     await _pumpFrames(tester);
 
@@ -686,10 +749,7 @@ void main() {
     expect(host.stream!.calls, contains('end'));
     expect(media.stopCalls, greaterThanOrEqualTo(1));
     expect(find.byKey(const Key('voice-call-ended')), findsOneWidget);
-    expect(
-      find.byKey(const Key('voice-call-summary-missing')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('voice-call-summary-missing')), findsOneWidget);
 
     // 宿主随后下发摘要卡元数据；页面只展示，不伪造、不写历史。
     host.stream!.emit(
@@ -793,11 +853,7 @@ void main() {
     final media = _FakeMedia();
     await _pump(
       tester,
-      _screen(
-        host: host,
-        media: media,
-        subtitlesInitiallyOn: false,
-      ),
+      _screen(host: host, media: media, subtitlesInitiallyOn: false),
     );
     await tester.tap(find.byKey(const Key('voice-call-start')));
     await _pumpFrames(tester);

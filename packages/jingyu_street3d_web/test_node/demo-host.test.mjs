@@ -231,6 +231,18 @@ describe('createDemoHost (PROTOCOL.md section 3)', () => {
     assert.equal(log.got.length, 0); // only hello starts the demo
   });
 
+  test('home demo opens a furnished local interior without a presence timer', () => {
+    const d = demo({ home: true });
+    d.hello();
+    d.flush();
+    assert.deepEqual(types(d.got), ['hello-ack', 'layout', 'home']);
+    assert.equal(d.timers.size, 0);
+    const payload = d.got[2].payload;
+    assert.equal(payload.localDefault, true);
+    assert.ok(payload.space.rooms.some((room) => room.furniture.length > 0));
+    assert.deepEqual(payload.residents.map((r) => r.role), ['self', 'own_ai']);
+  });
+
   test('drives the page Bridge end to end, and the interpolator accepts every presence', () => {
     const d = demo();
     const seen = [];

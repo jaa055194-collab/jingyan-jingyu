@@ -12,13 +12,16 @@ export const MAX_RESIDENTS = 8;
 export const MAX_RESIDENTS_PER_MESSAGE = 32;
 export const SLOT_COUNT = 12;
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// Host layouts allow bounded non-ASCII room/item IDs. These never enter URLs or
+// filesystem paths; the home bridge only requires non-empty, bounded, control-free text.
+export const HOME_ID_RE = /^[^\u0000-\u001F\u007F]{1,64}$/;
 
 export const STYLES = Object.freeze(['seaside', 'forest', 'modern', 'cyber', 'chinese_courtyard']);
 export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
-export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus']);
+export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit']);
 export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
@@ -298,4 +301,120 @@ export function validateFocus(payload) {
     return { focus: null, errors: [`focus.id is missing or invalid for kind ${kind}`] };
   }
   return { focus: null, errors: ['focus.kind must be overview, villa or resident'] };
+}
+
+// Home payloads deliberately retain the furniture that the exterior layout only counts.
+// Bounds keep a malformed local snapshot from creating unbounded three.js objects.
+const MAX_HOME_ROOMS = 32;
+const MAX_HOME_FURNITURE = 128;
+
+function readHomeRooms(raw, at, errors) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    errors.push(`${at} is not an array`);
+    return [];
+  }
+  let list = raw;
+  if (list.length > MAX_HOME_ROOMS) {
+    errors.push(`${at} has ${list.length} entries, only the first ${MAX_HOME_ROOMS} are used`);
+    list = list.slice(0, MAX_HOME_ROOMS);
+  }
+  const rooms = [];
+  const seen = new Set();
+  list.forEach((room, i) => {
+    const where = `${at}[${i}]`;
+    if (!isObj(room) || typeof room.roomId !== 'string' || !HOME_ID_RE.test(room.roomId)) {
+      errors.push(`${where}.roomId is missing or invalid`);
+      return;
+    }
+    if (seen.has(room.roomId)) {
+      errors.push(`${where}.roomId repeats an earlier room`);
+      return;
+    }
+    seen.add(room.roomId);
+    let furniture = room.furniture ?? [];
+    if (!Array.isArray(furniture)) {
+      errors.push(`${where}.furniture is not an array`);
+      furniture = [];
+    }
+    if (furniture.length > MAX_HOME_FURNITURE) {
+      errors.push(`${where}.furniture has ${furniture.length} entries, only the first ${MAX_HOME_FURNITURE} are used`);
+      furniture = furniture.slice(0, MAX_HOME_FURNITURE);
+    }
+    const items = [];
+    const itemIds = new Set();
+    furniture.forEach((item, j) => {
+      const itemAt = `${where}.furniture[${j}]`;
+      if (!isObj(item) || typeof item.itemId !== 'string' || !HOME_ID_RE.test(item.itemId)
+        || typeof item.assetId !== 'string' || item.assetId.length < 1 || item.assetId.length > 128) {
+        errors.push(`${itemAt} has an invalid itemId or assetId`);
+        return;
+      }
+      if (itemIds.has(item.itemId)) {
+        errors.push(`${itemAt}.itemId repeats an earlier item`);
+        return;
+      }
+      const bad = ['x', 'y', 'z', 'rotation'].find((key) => !isNum(item[key]));
+      if (bad) {
+        errors.push(`${itemAt}.${bad} must be a finite number`);
+        return;
+      }
+      itemIds.add(item.itemId);
+      items.push({
+        itemId: item.itemId,
+        assetId: item.assetId,
+        x: item.x,
+        y: item.y,
+        z: item.z,
+        rotation: item.rotation,
+      });
+    });
+    rooms.push({
+      roomId: room.roomId,
+      name: typeof room.name === 'string' ? clipText(room.name, 128) : room.roomId,
+      furniture: items,
+    });
+  });
+  return rooms;
+}
+
+// home payload -> { home, errors }. The renderer accepts only relation=self and
+// only self/own_ai residents in that same space, independently of the Dart gate.
+export function validateHome(payload) {
+  if (!isObj(payload.space)) return { home: null, errors: ['home.space is not an object'] };
+  const checked = validateLayout({ spaces: [payload.space] });
+  const errors = [...checked.errors];
+  const base = checked.spaces?.[0];
+  if (!base) return { home: null, errors };
+  if (payload.space.relation !== 'self') {
+    errors.push('home.space.relation must be self');
+    return { home: null, errors };
+  }
+  const rooms = readHomeRooms(payload.space.rooms, 'home.space.rooms', errors);
+  if (rooms.length === 0) {
+    errors.push('home has no renderable room');
+    return { home: null, errors };
+  }
+  const presence = validatePresence({ t: 1, residents: payload.residents ?? [] });
+  errors.push(...presence.errors.map((error) => error.replace(/^presence\./, 'home.')));
+  const residents = (presence.residents ?? []).filter((r) => r.spaceId === base.spaceId
+    && (r.role === 'self' || r.role === 'own_ai')).slice(0, MAX_RESIDENTS);
+  const requested = typeof payload.roomId === 'string' && HOME_ID_RE.test(payload.roomId) ? payload.roomId : null;
+  const roomId = rooms.some((room) => room.roomId === requested) ? requested : rooms[0]?.roomId ?? null;
+  return {
+    home: {
+      space: { ...base, rooms },
+      residents,
+      localDefault: payload.localDefault === true,
+      roomId,
+    },
+    errors,
+  };
+}
+
+export function validateHomeRoom(payload) {
+  if (typeof payload.roomId === 'string' && HOME_ID_RE.test(payload.roomId)) {
+    return { roomId: payload.roomId, errors: [] };
+  }
+  return { roomId: null, errors: ['home-room.roomId is missing or invalid'] };
 }

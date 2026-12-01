@@ -39,6 +39,7 @@ class VoiceCallScreen extends StatefulWidget {
     this.ringTimeout = const Duration(seconds: 30),
     this.subtitlesInitiallyOn = true,
     this.visionInitiallyOn = true,
+    this.localMode = false,
   });
 
   /// 摘要卡写入的会话（只用于说明与展示，不由此页写历史）。
@@ -76,6 +77,10 @@ class VoiceCallScreen extends StatefulWidget {
 
   /// 视觉能力初始开关（默认开，但只按需抽帧）。
   final bool visionInitiallyOn;
+
+  /// Direct-provider, route-lifetime call: no host summary and no vision UI.
+  /// Existing host-backed callers keep the default false behavior.
+  final bool localMode;
 
   @override
   State<VoiceCallScreen> createState() => _VoiceCallScreenState();
@@ -132,6 +137,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   bool _busy = false;
   bool _captureStarted = false;
   bool _speechPlaying = false;
+  int _speechEpoch = 0;
   List<double> _mouth = const <double>[];
   bool _visionBusy = false;
 
@@ -147,7 +153,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void initState() {
     super.initState();
     _subtitlesOn = widget.subtitlesInitiallyOn;
-    _visionOn = widget.visionInitiallyOn;
+    _visionOn = widget.visionInitiallyOn && !widget.localMode;
     final initial = widget.callId;
     if (initial != null) {
       try {
@@ -241,7 +247,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         setState(() {
           _busy = false;
           _phase = _CallPhase.failed;
-          _failure = _CallFailure(_mapStreamKind(failure.kind), failure.message);
+          _failure = _CallFailure(
+            _mapStreamKind(failure.kind),
+            failure.message,
+          );
         });
         await _detachStream();
         return;
@@ -260,7 +269,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         case VoiceCallState.ended:
           setState(() => _busy = false);
           _finalizeEnded(notice: '该通话已结束；不会自动重试。');
-        }
+      }
     } on HostRequestException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -428,7 +437,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     );
   }
 
-  Future<void> _sendVision() async {    if (_phase != _CallPhase.active || _visionBusy) return;
+  Future<void> _sendVision() async {
+    if (_phase != _CallPhase.active || _visionBusy) return;
     if (!_visionOn) {
       setState(() => _notice = '视觉已关闭：打开开关后才可按需抽帧。');
       return;
@@ -477,9 +487,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       case VisionFrameUnavailable(reason: final reason):
         setState(() {
           _visionBusy = false;
-          _notice = reason == 'timeout'
-              ? '相机响应超时：未发送画面。'
-              : '相机暂不可用：未发送画面。';
+          _notice = reason == 'timeout' ? '相机响应超时：未发送画面。' : '相机暂不可用：未发送画面。';
         });
     }
   }
@@ -518,6 +526,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   Future<void> _stopSpeech() async {
+    _speechEpoch++;
     _speechPlaying = false;
     _mouth = const <double>[];
     final stopper = widget.stopSpeech;
@@ -739,11 +748,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _appendSubtitle('ai', event.text);
     _speechPlaying = true;
     _mouth = event.mouth;
+    final epoch = ++_speechEpoch;
     setState(() {});
-    unawaited(_playSpeech(event));
+    unawaited(_playSpeech(event, epoch));
   }
 
-  Future<void> _playSpeech(VoiceCallSpeechEvent event) async {
+  Future<void> _playSpeech(VoiceCallSpeechEvent event, int epoch) async {
     final stopper = widget.stopSpeech;
     if (stopper != null) {
       try {
@@ -752,7 +762,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         // 新一句开始前先停旧语音；停不下来也要继续尝试播放。
       }
     }
-    if (!mounted || _phase != _CallPhase.active) return;
+    if (!mounted || _phase != _CallPhase.active || epoch != _speechEpoch) {
+      return;
+    }
     final player = widget.playSpeech;
     if (player == null) {
       setState(() {
@@ -763,13 +775,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     }
     try {
       final started = await player(event.bytes);
-      if (!mounted) return;
+      if (!mounted || epoch != _speechEpoch) return;
       setState(() {
         _speechPlaying = started;
         if (!started) _notice = '声音播放失败：只显示字幕。';
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || epoch != _speechEpoch) return;
       setState(() {
         _speechPlaying = false;
         _notice = '声音播放失败：只显示字幕。';
@@ -837,6 +849,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       setState(() => _notice = '上行语音未发送：音频数据无效。');
     }
   }
+
   _CallFailure _mapFailure(Object error) {
     if (error is HostRequestException) {
       return switch (error.failure.code) {
@@ -860,11 +873,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           _FailureKind.unavailable,
           '请求被限流：宿主暂不可用；不会自动重试。',
         ),
-        FailureCode.budgetExhausted ||
-        FailureCode.modelUnavailable => const _CallFailure(
-          _FailureKind.unavailable,
-          '宿主语音/模型能力暂不可用；不会自动重试。',
-        ),
+        FailureCode.budgetExhausted || FailureCode.modelUnavailable =>
+          const _CallFailure(_FailureKind.unavailable, '宿主语音/模型能力暂不可用；不会自动重试。'),
         FailureCode.internal || FailureCode.unavailable => const _CallFailure(
           _FailureKind.unavailable,
           '宿主暂不可用或响应未确认；不会自动重试。',
@@ -877,11 +887,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     return _unknownFailure;
   }
 
-  _FailureKind _mapStreamKind(VoiceCallStreamFailureKind kind) => switch (kind) {
-    VoiceCallStreamFailureKind.unauthenticated => _FailureKind.unauthenticated,
-    VoiceCallStreamFailureKind.unavailable => _FailureKind.unavailable,
-    VoiceCallStreamFailureKind.unknown => _FailureKind.unknown,
-  };
+  _FailureKind _mapStreamKind(VoiceCallStreamFailureKind kind) =>
+      switch (kind) {
+        VoiceCallStreamFailureKind.unauthenticated =>
+          _FailureKind.unauthenticated,
+        VoiceCallStreamFailureKind.unavailable => _FailureKind.unavailable,
+        VoiceCallStreamFailureKind.unknown => _FailureKind.unknown,
+      };
 
   // ---- 展示辅助 ----
 
@@ -899,9 +911,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _CallPhase.idle => JyPresence.idle,
     _CallPhase.preparing => JyPresence.attention,
     _CallPhase.ringing => JyPresence.attention,
-    _CallPhase.active => _speechPlaying
-        ? JyPresence.speaking
-        : JyPresence.idle,
+    _CallPhase.active => _speechPlaying ? JyPresence.speaking : JyPresence.idle,
     _CallPhase.ending => JyPresence.idle,
     _CallPhase.ended => JyPresence.offline,
     _CallPhase.failed => JyPresence.offline,
@@ -1005,11 +1015,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          JyPresenceOrb(
-            size: 64,
-            state: _orbPresence,
-            semanticsLabel: '通话状态',
-          ),
+          JyPresenceOrb(size: 64, state: _orbPresence, semanticsLabel: '通话状态'),
           const SizedBox(width: JySpace.lg),
           Expanded(
             child: Column(
@@ -1061,7 +1067,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   ),
                 if (conversation.isNotEmpty)
                   Text(
-                    '摘要卡会话：$conversation',
+                    widget.localMode
+                        ? '本机私聊：$conversation'
+                        : '摘要卡会话：$conversation',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: text.bodySmall?.copyWith(color: palette.text3),
@@ -1122,8 +1130,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     final media = widget.media;
     return [
       Text(
-        '1v1 语音通话：你说话 → AI 用固定音色回答。只在点“开始通话”后建立连接与采集；'
-        '不自动发声、不写消息历史，字幕只在内存显示，原始音视频不落盘。',
+        widget.localMode
+            ? '本机直连 1v1 语音通话：手机直接连接你配置的 ASR、聊天与固定音色 TTS 服务；'
+                  '只在点“开始通话”后采集，不自动发声，字幕与原始音视频不落盘。'
+            : '1v1 语音通话：你说话 → AI 用固定音色回答。只在点“开始通话”后建立连接与采集；'
+                  '不自动发声、不写消息历史，字幕只在内存显示，原始音视频不落盘。',
         style: Theme.of(context).textTheme.bodyMedium,
       ),
       const SizedBox(height: JySpace.md),
@@ -1139,9 +1150,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         Text(
           '本机麦克风/相机通道未接线：通话可以建立，但不会有上行语音与画面。',
           key: const Key('voice-call-media-unbound'),
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: palette.text3),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: palette.text3),
         ),
         const SizedBox(height: JySpace.md),
       ],
@@ -1160,9 +1170,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       Text(
         '等待你接听。30 秒未接将转为未接来电；接通前不会采集麦克风。',
         key: const Key('voice-call-ringing-help'),
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: palette.text3),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: palette.text3),
       ),
       const SizedBox(height: JySpace.lg),
       Row(
@@ -1194,6 +1203,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     final palette = JyPalette.of(context);
     final media = widget.media;
     return [
+      if (widget.localMode) ...[
+        Text('本机直连 · ASR / 聊天 / 固定音色 TTS 不经过宿主', style: text.bodyMedium),
+        const SizedBox(height: JySpace.md),
+      ],
       _buildSpeakingRow(context),
       const SizedBox(height: JySpace.md),
       if (!_captureStarted && media != null) ...[
@@ -1207,8 +1220,10 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       ],
       _buildSubtitlesCard(context),
       const SizedBox(height: JySpace.md),
-      _buildVisionCard(context),
-      const SizedBox(height: JySpace.md),
+      if (!widget.localMode) ...[
+        _buildVisionCard(context),
+        const SizedBox(height: JySpace.md),
+      ],
       Wrap(
         spacing: JySpace.sm,
         runSpacing: JySpace.sm,
@@ -1254,9 +1269,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           child: Text(
             label,
             key: const Key('voice-call-speaking'),
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: color),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: color),
           ),
         ),
         if (_speechPlaying && _mouth.isNotEmpty)
@@ -1286,9 +1300,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: Text('实时字幕', style: text.titleSmall),
-                ),
+                Expanded(child: Text('实时字幕', style: text.titleSmall)),
                 Switch(
                   key: const Key('voice-call-subtitles-toggle'),
                   value: _subtitlesOn,
@@ -1311,16 +1323,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                       if (_subtitleLines.isEmpty)
                         Text(
                           '还没有字幕；说话后这里会显示本端转写。',
-                          style: text.bodySmall?.copyWith(
-                            color: palette.text3,
-                          ),
+                          style: text.bodySmall?.copyWith(color: palette.text3),
                         )
                       else
                         for (final line in visible)
                           Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: JySpace.xs,
-                            ),
+                            padding: const EdgeInsets.only(bottom: JySpace.xs),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1402,8 +1410,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.tonalIcon(
               key: const Key('voice-call-vision-capture'),
-              onPressed:
-                  _visionOn && !_visionBusy && media != null ? _sendVision : null,
+              onPressed: _visionOn && !_visionBusy && media != null
+                  ? _sendVision
+                  : null,
               icon: const Icon(Icons.visibility_outlined),
               label: Text(_visionBusy ? '抓取中…' : '让她看'),
             ),
@@ -1502,7 +1511,9 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         JySlab(
           key: const Key('voice-call-summary-missing'),
           child: Text(
-            _call?.answeredAt == null
+            widget.localMode
+                ? '本机通话已结束；不生成宿主摘要卡，不写会话消息。'
+                : _call?.answeredAt == null
                 ? '未接通/已取消：不会生成通话摘要卡，也不伪造摘要。'
                 : '宿主未返回摘要卡元数据：不伪造摘要。可到会话中确认是否已生成摘要卡。',
             style: text.bodyMedium,

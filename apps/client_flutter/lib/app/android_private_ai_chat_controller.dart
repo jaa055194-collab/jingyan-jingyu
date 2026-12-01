@@ -145,6 +145,24 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         ])
       : const [];
 
+  @override
+  int get hostPendingCount => isCurrent
+      ? _saved.exchanges
+            .where(
+              (item) =>
+                  item.seq == null && !_saved.localOnlyIds.contains(item.id),
+            )
+            .length
+      : 0;
+
+  @override
+  bool localOnlyAt(int index) {
+    if (!isCurrent || index < 0 || index >= _saved.exchanges.length) {
+      return false;
+    }
+    return _saved.localOnlyIds.contains(_saved.exchanges[index].id);
+  }
+
   void _sessionChanged() {
     if (_disposed || _invalid) return;
     if (!_current()) {
@@ -258,6 +276,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         after: _saved.after,
         exchanges: _saved.exchanges,
         syncEnabled: _saved.syncEnabled,
+        localOnlyIds: _saved.localOnlyIds,
       ),
     );
   }, failure: '无法读取本人 AI 的人格。请检查宿主、账号归属和人格是否已配置。');
@@ -307,7 +326,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       if (!_text(text, _userBytes) || text.contains(key)) {
         return _reject('消息为空、过长或包含密钥，未发送。');
       }
-      if (record.exchanges.where((item) => item.seq == null).length == _limit) {
+      final hostPending = record.exchanges.where(
+        (item) => item.seq == null && !record.localOnlyIds.contains(item.id),
+      );
+      if (hostPending.length == _limit) {
         return _reject('本机待同步记录已满。连接宿主并同步后可继续私聊。');
       }
       final tail = record.exchanges.reversed.take(5).toList().reversed;
@@ -322,12 +344,22 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         16,
         (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
-      return _save(
-        record.withHistory([
-          ...record.exchanges,
-          (id: id, user: text, assistant: answer, seq: null),
-        ], record.after),
+      final saved = await _save(
+        record.withHistory(
+          [
+            ...record.exchanges,
+            (id: id, user: text, assistant: answer, seq: null),
+          ],
+          record.after,
+          localOnlyId: record.syncEnabled ? null : id,
+        ),
       );
+      if (saved &&
+          record.localOnlyIds.isNotEmpty &&
+          record.exchanges.length == _limit) {
+        _notice = '本机保留最近 48 轮对话；较早的本机记录会自动移除。';
+      }
+      return saved;
     }, failure: '未能完成私聊。请检查模型、密钥及模型服务的网络连接。');
     if (sent) _autoSync();
     return sent;
@@ -454,6 +486,7 @@ class _PrivateAiRecord {
     this.syncEnabled = false,
     this.after = 0,
     this.exchanges = const [],
+    this.localOnlyIds = const <String>{},
   });
 
   final String? profileId,
@@ -468,6 +501,10 @@ class _PrivateAiRecord {
   final int after;
   final List<_Exchange> exchanges;
 
+  /// Ids created explicitly for local-only retention. Missing ids in legacy
+  /// snapshots are host-pending, never local-only, so upgrades stay lossless.
+  final Set<String> localOnlyIds;
+
   _PrivateAiRecord withModel(String model, String endpoint, String key) =>
       _PrivateAiRecord(
         profileId: profileId,
@@ -481,6 +518,7 @@ class _PrivateAiRecord {
         after: after,
         exchanges: exchanges,
         syncEnabled: syncEnabled,
+        localOnlyIds: localOnlyIds,
       );
 
   _PrivateAiRecord withSync(bool enabled) => _PrivateAiRecord(
@@ -495,12 +533,38 @@ class _PrivateAiRecord {
     after: after,
     exchanges: exchanges,
     syncEnabled: enabled,
+    // Enabling sync is the explicit opt-in for previously local-only rows.
+    // Disabling it never reclassifies or drops rows already awaiting the host.
+    localOnlyIds: enabled ? const <String>{} : localOnlyIds,
   );
 
-  _PrivateAiRecord withHistory(List<_Exchange> rows, int after) {
+  _PrivateAiRecord withHistory(
+    List<_Exchange> rows,
+    int after, {
+    String? localOnlyId,
+  }) {
     final synced = rows.where((item) => item.seq != null).toList()
       ..sort((a, b) => a.seq!.compareTo(b.seq!));
-    final pending = rows.where((item) => item.seq == null).toList();
+    final rowIds = rows.map((item) => item.id).toSet();
+    final localIds = <String>{
+      for (final id in localOnlyIds)
+        if (rowIds.contains(id)) id,
+      ?localOnlyId,
+    };
+    final unsynced = rows.where((item) => item.seq == null).toList();
+    final hostPending = unsynced.where((item) => !localIds.contains(item.id));
+    final retainedLocal = unsynced
+        .where((item) => localIds.contains(item.id))
+        .toList();
+    final localCapacity =
+        AndroidPrivateAiChatController._limit - hostPending.length;
+    final keptLocalIds = retainedLocal.reversed
+        .take(localCapacity)
+        .map((item) => item.id)
+        .toSet();
+    final retainedUnsynced = unsynced.where(
+      (item) => !localIds.contains(item.id) || keptLocalIds.contains(item.id),
+    );
     return _PrivateAiRecord(
       profileId: profileId,
       personaName: personaName,
@@ -513,12 +577,17 @@ class _PrivateAiRecord {
       after: after,
       exchanges: [
         ...synced.reversed
-            .take(AndroidPrivateAiChatController._limit - pending.length)
+            .take(
+              AndroidPrivateAiChatController._limit -
+                  hostPending.length -
+                  keptLocalIds.length,
+            )
             .toList()
             .reversed,
-        ...pending,
+        ...retainedUnsynced,
       ],
       syncEnabled: syncEnabled,
+      localOnlyIds: keptLocalIds,
     );
   }
 
@@ -534,6 +603,7 @@ class _PrivateAiRecord {
     'key': key,
     'after': after,
     'syncEnabled': syncEnabled,
+    'localOnlyIds': localOnlyIds.toList()..sort(),
     'exchanges': [
       for (final item in exchanges)
         {
@@ -580,6 +650,16 @@ class _PrivateAiRecord {
       }
       rows.add((id: id, user: user, assistant: assistant, seq: seq));
     }
+    final rawLocalIds = data['localOnlyIds'] ?? const <Object?>[];
+    if (rawLocalIds is! List) throw const FormatException();
+    final localIds = <String>{};
+    for (final value in rawLocalIds) {
+      if (value is! String ||
+          !localIds.add(value) ||
+          !rows.any((row) => row.id == value && row.seq == null)) {
+        throw const FormatException();
+      }
+    }
     return _PrivateAiRecord(
       profileId: profile,
       personaName: data['personaName'] as String?,
@@ -592,6 +672,7 @@ class _PrivateAiRecord {
       after: after,
       syncEnabled: data['syncEnabled'] as bool,
       exchanges: rows,
+      localOnlyIds: localIds,
     );
   }
 }
