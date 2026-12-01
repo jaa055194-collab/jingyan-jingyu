@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 
 import 'plugin_compatibility.dart';
+import 'plugin_config_schema.dart';
 
 /// 加载问题代码。
 enum PluginLoadIssueCode {
@@ -299,18 +300,18 @@ PluginBundleLoadResult loadPluginBundle(
           issues,
         );
         if (decodedSchema != null) {
-          if (decodedSchema.containsKey('type') &&
-              decodedSchema['type'] is! String) {
+          try {
+            validatePluginConfigSchema(decodedSchema);
+            // 结果对象不可变：对外只暴露只读视图。
+            configSchemaJson = Map<String, Object?>.unmodifiable(decodedSchema);
+          } on PluginConfigSchemaException catch (error) {
             issues.add(
               PluginLoadIssue(
                 PluginLoadIssueCode.configInvalid,
-                'configSchema 顶层 type 必须是字符串',
+                'configSchema 不满足受支持的配置子集：$error',
                 path: configSchema,
               ),
             );
-          } else {
-            // 结果对象不可变：对外只暴露只读视图。
-            configSchemaJson = Map<String, Object?>.unmodifiable(decodedSchema);
           }
         }
       }
@@ -326,6 +327,22 @@ PluginBundleLoadResult loadPluginBundle(
         configSchema: configSchema,
         configSchemaJson: configSchemaJson,
         network: plugin.network,
+      ),
+    );
+  }
+
+  try {
+    PluginConfigSchema.combine(
+      entries
+          .map((entry) => entry.configSchemaJson)
+          .whereType<Map<String, Object?>>()
+          .map(validatePluginConfigSchema),
+    );
+  } on PluginConfigSchemaException catch (error) {
+    issues.add(
+      PluginLoadIssue(
+        PluginLoadIssueCode.configInvalid,
+        '多行插件配置 schema 无法合并：$error',
       ),
     );
   }

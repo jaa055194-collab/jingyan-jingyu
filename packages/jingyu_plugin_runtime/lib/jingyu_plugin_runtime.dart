@@ -8,11 +8,13 @@
 /// 不依赖 Flutter，也不直接做 IO；平台适配器（WebView、文件系统）由调用方注入。
 library;
 
+export 'src/plugin_config_schema.dart';
 export 'src/plugin_loader.dart';
 export 'src/plugin_compatibility.dart';
 export 'src/plugin_inventory.dart';
 export 'src/plugin_manager.dart';
 export 'src/plugin_market.dart';
 export 'src/plugin_sandbox.dart';
+export 'src/plugin_slot_registry.dart';
 export 'src/plugin_versions.dart';
 export 'src/plugin_web_launch.dart';

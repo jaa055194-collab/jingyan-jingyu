@@ -114,18 +114,12 @@ class PluginRuntimeController {
         .where((entry) => entry.runtime == PluginRuntime.webview)
         .toList(growable: false);
     if (webEntries.isEmpty) {
-      return _failure(
-        PluginLaunchProblem.noWebviewEntry,
-        '该插件没有 WebView 页面入口',
-      );
+      return _failure(PluginLaunchProblem.noWebviewEntry, '该插件没有 WebView 页面入口');
     }
 
     final bytes = await packages.readPackage(installed.sha256Hex);
     if (bytes == null) {
-      return _failure(
-        PluginLaunchProblem.packageMissing,
-        '插件包文件缺失；请重新导入该插件',
-      );
+      return _failure(PluginLaunchProblem.packageMissing, '插件包文件缺失；请重新导入该插件');
     }
 
     final loadedResult = loadPluginBundle(
@@ -181,5 +175,65 @@ class PluginRuntimeController {
         stagedRoot: staged,
       ),
     );
+  }
+
+  /// Resolve a registered slot to an entry in the same already validated bundle.
+  /// A host component uses the plugin's normal page entry; a WebView slot may
+  /// select another safe package file, which is checked against loaded.files.
+  Future<PluginLaunchResult> prepareSlot(
+    PluginSlotRegistration registration,
+  ) async {
+    final prepared = await prepare(registration.bundleId);
+    if (!prepared.ok) return prepared;
+    final target = prepared.target!;
+    LoadedPluginEntry? source;
+    for (final candidate in target.loaded.entries) {
+      if (candidate.id.toLowerCase() == registration.pluginId.toLowerCase()) {
+        source = candidate;
+        break;
+      }
+    }
+    if (source == null) {
+      return _failure(
+        PluginLaunchProblem.noWebviewEntry,
+        'slot owner 在插件包内不存在',
+      );
+    }
+    final selectedEntry = registration.kind == PluginSlotRegistry.webviewKind
+        ? registration.entryUrl
+        : source.entry;
+    if (selectedEntry == null ||
+        !target.loaded.files.containsKey(selectedEntry)) {
+      return _failure(
+        PluginLaunchProblem.packageInvalid,
+        'slot 入口文件不存在：${selectedEntry ?? '(null)'}',
+      );
+    }
+    final entry = LoadedPluginEntry(
+      id: source.id,
+      runtime: source.runtime,
+      entry: selectedEntry,
+      slots: source.slots,
+      permissions: source.permissions,
+      configSchema: source.configSchema,
+      configSchemaJson: source.configSchemaJson,
+      network: source.network,
+    );
+    try {
+      return PluginLaunchResult.success(
+        PluginPageTarget(
+          bundle: target.bundle,
+          loaded: target.loaded,
+          entry: entry,
+          launch: PluginWebLaunch.forEntry(bundle: target.loaded, entry: entry),
+          stagedRoot: target.stagedRoot,
+        ),
+      );
+    } on ArgumentError catch (error) {
+      return _failure(
+        PluginLaunchProblem.packageInvalid,
+        'slot 入口不合法：${error.message}',
+      );
+    }
   }
 }

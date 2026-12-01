@@ -4,6 +4,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
+import 'plugin_config_screen.dart';
 import 'plugin_controller.dart';
 import 'plugin_labels.dart';
 import 'plugin_page_screen.dart';
@@ -230,7 +231,7 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
                         ),
                       Text(
                         '网络策略：${entry.network == 'deny' ? '禁网' : '仅经宿主网关'}'
-                        '${entry.configSchema == null ? '' : ' · 有配置 schema（暂不生成表单）'}',
+                        '${entry.configSchema == null ? '' : ' · 可编辑配置'}',
                         style: text.bodySmall?.copyWith(color: palette.text3),
                       ),
                     ],
@@ -265,6 +266,23 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
           spacing: JySpace.md,
           overflowSpacing: JySpace.sm,
           children: [
+            if (bundle.entries.any((entry) => entry.configSchema != null))
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: OutlinedButton.icon(
+                  key: Key('plugin-details-config-${bundle.bundleId}'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PluginConfigScreen(
+                        controller: widget.controller,
+                        bundleId: bundle.bundleId,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.tune_outlined),
+                  label: const Text('插件配置'),
+                ),
+              ),
             if (bundle.enabled && widget.controller.canLaunchPlugins)
               JyPressable(
                 borderRadius: BorderRadius.circular(JyRadius.md),
@@ -302,7 +320,7 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
         const SizedBox(height: JySpace.md),
         Text(
           '说明：Android 已接入 WebView 页面插件运行；启用后可在本页运行页面。'
-          '宿主 UI slot、Agent 扩展、Dart 运行行和 Windows 适配仍待后续批次接入。',
+          '已声明的配置可在此生成表单并保存；Agent 扩展、Dart 运行行和 Windows 适配仍待后续批次接入。',
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),
       ],
@@ -316,20 +334,21 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
     final result = await widget.controller.prepareLaunch(bundle.bundleId);
     if (!context.mounted) return;
     if (result == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('此版本未接入插件页面运行适配器')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('此版本未接入插件页面运行适配器')));
       return;
     }
     if (!result.ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.failure!.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.failure!.message)));
       return;
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PluginPageScreen(target: result.target!),
+        builder: (_) => PluginPageScreen(
+          target: result.target!,
+          plugins: widget.controller,
+        ),
       ),
     );
   }

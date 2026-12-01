@@ -14,6 +14,8 @@ import '../../ui/jy_typography.dart';
 import '../favorites/favorites_screen.dart';
 import '../group_tools/group_tools_hub.dart';
 import '../sticky/sticky_chat_banner.dart';
+import '../plugins/plugin_controller.dart';
+import '../plugins/plugin_slot_view.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
@@ -519,8 +521,10 @@ class ChatPane extends StatefulWidget {
     this.visible = true,
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
+    this.plugins,
   });
   final ShellViewModel model;
+  final PluginController? plugins;
   final VoidCallback? onBack;
   final int openRevision;
 
@@ -803,9 +807,7 @@ class _ChatPaneState extends State<ChatPane> {
       if (!model.locked) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(content: Text('闪照暂不可用；不会自动重试。')),
-          );
+          ..showSnackBar(const SnackBar(content: Text('闪照暂不可用；不会自动重试。')));
       }
       return;
     }
@@ -1259,8 +1261,7 @@ class _ChatPaneState extends State<ChatPane> {
                                       messageId: message.id,
                                       transcript: message.transcript,
                                       pending: message.transcriptPending,
-                                      onTranscribe:
-                                          model.online && !model.busy
+                                      onTranscribe: model.online && !model.busy
                                           ? () => model.transcribeVoice(
                                               message.id,
                                               viewIsCurrent:
@@ -1419,86 +1420,100 @@ class _ChatPaneState extends State<ChatPane> {
           ),
         Padding(
           padding: const EdgeInsets.all(JySpace.sm),
-          child: JySlab(
-            tone: JyTone.overlay,
-            floating: true,
-            radius: JyRadius.xl,
-            padding: const EdgeInsets.symmetric(
-              horizontal: JySpace.sm,
-              vertical: JySpace.xs,
-            ),
-            child: recording
-                ? Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: VoiceRecorderControl(
-                      recording: true,
-                      enabled: true,
-                      onStart: model.startVoiceRecording,
-                      onStop: model.stopVoiceRecording,
-                      onCancel: model.cancelVoiceRecording,
-                    ),
-                  )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (model.supportsVoiceRecording)
-                        VoiceRecorderControl(
-                          recording: false,
-                          enabled: canRecord,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              JySlab(
+                tone: JyTone.overlay,
+                floating: true,
+                radius: JyRadius.xl,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JySpace.sm,
+                  vertical: JySpace.xs,
+                ),
+                child: recording
+                    ? Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: VoiceRecorderControl(
+                          recording: true,
+                          enabled: true,
                           onStart: model.startVoiceRecording,
                           onStop: model.stopVoiceRecording,
                           onCancel: model.cancelVoiceRecording,
                         ),
-                      if (model.supportsFlashPhoto)
-                        IconButton(
-                          key: const Key('send-flash-photo'),
-                          tooltip: '发送闪照（查看后销毁）',
-                          onPressed: canSendAttachment && !model.busy
-                              ? model.sendFlashPhoto
-                              : null,
-                          icon: const Icon(Icons.visibility_outlined),
-                        ),
-                      IconButton(
-                        tooltip: '添加图片',
-                        onPressed: canManageAttachment
-                            ? () => attach('image')
-                            : null,
-                        icon: const Icon(Icons.image_outlined),
-                      ),
-                      IconButton(
-                        tooltip: '添加文件',
-                        onPressed: canManageAttachment
-                            ? () => attach('file')
-                            : null,
-                        icon: const Icon(Icons.attach_file),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          key: const Key('composer'),
-                          controller: composer,
-                          minLines: 1,
-                          maxLines: 5,
-                          // Stays enabled while busy: disabling it drops focus
-                          // and closes the keyboard mid-typing. Only sending
-                          // waits.
-                          onChanged: model.updateDraft,
-                          decoration: const InputDecoration(
-                            hintText: '输入消息',
-                            border: OutlineInputBorder(),
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (model.supportsVoiceRecording)
+                            VoiceRecorderControl(
+                              recording: false,
+                              enabled: canRecord,
+                              onStart: model.startVoiceRecording,
+                              onStop: model.stopVoiceRecording,
+                              onCancel: model.cancelVoiceRecording,
+                            ),
+                          if (model.supportsFlashPhoto)
+                            IconButton(
+                              key: const Key('send-flash-photo'),
+                              tooltip: '发送闪照（查看后销毁）',
+                              onPressed: canSendAttachment && !model.busy
+                                  ? model.sendFlashPhoto
+                                  : null,
+                              icon: const Icon(Icons.visibility_outlined),
+                            ),
+                          IconButton(
+                            tooltip: '添加图片',
+                            onPressed: canManageAttachment
+                                ? () => attach('image')
+                                : null,
+                            icon: const Icon(Icons.image_outlined),
                           ),
-                        ),
+                          IconButton(
+                            tooltip: '添加文件',
+                            onPressed: canManageAttachment
+                                ? () => attach('file')
+                                : null,
+                            icon: const Icon(Icons.attach_file),
+                          ),
+                          if (widget.plugins != null)
+                            PluginSlotView(
+                              controller: widget.plugins!,
+                              slot: 'conversation.composer.actions',
+                            ),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('composer'),
+                              controller: composer,
+                              minLines: 1,
+                              maxLines: 5,
+                              // Stays enabled while busy: disabling it drops focus
+                              // and closes the keyboard mid-typing. Only sending
+                              // waits.
+                              onChanged: model.updateDraft,
+                              decoration: const InputDecoration(
+                                hintText: '输入消息',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            tooltip: '发送',
+                            onPressed: model.busy || model.draft.trim().isEmpty
+                                ? null
+                                : model.sendMessage,
+                            icon: const Icon(Icons.send),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        tooltip: '发送',
-                        onPressed:
-                            model.busy || model.draft.trim().isEmpty
-                            ? null
-                            : model.sendMessage,
-                        icon: const Icon(Icons.send),
-                      ),
-                    ],
-                  ),
+              ),
+              if (widget.plugins != null)
+                PluginSlotView(
+                  controller: widget.plugins!,
+                  slot: 'conversation.composer.dock',
+                ),
+            ],
           ),
         ),
       ],

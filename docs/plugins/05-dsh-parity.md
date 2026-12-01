@@ -95,7 +95,9 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 
 非目标：不改整棵宿主 UI，不实现全量 slot、HMR、动态生成、远程市场、MCP、签名。
 
-### B2 · 宿主 UI 扩展与开发者体验（P1）
+### B2 · 宿主 UI 扩展与开发者体验（P1，本批次）
+
+状态：六个既定宿主锚点、owner 生命周期、受限注册参数、配置 schema 校验/自动表单、SDK 源文件与本地 check/pack 已接入。实现与验证边界见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。旧编译期 `PluginHost` 不作为第二条动态 UI 路径；新宿主槽位统一使用 bundle 运行模型。
 
 - 实现 slot 注册表 + 至少 `conversation.composer.actions`、`conversation.composer.dock`、`settings.section`、`shell.sidebar.entry`、`shell.overlay`、`page.plugin` 的渲染；slot 内容使用受限 WebView 或宿主组件，并保留 owner 清理。
 - 为 slot 增加 owner、replace 风险、生命周期和 `registerSlot` 参数校验，对齐 DSH 的 slot catalog 思路；不开放任意 DOM 替换。

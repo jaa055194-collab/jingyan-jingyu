@@ -141,6 +141,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
   _VoiceAttempt? _voiceAttempt;
+
   /// 通话/群语音房的一次性宿主音频（mp3/wav bytes）播放槽：与消息朗读共用同一
   /// 原生播放通道，同一时刻只允许一个；不写消息历史、不落盘。
   int? _voiceBytesRequestId;
@@ -801,7 +802,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final recalled = message.body['recalled'] == true;
     final outgoing = message.senderId == connectedAccountId;
     final flash = !recalled && message.kind == MessageKind.flash;
-    final flashBurned = flash && _locallyBurnedFlash.contains(message.messageId);
+    final flashBurned =
+        flash && _locallyBurnedFlash.contains(message.messageId);
     final text = recalled
         ? '消息已撤回'
         : flash
@@ -976,22 +978,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         declaredMime: picked.mime,
       );
       if (!current()) return;
-      final uploaded = await AttachmentSendFlow(
-        AttachmentUploadApi(sessionConnection),
-        abortOnFailure: true,
-      ).upload(
-        source: content,
-        conversationId: conversationId,
-        messageKind: MessageKind.flash,
-        checkActive: () {
-          if (!current()) throw const AttachmentSendCancelled();
-        },
-      );
+      final uploaded =
+          await AttachmentSendFlow(
+            AttachmentUploadApi(sessionConnection),
+            abortOnFailure: true,
+          ).upload(
+            source: content,
+            conversationId: conversationId,
+            messageKind: MessageKind.flash,
+            checkActive: () {
+              if (!current()) throw const AttachmentSendCancelled();
+            },
+          );
       if (!current()) {
-        await _deleteUnsentAttachment(
-          sessionConnection,
-          uploaded.attachmentId,
-        );
+        await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
         return;
       }
       await sessionShell.enqueueDurable(
@@ -1059,10 +1059,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         );
     if (!visible || !current()) return null;
     try {
-      final photo = await FlashPhotoApi(sessionConnection).open(
-        conversationId: conversationId,
-        messageId: messageId,
-      );
+      final photo = await FlashPhotoApi(sessionConnection)
+          .open(conversationId: conversationId, messageId: messageId);
       // A lock, switch or reconnect while bytes were in flight discards them.
       return current() ? photo : null;
     } catch (_) {
@@ -1087,9 +1085,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     final generation = _generation;
     try {
-      await FlashPhotoApi(
-        sessionConnection,
-      ).consume(conversationId: conversationId, messageId: messageId);
+      await FlashPhotoApi(sessionConnection)
+          .consume(conversationId: conversationId, messageId: messageId);
     } catch (_) {
       // Honest local hide only; never resurrect content or retry automatically.
     }
@@ -1256,20 +1253,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
     final AttachmentSendResult uploaded;
     try {
-      uploaded = await AttachmentSendFlow(
-        AttachmentUploadApi(sessionConnection),
-        abortOnFailure: true,
-      ).upload(
-        source: InjectedBytesContent(
-          kind: 'voice',
-          mime: MessageVoice.wavMime,
-          sha256: sha256.convert(clip.bytes).toString(),
-          bytes: clip.bytes,
-        ),
-        conversationId: recording.conversationId,
-        messageKind: MessageKind.audio,
-        checkActive: checkActive,
-      );
+      uploaded =
+          await AttachmentSendFlow(
+            AttachmentUploadApi(sessionConnection),
+            abortOnFailure: true,
+          ).upload(
+            source: InjectedBytesContent(
+              kind: 'voice',
+              mime: MessageVoice.wavMime,
+              sha256: sha256.convert(clip.bytes).toString(),
+              bytes: clip.bytes,
+            ),
+            conversationId: recording.conversationId,
+            messageKind: MessageKind.audio,
+            checkActive: checkActive,
+          );
     } on AttachmentSendCancelled {
       return;
     } catch (_) {
@@ -1283,10 +1281,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await sessionShell.enqueueDurable(
         recording.conversationId,
         MessageKind.audio,
-        {
-          'attachmentId': uploaded.attachmentId,
-          'durationMs': clip.durationMs,
-        },
+        {'attachmentId': uploaded.attachmentId, 'durationMs': clip.durationMs},
         checkActive: checkActive,
       );
     } catch (error) {
@@ -1322,7 +1317,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final recording = _voiceRecording;
     _stopVoiceRecordingTimer();
     _voiceRecording = null;
-    if (recording != null) unawaited(native.cancelVoiceRecording().catchError((_) {}));
+    if (recording != null) {
+      unawaited(native.cancelVoiceRecording().catchError((_) {}));
+    }
   }
 
   void _discardFlashTranscriptState() {
@@ -1373,16 +1370,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         viewIsCurrent();
     notifyListeners();
     try {
-      final voice = await VoiceMessageApi(
-        sessionConnection,
-      ).read(conversationId: conversationId, messageId: messageId);
+      final voice = await VoiceMessageApi(sessionConnection)
+          .read(conversationId: conversationId, messageId: messageId);
       if (!current()) return null;
       // The ASR contract accepts WAV/PCM only; legacy M4A rows stay playable
       // but honestly report that transcription is unavailable.
       if (voice.mime != MessageVoice.wavMime) return null;
-      final result = await VoiceTranscriptionApi(
-        sessionConnection,
-      ).transcribe(bytes: voice.bytes);
+      final result = await VoiceTranscriptionApi(sessionConnection)
+          .transcribe(bytes: voice.bytes);
       if (!current()) return null;
       _transcripts[messageId] = result.text;
       return result.text;
@@ -1832,9 +1827,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// 会拒绝与消息朗读并发，不写历史、不落盘。返回 false 表示未播放
   /// （平台不可用/前台不可用/字节非法/已有其它播放）。
   Future<bool> playVoiceBytes(Uint8List bytes) async {
-    if (!_canReadVoice ||
-        bytes.isEmpty ||
-        bytes.length > 2 * 1024 * 1024) {
+    if (!_canReadVoice || bytes.isEmpty || bytes.length > 2 * 1024 * 1024) {
       return false;
     }
     if (_voiceAttempt?.active ?? false) return false;
@@ -1849,11 +1842,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       final started = await Future.any<bool>([
         native
-            .playVoiceMessage(
-              requestId: requestId,
-              epoch: epoch,
-              bytes: bytes,
-            )
+            .playVoiceMessage(requestId: requestId, epoch: epoch, bytes: bytes)
             .timeout(const Duration(seconds: 12)),
         Future<void>.delayed(const Duration(seconds: 13)).then((_) => false),
       ]);
@@ -2237,6 +2226,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (directory == null) throw const FileSystemException('本地目录不可用');
       _dataRoot = Directory(directory);
       _dataRootReady = true;
+      // B2 slots share the same restored manager as the plugin center; restore
+      // eagerly so composer/sidebar anchors work before visiting Settings.
+      unawaited(pluginController.initialize());
       // App lock and presentation preferences are device-wide. Message state
       // and consent are isolated per authenticated host/account/device.
       _settingsStorage = await _openDeviceSettings();

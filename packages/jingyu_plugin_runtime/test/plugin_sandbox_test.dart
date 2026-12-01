@@ -64,6 +64,7 @@ class _Harness {
     PluginSandboxLimits limits = const PluginSandboxLimits(),
     DateTime Function()? clock,
     PluginSandboxEvidence? onAudit,
+    Future<void> Function(String pluginId)? onStop,
   }) {
     final channel = _FakeChannel();
     final gateway = _FakeGateway();
@@ -74,6 +75,7 @@ class _Harness {
       limits: limits,
       clock: clock,
       onAudit: onAudit,
+      onStop: onStop,
     );
     return _Harness._(channel, gateway, session);
   }
@@ -88,12 +90,14 @@ Future<_Harness> _startHarness({
   PluginSandboxLimits limits = const PluginSandboxLimits(),
   DateTime Function()? clock,
   PluginSandboxEvidence? onAudit,
+  Future<void> Function(String pluginId)? onStop,
 }) async {
   final harness = _Harness(
     policy: policy,
     limits: limits,
     clock: clock,
     onAudit: onAudit,
+    onStop: onStop,
   );
   await harness.session.start();
   return harness;
@@ -330,6 +334,17 @@ void main() {
       await harness.session.stop();
       await harness.session.stop();
       expect(harness.session.state, PluginSandboxState.stopped);
+      expect(harness.channel.closed, isTrue);
+    });
+
+    test('stop 只清理一次该 owner 的 slot 注册', () async {
+      final stoppedOwners = <String>[];
+      final harness = await _startHarness(
+        onStop: (pluginId) async => stoppedOwners.add(pluginId),
+      );
+      await harness.session.stop();
+      await harness.session.stop();
+      expect(stoppedOwners, ['plugin.one']);
       expect(harness.channel.closed, isTrue);
     });
 
@@ -589,6 +604,25 @@ void main() {
       final audit = harness.session.auditLog.last;
       expect(audit.allowed, isTrue);
       expect(audit.errorCode, PluginBridgeErrorCode.internalError);
+    });
+
+    test('ui.registerSlot 参数错误返回 invalidParams 而非 internalError', () async {
+      final harness = await _startHarness(
+        policy: _policyFor(const <String>{'ui.slot'}),
+      );
+      harness.gateway.onInvoke = (request) async {
+        throw ArgumentError('bad handle');
+      };
+      await harness.session.handleRaw(
+        _requestJson(
+          method: 'ui.registerSlot',
+          params: const <String, Object?>{'slot': 'settings.section'},
+        ),
+      );
+      expect(
+        _errorCodeOf(harness.channel.sent.last),
+        PluginBridgeErrorCode.invalidParams.code,
+      );
     });
 
     test('网关超时返回 timeout', () async {

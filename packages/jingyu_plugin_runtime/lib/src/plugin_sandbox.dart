@@ -215,8 +215,10 @@ class PluginSandboxSession {
     this.limits = const PluginSandboxLimits(),
     DateTime Function()? clock,
     PluginSandboxEvidence? onAudit,
+    FutureOr<void> Function(String pluginId)? onStop,
   }) : _clock = clock ?? DateTime.now,
-       _onAudit = onAudit;
+       _onAudit = onAudit,
+       _onStop = onStop;
 
   /// 会话策略。
   final PluginSandboxPolicy policy;
@@ -232,6 +234,7 @@ class PluginSandboxSession {
 
   final DateTime Function() _clock;
   final PluginSandboxEvidence? _onAudit;
+  final FutureOr<void> Function(String pluginId)? _onStop;
 
   final List<PluginSandboxAuditEntry> _auditLog = <PluginSandboxAuditEntry>[];
   final List<DateTime> _callTimes = <DateTime>[];
@@ -355,7 +358,11 @@ class PluginSandboxSession {
     if (_state == PluginSandboxState.stopped) return;
     _state = PluginSandboxState.stopped;
     _callTimes.clear();
-    await channel.close();
+    try {
+      await _onStop?.call(policy.pluginId);
+    } finally {
+      await channel.close();
+    }
   }
 
   Future<void> _handleRequest(PluginBridgeRequest request) async {
@@ -457,6 +464,19 @@ class PluginSandboxSession {
         errorCode: PluginBridgeErrorCode.timeout,
       );
       await _sendFailure(request.id, PluginBridgeErrorCode.timeout, '宿主能力调用超时');
+    } on ArgumentError {
+      if (_state != PluginSandboxState.running) return;
+      final code = request.method == 'ui.registerSlot'
+          ? PluginBridgeErrorCode.invalidParams
+          : PluginBridgeErrorCode.internalError;
+      _audit(request.method, allowed: true, errorCode: code);
+      await _sendFailure(
+        request.id,
+        code,
+        code == PluginBridgeErrorCode.invalidParams
+            ? 'slot 注册参数不合法'
+            : '宿主能力调用失败',
+      );
     } on Object {
       if (_state != PluginSandboxState.running) return;
       _audit(
@@ -641,6 +661,7 @@ class PluginSandbox {
     required PluginSandboxChannel channel,
     required PluginSandboxGateway gateway,
     PluginSandboxEvidence? onAudit,
+    FutureOr<void> Function(String pluginId)? onStop,
   }) async {
     final existing = _sessions[policy.pluginId];
     if (existing != null && existing.state != PluginSandboxState.stopped) {
@@ -654,6 +675,7 @@ class PluginSandbox {
       limits: _limits,
       clock: _clock,
       onAudit: onAudit,
+      onStop: onStop,
     );
     await session.start();
     _sessions[policy.pluginId] = session;
