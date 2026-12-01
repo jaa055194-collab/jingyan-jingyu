@@ -244,7 +244,8 @@ abstract final class Routes {
   static const String aiDiary = '$prefix/ai-profiles/{aiId}/diary';
   static const String aiDiaryGenerate =
       '$prefix/ai-profiles/{aiId}/diary/generate';
-  static const String aiDiaryEntry = '$prefix/ai-profiles/{aiId}/diary/{entryId}';
+  static const String aiDiaryEntry =
+      '$prefix/ai-profiles/{aiId}/diary/{entryId}';
 
   /// FR-53 约定、日程与提醒。
   static const String aiCommitments = '$prefix/ai-profiles/{aiId}/commitments';
@@ -266,8 +267,7 @@ abstract final class Routes {
   // ---- CR-12 便利贴（仅追加；本人与自己 AI 的 canonical 私聊）----
 
   /// 目标板列表（GET）与一键清空（DELETE，CAS + clientOperationId）。
-  static const String aiStickyNotes =
-      '$prefix/ai-profiles/{aiId}/sticky-notes';
+  static const String aiStickyNotes = '$prefix/ai-profiles/{aiId}/sticky-notes';
 
   /// 单条便利贴（PATCH 修改/清除到期）。
   static const String aiStickyNote =
@@ -289,7 +289,6 @@ abstract final class Routes {
   /// 页面提醒回执（POST `{expectedRevision}`）。
   static const String aiStickyNoteReminderAck =
       '$prefix/ai-profiles/{aiId}/sticky-notes/{noteId}/reminder-ack';
-
 
   /// Separate, default-off settings for a model-driven proactive message to the
   /// owner's own private chat; unlike the fixed rule greeting this invokes the
@@ -320,8 +319,7 @@ abstract final class Routes {
 
   /// Owner-scoped S1 padding and human pacing switches for the owner's own AI
   /// automatic private-chat replies (FR-46). GET reads, PUT compare-and-sets.
-  static const String aiBrainLiveness =
-      '$prefix/ai-profiles/{aiId}/liveness';
+  static const String aiBrainLiveness = '$prefix/ai-profiles/{aiId}/liveness';
 
   /// Read-only current life state plus the recent rule heartbeat log (FR-42).
   /// It is an expression surface for clients; it never starts model work and no
@@ -582,7 +580,8 @@ abstract final class Routes {
       '$prefix/conversations/{conversationId}/voice-call-target';
 
   /// 群语音房状态（GET：是否挂起、参与者、AI 旁听开关）。
-  static const String voiceRoom = '$prefix/conversations/{conversationId}/voice-room';
+  static const String voiceRoom =
+      '$prefix/conversations/{conversationId}/voice-room';
 
   /// 群语音房实时会话（WebSocket upgrade；成员校验）。
   static const String voiceRoomStream =
@@ -680,4 +679,108 @@ abstract final class Routes {
   /// 也自动视为已销毁；销毁后该查看者的差集同步不再返回这条消息。
   static const String messageFlashPhotoConsume =
       '$prefix/conversations/{conversationId}/messages/{messageId}/flash/consume';
+
+  // ---------------------------------------------------------------------------
+  // 阶段十一：M09 剩余创意功能（CR-01/04/05/08/09/10/11，宿主侧）
+  // ---------------------------------------------------------------------------
+
+  /// CR-01 灵魂画布：GET 列出本人画布会话 / POST 创建。
+  static const String canvasSessions = '$prefix/canvas-sessions';
+
+  /// 单个画布会话：GET 元数据（不含笔画正文）。
+  static const String canvasSession = '$prefix/canvas-sessions/{sessionId}';
+
+  /// 画布笔画：GET 按 afterSeq 增量拉取 / POST 追加本人笔画批次。
+  static const String canvasStrokes =
+      '$prefix/canvas-sessions/{sessionId}/strokes';
+
+  /// AI 参与粒度：PUT（perStroke/turn/off），本人可调可关。
+  static const String canvasParticipation =
+      '$prefix/canvas-sessions/{sessionId}/participation';
+
+  /// 导出共创图：POST 生成导出记录，永远带"共创"标注。
+  static const String canvasExport =
+      '$prefix/canvas-sessions/{sessionId}/export';
+
+  /// CR-04 情绪天气：GET 双方今日天气 / PUT 本人今日天气。
+  static const String moodToday = '$prefix/ai-profiles/{aiId}/mood/today';
+
+  /// 情绪天气设置：GET/PUT（开关、是否允许推断、是否允许 AI 关怀）。
+  static const String moodSettings = '$prefix/ai-profiles/{aiId}/mood/settings';
+
+  /// CR-05 双人小剧场：GET 列出本人剧场会话 / POST 创建。
+  static const String theaterSessions = '$prefix/theater-sessions';
+
+  /// 单个剧场会话：GET 详情（含世界书与存档指针）。
+  static const String theaterSession = '$prefix/theater-sessions/{sessionId}';
+
+  /// 剧场回合：POST 推进一回合（叙述者端口未配置时诚实报错）。
+  static const String theaterTurns =
+      '$prefix/theater-sessions/{sessionId}/turns';
+
+  /// 剧场存档：GET 列表 / POST 新建存档。
+  static const String theaterSaves =
+      '$prefix/theater-sessions/{sessionId}/saves';
+
+  /// 剧场续玩：POST 从指定存档恢复。
+  static const String theaterRestore =
+      '$prefix/theater-sessions/{sessionId}/restore';
+
+  /// 剧场集锦：POST 生成带"生成"标注的集锦记录。
+  static const String theaterHighlights =
+      '$prefix/theater-sessions/{sessionId}/highlights';
+
+  /// 风格预设：GET 本人预设列表 / POST 导入（一律先进入人工审查）。
+  static const String theaterStylePresets = '$prefix/theater-style-presets';
+
+  /// 风格预设审查：POST 本人审查通过/驳回；只作用于呈现层。
+  static const String theaterStylePresetReview =
+      '$prefix/theater-style-presets/{presetId}/review';
+
+  /// CR-08 AI 群主持人：GET/PUT 主持模式设置（开启即联动自主插话）。
+  static const String hosting =
+      '$prefix/conversations/{conversationId}/hosting';
+
+  /// 主持行为记录：GET 当前群主可见的话题/破冰/投票/精华记录。
+  static const String hostingRecords =
+      '$prefix/conversations/{conversationId}/hosting/records';
+
+  /// CR-09 生成式礼物：GET 本人相关礼物列表 / POST 登记生成式礼物。
+  static const String gifts = '$prefix/gifts';
+
+  /// 单个礼物：GET（仅当事人可见）。
+  static const String gift = '$prefix/gifts/{giftId}';
+
+  /// 礼物审批：POST operator 批准（approval_required 默认开）。
+  static const String giftApprove = '$prefix/gifts/{giftId}/approve';
+
+  /// 礼物驳回：POST operator 驳回。
+  static const String giftReject = '$prefix/gifts/{giftId}/reject';
+
+  /// 礼物转赠：POST 发起转赠，对方接受前不可见。
+  static const String giftTransfer = '$prefix/gifts/{giftId}/transfer';
+
+  /// 礼物接受：POST 接收方接受转赠。
+  static const String giftAccept = '$prefix/gifts/{giftId}/accept';
+
+  /// CR-10 记忆博物馆：GET 展品列表 / POST AI 或本人提议展品。
+  static const String museumExhibits =
+      '$prefix/ai-profiles/{aiId}/museum-exhibits';
+
+  /// 记忆展馆墙面：GET 已上墙展品（按隐私分级过滤）。
+  static const String museumWall = '$prefix/ai-profiles/{aiId}/museum-wall';
+
+  /// 展品批准上墙：POST 本人批准（未批准不上墙）。
+  static const String museumExhibitApprove =
+      '$prefix/museum-exhibits/{exhibitId}/approve';
+
+  /// 展品撤下：POST 本人撤下已上墙展品。
+  static const String museumExhibitRemove =
+      '$prefix/museum-exhibits/{exhibitId}/remove';
+
+  /// CR-11 语音信箱：GET 留言列表 / POST 登记一条语音留言。
+  static const String voicemails = '$prefix/ai-profiles/{aiId}/voicemails';
+
+  /// 单条留言：GET 详情（转写失败不阻塞音频引用返回）。
+  static const String voicemail = '$prefix/voicemails/{messageId}';
 }
