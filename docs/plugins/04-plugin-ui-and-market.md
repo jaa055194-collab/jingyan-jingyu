@@ -109,6 +109,8 @@
 | `apps/client_flutter/test/plugin_runtime_controller_test.dart` | 页面启动前读取/校验，停用、缺包、无形、坏包和不支持平台的可读失败。 |
 | `apps/client_flutter/test/plugin_page_gateway_test.dart` | 页面最小能力网关：host/ui.chrome/storage、不暴露密钥、未实现能力显式失败。 |
 | `apps/client_flutter/test/plugin_page_screen_test.dart` | 页面宿主的非 Android 诚实不可用状态、标题与关闭动作。 |
+| `packages/jingyu_plugin_runtime/test/plugin_compatibility_test.dart` | `engines.jingyu`、精确豁免、安装/加载边界。 |
+| `packages/jingyu_plugin_runtime/test/plugin_inventory_test.dart` | inventory 的启用/兼容/包证据状态、恢复快照与旧快照兼容。 |
 | `apps/client_flutter/test/plugin_details_runtime_action_test.dart` | 启用插件在详情页显示运行动作，点击后进入页面宿主。 |
 | `apps/client_flutter/integration_test/plugin_page_android_test.dart` | Android 真机/模拟器：实际 WebView 加载页面并经桥改标题。 |
 
