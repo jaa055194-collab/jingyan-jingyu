@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:client_flutter/app/shell_app.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/ai_hub/ai_hub_screen.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
-import 'package:client_flutter/features/world/world_status_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -93,7 +93,9 @@ class OwnerChatFixture extends TestShellModel {
   Future<void> sendMessage() async => sends++;
 }
 
-Future<void> openOwnerSettings(
+/// Opens the AI destination, which now owns the own-AI chat shortcut and
+/// authorization controls that used to live in Settings.
+Future<void> openOwnerAiPage(
   WidgetTester tester,
   OwnerChatFixture model, {
   double width = 390,
@@ -103,8 +105,10 @@ Future<void> openOwnerSettings(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(WhaleChatApp(model: model));
-  await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  await tester.tap(find.byIcon(Icons.smart_toy_outlined).last);
+  await tester.pumpAndSettle();
+  expect(find.byType(AiHubScreen), findsOneWidget);
   await tester.scrollUntilVisible(
     find.byKey(const Key('own-ai-direct-refresh-ai-owner')),
     260,
@@ -117,7 +121,7 @@ void main() {
     'authorized owner opens the canonical direct chat without a write',
     (tester) async {
       final model = OwnerChatFixture();
-      await openOwnerSettings(tester, model);
+      await openOwnerAiPage(tester, model);
       expect(model.selections, isEmpty);
       await tester.ensureVisible(find.byKey(entry));
       await tester.tap(find.byKey(entry));
@@ -132,7 +136,7 @@ void main() {
 
   testWidgets('closed authorization has no chat shortcut', (tester) async {
     final model = OwnerChatFixture()..enabled = false;
-    await openOwnerSettings(tester, model);
+    await openOwnerAiPage(tester, model);
     expect(find.byKey(entry), findsNothing);
     expect(model.refreshes, 0);
   });
@@ -141,7 +145,7 @@ void main() {
     tester,
   ) async {
     final model = OwnerChatFixture()..visible = false;
-    await openOwnerSettings(tester, model);
+    await openOwnerAiPage(tester, model);
     await tester.ensureVisible(find.byKey(entry));
     await tester.tap(find.byKey(entry));
     await tester.pumpAndSettle();
@@ -162,7 +166,7 @@ void main() {
       final model = OwnerChatFixture()
         ..entryResult = result
         ..refreshGate = Completer<void>();
-      await openOwnerSettings(tester, model);
+      await openOwnerAiPage(tester, model);
       await tester.ensureVisible(find.byKey(entry));
       await tester.tap(find.byKey(entry));
       if (result == OwnAiChatEntry.busy) {
@@ -189,7 +193,7 @@ void main() {
       tester,
     ) async {
       final model = OwnerChatFixture()..refreshGate = Completer<void>();
-      await openOwnerSettings(tester, model);
+      await openOwnerAiPage(tester, model);
       await tester.ensureVisible(find.byKey(entry));
       await tester.tap(find.byKey(entry));
       await tester.pump();
@@ -205,28 +209,20 @@ void main() {
           await tester.tap(find.text('取消'));
           await tester.pumpAndSettle();
           expect(find.byType(AlertDialog), findsNothing);
-          expect(find.byType(SettingsScreen), findsOneWidget);
+          expect(find.byType(AiHubScreen), findsOneWidget);
         }
       } else {
-        final page = find.byKey(const Key('open-world-status'));
+        final aiPage = find.byType(AiHubScreen);
         final settings = find.byType(SettingsScreen);
-        final status = find.byType(WorldStatusScreen);
-        await tester.scrollUntilVisible(
-          page,
-          -260,
-          scrollable: find
-              .descendant(of: settings, matching: find.byType(Scrollable))
-              .first,
-        );
-        await tester.tap(page);
+        await tester.tap(find.byTooltip('设置'));
         await tester.pumpAndSettle();
-        expect(status, findsOneWidget);
-        expect(settings, findsNothing);
+        expect(settings, findsOneWidget);
+        expect(aiPage, findsNothing);
         if (interruption.endsWith('return')) {
-          await tester.pageBack();
+          await tester.tap(find.byTooltip('返回'));
           await tester.pumpAndSettle();
-          expect(status, findsNothing);
-          expect(settings, findsOneWidget);
+          expect(settings, findsNothing);
+          expect(aiPage, findsOneWidget);
         }
       }
 
@@ -241,17 +237,17 @@ void main() {
       );
       if (interruption == 'revoke dialog') {
         expect(find.text('确认撤销私聊授权'), findsOneWidget);
-      } else if (!interruption.endsWith('return')) {
-        expect(find.text('世界状态'), findsOneWidget);
+      } else if (interruption == 'settings page') {
+        expect(find.byType(SettingsScreen), findsOneWidget);
       }
     });
   }
 
-  testWidgets('wide Settings tab navigation supersedes a pending chat check', (
+  testWidgets('wide tab navigation supersedes a pending chat check', (
     tester,
   ) async {
     final model = OwnerChatFixture()..refreshGate = Completer<void>();
-    await openOwnerSettings(tester, model, width: 1000);
+    await openOwnerAiPage(tester, model, width: 1000);
     await tester.ensureVisible(find.byKey(entry));
     await tester.tap(find.byKey(entry));
     await tester.pump();
@@ -260,17 +256,13 @@ void main() {
     final rail = find.byType(NavigationRail);
     await tester.tap(find.descendant(of: rail, matching: find.text('联系人')));
     await tester.pumpAndSettle();
-    expect(tester.widget<NavigationRail>(rail).selectedIndex, 1);
-    expect(find.byType(SettingsScreen), findsNothing);
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(tester.widget<NavigationRail>(rail).selectedIndex, 2);
+    expect(find.byType(AiHubScreen), findsNothing);
 
     model.refreshGate!.complete();
     await tester.pumpAndSettle();
     expect(model.selections, isEmpty);
-    expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(tester.widget<NavigationRail>(rail).selectedIndex, 1);
+    expect(find.byKey(const Key('composer')), findsNothing);
   });
 
   testWidgets('owner chat controls visibly wait during another AI check', (
@@ -279,7 +271,7 @@ void main() {
     final model = OwnerChatFixture()
       ..multipleAccounts = true
       ..refreshGate = Completer<void>();
-    await openOwnerSettings(tester, model);
+    await openOwnerAiPage(tester, model);
     await tester.ensureVisible(find.byKey(entry));
     await tester.tap(find.byKey(entry));
     await tester.pump();
@@ -298,7 +290,7 @@ void main() {
       tester,
     ) async {
       final model = OwnerChatFixture()..refreshGate = Completer<void>();
-      await openOwnerSettings(tester, model);
+      await openOwnerAiPage(tester, model);
       await tester.ensureVisible(find.byKey(entry));
       await tester.tap(find.byKey(entry));
       await tester.pump();

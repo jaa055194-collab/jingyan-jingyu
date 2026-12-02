@@ -104,6 +104,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
+      // The lifecycle diagnostics entry now lives on the pushed developer page.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('open-developer-settings')),
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-developer-settings')));
+      await tester.pumpAndSettle();
       final entry = find.byKey(const Key('open-lifecycle-status'));
       await tester.scrollUntilVisible(
         entry,

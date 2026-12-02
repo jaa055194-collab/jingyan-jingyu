@@ -25,6 +25,7 @@ import '../features/moments/moments_offline.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
+import '../features/profile/profile_preferences.dart';
 import '../features/world/world_offline.dart';
 import '../net/account_auth.dart';
 import '../net/attachment_api.dart';
@@ -2233,6 +2234,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   double get fontScale => (preferences['fontScale'] as num? ?? 1).toDouble();
   @override
   bool get reduceMotion => preferences['reduceMotion'] == true;
+
+  // Local-device profile customisation. The host has no profile/avatar API,
+  // so these values are read only from the encrypted device settings and are
+  // bounded again here in case a stored copy was hand-edited or outdated.
+  @override
+  String get profileDisplayName =>
+      normalizeProfileDisplayName(preferences[profileDisplayNamePreferenceKey]);
+  @override
+  String get profileSignature =>
+      normalizeProfileSignature(preferences[profileSignaturePreferenceKey]);
+  @override
+  String get profileAvatarStyle => normalizeProfileAvatarStyleId(
+    preferences[profileAvatarStylePreferenceKey],
+  );
+
   @override
   String? get roomPreview => _preview;
   Future<void> initialize() async {
@@ -2278,6 +2294,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (!_current(generation)) return;
       preferences =
           storedSettings['preferences'] as Map<String, Object?>? ?? {};
+      _sanitizeProfilePreferences();
       appLock = _OwnAiEpochAppLock(
         persistence: _settingsStorage,
         auth: native,
@@ -3127,6 +3144,55 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   Future<void> _savePreferences() =>
       writeClientSection(_settingsStorage, 'preferences', {...preferences});
+
+  /// Bounds and repairs the local profile values right after they are loaded.
+  /// Nothing is written back here: the getters normalise too, so a corrupt
+  /// stored copy can never reach the UI unbounded.
+  void _sanitizeProfilePreferences() {
+    final String name = normalizeProfileDisplayName(
+      preferences[profileDisplayNamePreferenceKey],
+    );
+    if (name.isEmpty) {
+      preferences.remove(profileDisplayNamePreferenceKey);
+    } else {
+      preferences[profileDisplayNamePreferenceKey] = name;
+    }
+    final String signature = normalizeProfileSignature(
+      preferences[profileSignaturePreferenceKey],
+    );
+    if (signature.isEmpty) {
+      preferences.remove(profileSignaturePreferenceKey);
+    } else {
+      preferences[profileSignaturePreferenceKey] = signature;
+    }
+    preferences[profileAvatarStylePreferenceKey] =
+        normalizeProfileAvatarStyleId(
+          preferences[profileAvatarStylePreferenceKey],
+        );
+  }
+
+  /// Stages one local profile value and writes the settings section. The
+  /// in-memory value is put back when the write fails, so a failed save never
+  /// looks saved on this screen.
+  Future<void> _writeProfilePreference(String key, String? value) async {
+    final bool hadKey = preferences.containsKey(key);
+    final Object? previous = preferences[key];
+    if (value == null || value.isEmpty) {
+      preferences.remove(key);
+    } else {
+      preferences[key] = value;
+    }
+    try {
+      await _savePreferences();
+    } catch (_) {
+      if (hadKey) {
+        preferences[key] = previous;
+      } else {
+        preferences.remove(key);
+      }
+      rethrow;
+    }
+  }
 
   Future<void> _refresh() {
     if (_disposed || connection == null || _switching || locked) {
@@ -5172,6 +5238,58 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> setReduceMotion(bool value) => _run(() async {
     preferences['reduceMotion'] = value;
     await _savePreferences();
+  });
+
+  /// Saves the local display name. An empty value clears the override and
+  /// returns to the default name; a non-empty value must fit the same bound
+  /// the screen shows.
+  @override
+  Future<void> setProfileDisplayName(String value) => _run(() async {
+    final String trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      await _writeProfilePreference(profileDisplayNamePreferenceKey, null);
+      return;
+    }
+    final String? error = profileDisplayNameError(trimmed);
+    if (error != null) throw FormatException(error);
+    await _writeProfilePreference(
+      profileDisplayNamePreferenceKey,
+      normalizeProfileDisplayName(trimmed),
+    );
+  });
+
+  /// Saves the local signature. An empty value clears the override.
+  @override
+  Future<void> setProfileSignature(String value) => _run(() async {
+    final String trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      await _writeProfilePreference(profileSignaturePreferenceKey, null);
+      return;
+    }
+    final String? error = profileSignatureError(trimmed);
+    if (error != null) throw FormatException(error);
+    await _writeProfilePreference(
+      profileSignaturePreferenceKey,
+      normalizeProfileSignature(trimmed),
+    );
+  });
+
+  /// Saves the chosen built-in avatar style. An empty value restores the
+  /// default style; an unknown id is refused instead of being stored.
+  @override
+  Future<void> setProfileAvatarStyle(String value) => _run(() async {
+    final String id = value.trim();
+    if (id.isEmpty) {
+      await _writeProfilePreference(
+        profileAvatarStylePreferenceKey,
+        ProfileAvatarStyleIds.defaultStyle,
+      );
+      return;
+    }
+    if (!ProfileAvatarStyleIds.isValid(id)) {
+      throw FormatException('未知的头像样式');
+    }
+    await _writeProfilePreference(profileAvatarStylePreferenceKey, id);
   });
 
   @override

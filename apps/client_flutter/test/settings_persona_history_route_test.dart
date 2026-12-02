@@ -179,6 +179,10 @@ Future<void> _open(WidgetTester tester, _Runtime runtime) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  final developer = _key('open-developer-settings');
+  await _show(tester, developer);
+  await tester.tap(developer);
+  await tester.pumpAndSettle();
   await _tap(tester, _key('open-ai-config-write'));
   await _show(tester, _key('help-persona'));
   expect(

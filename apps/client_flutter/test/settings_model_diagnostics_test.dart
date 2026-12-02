@@ -1,6 +1,6 @@
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/features/ai_config/model_diagnostics_screen.dart';
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,7 +55,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: runtime, onBack: () {}),
+          body: DeveloperSettingsScreen(model: runtime),
         ),
       ),
     );
@@ -86,18 +86,18 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('settings exposes the model diagnostics entry beside AI config', (
+  testWidgets('developer page exposes the model diagnostics entry beside AI config', (
     tester,
   ) async {
     await pump(tester);
-    // Both entries live in the same read-only 开发者 group. Scroll to the AI
+    // Both entries live in the same read-only group. Scroll to the AI
     // config entry and assert the diagnostics entry is rendered beside it, so
     // the check does not depend on an exact lazy-list cache window after a
     // second jump (the settings list grows over time).
@@ -131,7 +131,7 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byType(DeveloperSettingsScreen), findsOneWidget);
     },
   );
 

@@ -45,6 +45,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:client_flutter/app/shell_app.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 
 import '../../test/ui_test.dart' show TestShellModel;
 import 'ui_redesign_v2_sample_data.dart';
@@ -129,9 +130,10 @@ final List<CaptureScenario> captureScenarios = [
     () => CaptureModel(),
     (tester, _) => openSettings(tester),
   ),
-  // Settings scrolled to 我的 AI, which lists the own AI 小鲸.
+  // The AI destination, which now owns the own-AI list and chat controls that
+  // used to sit at the bottom of Settings.
   CaptureScenario('settings-own-ai', () => CaptureModel(), (tester, _) async {
-    await openSettings(tester);
+    await openTab(tester, 'AI');
     await scrollTo(tester, find.text('我的 AI'), '我的 AI', top: true);
   }),
   // The other tabs, opened from the navigation bar (phone) or rail (wide).
@@ -167,17 +169,19 @@ final List<CaptureScenario> captureScenarios = [
   CaptureScenario(
     'voice-calls',
     () => CaptureModel(),
-    (tester, _) => openFromSettings(tester, 'open-voice-call-list', '语音通话列表'),
+    (tester, _) =>
+        openFromDeveloper(tester, 'open-voice-call-list', '语音通话列表'),
   ),
   CaptureScenario(
     'ai-config-check',
     () => CaptureModel(),
-    (tester, _) => openFromSettings(tester, 'open-ai-config', 'AI 运行配置体检'),
+    (tester, _) => openFromDeveloper(tester, 'open-ai-config', 'AI 运行配置体检'),
   ),
   CaptureScenario(
     'ai-config-edit',
     () => CaptureModel(),
-    (tester, _) => openFromSettings(tester, 'open-ai-config-write', 'AI 运行配置'),
+    (tester, _) =>
+        openFromDeveloper(tester, 'open-ai-config-write', 'AI 运行配置'),
   ),
   // States with data. CaptureModel has no host connection, so on 0300369 the
   // shell wires no loaders into these pages. Each -data scenario pushes the
@@ -427,6 +431,43 @@ Future<void> openFromSettings(
   String title,
 ) async {
   await openSettings(tester);
+  final entry = find.byWidgetPredicate(
+    (widget) =>
+        widget.key == ValueKey(key) || (widget is Text && widget.data == title),
+    description: 'key $key or text $title',
+  );
+  if (!await scrollTo(tester, entry, title)) return;
+  await tester.tap(entry.first, warnIfMissed: false);
+  await _settle(tester);
+  final pushed = tester
+      .stateList<NavigatorState>(find.byType(Navigator))
+      .any((navigator) => navigator.canPop());
+  if (!pushed) debugPrint('CAPTURE_WARN tapping $title pushed no page');
+}
+
+/// Opens settings and then the pushed developer page, which now owns the
+/// diagnostic and AI-configuration entries. Prints CAPTURE_WARN when the row
+/// is missing or opens nothing.
+Future<void> openDeveloperSettings(WidgetTester tester) async {
+  await openSettings(tester);
+  final row = find.byKey(const Key('open-developer-settings'));
+  if (!await scrollTo(tester, row, '开发者工具')) return;
+  await tester.tap(row.first, warnIfMissed: false);
+  await _settle(tester);
+  if (find.byType(DeveloperSettingsScreen).evaluate().isEmpty) {
+    debugPrint('CAPTURE_WARN the developer row opened no page');
+  }
+}
+
+/// Opens the developer page, scrolls to the entry with key [key] (or else the
+/// text [title]) and taps it. Prints CAPTURE_WARN when the entry is missing or
+/// the tap pushed no page.
+Future<void> openFromDeveloper(
+  WidgetTester tester,
+  String key,
+  String title,
+) async {
+  await openDeveloperSettings(tester);
   final entry = find.byWidgetPredicate(
     (widget) =>
         widget.key == ValueKey(key) || (widget is Text && widget.data == title),

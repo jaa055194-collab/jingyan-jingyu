@@ -115,6 +115,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('开发者'), findsOneWidget);
 
+    // The search entry now lives on the pushed developer page; open it through
+    // the single 开发者 row.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-developer-settings')),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-developer-settings')));
+    await tester.pumpAndSettle();
+
     // Scroll to a fixed anchor so Before and After share one UI state: the
     // entry under test is fully visible and the read-only group is on screen.
     final entry = find.byKey(const Key('open-message-search'));

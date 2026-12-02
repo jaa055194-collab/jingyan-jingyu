@@ -275,24 +275,40 @@ void main() {
 
     if (stage == 'settings') {
       // 同场景：设置页同一条目区域。Before 是旧只读「语音音色」
-      // (`open-voice-profile`)；After 是「音色工作台」(`open-voice-workbench`)。
+      // (`open-voice-profile`)；After 是「音色工作台」(`open-voice-workbench`)，
+      // 后者已移入设置页的「开发者」子页。
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      final entry = find.byKey(
-        Key(mode == 'after' ? 'open-voice-workbench' : 'open-voice-profile'),
-      );
-      // 设置页是懒构建长列表：先滚动到目标条目（两侧用同一目标/滚动步长），
-      // 再把条目放进视口固定位置后截图。
       final settingsScroll = find
           .descendant(
             of: find.byType(SettingsScreen),
             matching: find.byType(Scrollable),
           )
           .first;
+      if (mode == 'after') {
+        final developer = find.byKey(const Key('open-developer-settings'));
+        await tester.scrollUntilVisible(
+          developer,
+          240,
+          scrollable: settingsScroll,
+          maxScrolls: 120,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(developer);
+        await tester.pumpAndSettle();
+      }
+      final entry = find.byKey(
+        Key(mode == 'after' ? 'open-voice-workbench' : 'open-voice-profile'),
+      );
+      // 懒构建长列表：先滚动到目标条目（两侧用同一目标/滚动步长），
+      // 再把条目放进视口固定位置后截图。After 在开发者子页内滚动。
+      final entryScroll = mode == 'after'
+          ? find.byType(Scrollable).first
+          : settingsScroll;
       await tester.scrollUntilVisible(
         entry,
         240,
-        scrollable: settingsScroll,
+        scrollable: entryScroll,
         maxScrolls: 120,
       );
       await tester.pumpAndSettle();

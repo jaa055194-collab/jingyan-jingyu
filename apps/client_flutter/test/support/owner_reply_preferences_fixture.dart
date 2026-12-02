@@ -234,6 +234,15 @@ Future<void> openPreferencesEditor(
   await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  final developer = preferenceKey('open-developer-settings');
+  await tester.scrollUntilVisible(
+    developer,
+    280,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(developer);
+  await tester.pumpAndSettle();
   final open = preferenceKey('open-ai-config-write');
   await tester.scrollUntilVisible(
     open,

@@ -1,10 +1,12 @@
-import 'package:client_flutter/features/settings/settings_screen.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/ai_hub/ai_hub_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_test.dart' show TestShellModel;
 
+/// The own-AI create/refresh/remove controls moved from Settings to the AI
+/// page; the keys and session guards stayed the same.
 class _Model extends TestShellModel {
   _Model() {
     connectedAccountId = 'alice';
@@ -46,26 +48,29 @@ class _Model extends TestShellModel {
   }
 }
 
+Future<void> _pumpHub(WidgetTester tester, _Model model) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: ListenableBuilder(
+        listenable: model,
+        builder: (_, _) => Scaffold(body: AiHubScreen(model: model)),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> reveal(WidgetTester tester, Key key) async {
   await tester.scrollUntilVisible(find.byKey(key), 300);
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('settings owns AI create refresh and canonical account ID', (
+  testWidgets('the AI page owns create refresh and the canonical account ID', (
     tester,
   ) async {
     final model = _Model();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ListenableBuilder(
-          listenable: model,
-          builder: (_, _) => Scaffold(
-            body: SettingsScreen(model: model, onBack: () {}),
-          ),
-        ),
-      ),
-    );
+    await _pumpHub(tester, model);
     await reveal(tester, const Key('own-ai-refresh'));
     await tester.tap(find.byKey(const Key('own-ai-refresh')));
     await tester.pumpAndSettle();
@@ -78,22 +83,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(model.names, ['Nora']);
     expect(find.text('canonical-ai'), findsOneWidget);
-    expect(find.textContaining('回复仍需宿主配置'), findsWidgets);
+    expect(find.textContaining('预览形象、私聊'), findsOneWidget);
   });
   testWidgets(
     'confirmed creation closes dialog when list refresh is temporarily unauthorized',
     (tester) async {
       final model = _Model()..failAfterConfirmedCreate = true;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ListenableBuilder(
-            listenable: model,
-            builder: (_, _) => Scaffold(
-              body: SettingsScreen(model: model, onBack: () {}),
-            ),
-          ),
-        ),
-      );
+      await _pumpHub(tester, model);
       await reveal(tester, const Key('own-ai-create'));
       await tester.tap(find.byKey(const Key('own-ai-create')));
       await tester.pumpAndSettle();
@@ -102,7 +98,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(model.names, ['Nora']);
       expect(find.byKey(const Key('own-ai-name')), findsNothing);
-      expect(find.textContaining('canonical-ai'), findsOneWidget);
+      expect(find.textContaining('canonical-ai'), findsWidgets);
     },
   );
 
@@ -110,16 +106,7 @@ void main() {
     'same account new session context shields stale private creation input',
     (tester) async {
       final model = _Model();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ListenableBuilder(
-            listenable: model,
-            builder: (_, _) => Scaffold(
-              body: SettingsScreen(model: model, onBack: () {}),
-            ),
-          ),
-        ),
-      );
+      await _pumpHub(tester, model);
       await reveal(tester, const Key('own-ai-create'));
       await tester.tap(find.byKey(const Key('own-ai-create')));
       await tester.pumpAndSettle();
@@ -135,36 +122,23 @@ void main() {
       expect(model.names, isEmpty);
     },
   );
-  testWidgets(
-    'own AI creation dialog cancels invalid names and shields on logout',
-    (tester) async {
-      final model = _Model();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ListenableBuilder(
-            listenable: model,
-            builder: (_, _) => Scaffold(
-              body: SettingsScreen(model: model, onBack: () {}),
-            ),
-          ),
-        ),
-      );
-      await reveal(tester, const Key('own-ai-create'));
-      await tester.tap(find.byKey(const Key('own-ai-create')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('own-ai-confirm')));
-      await tester.pumpAndSettle();
-      expect(model.names, isEmpty);
-      await tester.enterText(
-        find.byKey(const Key('own-ai-name')),
-        'private-name',
-      );
-      model.connectedAccountId = null;
-      model.notifyListeners();
-      await tester.pumpAndSettle();
-      expect(find.text('private-name'), findsNothing);
-      expect(find.byKey(const Key('own-ai-name')), findsNothing);
-      expect(model.names, isEmpty);
-    },
-  );
+  testWidgets('own AI creation dialog cancels invalid names and shields on logout', (
+    tester,
+  ) async {
+    final model = _Model();
+    await _pumpHub(tester, model);
+    await reveal(tester, const Key('own-ai-create'));
+    await tester.tap(find.byKey(const Key('own-ai-create')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('own-ai-confirm')));
+    await tester.pumpAndSettle();
+    expect(model.names, isEmpty);
+    await tester.enterText(find.byKey(const Key('own-ai-name')), 'private-name');
+    model.connectedAccountId = null;
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('private-name'), findsNothing);
+    expect(find.byKey(const Key('own-ai-name')), findsNothing);
+    expect(model.names, isEmpty);
+  });
 }

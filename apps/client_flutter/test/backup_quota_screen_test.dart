@@ -1,5 +1,6 @@
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/features/lifecycle/backup_quota_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/lifecycle_api.dart';
@@ -78,13 +79,13 @@ void main() {
     expect(find.textContaining('不会自动重试'), findsOneWidget);
   });
 
-  testWidgets('settings developer entry opens the read-only lifecycle screen', (
+  testWidgets('developer page entry opens the read-only lifecycle screen', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );

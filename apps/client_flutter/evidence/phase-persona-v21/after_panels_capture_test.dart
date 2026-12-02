@@ -329,6 +329,11 @@ Future<GlobalKey> _pumpApp(WidgetTester tester, _AfterConnection host) async {
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  // The model/AI-configuration entries now live on the pushed developer page.
+  final developer = find.byKey(const Key('open-developer-settings'));
+  await _scrollTo(tester, find.byType(Scrollable).first, developer);
+  await tester.tap(developer);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _scrollTo(

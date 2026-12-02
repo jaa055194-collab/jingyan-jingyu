@@ -1,6 +1,6 @@
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/features/search/search_screen.dart';
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,7 +65,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: runtime, onBack: () {}),
+          body: DeveloperSettingsScreen(model: runtime),
         ),
       ),
     );
@@ -96,19 +96,18 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('settings exposes exactly one global message search entry', (
+  testWidgets('developer page exposes exactly one global message search entry', (
     tester,
   ) async {
     await pump(tester);
     final entry = find.byKey(const Key('open-message-search'));
-    expect(entry, findsNothing, reason: 'below the initial viewport');
     await tester.scrollUntilVisible(entry, 300);
     await tester.pumpAndSettle();
     expect(entry, findsOneWidget);
@@ -135,6 +134,6 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(DeveloperSettingsScreen), findsOneWidget);
   });
 }

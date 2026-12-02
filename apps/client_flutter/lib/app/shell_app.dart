@@ -16,6 +16,9 @@ import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
+import '../features/ai_hub/ai_hub_screen.dart';
+import '../features/profile/profile_avatar.dart';
+import '../features/profile/profile_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/world/offline_home.dart';
 import '../features/world/street3d_android_surface.dart';
@@ -152,9 +155,12 @@ class _ShellHomeState extends State<_ShellHome> {
   bool mobileChat = false;
   int _chatOpenRevision = 0;
   int _avatarRevision = 0;
-  static const labels = ['聊天', '联系人', '动态', '收件箱', '世界'];
+  // Destinations: chat, the AI page, contacts, moments, inbox, world. The AI
+  // page owns its own labels when a plugin replaces the shell navigation.
+  static const labels = ['聊天', 'AI', '联系人', '动态', '收件箱', '世界'];
   static const icons = [
     Icons.chat_bubble_outline,
+    Icons.smart_toy_outlined,
     Icons.people_outline,
     Icons.photo_library_outlined,
     Icons.inbox_outlined,
@@ -162,6 +168,7 @@ class _ShellHomeState extends State<_ShellHome> {
   ];
   static const iconsSelected = [
     Icons.chat_bubble,
+    Icons.smart_toy,
     Icons.people,
     Icons.photo_library,
     Icons.inbox,
@@ -216,7 +223,7 @@ class _ShellHomeState extends State<_ShellHome> {
           !source.mounted ||
           !route.isCurrent ||
           navigation.generation != intent ||
-          !settings ||
+          !(settings || destination == 1) ||
           !identical(widget.model, model) ||
           !model.authenticated ||
           model.locked ||
@@ -272,6 +279,15 @@ class _ShellHomeState extends State<_ShellHome> {
     } finally {
       if (mounted) setState(() => _openingOwnAiAccount = null);
     }
+  }
+
+  /// Opens the personal page (avatar, local name and signature) as a normal
+  /// route above the shell, from the title-bar avatar or the settings card.
+  void openProfile() {
+    final model = widget.model;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ProfileScreen(model: model)),
+    );
   }
 
   void openWorldSetup() {
@@ -359,7 +375,7 @@ class _ShellHomeState extends State<_ShellHome> {
           revision: _avatarRevision,
           vrmFallback: true,
           onOpenWorld: () => setState(() {
-            destination = 4;
+            destination = 5;
             settings = false;
             mobileChat = false;
           }),
@@ -369,6 +385,24 @@ class _ShellHomeState extends State<_ShellHome> {
   void _onAvatarEnabled() {
     if (!mounted) return;
     setState(() => _avatarRevision++);
+  }
+
+  /// The AI page owns no route of its own: it reuses the runtime's own-AI
+  /// reads/writes, the Android private-chat route and the AI configuration
+  /// editor. It is only built while its destination is current, so leaving the
+  /// page removes its session-guarded state.
+  Widget aiHub() {
+    return AiHubScreen(
+      model: widget.model,
+      onOpenOwnAiChat: openOwnAiChat,
+      checkingOwnAiAccount: _openingOwnAiAccount,
+      avatarRevision: _avatarRevision,
+      onOpenWorld: () => setState(() {
+        destination = 5;
+        settings = false;
+        mobileChat = false;
+      }),
+    );
   }
 
   Widget world() {
@@ -520,7 +554,7 @@ class _ShellHomeState extends State<_ShellHome> {
       final lockEpoch = model.ownAiDirectContext;
       if (!mounted ||
           !identical(widget.model, model) ||
-          destination != 1 ||
+          destination != 2 ||
           settings ||
           !model.authenticated ||
           model.locked ||
@@ -584,15 +618,16 @@ class _ShellHomeState extends State<_ShellHome> {
   }
 
   Widget empty() {
-    const titles = ['', '暂无联系人', '暂无动态', '暂无通知', '世界尚未开放'];
+    const titles = ['', '暂无 AI', '暂无联系人', '暂无动态', '暂无通知', '世界尚未开放'];
     const details = [
       '',
+      '宿主尚未提供 AI 数据。',
       '宿主尚未提供联系人数据。',
       '宿主尚未提供动态内容。',
       '新的邀请和通知将在这里显示。',
       '宿主接入世界服务后可在这里进入。',
     ];
-    const moduleIds = {1: 'contacts', 2: 'moments', 3: 'inbox'};
+    const moduleIds = {2: 'contacts', 3: 'moments', 4: 'inbox'};
     final module = findModule(moduleIds[destination] ?? '');
     return Center(
       child: Padding(
@@ -622,7 +657,7 @@ class _ShellHomeState extends State<_ShellHome> {
   }
 
   int? _noticeViewGeneration() =>
-      mounted && !settings && (destination == 1 || destination == 3)
+      mounted && !settings && (destination == 2 || destination == 4)
       ? widget.navigation.generation
       : null;
 
@@ -731,16 +766,17 @@ class _ShellHomeState extends State<_ShellHome> {
                 widget.navigation.advance();
                 settings = false;
               }),
-              onOpenOwnAiChat: openOwnAiChat,
-              checkingOwnAiAccount: _openingOwnAiAccount,
+              onOpenProfile: openProfile,
             )
-          : destination == 4
+          : destination == 5
           ? world()
           : destination == 1
-          ? contacts()
+          ? aiHub()
           : destination == 2
-          ? moments()
+          ? contacts()
           : destination == 3
+          ? moments()
+          : destination == 4
           ? inbox()
           : destination != 0
           ? empty()
@@ -797,6 +833,18 @@ class _ShellHomeState extends State<_ShellHome> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              IconButton(
+                key: const Key('shell-open-profile'),
+                tooltip: '个人资料',
+                onPressed: openProfile,
+                icon: ProfileAvatar(
+                  styleId: model.profileAvatarStyle,
+                  label: model.profileDisplayName.isEmpty
+                      ? (model.connectedAccountId ?? '我')
+                      : model.profileDisplayName,
+                  size: 28,
                 ),
               ),
               IconButton(
