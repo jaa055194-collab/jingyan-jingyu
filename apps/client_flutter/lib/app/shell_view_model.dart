@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../features/inbox/foreground_message_activity.dart';
+import '../features/profile/profile_preferences.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
 import '../net/flash_photo_api.dart';
@@ -91,6 +92,17 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get autoStart;
   ThemeMode get themeMode;
   double get fontScale;
+
+  /// This device's local profile customisation. The host has no profile or
+  /// avatar API yet, so these values never come from or sync to the host.
+  ///
+  /// Empty [profileDisplayName]/[profileSignature] mean "no local override";
+  /// the profile screen falls back to the connected account id or 「我」.
+  String get profileDisplayName => '';
+  String get profileSignature => '';
+
+  /// Built-in avatar style id; [ProfileAvatarStyleIds.defaultStyle] when unset.
+  String get profileAvatarStyle => ProfileAvatarStyleIds.defaultStyle;
 
   /// Reduce-motion preference; when true the shell also turns off Material's
   /// own animations.
@@ -325,6 +337,14 @@ abstract class ShellViewModel extends ChangeNotifier {
   Future<void> setAutoStart(bool value);
   Future<void> setThemeMode(ThemeMode value);
   Future<void> setFontScale(double value);
+
+  /// Saves the local-only profile fields to this device. Empty values clear
+  /// the override and return to the default; the runtime validates and bounds
+  /// what it stores. These setters never talk to the host.
+  Future<void> setProfileDisplayName(String value) async {}
+  Future<void> setProfileSignature(String value) async {}
+  Future<void> setProfileAvatarStyle(String value) async {}
+
   void clearError();
 }
 
