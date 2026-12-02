@@ -25,6 +25,7 @@ import '../lifecycle/backup_quota_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
+import '../profile/profile_avatar.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
 import 'owner_rule_greeting_settings_panel.dart';
@@ -357,6 +358,7 @@ class SettingsScreen extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final account = model.connectedAccountId;
     final onOpenProfile = this.onOpenProfile;
+    final localName = model.profileDisplayName.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: JySpace.sm),
       child: JySlab(
@@ -367,7 +369,10 @@ class SettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(JySpace.lg),
           child: Row(
             children: [
-              JyAvatar(label: account ?? '?'),
+              ProfileAvatar(
+                styleId: model.profileAvatarStyle,
+                label: localName.isEmpty ? (account ?? '?') : localName,
+              ),
               const SizedBox(width: JySpace.md),
               Expanded(
                 child: Column(
@@ -375,7 +380,7 @@ class SettingsScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      account ?? '未登录',
+                      localName.isEmpty ? (account ?? '未登录') : localName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: text.titleMedium?.copyWith(color: palette.text1),
