@@ -32,6 +32,13 @@
 - 上游：<https://github.com/dint-dev/cryptography>
 - 用途：插件发布者 detached Ed25519 签名的验签；签名绑定实际加载的 bundle id/version 与归档 sha256，信任键、撤销与有效期由调用方注入，不进行联网密钥发现。
 
+### pointycastle
+
+- 版本：3.9.1（宿主直接依赖，约束 `^3.9.1`）
+- 许可证：MIT
+- 上游：<https://github.com/bcgit/pc-dart>
+- 用途：宿主存储的跨平台 AES-256-GCM（Linux/其它 POSIX 上没有 Windows BCrypt 时的纯 Dart 实现）与迁移/备份包的 PBKDF2-HMAC-SHA256 派生；密文格式与 Windows BCrypt 实现一致。
+
 ### jingyu_llama_android / llama.cpp
 
 - 实现：仓库内 `packages/jingyu_llama_android` 的自有 Dart FFI/C++ 薄封装，Android ARM64 / API 26+；不使用第三方插件的 `jni_wrapper.cpp`。
