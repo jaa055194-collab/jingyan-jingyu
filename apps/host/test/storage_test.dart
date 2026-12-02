@@ -314,10 +314,10 @@ INSERT INTO missing VALUES (1);
   test(
     'M01-6 encrypted DEK survives restart and corrupt envelope fails closed',
     () async {
-      final keyFile = File('${dir.path}/kek.dpapi');
+      final keyBase = '${dir.path}/host-key';
       final storage = StorageModule(
         databasePath: path,
-        keyProvider: DpapiKeyProvider(path: keyFile.path),
+        keyProvider: defaultKeyProvider(keyBase),
       );
       await storage.start();
       final cipher = storage.cipher;
@@ -332,7 +332,7 @@ INSERT INTO missing VALUES (1);
       await storage.stop();
       final again = StorageModule(
         databasePath: path,
-        keyProvider: DpapiKeyProvider(path: keyFile.path),
+        keyProvider: defaultKeyProvider(keyBase),
       );
       await again.start();
       expect(
@@ -346,7 +346,7 @@ INSERT INTO missing VALUES (1);
       await again.stop();
       final bad = StorageModule(
         databasePath: path,
-        keyProvider: DpapiKeyProvider(path: keyFile.path),
+        keyProvider: defaultKeyProvider(keyBase),
       );
       await expectLater(bad.start(), throwsA(anything));
       await bad.stop();

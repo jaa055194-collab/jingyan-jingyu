@@ -116,3 +116,13 @@ dart run tool/voice_smoke.dart --data-dir $data
 旧桌面一键启动/浏览器状态页可以保留，但要把它配置的 `hostLauncher` 指向当前宿主包，并继续沿用原数据目录。只升级 Android、继续运行第一期旧宿主快照，不会自动获得后续语音、群工具、朋友圈、陪伴和便利贴能力。重写前的非 Dart 旧栈不在兼容范围内。
 
 当前宿主可用 `GET /api/v1/host/compatibility` 匿名核对协议版本和已装配模块。旧宿主升级步骤、模块对照、HTTPS 要求及语音/图片/视频压力边界见[宿主与 Android 兼容性](host-android-compatibility.md)。
+
+## 7. Linux 部署（阿里云轻量 2C2G 等）
+
+宿主也可以运行在 Linux（Alibaba Cloud Linux 3、Ubuntu 22.04/24.04 等 systemd 发行版）：`apps/host` 用 Dart 运行，数据目录与 Windows 相同，但 KEK 改为 0600 的 POSIX 文件（不再使用 DPAPI），因此**不能只复制 `host.sqlite.kek`**，换平台/换机请用加密迁移包（`tool/host_migrate.dart export/import`）迁移数据与密钥。
+
+- 完整步骤（安装 Dart、systemd 服务、首次初始化、防火墙最小放行、域名/TLS、ICP 备案、备份 timer、迁移与回滚、验收清单、2C2G 资源注意）：见 [Linux 部署运维手册](linux-deployment.md)。
+- 一键安装脚本：`sudo bash tool/install_host_linux.sh [--skip-service] [--prefix ...] [--data-dir ...]`；备份 timer 示例在 `tool/systemd/`。
+- Linux 包检查与真实宿主冒烟由 CI 的 `linux-host`（`ubuntu-latest`）执行：`bash tool/check_linux.sh`；本机 Linux 可用 `bash tool/linux_host_smoke.sh` 复核。
+- 客户端的安全规则不变：只接受同机环回 HTTP 或受信证书的 HTTPS；公网 IP 直连（`http://<IP>:8787` 或自签 `https://<IP>`）会被拒绝。
+- Windows 专属的停机恢复工具 `apps/host/tool/age_sqlite_recovery.dart` 在 Linux 不适用；Linux 请使用 `host_migrate.dart`。
