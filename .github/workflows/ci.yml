@@ -20,3 +20,32 @@ jobs:
       - name: Run package checks
         shell: pwsh
         run: pwsh -ExecutionPolicy Bypass -File tool/check.ps1
+
+  # Linux 宿主覆盖：与 windows 的 check job 并列，不替代它。
+  # 运行宿主相关四个包的 pub get / analyze --fatal-infos / test，
+  # 再用临时数据目录启动真实宿主做冒烟测试（健康检查、KEK 权限、重启一致性）。
+  linux-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      # apps/host 通过 sqlite3 Dart 包加载系统 libsqlite3；冒烟测试优先用 sqlite3 CLI 断言。
+      - name: Ensure SQLite runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! { ldconfig -p 2>/dev/null || true; } | grep -q 'libsqlite3\.so'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libsqlite3-0
+          fi
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends sqlite3
+          fi
+          sqlite3 --version
+      - name: Run Linux package checks and host smoke test
+        shell: bash
+        run: bash tool/check_linux.sh
