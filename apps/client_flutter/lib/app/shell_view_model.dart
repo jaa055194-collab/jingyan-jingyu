@@ -9,6 +9,7 @@ import '../net/favorites_api.dart' show FavoriteSaveOutcome;
 import '../net/message_operations_api.dart'
     show MessageWriteOutcome, MessageWriteCancelled;
 import '../net/message_reactions_api.dart';
+import '../net/mood_api.dart';
 import '../net/scheduled_messages_scope.dart';
 
 /// UI-only contract. The runtime owns persistence, network and platform access.
@@ -62,6 +63,18 @@ abstract class ShellViewModel extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The AI whose canonical owner-direct chat is [conversationId], or null.
+  /// The runtime overrides this with its live ownership/session proof; the
+  /// default resolves nothing, so older view-model doubles stay source-
+  /// compatible and never fabricate a canonical chat.
+  String? stickyAiForConversation(String conversationId) => null;
+
+  /// CR-04 mood weather client for the canonical owner↔own-AI chat. Present
+  /// only while the runtime's session is authenticated, online, unlocked and
+  /// the account is one of the current owner's enabled AI accounts; the
+  /// default returns null so no entry is offered when it cannot be honest.
+  MoodApi? moodApiFor(String aiAccountId) => null;
 
   String? get selectedConversationId;
   List<ShellConversation> get conversations;

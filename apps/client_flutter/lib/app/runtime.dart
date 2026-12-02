@@ -39,6 +39,7 @@ import '../net/group_api.dart';
 import '../net/message_operations_api.dart';
 import '../net/message_reactions_api.dart';
 import '../net/moments_api.dart';
+import '../net/mood_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/scheduled_messages_scope.dart';
@@ -459,6 +460,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return StickyApi(session);
   }
 
+  /// CR-04 mood weather client for the canonical owner↔own-AI chat. It uses
+  /// the same session gate as [stickyApiFor] (authenticated, online, unlocked,
+  /// not switching, and the account is one of the owner's enabled AIs), so a
+  /// lock/logout/offline/account change removes the strip instead of leaving a
+  /// stale card.
+  @override
+  MoodApi? moodApiFor(String aiAccountId) {
+    final session = connection;
+    if (session == null || !_offlineOnline || !_activeOwnAi(aiAccountId)) {
+      return null;
+    }
+    return MoodApi(session);
+  }
+
   /// The AI whose canonical owner-direct chat is [conversationId], or null.
   /// Group chats, disabled AIs and other people's AI never resolve.
   /// Explicit CR-12 route/screen session predicate. It includes authentication,
@@ -479,6 +494,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       ownAiSessionContext == expectedContext &&
       _activeOwnAi(aiAccountId);
 
+  @override
   String? stickyAiForConversation(String conversationId) {
     if (!_controllersReady ||
         !authenticated ||
