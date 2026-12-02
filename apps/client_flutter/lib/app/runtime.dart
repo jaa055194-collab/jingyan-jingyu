@@ -18,9 +18,11 @@ import '../data/android_private_ai_vault.dart';
 import '../data/offline_sticky_repository.dart';
 import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
+import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../features/moments/moments_offline.dart';
+import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/world/world_offline.dart';
@@ -175,6 +177,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   ///
   /// ```text
   /// <appData>/plugins/state.json                       # PluginManagerState
+  /// <appData>/plugins/trust.json                       # 发布者信任配置（跨启动）
   /// <appData>/plugins/packages/<sha256>.jingyu-plugin  # 已安装包字节
   /// <appData>/plugins/market/market.json               # 私有市场状态
   /// <appData>/plugins/market/<sha256>.jingyu-plugin    # 市场包字节
@@ -213,6 +216,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           '${pluginsRoot.path}${Platform.pathSeparator}runtime',
         ),
         platform: platform,
+      ),
+      // Agent/MCP 生产激活：只激活已启用的本地插件；可信 Host 工厂表由应用
+      // 编译期提供（当前没有内置 Dart 扩展，MCP 走本地声明的 HTTP 传输）。
+      activationFactory: (onChanged) => createPluginActivationService(
+        manager: manager,
+        packages: packageFiles,
+        platform: platform,
+        onChanged: (_) => onChanged(),
+      ),
+      trustStore: JsonFilePluginTrustStore(
+        File('${pluginsRoot.path}${Platform.pathSeparator}trust.json'),
       ),
     );
     _pluginController = controller;

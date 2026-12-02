@@ -1,11 +1,11 @@
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
-import 'package:jingyu_plugin_runtime/plugin_signature.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ui/ui.dart';
 import 'plugin_controller.dart';
 import 'plugin_inspected_install_sheet.dart';
+import 'plugin_trust_section.dart';
 
 class PluginRemoteMarketPane extends StatefulWidget {
   const PluginRemoteMarketPane({super.key, required this.controller});
@@ -228,23 +228,7 @@ class _PluginRemoteMarketPaneState extends State<PluginRemoteMarketPane> {
   }
 
   Future<void> _configureTrust() async {
-    final saved = await showJyDialog<_TrustConfiguration>(
-      context: context,
-      builder: (_) => const _TrustDialog(),
-    );
-    if (saved == null || !mounted) return;
-    try {
-      widget.controller.configureTrust(
-        trustedKeys: _keys(saved.publicKeys)
-            .map((bytes) => TrustedPublisherKey(publicKeyBytes: bytes)),
-        revokedKeyIds: _lines(saved.revokedKeyIds).toSet(),
-        requireSignatures: saved.required,
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('信任配置无效：$error')));
-    }
+    await showPluginTrustDialog(context: context, view: widget.controller);
   }
 }
 
@@ -288,78 +272,6 @@ class _RemoteIndexDialogState extends State<_RemoteIndexDialog> {
         key: const Key('plugin-remote-enable'),
         onPressed: () => Navigator.of(context).pop(_input.text.trim()),
         child: const Text('启用并连接'),
-      ),
-    ],
-  );
-}
-
-class _TrustConfiguration {
-  const _TrustConfiguration(this.publicKeys, this.revokedKeyIds, this.required);
-  final String publicKeys;
-  final String revokedKeyIds;
-  final bool required;
-}
-
-class _TrustDialog extends StatefulWidget {
-  const _TrustDialog();
-
-  @override
-  State<_TrustDialog> createState() => _TrustDialogState();
-}
-
-class _TrustDialogState extends State<_TrustDialog> {
-  final _keys = TextEditingController();
-  final _revoked = TextEditingController();
-  var _required = false;
-
-  @override
-  void dispose() {
-    _keys.dispose();
-    _revoked.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('发布者信任设置（仅本次会话）'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('只添加你独立核实的 Ed25519 原始公钥。此处不接收或保存私钥；市场公钥不会自动成为信任。'),
-          TextField(
-            key: const Key('plugin-trusted-keys'),
-            controller: _keys,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: '公钥 hex（每行一个，32 字节）'),
-          ),
-          TextField(
-            key: const Key('plugin-revoked-keys'),
-            controller: _revoked,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: '撤销 keyId（每行一个，可选）'),
-          ),
-          CheckboxListTile(
-            key: const Key('plugin-require-signatures'),
-            value: _required,
-            onChanged: (value) => setState(() => _required = value ?? false),
-            title: const Text('要求后续安装均有有效签名'),
-            subtitle: const Text('默认允许明确未签名包；失败的签名不会降级。'),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        key: const Key('plugin-save-trust'),
-        onPressed: () =>
-            Navigator.of(context)
-                .pop(_TrustConfiguration(_keys.text, _revoked.text, _required)),
-        child: const Text('保存本次信任配置'),
       ),
     ],
   );
@@ -415,21 +327,3 @@ class _RemoteRow extends StatelessWidget {
     );
   }
 }
-
-List<String> _lines(String input) => input
-    .split(RegExp(r'[\s,]+'))
-    .map((line) => line.trim())
-    .where((line) => line.isNotEmpty)
-    .toList();
-
-List<int> _hex(String input) {
-  if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(input)) {
-    throw const FormatException('公钥必须是 64 位 hex（32 字节）');
-  }
-  return List<int>.generate(
-    32,
-    (index) => int.parse(input.substring(index * 2, index * 2 + 2), radix: 16),
-  );
-}
-
-List<List<int>> _keys(String input) => _lines(input).map(_hex).toList();
