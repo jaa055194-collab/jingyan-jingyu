@@ -38,6 +38,27 @@ Future<void> _tapAndWait(WidgetTester tester, Finder from, Finder to) async {
   await tester.pumpAndSettle();
 }
 
+/// A narrow chat header collapses low-frequency entries into the 更多 menu.
+/// Open that menu so the same explicit action stays reachable at every width.
+Future<void> _showHeaderEntry(WidgetTester tester, Key key) async {
+  final entry = find.byKey(key);
+  if (entry.hitTestable().evaluate().isNotEmpty) return;
+  final more = find.byKey(const Key('chat-more-actions'));
+  if (more.evaluate().isEmpty) return;
+  await tester.tap(more);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _showPinsEntry(WidgetTester tester) async {
+  await _showHeaderEntry(tester, const Key('open-chat-pins'));
+  expect(_openPins.hitTestable(), findsOneWidget);
+}
+
+Future<void> _openPinsAndWait(WidgetTester tester, Finder target) async {
+  await _showPinsEntry(tester);
+  await _tapAndWait(tester, _openPins, target);
+}
+
 Future<void> _showChat(
   WidgetTester t,
   ClientRuntime runtime, {
@@ -108,7 +129,7 @@ void main() {
       runtime.shell.lastSeqFor(pinsChat),
       runtime.shell.readSeqFor(pinsChat),
     );
-    await _tapAndWait(t, _openPins, _pin(peerMessage));
+    await _openPinsAndWait(t, _pin(peerMessage));
     expect(fixture.reads, 1);
     expect(
       find.descendant(of: _pin(peerMessage), matching: find.text(peerText)),
@@ -149,7 +170,7 @@ void main() {
       ]);
       await t.tap(find.byKey(const Key('close-chat-pins')));
       await t.pumpAndSettle();
-      await _tapAndWait(t, _openPins, _pin(ownMessage));
+      await _openPinsAndWait(t, _pin(ownMessage));
       await t.tap(find.byKey(const Key('close-chat-pins')));
       await t.pumpAndSettle();
       await _manage(t, ownMessage);
@@ -166,7 +187,7 @@ void main() {
       expect(fixture.writes.length, 2);
       await t.tap(find.byKey(const Key('close-chat-pins')));
       await t.pumpAndSettle();
-      await _tapAndWait(t, _openPins, _pin(peerMessage));
+      await _openPinsAndWait(t, _pin(peerMessage));
       expect(_pin(ownMessage), findsNothing);
     },
   );
@@ -176,7 +197,7 @@ void main() {
     (t) async {
       fixture.listStatus = 503;
       await _showChat(t, runtime);
-      await _tapAndWait(t, _openPins, _readFailure);
+      await _openPinsAndWait(t, _readFailure);
       expect(_empty, findsNothing);
       expect(fixture.reads, 1);
       expect(fixture.writes, isEmpty);
@@ -199,7 +220,7 @@ void main() {
     await t.runAsync(runtime.refreshConversations);
     await t.pumpAndSettle();
     expect(runtime.online, isTrue);
-    await _tapAndWait(t, _openPins, _pin(peerMessage));
+    await _openPinsAndWait(t, _pin(peerMessage));
     expect(fixture.reads, 1);
   });
 
@@ -211,6 +232,7 @@ void main() {
       await t.runAsync(runtime.refreshConversations);
       await t.pumpAndSettle();
       expect(runtime.online, isFalse);
+      await _showPinsEntry(t);
       await t.tap(_openPins);
       await t.pumpAndSettle();
       expect(find.text('连接宿主后才能查看或修改置顶。'), findsOneWidget);
@@ -251,11 +273,12 @@ void main() {
       t,
     ) async {
       await _showChat(t, runtime, width: width);
+      await _showHeaderEntry(t, const Key('add-group-member'));
       expect(
         find.byKey(const Key('add-group-member')).hitTestable(),
         findsOneWidget,
       );
-      await _tapAndWait(t, _openPins, _pin(peerMessage));
+      await _openPinsAndWait(t, _pin(peerMessage));
       expect(
         find.byKey(const Key('close-chat-pins')).hitTestable(),
         findsOneWidget,
@@ -326,6 +349,7 @@ void main() {
 
   testWidgets('a late read cannot expose a pin in another chat', (t) async {
     await _showChat(t, runtime);
+    await _showPinsEntry(t);
     await t.runAsync(() async {
       // Both gates must belong to the real I/O Zone, not the widget fake clock.
       final arrived = Completer<void>();

@@ -512,6 +512,25 @@ class _GroupActionDialogState extends State<_GroupActionDialog> {
   );
 }
 
+/// One chat header action, rendered inline when it fits and moved into the
+/// "更多" menu on a narrow pane. [primary] marks entries that stay visible
+/// when space is tight (群工具 / 语音通话).
+class _ChatHeaderAction {
+  const _ChatHeaderAction({
+    required this.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.primary = false,
+  });
+
+  final Key key;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final bool primary;
+}
+
 class ChatPane extends StatefulWidget {
   const ChatPane({
     super.key,
@@ -629,8 +648,7 @@ class _ChatPaneState extends State<ChatPane> {
 
   void _onMessageScroll() {
     if (!messageScroll.hasClients) return;
-    _messageListAtNewest =
-        messageScroll.offset <= _newestEdgeTolerance;
+    _messageListAtNewest = messageScroll.offset <= _newestEdgeTolerance;
   }
 
   /// Sending from this pane always reveals the appended row once it is built.
@@ -693,6 +711,115 @@ class _ChatPaneState extends State<ChatPane> {
     if (messageScroll.offset == 0) return;
     messageScroll.jumpTo(0);
   }
+
+  /// Narrow headers keep at most two high-value entries inline; the remaining
+  /// actions stay reachable from one "更多" menu instead of squeezing the title.
+  static (List<_ChatHeaderAction>, List<_ChatHeaderAction>) _splitHeaderActions(
+    List<_ChatHeaderAction> actions,
+    bool compact,
+  ) {
+    if (!compact || actions.length <= 2) {
+      return (actions, const <_ChatHeaderAction>[]);
+    }
+    final inline = [
+      for (final action in actions)
+        if (action.primary) action,
+    ];
+    if (inline.length > 2) inline.removeRange(2, inline.length);
+    if (inline.isEmpty) inline.add(actions.first);
+    final inlineKeys = {for (final action in inline) action.key};
+    return (
+      inline,
+      [
+        for (final action in actions)
+          if (!inlineKeys.contains(action.key)) action,
+      ],
+    );
+  }
+
+  Widget _buildChatHeader({
+    required String title,
+    required ShellViewModel model,
+    required List<_ChatHeaderAction> actions,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      // Collapse by available pane width, and also when large text makes the
+      // same layout too tight even on a wider pane.
+      final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final compact = constraints.maxWidth < 480 || textScale > 1.3;
+      final (inline, overflow) = _splitHeaderActions(actions, compact);
+      final theme = Theme.of(context);
+      return Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          JySpace.sm,
+          JySpace.xs,
+          JySpace.sm,
+          JySpace.xs,
+        ),
+        child: Row(
+          children: [
+            if (widget.onBack != null)
+              IconButton(
+                tooltip: '返回会话列表',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: widget.onBack,
+              ),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: title,
+                      child: Text(
+                        title,
+                        key: const Key('chat-title'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    Text(
+                      model.online ? '已连接' : '离线 · 消息将加入待发送队列',
+                      key: const Key('chat-status'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            for (final action in inline)
+              IconButton(
+                key: action.key,
+                tooltip: action.tooltip,
+                onPressed: action.onPressed,
+                icon: Icon(action.icon),
+              ),
+            if (overflow.isNotEmpty)
+              PopupMenuButton<_ChatHeaderAction>(
+                key: const Key('chat-more-actions'),
+                tooltip: '更多',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (action) => action.onPressed?.call(),
+                itemBuilder: (context) => [
+                  for (final action in overflow)
+                    PopupMenuItem<_ChatHeaderAction>(
+                      key: action.key,
+                      value: action,
+                      enabled: action.onPressed != null,
+                      child: Text(action.tooltip),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      );
+    },
+  );
 
   void _onFavoriteNavigationChanged() {
     // The shell's Navigator observer reports even a push and pop between
@@ -1089,12 +1216,13 @@ class _ChatPaneState extends State<ChatPane> {
     final stickyBinding = isGroup
         ? null
         : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
-    final chatActions = <Widget>[
+    final chatActions = <_ChatHeaderAction>[
       if (isGroup)
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('open-group-tools'),
           tooltip: '群工具',
-          icon: const Icon(Icons.widgets_outlined),
+          icon: Icons.widgets_outlined,
+          primary: true,
           onPressed: model.busy
               ? null
               : () {
@@ -1103,10 +1231,10 @@ class _ChatPaneState extends State<ChatPane> {
                 },
         ),
       if (scheduleScope != null)
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('open-scheduled-messages'),
           tooltip: '定时消息',
-          icon: const Icon(Icons.schedule_send_outlined),
+          icon: Icons.schedule_send_outlined,
           onPressed: () {
             if (!_isVoiceViewCurrent() || !scheduleScope.isCurrent()) return;
             openScheduledMessages(
@@ -1118,10 +1246,10 @@ class _ChatPaneState extends State<ChatPane> {
           },
         ),
       if (model.supportsChatPins && operationsContext != null)
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('open-chat-pins'),
           tooltip: '置顶消息',
-          icon: const Icon(Icons.push_pin_outlined),
+          icon: Icons.push_pin_outlined,
           onPressed: () {
             if (!_isVoiceViewCurrent() || !operationsViewIsCurrent()) return;
             openChatPins(
@@ -1134,10 +1262,10 @@ class _ChatPaneState extends State<ChatPane> {
           },
         ),
       if (model.canAddMembersToSelectedGroup)
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('add-group-member'),
           tooltip: '添加成员',
-          icon: const Icon(Icons.person_add_outlined),
+          icon: Icons.person_add_outlined,
           onPressed: !model.busy && model.online && !model.locked
               ? () => showDialog<void>(
                   context: context,
@@ -1153,10 +1281,11 @@ class _ChatPaneState extends State<ChatPane> {
       if (widget.onOpenVoiceCall != null &&
           selectedConversation != null &&
           selectedConversation.kind != 'group')
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('open-voice-call'),
           tooltip: '语音通话（仅本人 AI 私聊）',
-          icon: const Icon(Icons.call_outlined),
+          icon: Icons.call_outlined,
+          primary: true,
           onPressed: !model.busy && model.online && !model.locked
               ? () {
                   if (!_isVoiceViewCurrent()) return;
@@ -1167,10 +1296,10 @@ class _ChatPaneState extends State<ChatPane> {
       if (widget.onOpenVoiceRoom != null &&
           selectedConversation != null &&
           selectedConversation.kind == 'group')
-        IconButton(
+        _ChatHeaderAction(
           key: const Key('open-voice-room'),
           tooltip: '群语音房',
-          icon: const Icon(Icons.mic_none_outlined),
+          icon: Icons.mic_none_outlined,
           onPressed: !model.busy && !model.locked
               ? () {
                   if (!_isVoiceViewCurrent()) return;
@@ -1181,20 +1310,7 @@ class _ChatPaneState extends State<ChatPane> {
     ];
     return Column(
       children: [
-        ListTile(
-          leading: widget.onBack == null
-              ? null
-              : IconButton(
-                  tooltip: '返回会话列表',
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: widget.onBack,
-                ),
-          title: Text(title),
-          subtitle: Text(model.online ? '已连接' : '离线 · 消息将加入待发送队列'),
-          trailing: chatActions.isEmpty
-              ? null
-              : Row(mainAxisSize: MainAxisSize.min, children: chatActions),
-        ),
+        _buildChatHeader(title: title, model: model, actions: chatActions),
         const Divider(height: 1),
         ?widget.avatar,
         if (stickyBinding != null)
