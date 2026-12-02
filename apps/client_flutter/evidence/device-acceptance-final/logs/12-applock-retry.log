@@ -1,0 +1,76 @@
+[17:52:06] STEP1 === S12b app lock ===
+[17:52:09] STEP2 applock_switch_before=[48,879][1128,1095]
+CAPTURE name=12-applock-set-pin-dialog png=231843 xml=6062 dumpOk=True recovered=False
+UI text=[] desc=[设置应用锁 PIN] clickable=false cls=android.view.View bounds=[240,992][936,1076]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[240,1124][936,1292]
+UI text=[] desc=[取消] clickable=true cls=android.widget.Button bounds=[491,1364][683,1508]
+UI text=[] desc=[保存] clickable=true cls=android.widget.Button bounds=[707,1364][936,1508]
+UI text=[] desc=[Dismiss] clickable=true cls=android.view.View bounds=[0,0][1176,2301]
+[17:52:17] STEP3 pin_dialog_open=True
+[17:52:21] STEP4 TYPED_PIN enable field=[240,1124][936,1292]
+[17:52:24] STEP5 TAP 保存 bounds=[707,1364][936,1508]
+CAPTURE name=12-applock-enabled png=467197 xml=8394 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[<test-owner-account>&#10;已连接宿主] clickable=false cls=android.view.View bounds=[48,483][1128,747]
+UI text=[] desc=[隐私与安全] clickable=false cls=android.view.View bounds=[96,795][1080,855]
+UI text=[] desc=[设备会话&#10;查看已登录设备，或远程下线] clickable=true cls=android.widget.Button bounds=[48,879][1128,1556]
+UI text=[] desc=[应用锁&#10;使用 PIN 保护本机聊天内容] clickable=true cls=android.widget.Switch bounds=[48,879][1128,1095]
+UI text=[] desc=[隐藏通知正文&#10;通知仅显示有新消息] clickable=true cls=android.widget.Switch bounds=[48,1098][1128,1314]
+UI text=[] desc=[允许 AI 读取附件&#10;仅对当前会话生效，可随时撤销] clickable=true cls=android.widget.Switch bounds=[48,1317][1128,1533]
+[17:52:32] STEP6 applock_enabled_row=True
+[17:52:32] STEP7 background app 5s then relaunch (must show lock screen)
+CAPTURE name=12-lock-screen png=51061 xml=6403 dumpOk=True recovered=False
+UI text=[] desc=[解锁鲸言鲸语] clickable=false cls=android.view.View bounds=[120,1026][1056,1110]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[120,1182][1056,1350]
+UI text=[] desc=[解锁] clickable=true cls=android.widget.Button bounds=[120,1398][1056,1542]
+[17:52:48] STEP8 lock_screen_visible=True
+[17:52:51] STEP9 TYPED_PIN unlock field=[120,1182][1056,1350]
+[17:52:54] STEP10 TAP 解锁 bounds=[120,1398][1056,1542]
+CAPTURE name=12-unlocked png=139425 xml=8559 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[创建群聊] clickable=true cls=android.widget.Button bounds=[48,303][423,447]
+UI text=[] desc=[刷新会话] clickable=true cls=android.widget.Button bounds=[447,303][786,447]
+UI text=[] desc=[我的收藏] clickable=true cls=android.widget.Button bounds=[48,471][387,615]
+UI text=[] desc=[QA-Final-Acceptance-Group-Long-Name&#10;17:43] clickable=true cls=android.widget.Button bounds=[24,651][1152,918]
+UI text=[] desc=[私聊] clickable=true cls=android.widget.Button bounds=[24,918][1152,1113]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[17:53:04] STEP11 unlocked_shell=True
+[17:53:04] STEP12 disable app lock
+[17:53:10] STEP13 TAP bounds=[1032,111][1176,255] center=1104,183 text=[] desc=[设置]
+HITS text=[设置] count=1
+[17:53:15] STEP14 TAP applock switch off bounds=[48,879][1128,1095]
+CAPTURE name=12-applock-disable-dialog png=223066 xml=6058 dumpOk=True recovered=False
+UI text=[] desc=[关闭应用锁] clickable=false cls=android.view.View bounds=[240,992][936,1076]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[240,1124][936,1292]
+UI text=[] desc=[取消] clickable=true cls=android.widget.Button bounds=[491,1364][683,1508]
+UI text=[] desc=[保存] clickable=true cls=android.widget.Button bounds=[707,1364][936,1508]
+UI text=[] desc=[Dismiss] clickable=true cls=android.view.View bounds=[0,0][1176,2301]
+[17:53:27] STEP15 TYPED_PIN disable field=[240,1124][936,1292]
+[17:53:30] STEP16 TAP 保存(disable) bounds=[707,1364][936,1508]
+CAPTURE name=12-applock-disabled png=263206 xml=11093 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[<test-owner-account>&#10;已连接宿主] clickable=false cls=android.view.View bounds=[48,483][1128,747]
+UI text=[] desc=[隐私与安全] clickable=false cls=android.view.View bounds=[96,795][1080,855]
+UI text=[] desc=[设备会话&#10;查看已登录设备，或远程下线] clickable=true cls=android.widget.Button bounds=[48,879][1128,1752]
+UI text=[] desc=[应用锁&#10;使用 PIN 保护本机聊天内容] clickable=true cls=android.widget.Switch bounds=[48,879][1128,1095]
+UI text=[] desc=[隐藏通知正文&#10;通知仅显示有新消息] clickable=true cls=android.widget.Switch bounds=[48,1098][1128,1314]
+UI text=[] desc=[允许 AI 读取附件&#10;仅对当前会话生效，可随时撤销] clickable=true cls=android.widget.Switch bounds=[48,1317][1128,1533]
+UI text=[] desc=[本人规则问候 · 账户级停止&#10;停止所有本人规则问候。单个 AI 的授权在 AI 运行配置中管理。] clickable=true cls=android.widget.Button bounds=[48,1776][1128,2028]
+UI text=[] desc=[我的 AI 配置] clickable=false cls=android.view.View bounds=[96,2172][1080,2232]
+UI text=[] desc=[查看每个 AI 使用的模型与 API、人格和活人感设置，或打开本机私聊。] clickable=false cls=android.view.View bounds=[48,2256][1128,2301]
+UI text=[] desc=[选择 AI&#10;模型与 API · 人格 · 活人感 · 私聊] clickable=true cls=android.widget.Button bounds=[0,0][0,0]
+[17:53:37] STEP17 S12_RESULT=

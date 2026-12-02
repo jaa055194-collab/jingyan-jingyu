@@ -1,0 +1,4 @@
+DB=host.sqlite section=reports
+-- creative_reports (2)
+{"owner_account_id":"<test-owner-account>","ai_id":"<test-ai-account>","kind":"annual","period_key":"2026","status":"generated","updated_at":"2026-12-02T09:54:09.916Z","deferred_to":null,"json_len":520}
+{"owner_account_id":"<test-owner-account>","ai_id":"<test-ai-account>","kind":"weekly","period_key":"2026-11-30","status":"generated","updated_at":"2026-12-02T09:54:09.923Z","deferred_to":null,"json_len":450}

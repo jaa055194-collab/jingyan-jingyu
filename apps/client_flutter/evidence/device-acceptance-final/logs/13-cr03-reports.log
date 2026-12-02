@@ -1,0 +1,16 @@
+﻿[17:55:07] in_settings=True
+[17:55:23] tap 关系周报与电台 bounds=[0,0][0,0] center=0,0
+[17:55:33] list_has_annual=True list_has_weekly=True
+[17:55:33] REFRESH_NOT_FOUND
+[17:55:38] report_cards=False
+[17:56:30] found creative entry at scroll step 5 bounds=[48,1320][1128,1479]
+[17:56:40] list_has_annual=True has_weekly=True
+[17:56:40] tap refresh bounds=[880,291][1128,435]
+[17:56:50] report_cards=True|True
+[17:57:18] annual_card_bounds=[48,726][1128,1032]
+[17:57:29] detail_share_btn=True watermark=False
+[17:57:29] tap 生成分享图 bounds=[96,1176][516,1320]
+[17:57:39] share_sheet=True watermark=False save_btn=True
+[18:02:00] tap 保存 in system picker (keeping app-provided filename as-is)
+[18:02:12] saved_status=True cancel=False
+[18:02:12] saved_name=鲸言鲸语-分享图.png.json.png

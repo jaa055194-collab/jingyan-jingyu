@@ -1,0 +1,238 @@
+[17:31:10] STEP1 === S05b CR-04 mood weather (retry) ===
+[17:31:13] STEP2 TAP bounds=[24,651][1152,846] center=588,748 text=[] desc=[私聊]
+HITS text=[私聊] count=1
+CAPTURE name=05-mood-initial png=149131 xml=9473 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：未记录 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:31:24] STEP3 chat_open: moodStripText=True connected=True
+[17:31:24] STEP4 open mood panel
+[17:31:26] STEP5 TAP bounds=[48,462][1128,552] center=588,507 text=[] desc=[你：未记录 · AhJing：未记录]
+HITS text=[未记录] count=1
+CAPTURE name=05-mood-sheet png=269561 xml=9987 dumpOk=True recovered=False
+UI text=[] desc=[Dismiss] clickable=true cls=android.widget.Button bounds=[516,600][660,744]
+UI text=[] desc=[情绪天气] clickable=false cls=android.view.View bounds=[48,798][936,882]
+UI text=[] desc=[关闭] clickable=true cls=android.widget.Button bounds=[936,768][1128,912]
+UI text=[] desc=[只在你与自己 AI 的私聊里显示；今日天气由你手选。] clickable=false cls=android.view.View bounds=[48,912][1128,966]
+UI text=[] desc=[今天你的天气] clickable=false cls=android.view.View bounds=[48,1014][1128,1074]
+UI text=[] desc=[晴] clickable=true cls=android.widget.Button bounds=[48,1098][194,1242]
+UI text=[] desc=[多云] clickable=true cls=android.widget.Button bounds=[218,1098][408,1242]
+UI text=[] desc=[雨] clickable=true cls=android.widget.Button bounds=[432,1098][578,1242]
+UI text=[] desc=[暴雨] clickable=true cls=android.widget.Button bounds=[602,1098][793,1242]
+UI text=[] desc=[雪] clickable=true cls=android.widget.Button bounds=[817,1098][963,1242]
+UI text=[] desc=[风] clickable=true cls=android.widget.Button bounds=[48,1266][194,1410]
+UI text=[] desc=[启用&#10;关闭后不再展示或记录双方今日天气。] clickable=true cls=android.widget.Switch bounds=[48,1482][1128,1698]
+UI text=[] desc=[允许推断&#10;仅保存宿主设置；本端不分析聊天记录。] clickable=true cls=android.widget.Switch bounds=[48,1698][1128,1914]
+UI text=[] desc=[允许关怀&#10;仅保存宿主设置；本端不会自动发起关怀。] clickable=true cls=android.widget.Switch bounds=[48,1914][1128,2166]
+UI text=[] desc=[这三个开关只保存宿主设置。聊天情绪推断与 AI 关怀的触发、文案和发送都在宿主侧负责，当前尚未实现；本端不推断、不生成、不自动关怀。] clickable=false cls=android.view.View bounds=[48,2190][1128,2301]
+UI text=[] desc=[Scrim] clickable=true cls=android.view.View bounds=[0,0][1176,600]
+[17:31:35] STEP6 mood_sheet_open=True
+[17:31:35] STEP7 pick 晴
+[17:31:38] STEP8 TAP bounds=[48,1098][194,1242] center=121,1170 text=[] desc=[晴]
+HITS text=[晴] count=1
+CAPTURE name=05-mood-picked-sunny png=259345 xml=10719 dumpOk=True recovered=False
+UI text=[] desc=[Dismiss] clickable=true cls=android.widget.Button bounds=[516,468][660,612]
+UI text=[] desc=[情绪天气] clickable=false cls=android.view.View bounds=[48,666][936,750]
+UI text=[] desc=[关闭] clickable=true cls=android.widget.Button bounds=[936,636][1128,780]
+UI text=[] desc=[只在你与自己 AI 的私聊里显示；今日天气由你手选。] clickable=false cls=android.view.View bounds=[48,780][1128,834]
+UI text=[] desc=[今天你的天气] clickable=false cls=android.view.View bounds=[48,882][1128,942]
+UI text=[] desc=[晴] clickable=true cls=android.widget.Button bounds=[48,966][248,1110]
+UI text=[] desc=[多云] clickable=true cls=android.widget.Button bounds=[272,966][462,1110]
+UI text=[] desc=[雨] clickable=true cls=android.widget.Button bounds=[486,966][632,1110]
+UI text=[] desc=[暴雨] clickable=true cls=android.widget.Button bounds=[656,966][847,1110]
+UI text=[] desc=[雪] clickable=true cls=android.widget.Button bounds=[871,966][1017,1110]
+UI text=[] desc=[风] clickable=true cls=android.widget.Button bounds=[48,1134][194,1278]
+UI text=[] desc=[已记录今天：晴] clickable=false cls=android.view.View bounds=[48,1314][1128,1368]
+UI text=[] desc=[启用&#10;关闭后不再展示或记录双方今日天气。] clickable=true cls=android.widget.Switch bounds=[48,1404][1128,1620]
+UI text=[] desc=[允许推断&#10;仅保存宿主设置；本端不分析聊天记录。] clickable=true cls=android.widget.Switch bounds=[48,1620][1128,1836]
+UI text=[] desc=[允许关怀&#10;仅保存宿主设置；本端不会自动发起关怀。] clickable=true cls=android.widget.Switch bounds=[48,1836][1128,2088]
+UI text=[] desc=[这三个开关只保存宿主设置。聊天情绪推断与 AI 关怀的触发、文案和发送都在宿主侧负责，当前尚未实现；本端不推断、不生成、不自动关怀。] clickable=false cls=android.view.View bounds=[48,2112][1128,2274]
+UI text=[] desc=[已保存今天你的天气。] clickable=false cls=android.view.View bounds=[48,2298][1128,2301]
+UI text=[] desc=[Scrim] clickable=true cls=android.view.View bounds=[0,0][1176,468]
+[17:31:47] STEP9 saved_today=True
+[17:31:47] STEP10 close panel, verify strip shows 晴
+[17:31:50] STEP11 TAP bounds=[936,636][1128,780] center=1032,708 text=[] desc=[关闭]
+HITS text=[关闭] count=1
+CAPTURE name=05-mood-after-sunny png=145777 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:31:58] STEP12 strip_sunny=True
+[17:31:58] STEP13 reopen panel
+SCROLL swipe=1 looking_for=[情绪天气]
+[17:32:05] STEP14 NO_MATCH text=[情绪天气] mode=contains swipes=1
+CAPTURE name=05-mood-sheet-reopened png=146839 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:32:10] STEP15 toggle 允许推断
+[17:32:13] STEP16 NO_MATCH text=[允许推断] mode=contains swipes=0
+CAPTURE name=05-mood-allow-inferred png=146839 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:32:19] STEP17 toggle 允许关怀
+[17:32:21] STEP18 NO_MATCH text=[允许关怀] mode=contains swipes=0
+CAPTURE name=05-mood-allow-care png=147139 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:32:26] STEP19 disable mood strip (启用 toggle off)
+[17:32:29] STEP20 NO_MATCH text=[启用] mode=exact swipes=0
+CAPTURE name=05-mood-disabled-sheet png=147209 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:32:37] STEP21 NO_MATCH text=[关闭] mode=exact swipes=0
+CAPTURE name=05-mood-disabled png=147555 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:32:45] STEP22 strip_disabled=False
+[17:32:45] STEP23 re-enable mood strip
+SCROLL swipe=1 looking_for=[情绪天气已关闭]
+[17:32:51] STEP24 NO_MATCH text=[情绪天气已关闭] mode=contains swipes=1
+[17:32:58] STEP25 NO_MATCH text=[启用] mode=exact swipes=0
+[17:33:02] STEP26 NO_MATCH text=[关闭] mode=exact swipes=0
+CAPTURE name=05-mood-reenabled png=145772 xml=9467 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[返回会话列表] clickable=true cls=android.widget.Button bounds=[24,279][168,423]
+UI text=[] desc=[私聊&#10;已连接] clickable=false cls=android.view.View bounds=[168,288][864,414]
+UI text=[] desc=[置顶消息] clickable=true cls=android.widget.Button bounds=[864,279][1008,423]
+UI text=[] desc=[语音通话（仅本人 AI 私聊）] clickable=true cls=android.widget.Button bounds=[1008,279][1152,423]
+UI text=[] desc=[你：晴 · AhJing：未记录] clickable=true cls=android.view.View bounds=[48,462][1128,552]
+UI text=[] desc=[本机语音合成未配置，朗读暂不可用；可继续用文字聊天。] clickable=false cls=android.view.View bounds=[77,576][1099,630]
+UI text=[] desc=[还没有消息&#10;发一条消息，开始这段对话。] clickable=false cls=android.view.View bounds=[223,1139][953,1649]
+UI text=[] desc=[录制语音] clickable=true cls=android.widget.Button bounds=[48,2220][192,2301]
+UI text=[] desc=[发送闪照（查看后销毁）] clickable=true cls=android.widget.Button bounds=[192,2220][336,2301]
+UI text=[] desc=[添加图片] clickable=true cls=android.widget.Button bounds=[336,2220][480,2301]
+UI text=[] desc=[添加文件] clickable=true cls=android.widget.Button bounds=[480,2220][624,2301]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[624,2196][960,2301]
+UI text=[] desc=[发送] clickable=false cls=android.widget.Button bounds=[984,2220][1128,2301]
+[17:33:10] STEP27 strip_reenabled=True
+[17:33:10] STEP28 host DB check mood
+DB=host.sqlite section=mood
+-- mood_settings (0)
+-- mood_entries (1)
+{"owner_account_id":"<test-owner-account>","ai_account_id":"<test-ai-account>","day_key":"2026-12-02","subject":"owner","weather":"sunny","source":"manual","updated_at":"2026-12-02T09:31:38.785911Z"}
+-- mood_care_events ERR no such column: kind
+[17:33:10] STEP29 dbcheck section=mood saved=05-db-mood.txt
+[17:33:10] STEP30 db_mood_settings_row=True
+[17:33:10] STEP31 db_mood_entry_sunny=True
+[17:33:10] STEP32 S05_RESULT=
+[17:34:14] tap 允许推断 switch row center 588,1806
+[17:34:20] toast_settings_saved=True
+[17:34:20] panel_still_open=True
+[17:34:53] TAP_SWITCH prefix=允许关怀 bounds=[48,1836][1128,2088] center=588,1962
+[17:35:04] care_toast=True
+[17:35:05] TAP_SWITCH prefix=启用 bounds=[48,1404][1128,1620] center=588,1512
+[17:35:14] after_disable_panel=True
+[17:35:15] close bounds=[936,636][1128,780] center=1032,708
+[17:35:23] strip_disabled_state=True
+[17:35:44] NOT_FOUND desc=[情绪天气已关闭]
+[17:35:49] panel_reopened=True
+[17:35:50] NOT_FOUND desc=[启用]
+[17:35:55] close bounds=
+[17:36:03] strip_reenabled=False
+[17:36:31] TAP predicate=content-desc="情绪天气已关闭 bounds=[48,462][1128,552] center=588,507
+[17:36:36] panel_open=True
+[17:36:37] TAP predicate=class="android.widget.Switch".*content-desc="启用 bounds=[48,1482][1128,1698] center=588,1590
+[17:36:42] enabled_switch_desc_now=True
+[17:36:42] TAP predicate=content-desc="关闭" bounds=[936,690][1128,834] center=1032,762
+[17:36:47] strip_after_reenable=True
+[18:19:22] at_shell=True
+[18:19:28] open 私聊 bounds=[24,918][1152,1113]
+[18:19:39] mood_after_relaunch_sunny=True not_recorded_ai=True

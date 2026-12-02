@@ -1,0 +1,13 @@
+﻿[17:40:52] SENT Hello-final-5
+[17:41:03] SENT Hello-final-6
+[17:41:15] SENT Hello-final-7
+[17:41:21] scroll up twice
+[17:41:30] history_latest_visible=False first_visible=True
+[17:41:30] send Hello-final-8 while scrolled up
+[17:41:42] SENT Hello-final-8
+[17:41:50] latest8_visible=False
+[17:43:46] pre_send_visible=True
+[17:43:52] send_btn=[984,2220][1128,2301]
+[17:43:56] t+1.2s latest9_visible=False
+[17:44:01] t+3s latest9_visible=False
+[17:44:07] t+6s latest9_visible=False

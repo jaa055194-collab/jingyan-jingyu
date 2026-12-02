@@ -1,0 +1,19 @@
+﻿[18:20:14] back to list
+[18:20:19] tap 世界 bounds=[905,2184][1116,2301]
+[18:20:29] world_tab=True
+[18:20:30] OPEN_3D_NOT_FOUND
+[18:20:30] wait 12s for WebView first frame
+[18:20:48] street3d_failure_panel=False has_return=False
+[18:20:57] world_returned=False
+[18:21:05] villa_hint=False
+[18:21:05] S11_RESULT=
+[18:23:24] tap 世界
+[18:23:30] tap 设置形象与房间 bounds=[96,759][788,903]
+[18:23:36] avatar_page_3d_mentions=0 street=False
+[18:24:37] back_to_world=True
+[18:24:41] found 3D entry at scroll 1 bounds=[48,2121][1128,2172]
+[18:24:42] tapped 打开 3D 街区; waiting 12s
+[18:25:01] street3d_failed=True exit_marker=False webview_markers=True
+[18:25:01] keyevent back
+[18:25:11] world_returned=False
+[18:25:11] S11_RESULT=

@@ -1,0 +1,38 @@
+﻿[18:04:56] STEP1 === S14 AI config read ===
+[18:05:04] STEP2 TAP bounds=[1032,111][1176,255] center=1104,183 text=[] desc=[设置]
+HITS text=[设置] count=2
+SCROLL swipe=1 looking_for=[我的 AI 配置]
+SCROLL swipe=2 looking_for=[我的 AI 配置]
+SCROLL swipe=3 looking_for=[我的 AI 配置]
+SCROLL swipe=4 looking_for=[我的 AI 配置]
+SCROLL swipe=5 looking_for=[我的 AI 配置]
+SCROLL swipe=6 looking_for=[我的 AI 配置]
+SCROLL swipe=7 looking_for=[我的 AI 配置]
+SCROLL swipe=8 looking_for=[我的 AI 配置]
+SCROLL swipe=9 looking_for=[我的 AI 配置]
+SCROLL swipe=10 looking_for=[我的 AI 配置]
+[18:06:14] STEP3 NO_MATCH text=[我的 AI 配置] mode=exact swipes=10
+SCROLL swipe=1 looking_for=[模型、人格与活人感]
+SCROLL swipe=2 looking_for=[模型、人格与活人感]
+SCROLL swipe=3 looking_for=[模型、人格与活人感]
+SCROLL swipe=4 looking_for=[模型、人格与活人感]
+SCROLL swipe=5 looking_for=[模型、人格与活人感]
+SCROLL swipe=6 looking_for=[模型、人格与活人感]
+SCROLL swipe=7 looking_for=[模型、人格与活人感]
+SCROLL swipe=8 looking_for=[模型、人格与活人感]
+[18:07:21] settings top reached
+[18:10:46] tap 选择 AI bounds=[48,1527][1128,1743]
+[18:10:52] tap AI config row bounds=[48,1035][1128,1251]
+[18:11:02] ai_config_page=False unbound=False persona_uninit=False
+[18:11:10] tap 插件管理 bounds=[48,1971][1128,2130]
+[18:11:19] plugin_empty=True
+[18:11:23] tap 私有市场 bounds=[48,2133][1128,2292]
+[18:11:34] market_empty=True
+[18:12:43] tap 选择 AI
+[18:12:50] tap AI config row
+[18:12:56] tap 读取配置 bounds=[48,585][423,729]
+[18:13:09] after_read: unbound=True persona_uninit=True model_api=True
+[18:13:27] LOCAL_MODEL_ENTRY_NOT_FOUND
+[18:13:37] local_model_page=False license=False
+[18:14:47] found 手机本机模型 at step 4 bounds=[48,1648][1128,1966]
+[18:15:00] local_model_page=True
