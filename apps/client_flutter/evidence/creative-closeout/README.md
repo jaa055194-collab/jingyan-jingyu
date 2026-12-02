@@ -6,7 +6,7 @@ already-specified `JyEntrance` staggering of report-detail sections, honest radi
 (host offline flag vs. this client's lack of audio download/cache/playback), and the
 deterministic CR-03 annual detail 「最高频话题」 (maximum `commonTopics` count, host order
 breaks ties). Read-only behavior, session invalidation and no-automatic-retry are unchanged.
-No host code, ShareCard, PNG layout or other pages were touched. **No commits were made.**
+No host code, ShareCard, PNG layout or other pages were touched. The PR commit contains only these closeout artifacts and the evidence described here.
 
 ## Revision identity
 
