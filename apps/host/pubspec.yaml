@@ -15,6 +15,7 @@ dependencies:
     path: ../../packages/jingyu_protocol
   jingyu_host_kit:
     path: ../../packages/jingyu_host_kit
+  pointycastle: ^3.9.1
 
 dev_dependencies:
   lints: ^6.0.0

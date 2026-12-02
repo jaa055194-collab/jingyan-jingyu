@@ -12,7 +12,9 @@ Uint8List hex(String value) => Uint8List.fromList([
 ]);
 
 void main() {
-  group('Windows AES-256-GCM', () {
+  // The default constructor uses BCrypt on Windows and the pure-Dart backend
+  // everywhere else, so these assertions run on every platform.
+  group('AES-256-GCM', () {
     test('decrypts NIST zero-key, zero-IV, empty-plaintext vector', () {
       final cipher = AesGcmColumnCipher(Uint8List(32));
       // NIST GCM AES-256: IV=0^96, P=A=empty, T below.
@@ -68,7 +70,7 @@ void main() {
         throwsArgumentError,
       );
     });
-  }, skip: !Platform.isWindows ? 'BCrypt requires Windows' : false);
+  });
 
   test('disposed AES cipher rejects further use', () {
     final cipher = AesGcmColumnCipher(List.filled(32, 7));
@@ -77,7 +79,7 @@ void main() {
     cipher.dispose();
     expect(() => cipher.encrypt('secret', aad: 'row'), throwsStateError);
     expect(() => cipher.decrypt(sealed, aad: 'row'), throwsStateError);
-  }, skip: !Platform.isWindows ? 'BCrypt requires Windows' : false);
+  });
 
   group('key providers', () {
     test(
