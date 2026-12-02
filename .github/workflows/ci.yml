@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 允许维护者手动重跑（例如 GitHub Actions 事件中断后补跑）。
+  workflow_dispatch:
 
 permissions:
   contents: read
