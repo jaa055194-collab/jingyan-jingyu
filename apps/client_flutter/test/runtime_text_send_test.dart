@@ -148,6 +148,23 @@ void main() {
       expect(host.submissions, ids);
     },
   );
+
+  test('a successful send merges its canonical row before it returns', () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_group);
+    runtime.updateDraft(_text);
+
+    await runtime.sendMessage();
+
+    expect(runtime.error, isNull);
+    expect(host.submissions, hasLength(1));
+    expect(runtime.queuedCount, 0);
+    // The submit only acknowledges; the send itself reads the conversation back
+    // so the row is local immediately, not after the periodic refresh.
+    expect(runtime.messages.map((message) => message.id), ['canonical-1']);
+    expect(runtime.messages.single.text, _text);
+  });
 }
 
 Future<void> _saveDraft(ClientRuntime runtime) async {
