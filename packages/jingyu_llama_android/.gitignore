@@ -1,0 +1,6 @@
+.dart_tool/
+.native-build-check/
+.cxx/
+.gradle/
+build/
+pubspec.lock

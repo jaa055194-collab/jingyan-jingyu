@@ -1,0 +1,954 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:material_ui/material_ui.dart';
+
+import '../ui/jy_motion.dart';
+import '../ui/jy_dock.dart';
+import '../ui/jy_presence.dart';
+import '../ui/jy_surfaces.dart';
+import '../ui/jy_tokens.dart';
+import '../net/host_connection.dart';
+import '../net/moments_api.dart';
+import '../net/notification_api.dart';
+import 'runtime.dart';
+import 'shell_view_model.dart';
+import 'voice_media.dart';
+import 'module_catalog.dart';
+import '../features/onboarding/onboarding_screen.dart';
+import '../features/plugins/plugin_slot_view.dart';
+import '../features/chat/chat_pane.dart';
+import '../features/settings/settings_screen.dart';
+import '../features/world/offline_home.dart';
+import '../features/world/street3d_android_surface.dart';
+import '../features/world/street3d_screen.dart';
+import '../features/world/street3d_source.dart';
+import '../features/world/world_screen.dart';
+import '../features/world/live2d_avatar_card.dart';
+import '../features/world/live2d_kept_models.dart';
+import '../features/contacts/contacts_screen.dart';
+import '../net/friends_api.dart';
+import '../features/moments/moments_screen.dart';
+import '../features/inbox/foreground_message_notice.dart';
+import '../features/inbox/inbox_screen.dart';
+import '../features/share/shared_text_panel.dart';
+import 'app_theme.dart';
+
+class WhaleChatApp extends StatefulWidget {
+  const WhaleChatApp({super.key, required this.model});
+  final ShellViewModel model;
+
+  @override
+  State<WhaleChatApp> createState() => _WhaleChatAppState();
+}
+
+class _WhaleChatAppState extends State<WhaleChatApp> {
+  // Built once and shared: the shell rebuilds on every model notification.
+  static final _lightTheme = buildAppTheme(Brightness.light);
+  static final _darkTheme = buildAppTheme(Brightness.dark);
+  final _navigation = _NavigationIntentObserver();
+  ShellViewModel get model => widget.model;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model,
+    builder: (context, _) => MaterialApp(
+      title: '鲸言鲸语',
+      navigatorObservers: [_navigation],
+      debugShowCheckedModeBanner: false,
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
+      themeMode: model.themeMode,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(
+            MediaQuery.textScalerOf(context).scale(1) * model.fontScale,
+          ),
+          disableAnimations:
+              MediaQuery.maybeDisableAnimationsOf(context) == true ||
+              model.reduceMotion,
+        ),
+        // Above the Navigator, so routes, dialogs and sheets also see it.
+        child: JyMotionScope(reduce: model.reduceMotion, child: child!),
+      ),
+      home: !model.ready
+          ? const ShellSplash()
+          : model.locked
+          ? UnlockScreen(model: model)
+          : !model.onboarded && !(model.authenticated && model.chatEntered)
+          ? OnboardingScreen(
+              model: model,
+              initialStep: model.authenticated ? 1 : 0,
+            )
+          : _ShellHome(model: model, navigation: _navigation),
+    ),
+  );
+}
+
+// Observes route intent without altering any push, pop, or back behavior. A
+// generation tracks transient dialogs/pages even if the source is current again.
+/// Shown while the app starts: the companion's light core breathes above the
+/// app name (MASTER.md section 7). With reduced motion the core is still.
+class ShellSplash extends StatelessWidget {
+  /// Creates the start-up screen.
+  const ShellSplash({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Semantics(
+        label: '正在启动鲸言鲸语',
+        liveRegion: true,
+        child: ExcludeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const JyPresenceOrb(size: 72, state: JyPresence.thinking),
+              const SizedBox(height: 20),
+              Text('鲸言鲸语', style: Theme.of(context).textTheme.titleMedium),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
+  int generation = 0;
+
+  void advance() {
+    generation++;
+    notifyListeners();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      advance();
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => advance();
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      advance();
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      advance();
+  @override
+  void didStartUserGesture(
+    Route<dynamic> route,
+    Route<dynamic>? previousRoute,
+  ) => advance();
+}
+
+class _ShellHome extends StatefulWidget {
+  const _ShellHome({required this.model, required this.navigation});
+  final ShellViewModel model;
+  final _NavigationIntentObserver navigation;
+  @override
+  State<_ShellHome> createState() => _ShellHomeState();
+}
+
+class _ShellHomeState extends State<_ShellHome> {
+  int destination = 0;
+  bool settings = false;
+  bool mobileChat = false;
+  int _chatOpenRevision = 0;
+  int _avatarRevision = 0;
+  static const labels = ['聊天', '联系人', '动态', '收件箱', '世界'];
+  static const icons = [
+    Icons.chat_bubble_outline,
+    Icons.people_outline,
+    Icons.photo_library_outlined,
+    Icons.inbox_outlined,
+    Icons.public,
+  ];
+  static const iconsSelected = [
+    Icons.chat_bubble,
+    Icons.people,
+    Icons.photo_library,
+    Icons.inbox,
+    Icons.public,
+  ];
+  void select(String id) async {
+    final model = widget.model;
+    final account = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    await model.selectConversation(id);
+    if (mounted &&
+        identical(widget.model, model) &&
+        model.connectedAccountId == account &&
+        model.ownAiSessionContext == session &&
+        model.selectedConversationId == id) {
+      setState(() {
+        mobileChat = true;
+        _chatOpenRevision++;
+      });
+    }
+  }
+
+  String? _openingOwnAiAccount;
+
+  Future<void> openOwnAiChat(BuildContext source, String accountId) async {
+    final route = ModalRoute.of(source);
+    final navigation = widget.navigation;
+    final intent = navigation.generation;
+    final model = widget.model;
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    final epoch = model.ownAiDirectContext;
+    final initial = model.ownAiDirectState(accountId);
+    final id = initial.conversationId;
+    if (_openingOwnAiAccount != null ||
+        route == null ||
+        !route.isCurrent ||
+        owner == null ||
+        session == null ||
+        epoch == null ||
+        initial.phase != ShellOwnAiDirectPhase.ready ||
+        initial.enabled != true ||
+        initial.profileId?.isNotEmpty != true ||
+        initial.revision == null ||
+        id == null ||
+        id.isEmpty) {
+      return;
+    }
+
+    bool current() {
+      if (!mounted ||
+          !source.mounted ||
+          !route.isCurrent ||
+          navigation.generation != intent ||
+          !settings ||
+          !identical(widget.model, model) ||
+          !model.authenticated ||
+          model.locked ||
+          model.connectedAccountId != owner ||
+          model.ownAiSessionContext != session ||
+          !identical(model.ownAiDirectContext, epoch) ||
+          !model.ownAiAccounts.any(
+            (ai) => ai.accountId == accountId && !ai.disabled,
+          )) {
+        return false;
+      }
+      final state = model.ownAiDirectState(accountId);
+      return state.phase == ShellOwnAiDirectPhase.ready &&
+          state.enabled == true &&
+          state.profileId == initial.profileId &&
+          state.revision == initial.revision &&
+          state.conversationId == id;
+    }
+
+    if (!current() || !model.online) return;
+    setState(() => _openingOwnAiAccount = accountId);
+    try {
+      final result = await model.checkOwnAiChatEntry(accountId);
+      if (!mounted || !current() || result == OwnAiChatEntry.cancelled) return;
+      final notice = switch (result) {
+        OwnAiChatEntry.busy => '正在更新会话，请稍后再试。',
+        OwnAiChatEntry.unavailable => '暂时无法核对私聊，请检查连接或登录状态后再试。',
+        OwnAiChatEntry.notVisible => '此私聊在当前会话列表中不可见。',
+        OwnAiChatEntry.consentChanged => '宿主的私聊授权已变化，未打开会话。',
+        OwnAiChatEntry.ready || OwnAiChatEntry.cancelled => null,
+      };
+      if (notice != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(notice)));
+        return;
+      }
+      if (model.busy ||
+          !model.online ||
+          !model.conversations.any((c) => c.id == id && c.kind == 'direct')) {
+        return;
+      }
+      await model.selectConversation(id);
+      if (current() &&
+          !model.busy &&
+          model.online &&
+          model.selectedConversationId == id) {
+        setState(() {
+          destination = 0;
+          settings = false;
+          mobileChat = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _openingOwnAiAccount = null);
+    }
+  }
+
+  void openWorldSetup() {
+    final model = widget.model;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => ListenableBuilder(
+          listenable: model,
+          builder: (_, _) {
+            if (!model.ready) return const ShellSplash();
+            if (model.locked) return UnlockScreen(model: model);
+            if (!model.authenticated) {
+              return OnboardingScreen(
+                key: const ValueKey('route-login'),
+                model: model,
+              );
+            }
+            return OnboardingScreen(
+              key: const ValueKey('route-world-setup'),
+              model: model,
+              initialStep: 1,
+              onClose: () => Navigator.of(routeContext).pop(),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// The 3D street opens above the shell, so it follows the session itself:
+  /// the unlock screen covers it while the app is locked, and another
+  /// signed-in account or session gets a new street. A signed-in account now
+  /// uses the account-scoped offline source, so cached villas still render
+  /// while the host is unreachable; only a missing session keeps the honest
+  /// "no host connection" problem.
+  void openStreet3D() {
+    final model = widget.model;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ListenableBuilder(
+          listenable: model,
+          builder: (_, _) {
+            if (!model.ready) return const ShellSplash();
+            if (model.locked) return UnlockScreen(model: model);
+            final runtime = model is ClientRuntime ? model : null;
+            final offlineWorld = runtime?.offlineWorld;
+            final selfId = model.connectedAccountId;
+            // Non-runtime test doubles keep the honest unconnected street; the
+            // real client always reads through its offline source.
+            final Street3DDataSource? source =
+                offlineWorld != null && selfId != null && model.authenticated
+                ? offlineWorld
+                : null;
+            return Street3DScreen(
+              // Session identity, not the transport object: an account or
+              // session switch rebuilds the page, while reconnecting the same
+              // session keeps the cached street visible.
+              key: ValueKey((selfId, model.ownAiSessionContext, model.locked)),
+              source: source,
+              homeRepository:
+                  source == null || runtime == null || selfId == null
+                  ? null
+                  : OfflineHomeRepository(
+                      storage: runtime.storage,
+                      selfId: selfId,
+                      ownAis: model.ownAiAccounts,
+                    ),
+              surfaceBuilder: defaultTargetPlatform == TargetPlatform.android
+                  ? Street3DAndroidSurface.build
+                  : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// The chat-page Live2D avatar card, only where the Live2D view is hosted.
+  Widget? _chatAvatar({required bool active}) =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? Live2DAvatarCard(
+          openStore: openDeviceLive2DStore,
+          supported: true,
+          active: active,
+          revision: _avatarRevision,
+          vrmFallback: true,
+          onOpenWorld: () => setState(() {
+            destination = 4;
+            settings = false;
+            mobileChat = false;
+          }),
+        )
+      : null;
+
+  void _onAvatarEnabled() {
+    if (!mounted) return;
+    setState(() => _avatarRevision++);
+  }
+
+  Widget world() {
+    final model = widget.model;
+    final runtime = model is ClientRuntime ? model : null;
+    final world = runtime?.offlineWorld;
+    // Only the runtime's account-scoped cache can say what the owner's villa is;
+    // a non-runtime test double keeps the old card-free page.
+    final ownVilla = world?.cachedOwnVilla;
+    final WorldVillaSummary? villa = world == null || ownVilla == null
+        ? null
+        : WorldVillaSummary(
+            style: ownVilla.style,
+            mainColor: ownVilla.mainColor,
+            pendingSync: world.pendingVillaSync,
+            cachedAt: world.cachedAt,
+            failedNotice: world.failedNotice,
+          );
+    return WorldScreen(
+      model: model,
+      onOpenSetup: openWorldSetup,
+      onOpenStreet: openStreet3D,
+      onAvatarEnabled: _onAvatarEnabled,
+      // The editor writes to the encrypted local cache first and only then
+      // reaches the host; without a published session the card stays hidden.
+      onSaveVilla: world == null || !model.authenticated || model.locked
+          ? null
+          : runtime!.saveOwnVilla,
+      villa: villa,
+    );
+  }
+
+  /// 动态 tab：FR-26/27 朋友圈信息流。已认证、未锁定且有会话身份时接入当前
+  /// 账号的离线缓存/队列（联网时由它直读宿主）；只有未登录、锁定或没有账号
+  /// 缓存实例时才保持诚实的未连接态，不伪造内容。
+  ///
+  /// 会话/账号变化后旧回执失效：sessionContext 用 owner + 会话代数 + 在线态，
+  /// key 同一组身份（不含 transport 对象）。离线↔在线切换会重建页面，使重连
+  /// 后立即从宿主的权威 feed 刷新，而不是把离线缓存当成最新状态继续展示。
+  Widget moments() {
+    final model = widget.model;
+    if (model is! ClientRuntime) return const MomentsScreen();
+    final repository = model.offlineMoments;
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    final online = model.online;
+    if (repository == null ||
+        !model.authenticated ||
+        model.locked ||
+        owner == null ||
+        session == null) {
+      return const MomentsScreen();
+    }
+    Object? sessionContext() {
+      if (!mounted ||
+          !identical(widget.model, model) ||
+          !model.authenticated ||
+          model.locked ||
+          model.connectedAccountId != owner ||
+          model.ownAiSessionContext != session ||
+          model.online != online ||
+          !identical(model.offlineMoments, repository)) {
+        return null;
+      }
+      return (owner, session, online);
+    }
+
+    // The repository updates its offline flag, cache timestamp and pending
+    // counts inside these calls; the shell rebuild afterwards reads that live
+    // state for the banner and badges without issuing a network request.
+    Future<MomentFeed> loadFeed({
+      int? afterSeq,
+      int limit = 20,
+      String? topic,
+    }) async {
+      try {
+        return await repository.loadFeed(
+          afterSeq: afterSeq,
+          limit: limit,
+          topic: topic,
+        );
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    Future<Moment> publish({
+      required String text,
+      required MomentVisibility visibility,
+      required List<String> topics,
+    }) async {
+      try {
+        return await repository.create(
+          text: text,
+          visibility: visibility,
+          topics: topics,
+        );
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    Future<void> deleteMoment(String momentId) async {
+      try {
+        await repository.deleteMoment(momentId);
+      } finally {
+        model.notifyOfflineCachesChanged();
+      }
+    }
+
+    // The key is the session identity (plus the honest online state). An account
+    // or session change must never reuse the previous account's loaded rows; a
+    // reconnect deliberately reloads the authoritative feed.
+    return MomentsScreen(
+      key: ValueKey((owner, session, online, model.locked)),
+      loadFeed: loadFeed,
+      publish: publish,
+      deleteMoment: deleteMoment,
+      like: repository.like,
+      unlike: repository.unlike,
+      loadComments: repository.listComments,
+      addComment: repository.addComment,
+      deleteComment: repository.deleteComment,
+      myAccountId: owner,
+      offline: repository.offline,
+      cachedAt: repository.cachedAt,
+      isPending: repository.isPending,
+      pendingCount: repository.pendingCount,
+      failedCount: repository.failedCount,
+      sessionContext: sessionContext,
+      sessionChanges: model,
+    );
+  }
+
+  /// Wire the existing Contacts reads and writes to the live connection.
+  Widget contacts() {
+    final model = widget.model;
+    if (model is! ClientRuntime) return const ContactsScreen();
+    final connection = model.connection;
+    if (connection == null) return const ContactsScreen();
+    final api = FriendsApi(connection);
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    final navigation = widget.navigation;
+
+    ({String accountId, Object session})? requestContext() {
+      // Use the existing explicit-confirmation epoch so even a lock followed
+      // by an unlock of the same account invalidates an older confirmation.
+      final lockEpoch = model.ownAiDirectContext;
+      if (!mounted ||
+          !identical(widget.model, model) ||
+          destination != 1 ||
+          settings ||
+          !model.authenticated ||
+          model.locked ||
+          owner == null ||
+          model.connectedAccountId != owner ||
+          session == null ||
+          model.ownAiSessionContext != session ||
+          lockEpoch == null ||
+          !identical(model.connection, connection)) {
+        return null;
+      }
+      return (
+        accountId: owner,
+        session: (model, connection, session, lockEpoch),
+      );
+    }
+
+    return ContactsScreen(
+      key: ValueKey((model, connection, owner, session)),
+      loadFriends: api.list,
+      acceptFriend: api.acceptFriend,
+      denyFriend: api.denyFriend,
+      requestFriend: requestContext() == null ? null : api.requestFriend,
+      requestContext: requestContext,
+      requestChanges: Listenable.merge([model, navigation]),
+      navigationGeneration: () => navigation.generation,
+    );
+  }
+
+  /// Host-backed notifications loader with the same semantics as [creative]:
+  /// wire [NotificationApi.readNotifications] only when the runtime exposes a
+  /// live connection; otherwise the inbox keeps its honest gap state.
+  ///
+  /// Pending friend-request rows additionally reuse the existing
+  /// [FriendsApi.acceptFriend]/[FriendsApi.denyFriend] writes — the same
+  /// transport the contacts tab uses, never a second one — and only while the
+  /// runtime reports an authenticated, unlocked session. The epoch is the
+  /// runtime-issued session/lock identity: it becomes null on lock or logout and
+  /// changes on an account switch, so a pending confirmation or an in-flight
+  /// result is discarded instead of being published as a stale success. The
+  /// shell only wires these callbacks; tab layout and settings are untouched.
+  Widget inbox() {
+    final model = widget.model;
+    final HostConnection? connection = model is ClientRuntime
+        ? model.connection
+        : null;
+    if (connection == null) return const InboxScreen();
+    final notifications = NotificationApi(connection);
+    final friends = FriendsApi(connection);
+    Object? actionContext() => model.authenticated && !model.locked
+        ? '${model.connectedAccountId}|${model.ownAiSessionContext}'
+        : null;
+    return InboxScreen(
+      key: ObjectKey(connection),
+      loadNotifications: () => notifications.readNotifications(),
+      acceptFriend: friends.acceptFriend,
+      denyFriend: friends.denyFriend,
+      actionContext: actionContext,
+      actionChanges: model,
+    );
+  }
+
+  Widget empty() {
+    const titles = ['', '暂无联系人', '暂无动态', '暂无通知', '世界尚未开放'];
+    const details = [
+      '',
+      '宿主尚未提供联系人数据。',
+      '宿主尚未提供动态内容。',
+      '新的邀请和通知将在这里显示。',
+      '宿主接入世界服务后可在这里进入。',
+    ];
+    const moduleIds = {1: 'contacts', 2: 'moments', 3: 'inbox'};
+    final module = findModule(moduleIds[destination] ?? '');
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icons[destination], size: 40),
+            const SizedBox(height: 16),
+            Text(
+              titles[destination],
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(details[destination], textAlign: TextAlign.center),
+            if (module != null) ...[
+              const SizedBox(height: 12),
+              Chip(
+                key: Key('module-status-${module.id}'),
+                label: Text('模块状态：${module.availabilityLabel}'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  int? _noticeViewGeneration() =>
+      mounted && !settings && (destination == 1 || destination == 3)
+      ? widget.navigation.generation
+      : null;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 720;
+      final model = widget.model;
+      final plugins = model is ClientRuntime && model.pluginControllerReady
+          ? model.pluginController
+          : null;
+      final activity = model.foregroundMessageActivity;
+      final showChat = destination == 0 && mobileChat && !settings;
+      final chatActive = destination == 0 && !settings;
+      final chatVisible = chatActive && (wide || mobileChat);
+      final chatRoot = wide
+          // Wide: the conversation list and the chat are separate boards
+          // with a 12dp gap that shows the canvas (MASTER.md section 9).
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(
+                0,
+                JySpace.md,
+                JySpace.md,
+                JySpace.md,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 320,
+                    child: JySlab(
+                      key: const Key('shell-list-board'),
+                      padding: EdgeInsets.zero,
+                      child: ConversationList(model: model, onSelected: select),
+                    ),
+                  ),
+                  const SizedBox(width: JySpace.md),
+                  Expanded(
+                    child: JySlab(
+                      key: const Key('shell-chat-board'),
+                      padding: EdgeInsets.zero,
+                      child: ChatPane(
+                        model: model,
+                        plugins: plugins,
+                        openRevision: _chatOpenRevision,
+                        avatar: _chatAvatar(active: chatVisible),
+                        visible: chatVisible,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: mobileChat,
+                  child: ConversationList(model: model, onSelected: select),
+                ),
+                Offstage(
+                  offstage: !mobileChat,
+                  child: ChatPane(
+                    model: model,
+                    plugins: plugins,
+                    openRevision: _chatOpenRevision,
+                    avatar: _chatAvatar(active: chatVisible),
+                    visible: chatVisible,
+                    // 阶段七：Android 真实运行时时才显示通话入口；Windows 客户端
+                    // 继续暂停，不提供入口（宿主仍可作服务器）。
+                    onOpenVoiceCall:
+                        model is ClientRuntime &&
+                            defaultTargetPlatform == TargetPlatform.android
+                        ? (context, conversationId) =>
+                              openVoiceCallForConversation(
+                                context,
+                                model,
+                                conversationId,
+                              )
+                        : null,
+                    onOpenVoiceRoom:
+                        model is ClientRuntime &&
+                            defaultTargetPlatform == TargetPlatform.android
+                        ? (context, conversationId) =>
+                              openVoiceRoomForConversation(
+                                context,
+                                model,
+                                conversationId,
+                              )
+                        : null,
+                    onBack: () {
+                      // The shell back is not a route pop, so retire the old
+                      // chat callbacks before the next frame builds the list.
+                      widget.navigation.advance();
+                      setState(() => mobileChat = false);
+                    },
+                  ),
+                ),
+              ],
+            );
+      final otherContent = settings
+          ? SettingsScreen(
+              model: model,
+              plugins: plugins,
+              onBack: () => setState(() {
+                widget.navigation.advance();
+                settings = false;
+              }),
+              onOpenOwnAiChat: openOwnAiChat,
+              checkingOwnAiAccount: _openingOwnAiAccount,
+            )
+          : destination == 4
+          ? world()
+          : destination == 1
+          ? contacts()
+          : destination == 2
+          ? moments()
+          : destination == 3
+          ? inbox()
+          : destination != 0
+          ? empty()
+          : null;
+      final content = Stack(
+        fit: StackFit.expand,
+        children: [
+          Offstage(offstage: !chatActive, child: chatRoot),
+          if (!chatActive && otherContent != null) otherContent,
+          if (plugins != null)
+            Positioned(
+              left: wide ? null : JySpace.lg,
+              right: JySpace.lg,
+              bottom: JySpace.lg,
+              width: wide ? 360 : null,
+              child: PluginSlotView(controller: plugins, slot: 'shell.overlay'),
+            ),
+        ],
+      );
+      // System back steps out of the shell's own levels before leaving the
+      // app: settings, then an open narrow-screen chat, then a non-home tab.
+      final backToChat = showChat && !wide;
+      final canLeave = !settings && !backToChat && destination == 0;
+      return PopScope(
+        canPop: canLeave,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop || !mounted) return;
+          setState(() {
+            widget.navigation.advance();
+            if (settings) {
+              settings = false;
+            } else if (backToChat) {
+              mobileChat = false;
+            } else {
+              destination = 0;
+            }
+          });
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(settings ? '鲸言鲸语' : labels[destination]),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      JyStatusDot(online: model.online),
+                      const SizedBox(width: 6),
+                      Text(
+                        model.online ? '在线' : '离线',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '设置',
+                onPressed: () => setState(() {
+                  // Shell-level navigation must notify like a route change so
+                  // the chat pane retires its callbacks in the same frame.
+                  widget.navigation.advance();
+                  settings = !settings;
+                }),
+                icon: const Icon(Icons.settings_outlined),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Row(
+              children: [
+                if (wide)
+                  Padding(
+                    padding: const EdgeInsets.all(JySpace.md),
+                    child: JySlab(
+                      key: const Key('shell-nav-board'),
+                      padding: EdgeInsets.zero,
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([model, ?plugins]),
+                        builder: (context, _) {
+                          final showPluginEntries =
+                              plugins != null &&
+                              plugins.slots
+                                  .contributionsFor('shell.sidebar.entry')
+                                  .isNotEmpty;
+                          return Stack(
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: showPluginEntries ? 160 : 0,
+                                ),
+                                child: NavigationRail(
+                                  backgroundColor: Colors.transparent,
+                                  labelType: NavigationRailLabelType.all,
+                                  selectedIndex: destination,
+                                  onDestinationSelected: (value) =>
+                                      setState(() {
+                                        widget.navigation.advance();
+                                        destination = value;
+                                        settings = false;
+                                      }),
+                                  destinations: [
+                                    for (var i = 0; i < labels.length; i++)
+                                      NavigationRailDestination(
+                                        icon: Icon(icons[i]),
+                                        selectedIcon: Icon(iconsSelected[i]),
+                                        label: Text(labels[i]),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (showPluginEntries)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  height: 160,
+                                  child: SingleChildScrollView(
+                                    child: PluginSlotView(
+                                      controller: plugins,
+                                      slot: 'shell.sidebar.entry',
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      if (model.authenticated && !model.locked)
+                        SharedTextPanel(
+                          model: model,
+                          navigationGeneration: () =>
+                              widget.navigation.generation,
+                          navigationChanges: widget.navigation,
+                          onApplied: () async {
+                            if (!mounted ||
+                                !model.authenticated ||
+                                model.locked) {
+                              return;
+                            }
+                            setState(() {
+                              destination = 0;
+                              settings = false;
+                              if (!wide) mobileChat = true;
+                              _chatOpenRevision++;
+                            });
+                          },
+                        ),
+                      if (model.busy)
+                        const JyBusyIndicator(label: '正在处理', linear: true),
+                      if (model.error != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            JySpace.lg,
+                            JySpace.sm,
+                            JySpace.lg,
+                            0,
+                          ),
+                          child: JyBanner(
+                            message: model.error!,
+                            onClose: model.clearError,
+                          ),
+                        ),
+                      if (activity != null &&
+                          model.authenticated &&
+                          !model.locked &&
+                          _noticeViewGeneration() != null)
+                        ForegroundMessageNotice(
+                          key: ValueKey(destination),
+                          model: model,
+                          activity: activity,
+                          navigation: widget.navigation,
+                          activeViewGeneration: _noticeViewGeneration,
+                        ),
+                      Expanded(child: content),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: wide || showChat || settings
+              ? null
+              : JyDock(
+                  selectedIndex: destination,
+                  onSelected: (value) => setState(() {
+                    widget.navigation.advance();
+                    destination = value;
+                    mobileChat = false;
+                  }),
+                  items: [
+                    for (var i = 0; i < labels.length; i++)
+                      JyDockItem(
+                        icon: icons[i],
+                        selectedIcon: iconsSelected[i],
+                        label: labels[i],
+                      ),
+                  ],
+                ),
+        ),
+      );
+    },
+  );
+}

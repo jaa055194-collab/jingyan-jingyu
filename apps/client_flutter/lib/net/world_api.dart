@@ -1,0 +1,560 @@
+library;
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
+
+import 'host_connection.dart';
+
+/// Typed, read-only adapters for the merged host world routes.
+///
+/// This layer performs no UI, no rendering, no 3D work and holds no secrets. It
+/// only projects host JSON into validated value objects. Authentication renewal
+/// (bounded one-shot 401 replay) is inherited from [HostConnection]; this class
+/// adds no retry of its own.
+
+/// One furniture placement inside a room layout.
+class WorldFurniturePlacement {
+  const WorldFurniturePlacement({
+    required this.itemId,
+    required this.assetId,
+    required this.x,
+    required this.y,
+    required this.z,
+    required this.rotation,
+  });
+
+  final String itemId;
+  final String assetId;
+  final double x;
+  final double y;
+  final double z;
+  final double rotation;
+
+  factory WorldFurniturePlacement.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid furniture');
+    final itemId = value['itemId'];
+    final assetId = value['assetId'];
+    final x = value['x'];
+    final y = value['y'];
+    final z = value['z'];
+    final rotation = value['rotation'];
+    if (itemId is! String ||
+        itemId.isEmpty ||
+        itemId.length > 64 ||
+        assetId is! String ||
+        assetId.isEmpty ||
+        assetId.length > 128 ||
+        x is! num ||
+        y is! num ||
+        z is! num ||
+        rotation is! num ||
+        !x.isFinite ||
+        !y.isFinite ||
+        !z.isFinite ||
+        !rotation.isFinite) {
+      throw const FormatException('Invalid furniture');
+    }
+    return WorldFurniturePlacement(
+      itemId: itemId,
+      assetId: assetId,
+      x: x.toDouble(),
+      y: y.toDouble(),
+      z: z.toDouble(),
+      rotation: rotation.toDouble(),
+    );
+  }
+}
+
+/// One room inside a space layout.
+class WorldRoomLayout {
+  const WorldRoomLayout({
+    required this.roomId,
+    required this.name,
+    required this.furniture,
+  });
+
+  final String roomId;
+  final String name;
+  final List<WorldFurniturePlacement> furniture;
+
+  factory WorldRoomLayout.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid room');
+    final roomId = value['roomId'];
+    final name = value['name'];
+    final furniture = value['furniture'];
+    if (roomId is! String ||
+        roomId.isEmpty ||
+        roomId.length > 64 ||
+        name is! String ||
+        name.length > 128 ||
+        furniture is! List) {
+      throw const FormatException('Invalid room');
+    }
+    return WorldRoomLayout(
+      roomId: roomId,
+      name: name,
+      furniture: List<WorldFurniturePlacement>.unmodifiable(
+        furniture.map(WorldFurniturePlacement.fromJson),
+      ),
+    );
+  }
+}
+
+/// A host-authoritative space layout with a monotonic version.
+class WorldSpaceLayout {
+  const WorldSpaceLayout({
+    required this.spaceId,
+    required this.version,
+    required this.style,
+    required this.mainColor,
+    required this.rooms,
+    required this.updatedAt,
+  });
+
+  final String spaceId;
+  final int version;
+  final String style;
+  final String? mainColor;
+  final List<WorldRoomLayout> rooms;
+  final DateTime updatedAt;
+
+  factory WorldSpaceLayout.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid layout');
+    final spaceId = value['spaceId'];
+    final version = value['version'];
+    final style = value['style'];
+    final mainColor = value['mainColor'];
+    final rooms = value['rooms'];
+    final updatedAt = value['updatedAt'];
+    final updated = updatedAt is String ? DateTime.tryParse(updatedAt) : null;
+    if (spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64 ||
+        version is! int ||
+        version < 1 ||
+        style is! String ||
+        style.isEmpty ||
+        style.length > 32 ||
+        (mainColor != null && mainColor is! String) ||
+        rooms is! List ||
+        updated == null ||
+        !updated.isUtc) {
+      throw const FormatException('Invalid layout');
+    }
+    return WorldSpaceLayout(
+      spaceId: spaceId,
+      version: version,
+      style: style,
+      mainColor: mainColor as String?,
+      rooms: List<WorldRoomLayout>.unmodifiable(
+        rooms.map(WorldRoomLayout.fromJson),
+      ),
+      updatedAt: updated,
+    );
+  }
+}
+
+/// The life expression state a resident's presence record may carry.
+///
+/// The host adds it only for the owner's own AI residents (生活→街景映射),
+/// optional and absent for ordinary human/visitor records; existing presence
+/// JSON stays byte-identical when [WorldPresenceRecord.status] is null.
+enum WorldPresenceStatus {
+  online('online'),
+  busy('busy'),
+  away('away'),
+  offline('offline');
+
+  const WorldPresenceStatus(this.wire);
+
+  final String wire;
+
+  static WorldPresenceStatus parse(Object? raw) {
+    for (final value in values) {
+      if (value.wire == raw) return value;
+    }
+    throw const FormatException('Invalid presence status');
+  }
+}
+
+/// One resident's presence snapshot (host is the position authority).
+///
+/// [label] and [status] are the optional life fields (≤32-character status tag
+/// and online state); they are parsed only when the host sends them.
+class WorldPresenceRecord {
+  const WorldPresenceRecord({
+    required this.residentId,
+    required this.spaceId,
+    required this.x,
+    required this.y,
+    required this.z,
+    required this.motion,
+    required this.updatedAt,
+    this.label,
+    this.status,
+  });
+
+  final String residentId;
+  final String spaceId;
+  final double x;
+  final double y;
+  final double z;
+  final String motion;
+  final DateTime updatedAt;
+
+  /// 生活标签（例如「在家看书」），最多 32 字符；没有 `status` 的旧回执为 null。
+  final String? label;
+
+  /// 生活在线状态；没有该字段的旧回执为 null。
+  final WorldPresenceStatus? status;
+
+  static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
+
+  factory WorldPresenceRecord.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid presence');
+    final residentId = value['residentId'];
+    final spaceId = value['spaceId'];
+    final position = value['position'];
+    final motion = value['motion'];
+    final updatedAt = value['updatedAt'];
+    final rawLabel = value['label'];
+    final rawStatus = value['status'];
+    if (residentId is! String ||
+        residentId.isEmpty ||
+        residentId.length > 64 ||
+        spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64 ||
+        position is! Map ||
+        motion is! String ||
+        !_motions.contains(motion) ||
+        updatedAt is! String ||
+        (rawLabel != null &&
+            (rawLabel is! String ||
+                rawLabel.trim().isEmpty ||
+                rawLabel.trim().length > 32))) {
+      throw const FormatException('Invalid presence');
+    }
+    if (rawStatus != null) {
+      WorldPresenceStatus.parse(rawStatus);
+    }
+    final x = position['x'];
+    final y = position['y'];
+    final z = position['z'];
+    final updated = DateTime.tryParse(updatedAt);
+    if (x is! num ||
+        y is! num ||
+        z is! num ||
+        !x.isFinite ||
+        !y.isFinite ||
+        !z.isFinite ||
+        updated == null ||
+        !updated.isUtc) {
+      throw const FormatException('Invalid presence');
+    }
+    return WorldPresenceRecord(
+      residentId: residentId,
+      spaceId: spaceId,
+      x: x.toDouble(),
+      y: y.toDouble(),
+      z: z.toDouble(),
+      motion: motion,
+      updatedAt: updated,
+      label: rawLabel is String ? rawLabel.trim() : null,
+      status: rawStatus == null
+          ? null
+          : WorldPresenceStatus.parse(rawStatus),
+    );
+  }
+}
+
+/// A registered avatar reference (no model bytes or paths).
+class WorldAvatarProfile {
+  const WorldAvatarProfile({
+    required this.avatarId,
+    required this.ownerId,
+    required this.kind,
+    required this.modelId,
+    required this.profileRev,
+    required this.updatedAt,
+  });
+
+  final String avatarId;
+  final String ownerId;
+  final String kind;
+  final String modelId;
+  final int profileRev;
+  final DateTime updatedAt;
+
+  static const Set<String> _kinds = {'vrm', 'live2d'};
+
+  factory WorldAvatarProfile.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid avatar');
+    final avatarId = value['avatarId'];
+    final ownerId = value['ownerId'];
+    final kind = value['kind'];
+    final modelId = value['modelId'];
+    final profileRev = value['profileRev'];
+    final updatedAt = value['updatedAt'];
+    final updated = updatedAt is String ? DateTime.tryParse(updatedAt) : null;
+    if (avatarId is! String ||
+        avatarId.isEmpty ||
+        avatarId.length > 64 ||
+        ownerId is! String ||
+        ownerId.isEmpty ||
+        ownerId.length > 64 ||
+        kind is! String ||
+        !_kinds.contains(kind) ||
+        modelId is! String ||
+        modelId.isEmpty ||
+        modelId.length > 128 ||
+        profileRev is! int ||
+        profileRev < 1 ||
+        updated == null ||
+        !updated.isUtc) {
+      throw const FormatException('Invalid avatar');
+    }
+    return WorldAvatarProfile(
+      avatarId: avatarId,
+      ownerId: ownerId,
+      kind: kind,
+      modelId: modelId,
+      profileRev: profileRev,
+      updatedAt: updated,
+    );
+  }
+}
+
+/// The active avatar broadcast reference for this device.
+class WorldAvatarActive {
+  const WorldAvatarActive({
+    required this.modelId,
+    required this.profileRev,
+    required this.kind,
+  });
+
+  final String modelId;
+  final int profileRev;
+  final String kind;
+
+  static const Set<String> _kinds = {'vrm', 'live2d'};
+
+  factory WorldAvatarActive.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid active avatar');
+    final modelId = value['modelId'];
+    final profileRev = value['profileRev'];
+    final kind = value['kind'];
+    if (modelId is! String ||
+        modelId.isEmpty ||
+        modelId.length > 128 ||
+        profileRev is! int ||
+        profileRev < 1 ||
+        kind is! String ||
+        !_kinds.contains(kind)) {
+      throw const FormatException('Invalid active avatar');
+    }
+    return WorldAvatarActive(
+      modelId: modelId,
+      profileRev: profileRev,
+      kind: kind,
+    );
+  }
+}
+
+/// World API: read adapters plus owner-only CAS layout saves.
+class WorldApi {
+  WorldApi(this.connection);
+
+  final HostConnection connection;
+
+  /// Host `RoomStyle` wire values accepted by the layout endpoint.
+  static const Set<String> _styles = {
+    'seaside',
+    'forest',
+    'modern',
+    'cyber',
+    'chinese_courtyard',
+  };
+
+  String _spaceId(String raw) {
+    try {
+      return validateId(raw, kind: 'space');
+    } on FormatException {
+      throw const FormatException('空间标识非法');
+    }
+  }
+
+  /// GET host-authoritative layout for one space.
+  Future<WorldSpaceLayout> layout(String spaceId) async {
+    final id = _spaceId(spaceId);
+    try {
+      final json = await connection.request(
+        'GET',
+        Routes.worldSpaceLayout.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+      );
+      return WorldSpaceLayout.fromJson(json);
+    } on FormatException {
+      throw const FormatException('世界布局响应无效');
+    }
+  }
+
+  /// PUT the owner's own space layout with optimistic concurrency.
+  ///
+  /// [expectedVersion] is the version last read from the host; `0` creates the
+  /// first layout. A version mismatch surfaces as [HostRequestException] with
+  /// [FailureCode.conflict] so the caller can reconcile and retry once.
+  /// Authentication is never replayed here: a write may already be applied.
+  Future<WorldSpaceLayout> saveLayout({
+    required String spaceId,
+    required int expectedVersion,
+    required String style,
+    String? mainColor,
+    required List<WorldRoomLayout> rooms,
+  }) async {
+    final id = _spaceId(spaceId);
+    _validateLayoutSave(
+      expectedVersion: expectedVersion,
+      style: style,
+      mainColor: mainColor,
+      rooms: rooms,
+    );
+    try {
+      final json = await connection.request(
+        'PUT',
+        Routes.worldSpaceLayout.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {
+          'expectedVersion': expectedVersion,
+          'style': style,
+          'mainColor': mainColor,
+          'rooms': [
+            for (final room in rooms)
+              {
+                'roomId': room.roomId,
+                'name': room.name,
+                'furniture': [
+                  for (final item in room.furniture)
+                    {
+                      'itemId': item.itemId,
+                      'assetId': item.assetId,
+                      'x': item.x,
+                      'y': item.y,
+                      'z': item.z,
+                      'rotation': item.rotation,
+                    },
+                ],
+              },
+          ],
+        },
+        retryAuthentication: false,
+      );
+      return WorldSpaceLayout.fromJson(json);
+    } on HostRequestException {
+      rethrow;
+    } on FormatException {
+      throw const FormatException('世界布局保存响应无效');
+    }
+  }
+
+  /// Mirrors the host layout validator so bad input never reaches the wire.
+  void _validateLayoutSave({
+    required int expectedVersion,
+    required String style,
+    required String? mainColor,
+    required List<WorldRoomLayout> rooms,
+  }) {
+    if (expectedVersion < 0) {
+      throw const FormatException('期望版本号不能为负数');
+    }
+    if (!_styles.contains(style)) {
+      throw const FormatException('未知的别墅风格');
+    }
+    final color = mainColor;
+    if (color != null && (color.isEmpty || color.length > 32)) {
+      throw const FormatException('主色格式非法');
+    }
+    if (rooms.isEmpty) {
+      throw const FormatException('别墅至少需要一个房间');
+    }
+    final roomIds = <String>{};
+    for (final room in rooms) {
+      if (room.roomId.isEmpty || room.roomId.length > 64) {
+        throw const FormatException('房间标识非法');
+      }
+      if (!roomIds.add(room.roomId)) {
+        throw const FormatException('房间标识重复');
+      }
+      if (room.name.length > 128) {
+        throw const FormatException('房间名称过长');
+      }
+      final itemIds = <String>{};
+      for (final item in room.furniture) {
+        if (item.itemId.isEmpty || item.itemId.length > 64) {
+          throw const FormatException('家具标识非法');
+        }
+        if (!itemIds.add(item.itemId)) {
+          throw const FormatException('家具标识重复');
+        }
+        if (item.assetId.isEmpty || item.assetId.length > 128) {
+          throw const FormatException('家具素材标识非法');
+        }
+        if (!item.x.isFinite ||
+            !item.y.isFinite ||
+            !item.z.isFinite ||
+            !item.rotation.isFinite) {
+          throw const FormatException('家具坐标非法');
+        }
+      }
+    }
+  }
+
+  /// GET presence snapshots for one space.
+  Future<List<WorldPresenceRecord>> presence(String spaceId) async {
+    final id = _spaceId(spaceId);
+    try {
+      final json = await connection.request(
+        'GET',
+        Routes.worldSpacePresence.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+      );
+      final positions = json['positions'];
+      if (positions is! List) throw const FormatException('Invalid presence');
+      return List<WorldPresenceRecord>.unmodifiable(
+        positions.map(WorldPresenceRecord.fromJson),
+      );
+    } on FormatException {
+      throw const FormatException('世界位置响应无效');
+    }
+  }
+
+  /// GET avatar references for this owner/device.
+  Future<List<WorldAvatarProfile>> avatars() async {
+    try {
+      final json = await connection.request('GET', Routes.worldAvatars);
+      final avatars = json['avatars'];
+      if (avatars is! List) throw const FormatException('Invalid avatars');
+      return List<WorldAvatarProfile>.unmodifiable(
+        avatars.map(WorldAvatarProfile.fromJson),
+      );
+    } on FormatException {
+      throw const FormatException('形象列表响应无效');
+    }
+  }
+
+  /// GET the active avatar reference for this owner/device.
+  Future<WorldAvatarActive> activeAvatar() async {
+    try {
+      final json = await connection.request('GET', Routes.worldAvatarActive);
+      return WorldAvatarActive.fromJson(json);
+    } on FormatException {
+      throw const FormatException('当前形象响应无效');
+    }
+  }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>页面示例</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        font: 16px/1.5 system-ui, sans-serif;
+        margin: 0;
+        padding: 24px;
+        background: Canvas;
+        color: CanvasText;
+      }
+      button {
+        font: inherit;
+        padding: 10px 16px;
+        border-radius: 12px;
+        border: 1px solid ButtonBorder;
+        background: ButtonFace;
+        color: ButtonText;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>页面示例</h1>
+    <p id="status">正在连接宿主…</p>
+    <button id="rename" type="button">改标题并提示</button>
+    <script src="main.js"></script>
+  </body>
+</html>

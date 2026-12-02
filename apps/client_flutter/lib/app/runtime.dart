@@ -1,0 +1,5236 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
+
+import '../attachments/attachment_content.dart';
+import '../attachments/pending_attachments.dart';
+import '../data/file_persistence.dart';
+import '../data/account_snapshots.dart';
+import '../data/android_private_ai_vault.dart';
+import '../data/offline_sticky_repository.dart';
+import '../data/plugin_market_repository.dart';
+import '../data/plugin_state_store.dart';
+import '../data/vault_blob_store.dart';
+import '../features/inbox/foreground_message_activity.dart';
+import '../features/moments/moments_offline.dart';
+import '../features/plugins/plugin_controller.dart';
+import '../features/plugins/plugin_runtime_controller.dart';
+import '../features/world/world_offline.dart';
+import '../net/account_auth.dart';
+import '../net/attachment_api.dart';
+import '../net/attachment_send_flow.dart';
+import '../net/attachment_upload_api.dart';
+import '../net/chat_pins_api.dart';
+import '../net/favorites_api.dart';
+import '../net/flash_photo_api.dart';
+import '../net/friends_api.dart';
+import '../net/host_connection.dart';
+import '../net/group_api.dart';
+import '../net/message_operations_api.dart';
+import '../net/message_reactions_api.dart';
+import '../net/moments_api.dart';
+import '../net/own_ai_api.dart';
+import '../net/owner_ai_direct_api.dart';
+import '../net/scheduled_messages_scope.dart';
+import '../net/sticky_api.dart';
+import '../net/voice_api.dart';
+import '../net/voice_message_api.dart';
+import '../net/world_api.dart';
+import '../platform/native_platform.dart';
+import 'conversation_mapping.dart';
+import 'shell_view_model.dart';
+
+class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
+  ClientRuntime({VaultRecordStore? localVault})
+    : _localVault =
+          localVault ??
+          (Platform.isAndroid
+              ? const AndroidPrivateAiVaultRecordStore()
+              : null);
+
+  @override
+  final foregroundMessageActivity = Platform.isWindows
+      ? ForegroundMessageActivity()
+      : null;
+
+  final native = NativePlatform();
+  final authenticator = AccountAuthenticator();
+  late Directory _dataRoot;
+  bool _dataRootReady = false;
+
+  /// Android stores device-local account/guest/settings state in the existing
+  /// Keystore-backed vault. Other platforms keep the file adapter for the
+  /// Windows client and the Flutter test harness.
+  final VaultRecordStore? _localVault;
+  late ClientPersistence _settingsStorage;
+  Future<void>? _refreshWork;
+  // A completed refresh also supersedes visibility seen by an earlier shortcut.
+  int _refreshGeneration = 0;
+  int _historySyncEpoch = 0;
+  int _attachmentSelectionRevision = 0;
+  _AttachmentDraft? _attachmentDraft;
+  Future<bool>? _renewWork;
+  Future<void> _secureTail = Future<void>.value();
+  ClientCredentials? _credentials;
+  ({int generation, ClientCredentials source, ClientCredentials rotated})?
+  _pendingRenewal;
+  int _generation = 0;
+  bool _disposed = false;
+  bool _switching = false;
+  bool _earlyLockRequested = false;
+  bool _earlyLogoutRequested = false;
+  bool _initialSessionRestore = true;
+  ShellIncomingShare? _sharedText;
+  String? _shareNotice;
+  Object _shareEpoch = Object();
+  _ShareInteractionContext? _shareContext;
+  late ClientPersistence storage;
+
+  /// The plain file adapter, when this device is not using the Android vault.
+  /// Test helpers use the path for isolation checks; production code does not
+  /// depend on a file being present behind [storage].
+  FilePersistence? get storageFile =>
+      storage is FilePersistence ? storage as FilePersistence : null;
+  late ClientShellController shell;
+  late AppLockController appLock;
+  late ConversationConsentController consent;
+  PluginHost? plugins;
+  PluginController? _pluginController;
+  HostConnection? connection;
+  OfflineMomentsRepository? _offlineMoments;
+  OfflineWorldDataSource? _offlineWorld;
+  final Map<String, OfflineStickyRepository> _offlineSticky = {};
+  // Host-authoritative member pair for each direct conversation. This is the
+  // proof used by the sticky chat banner: both the signed-in owner and one of
+  // the owner's enabled AI accounts must be present in the same canonical
+  // direct conversation. Names and titles are never accepted as proof.
+  Map<String, Set<String>> _directConversationAccounts = const {};
+  Timer? reconnect;
+  Map<String, Object?> preferences = {};
+  List<ShellConversation> _conversations = [];
+  List<ShellConversation> _cachedConversations = const [];
+  bool _conversationCacheStale = true;
+  List<PendingAttachment> _pendingAttachments = const [];
+  static int _pendingAttachmentSequence = 0;
+
+  /// Set once a conversation-list read for the current session has finished,
+  /// successfully or not; cleared whenever the list is reset.
+  bool _conversationsLoaded = false;
+  List<ShellOwnedAi> _ownAiAccounts = [];
+  String? _ownAiNotice;
+  bool _ownAiLoaded = false;
+
+  /// True once this session has successfully read the host's own-AI directory.
+  /// One bounded read per session keeps a first login capable of showing its
+  /// own AI villas offline without waiting for the AI-directory screen.
+  bool _ownAiDirectorySynced = false;
+  final _ownAiDirect = <String, ShellOwnAiDirectState>{};
+  Object _ownAiDirectEpoch = Object();
+  static int _nextVoiceRequestId = 0;
+  bool _androidNative = false;
+  bool _androidVoicePlayback = false;
+  bool _voiceFlutterResumed = true;
+  bool _voiceNativeResumed = false;
+  int? _voiceForegroundEpoch;
+  _VoiceAttempt? _voiceAttempt;
+
+  /// 通话/群语音房的一次性宿主音频（mp3/wav bytes）播放槽：与消息朗读共用同一
+  /// 原生播放通道，同一时刻只允许一个；不写消息历史、不落盘。
+  int? _voiceBytesRequestId;
+  bool _voiceBytesActive = false;
+  bool _voiceVendorStatusRead = false;
+  bool _voiceVendorConfigured = false;
+
+  /// Canonical flash rows burned on this device in this session. Only ids, not
+  /// content; cleared whenever decrypted session state is dropped.
+  final Set<String> _locallyBurnedFlash = {};
+  final Map<String, String> _transcripts = {};
+  final Set<String> _transcribing = {};
+  _VoiceRecording? _voiceRecording;
+  Timer? _voiceRecordingTimer;
+
+  void _resetVoiceVendorStatus() {
+    _voiceVendorStatusRead = false;
+    _voiceVendorConfigured = false;
+  }
+
+  void _invalidateOwnAiDirect() {
+    _ownAiDirectEpoch = Object();
+    _ownAiDirect.clear();
+  }
+
+  /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
+  /// 避免在真实 runtime 的早期测试/首帧读到 late 字段。
+  bool get pluginControllerReady => _dataRootReady;
+
+  /// 设备本地插件中心控制器（惰性创建；状态与市场都由 `_dataRoot` 派生）：
+  ///
+  /// ```text
+  /// <appData>/plugins/state.json                       # PluginManagerState
+  /// <appData>/plugins/packages/<sha256>.jingyu-plugin  # 已安装包字节
+  /// <appData>/plugins/market/market.json               # 私有市场状态
+  /// <appData>/plugins/market/<sha256>.jingyu-plugin    # 市场包字节
+  /// ```
+  PluginController get pluginController {
+    final existing = _pluginController;
+    if (existing != null) return existing;
+    final platform = Platform.isWindows ? 'windows' : 'android';
+    final pluginsRoot = Directory(
+      '${_dataRoot.path}${Platform.pathSeparator}plugins',
+    );
+    final marketDirectory = Directory(
+      '${pluginsRoot.path}${Platform.pathSeparator}market',
+    );
+    final marketRepository = DirectoryPluginMarketRepository(marketDirectory);
+    final manager = PluginManager(
+      store: JsonFilePluginManagerStore(
+        File('${pluginsRoot.path}${Platform.pathSeparator}state.json'),
+      ),
+      platform: platform,
+    );
+    final packageFiles = PluginPackageFileStore(
+      Directory('${pluginsRoot.path}${Platform.pathSeparator}packages'),
+    );
+    final controller = PluginController(
+      manager: manager,
+      market: PrivatePluginMarket(store: marketRepository, platform: platform),
+      packages: marketRepository,
+      packageFiles: packageFiles,
+      platform: platform,
+      packagePicker: _pickPluginPackage,
+      runtime: PluginRuntimeController(
+        manager: manager,
+        packages: packageFiles,
+        stagingRoot: Directory(
+          '${pluginsRoot.path}${Platform.pathSeparator}runtime',
+        ),
+        platform: platform,
+      ),
+    );
+    _pluginController = controller;
+    unawaited(controller.initialize());
+    return controller;
+  }
+
+  Future<PickedPluginPackage?> _pickPluginPackage() async {
+    final picked = await native.pickAttachment('file');
+    if (picked == null) return null;
+    final file = File(picked.path);
+    try {
+      final length = await file.length();
+      if (length <= 0 || length > PluginPackageFileStore.maxPackageBytes) {
+        throw const FormatException('插件包文件为空或超过大小上限');
+      }
+      final bytes = await file.readAsBytes();
+      return PickedPluginPackage(name: picked.name, bytes: bytes);
+    } finally {
+      if (picked.temporary) {
+        try {
+          await file.delete();
+        } catch (_) {
+          // 平台缓存副本删除失败不影响本次读取结果。
+        }
+      }
+    }
+  }
+
+  @override
+  Object? get ownAiDirectContext =>
+      authenticated && !locked && !_switching && !_disposed
+      ? _ownAiDirectEpoch
+      : null;
+  @override
+  ShellOwnAiDirectState ownAiDirectState(String aiAccountId) =>
+      !authenticated || locked || _switching || _disposed
+      ? const ShellOwnAiDirectState()
+      : _ownAiDirect[aiAccountId] ?? const ShellOwnAiDirectState();
+
+  @override
+  Object? get ownAiSessionContext => authenticated ? _generation : null;
+  @override
+  bool get ownAiLoaded => _ownAiLoaded;
+  @override
+  List<ShellOwnedAi> get ownAiAccounts => List.unmodifiable(_ownAiAccounts);
+
+  String? androidPrivateAiScope(String purpose, [String? aiAccount]) {
+    final credentials = _credentials;
+    if (!Platform.isAndroid ||
+        credentials == null ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _disposed) {
+      return null;
+    }
+    return _privateAiScope(credentials, purpose, aiAccount);
+  }
+
+  static String _privateAiScope(
+    ClientCredentials credentials,
+    String purpose, [
+    String? aiAccount,
+  ]) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            'jingyu.android-private-ai.v1',
+            credentials.host.origin,
+            credentials.accountId,
+            credentials.deviceId,
+            purpose,
+            aiAccount,
+          ]),
+        ),
+      )
+      .toString();
+
+  Future<Map<String, Object?>?> readAndroidPrivateAiVault(
+    String purpose, [
+    String? aiAccount,
+  ]) async {
+    final scope = androidPrivateAiScope(purpose, aiAccount);
+    if (scope == null) throw StateError('Private AI session is unavailable');
+    return const AndroidPrivateAiVault().read(scope);
+  }
+
+  Future<void> writeAndroidPrivateAiVault(
+    String purpose,
+    String? aiAccount,
+    Map<String, Object?> record,
+  ) async {
+    final scope = androidPrivateAiScope(purpose, aiAccount);
+    if (scope == null) throw StateError('Private AI session is unavailable');
+    await const AndroidPrivateAiVault().write(scope, record);
+  }
+
+  Future<void> _saveAndroidOwnAiDirectory(ClientCredentials credentials) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await const AndroidPrivateAiVault().write(
+        _privateAiScope(credentials, 'directory'),
+        {
+          'version': 1,
+          'accounts': [
+            for (final ai in _ownAiAccounts)
+              {
+                'accountId': ai.accountId,
+                'displayName': ai.displayName,
+                'disabled': ai.disabled,
+              },
+          ],
+        },
+      );
+    } catch (_) {
+      // Do not lose the server result just because the device vault is absent.
+    }
+  }
+
+  Future<void> _restoreAndroidOwnAiDirectory(
+    ClientCredentials credentials,
+    int generation,
+  ) async {
+    if (!Platform.isAndroid) return;
+    try {
+      final saved = await const AndroidPrivateAiVault().read(
+        _privateAiScope(credentials, 'directory'),
+      );
+      if (!_current(generation) ||
+          _credentials != credentials ||
+          saved == null) {
+        return;
+      }
+      final records = saved['accounts'];
+      if (saved['version'] != 1 || records is! List) return;
+      _publishOwnAi(records.map(OwnedAiAccount.fromJson).toList());
+    } catch (_) {
+      // An unavailable or unreadable device catalog is not an empty host list.
+    }
+  }
+
+  @override
+  String? get ownAiNotice => _ownAiNotice;
+  bool _ready = false, _busy = false, _online = false, _onboarded = false;
+  bool _chatEntered = false;
+  bool _sessionRejected = false;
+  bool _controllersReady = false;
+  String? _error, _selectedConversation, _preview;
+  int _favoriteSelectionRevision = 0;
+  final _submittedMessageFavorites = <(String, String)>{};
+  final _messageWrites = <(ClientShellController, String, String)>{};
+  final _unconfirmedMessageWrites = <(ClientShellController, String, String)>{};
+  String? get _selected => _selectedConversation;
+  set _selected(String? value) {
+    if (_selectedConversation != value) _favoriteSelectionRevision++;
+    _selectedConversation = value;
+  }
+
+  String _draft = '';
+  final _draftRevisions = <String, int>{};
+  ({
+    ClientShellController shell,
+    int generation,
+    String group,
+    String text,
+    String target,
+    String id,
+  })?
+  _pendingMention;
+  @override
+  bool get ready => _ready;
+  @override
+  bool get busy => _busy;
+  @override
+  bool get onboarded => _onboarded && !_sessionRejected;
+  @override
+  bool get chatEntered => _chatEntered;
+  @override
+  String? get connectedAccountId =>
+      _sessionRejected ? null : _credentials?.accountId;
+  @override
+  bool get locked => _controllersReady && appLock.isLocked;
+  @override
+  bool get online => _online;
+  @override
+  String? get error => _error;
+
+  /// Account-scoped encrypted offline caches. Recreated for every published
+  /// session and dropped on logout/lock so another account can never reuse the
+  /// previous one's in-memory state. Null while unauthenticated.
+  OfflineMomentsRepository? get offlineMoments => _offlineMoments;
+  OfflineWorldDataSource? get offlineWorld => _offlineWorld;
+
+  /// Account/AI-partitioned encrypted sticky board, recreated for each
+  /// published session and dropped on lock/logout/switch. Null when the caller
+  /// is not the current unlocked owner of an enabled own AI.
+  OfflineStickyRepository? stickyRepositoryFor(String aiAccountId) {
+    if (!_controllersReady ||
+        !authenticated ||
+        _sessionRejected ||
+        locked ||
+        _switching ||
+        !_activeOwnAi(aiAccountId)) {
+      return null;
+    }
+    final existing = _offlineSticky[aiAccountId];
+    if (existing != null) return existing;
+    final persistence = shell.persistence;
+    final owner = connectedAccountId;
+    if (owner == null) return null;
+    final generation = _generation;
+    final repo = _createOfflineSticky(
+      persistence,
+      owner,
+      aiAccountId,
+      generation,
+    );
+    if (repo != null) _offlineSticky[aiAccountId] = repo;
+    return repo;
+  }
+
+  /// Online-only convenience writes for the board; offline returns null so the
+  /// page disables approval-like actions instead of queuing them.
+  StickyApi? stickyApiFor(String aiAccountId) {
+    final session = connection;
+    if (session == null ||
+        !_offlineOnline ||
+        !_activeOwnAi(aiAccountId)) {
+      return null;
+    }
+    return StickyApi(session);
+  }
+
+  /// The AI whose canonical owner-direct chat is [conversationId], or null.
+  /// Group chats, disabled AIs and other people's AI never resolve.
+  /// Explicit CR-12 route/screen session predicate. It includes authentication,
+  /// lock, switching, account, the owner-AI session generation and live AI
+  /// ownership, so a lock can dismiss the root board even when its displayed
+  /// sessionContext value is unchanged.
+  bool stickySessionActive(
+    String aiAccountId, {
+    required Object? expectedContext,
+    required String? expectedAccount,
+  }) =>
+      _controllersReady &&
+      authenticated &&
+      !_sessionRejected &&
+      !locked &&
+      !_switching &&
+      connectedAccountId == expectedAccount &&
+      ownAiSessionContext == expectedContext &&
+      _activeOwnAi(aiAccountId);
+
+  String? stickyAiForConversation(String conversationId) {
+    if (!_controllersReady ||
+        !authenticated ||
+        _sessionRejected ||
+        locked ||
+        _switching) {
+      return null;
+    }
+    final conversation = _conversations.where((row) => row.id == conversationId);
+    if (conversation.isEmpty || conversation.first.kind == 'group') return null;
+    final owner = connectedAccountId;
+    final directAccounts = _directConversationAccounts[conversationId];
+    if (owner != null &&
+        directAccounts != null &&
+        directAccounts.contains(owner)) {
+      for (final ai in _ownAiAccounts) {
+        if (!ai.disabled && directAccounts.contains(ai.accountId)) {
+          return ai.accountId;
+        }
+      }
+    }
+    for (final ai in _ownAiAccounts) {
+      if (ai.disabled) continue;
+      final state = _ownAiDirect[ai.accountId];
+      if (state != null &&
+          state.phase == ShellOwnAiDirectPhase.ready &&
+          state.enabled == true &&
+          state.conversationId == conversationId) {
+        return ai.accountId;
+      }
+    }
+    return null;
+  }
+
+  /// Rebuilds the shell after a page completed a cache-backed repository read
+  /// or mutation, so banner timestamps and pending counts are read from the
+  /// repository's current state. It never issues a network request.
+  void notifyOfflineCachesChanged() {
+    if (!_disposed) notifyListeners();
+  }
+
+  bool get _shareIntakeOpen =>
+      !_disposed &&
+      !_switching &&
+      !_sessionRejected &&
+      !_earlyLogoutRequested &&
+      (_initialSessionRestore || authenticated);
+
+  ShellIncomingShare? get _sharedTextView => _sharedText;
+
+  bool get _canShowSharedText =>
+      _controllersReady &&
+      authenticated &&
+      !_sessionRejected &&
+      !locked &&
+      !_switching &&
+      !_disposed;
+
+  @override
+  ShellIncomingShare? get incomingSharedText =>
+      _canShowSharedText ? _sharedTextView : null;
+
+  @override
+  String? get incomingShareNotice => _canShowSharedText ? _shareNotice : null;
+
+  @override
+  Object? get shareInteractionContext {
+    if (!_canShowSharedText || _sharedText == null) return null;
+    final context = _shareContext;
+    if (context != null &&
+        identical(context.epoch, _shareEpoch) &&
+        identical(context.credentials, _credentials) &&
+        identical(context.share, _sharedText)) {
+      return context;
+    }
+    final next = _ShareInteractionContext(
+      _shareEpoch,
+      _credentials,
+      _sharedText!,
+    );
+    _shareContext = next;
+    return next;
+  }
+
+  void _invalidateSharedTextContext({bool discard = false}) {
+    _shareEpoch = Object();
+    _shareContext = null;
+    if (discard) {
+      _sharedText = null;
+      _shareNotice = null;
+    }
+  }
+
+  void _registerNativeHandler() {
+    NativePlatform.channel.setMethodCallHandler((call) async {
+      if (_disposed) return;
+      if (call.method == 'event') {
+        final type = (call.arguments as Map?)?['type'];
+        if (type == 'lock') {
+          _invalidateSharedTextContext();
+          if (!_controllersReady) {
+            _earlyLockRequested = true;
+          } else {
+            appLock.lock();
+            notifyListeners();
+          }
+        } else if (type == 'logout') {
+          _invalidateSharedTextContext(discard: true);
+          if (_initialSessionRestore) {
+            _earlyLogoutRequested = true;
+            return;
+          }
+          await _logout();
+        }
+      } else if (call.method == 'shareReceived') {
+        _acceptSharePayload(call.arguments);
+      } else if (call.arguments case final Map arguments) {
+        switch (call.method) {
+          case 'voicePlaybackForeground':
+            _setNativeVoiceForeground(arguments['epoch'], arguments['resumed']);
+          case 'voicePlaybackFinished':
+            _finishNativeVoice(arguments['requestId'], arguments['failed']);
+        }
+      }
+    });
+  }
+
+  void _acceptSharePayload(Object? raw) {
+    if (!_shareIntakeOpen) return;
+    if (_sharedText != null) {
+      _shareNotice = '已有分享待处理';
+      if (_canShowSharedText) notifyListeners();
+      return;
+    }
+    if (raw is! Map ||
+        !raw.containsKey('text') ||
+        raw['text'] is! String ||
+        (raw['text'] as String).trim().isEmpty ||
+        (raw['mimeType'] != null && raw['mimeType'] != 'text/plain') ||
+        (raw['uris'] != null &&
+            (raw['uris'] is! List || (raw['uris'] as List).isNotEmpty))) {
+      _shareNotice = '无法使用此分享内容';
+      if (_canShowSharedText) notifyListeners();
+      return;
+    }
+    final text = raw['text'] as String;
+    if (utf8.encode(text).length > 64 * 1024) {
+      _shareNotice = '分享内容过长，无法暂存';
+      if (_canShowSharedText) notifyListeners();
+      return;
+    }
+    _sharedText = ShellIncomingShare(text: text);
+    _shareNotice = null;
+    _invalidateSharedTextContext();
+    if (_canShowSharedText) notifyListeners();
+  }
+
+  @override
+  Future<void> discardSharedText() async {
+    _invalidateSharedTextContext(discard: true);
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> useSharedTextInDraft(
+    String conversationId, {
+    required Object interactionContext,
+  }) async {
+    final pending = _sharedText;
+    if (!_canShowSharedText ||
+        _busy ||
+        pending == null ||
+        !identical(interactionContext, shareInteractionContext)) {
+      return false;
+    }
+    final sessionShell = shell;
+    final generation = _generation;
+    final selected = _selected;
+    final targetRevision = _draftRevisions[conversationId] ?? 0;
+    var saved = false;
+    void checkActive() {
+      if (!_canShowSharedText ||
+          !_current(generation) ||
+          !identical(shell, sessionShell) ||
+          !identical(_sharedText, pending) ||
+          !identical(interactionContext, shareInteractionContext) ||
+          _selected != selected ||
+          (_draftRevisions[conversationId] ?? 0) != targetRevision ||
+          !_conversations.any(
+            (conversation) => conversation.id == conversationId,
+          )) {
+        throw const _SharedTextInterrupted();
+      }
+      if (sessionShell.draftFor(conversationId).isNotEmpty ||
+          (_selected == conversationId && _draft.isNotEmpty)) {
+        throw const _SharedTextInterrupted();
+      }
+    }
+
+    try {
+      checkActive();
+      _busy = true;
+      notifyListeners();
+      await sessionShell.saveDraft(
+        conversationId,
+        pending.text,
+        checkActive: checkActive,
+      );
+      saved = true;
+      final canPublish =
+          _canShowSharedText &&
+          _current(generation) &&
+          identical(shell, sessionShell) &&
+          identical(interactionContext, shareInteractionContext) &&
+          _selected == selected &&
+          (_draftRevisions[conversationId] ?? 0) == targetRevision &&
+          _conversations.any(
+            (conversation) => conversation.id == conversationId,
+          );
+      if (identical(_sharedText, pending)) {
+        _invalidateSharedTextContext(discard: true);
+      }
+      if (!canPublish) return false;
+      _selected = conversationId;
+      _draft = pending.text;
+      _draftRevisions[conversationId] = targetRevision + 1;
+      unawaited(_clearAttachmentSelection());
+      return true;
+    } on _SharedTextInterrupted {
+      return false;
+    } catch (_) {
+      if (_current(generation) && !saved) _shareNotice = '分享草稿保存失败';
+      return false;
+    } finally {
+      if (_current(generation)) _busy = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  String? get selectedConversationId => _selected;
+
+  @override
+  String draftFor(String conversationId) {
+    if (_selected == conversationId) return _draft;
+    return _controllersReady ? shell.draftFor(conversationId) : '';
+  }
+
+  @override
+  List<ShellConversation> get conversations => !_controllersReady
+      ? _conversations
+      : [
+          for (final conversation in _conversations)
+            ShellConversation(
+              id: conversation.id,
+              title: conversation.title,
+              preview: conversation.preview,
+              unread: _unreadFor(conversation.id),
+              kind: conversation.kind,
+              ownerAccountId: conversation.ownerAccountId,
+              lastActivityAt: _lastActivityFor(conversation),
+            ),
+        ];
+
+  @override
+  bool get conversationsLoaded => !authenticated || _conversationsLoaded;
+
+  /// The cache is already pruned to the visible history floor, so every cached
+  /// canonical row above the read position is genuinely unread. The user's own
+  /// messages never badge, and outbox/dropped rows are not canonical messages.
+  int _unreadFor(String conversationId) {
+    final read = shell.readSeqFor(conversationId);
+    final self = connectedAccountId;
+    var count = 0;
+    for (final message in shell.messagesFor(conversationId)) {
+      if (message.seq > read && message.senderId != self) count++;
+    }
+    return count;
+  }
+
+  /// Newest known activity: the row's own time or the latest cached canonical
+  /// message. Queued and dropped rows are not activity yet.
+  DateTime? _lastActivityFor(ShellConversation conversation) {
+    var latest = conversation.lastActivityAt;
+    for (final message in shell.messagesFor(conversation.id)) {
+      if (latest == null || message.sentAt.isAfter(latest)) {
+        latest = message.sentAt;
+      }
+    }
+    return latest;
+  }
+
+  @override
+  List<ShellMessage> get messages {
+    if (_selected == null) return [];
+    final selected = _selected!;
+    return [
+      for (final message in shell.messagesFor(selected))
+        _canonicalShellMessage(message),
+      for (final item in shell.outbox.items.where(
+        (e) => e.conversationId == selected,
+      ))
+        ShellMessage(
+          id: item.clientMsgId,
+          text: _messageLabel(item.kind, item.body),
+          outgoing: true,
+          status: '等待补传',
+        ),
+      for (final drop in shell.dropped.where(
+        (e) => e.item.conversationId == selected,
+      ))
+        ShellMessage(
+          id: drop.item.clientMsgId,
+          text: _messageLabel(drop.item.kind, drop.item.body, fallback: ''),
+          outgoing: true,
+          status: '发送失败',
+        ),
+      for (final attachment in _pendingAttachments.where(
+        (e) => e.conversationId == selected,
+      ))
+        ShellMessage(
+          id: attachment.localId,
+          text: attachment.kind == 'image'
+              ? '图片：${attachment.displayName}'
+              : attachment.displayName,
+          outgoing: true,
+          status: attachment.failed ? '发送失败' : '等待补传',
+        ),
+    ];
+  }
+
+  ShellMessage _canonicalShellMessage(MessageEventFrame message) {
+    final recalled = message.body['recalled'] == true;
+    final outgoing = message.senderId == connectedAccountId;
+    final flash = !recalled && message.kind == MessageKind.flash;
+    final flashBurned =
+        flash && _locallyBurnedFlash.contains(message.messageId);
+    final text = recalled
+        ? '消息已撤回'
+        : flash
+        ? outgoing
+              ? '闪照已发送'
+              : flashBurned
+              ? '闪照已销毁'
+              : '闪照 · 点击查看一次'
+        : _messageLabel(message.kind, message.body);
+    return ShellMessage(
+      id: message.messageId,
+      text: text,
+      outgoing: outgoing,
+      attachmentId: !recalled && message.body['attachmentId'] is String
+          ? message.body['attachmentId'] as String
+          : null,
+      attachmentName: recalled
+          ? null
+          : _attachmentName(message.kind, message.body),
+      imageAttachment:
+          message.kind == MessageKind.image &&
+          message.body['attachmentId'] is String &&
+          !recalled,
+      voiceAttachment: _voiceAttachmentOf(message) != null,
+      senderOwnedAi: _isOwnAiSender(message.senderId),
+      // Flash bytes never enter favorites, pins, reactions, search or any AI
+      // context (C-2), so its row is never an operation source.
+      favoriteEligible: !flash && _favoriteSource(message),
+      operationEligible: !flash && _favoriteSource(message),
+      copyText: _favoriteSource(message)
+          ? _liveText(message.kind, message.body)
+          : null,
+      sentAt: message.sentAt,
+      edited:
+          !recalled &&
+          shell.isMessageEdited(message.conversationId, message.messageId),
+      recalled: recalled,
+      viewOnce: flash,
+      viewOnceOpenedLocal: flashBurned,
+      transcript: flash ? null : _transcripts[message.messageId],
+      transcriptPending: !flash && _transcribing.contains(message.messageId),
+    );
+  }
+
+  static String? _liveText(MessageKind kind, Map<String, Object?> body) {
+    if (kind != MessageKind.text || body['recalled'] == true) return null;
+    if (body['attachmentId'] is String) return null;
+    final text = body['text'];
+    if (text is! String || text.trim().isEmpty) return null;
+    return text;
+  }
+
+  static String? _attachmentName(MessageKind kind, Map<String, Object?> body) {
+    if (kind != MessageKind.image && kind != MessageKind.file) return null;
+    if (body['attachmentId'] is! String) return null;
+    final name = body['name'];
+    return name is String ? FileAttachmentContent.safeDisplayName(name) : null;
+  }
+
+  static String _messageLabel(
+    MessageKind kind,
+    Map<String, Object?> body, {
+    String? fallback,
+  }) {
+    // A queued flash row only ever exposes the sent placeholder; the body's
+    // attachment id is not content and the host keeps the real row authoritative.
+    if (kind == MessageKind.flash) return '闪照已发送';
+    final text = body['text'];
+    if (text != null) return text.toString();
+    final name = body['name'];
+    if ((kind == MessageKind.image || kind == MessageKind.file) &&
+        body['attachmentId'] is String &&
+        name is String) {
+      return FileAttachmentContent.safeDisplayName(name);
+    }
+    return fallback ?? '[${kind.wire}]';
+  }
+
+  @override
+  Future<MessageImage?> openImageAttachment(String messageId) async {
+    final conversationId = _selected;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    if (conversationId == null ||
+        sessionConnection == null ||
+        _busy ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online) {
+      return null;
+    }
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool current() =>
+        _current(generation) &&
+        generation == _generation &&
+        epoch == _historySyncEpoch &&
+        _selected == conversationId &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_sessionRejected &&
+        _online;
+    final visible = sessionShell
+        .messagesFor(conversationId)
+        .any(
+          (message) =>
+              message.messageId == messageId &&
+              message.kind == MessageKind.image &&
+              message.body['attachmentId'] is String &&
+              message.body['recalled'] != true,
+        );
+    if (!visible || !current()) return null;
+    try {
+      final image = await AttachmentApi(
+        sessionConnection,
+      ).readMessageImage(conversationId: conversationId, messageId: messageId);
+      // A lock, switch or reconnect while the bytes were in flight discards
+      // them instead of publishing a stale plaintext image.
+      return current() ? image : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---- Flash photos -------------------------------------------------------
+
+  @override
+  bool get supportsFlashPhoto => _androidVoicePlayback;
+
+  @override
+  Future<void> sendFlashPhoto() => _run(() async {
+    final generation = _generation;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    final conversationId = _selected;
+    if (sessionConnection == null ||
+        conversationId == null ||
+        locked ||
+        !authenticated ||
+        _switching ||
+        !_online ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      throw const FormatException('闪照需要解锁并连接宿主后发送');
+    }
+    bool current() =>
+        _current(generation) &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        _selected == conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online;
+    final PickedAttachment? picked;
+    try {
+      picked = await native.pickAttachment('image');
+    } catch (_) {
+      throw const FormatException('无法选择图片，未发送闪照');
+    }
+    if (picked == null) return;
+    try {
+      if (!current()) return;
+      final content = await FileAttachmentContent.load(
+        picked.path,
+        kind: 'image',
+        displayName: FileAttachmentContent.safeDisplayName(picked.name),
+        declaredMime: picked.mime,
+      );
+      if (!current()) return;
+      final uploaded =
+          await AttachmentSendFlow(
+            AttachmentUploadApi(sessionConnection),
+            abortOnFailure: true,
+          ).upload(
+            source: content,
+            conversationId: conversationId,
+            messageKind: MessageKind.flash,
+            checkActive: () {
+              if (!current()) throw const AttachmentSendCancelled();
+            },
+          );
+      if (!current()) {
+        await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
+        return;
+      }
+      await sessionShell.enqueueDurable(
+        conversationId,
+        MessageKind.flash,
+        {'attachmentId': uploaded.attachmentId},
+        checkActive: () {
+          if (!current()) throw const AttachmentSendCancelled();
+        },
+      );
+      if (_current(generation) && _online && !locked) {
+        await sessionShell.flush();
+      }
+    } on AttachmentSendCancelled {
+      return;
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException('闪照发送未确认，请刷新会话后再试');
+    } finally {
+      await _releasePickedAttachment(picked);
+    }
+  });
+
+  @override
+  Future<FlashPhotoOpen?> openFlashPhoto(String messageId) async {
+    final conversationId = _selected;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    if (conversationId == null ||
+        sessionConnection == null ||
+        _busy ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online) {
+      return null;
+    }
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool current() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        _selected == conversationId &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_sessionRejected &&
+        _online;
+    // Only a visible incoming flash row opens: the sender keeps a placeholder
+    // and opening one's own row would burn it without ever showing content.
+    final visible = sessionShell
+        .messagesFor(conversationId)
+        .any(
+          (message) =>
+              message.messageId == messageId &&
+              message.kind == MessageKind.flash &&
+              message.senderId != connectedAccountId &&
+              message.body['attachmentId'] is String &&
+              message.body['recalled'] != true &&
+              !_locallyBurnedFlash.contains(messageId),
+        );
+    if (!visible || !current()) return null;
+    try {
+      final photo = await FlashPhotoApi(sessionConnection)
+          .open(conversationId: conversationId, messageId: messageId);
+      // A lock, switch or reconnect while bytes were in flight discards them.
+      return current() ? photo : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> consumeFlashPhoto(String messageId) async {
+    // Burn locally first: the countdown ended and the row must never offer a
+    // reopen, even when the consume request fails (the host prunes on sync).
+    if (!_locallyBurnedFlash.add(messageId)) return;
+    notifyListeners();
+    final sessionConnection = connection;
+    final conversationId = _conversationContaining(messageId) ?? _selected;
+    if (sessionConnection == null ||
+        conversationId == null ||
+        !authenticated ||
+        locked ||
+        !_online) {
+      return;
+    }
+    final generation = _generation;
+    try {
+      await FlashPhotoApi(sessionConnection)
+          .consume(conversationId: conversationId, messageId: messageId);
+    } catch (_) {
+      // Honest local hide only; never resurrect content or retry automatically.
+    }
+    if (_current(generation) && identical(connection, sessionConnection)) {
+      notifyListeners();
+    }
+  }
+
+  String? _conversationContaining(String messageId) {
+    for (final conversation in _conversations) {
+      if (shell
+          .messagesFor(conversation.id)
+          .any((message) => message.messageId == messageId)) {
+        return conversation.id;
+      }
+    }
+    return null;
+  }
+
+  // ---- Voice recording and transcription ----------------------------------
+
+  bool get _canRecordVoice =>
+      _androidVoicePlayback &&
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      _online &&
+      !_busy;
+
+  @override
+  bool get supportsVoiceRecording => _androidVoicePlayback;
+
+  @override
+  bool get voiceRecording => _voiceRecording != null;
+
+  @override
+  Future<void> startVoiceRecording() async {
+    if (!_canRecordVoice || _voiceRecording != null) return;
+    final conversationId = _selected;
+    if (conversationId == null ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      _error = '请先选择一个会话再录制语音';
+      notifyListeners();
+      return;
+    }
+    final generation = _generation;
+    final sessionConnection = connection;
+    bool current() =>
+        _canRecordVoice &&
+        _current(generation) &&
+        identical(connection, sessionConnection) &&
+        _selected == conversationId;
+    try {
+      final started = await native.startVoiceRecording();
+      if (!current()) {
+        await native.cancelVoiceRecording();
+        return;
+      }
+      if (!started) {
+        _error = '未授予录音权限，无法录制语音';
+        notifyListeners();
+        return;
+      }
+      _voiceRecording = _VoiceRecording(
+        generation: generation,
+        connection: sessionConnection!,
+        conversationId: conversationId,
+        startedAt: DateTime.now(),
+      );
+      _voiceRecordingTimer?.cancel();
+      _voiceRecordingTimer = Timer.periodic(
+        const Duration(milliseconds: 500),
+        (_) => _enforceVoiceRecordingCap(),
+      );
+      _error = null;
+      notifyListeners();
+    } catch (error) {
+      if (_current(generation)) {
+        _error = error.toString();
+        notifyListeners();
+      }
+    }
+  }
+
+  void _enforceVoiceRecordingCap() {
+    final recording = _voiceRecording;
+    if (recording == null) {
+      _voiceRecordingTimer?.cancel();
+      _voiceRecordingTimer = null;
+      return;
+    }
+    if (DateTime.now().difference(recording.startedAt) >=
+        const Duration(milliseconds: VoiceClip.maxDurationMs)) {
+      unawaited(stopVoiceRecording());
+    }
+  }
+
+  @override
+  Future<void> stopVoiceRecording() async {
+    final recording = _voiceRecording;
+    if (recording == null) return;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    notifyListeners();
+    bool current() =>
+        // Deliberately excludes busy/recording flags: this runs inside `_run`,
+        // which marks busy before the upload starts.
+        _current(recording.generation) &&
+        identical(connection, recording.connection) &&
+        _selected == recording.conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching;
+    final VoiceClip? clip;
+    try {
+      clip = await native.stopVoiceRecording();
+    } catch (error) {
+      if (current()) {
+        _error = error.toString();
+        notifyListeners();
+      }
+      return;
+    }
+    if (clip == null) {
+      if (current()) {
+        _error = '没有录到语音';
+        notifyListeners();
+      }
+      return;
+    }
+    if (!current()) return;
+    if (!_online) {
+      _error = '宿主未连接，语音未发送';
+      notifyListeners();
+      return;
+    }
+    final confirmed = clip;
+    await _run(() async {
+      if (!current()) return;
+      await _uploadVoiceClip(recording, confirmed);
+    });
+  }
+
+  Future<void> _uploadVoiceClip(
+    _VoiceRecording recording,
+    VoiceClip clip,
+  ) async {
+    final sessionConnection = recording.connection;
+    final sessionShell = shell;
+    bool current() =>
+        _current(recording.generation) &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        _selected == recording.conversationId &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online;
+    void checkActive() {
+      if (!current()) throw const AttachmentSendCancelled();
+    }
+
+    final AttachmentSendResult uploaded;
+    try {
+      uploaded =
+          await AttachmentSendFlow(
+            AttachmentUploadApi(sessionConnection),
+            abortOnFailure: true,
+          ).upload(
+            source: InjectedBytesContent(
+              kind: 'voice',
+              mime: MessageVoice.wavMime,
+              sha256: sha256.convert(clip.bytes).toString(),
+              bytes: clip.bytes,
+            ),
+            conversationId: recording.conversationId,
+            messageKind: MessageKind.audio,
+            checkActive: checkActive,
+          );
+    } on AttachmentSendCancelled {
+      return;
+    } catch (_) {
+      throw const FormatException('语音上传失败，未发送消息');
+    }
+    if (!current()) {
+      await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
+      return;
+    }
+    try {
+      await sessionShell.enqueueDurable(
+        recording.conversationId,
+        MessageKind.audio,
+        {'attachmentId': uploaded.attachmentId, 'durationMs': clip.durationMs},
+        checkActive: checkActive,
+      );
+    } catch (error) {
+      await _deleteUnsentAttachment(sessionConnection, uploaded.attachmentId);
+      if (error is AttachmentSendCancelled) return;
+      throw const FormatException('语音消息保存失败，请重试');
+    }
+    if (_current(recording.generation) && _online && !locked) {
+      await sessionShell.flush();
+    }
+  }
+
+  @override
+  Future<void> cancelVoiceRecording() async {
+    final recording = _voiceRecording;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    if (recording != null) notifyListeners();
+    try {
+      await native.cancelVoiceRecording();
+    } catch (_) {
+      // Releasing the microphone is the platform's job; never surface a path.
+    }
+  }
+
+  void _stopVoiceRecordingTimer() {
+    _voiceRecordingTimer?.cancel();
+    _voiceRecordingTimer = null;
+  }
+
+  /// Drops any running recording and its timer without waiting for the channel.
+  void _discardVoiceRecording() {
+    final recording = _voiceRecording;
+    _stopVoiceRecordingTimer();
+    _voiceRecording = null;
+    if (recording != null) {
+      unawaited(native.cancelVoiceRecording().catchError((_) {}));
+    }
+  }
+
+  void _discardFlashTranscriptState() {
+    _locallyBurnedFlash.clear();
+    _transcripts.clear();
+    _transcribing.clear();
+  }
+
+  @override
+  Future<String?> transcribeVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+  }) async {
+    final conversationId = _selected;
+    final sessionConnection = connection;
+    final sessionShell = shell;
+    if (conversationId == null ||
+        sessionConnection == null ||
+        _disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online ||
+        _busy ||
+        !viewIsCurrent()) {
+      return null;
+    }
+    final existing = _transcripts[messageId];
+    if (existing != null) return existing;
+    if (_visibleVoiceAttachment(conversationId, messageId) == null ||
+        !_transcribing.add(messageId)) {
+      return null;
+    }
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool current() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        _selected == conversationId &&
+        identical(connection, sessionConnection) &&
+        identical(shell, sessionShell) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        _online &&
+        viewIsCurrent();
+    notifyListeners();
+    try {
+      final voice = await VoiceMessageApi(sessionConnection)
+          .read(conversationId: conversationId, messageId: messageId);
+      if (!current()) return null;
+      // The ASR contract accepts WAV/PCM only; legacy M4A rows stay playable
+      // but honestly report that transcription is unavailable.
+      if (voice.mime != MessageVoice.wavMime) return null;
+      final result = await VoiceTranscriptionApi(sessionConnection)
+          .transcribe(bytes: voice.bytes);
+      if (!current()) return null;
+      _transcripts[messageId] = result.text;
+      return result.text;
+    } catch (_) {
+      return null;
+    } finally {
+      _transcribing.remove(messageId);
+      if (_current(generation)) notifyListeners();
+    }
+  }
+
+  // The synced cache has already applied the authorized history floor. A
+  // present but malformed recall marker also fails closed for this write.
+  static bool _favoriteSource(MessageEventFrame row) =>
+      row.seq > 0 &&
+      (!row.body.containsKey('recalled') || row.body['recalled'] == false);
+
+  @override
+  Object? get messageFavoriteContext {
+    final transport = connection;
+    final owner = connectedAccountId;
+    final selected = _selected;
+    if (_disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        transport == null ||
+        owner == null ||
+        selected == null ||
+        !_conversations.any((row) => row.id == selected)) {
+      return null;
+    }
+    return (
+      owner,
+      _generation,
+      _historySyncEpoch,
+      _favoriteSelectionRevision,
+      transport,
+      shell,
+    );
+  }
+
+  @override
+  bool hasSubmittedMessageFavorite(String messageId) =>
+      messageFavoriteContext != null &&
+      _submittedMessageFavorites.contains((_selected!, messageId));
+
+  @override
+  Future<FavoriteSaveOutcome> saveMessageFavorite({
+    required String conversationId,
+    required String messageId,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+  }) async {
+    final transport = connection;
+    bool current() =>
+        viewIsCurrent() &&
+        messageFavoriteContext == expectedContext &&
+        identical(transport, connection) &&
+        _selected == conversationId &&
+        shell
+            .messagesFor(conversationId)
+            .any(
+              (row) =>
+                  row.conversationId == conversationId &&
+                  row.messageId == messageId &&
+                  _favoriteSource(row),
+            );
+
+    // Keep the attempt spent even if the response never arrives. The host
+    // does not deduplicate this POST and an interrupted request may commit.
+    if (transport == null ||
+        !_online ||
+        _busy ||
+        !current() ||
+        !_submittedMessageFavorites.add((conversationId, messageId))) {
+      return FavoriteSaveOutcome.cancelled;
+    }
+    final outcome = await FavoritesApi(transport)
+        .saveMessage(conversationId: conversationId, messageId: messageId);
+    return current() ? outcome : FavoriteSaveOutcome.cancelled;
+  }
+
+  @override
+  ScheduledMessagesScope? scheduledMessagesScope(String conversationId) {
+    final transport = connection;
+    final context = messageOperationsContext;
+    if (transport == null ||
+        context == null ||
+        _selected != conversationId ||
+        !_online ||
+        _busy ||
+        !_conversations.any(
+          (row) => row.id == conversationId && row.kind == 'group',
+        )) {
+      return null;
+    }
+    bool current() =>
+        !_disposed &&
+        identical(connection, transport) &&
+        _selected == conversationId &&
+        messageOperationsContext == context &&
+        _online &&
+        !_busy;
+    return ScheduledMessagesScope(
+      transport: transport,
+      conversationId: conversationId,
+      isCurrent: current,
+      canContactHost: current,
+    );
+  }
+
+  // Same authenticated, unlocked, visible selection as the favorite action.
+  @override
+  Object? get messageOperationsContext => messageFavoriteContext;
+
+  @override
+  bool get messageOperationsAvailable =>
+      messageOperationsContext != null && _online && !_busy;
+
+  @override
+  bool get supportsChatPins => true;
+
+  bool _currentPinView(String conversationId, Object expectedContext) =>
+      _selected == conversationId &&
+      messageOperationsContext == expectedContext;
+
+  @override
+  Future<ChatPinsRead> readChatPins({
+    required String conversationId,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+    HostReadCancellation? cancellation,
+  }) async {
+    final transport = connection;
+    bool current() =>
+        identical(connection, transport) &&
+        _online &&
+        _currentPinView(conversationId, expectedContext) &&
+        viewIsCurrent();
+    if (transport == null || !current()) return const ChatPinsUnavailable();
+    final result = await ChatPinsApi(transport)
+        .read(conversationId, cancellation: cancellation);
+    if (result is! ChatPinsLoaded || !current()) {
+      return const ChatPinsUnavailable();
+    }
+    // Pin metadata may precede the joined-history floor (older hosts), name a
+    // tombstone, or refer to a row this device hasn't synced. Only current
+    // visible canonical rows may leave this runtime boundary.
+    final visible = {
+      for (final row in shell.messagesFor(conversationId))
+        if (_favoriteSource(row)) row.messageId,
+    };
+    return ChatPinsLoaded(result.ids.where(visible.contains));
+  }
+
+  @override
+  Future<ChatPinWrite> setMessagePinned({
+    required String conversationId,
+    required String messageId,
+    required bool pinned,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+  }) async {
+    final transport = connection;
+    bool current() =>
+        identical(connection, transport) &&
+        _currentPinView(conversationId, expectedContext) &&
+        viewIsCurrent();
+    if (transport == null || !messageOperationsAvailable || !current()) {
+      return ChatPinWrite.cancelled;
+    }
+    bool visible() => shell
+        .messagesFor(conversationId)
+        .any((row) => row.messageId == messageId && _favoriteSource(row));
+    if (!visible()) return ChatPinWrite.cancelled;
+    // Pins are shared by the conversation. Author/pinner IDs are not proof
+    // of permission; the host applies canPost and the source visibility rule.
+    final key = (shell, conversationId, messageId);
+    if (!_messageWrites.add(key)) return ChatPinWrite.cancelled;
+    try {
+      final result = await ChatPinsApi(transport)
+          .setPinned(conversationId, messageId, pinned: pinned);
+      return current() && visible() ? result : ChatPinWrite.cancelled;
+    } finally {
+      _messageWrites.remove(key);
+    }
+  }
+
+  @override
+  bool get supportsMessageReactions => true;
+
+  bool _currentReactionMessage(
+    HostConnection transport,
+    String conversationId,
+    String messageId,
+    Object expectedContext,
+    bool Function() viewIsCurrent,
+  ) =>
+      identical(connection, transport) &&
+      _online &&
+      _selected == conversationId &&
+      messageOperationsContext == expectedContext &&
+      viewIsCurrent() &&
+      shell
+          .messagesFor(conversationId)
+          .any(
+            (row) =>
+                row.conversationId == conversationId &&
+                row.messageId == messageId &&
+                _favoriteSource(row),
+          );
+
+  @override
+  Future<ReactionRead> readMessageReactions({
+    required String conversationId,
+    required String messageId,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+    HostReadCancellation? cancellation,
+  }) async {
+    final transport = connection;
+    final owner = connectedAccountId;
+    bool current() =>
+        transport != null &&
+        _currentReactionMessage(
+          transport,
+          conversationId,
+          messageId,
+          expectedContext,
+          viewIsCurrent,
+        );
+    if (owner == null || !current()) return const ReactionsUnavailable();
+    final result = await MessageReactionsApi(transport!).read(
+      conversationId,
+      messageId,
+      ownAccountId: owner,
+      cancellation: cancellation,
+    );
+    return current() ? result : const ReactionsUnavailable();
+  }
+
+  @override
+  Future<ReactionWrite> toggleMessageReaction({
+    required String conversationId,
+    required String messageId,
+    required ChatReaction choice,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+  }) async {
+    final transport = connection;
+    bool current() =>
+        transport != null &&
+        _currentReactionMessage(
+          transport,
+          conversationId,
+          messageId,
+          expectedContext,
+          viewIsCurrent,
+        );
+    if (!messageOperationsAvailable || !current()) {
+      return const ReactionCancelled();
+    }
+    final key = (shell, conversationId, messageId);
+    if (!_messageWrites.add(key)) return const ReactionCancelled();
+    try {
+      final result = await MessageReactionsApi(transport!)
+          .toggle(conversationId, messageId, choice);
+      return current() ? result : const ReactionCancelled();
+    } finally {
+      _messageWrites.remove(key);
+    }
+  }
+
+  @override
+  Future<MessageWriteOutcome> editMessage({
+    required String conversationId,
+    required String messageId,
+    required String expectedText,
+    required String text,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+  }) => _mutateOwnMessage(
+    conversationId: conversationId,
+    messageId: messageId,
+    expectedContext: expectedContext,
+    viewIsCurrent: viewIsCurrent,
+    edit: (expectedText: expectedText, text: text),
+  );
+
+  @override
+  Future<MessageWriteOutcome> recallMessage({
+    required String conversationId,
+    required String messageId,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+  }) => _mutateOwnMessage(
+    conversationId: conversationId,
+    messageId: messageId,
+    expectedContext: expectedContext,
+    viewIsCurrent: viewIsCurrent,
+  );
+
+  Future<MessageWriteOutcome> _mutateOwnMessage({
+    required String conversationId,
+    required String messageId,
+    required Object expectedContext,
+    required bool Function() viewIsCurrent,
+    ({String expectedText, String text})? edit,
+  }) async {
+    final transport = connection;
+    bool currentView() =>
+        viewIsCurrent() &&
+        _selected == conversationId &&
+        messageOperationsContext == expectedContext;
+    if (transport == null || !messageOperationsAvailable || !currentView()) {
+      return const MessageWriteCancelled();
+    }
+    final sessionShell = shell;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    bool currentSession() =>
+        _canSync(generation, epoch) &&
+        authenticated &&
+        identical(shell, sessionShell) &&
+        identical(connection, transport);
+    final source = sessionShell
+        .messagesFor(conversationId)
+        .where((row) => row.messageId == messageId)
+        .firstOrNull;
+    if (source == null ||
+        !_favoriteSource(source) ||
+        source.senderId != connectedAccountId) {
+      return const MessageWriteRejected();
+    }
+    if (edit != null) {
+      if (_liveText(source.kind, source.body) != edit.expectedText) {
+        return const MessageWriteCancelled();
+      }
+    } else if (DateTime.now().difference(source.sentAt) >
+        const Duration(hours: 24)) {
+      return const MessageWriteRejected();
+    }
+
+    final key = (sessionShell, conversationId, messageId);
+    if (_unconfirmedMessageWrites.contains(key)) {
+      return const MessageWriteUnknown();
+    }
+    if (!_messageWrites.add(key)) return const MessageWriteCancelled();
+    try {
+      final api = MessageOperationsApi(transport);
+      final result = edit == null
+          ? await api.recallMessage(
+              conversationId: conversationId,
+              messageId: messageId,
+            )
+          : await api.editMessage(source: source, text: edit.text);
+      if (!currentSession()) return const MessageWriteCancelled();
+      final body = switch (result) {
+        EditAccepted(:final body) => body,
+        MessageWriteAccepted() => const <String, Object?>{'recalled': true},
+        _ => null,
+      };
+      if (body == null) {
+        if (result is MessageWriteUnknown) _unconfirmedMessageWrites.add(key);
+        return currentView() ? result : const MessageWriteCancelled();
+      }
+      try {
+        await sessionShell.applyMessageRevisions(
+          conversationId,
+          [
+            MessageEventFrame(
+              id: source.id,
+              at: source.at,
+              conversationId: source.conversationId,
+              seq: source.seq,
+              messageId: source.messageId,
+              senderId: source.senderId,
+              kind: source.kind,
+              body: body,
+              sentAt: source.sentAt,
+            ),
+          ],
+          markEdited: edit == null ? null : messageId,
+          checkActive: () {
+            if (!currentSession()) throw const _SyncInterrupted();
+          },
+        );
+      } on _SyncInterrupted {
+        return const MessageWriteCancelled();
+      } catch (_) {
+        if (!currentSession()) return const MessageWriteCancelled();
+        _unconfirmedMessageWrites.add(key);
+        return currentView()
+            ? const MessageWriteUnknown()
+            : const MessageWriteCancelled();
+      }
+      if (!currentSession()) return const MessageWriteCancelled();
+      notifyListeners();
+      return currentView()
+          ? const MessageWriteAccepted()
+          : const MessageWriteCancelled();
+    } finally {
+      _messageWrites.remove(key);
+    }
+  }
+
+  @override
+  bool get supportsVoicePlayback => _androidVoicePlayback;
+
+  /// Read-aloud reuses the same single Android playback channel and additionally
+  /// needs the host's local TTS + default speaker profile, which is read from the
+  /// bounded vendor-status route. Unknown status never enables the control.
+  @override
+  bool get supportsAssistantVoice =>
+      _androidVoicePlayback && _voiceVendorConfigured;
+
+  @override
+  String? get assistantVoiceNotice =>
+      _androidVoicePlayback && _voiceVendorStatusRead && !_voiceVendorConfigured
+      ? '本机语音合成未配置，朗读暂不可用；可继续用文字聊天。'
+      : null;
+
+  bool get _voiceForeground =>
+      _androidVoicePlayback && _voiceNativeResumed && _voiceFlutterResumed;
+
+  bool get _canReadVoice =>
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      _online &&
+      _voiceForeground;
+
+  bool get _canPlayLocalVoiceBytes =>
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      _voiceForeground;
+
+  /// 当前宿主的 origin（通话/语音房的 WebSocket 连接用；未登录为 null）。
+  Uri? get hostBase => _credentials?.host;
+
+  /// 当前可用的短期访问 token（WebSocket 握手用；未登录为 null）。
+  String? get accessToken => _credentials?.accessToken;
+
+  /// 通话/群语音房音频：把宿主返回的有界 mp3/wav bytes 交给同一个原生播放槽。
+  ///
+  /// 不自动调用；调用方必须是用户显式操作或服务端下行后的显式播放。播放前
+  /// 会拒绝与消息朗读并发，不写历史、不落盘。返回 false 表示未播放
+  /// （平台不可用/前台不可用/字节非法/已有其它播放）。
+  Future<bool> playVoiceBytes(Uint8List bytes) async {
+    if (!_canPlayLocalVoiceBytes ||
+        bytes.isEmpty ||
+        bytes.length > 2 * 1024 * 1024) {
+      return false;
+    }
+    if (_voiceAttempt?.active ?? false) return false;
+    if (_voiceBytesActive) {
+      stopVoiceBytes();
+    }
+    final epoch = _voiceForegroundEpoch;
+    if (epoch == null) return false;
+    final requestId = ++_nextVoiceRequestId;
+    _voiceBytesRequestId = requestId;
+    _voiceBytesActive = true;
+    try {
+      final started = await Future.any<bool>([
+        native
+            .playVoiceMessage(requestId: requestId, epoch: epoch, bytes: bytes)
+            .timeout(const Duration(seconds: 12)),
+        Future<void>.delayed(const Duration(seconds: 13)).then((_) => false),
+      ]);
+      if (_voiceBytesRequestId != requestId) return false;
+      if (!started) _voiceBytesActive = false;
+      return started;
+    } catch (_) {
+      if (_voiceBytesRequestId == requestId) _voiceBytesActive = false;
+      return false;
+    }
+  }
+
+  /// 停止当前一次性音频播放（通话/语音房在打断、结束、切后台、锁屏时调用）。
+  void stopVoiceBytes() {
+    final requestId = _voiceBytesRequestId;
+    if (requestId == null || !_voiceBytesActive) return;
+    _voiceBytesActive = false;
+    _voiceBytesRequestId = null;
+    native.stopVoiceMessage(requestId).ignore();
+  }
+
+  @override
+  ShellVoicePlayback? get voicePlayback {
+    final attempt = _currentVoiceAttempt(_VoiceKind.attachment);
+    return attempt == null
+        ? null
+        : ShellVoicePlayback(attempt.messageId, attempt.phase);
+  }
+
+  @override
+  ShellVoicePlayback? get assistantVoicePlayback {
+    final attempt = _currentVoiceAttempt(_VoiceKind.assistant);
+    return attempt == null
+        ? null
+        : ShellVoicePlayback(attempt.messageId, attempt.phase);
+  }
+
+  _VoiceAttempt? _currentVoiceAttempt(_VoiceKind kind) {
+    final attempt = _voiceAttempt;
+    return attempt == null || attempt.kind != kind || !_voiceIsCurrent(attempt)
+        ? null
+        : attempt;
+  }
+
+  static String? _voiceAttachmentOf(MessageEventFrame message) {
+    final id = message.body['attachmentId'];
+    return message.kind == MessageKind.audio &&
+            message.body['recalled'] != true &&
+            id is String &&
+            id.isNotEmpty
+        ? id
+        : null;
+  }
+
+  String? _visibleVoiceAttachment(String conversationId, String messageId) {
+    if (!_conversations.any((row) => row.id == conversationId)) return null;
+    for (final row in shell.messagesFor(conversationId)) {
+      if (row.messageId == messageId) return _voiceAttachmentOf(row);
+    }
+    return null;
+  }
+
+  /// Exact live plaintext of one visible canonical message sent by the current
+  /// human's own AI in the owner-private chat, normalized to what the host
+  /// accepts for read-aloud, or null. The text is re-read before every attempt
+  /// and again on completion: an edit, recall, history floor or ownership
+  /// change invalidates the pending reading.
+  String? _visibleAssistantText(String conversationId, String messageId) {
+    final owner = connectedAccountId;
+    if (owner == null ||
+        !_conversations.any((row) => row.id == conversationId)) {
+      return null;
+    }
+    for (final row in shell.messagesFor(conversationId)) {
+      if (row.messageId != messageId) continue;
+      if (row.senderId == owner ||
+          !_isOwnAiSender(row.senderId) ||
+          !_favoriteSource(row)) {
+        return null;
+      }
+      return normalizeAssistantVoiceText(_liveText(row.kind, row.body));
+    }
+    return null;
+  }
+
+  bool _voiceIsCurrent(_VoiceAttempt attempt) {
+    if (!identical(_voiceAttempt, attempt) ||
+        !_canReadVoice ||
+        !_current(attempt.generation) ||
+        _voiceForegroundEpoch != attempt.epoch ||
+        !identical(connection, attempt.connection) ||
+        !identical(shell, attempt.shell) ||
+        _selected != attempt.conversationId ||
+        !attempt.viewIsCurrent()) {
+      return false;
+    }
+    return switch (attempt.kind) {
+      _VoiceKind.attachment =>
+        _visibleVoiceAttachment(attempt.conversationId, attempt.messageId) ==
+            attempt.attachmentId,
+      _VoiceKind.assistant =>
+        _visibleAssistantText(attempt.conversationId, attempt.messageId) ==
+            attempt.text,
+    };
+  }
+
+  @override
+  Future<void> playVoiceMessage(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+    Future<void> Function()? waitForView,
+  }) async {
+    final conversation = _selected;
+    final transport = connection;
+    final epoch = _voiceForegroundEpoch;
+    if (!_canReadVoice ||
+        _busy ||
+        (_voiceAttempt?.active ?? false) ||
+        conversation == null ||
+        transport == null ||
+        epoch == null ||
+        !viewIsCurrent()) {
+      return;
+    }
+    final attachment = _visibleVoiceAttachment(conversation, messageId);
+    if (attachment == null) return;
+    final attempt = _VoiceAttempt(
+      kind: _VoiceKind.attachment,
+      requestId: ++_nextVoiceRequestId,
+      epoch: epoch,
+      generation: _generation,
+      connection: transport,
+      shell: shell,
+      conversationId: conversation,
+      messageId: messageId,
+      attachmentId: attachment,
+      viewIsCurrent: viewIsCurrent,
+    );
+    return _startVoiceAttempt(attempt, () async {
+      final voice = await VoiceMessageApi(transport).read(
+        conversationId: conversation,
+        messageId: messageId,
+        cancellation: attempt.read,
+      );
+      return voice.bytes;
+    }, waitForView: waitForView);
+  }
+
+  @override
+  Future<void> playAssistantVoice(
+    String messageId, {
+    required bool Function() viewIsCurrent,
+    Future<void> Function()? waitForView,
+  }) async {
+    final conversation = _selected;
+    final transport = connection;
+    final epoch = _voiceForegroundEpoch;
+    if (!_canReadVoice ||
+        !_voiceVendorConfigured ||
+        _busy ||
+        (_voiceAttempt?.active ?? false) ||
+        conversation == null ||
+        transport == null ||
+        epoch == null ||
+        !viewIsCurrent()) {
+      return;
+    }
+    final text = _visibleAssistantText(conversation, messageId);
+    if (text == null) return;
+    final attempt = _VoiceAttempt(
+      kind: _VoiceKind.assistant,
+      requestId: ++_nextVoiceRequestId,
+      epoch: epoch,
+      generation: _generation,
+      connection: transport,
+      shell: shell,
+      conversationId: conversation,
+      messageId: messageId,
+      text: text,
+      viewIsCurrent: viewIsCurrent,
+    );
+    return _startVoiceAttempt(attempt, () async {
+      final speech = await VoiceApi(transport).speakForConversation(
+        conversation,
+        text: text,
+        retryAuthentication: false,
+        cancellation: attempt.read,
+      );
+      return speech.bytes;
+    }, waitForView: waitForView);
+  }
+
+  /// One explicit playback attempt over the single shared slot: fetch bounded
+  /// bytes, wait for the pane's frame barrier, then hand them to the native
+  /// player. Every await re-checks that this exact attempt is still current.
+  Future<void> _startVoiceAttempt(
+    _VoiceAttempt attempt,
+    Future<Uint8List> Function() fetch, {
+    Future<void> Function()? waitForView,
+  }) async {
+    _voiceAttempt = attempt;
+    notifyListeners();
+    if (!_voiceIsCurrent(attempt)) return;
+    try {
+      final bytes = await fetch();
+      if (!_voiceIsCurrent(attempt)) return;
+      // A shell tab/back change may have scheduled a rebuild but not yet
+      // removed this pane. Wait for that frame before handing bytes to Android.
+      if (waitForView != null) {
+        await Future.any<void>([waitForView(), attempt.stopped.future]);
+      }
+      if (!_voiceIsCurrent(attempt)) return;
+      attempt.nativeStarted = true;
+      final started = await Future.any<bool>([
+        native
+            .playVoiceMessage(
+              requestId: attempt.requestId,
+              epoch: attempt.epoch,
+              bytes: bytes,
+            )
+            .timeout(const Duration(seconds: 12)),
+        attempt.stopped.future.then((_) => false),
+      ]);
+      if (!_voiceIsCurrent(attempt) || !attempt.active) return;
+      if (!started) {
+        _setVoiceFailure(attempt, ShellVoicePhase.unavailable);
+      } else {
+        attempt.phase = ShellVoicePhase.playing;
+        notifyListeners();
+      }
+    } catch (error) {
+      if (!_voiceIsCurrent(attempt) || !attempt.active) return;
+      final denied =
+          error is HostRequestException &&
+          const {
+            FailureCode.unauthenticated,
+            FailureCode.forbidden,
+            FailureCode.notFound,
+          }.contains(error.failure.code);
+      _setVoiceFailure(
+        attempt,
+        denied ? ShellVoicePhase.denied : ShellVoicePhase.unavailable,
+      );
+    } finally {
+      if (identical(_voiceAttempt, attempt) && !_voiceIsCurrent(attempt)) {
+        _discardVoice();
+        notifyListeners();
+      }
+    }
+  }
+
+  void _setVoiceFailure(_VoiceAttempt attempt, ShellVoicePhase phase) {
+    _stopNativeVoice(attempt);
+    attempt.phase = phase;
+    notifyListeners();
+  }
+
+  void _stopNativeVoice(_VoiceAttempt attempt) {
+    if (!attempt.nativeStarted) return;
+    attempt.nativeStarted = false;
+    native.stopVoiceMessage(attempt.requestId).ignore();
+  }
+
+  bool _discardVoice() {
+    stopVoiceBytes();
+    final attempt = _voiceAttempt;
+    if (attempt == null) return false;
+    _voiceAttempt = null;
+    attempt.read.cancel();
+    attempt.stopped.complete();
+    _stopNativeVoice(attempt);
+    return true;
+  }
+
+  @override
+  void stopVoicePlayback({bool Function()? viewIsCurrent}) {
+    if (viewIsCurrent != null &&
+        !identical(viewIsCurrent, _voiceAttempt?.viewIsCurrent)) {
+      return;
+    }
+    if (_discardVoice()) {
+      // A pane can stop during Flutter's build/disposal pass.
+      scheduleMicrotask(notifyListeners);
+    }
+  }
+
+  @override
+  void stopAssistantVoice({bool Function()? viewIsCurrent}) {
+    if (_voiceAttempt?.kind != _VoiceKind.assistant) return;
+    stopVoicePlayback(viewIsCurrent: viewIsCurrent);
+  }
+
+  void _setNativeVoiceForeground(Object? epoch, Object? resumed) {
+    if (epoch is! int || epoch < 0 || resumed is! bool) return;
+    final before = _voiceForegroundEpoch;
+    if (before != null && epoch <= before) return;
+    _voiceForegroundEpoch = epoch;
+    _voiceNativeResumed = resumed;
+    if (_discardVoice()) notifyListeners();
+  }
+
+  void _finishNativeVoice(Object? requestId, Object? failed) {
+    if (requestId is int && requestId == _voiceBytesRequestId) {
+      _voiceBytesActive = false;
+      _voiceBytesRequestId = null;
+      return;
+    }
+    final attempt = _voiceAttempt;
+    if (attempt == null ||
+        !attempt.nativeStarted ||
+        requestId != attempt.requestId ||
+        failed is! bool) {
+      return;
+    }
+    attempt.nativeStarted = false;
+    if (failed && _voiceIsCurrent(attempt)) {
+      attempt.phase = ShellVoicePhase.unavailable;
+    } else {
+      _discardVoice();
+    }
+    notifyListeners();
+  }
+
+  @override
+  int get queuedCount => _controllersReady
+      ? shell.outbox.items.length + _pendingAttachments.length
+      : 0;
+  @override
+  String get draft => _draft;
+  @override
+  bool get aiConsentGranted =>
+      _selected != null &&
+      !consent.requiresConsent(_selected!, MessageKind.image, isAi: true);
+  @override
+  bool get appLockEnabled => _controllersReady && appLock.enabled;
+  @override
+  bool get hideNotificationBody =>
+      _controllersReady && appLock.hideNotificationBody;
+  @override
+  bool get autoStart => preferences['autoStart'] == true;
+  @override
+  ThemeMode get themeMode =>
+      ThemeMode.values
+          .where((e) => e.name == preferences['theme'])
+          .firstOrNull ??
+      ThemeMode.system;
+  @override
+  double get fontScale => (preferences['fontScale'] as num? ?? 1).toDouble();
+  @override
+  bool get reduceMotion => preferences['reduceMotion'] == true;
+  @override
+  String? get roomPreview => _preview;
+  Future<void> initialize() async {
+    final generation = _generation;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _voiceFlutterResumed =
+        lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    foregroundMessageActivity?.setForeground(
+      lifecycle == AppLifecycleState.resumed,
+    );
+    WidgetsBinding.instance.addObserver(this);
+    _registerNativeHandler();
+    try {
+      final nativeState = await native.invoke<Object?>('initialize');
+      if (!_current(generation)) return;
+      if (nativeState is Map) {
+        _androidNative = nativeState['platform'] == 'android';
+        _androidVoicePlayback =
+            _androidNative && nativeState['voicePlaybackEpoch'] is int;
+        if (_androidVoicePlayback) {
+          _setNativeVoiceForeground(
+            nativeState['voicePlaybackEpoch'],
+            nativeState['voicePlaybackResumed'],
+          );
+        }
+        if (nativeState['pendingShare'] != null) {
+          _acceptSharePayload(nativeState['pendingShare']);
+        }
+      }
+      final directory = await native.invoke<String>('getDataDirectory');
+      if (directory == null) throw const FileSystemException('本地目录不可用');
+      _dataRoot = Directory(directory);
+      _dataRootReady = true;
+      // B2 slots share the same restored manager as the plugin center; restore
+      // eagerly so composer/sidebar anchors work before visiting Settings.
+      unawaited(pluginController.initialize());
+      // App lock and presentation preferences are device-wide. Message state
+      // and consent are isolated per authenticated host/account/device.
+      _settingsStorage = await _openDeviceSettings();
+      final storedSettings =
+          await _settingsStorage.read() ?? const <String, Object?>{};
+      await _migrateSettings(storedSettings.isNotEmpty);
+      if (!_current(generation)) return;
+      preferences =
+          storedSettings['preferences'] as Map<String, Object?>? ?? {};
+      appLock = _OwnAiEpochAppLock(
+        persistence: _settingsStorage,
+        auth: native,
+        invalidate: () {
+          _discardVoice();
+          _invalidateOwnAiDirect();
+          _invalidateSharedTextContext();
+          if (appLock.enabled) _historySyncEpoch++;
+          // A lock is a new epoch for the cached offline content too: the
+          // instances hold decrypted rows and queued writes of that session.
+          _dropOfflineSessions();
+        },
+      );
+      await appLock.initialize();
+      final guest = await _prepareSnapshot(
+        await _openGuestSnapshot(),
+        null,
+        generation,
+      );
+      if (!_current(generation)) return;
+      _publishSnapshot(guest);
+      final saved = _earlyLogoutRequested
+          ? null
+          : await native.invoke<String>('readSession');
+      if (_earlyLogoutRequested) {
+        await native.invoke<void>('clearSession');
+      }
+      if (saved != null && !_earlyLogoutRequested) {
+        try {
+          final decoded = jsonDecode(saved);
+          if (decoded is! Map<String, dynamic>) throw const FormatException();
+          final credentials = ClientCredentials.fromJson(decoded);
+          final snapshot = await AccountSnapshots(
+            _dataRoot,
+            vault: _localVault,
+          ).open(credentials.host, credentials.accountId, credentials.deviceId);
+          final prepared = await _prepareSnapshot(
+            snapshot,
+            credentials,
+            generation,
+          );
+          if (!_current(generation)) {
+            await prepared.transport?.close();
+            return;
+          }
+          if (_earlyLogoutRequested) {
+            await prepared.transport?.close();
+            await native.invoke<void>('clearSession');
+          } else {
+            _credentials = credentials;
+            _publishSnapshot(prepared);
+            connection = _newConnection(credentials, generation);
+            _onboarded = decoded['onboarded'] == true;
+            _chatEntered = _chatEntered || _onboarded;
+            await _restoreAndroidOwnAiDirectory(credentials, generation);
+          }
+        } on FormatException {
+          // Old unscoped credentials are not paired with private legacy data.
+          _error = '旧登录记录缺少账号或设备身份，请重新登录；本地旧数据保持不变';
+        }
+      }
+      if (!_current(generation)) return;
+      _initialSessionRestore = false;
+      _earlyLogoutRequested = false;
+      if (!authenticated) _invalidateSharedTextContext(discard: true);
+      if (_earlyLockRequested) appLock.lock();
+      _ready = true;
+      if (connection != null && !locked) unawaited(_refresh());
+      reconnect = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!locked && connection != null && !_busy) unawaited(_refresh());
+      });
+    } catch (_) {
+      _error = '启动失败：无法读取本地设置或登录记录，请检查存储后重试';
+      _ready = true;
+    }
+    notifyListeners();
+  }
+
+  bool _current(int generation) => !_disposed && generation == _generation;
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    final voice = _voiceAttempt;
+    if (voice != null && !_voiceIsCurrent(voice)) _discardVoice();
+    super.notifyListeners();
+  }
+
+  Future<ClientPersistence> _openDeviceSettings() => _openEncryptedOrPlain(
+    File('${_dataRoot.path}/settings.json'),
+    blobKey: 'device-settings',
+  );
+
+  Future<ClientPersistence> _openGuestSnapshot() => _openEncryptedOrPlain(
+    File('${_dataRoot.path}/guest.json'),
+    blobKey: 'guest-snapshot',
+  );
+
+  /// On Android the returned store is the Keystore vault; a pre-existing
+  /// plaintext snapshot is migrated and deleted after the encrypted write
+  /// succeeds. Other platforms keep the existing file adapter.
+  Future<ClientPersistence> _openEncryptedOrPlain(
+    File legacyFile, {
+    required String blobKey,
+  }) async {
+    final vault = _localVault;
+    if (vault == null) return FilePersistence(legacyFile);
+    final secure = VaultClientPersistence(
+      VaultBlobStore(vault),
+      blobKey: blobKey,
+    );
+    final backup = File('${legacyFile.path}.bak');
+    if (await legacyFile.exists() || await backup.exists()) {
+      final plaintext = await FilePersistence(legacyFile).read();
+      if (plaintext.isNotEmpty) await secure.write(plaintext);
+      try {
+        await legacyFile.delete();
+      } on FileSystemException {
+        // The encrypted copy exists; retry the cleanup on a later open.
+      }
+      try {
+        await backup.delete();
+      } on FileSystemException {
+        // Same best-effort cleanup as above.
+      }
+    }
+    return secure;
+  }
+
+  Future<void> _migrateSettings(bool exists) async {
+    if (exists) return;
+    final legacy = await FilePersistence(File('${_dataRoot.path}/client.json'))
+        .read();
+    final oldLock = legacy['appLock'];
+    final oldPreferences = legacy['preferences'];
+    final hasPin = await native.invoke<bool>('hasPin') ?? false;
+    final settings = <String, Object?>{};
+    if (oldLock is Map || hasPin) {
+      settings['appLock'] = {
+        'enabled': hasPin || (oldLock is Map && oldLock['enabled'] == true),
+        'hideNotificationBody':
+            hasPin ||
+            (oldLock is Map && oldLock['hideNotificationBody'] == true),
+      };
+    }
+    if (oldPreferences is Map) {
+      settings['preferences'] = {
+        if (oldPreferences['autoStart'] is bool)
+          'autoStart': oldPreferences['autoStart'],
+        if (ThemeMode.values.any(
+          (mode) => mode.name == oldPreferences['theme'],
+        ))
+          'theme': oldPreferences['theme'],
+        if (oldPreferences['fontScale'] is num &&
+            (oldPreferences['fontScale'] as num).isFinite &&
+            (oldPreferences['fontScale'] as num) >= 0.8 &&
+            (oldPreferences['fontScale'] as num) <= 2)
+          'fontScale': oldPreferences['fontScale'],
+      };
+    }
+    await _settingsStorage.write(settings);
+  }
+
+  Future<T> _secureOperation<T>(Future<T> Function() action) {
+    final operation = _secureTail.then((_) => action());
+    _secureTail = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
+  }
+
+  Future<bool> _storeCredentials(
+    ClientCredentials credentials,
+    int generation, {
+    required bool onboarded,
+  }) => _secureOperation(() async {
+    if (!_current(generation)) return false;
+    await native.invoke<void>('storeSession', {
+      'json': jsonEncode({...credentials.toJson(), 'onboarded': onboarded}),
+    });
+    return _current(generation);
+  });
+
+  HostConnection _newConnection(
+    ClientCredentials credentials,
+    int generation,
+  ) => HostConnection(
+    credentials.host,
+    credentials.accessToken,
+    onUnauthorized: () => _renewSession(generation),
+  );
+
+  Future<bool> _renewSession(int generation) {
+    if (!_current(generation) || _credentials == null) {
+      return Future.value(false);
+    }
+    final pending = _renewWork;
+    if (pending != null) return pending;
+    final work = _performRenewal(_credentials!, generation);
+    _renewWork = work;
+    return work.whenComplete(() {
+      if (identical(_renewWork, work)) _renewWork = null;
+    });
+  }
+
+  Future<bool> _performRenewal(
+    ClientCredentials current,
+    int generation,
+  ) async {
+    try {
+      final pending = _pendingRenewal;
+      final rotated =
+          pending != null &&
+              pending.generation == generation &&
+              identical(pending.source, current)
+          ? pending.rotated
+          : await authenticator.refresh(current);
+      if (!_current(generation) || !identical(_credentials, current)) {
+        return false;
+      }
+      // The host already rotated its pair. Retain it in memory if protected
+      // storage temporarily fails; refreshing the previous token cannot recover.
+      _pendingRenewal = (
+        generation: generation,
+        source: current,
+        rotated: rotated,
+      );
+      if (!await _storeCredentials(
+        rotated,
+        generation,
+        onboarded: _onboarded,
+      )) {
+        return false;
+      }
+      if (!_current(generation) || !identical(_credentials, current)) {
+        return false;
+      }
+      _credentials = rotated;
+      _invalidateSharedTextContext();
+      _pendingRenewal = null;
+      connection?.updateAccessToken(rotated.accessToken);
+      _submissionTransport?.updateAccessToken(rotated.accessToken);
+      return true;
+    } catch (error) {
+      if (_current(generation)) {
+        if (error is HostRequestException &&
+            error.failure.code == FailureCode.unauthenticated) {
+          _sessionRejected = true;
+          _invalidateSharedTextContext(discard: true);
+          _invalidateOwnAiDirect();
+          _ownAiAccounts = [];
+          _ownAiNotice = null;
+          _resetVoiceVendorStatus();
+          _dropOfflineSessions();
+          _chatEntered = false;
+        }
+        _online = false;
+        _error = '登录验证失败，请重新登录；待发送消息已保留';
+        notifyListeners();
+      }
+      return false;
+    }
+  }
+
+  Future<_PreparedSnapshot> _prepareSnapshot(
+    ClientPersistence snapshot,
+    ClientCredentials? credentials,
+    int generation,
+  ) async {
+    final transport = credentials == null
+        ? null
+        : _newConnection(credentials, generation);
+    late final ClientShellController next;
+    next = ClientShellController(
+      persistence: snapshot,
+      submit: (item) async {
+        if (transport == null || !_current(generation) || locked) {
+          return const Err(Failure(FailureCode.unavailable, '离线'));
+        }
+        return transport.submit(
+          OutboxSubmission(item.conversationId, {
+            'clientMsgId': item.clientMsgId,
+            'kind': item.kind.wire,
+            'body': item.body,
+          }),
+        );
+      },
+      requestSync: (frame) async {
+        if (transport != null) {
+          await _syncConversation(
+            transport,
+            next,
+            frame,
+            generation,
+            _historySyncEpoch,
+          );
+        }
+      },
+    );
+    final nextConsent = ConversationConsentController(snapshot);
+    try {
+      await next.initialize();
+      await nextConsent.initialize();
+      final saved = await snapshot.read() ?? const <String, Object?>{};
+      final cachedOwnAi = _decodeCachedOwnAi(saved['ownAiAccounts']);
+      return _PreparedSnapshot(
+        snapshot,
+        next,
+        nextConsent,
+        transport,
+        credentials != null && saved['chatEntered'] == true,
+        _decodeCachedConversations(saved['conversations']),
+        decodePendingAttachments(saved['pendingAttachments']),
+        cachedOwnAi,
+        _decodeStickyDirectMembers(
+          saved['stickyDirectMembers'],
+          ownerAccountId: credentials?.accountId,
+          ownAiAccounts: cachedOwnAi,
+        ),
+      );
+    } catch (_) {
+      await transport?.close();
+      rethrow;
+    }
+  }
+
+  /// Reads the device-local conversation list written by a previous online
+  /// refresh. Unknown versions and malformed rows are ignored instead of
+  /// failing startup; the next successful refresh replaces the cache.
+  static List<ShellConversation> _decodeCachedConversations(Object? raw) {
+    if (raw is! Map || raw['version'] != 1 || raw['items'] is! List) {
+      return const <ShellConversation>[];
+    }
+    final rows = <ShellConversation>[];
+    final seen = <String>{};
+    for (final item in raw['items'] as List) {
+      if (item is! Map) continue;
+      final id = item['id'];
+      final title = item['title'];
+      if (id is! String || id.isEmpty) continue;
+      if (title is! String || title.isEmpty) continue;
+      if (!seen.add(id)) continue;
+      final kind = item['kind'];
+      final owner = item['ownerAccountId'];
+      final lastActivity = item['lastActivityAt'];
+      rows.add(
+        ShellConversation(
+          id: id,
+          title: title,
+          kind: kind is String && kind.isNotEmpty ? kind : 'unknown',
+          ownerAccountId: owner is String && owner.isNotEmpty ? owner : null,
+          lastActivityAt: lastActivity is String
+              ? DateTime.tryParse(lastActivity)?.toUtc()
+              : null,
+        ),
+      );
+    }
+    return rows;
+  }
+
+  /// Extracts the host's fixed member pair for each direct conversation. A row
+  /// with missing/non-string participants is skipped: it can never prove an
+  /// owner↔own-AI conversation and therefore never enables the sticky banner.
+  static Map<String, Set<String>> _directAccountsById(List directs) {
+    final result = <String, Set<String>>{};
+    for (final row in directs) {
+      if (row is! Map) continue;
+      final id = row['id'];
+      final low = row['accountLow'];
+      final high = row['accountHigh'];
+      if (id is! String || low is! String || high is! String) continue;
+      final accounts = {low, high};
+      if (accounts.length != 2) continue;
+      result[id] = Set<String>.unmodifiable(accounts);
+    }
+    return Map<String, Set<String>>.unmodifiable(result);
+  }
+
+  /// Reads the last accepted own-AI directory for this account. The encrypted
+  /// account snapshot is the cross-platform counterpart of the Android-only
+  /// vault copy: it lets an offline relaunch know which AI villas belong to the
+  /// signed-in human. Malformed rows are ignored; the next online refresh wins.
+  static List<ShellOwnedAi> _decodeCachedOwnAi(Object? raw) {
+    if (raw is! Map || raw['version'] != 1 || raw['accounts'] is! List) {
+      return const <ShellOwnedAi>[];
+    }
+    final pattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+    final rows = <ShellOwnedAi>[];
+    final seen = <String>{};
+    for (final item in raw['accounts'] as List) {
+      if (item is! Map) continue;
+      final id = item['accountId'];
+      final name = item['displayName'];
+      final disabled = item['disabled'];
+      if (id is! String ||
+          !pattern.hasMatch(id) ||
+          name is! String ||
+          name.trim().isEmpty ||
+          name.length > 100 ||
+          disabled is! bool) {
+        continue;
+      }
+      if (!seen.add(id)) continue;
+      rows.add(
+        ShellOwnedAi(accountId: id, displayName: name, disabled: disabled),
+      );
+    }
+    return rows;
+  }
+
+  /// Best-effort write of the own-AI directory into the account snapshot. It
+  /// only carries this human's own AI ids/names (never another account's data).
+  Future<void> _cacheOwnAiDirectory() async {
+    if (!_controllersReady || !authenticated || _sessionRejected) return;
+    final persistence = shell.persistence;
+    final rows = [
+      for (final ai in _ownAiAccounts)
+        {
+          'accountId': ai.accountId,
+          'displayName': ai.displayName,
+          'disabled': ai.disabled,
+        },
+    ];
+    try {
+      await writeClientSection(persistence, 'ownAiAccounts', {
+        'version': 1,
+        'accounts': rows,
+      });
+    } catch (_) {
+      // In-memory ownership stays authoritative; retry on the next update.
+    }
+  }
+
+  /// Encrypted, account-partitioned proof for the sticky chat banner. It stores
+  /// only conversations whose fixed member pair is the current owner plus one
+  /// of the owner's enabled AI accounts. Friend/other-AI pairs and groups are
+  /// never written, even when the host returns them in the conversation refresh.
+  Map<String, List<String>> _ownedStickyDirectMembers() {
+    final owner = connectedAccountId;
+    if (owner == null) return const {};
+    final enabledAis = {
+      for (final ai in _ownAiAccounts)
+        if (!ai.disabled) ai.accountId,
+    };
+    final result = <String, List<String>>{};
+    for (final entry in _directConversationAccounts.entries) {
+      final members = entry.value;
+      if (members.length != 2 || !members.contains(owner)) continue;
+      final ownAis = [
+        for (final member in members)
+          if (enabledAis.contains(member)) member,
+      ];
+      if (ownAis.length != 1) continue;
+      result[entry.key] = [owner, ownAis.single];
+    }
+    return Map<String, List<String>>.unmodifiable(result);
+  }
+
+  Future<void> _cacheStickyDirectMembers() async {
+    if (!_controllersReady || !authenticated || _sessionRejected) return;
+    final owner = connectedAccountId;
+    if (owner == null) return;
+    final persistence = shell.persistence;
+    try {
+      await writeClientSection(persistence, 'stickyDirectMembers', {
+        'version': 1,
+        'ownerAccountId': owner,
+        'conversations': _ownedStickyDirectMembers(),
+      });
+    } catch (_) {
+      // A failed cache write must not turn a healthy refresh into an offline
+      // state; the next successful refresh or own-AI publish retries it.
+    }
+  }
+
+  /// Restores only rows that still prove the current owner plus one enabled AI
+  /// from the same account snapshot. Anything malformed, a former owner, a
+  /// deleted/disabled AI, or a friend/group pair is dropped.
+  static Map<String, Set<String>> _decodeStickyDirectMembers(
+    Object? raw, {
+    required String? ownerAccountId,
+    required List<ShellOwnedAi> ownAiAccounts,
+  }) {
+    if (ownerAccountId == null ||
+        raw is! Map ||
+        raw['version'] != 1 ||
+        raw['ownerAccountId'] != ownerAccountId ||
+        raw['conversations'] is! Map) {
+      return const {};
+    }
+    final enabledAis = {
+      for (final ai in ownAiAccounts)
+        if (!ai.disabled) ai.accountId,
+    };
+    if (enabledAis.isEmpty) return const {};
+    final result = <String, Set<String>>{};
+    for (final entry in (raw['conversations'] as Map).entries) {
+      final id = entry.key;
+      final members = entry.value;
+      if (id is! String || id.isEmpty || members is! List) continue;
+      if (members.length != 2 ||
+          members.any((member) => member is! String) ||
+          !members.contains(ownerAccountId)) {
+        continue;
+      }
+      final other = members.firstWhere((member) => member != ownerAccountId);
+      if (!enabledAis.contains(other)) continue;
+      result[id] = Set<String>.unmodifiable({ownerAccountId, other as String});
+    }
+    return Map<String, Set<String>>.unmodifiable(result);
+  }
+
+  static Map<String, Object?> _encodeCachedConversations(
+    List<ShellConversation> conversations,
+  ) => {
+    'version': 1,
+    'items': [
+      for (final conversation in conversations)
+        {
+          'id': conversation.id,
+          'title': conversation.title,
+          'kind': conversation.kind,
+          if (conversation.ownerAccountId != null)
+            'ownerAccountId': conversation.ownerAccountId,
+          if (conversation.lastActivityAt != null)
+            'lastActivityAt': conversation.lastActivityAt!
+                .toUtc()
+                .toIso8601String(),
+        },
+    ],
+  };
+
+  /// Best-effort cache write: a full disk must not turn a successful host
+  /// refresh into an offline state.
+  Future<bool> _cacheConversations(
+    ClientShellController sessionShell,
+    List<ShellConversation> conversations,
+  ) async {
+    try {
+      await writeClientSection(
+        sessionShell.persistence,
+        'conversations',
+        _encodeCachedConversations(conversations),
+      );
+      return true;
+    } catch (_) {
+      // Keep the in-memory list; the next refresh retries the cache write.
+      return false;
+    }
+  }
+
+  static bool _sameConversations(
+    List<ShellConversation> left,
+    List<ShellConversation> right,
+  ) {
+    if (left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      final a = left[i];
+      final b = right[i];
+      if (a.id != b.id ||
+          a.title != b.title ||
+          a.preview != b.preview ||
+          a.kind != b.kind ||
+          a.ownerAccountId != b.ownerAccountId ||
+          a.lastActivityAt != b.lastActivityAt) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _publishSnapshot(_PreparedSnapshot prepared) {
+    _submissionTransport = prepared.transport;
+    storage = prepared.storage;
+    _unconfirmedMessageWrites.clear();
+    shell = prepared.shell;
+    consent = prepared.consent;
+    _chatEntered = prepared.chatEntered;
+    _conversations = prepared.conversations;
+    _cachedConversations = prepared.conversations;
+    _pendingAttachments = prepared.pendingAttachments;
+    _conversationCacheStale = true;
+    _ownAiAccounts = prepared.ownAiAccounts;
+    _ownAiLoaded = prepared.ownAiAccounts.isNotEmpty;
+    _ownAiNotice = null;
+    _ownAiDirectorySynced = false;
+    _directConversationAccounts = prepared.stickyDirectAccounts;
+    _controllersReady = true;
+    _rebuildOfflineSessions();
+  }
+
+  /// A host call may only leave the device for the live, unlocked, accepted
+  /// session that owns the request; the offline caches use the same gate so a
+  /// cached feed never claims the host is reachable.
+  bool get _offlineOnline =>
+      !_disposed &&
+      _online &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected &&
+      connection != null;
+
+  HostConnection _offlineConnection() {
+    final session = connection;
+    if (session == null) {
+      throw const HostRequestException(Failure(FailureCode.unavailable, '离线'));
+    }
+    return session;
+  }
+
+  /// Creates the account-scoped offline cache pair for the published session.
+  /// Instances are recreated rather than reused so queued work and cached rows
+  /// can never cross an account/session boundary.
+  void _rebuildOfflineSessions() {
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    _offlineMoments = owner == null || persistence == null
+        ? null
+        : _createOfflineMoments(persistence, owner);
+    _offlineWorld = owner == null || persistence == null
+        ? null
+        : _createOfflineWorld(persistence, owner);
+    _rebuildStickyRepositories();
+  }
+
+  /// Every enabled own AI gets a restored sticky partition, so a relaunch can
+  /// replay a persisted clear queue even before its board is opened. The
+  /// repositories hold no decrypted rows until read.
+  void _rebuildStickyRepositories() {
+    _offlineSticky.clear();
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    if (persistence == null || owner == null) return;
+    final generation = _generation;
+    for (final ai in _ownAiAccounts) {
+      if (ai.disabled) continue;
+      final repo = _createOfflineSticky(
+        persistence,
+        owner,
+        ai.accountId,
+        generation,
+      );
+      if (repo != null) _offlineSticky[ai.accountId] = repo;
+    }
+  }
+
+  OfflineStickyRepository? _createOfflineSticky(
+    ClientPersistence persistence,
+    String owner,
+    String aiAccountId,
+    int generation,
+  ) {
+    try {
+      return OfflineStickyRepository(
+        storage: persistence,
+        accountId: owner,
+        aiAccountId: aiAccountId,
+        api: () => StickyApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+        isAllowed: () =>
+            _current(generation) &&
+            authenticated &&
+            !_sessionRejected &&
+            !locked &&
+            !_switching &&
+            connectedAccountId == owner &&
+            _activeOwnAi(aiAccountId),
+      );
+    } catch (_) {
+      // A corrupt/unopenable partition is an honest local gap; the page shows
+      // its failed state rather than taking the whole shell down.
+      return null;
+    }
+  }
+
+  OfflineMomentsRepository? _createOfflineMoments(
+    ClientPersistence persistence,
+    String owner,
+  ) {
+    try {
+      return OfflineMomentsRepository(
+        storage: persistence,
+        ownerId: owner,
+        api: () => MomentsApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+      );
+    } catch (_) {
+      // A device-local cache that cannot be opened is an honest gap: the page
+      // shows its unconnected state instead of taking the online shell down.
+      return null;
+    }
+  }
+
+  OfflineWorldDataSource? _createOfflineWorld(
+    ClientPersistence persistence,
+    String owner,
+  ) {
+    try {
+      return OfflineWorldDataSource(
+        storage: persistence,
+        selfId: owner,
+        ownAis: List<ShellOwnedAi>.unmodifiable(_ownAiAccounts),
+        api: () => WorldApi(_offlineConnection()),
+        isOnline: () => _offlineOnline,
+        // Online street reads keep showing friends' villas exactly as before;
+        // only self + own-AI rows are ever written to the encrypted cache.
+        readFriends: () => FriendsApi(_offlineConnection()).list(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Rebuilds only the world source so a fresh own-AI ownership snapshot is
+  /// visible to the street cache/editor without discarding the moments cache.
+  void _rebuildOfflineWorld() {
+    final persistence = _controllersReady ? shell.persistence : null;
+    final owner = persistence == null ? null : connectedAccountId;
+    _offlineWorld = owner == null || persistence == null
+        ? null
+        : _createOfflineWorld(persistence, owner);
+  }
+
+  void _dropOfflineSessions() {
+    _offlineMoments = null;
+    _offlineWorld = null;
+    _offlineSticky.clear();
+    // Keep the owner+own-AI fixed member proof across a lock so an offline
+    // unlock can still show the cached canonical chat banner. It contains ids
+    // only, never正文; logout/account switch replaces it from the prepared
+    // account snapshot in _publishSnapshot.
+    _discardVoiceRecording();
+    _discardFlashTranscriptState();
+  }
+
+  HostConnection? _submissionTransport;
+
+  Future<void> _logout() async {
+    _discardVoice();
+    _invalidateSharedTextContext(discard: true);
+    final generation = ++_generation;
+    _submittedMessageFavorites.clear();
+    _invalidateOwnAiDirect();
+    _pendingMention = null;
+    _credentials = null;
+    _pendingRenewal = null;
+    _renewWork = null;
+    _refreshWork = null;
+    final previous = connection;
+    final submission = _submissionTransport;
+    final oldPlugins = plugins;
+    plugins = null;
+    connection = null;
+    _submissionTransport = null;
+    _onboarded = false;
+    _chatEntered = false;
+    _online = false;
+    _dropOfflineSessions();
+    _conversations = [];
+    _cachedConversations = const [];
+    _pendingAttachments = const [];
+    _conversationsLoaded = false;
+    _ownAiAccounts = [];
+    _ownAiNotice = null;
+    _ownAiLoaded = false;
+    _ownAiDirectorySynced = false;
+    _resetVoiceVendorStatus();
+    final clearingAttachment = _clearAttachmentSelection();
+    _selected = null;
+    _draft = '';
+    appLock.lock();
+    notifyListeners();
+    final clear = _secureOperation(() => native.invoke<void>('clearSession'));
+    await Future.wait<void>([
+      clearingAttachment,
+      if (previous != null) previous.close(),
+      if (submission != null) submission.close(),
+      if (oldPlugins != null) oldPlugins.unloadAll(),
+    ]);
+    await clear;
+    final guest = await _prepareSnapshot(
+      await _openGuestSnapshot(),
+      null,
+      generation,
+    );
+    if (_current(generation)) _publishSnapshot(guest);
+    notifyListeners();
+  }
+
+  /// Lifecycle states that must lock an enabled app lock. `inactive` is included
+  /// because a mobile backend can stay half-covered (app switcher, split screen)
+  /// in `inactive` without emitting `hidden`/`paused`, which would leave
+  /// sensitive content visible. Locking is idempotent and only applies when the
+  /// lock is enabled. `resumed`/`detached` do not lock.
+  static bool shouldLockForLifecycle(AppLifecycleState state) =>
+      state == AppLifecycleState.inactive ||
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_disposed) return;
+    _voiceFlutterResumed = state == AppLifecycleState.resumed;
+    foregroundMessageActivity?.setForeground(_voiceFlutterResumed);
+    final voiceStopped = !_voiceFlutterResumed && _discardVoice();
+    if (_controllersReady && shouldLockForLifecycle(state)) {
+      appLock.lock();
+      unawaited(native.invoke<void>('lock'));
+      notifyListeners();
+    } else if (voiceStopped) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy || _disposed) return;
+    final generation = _generation;
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await action();
+    } catch (error) {
+      if (_current(generation)) _error = error.toString();
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _savePreferences() =>
+      writeClientSection(_settingsStorage, 'preferences', {...preferences});
+
+  Future<void> _refresh() {
+    if (_disposed || connection == null || _switching || locked) {
+      return Future<void>.value();
+    }
+    final active = _refreshWork;
+    if (active != null) return active;
+    _refreshGeneration++;
+    final work = _performRefresh(
+      connection!,
+      shell,
+      _generation,
+      _historySyncEpoch,
+    );
+    _refreshWork = work;
+    return work.whenComplete(() {
+      if (identical(_refreshWork, work)) _refreshWork = null;
+    });
+  }
+
+  bool _canSync(int generation, int epoch) =>
+      _current(generation) &&
+      _historySyncEpoch == epoch &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected;
+
+  Future<bool> _syncConversation(
+    HostConnection transport,
+    ClientShellController sessionShell,
+    SyncRequestFrame frame,
+    int generation,
+    int epoch, {
+    ForegroundMessageRefresh? activity,
+  }) async {
+    var incoming = false;
+    var floor = 1;
+    void checkActive() {
+      if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
+    }
+
+    try {
+      await transport.sync(
+        frame,
+        (message, {int? nextAfterSeq}) async {
+          final outcome = await sessionShell.acceptMessage(
+            message,
+            checkActive: checkActive,
+            nextAfterSeq: nextAfterSeq,
+          );
+          if (!incoming &&
+              outcome == MergeOutcome.applied &&
+              activity?.isIncoming(message) == true) {
+            incoming = true;
+          }
+        },
+        applyHistoryFloor: (firstVisibleSeq) {
+          if (firstVisibleSeq > floor) floor = firstVisibleSeq;
+          return sessionShell.applySyncHistoryFloor(
+            frame.conversationId,
+            firstVisibleSeq,
+            checkActive: checkActive,
+          );
+        },
+        checkActive: checkActive,
+      );
+      checkActive();
+      activity?.observe(frame.conversationId, floor, incoming: incoming);
+      return true;
+    } on _SyncInterrupted {
+      return false;
+    }
+  }
+
+  Future<void> _performRefresh(
+    HostConnection sessionConnection,
+    ClientShellController sessionShell,
+    int generation,
+    int epoch,
+  ) async {
+    final activity = foregroundMessageActivity;
+    final self = connectedAccountId;
+    final notice = self == null
+        ? null
+        : activity?.begin(
+            session: (generation, epoch),
+            self: self,
+            wasOnline: _online,
+          );
+    try {
+      // `/host` is administrator-only on the current host and absent on older
+      // same-protocol hosts. A friend client legitimately receives 403; an old
+      // host may return 404. Both mean isHostMachine=false rather than taking
+      // the otherwise compatible chat shell offline.
+      var isHostMachine = false;
+      try {
+        final info = await sessionConnection.request('GET', Routes.hostInfo);
+        isHostMachine = info['isHostMachine'] == true;
+      } on HostRequestException catch (error) {
+        if (error.failure.code != FailureCode.forbidden &&
+            error.failure.code != FailureCode.unauthenticated &&
+            error.failure.code != FailureCode.notFound) {
+          rethrow;
+        }
+      }
+      if (!_canSync(generation, epoch)) return;
+      plugins ??= PluginHost(
+        environment: PluginEnvironment(
+          platform: Platform.isWindows ? 'windows' : 'android',
+          isHostMachine: isHostMachine,
+        ),
+        sendText: (id, text) async {
+          if (!_current(generation) || locked) return;
+          await sessionShell.enqueue(id, MessageKind.text, {'text': text});
+          if (_current(generation) && !locked) await sessionShell.flush();
+        },
+      );
+      final list = await sessionConnection.request('GET', Routes.conversations);
+      if (!_canSync(generation, epoch)) return;
+      final direct = await sessionConnection.request(
+        'GET',
+        Routes.directConversations,
+      );
+      if (!_canSync(generation, epoch)) return;
+      final groups = list['conversations'];
+      final directs = direct['conversations'];
+      if (groups is! List || directs is! List) {
+        throw const FormatException('宿主会话列表响应无效');
+      }
+      _directConversationAccounts = _directAccountsById(directs);
+      await _cacheStickyDirectMembers();
+      final conversations = mapConversations(groups: groups, directs: directs);
+      final previous = _cachedConversations;
+      _conversations = conversations;
+      if (!_sameConversations(previous, conversations)) {
+        _conversationCacheStale = true;
+      }
+      if (_conversationCacheStale) {
+        final cached = await _cacheConversations(sessionShell, conversations);
+        // A logout, lock or account switch during the write must not publish
+        // this session's list as the next one's.
+        if (!_canSync(generation, epoch)) return;
+        _conversationCacheStale = !cached;
+        if (!_conversationCacheStale) {
+          _cachedConversations = conversations;
+        }
+      }
+      _conversationsLoaded = true;
+      _online = true;
+      await _flushPendingAttachments(
+        sessionConnection,
+        sessionShell,
+        generation,
+        epoch,
+      );
+      if (!_canSync(generation, epoch)) return;
+      await sessionShell.flush();
+
+      for (final conversation in conversations) {
+        if (!_canSync(generation, epoch)) return;
+        final completed = await _syncConversation(
+          sessionConnection,
+          sessionShell,
+          SyncRequestFrame(
+            id: 'refresh-${conversation.id}',
+            at: DateTime.now().toUtc(),
+            conversationId: conversation.id,
+            afterSeq: sessionShell.lastSeqFor(conversation.id),
+          ),
+          generation,
+          epoch,
+          activity: notice,
+        );
+        if (!completed) return;
+      }
+
+      // Replay the account-scoped offline queues once the message outbox has
+      // drained and canonical history is synced, so the replay never delays
+      // this refresh's chat convergence. These flushes are contained here: a
+      // transient or corrupt local queue is not evidence that the host is
+      // offline, so it must never reach the outer catch that clears [_online].
+      // The local references are captured and re-checked so a logout/lock/
+      // account switch mid-flush cannot publish into the next session.
+      final momentsAtStart = _offlineMoments;
+      final worldAtStart = _offlineWorld;
+      final stickyAtStart = Map<String, OfflineStickyRepository>.of(
+        _offlineSticky,
+      );
+      try {
+        await momentsAtStart?.flush();
+      } on FormatException {
+        // The repository fails closed on a corrupt local cache; there is no
+        // logging channel in this layer and the queue stays untouched.
+      } catch (_) {
+        // Transient failures keep the queue for the next successful refresh.
+      }
+      if (!_canSync(generation, epoch) ||
+          !identical(_offlineMoments, momentsAtStart) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      try {
+        await worldAtStart?.flush();
+      } on FormatException {
+        // Same fail-closed local-cache contract as the moments queue above.
+      } catch (_) {
+        // Transient failures keep the pending villa overlay for the next sync.
+      }
+      if (!_canSync(generation, epoch) ||
+          !identical(_offlineWorld, worldAtStart) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      // Replay each account+AI clear queue once. A conflict is handled inside
+      // the repository (pull host latest, never force-retry); here we only keep
+      // transient failures for the next refresh and never mark the shell
+      // offline for a local cache problem.
+      for (final sticky in stickyAtStart.values) {
+        if (!_canSync(generation, epoch) ||
+            !_offlineSticky.containsValue(sticky) ||
+            !identical(connection, sessionConnection)) {
+          return;
+        }
+        try {
+          await sticky.flush();
+        } on FormatException {
+          // Corrupt partition fails closed; the queue stays untouched.
+        } catch (_) {
+          // Transient failures keep the durable queue for a later refresh.
+        }
+      }
+      if (!_canSync(generation, epoch) ||
+          !identical(connection, sessionConnection)) {
+        return;
+      }
+      // Pending badges and cache timestamps are read from the repositories, so
+      // the shell needs a rebuild as soon as the replay finishes.
+      if (_current(generation)) notifyListeners();
+
+      if (notice != null &&
+          _canSync(generation, epoch) &&
+          authenticated &&
+          identical(connection, sessionConnection) &&
+          identical(shell, sessionShell)) {
+        activity?.complete(notice);
+      }
+      // One bounded own-AI directory read per session. The street cache only
+      // keeps self + own-AI villas, so a first login must know its own AI
+      // accounts before a later offline launch; this also feeds the read-aloud
+      // ownership gate. Android is the offline platform and restores the list
+      // from its Keystore vault; the desktop shell keeps its existing
+      // directory-on-demand behavior. A 403/offline/failed read returns false
+      // and simply retries on a later refresh without blocking the shell.
+      if (_canSync(generation, epoch) &&
+          Platform.isAndroid &&
+          !_ownAiDirectorySynced &&
+          !_busy &&
+          identical(connection, sessionConnection) &&
+          identical(shell, sessionShell)) {
+        final synced = await _refreshOwnAiDirectory(
+          generation,
+          sessionConnection,
+        );
+        if (synced && _canSync(generation, epoch)) {
+          _ownAiDirectorySynced = true;
+        }
+      }
+      if (!_canSync(generation, epoch)) return;
+      if (_androidNative) {
+        try {
+          await native.invoke<bool>('setForegroundService', {'enabled': true});
+        } catch (_) {
+          // A missed foreground-service start is a platform capability issue,
+          // not evidence that the host is unreachable.
+        }
+      }
+      // Read-aloud availability is host-local config: re-read it on each refresh
+      // so configuring the voice vendor enables the control without a restart.
+      if (_canSync(generation, epoch) &&
+          _androidVoicePlayback &&
+          authenticated &&
+          identical(connection, sessionConnection)) {
+        await _refreshVoiceVendorStatus(generation, sessionConnection);
+      }
+    } catch (error, stackTrace) {
+      if (_current(generation) && _historySyncEpoch == epoch) {
+        _online = false;
+        // A failed read still ends "loading", so the UI can show offline.
+        _conversationsLoaded = true;
+        // Old emulator logs could not distinguish transport, protocol or a
+        // platform callback. Type plus stack are diagnostic-only and carry no
+        // host body, credentials or message content.
+        debugPrint('Client refresh failed: ${error.runtimeType}');
+        debugPrint('$stackTrace');
+      }
+    }
+    if (_current(generation)) notifyListeners();
+  }
+
+  @override
+  Future<void> connectHost(
+    String address,
+    String invite, {
+    String displayName = '',
+    String password = '',
+    String deviceName = '',
+    String accountId = '',
+  }) => _run(() async {
+    if (!_controllersReady || locked) throw const FormatException('请先解锁应用');
+    final generation = _generation;
+    late ClientCredentials credentials;
+    try {
+      credentials = await authenticator.connect(
+        hostAddress: address,
+        invite: invite,
+        displayName: displayName,
+        password: password,
+        deviceName: deviceName,
+        accountId: accountId,
+      );
+    } catch (_) {
+      final recovered = authenticator.redeemedAccountId;
+      if (accountId.isEmpty && recovered != null) {
+        throw FormatException('账户已创建，账户 ID：$recovered；请保留此 ID 并使用已有账户登录重试');
+      }
+      rethrow;
+    }
+    if (!_current(generation)) return;
+    _switching = true;
+    _discardVoice();
+    _discardVoiceRecording();
+    _discardFlashTranscriptState();
+    _invalidateSharedTextContext(discard: true);
+    _PreparedSnapshot? prepared;
+    var published = false;
+    try {
+      await _refreshWork;
+      if (!_current(generation)) return;
+      if (_selected != null) await shell.saveDraft(_selected!, _draft);
+      final snapshot = await AccountSnapshots(
+        _dataRoot,
+        vault: _localVault,
+      ).open(credentials.host, credentials.accountId, credentials.deviceId);
+      prepared = await _prepareSnapshot(snapshot, credentials, generation + 1);
+      if (!_current(generation)) return;
+      // Snapshot decoding must succeed before replacing protected credentials.
+      if (!await _storeCredentials(credentials, generation, onboarded: false)) {
+        return;
+      }
+      if (!_current(generation)) return;
+      final previous = connection;
+      final submission = _submissionTransport;
+      final oldPlugins = plugins;
+      ++_generation;
+      _submittedMessageFavorites.clear();
+      _invalidateOwnAiDirect();
+      _pendingMention = null;
+      _credentials = credentials;
+      _sessionRejected = false;
+      _pendingRenewal = null;
+      _renewWork = null;
+      _refreshWork = null;
+      _publishSnapshot(prepared);
+      connection = _newConnection(credentials, _generation);
+      published = true;
+      plugins = null;
+      _online = false;
+      _onboarded = false;
+      final clearingAttachment = _clearAttachmentSelection();
+      _selected = null;
+      _draft = '';
+      _conversationsLoaded = false;
+      // The snapshot may hold this account's last accepted own-AI directory;
+      // [_publishSnapshot] restored it. Only a fresh device identity starts
+      // empty, so do not wipe it here.
+      _ownAiNotice = null;
+      _resetVoiceVendorStatus();
+      await Future.wait<void>([
+        clearingAttachment,
+        if (previous != null) previous.close(),
+        if (submission != null) submission.close(),
+        if (oldPlugins != null) oldPlugins.unloadAll(),
+      ]);
+    } finally {
+      if (!published) await prepared?.transport?.close();
+      _switching = false;
+    }
+    await _refresh();
+  });
+
+  /// Enter the existing chat shell before optional world setup. Requires a
+  /// published authenticated session; it never marks world setup complete.
+  @override
+  Future<void> enterChat() => _run(() async {
+    final credentials = _credentials;
+    if (credentials == null || _sessionRejected || locked) {
+      throw const FormatException('请先解锁应用并连接宿主登录');
+    }
+    final generation = _generation;
+    final sessionStorage = storage;
+    await writeClientSection(sessionStorage, 'chatEntered', true);
+    if (!_current(generation) ||
+        locked ||
+        !identical(storage, sessionStorage)) {
+      return;
+    }
+    _chatEntered = true;
+    notifyListeners();
+  });
+  @override
+  Future<void> chooseCharacter(String characterId) => _run(() async {
+    throw const HttpException('宿主人物创建接口尚未提供，无法保存形象');
+  });
+  @override
+  Future<void> generateRoom(String preset) => _run(() async {
+    if (plugins == null || plugins!.roomGenerators.isEmpty) {
+      throw const HttpException('房间生成插件尚未安装');
+    }
+  });
+  @override
+  Future<void> confirmRoom() => _run(() async {
+    throw const HttpException('宿主房间保存接口尚未提供');
+  });
+  @override
+  bool get canAddMembersToSelectedGroup =>
+      authenticated &&
+      _conversations.any(
+        (conversation) =>
+            conversation.id == _selected &&
+            conversation.kind == 'group' &&
+            conversation.ownerAccountId == connectedAccountId,
+      );
+
+  void _requireOnlineGroupSession() {
+    if (!authenticated ||
+        _sessionRejected ||
+        connection == null ||
+        locked ||
+        !_online ||
+        _switching) {
+      throw const FormatException('请先解锁并连接宿主，群操作需要在线完成');
+    }
+  }
+
+  @override
+  Future<void> refreshConversations() async {
+    if (_busy || !authenticated || _sessionRejected || locked || _switching) {
+      return;
+    }
+    final generation = _generation;
+    final previousError = _error;
+    await _refresh();
+    if (_current(generation) &&
+        authenticated &&
+        !locked &&
+        !_busy &&
+        _online &&
+        _error == previousError) {
+      _error = null;
+      notifyListeners();
+    }
+  }
+
+  /// Saves the owner's villa into the local encrypted cache first, then asks the
+  /// host to persist it when this session is online. Offline this is a complete
+  /// local operation whose replay is scheduled by [_performRefresh].
+  Future<void> saveOwnVilla({required String style, String? mainColor}) =>
+      _run(() async {
+        if (!authenticated || _sessionRejected || locked || _switching) {
+          throw const FormatException('请先解锁应用并连接宿主登录');
+        }
+        final world = _offlineWorld;
+        if (world == null) throw const FormatException('本机世界缓存不可用，请重新登录');
+        final generation = _generation;
+        final session = connection;
+        await world.saveOwnVilla(style: style, mainColor: mainColor);
+        if (!_current(generation) || locked) return;
+        // The offline save already updated the cache; an online save must also
+        // refresh so the read-only card reflects the host's echoed layout.
+        if (_online && session != null && identical(connection, session)) {
+          await _refresh();
+        }
+        if (_current(generation)) notifyListeners();
+      });
+
+  @override
+  Future<OwnAiChatEntry> checkOwnAiChatEntry(String aiAccountId) async {
+    final refreshGeneration = _refreshGeneration;
+    final session = connection;
+    final owner = connectedAccountId;
+    final epoch = ownAiDirectContext;
+    final generation = _generation;
+    final initial = ownAiDirectState(aiAccountId);
+    final profile = initial.profileId;
+    final revision = initial.revision;
+    final id = initial.conversationId;
+    if (session == null ||
+        owner == null ||
+        epoch == null ||
+        _sessionRejected ||
+        !_activeOwnAi(aiAccountId) ||
+        initial.phase != ShellOwnAiDirectPhase.ready ||
+        initial.enabled != true ||
+        profile == null ||
+        profile.isEmpty ||
+        revision == null ||
+        id == null ||
+        id.isEmpty) {
+      return OwnAiChatEntry.cancelled;
+    }
+
+    OwnAiChatEntry? blocked() {
+      if (!_directContext(generation, session, epoch, aiAccountId) ||
+          connectedAccountId != owner ||
+          _sessionRejected) {
+        return OwnAiChatEntry.cancelled;
+      }
+      final state = ownAiDirectState(aiAccountId);
+      if (state.phase != ShellOwnAiDirectPhase.ready ||
+          state.enabled != true ||
+          state.profileId != profile ||
+          state.revision != revision ||
+          state.conversationId != id) {
+        return OwnAiChatEntry.cancelled;
+      }
+      if (_busy ||
+          _refreshWork != null ||
+          _refreshGeneration != refreshGeneration) {
+        return OwnAiChatEntry.busy;
+      }
+      if (!online) return OwnAiChatEntry.unavailable;
+      return null;
+    }
+
+    final before = blocked();
+    if (before != null) return before;
+    try {
+      final direct = await session.request(
+        'GET',
+        Routes.directConversations,
+        retryAuthentication: false,
+      );
+      final afterList = blocked();
+      if (afterList != null) return afterList;
+      final rows = direct['conversations'];
+      if (rows is! List) return OwnAiChatEntry.unavailable;
+      final matches = rows.whereType<Map>().where((row) => row['id'] == id);
+      if (matches.length != 1) return OwnAiChatEntry.notVisible;
+      final row = matches.single;
+      final a = row['accountLow'];
+      final b = row['accountHigh'];
+      if (row['kind'] != 'direct' ||
+          !((a == owner && b == aiAccountId) ||
+              (b == owner && a == aiAccountId))) {
+        return OwnAiChatEntry.notVisible;
+      }
+      final mapped = mapConversations(groups: null, directs: [row]).single;
+
+      // Read consent last: an owner can still read retained history after revoke.
+      final live = await OwnerAiDirectApi(session)
+          .read(profile, retryAuthentication: false);
+      final afterConsent = blocked();
+      if (afterConsent != null) return afterConsent;
+      if (!live.enabled ||
+          live.aiProfileId != profile ||
+          live.aiAccountId != aiAccountId ||
+          live.revision != revision ||
+          live.conversationId != id) {
+        return OwnAiChatEntry.consentChanged;
+      }
+
+      // Append only a missing canonical row to the current list. Neither this
+      // shortcut nor its failed checks publish an older conversation snapshot.
+      final existing = _conversations.where((c) => c.id == id);
+      if (existing.isNotEmpty) {
+        return existing.length == 1 && existing.single.kind == 'direct'
+            ? OwnAiChatEntry.ready
+            : OwnAiChatEntry.notVisible;
+      }
+      _conversations = [..._conversations, mapped];
+      notifyListeners();
+      return OwnAiChatEntry.ready;
+    } catch (_) {
+      return blocked() ?? OwnAiChatEntry.unavailable;
+    }
+  }
+
+  bool _ownAiCurrentSession(int generation, HostConnection session) =>
+      _current(generation) &&
+      authenticated &&
+      !_switching &&
+      identical(connection, session);
+
+  bool _ownAiContext(int generation, HostConnection session) =>
+      _ownAiCurrentSession(generation, session) && !locked;
+
+  /// Reads the host's own-AI directory once per session. Returns true when the
+  /// read completed for this session, so the caller can stop retrying it on
+  /// every refresh. A 403/offline/failed read returns false and never blocks
+  /// the refresh; cached rows stay published and every host mutation still
+  /// re-checks live ownership.
+  Future<bool> _refreshOwnAiDirectory(
+    int generation,
+    HostConnection session,
+  ) async {
+    final interaction = ownAiDirectContext;
+    if (interaction == null) return false;
+    try {
+      final rows = await OwnAiApi(session).list();
+      if (!_ownAiContext(generation, session) ||
+          !identical(ownAiDirectContext, interaction) ||
+          _busy) {
+        return false;
+      }
+      final unchanged =
+          rows.length == _ownAiAccounts.length &&
+          rows.indexed.every((entry) {
+            final (index, row) = entry;
+            final prior = _ownAiAccounts[index];
+            return row.accountId == prior.accountId &&
+                row.displayName == prior.displayName &&
+                row.disabled == prior.disabled;
+          });
+      if (unchanged) return true;
+      _publishOwnAi(rows);
+      final credentials = _credentials;
+      if (credentials != null) await _saveAndroidOwnAiDirectory(credentials);
+      await _cacheOwnAiDirectory();
+      await _cacheStickyDirectMembers();
+      return true;
+    } catch (_) {
+      // A failed directory check is not evidence of ownership changes. Keep
+      // the cached rows available; every host mutation checks live ownership.
+      return false;
+    }
+  }
+
+  /// Reads the host's local voice-vendor status (no key ever crosses the wire).
+  /// Unknown/unavailable status keeps the read-aloud control hidden; a later
+  /// refresh retries. Only a successful, well-formed status may enable it.
+  Future<void> _refreshVoiceVendorStatus(
+    int generation,
+    HostConnection session,
+  ) async {
+    if (!_voiceVendorContext(generation, session)) return;
+    try {
+      final status = await VoiceApi(session).readVendorStatus();
+      if (!_voiceVendorContext(generation, session)) return;
+      final configured = status.assistantVoiceReady;
+      if (!_voiceVendorStatusRead || configured != _voiceVendorConfigured) {
+        _voiceVendorStatusRead = true;
+        _voiceVendorConfigured = configured;
+        notifyListeners();
+      }
+    } catch (_) {
+      // A status read failure is not evidence of missing configuration; keep
+      // the last known answer and retry on the next refresh.
+    }
+  }
+
+  bool _voiceVendorContext(int generation, HostConnection session) =>
+      _current(generation) &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected &&
+      _online &&
+      identical(connection, session);
+
+  void _publishOwnAi(List<OwnedAiAccount> rows) {
+    // A fresh list is a new ownership snapshot; never leave stale confirmations.
+    _invalidateOwnAiDirect();
+    _ownAiLoaded = true;
+    _ownAiAccounts = [
+      for (final row in rows)
+        ShellOwnedAi(
+          accountId: row.accountId,
+          displayName: row.displayName,
+          disabled: row.disabled,
+        ),
+    ];
+    // The street cache only holds self + own-AI villas; a new ownership
+    // snapshot changes which villas an offline street may include.
+    _rebuildOfflineWorld();
+    // A new ownership snapshot also establishes the exact set of canonical
+    // sticky partitions; removed/disabled AI rows lose access immediately.
+    _rebuildStickyRepositories();
+  }
+
+  void _ownAiFailure(
+    Object error,
+    int generation,
+    HostConnection session, {
+    bool creating = false,
+  }) {
+    if (!_ownAiCurrentSession(generation, session)) return;
+    if (error is HostRequestException &&
+        error.failure.code == FailureCode.unauthenticated &&
+        error.failure.details['authenticationRenewalFailed'] != true) {
+      _sessionRejected = true;
+      _invalidateSharedTextContext(discard: true);
+      _invalidateOwnAiDirect();
+      _online = false;
+      _ownAiAccounts = [];
+      _ownAiNotice = null;
+      _ownAiLoaded = false;
+      _ownAiDirectorySynced = false;
+      _rebuildOfflineWorld();
+      _resetVoiceVendorStatus();
+      _error = '登录验证已失效，请重新登录';
+      return;
+    }
+    if (locked) return;
+    if (error is HostRequestException) {
+      if (error.failure.code == FailureCode.unauthenticated) {
+        if (error.failure.details['authenticationRenewalFailed'] == true) {
+          _error = '登录续期暂不可用，请稍后重试';
+          return;
+        }
+      }
+      if (const {
+        FailureCode.invalidArgument,
+        FailureCode.forbidden,
+        FailureCode.rateLimited,
+        FailureCode.notFound,
+        FailureCode.conflict,
+      }.contains(error.failure.code)) {
+        _error = error.failure.message;
+        return;
+      }
+    }
+    _error = creating ? 'AI账户创建未确认，可能已创建；请先刷新我的AI，勿重复创建' : '我的AI列表读取失败，请重试刷新';
+  }
+
+  bool _activeOwnAi(String accountId) =>
+      _ownAiLoaded &&
+      _ownAiAccounts.any((row) => row.accountId == accountId && !row.disabled);
+
+  /// A message sender is one of the current human's own AI accounts only when
+  /// the current ownership snapshot says so and that account is enabled. This
+  /// gates the private-chat read-aloud control; it is not a consent or reply
+  /// grant.
+  bool _isOwnAiSender(String accountId) =>
+      _ownAiAccounts.any((row) => row.accountId == accountId && !row.disabled);
+
+  bool _directContext(
+    int generation,
+    HostConnection session,
+    Object epoch,
+    String account,
+  ) =>
+      _ownAiContext(generation, session) &&
+      identical(_ownAiDirectEpoch, epoch) &&
+      _activeOwnAi(account);
+
+  void _publishDirect(
+    String account,
+    OwnerAiDirectConsentState state, {
+    String? notice,
+  }) {
+    if (state.aiAccountId != account) throw const FormatException('AI私聊身份不匹配');
+    _ownAiDirect[account] = ShellOwnAiDirectState(
+      phase: ShellOwnAiDirectPhase.ready,
+      profileId: state.aiProfileId,
+      revision: state.revision,
+      enabled: state.enabled,
+      conversationId: state.conversationId,
+      notice: notice,
+    );
+  }
+
+  void _directFailure(
+    Object error,
+    int generation,
+    HostConnection session,
+    Object epoch,
+    String account,
+  ) {
+    // Terminal auth must clear private caches even after a lock invalidated epoch.
+    if (error is HostRequestException &&
+        error.failure.code == FailureCode.unauthenticated) {
+      _ownAiFailure(error, generation, session);
+      if (!_directContext(generation, session, epoch, account)) return;
+    }
+    if (!_directContext(generation, session, epoch, account)) return;
+    if (error is HostRequestException &&
+        const {
+          FailureCode.invalidArgument,
+          FailureCode.forbidden,
+          FailureCode.notFound,
+          FailureCode.rateLimited,
+        }.contains(error.failure.code)) {
+      _ownAiDirect[account] = const ShellOwnAiDirectState(
+        notice: '授权请求被拒绝，请刷新读取后重新确认',
+      );
+      _error = error.failure.message;
+      return;
+    }
+    _ownAiDirect[account] = const ShellOwnAiDirectState(
+      phase: ShellOwnAiDirectPhase.uncertain,
+      notice: '授权状态未确认，请刷新读取后重新确认；勿重复提交',
+    );
+    _error = 'AI私聊授权状态未确认，请刷新后重新确认';
+  }
+
+  @override
+  Future<void> loadOwnAiDirectConsent(String aiAccountId) => _run(() async {
+    _requireOnlineGroupSession();
+    if (!_activeOwnAi(aiAccountId)) {
+      _ownAiDirect.remove(aiAccountId);
+      _error = '请选择当前本人名下的有效AI账户';
+      return;
+    }
+    final generation = _generation;
+    final session = connection!;
+    final owner = connectedAccountId!;
+    _ownAiDirectEpoch = Object();
+    final epoch = _ownAiDirectEpoch;
+    _ownAiDirect[aiAccountId] = const ShellOwnAiDirectState(
+      phase: ShellOwnAiDirectPhase.loading,
+    );
+    notifyListeners();
+    if (!_directContext(generation, session, epoch, aiAccountId)) return;
+    try {
+      final api = OwnerAiDirectApi(session);
+      final identity = await api.registerOrResolve(
+        aiAccountId,
+        expectedOwnerAccountId: owner,
+      );
+      if (!_directContext(generation, session, epoch, aiAccountId)) return;
+      final state = await api.read(identity.profileId);
+      if (!_directContext(generation, session, epoch, aiAccountId)) return;
+      _publishDirect(aiAccountId, state);
+    } catch (error) {
+      _directFailure(error, generation, session, epoch, aiAccountId);
+    }
+  });
+
+  @override
+  Future<void> setOwnAiDirectConsent(
+    String aiAccountId, {
+    required String profileId,
+    required int expectedRevision,
+    required bool enabled,
+    required Object interactionContext,
+  }) => _run(() async {
+    _requireOnlineGroupSession();
+    final current = ownAiDirectState(aiAccountId);
+    if (!_activeOwnAi(aiAccountId) ||
+        !identical(interactionContext, _ownAiDirectEpoch) ||
+        current.phase != ShellOwnAiDirectPhase.ready ||
+        current.profileId != profileId ||
+        current.revision != expectedRevision ||
+        expectedRevision < 0) {
+      _error = '授权状态已变化，请刷新后重新确认';
+      return;
+    }
+    final generation = _generation;
+    final session = connection!;
+    // Consume the confirmation immediately. No retry, including after a 401.
+    // A request already sent may still commit across lock/logout; invalidation
+    // only prevents stale publication/replay, never pretends it was unsent.
+    _ownAiDirectEpoch = Object();
+    final epoch = _ownAiDirectEpoch;
+    _ownAiDirect[aiAccountId] = const ShellOwnAiDirectState(
+      phase: ShellOwnAiDirectPhase.loading,
+    );
+    notifyListeners();
+    if (!_directContext(generation, session, epoch, aiAccountId)) return;
+    final api = OwnerAiDirectApi(session);
+    try {
+      final state = enabled
+          ? await api.open(
+              profileId,
+              expectedRevision: expectedRevision,
+              retryAuthentication: false,
+            )
+          : await api.revoke(
+              profileId,
+              expectedRevision: expectedRevision,
+              retryAuthentication: false,
+            );
+      if (!_directContext(generation, session, epoch, aiAccountId)) return;
+      _publishDirect(aiAccountId, state);
+    } catch (error) {
+      if (error is HostRequestException &&
+          error.failure.code == FailureCode.conflict &&
+          _directContext(generation, session, epoch, aiAccountId)) {
+        try {
+          // Reconcile only. Never replay the mutation or profile registration.
+          final state = await api.read(profileId);
+          if (!_directContext(generation, session, epoch, aiAccountId)) return;
+          _publishDirect(aiAccountId, state, notice: '授权版本已变化，请重新确认');
+          _error = '授权版本已变化，请重新确认';
+        } catch (readError) {
+          _directFailure(readError, generation, session, epoch, aiAccountId);
+        }
+      } else {
+        _directFailure(error, generation, session, epoch, aiAccountId);
+      }
+    }
+  });
+
+  @override
+  Future<void> loadOwnAi() => _run(() async {
+    _requireOnlineGroupSession();
+    final generation = _generation;
+    final session = connection!;
+    final credentials = _credentials;
+    try {
+      final rows = await OwnAiApi(session).list();
+      if (!_ownAiContext(generation, session)) return;
+      _publishOwnAi(rows);
+      _ownAiDirectorySynced = true;
+      _ownAiNotice = null;
+      if (credentials != null) {
+        unawaited(_saveAndroidOwnAiDirectory(credentials));
+      }
+      await _cacheOwnAiDirectory();
+      await _cacheStickyDirectMembers();
+    } catch (error) {
+      _ownAiFailure(error, generation, session);
+    }
+  });
+
+  @override
+  Future<void> removeOwnAi(String accountId) {
+    final interaction = ownAiDirectContext;
+    final generation = _generation;
+    final session = connection;
+    final target = _ownAiAccounts.where((row) => row.accountId == accountId);
+    if (interaction == null || session == null || target.length != 1) {
+      return Future.value();
+    }
+    final name = target.single.displayName;
+    bool current() =>
+        _ownAiContext(generation, session) &&
+        identical(ownAiDirectContext, interaction);
+    return _run(() async {
+      if (!current() || !online) return;
+      try {
+        await OwnAiApi(session).remove(accountId);
+      } on HostRequestException catch (error) {
+        if (!current()) return;
+        _error = switch (error.failure.code) {
+          FailureCode.unauthenticated => '请重新连接宿主并刷新“我的 AI”。',
+          FailureCode.notFound ||
+          FailureCode.forbidden => '无法移除该 AI：宿主可能不支持此操作，或该 AI 已不在你名下。请刷新列表。',
+          _ => '移除结果未确认。请先刷新“我的 AI”，不要重复提交。',
+        };
+        return;
+      } catch (_) {
+        if (current()) _error = '移除结果未确认。请先刷新“我的 AI”，不要重复提交。';
+        return;
+      }
+      if (!current()) return;
+      // The server confirmed this one removal; do not leave an actionable
+      // stale row behind if a subsequent, unrelated list request would fail.
+      _ownAiAccounts = _ownAiAccounts
+          .where((row) => row.accountId != accountId)
+          .toList();
+      _invalidateOwnAiDirect();
+      _rebuildOfflineWorld();
+      _ownAiNotice = '已移除「$name」。服务器上已有的聊天记录仍保留。';
+      final credentials = _credentials;
+      if (credentials != null) await _saveAndroidOwnAiDirectory(credentials);
+      await _cacheOwnAiDirectory();
+    });
+  }
+
+  @override
+  Future<void> createOwnAi(String displayName) => _run(() async {
+    _requireOnlineGroupSession();
+    if (displayName.trim().isEmpty || displayName.length > 100) {
+      throw const FormatException('名称须为1–100个字符');
+    }
+    final generation = _generation;
+    final session = connection!;
+    _ownAiNotice = null;
+    final String id;
+    try {
+      id = await OwnAiApi(session).create(displayName);
+    } catch (error) {
+      _ownAiFailure(error, generation, session, creating: true);
+      return;
+    }
+    if (!_ownAiContext(generation, session)) return;
+    _ownAiNotice = 'AI账户已创建：$id。仅创建账户，回复仍需宿主配置。';
+    notifyListeners();
+    try {
+      final rows = await OwnAiApi(session).list();
+      if (_ownAiContext(generation, session)) {
+        _publishOwnAi(rows);
+        _ownAiDirectorySynced = true;
+        await _cacheOwnAiDirectory();
+        await _cacheStickyDirectMembers();
+      }
+    } catch (error) {
+      if (error is HostRequestException &&
+          error.failure.code == FailureCode.unauthenticated) {
+        if (error.failure.details['authenticationRenewalFailed'] == true) {
+          if (_ownAiContext(generation, session)) {
+            _error = null;
+            _ownAiNotice = 'AI账户已创建：$id；列表刷新失败，请刷新我的AI。';
+          }
+        } else {
+          _ownAiFailure(error, generation, session);
+        }
+      } else if (_ownAiContext(generation, session)) {
+        _error = null;
+        _ownAiNotice = 'AI账户已创建：$id；列表刷新失败，请刷新我的AI。';
+      }
+    }
+  });
+
+  @override
+  Future<void> createGroup(String name) => _run(() async {
+    _requireOnlineGroupSession();
+    final generation = _generation;
+    final sessionConnection = connection!;
+    final sessionShell = shell;
+    // Finish any already-running list refresh before publishing the new group;
+    // periodic refresh does not start while _run holds busy.
+    await _refreshWork;
+    if (!_current(generation) ||
+        locked ||
+        !authenticated ||
+        !identical(connection, sessionConnection)) {
+      return;
+    }
+    _requireOnlineGroupSession();
+    if (_selected != null) await sessionShell.saveDraft(_selected!, _draft);
+    if (!_current(generation) || locked || !authenticated) return;
+    if (name.trim().isEmpty || name.length > 100) {
+      throw const FormatException('群名须为1–100个字符');
+    }
+    final HostGroup group;
+    try {
+      group = await GroupApi(sessionConnection).createGroup(name);
+    } catch (_) {
+      throw const FormatException('群聊创建未确认，可能已创建；请刷新会话后再重试');
+    }
+    if (!_current(generation) ||
+        locked ||
+        !authenticated ||
+        !identical(connection, sessionConnection)) {
+      return;
+    }
+    _conversations = [
+      ..._conversations.where((conversation) => conversation.id != group.id),
+      ShellConversation(
+        id: group.id,
+        title: group.name,
+        kind: 'group',
+        ownerAccountId: group.ownerAccountId,
+      ),
+    ]..sort((left, right) => left.title.compareTo(right.title));
+    unawaited(_clearAttachmentSelection());
+    _selected = group.id;
+    _draft = sessionShell.draftFor(group.id);
+  });
+
+  @override
+  Future<void> addGroupMember(String groupId, String accountId) =>
+      _run(() async {
+        _requireOnlineGroupSession();
+        if (_selected != groupId || !canAddMembersToSelectedGroup) {
+          throw const FormatException('仅当前群主可添加成员');
+        }
+        final generation = _generation;
+        final sessionConnection = connection!;
+        await GroupApi(sessionConnection).addMember(groupId, accountId);
+        if (!_current(generation) ||
+            locked ||
+            !authenticated ||
+            !identical(connection, sessionConnection)) {
+          return;
+        }
+      });
+
+  @override
+  Future<void> selectConversation(String id) async {
+    if (_selected != id) {
+      _discardVoice();
+      _discardVoiceRecording();
+      _transcripts.clear();
+      _transcribing.clear();
+      _invalidateSharedTextContext();
+      unawaited(_clearAttachmentSelection());
+    }
+    _selected = id;
+    _draft = shell.draftFor(id);
+    notifyListeners();
+    // Selection stays synchronous: the durable mark and its receipt run off the
+    // shell serial queue (a flush can hold it across network IO) and are guarded
+    // so a stale result never publishes. Re-selecting re-checks the head so a
+    // message that arrived while the chat was open can still clear the badge.
+    unawaited(_markConversationRead(id));
+  }
+
+  /// Persists the read position for [id] and reports it once. Nothing happens
+  /// when the position is already at the head, so repeated opens never send a
+  /// duplicate receipt.
+  Future<void> _markConversationRead(String id) async {
+    final generation = _generation;
+    final sessionShell = shell;
+    final sessionConnection = connection;
+    final epoch = _historySyncEpoch;
+    if (sessionConnection == null ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !_online ||
+        !identical(shell, sessionShell)) {
+      return;
+    }
+    final head = sessionShell.lastSeqFor(id);
+    if (head < 1 || sessionShell.readSeqFor(id) >= head) return;
+    bool current() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        _selected == id &&
+        identical(shell, sessionShell) &&
+        identical(connection, sessionConnection) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_sessionRejected;
+    try {
+      await sessionShell.markRead(
+        id,
+        head,
+        checkActive: () {
+          if (!current()) throw const _ReadInterrupted();
+        },
+      );
+    } catch (_) {
+      return;
+    }
+    if (!current()) return;
+    await _sendReadReceipt(id, head, generation, epoch, sessionConnection);
+  }
+
+  /// Exactly one best-effort receipt per successful advance. A failure is
+  /// silent and is never retried; a later lock/logout/switch discards it.
+  Future<void> _sendReadReceipt(
+    String id,
+    int head,
+    int generation,
+    int epoch,
+    HostConnection sessionConnection,
+  ) async {
+    if (!_current(generation) ||
+        epoch != _historySyncEpoch ||
+        _selected != id ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected) {
+      return;
+    }
+    try {
+      await sessionConnection.request(
+        'POST',
+        Routes.messageAck.replaceAll(
+          '{conversationId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {'seq': head},
+      );
+    } catch (_) {
+      // Reading must never be blocked by a best-effort read receipt.
+    }
+  }
+
+  @override
+  void updateDraft(String value) {
+    _draft = value;
+    final selected = _selected;
+    if (selected != null) {
+      final generation = _generation;
+      _draftRevisions.update(
+        selected,
+        (revision) => revision + 1,
+        ifAbsent: () => 1,
+      );
+      // Schedule the save before listeners can request a send of this draft.
+      unawaited(
+        shell.saveDraft(selected, value).catchError((Object e) {
+          if (!_current(generation)) return;
+          _error = '草稿保存失败';
+          notifyListeners();
+        }),
+      );
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> sendMessage() => _run(() async {
+    if (locked || _selected == null || _draft.trim().isEmpty) return;
+    final queuedMention = shell.outbox.items.any(
+      (item) =>
+          item.conversationId == _selected &&
+          item.body['text'] == _draft &&
+          item.body['mentionAccountIds'] is List,
+    );
+    final pending = _pendingMention;
+    if (queuedMention) {
+      throw const FormatException('本条提及已排队，请重试原提及以确认保存，避免重复发送');
+    }
+    if (pending != null &&
+        pending.generation == _generation &&
+        identical(pending.shell, shell) &&
+        pending.group == _selected &&
+        pending.text == _draft) {
+      throw const FormatException('本条提及已排队，请重试原提及以确认保存，避免重复发送');
+    }
+    final generation = _generation;
+    final sessionShell = shell;
+    final selected = _selected!;
+    final text = _draft;
+    final draftRevision = _draftRevisions[selected] ?? 0;
+    // Empty the composer in this frame, so typing during the checkpoint or the
+    // flush starts a new draft instead of extending the sent text. The durable
+    // draft is still consumed by the checkpoint itself.
+    _draft = '';
+    notifyListeners();
+    try {
+      await sessionShell.enqueueTextDraft(selected, text);
+    } catch (_) {
+      _restoreUnsentDraft(generation, selected, text, draftRevision);
+      rethrow;
+    }
+    if (!_current(generation)) return;
+    // Switching away and back during the checkpoint reads the old durable
+    // draft into the composer again.
+    if (_selected == selected &&
+        _draft == text &&
+        (_draftRevisions[selected] ?? 0) == draftRevision) {
+      _draft = '';
+      notifyListeners();
+    }
+    if (_online && !locked) await sessionShell.flush();
+  });
+
+  /// Puts the text of a send that did not complete back into an empty
+  /// composer. Text typed meanwhile is kept instead, and nothing is restored
+  /// once the session or the selected chat has changed.
+  void _restoreUnsentDraft(
+    int generation,
+    String conversationId,
+    String text,
+    int draftRevision,
+  ) {
+    if (!_current(generation) ||
+        _selected != conversationId ||
+        _draft.isNotEmpty) {
+      return;
+    }
+    if ((_draftRevisions[conversationId] ?? 0) == draftRevision) {
+      // Nothing has rewritten the durable draft since the send began.
+      _draft = text;
+      notifyListeners();
+    } else {
+      // Typing replaced the durable draft and erased it again; save the
+      // restored text as well.
+      updateDraft(text);
+    }
+  }
+
+  @override
+  bool get canMentionAi =>
+      authenticated &&
+      !locked &&
+      !_busy &&
+      _draft.trim().isNotEmpty &&
+      _conversations.any(
+        (item) => item.id == _selected && item.kind == 'group',
+      );
+
+  @override
+  Future<void> sendMentionedMessage({
+    required String conversationId,
+    required String expectedDraft,
+    required String aiAccountId,
+  }) => _run(() async {
+    if (!authenticated ||
+        _sessionRejected ||
+        locked ||
+        _switching ||
+        _selected != conversationId ||
+        _draft != expectedDraft ||
+        expectedDraft.trim().isEmpty ||
+        !_conversations.any(
+          (item) => item.id == conversationId && item.kind == 'group',
+        )) {
+      throw const FormatException('聊天状态已变化，请重新确认本条提及');
+    }
+    final target = AccountId.parse(aiAccountId).value;
+    final draftRevision = _draftRevisions[conversationId] ?? 0;
+    final generation = _generation;
+    final sessionShell = shell;
+    var pending = _pendingMention;
+    if (pending == null ||
+        pending.generation != generation ||
+        !identical(pending.shell, sessionShell)) {
+      for (final item in sessionShell.outbox.items) {
+        final ids = item.body['mentionAccountIds'];
+        if (item.conversationId == conversationId &&
+            item.body['text'] == expectedDraft &&
+            ids is List &&
+            ids.length == 1 &&
+            ids.single is String) {
+          pending = (
+            shell: sessionShell,
+            generation: generation,
+            group: conversationId,
+            text: expectedDraft,
+            target: ids.single as String,
+            id: item.clientMsgId,
+          );
+          _pendingMention = pending;
+          break;
+        }
+      }
+    }
+    final sameIntent =
+        pending != null &&
+        pending.generation == generation &&
+        identical(pending.shell, sessionShell) &&
+        pending.group == conversationId &&
+        pending.text == expectedDraft;
+    if (pending != null &&
+        pending.generation == generation &&
+        identical(pending.shell, sessionShell) &&
+        (!sameIntent || pending.target != target)) {
+      throw const FormatException('上一条提及保存尚未确认，请返回原会话重试原提及，避免重复发送');
+    }
+    // As with an ordinary send, the composer empties now; a failure below
+    // puts the text back unless something new was typed meanwhile.
+    _draft = '';
+    notifyListeners();
+    if (!sameIntent) {
+      final previousIds = sessionShell.outbox.items
+          .map((item) => item.clientMsgId)
+          .toSet();
+      try {
+        final id = await sessionShell.enqueue(
+          conversationId,
+          MessageKind.text,
+          {
+            'text': expectedDraft,
+            'mentionAccountIds': <String>[target],
+          },
+        );
+        pending = (
+          shell: sessionShell,
+          generation: generation,
+          group: conversationId,
+          text: expectedDraft,
+          target: target,
+          id: id,
+        );
+        if (_current(generation)) _pendingMention = pending;
+      } catch (_) {
+        // enqueue retains its item when the durable checkpoint fails. Capture
+        // that original identity so confirm/recovery cannot enqueue a duplicate.
+        for (final item in sessionShell.outbox.items) {
+          final mentions = item.body['mentionAccountIds'];
+          if (!previousIds.contains(item.clientMsgId) &&
+              item.conversationId == conversationId &&
+              item.body['text'] == expectedDraft &&
+              mentions is List &&
+              mentions.length == 1 &&
+              mentions.single == target) {
+            if (_current(generation)) {
+              _pendingMention = (
+                shell: sessionShell,
+                generation: generation,
+                group: conversationId,
+                text: expectedDraft,
+                target: target,
+                id: item.clientMsgId,
+              );
+            }
+            break;
+          }
+        }
+        _restoreUnsentDraft(
+          generation,
+          conversationId,
+          expectedDraft,
+          draftRevision,
+        );
+        throw const FormatException('本条提及仍保留待发送；保存未确认，请重试原提及，勿重复普通发送');
+      }
+    }
+    if (!_current(generation)) return;
+    if ((_draftRevisions[conversationId] ?? 0) != draftRevision) return;
+    try {
+      await sessionShell.saveDraft(conversationId, '');
+    } catch (_) {
+      _restoreUnsentDraft(
+        generation,
+        conversationId,
+        expectedDraft,
+        draftRevision,
+      );
+      rethrow;
+    }
+    if (!_current(generation)) return;
+    if (_selected == conversationId &&
+        _draft == expectedDraft &&
+        (_draftRevisions[conversationId] ?? 0) == draftRevision) {
+      _draft = '';
+      notifyListeners();
+    }
+    if (_pendingMention?.id == pending.id) _pendingMention = null;
+    if (_online && !locked && authenticated) await sessionShell.flush();
+  });
+
+  @override
+  Future<void> setAiConsent(bool allowed) => _run(() async {
+    if (_selected == null) return;
+    if (allowed) {
+      await consent.grant(_selected!);
+    } else {
+      await consent.revoke(_selected!);
+    }
+  });
+
+  @override
+  String? get selectedAttachmentName {
+    final draft = _attachmentDraft;
+    return draft != null && !locked && _isAttachmentDraftCurrent(draft)
+        ? draft.name
+        : null;
+  }
+
+  @override
+  Future<void> attachFile(String kind) => _run(() async {
+    if (kind != 'image' && kind != 'file') {
+      throw const FormatException('不支持的附件类型');
+    }
+    final generation = _generation;
+    final sessionConnection = connection;
+    final selected = _selected;
+    if (sessionConnection == null ||
+        selected == null ||
+        locked ||
+        !_attachmentContext(generation, sessionConnection, selected) ||
+        !aiConsentGranted) {
+      throw const FormatException('请先解锁并确认当前会话的附件设置');
+    }
+    final revision = _attachmentSelectionRevision;
+    final PickedAttachment? picked;
+    try {
+      picked = await native.pickAttachment(kind);
+    } catch (_) {
+      throw const FormatException('无法选择附件，未发送内容');
+    }
+    if (picked == null) return;
+
+    // Android's system picker can pause and lock the app. Its result is only
+    // staged in memory for the same chat, hidden until unlock, never uploaded.
+    if (revision != _attachmentSelectionRevision ||
+        !_attachmentContext(generation, sessionConnection, selected)) {
+      await _releasePickedAttachment(picked);
+      return;
+    }
+    final name = FileAttachmentContent.safeDisplayName(picked.name);
+    final previous = _attachmentDraft;
+    _attachmentDraft = _AttachmentDraft(
+      picked: picked,
+      name: name,
+      kind: kind,
+      generation: generation,
+      connection: sessionConnection,
+      conversationId: selected,
+    );
+    if (previous != null) await _releasePickedAttachment(previous.picked);
+  });
+
+  @override
+  Future<void> discardSelectedAttachment() => _run(_clearAttachmentSelection);
+
+  @override
+  Future<void> sendSelectedAttachment() {
+    final draft = _attachmentDraft;
+    final lockEpoch = _historySyncEpoch;
+    return _run(() async {
+      if (draft == null || !_isAttachmentDraftCurrent(draft) || locked) return;
+      if (!aiConsentGranted) {
+        throw const FormatException('请确认当前会话的附件设置后再发送');
+      }
+      final sessionShell = shell;
+      void checkActive() {
+        if (!_isAttachmentDraftCurrent(draft) ||
+            !identical(shell, sessionShell) ||
+            _historySyncEpoch != lockEpoch ||
+            locked ||
+            !_online ||
+            !aiConsentGranted) {
+          throw const AttachmentSendCancelled();
+        }
+      }
+
+      final FileAttachmentContent content;
+      try {
+        content = await FileAttachmentContent.load(
+          draft.picked.path,
+          kind: draft.kind,
+          displayName: draft.name,
+          declaredMime: draft.picked.mime,
+        );
+      } on FormatException {
+        rethrow;
+      } catch (_) {
+        throw const FormatException('所选文件不可用，未发送内容');
+      }
+
+      final AttachmentSendResult uploaded;
+      if (!_online) {
+        // The host is unreachable but the picker file is already local. Keep a
+        // private copy and queue it; the next online refresh uploads and sends.
+        await _stageOfflineAttachment(draft, content);
+        if (identical(_attachmentDraft, draft)) {
+          await _clearAttachmentSelection();
+        }
+        return;
+      }
+      try {
+        uploaded =
+            await AttachmentSendFlow(
+              AttachmentUploadApi(draft.connection),
+              abortOnFailure: true,
+            ).upload(
+              source: content,
+              conversationId: draft.conversationId,
+              checkActive: checkActive,
+            );
+      } on AttachmentSendCancelled {
+        return;
+      } catch (_) {
+        throw const FormatException('附件上传失败，未发送内容');
+      }
+
+      try {
+        checkActive();
+        await sessionShell.enqueueDurable(draft.conversationId, uploaded.kind, {
+          'attachmentId': uploaded.attachmentId,
+          'name': content.displayName,
+        }, checkActive: checkActive);
+      } catch (error) {
+        await _deleteUnsentAttachment(draft.connection, uploaded.attachmentId);
+        if (error is AttachmentSendCancelled) return;
+        throw const FormatException('附件消息保存失败，请重试发送');
+      }
+      if (identical(_attachmentDraft, draft)) await _clearAttachmentSelection();
+      if (_current(draft.generation) && _online && !locked) {
+        await sessionShell.flush();
+      }
+    });
+  }
+
+  bool _isAttachmentDraftCurrent(_AttachmentDraft draft) =>
+      identical(_attachmentDraft, draft) &&
+      _attachmentContext(
+        draft.generation,
+        draft.connection,
+        draft.conversationId,
+      );
+
+  String get _pendingAttachmentDirectory =>
+      '${_dataRoot.path}/pending_attachments';
+
+  String _pendingAttachmentPath(PendingAttachment attachment) =>
+      '$_pendingAttachmentDirectory/${attachment.fileName}';
+
+  Future<void> _persistPendingAttachments(
+    ClientShellController sessionShell,
+    List<PendingAttachment> next,
+  ) => writeClientSection(
+    sessionShell.persistence,
+    'pendingAttachments',
+    encodePendingAttachments(next),
+  );
+
+  List<PendingAttachment> _replacePendingAttachment(
+    PendingAttachment from,
+    PendingAttachment to,
+  ) => [
+    for (final row in _pendingAttachments)
+      if (row.localId == from.localId) to else row,
+  ];
+
+  /// Copies the picked file into private storage and persists one queue row.
+  /// On Android the bytes go into the Keystore vault; other platforms keep the
+  /// existing private file. The local copy is removed if the checkpoint fails
+  /// or the session changes.
+  Future<void> _stageOfflineAttachment(
+    _AttachmentDraft draft,
+    FileAttachmentContent content,
+  ) async {
+    final generation = _generation;
+    final sessionShell = shell;
+    final localId =
+        'a${DateTime.now().microsecondsSinceEpoch}-${++_pendingAttachmentSequence}';
+    final fileName = '$localId.bin';
+    final vaultKey = _localVault == null ? null : 'pending-attachment|$localId';
+    File? copied;
+    var blobWritten = false;
+    Future<void> cleanup() async {
+      if (blobWritten) {
+        try {
+          await VaultBlobStore(_localVault!).remove(vaultKey!);
+        } catch (_) {}
+      }
+      if (copied != null) {
+        try {
+          await copied.delete();
+        } catch (_) {}
+      }
+    }
+
+    try {
+      if (vaultKey != null) {
+        final bytes = await File(content.path).readAsBytes();
+        if (bytes.length != content.size ||
+            sha256.convert(bytes).toString() != content.sha256) {
+          throw const FormatException('所选文件在读取时发生变化');
+        }
+        await VaultBlobStore(_localVault!).write(vaultKey, bytes);
+        blobWritten = true;
+      } else {
+        final directory = Directory(_pendingAttachmentDirectory);
+        await directory.create(recursive: true);
+        copied = await File(content.path).copy('${directory.path}/$fileName');
+      }
+      final row = PendingAttachment(
+        localId: localId,
+        conversationId: draft.conversationId,
+        kind: content.kind,
+        displayName: content.displayName,
+        mime: content.mime,
+        size: content.size,
+        sha256: content.sha256,
+        fileName: fileName,
+        vaultKey: vaultKey,
+        queuedAt: DateTime.now().toUtc(),
+      );
+      final next = [..._pendingAttachments, row];
+      await _persistPendingAttachments(sessionShell, next);
+      if (!_current(generation) || !identical(shell, sessionShell) || locked) {
+        // The checkpoint already holds the row; restore the previous section
+        // so a dead session does not leave an invisible pending attachment.
+        try {
+          await _persistPendingAttachments(sessionShell, _pendingAttachments);
+        } catch (_) {}
+        await cleanup();
+        return;
+      }
+      _pendingAttachments = next;
+      notifyListeners();
+    } catch (_) {
+      await cleanup();
+      throw const FormatException('附件保存失败，未发送');
+    }
+  }
+
+  /// Uploads staged attachments in queue order, then queues their messages with
+  /// the local client ids. A transient failure stops this pass; the rows stay
+  /// queued for the next online refresh.
+  Future<void> _flushPendingAttachments(
+    HostConnection sessionConnection,
+    ClientShellController sessionShell,
+    int generation,
+    int epoch,
+  ) async {
+    bool current() =>
+        _canSync(generation, epoch) &&
+        identical(shell, sessionShell) &&
+        identical(connection, sessionConnection);
+
+    var index = 0;
+    while (index < _pendingAttachments.length) {
+      if (!current()) return;
+      final pending = _pendingAttachments[index];
+      if (pending.failed) {
+        index++;
+        continue;
+      }
+      final kind = pending.kind == 'image'
+          ? MessageKind.image
+          : MessageKind.file;
+      if (consent.requiresConsent(pending.conversationId, kind, isAi: true)) {
+        await _markPendingFailed(sessionShell, pending);
+        if (!current()) return;
+        index++;
+        continue;
+      }
+
+      var row = pending;
+      if (!row.uploaded) {
+        final AttachmentContentSource content;
+        try {
+          final vaultKey = row.vaultKey;
+          if (vaultKey != null) {
+            final vault = _localVault;
+            if (vault == null) throw const FormatException('加密库不可用');
+            final bytes = await VaultBlobStore(vault).read(vaultKey);
+            if (bytes == null ||
+                bytes.length != row.size ||
+                sha256.convert(bytes).toString() != row.sha256) {
+              throw const FormatException('待发附件校验失败');
+            }
+            content = InjectedBytesContent(
+              kind: row.kind,
+              mime: row.mime,
+              sha256: row.sha256,
+              bytes: bytes,
+            );
+          } else {
+            content = await FileAttachmentContent.load(
+              _pendingAttachmentPath(row),
+              kind: row.kind,
+              displayName: row.displayName,
+              declaredMime: row.mime,
+            );
+          }
+        } catch (_) {
+          await _markPendingFailed(sessionShell, row);
+          if (!current()) return;
+          index++;
+          continue;
+        }
+        final AttachmentSendResult uploaded;
+        try {
+          uploaded =
+              await AttachmentSendFlow(
+                AttachmentUploadApi(sessionConnection),
+                abortOnFailure: true,
+              ).upload(
+                source: content,
+                conversationId: row.conversationId,
+                messageKind: kind,
+                checkActive: () {
+                  if (!current()) throw const _SyncInterrupted();
+                },
+              );
+        } on _SyncInterrupted {
+          return;
+        } on AttachmentSendCancelled {
+          return;
+        } catch (error) {
+          if (_isTransientAttachmentFailure(error)) {
+            final updated = row.copyWith(attempts: row.attempts + 1);
+            final next = _replacePendingAttachment(row, updated);
+            try {
+              await _persistPendingAttachments(sessionShell, next);
+            } catch (_) {}
+            if (!current()) return;
+            _pendingAttachments = next;
+            return;
+          }
+          await _markPendingFailed(sessionShell, row);
+          if (!current()) return;
+          index++;
+          continue;
+        }
+        if (!current()) return;
+        row = row.copyWith(
+          attachmentId: uploaded.attachmentId,
+          attempts: row.attempts + 1,
+        );
+        final next = _replacePendingAttachment(pending, row);
+        try {
+          await _persistPendingAttachments(sessionShell, next);
+        } catch (_) {
+          return;
+        }
+        if (!current()) return;
+        _pendingAttachments = next;
+      }
+
+      if (!await _enqueuePendingAttachment(
+        sessionShell,
+        row,
+        generation,
+        epoch,
+      )) {
+        return;
+      }
+      if (!current()) return;
+      final remaining = [
+        for (final item in _pendingAttachments)
+          if (item.localId != row.localId) item,
+      ];
+      try {
+        await _persistPendingAttachments(sessionShell, remaining);
+      } catch (_) {
+        return;
+      }
+      if (!current()) return;
+      _pendingAttachments = remaining;
+      notifyListeners();
+      await _deletePendingAttachmentBytes(row);
+      // The row was removed, so the next one is at the same [index].
+    }
+  }
+
+  Future<bool> _enqueuePendingAttachment(
+    ClientShellController sessionShell,
+    PendingAttachment pending,
+    int generation,
+    int epoch,
+  ) async {
+    final attachmentId = pending.attachmentId;
+    if (attachmentId == null || attachmentId.isEmpty) return false;
+    try {
+      await sessionShell.enqueueWithClientId(
+        pending.conversationId,
+        pending.localId,
+        pending.kind == 'image' ? MessageKind.image : MessageKind.file,
+        {'attachmentId': attachmentId, 'name': pending.displayName},
+        checkActive: () {
+          if (!_canSync(generation, epoch) || !identical(shell, sessionShell)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+      return true;
+    } on _SyncInterrupted {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _markPendingFailed(
+    ClientShellController sessionShell,
+    PendingAttachment pending,
+  ) async {
+    final next = _replacePendingAttachment(
+      pending,
+      pending.copyWith(failed: true, attempts: pending.attempts + 1),
+    );
+    try {
+      await _persistPendingAttachments(sessionShell, next);
+    } catch (_) {
+      return;
+    }
+    if (!identical(shell, sessionShell)) return;
+    _pendingAttachments = next;
+    notifyListeners();
+    await _deletePendingAttachmentBytes(pending);
+  }
+
+  Future<void> _deletePendingAttachmentBytes(PendingAttachment pending) async {
+    final vaultKey = pending.vaultKey;
+    final vault = _localVault;
+    if (vaultKey != null && vault != null) {
+      try {
+        await VaultBlobStore(vault).remove(vaultKey);
+      } catch (_) {}
+      return;
+    }
+    try {
+      await File(_pendingAttachmentPath(pending)).delete();
+    } catch (_) {}
+  }
+
+  static bool _isTransientAttachmentFailure(Object error) =>
+      error is HostRequestException
+      ? const {
+          FailureCode.unavailable,
+          FailureCode.rateLimited,
+          FailureCode.internal,
+        }.contains(error.failure.code)
+      : error is! FormatException;
+
+  bool _attachmentContext(
+    int generation,
+    HostConnection sessionConnection,
+    String conversationId,
+  ) =>
+      _current(generation) &&
+      authenticated &&
+      !_sessionRejected &&
+      !_switching &&
+      identical(connection, sessionConnection) &&
+      _selected == conversationId &&
+      _conversations.any((entry) => entry.id == conversationId);
+
+  Future<void> _clearAttachmentSelection() async {
+    _attachmentSelectionRevision++;
+    final previous = _attachmentDraft;
+    _attachmentDraft = null;
+    if (previous != null) await _releasePickedAttachment(previous.picked);
+  }
+
+  Future<void> _releasePickedAttachment(PickedAttachment picked) async {
+    if (!picked.temporary) return;
+    try {
+      await File(picked.path).delete();
+    } catch (_) {}
+  }
+
+  Future<void> _deleteUnsentAttachment(
+    HostConnection sessionConnection,
+    String attachmentId,
+  ) async {
+    try {
+      await AttachmentApi(sessionConnection)
+          .deleteAttachment(attachmentId, retryAuthentication: false);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> setAppLock(bool enabled, String pin) => _run(() async {
+    if (enabled) {
+      await appLock.enable(pin);
+    } else {
+      if (!await appLock.disable(pin)) throw const FormatException('PIN 不正确');
+    }
+  });
+  @override
+  Future<void> unlock(String pin) => _run(() async {
+    _invalidateSharedTextContext();
+    if (!await appLock.unlockWithPin(pin)) {
+      throw const FormatException('PIN 不正确');
+    }
+    // The lock epoch dropped the decrypted offline caches; restore them for the
+    // still-published session before the post-unlock refresh.
+    _rebuildOfflineSessions();
+    if (connection == null) return;
+    final generation = _generation;
+    final previous = _refreshWork;
+    if (previous == null) {
+      unawaited(_refresh());
+    } else {
+      // The superseded flight must stop before refresh takes a new cursor.
+      unawaited(
+        previous.then((_) async {
+          if (_current(generation)) await _refresh();
+        }),
+      );
+    }
+  });
+  @override
+  Future<void> setHideNotificationBody(bool value) => _run(() async {
+    _invalidateOwnAiDirect();
+    await appLock.setHideNotificationBody(value);
+  });
+
+  @override
+  Future<void> setAutoStart(bool value) => _run(() async {
+    await native.invoke<void>('setAutostart', {'enabled': value});
+    preferences['autoStart'] = value;
+    await _savePreferences();
+  });
+
+  @override
+  Future<void> setThemeMode(ThemeMode value) => _run(() async {
+    preferences['theme'] = value.name;
+    await _savePreferences();
+  });
+
+  @override
+  Future<void> setFontScale(double value) => _run(() async {
+    preferences['fontScale'] = value;
+    await _savePreferences();
+  });
+
+  @override
+  Future<void> setReduceMotion(bool value) => _run(() async {
+    preferences['reduceMotion'] = value;
+    await _savePreferences();
+  });
+
+  @override
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _discardVoice();
+    _dropOfflineSessions();
+    _invalidateSharedTextContext(discard: true);
+    ++_generation;
+    _invalidateOwnAiDirect();
+    _pendingMention = null;
+    unawaited(_clearAttachmentSelection());
+    _credentials = null;
+    _pendingRenewal = null;
+    reconnect?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    foregroundMessageActivity?.dispose();
+    _pluginController?.dispose();
+    NativePlatform.channel.setMethodCallHandler(null);
+    unawaited(connection?.close());
+    unawaited(_submissionTransport?.close());
+    connection = null;
+    _submissionTransport = null;
+    super.dispose();
+  }
+}
+
+class _VoiceRecording {
+  const _VoiceRecording({
+    required this.generation,
+    required this.connection,
+    required this.conversationId,
+    required this.startedAt,
+  });
+
+  final int generation;
+  final HostConnection connection;
+  final String conversationId;
+  final DateTime startedAt;
+}
+
+class _VoiceAttempt {
+  _VoiceAttempt({
+    required this.kind,
+    required this.requestId,
+    required this.epoch,
+    required this.generation,
+    required this.connection,
+    required this.shell,
+    required this.conversationId,
+    required this.messageId,
+    this.attachmentId,
+    this.text,
+    required this.viewIsCurrent,
+  });
+
+  final _VoiceKind kind;
+  final int requestId, epoch, generation;
+  final HostConnection connection;
+  final ClientShellController shell;
+  final String conversationId, messageId;
+
+  /// Exactly one of [attachmentId]/[text] is set, according to [kind].
+  final String? attachmentId;
+  final String? text;
+  final bool Function() viewIsCurrent;
+  final read = HostReadCancellation();
+  final stopped = Completer<void>();
+  ShellVoicePhase phase = ShellVoicePhase.loading;
+  bool nativeStarted = false;
+
+  bool get active =>
+      phase == ShellVoicePhase.loading || phase == ShellVoicePhase.playing;
+}
+
+enum _VoiceKind { attachment, assistant }
+
+class _SharedTextInterrupted implements Exception {
+  const _SharedTextInterrupted();
+}
+
+class _ShareInteractionContext {
+  const _ShareInteractionContext(this.epoch, this.credentials, this.share);
+  final Object epoch;
+  final ClientCredentials? credentials;
+  final ShellIncomingShare share;
+}
+
+/// Capture even direct appLock.lock() calls without changing lock behavior or
+/// notifying listeners reentrantly from the lock callback.
+class _OwnAiEpochAppLock extends AppLockController {
+  _OwnAiEpochAppLock({
+    required super.persistence,
+    required super.auth,
+    required this.invalidate,
+  });
+  final void Function() invalidate;
+  @override
+  void lock() {
+    super.lock();
+    invalidate();
+  }
+}
+
+class _AttachmentDraft {
+  const _AttachmentDraft({
+    required this.picked,
+    required this.name,
+    required this.kind,
+    required this.generation,
+    required this.connection,
+    required this.conversationId,
+  });
+  final PickedAttachment picked;
+  final String name;
+  final String kind;
+  final int generation;
+  final HostConnection connection;
+  final String conversationId;
+}
+
+class _SyncInterrupted implements Exception {
+  const _SyncInterrupted();
+}
+
+class _ReadInterrupted implements Exception {
+  const _ReadInterrupted();
+}
+
+class _PreparedSnapshot {
+  _PreparedSnapshot(
+    this.storage,
+    this.shell,
+    this.consent,
+    this.transport,
+    this.chatEntered,
+    this.conversations,
+    this.pendingAttachments,
+    this.ownAiAccounts,
+    this.stickyDirectAccounts,
+  );
+  final ClientPersistence storage;
+  final ClientShellController shell;
+  final ConversationConsentController consent;
+  final HostConnection? transport;
+  final bool chatEntered;
+
+  /// Last-known conversation list restored from the account snapshot. It lets
+  /// an offline Android launch open cached chats before the host answers.
+  final List<ShellConversation> conversations;
+
+  /// Attachments staged while the host was unreachable, in queue order.
+  final List<PendingAttachment> pendingAttachments;
+
+  /// Last accepted own-AI directory restored from the account snapshot. The
+  /// offline world cache only knows which villas are the owner's own through
+  /// this list; it is never another account's data.
+  final List<ShellOwnedAi> ownAiAccounts;
+
+  /// Restored encrypted owner+own-AI fixed member pairs, used only to prove the
+  /// canonical sticky chat banner offline. Friend/other-AI pairs are never
+  /// persisted or restored.
+  final Map<String, Set<String>> stickyDirectAccounts;
+}

@@ -1,0 +1,19 @@
+{
+  "id": "jingyu.sample.page_hello",
+  "name": "页面示例",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "type": "bundle",
+  "description": "最小 Android WebView 页面插件，用桥修改标题。",
+  "platforms": ["android"],
+  "plugins": [
+    {
+      "id": "jingyu.sample.page_hello.main",
+      "runtime": "webview",
+      "entry": "index.html",
+      "slots": ["page.plugin"],
+      "permissions": ["host", "ui.chrome"],
+      "network": "deny"
+    }
+  ]
+}
