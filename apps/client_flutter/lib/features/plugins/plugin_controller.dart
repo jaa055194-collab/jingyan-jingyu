@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_plugin_runtime/plugin_b4.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
 import 'package:jingyu_plugin_runtime/plugin_signature.dart';
+import 'package:jingyu_plugin_runtime/plugin_trust.dart';
 
 import '../../data/plugin_market_repository.dart';
 import '../../data/plugin_state_store.dart';
+import 'plugin_activation_section.dart';
 import 'plugin_runtime_controller.dart';
 import 'plugin_production_service.dart';
+import 'plugin_trust_section.dart';
 
 /// 从平台文件选择器拿到的一个插件包（已读入内存）。
 class PickedPluginPackage {
@@ -23,11 +28,24 @@ class PickedPluginPackage {
 /// 读取本地路径后构造。
 typedef PluginPackagePicker = Future<PickedPluginPackage?> Function();
 
+/// 在 controller 构造后把通知回调接入激活服务；由运行时装配方提供。
+///
+/// 激活服务需要在启动、启停、更新、卸载和退出时被驱动，而它自身的状态变化
+/// 又要刷新插件界面，所以装配方拿到 [PluginController.notifyListeners] 后再
+/// 创建服务，避免在 controller 内部硬编码平台 IO 与可信工厂表。
+typedef PluginActivationFactory =
+    PluginActivationService Function(VoidCallback onChanged);
+
 /// 插件中心 UI 控制器：组合 [PluginManager] 与 [PrivatePluginMarket]。
 ///
 /// 所有变更都走管理器/市场的业务规则（版本递增、依赖、权限、原子保存），
 /// controller 只负责 UI 需要的编排、错误汇总与 `notifyListeners()`。
-class PluginController extends ChangeNotifier {
+///
+/// 本控制器同时实现 [PluginTrustView] 与 [PluginActivationView]：发布者信任
+/// 配置持久化到设备本地，Agent/MCP 激活状态来自注入的
+/// [PluginActivationService]；没有注入激活服务时界面显示诚实的“未接入”状态。
+class PluginController extends ChangeNotifier
+    implements PluginTrustView, PluginActivationView {
   PluginController({
     required this.manager,
     required this.market,
@@ -38,6 +56,9 @@ class PluginController extends ChangeNotifier {
     this.runtime,
     PluginSlotRegistry? slotRegistry,
     PluginProductionService? production,
+    this.trustStore,
+    PluginActivationService? activation,
+    PluginActivationFactory? activationFactory,
   }) : slots = slotRegistry ?? PluginSlotRegistry(),
        production =
            production ??
@@ -48,10 +69,19 @@ class PluginController extends ChangeNotifier {
            ) {
     slots.onChanged = _notify;
     runtime?.adoptOperationLock(_operationLock);
+    _activation = activation ?? activationFactory?.call(_notify);
   }
 
   final PluginProductionService production;
   final PluginOperationLock _operationLock = PluginOperationLock();
+
+  /// 发布者信任配置的设备本地存储（可选；为空时信任只在本进程生效）。
+  final PluginTrustStore? trustStore;
+
+  PluginActivationService? _activation;
+  PluginTrustState _trust = PluginTrustState.empty;
+  String? _trustLoadError;
+  bool _activationBusy = false;
 
   /// Shared with page preparation and future runtime adapters.
   PluginOperationLock get operationLock => _operationLock;
@@ -75,6 +105,196 @@ class PluginController extends ChangeNotifier {
 
   /// 当前平台是否可运行 Android WebView 页面插件。
   bool get canLaunchPlugins => runtime?.supported ?? false;
+
+  // ---------------------------------------------------------------------------
+  // 发布者信任（PluginTrustView）：设备本地持久化，不因重启丢失。
+  // ---------------------------------------------------------------------------
+
+  /// 当前生效的信任配置（未配置时为空信任：可选签名、无密钥）。
+  @override
+  PluginTrustState get trust => _trust;
+
+  /// 信任文件不可读时的可读提示；非空时禁止覆盖写入，避免吞掉坏文件。
+  @override
+  String? get trustLoadError => _trustLoadError;
+
+  /// 校验、保存并应用新的信任配置（设备本地持久化）。
+  ///
+  /// 先写盘成功再替换内存与安装检查使用的 verifier：写盘失败时旧配置继续
+  /// 生效，并在返回值里如实说明。没有注入 [trustStore] 时只在本进程生效。
+  @override
+  Future<PluginTrustSaveResult> saveTrust({
+    required List<List<int>> trustedPublicKeys,
+    Set<String> revokedKeyIds = const <String>{},
+    required bool requireSignatures,
+  }) => _operationLock.run(
+    () => _saveTrustUnlocked(
+      trustedPublicKeys: trustedPublicKeys,
+      revokedKeyIds: revokedKeyIds,
+      requireSignatures: requireSignatures,
+    ),
+  );
+
+  Future<PluginTrustSaveResult> _saveTrustUnlocked({
+    required List<List<int>> trustedPublicKeys,
+    required Set<String> revokedKeyIds,
+    required bool requireSignatures,
+  }) async {
+    if (_trustLoadError != null) {
+      return const PluginTrustSaveResult(
+        ok: false,
+        message: '信任配置不可读：请先修复或从 trust.json.bak 恢复，再重新保存',
+      );
+    }
+    final PluginTrustState next;
+    try {
+      next = PluginTrustState(
+        trustedPublicKeys: trustedPublicKeys,
+        revokedKeyIds: revokedKeyIds,
+        requireSignatures: requireSignatures,
+      );
+    } on FormatException catch (error) {
+      return PluginTrustSaveResult(ok: false, message: error.message);
+    }
+    final store = trustStore;
+    if (store != null) {
+      try {
+        await store.save(next);
+      } catch (_) {
+        return const PluginTrustSaveResult(
+          ok: false,
+          message: '信任配置保存失败，旧配置继续生效；请检查本机磁盘后重试',
+        );
+      }
+    }
+    _trust = next;
+    _trustLoadError = null;
+    _applyTrust(next);
+    _notify();
+    return const PluginTrustSaveResult(ok: true);
+  }
+
+  Future<void> _restoreTrust() async {
+    final store = trustStore;
+    if (store == null) return;
+    try {
+      final loaded = await store.load();
+      _trust = loaded ?? PluginTrustState.empty;
+      _trustLoadError = null;
+      _applyTrust(_trust);
+    } catch (_) {
+      // 坏快照不静默当空：界面显示不可读，修复前拒绝覆盖写入。
+      _trustLoadError = 'trust.json 不可读；兼容格式见文档，旧文件可能仍保留在 .bak';
+    }
+  }
+
+  void _applyTrust(PluginTrustState state) {
+    production.configureTrust(
+      trustedKeys: <TrustedPublisherKey>[
+        for (final key in state.trustedPublicKeys)
+          TrustedPublisherKey(publicKeyBytes: List<int>.unmodifiable(key)),
+      ],
+      revokedKeyIds: Set<String>.from(state.revokedKeyIds),
+      requireSignatures: state.requireSignatures,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Agent / MCP 激活（PluginActivationView）：状态来自注入的激活服务。
+  // ---------------------------------------------------------------------------
+
+  /// 最近一次激活快照；未注入激活服务时为空快照（界面显示未接入）。
+  @override
+  PluginActivationSnapshot get activation =>
+      _activation?.snapshot ?? _emptyActivation;
+
+  static final PluginActivationSnapshot _emptyActivation =
+      PluginActivationSnapshot(
+        bundles: const <PluginBundleActivationStatus>[],
+        hostDiagnostics: const <PluginHostExtensionDiagnostic>[],
+      );
+
+  /// 是否有激活/撤销操作在进行。
+  @override
+  bool get activationBusy => _activationBusy;
+
+  /// 全部已激活插件提供的 Agent/MCP 工具（只读快照）。
+  @override
+  List<PluginAgentTool> get agentTools =>
+      _activation?.tools ?? const <PluginAgentTool>[];
+
+  /// 是否注入了生产激活服务。
+  bool get hasActivation => _activation != null;
+
+  /// 调用统一工具箱中的工具（Host 扩展工具或 `mcp__*`）。
+  ///
+  /// 这是后续模型/Agent 适配器的接线入口；当前模型适配器尚未调用插件工具。
+  Future<PluginAgentToolCallResult> callAgentTool(
+    String name,
+    Map<String, Object?> arguments,
+  ) async {
+    final service = _activation;
+    if (service == null) {
+      return const PluginAgentToolCallResult(
+        issue: PluginActivationIssue(
+          PluginActivationIssueCode.disposed,
+          '当前版本未接入 Agent/MCP 激活服务',
+        ),
+      );
+    }
+    return _operationLock.run(() => service.callTool(name, arguments));
+  }
+
+  /// 重新尝试激活全部已启用插件。
+  @override
+  Future<void> activateAll() => _runActivation(
+    () async => _activation?.activateAll(),
+  );
+
+  /// 撤销全部已激活插件（贡献与 MCP 会话）。
+  @override
+  Future<void> deactivateAll() => _runActivation(
+    () async => _activation?.deactivateAll(),
+  );
+
+  Future<void> _runActivation(Future<void>? Function() action) async {
+    if (_activation == null || _disposed) return;
+    _activationBusy = true;
+    _notify();
+    try {
+      await _operationLock.run(() async => action());
+    } finally {
+      if (!_disposed) {
+        _activationBusy = false;
+        _notify();
+      }
+    }
+  }
+
+  /// 启用/安装/更新后让激活服务跟随管理器状态。
+  ///
+  /// 调用方必须已经在操作锁内；激活服务自身串行化内部状态，但这里不再重复
+  /// 进入控制器操作锁（锁不可重入）。
+  Future<void> _activateBundleUnlocked(String bundleId) async {
+    final service = _activation;
+    if (service == null || _disposed) return;
+    try {
+      await service.activateBundle(bundleId);
+    } catch (_) {
+      // 激活失败以快照状态呈现；不把异常当成管理器操作失败。
+    }
+  }
+
+  /// 停用/卸载前撤销该 bundle 的贡献与 MCP 会话。调用方必须已持有操作锁。
+  Future<void> _deactivateBundleUnlocked(String bundleId) async {
+    final service = _activation;
+    if (service == null || _disposed) return;
+    try {
+      await service.deactivateBundle(bundleId);
+    } catch (_) {
+      // 撤销失败体现在快照诊断中；管理器结果不受影响。
+    }
+  }
 
   /// 读取、校验并暂存页面插件；失败返回可读原因，不抛给 UI。
   Future<PluginLaunchResult?> prepareLaunch(String bundleId) async {
@@ -162,7 +382,10 @@ class PluginController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// 恢复管理器与市场状态；可重复调用，但只执行一次真正的 restore。
+  /// 恢复管理器、市场与信任状态；可重复调用，但只执行一次真正的 restore。
+  ///
+  /// 恢复完成后驱动一次 Agent/MCP 激活：已启用插件的 Host 扩展与 MCP 会话
+  /// 在这里真正启动，而不是靠 `enabled` 元数据假装已运行。
   Future<void> initialize() async {
     if (_started || _disposed) return;
     _started = true;
@@ -171,10 +394,18 @@ class PluginController extends ChangeNotifier {
     try {
       await manager.restore();
       await market.restore();
+      await _restoreTrust();
     } finally {
       _initializing = false;
       _ready = true;
       _notify();
+    }
+    if (_activation != null && !_disposed) {
+      try {
+        await _operationLock.run(() => _activation!.activateAll());
+      } catch (_) {
+        // 激活失败以快照状态呈现，不阻塞管理器初始化。
+      }
     }
   }
 
@@ -188,10 +419,15 @@ class PluginController extends ChangeNotifier {
     final bundle = installedBundle(bundleId);
     final outcome = await manager.setEnabled(bundleId, enabled);
     if (outcome.ok) {
-      if (!enabled && bundle != null) {
-        for (final entry in bundle.entries) {
-          await slots.endSession(entry.id);
+      if (enabled) {
+        await _activateBundleUnlocked(bundleId);
+      } else {
+        if (bundle != null) {
+          for (final entry in bundle.entries) {
+            await slots.endSession(entry.id);
+          }
         }
+        await _deactivateBundleUnlocked(bundleId);
       }
       _notify();
     }
@@ -205,6 +441,7 @@ class PluginController extends ChangeNotifier {
     final bundle = installedBundle(bundleId);
     final outcome = await manager.uninstall(bundleId);
     if (outcome.ok) {
+      await _deactivateBundleUnlocked(bundleId);
       if (bundle != null) {
         for (final entry in bundle.entries) {
           await slots.endSession(entry.id);
@@ -251,6 +488,10 @@ class PluginController extends ChangeNotifier {
   }) =>
       _operationLock.run(() => production.inspectRemote(entry, update: update));
 
+  /// 程序化设置信任（**仅本进程**，不写盘）。
+  ///
+  /// 保留给测试与一次性预览；插件中心界面必须用 [saveTrust]，否则重启后
+  /// 配置会丢失。持久化入口见 [PluginTrustSection]。
   void configureTrust({
     required Iterable<TrustedPublisherKey> trustedKeys,
     Set<String> revokedKeyIds = const <String>{},
@@ -308,6 +549,13 @@ class PluginController extends ChangeNotifier {
         } catch (_) {
           _packageFileNotice = '旧版本插件包文件删除失败；可稍后手动清理。';
         }
+      }
+      // 更新会替换包字节，旧激活必须撤销后按新清单重新激活。
+      final installedId =
+          result.bundleId ?? prepared.inspection.bundle?.id ?? '';
+      if (installedId.isNotEmpty) {
+        await _deactivateBundleUnlocked(installedId);
+        await _activateBundleUnlocked(installedId);
       }
       _notify();
     }
@@ -484,6 +732,12 @@ class PluginController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    final activation = _activation;
+    _activation = null;
+    if (activation != null) {
+      // 退出时撤销 Host 扩展贡献并关闭 MCP 会话；失败不应阻塞界面销毁。
+      unawaited(activation.dispose());
+    }
     production.dispose();
     slots.dispose();
     super.dispose();

@@ -7,6 +7,7 @@ import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
 import 'package:jingyu_plugin_runtime/plugin_signature.dart';
+import 'package:jingyu_plugin_runtime/plugin_trust.dart';
 
 import 'package:client_flutter/data/plugin_market_repository.dart';
 import 'package:client_flutter/data/plugin_state_store.dart';
@@ -115,6 +116,8 @@ class PluginTestRig {
     bool runtimeSupported = false,
     PluginHttpTransport? httpTransport,
     PluginSignatureVerifier? signatureVerifier,
+    PluginTrustStore? trustStore,
+    PluginActivationFactory? activationFactory,
   }) : temp = Directory.systemTemp.createTempSync('plugin_ui_test_') {
     manager = PluginManager(
       store: managerStore ?? InMemoryPluginManagerStore(),
@@ -171,6 +174,8 @@ class PluginTestRig {
               httpTransport: httpTransport,
               signatureVerifier: signatureVerifier,
             ),
+      trustStore: trustStore,
+      activationFactory: activationFactory,
     );
   }
 
