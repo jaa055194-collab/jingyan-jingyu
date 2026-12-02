@@ -58,7 +58,7 @@
 - 截图：浅色、深色各出宽屏和窄屏；状态覆盖内容（周报和年报各展开一张，另有已错过、待重试）、两节都空、未连接、失败、会话失效。
 
 ## 6 减少动效、大字号、读屏
-- 减少动效由组件处理，页面不另写分支：`JyMotion.of` 归零时 `ExpansionTile` 用 `AnimationStyle.noAnimation`，否则 ≤120ms；`JyEntrance` 和按压缩放关掉，按压只留高亮；`JySwitcher` 只淡入淡出；读取中换静止的环加文字「正在读取动态」；下拉刷新照旧（系统手势，指示器本来就是进度）。
+- 减少动效由页面和组件共同处理：页面检测 `MediaQuery.disableAnimations`，`ExpansionTile` 使用 `AnimationStyle.noAnimation`，否则时长不超过 120ms；`JyEntrance` 和按压缩放关掉，按压只留高亮；`JySwitcher` 只淡入淡出；读取中页头显示「正在读取宿主创作数据…」，进度组件保留语义标签「正在读取动态」；下拉刷新照旧（系统手势，指示器本来就是进度）。
 - 最大字号：标题、副标题、胶囊都换行，不截断；工具行放不下时说明换行，「刷新」不缩；约定和打卡两块小板改成竖排。
 - 读屏：展开状态由 `ExpansionTile` 报出；节名保留 header 语义；装饰图标隐藏；状态不只靠颜色（已错过、待重试、可离线都有文字）；本页没有单独的图标按钮。
 
@@ -68,7 +68,7 @@
 - `ui_test.dart`（本页部分）：点「动态」；文案「创作内容需要接入宿主连接后显示；宿主读取接口已就绪。」正好一个，整句是一个 `Text`。
 - `shell_creative_wiring_test.dart`：点「动态」（必须唯一）；未连接时包含「创作内容需要接入宿主连接后显示」一个，没有 `ListTile`；已连接时「周报 · 2026-11-15」「2026-11-16」各一个，包含「可离线播放」一个；375、768、1280 宽（高 960）下不滚动直接点「周报 · 2026-11-15」展开；reports、radio 各只读一次；lock、logout、account、session 中断后详情和标题都消失，不重读；迟到的列表响应要丢掉。
 - `creative_api_test.dart`：只测接口，没有界面契约。tooltip：本页无。
-- `creative_closeout_interaction_test.dart`（11，本页新增）：电台行包含「宿主标记：可离线播放」「宿主标记：在线播放」各一个、整串「本端不提供音频下载、缓存或播放。」按期次各一个，offline_pin/play_circle 图标保留；`creative-retry` 外包一层 `JyPressable`（onTap 为空）；`creative-refresh` 外层 pressable 未连接/读取中 `enabled: false`、加载完成后恢复 true；展开的 `ExpansionTile` 内有 `JyEntrance`；年报详情有「最高频话题」「旅行（3 次）」（计数并列时宿主顺序优先），无共同话题的年报省略该节、周报没有该节；减少动效、2.0x 大字号（390 宽）、375/1280 宽视口不溢出且内容与动作状态保留。`creative_screen_test.dart` 的「可离线播放」「在线播放」仍是包含匹配、各恰好一个（现在出现在「宿主标记：」行里），`shell_creative_wiring_test.dart`、`honest_copy_test.dart` 契约不变。Before/After 真实无头 Flutter 截图在 `evidence/creative-closeout/`（390×844、DPR1、浅色，基线 main `e966002`）。
+- `creative_closeout_interaction_test.dart`（12，本页新增）：电台行包含「宿主标记：可离线播放」「宿主标记：在线播放」各一个、整串「本端不提供音频下载、缓存或播放。」按期次各一个，offline_pin/play_circle 图标保留；`creative-retry` 外包一层 `JyPressable`（onTap 为空）；`creative-refresh` 外层 pressable 未连接/读取中 `enabled: false`、加载完成后恢复 true；展开的 `ExpansionTile` 内有 `JyEntrance`，减少动效时 `expansionAnimationStyle` 为零时长；年报详情有「最高频话题」「旅行（3 次）」（计数并列时宿主顺序优先），无共同话题的年报省略该节、周报没有该节；减少动效、2.0x 大字号（390 宽）、375/1280 宽视口不溢出且内容与动作状态保留。`creative_screen_test.dart` 的「可离线播放」「在线播放」仍是包含匹配、各恰好一个（现在出现在「宿主标记：」行里），`shell_creative_wiring_test.dart`、`honest_copy_test.dart` 契约不变。Before/After 真实无头 Flutter 截图在 `evidence/creative-closeout/`（390×844、DPR1、浅色，基线 main `78a1d77`）。
 
 ## 8 风险
 - 头部和 dock 已经有「动态」，页内再加同名文字只会让同一屏出现三处；测试都是从别的页点「动态」进来，不受这一条影响。
