@@ -17,6 +17,8 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
+import '../features/profile/profile_avatar.dart';
+import '../features/profile/profile_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/world/offline_home.dart';
 import '../features/world/street3d_android_surface.dart';
@@ -277,6 +279,15 @@ class _ShellHomeState extends State<_ShellHome> {
     } finally {
       if (mounted) setState(() => _openingOwnAiAccount = null);
     }
+  }
+
+  /// Opens the personal page (avatar, local name and signature) as a normal
+  /// route above the shell, from the title-bar avatar or the settings card.
+  void openProfile() {
+    final model = widget.model;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ProfileScreen(model: model)),
+    );
   }
 
   void openWorldSetup() {
@@ -755,6 +766,7 @@ class _ShellHomeState extends State<_ShellHome> {
                 widget.navigation.advance();
                 settings = false;
               }),
+              onOpenProfile: openProfile,
             )
           : destination == 5
           ? world()
@@ -821,6 +833,18 @@ class _ShellHomeState extends State<_ShellHome> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              IconButton(
+                key: const Key('shell-open-profile'),
+                tooltip: '个人资料',
+                onPressed: openProfile,
+                icon: ProfileAvatar(
+                  styleId: model.profileAvatarStyle,
+                  label: model.profileDisplayName.isEmpty
+                      ? (model.connectedAccountId ?? '我')
+                      : model.profileDisplayName,
+                  size: 28,
                 ),
               ),
               IconButton(
