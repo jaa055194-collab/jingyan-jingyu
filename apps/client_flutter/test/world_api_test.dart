@@ -143,6 +143,141 @@ void main() {
     },
   );
 
+  test(
+    'avatar writes use exact POST bodies and parse the returned profile',
+    () async {
+      String profileJson(int revision) => jsonEncode({
+        'avatarId': 'av7',
+        'ownerId': 'owner',
+        'kind': 'vrm',
+        'modelId': 'whale',
+        'profileRev': revision,
+        'updatedAt': '2026-11-17T00:00:00.000Z',
+      });
+      final requests = <(String, String, Map<String, Object?>)>[];
+      server.listen((r) async {
+        final body = (jsonDecode(await utf8.decoder.bind(r).join()) as Map)
+            .cast<String, Object?>();
+        requests.add((r.method, r.uri.path, body));
+        if (r.method == 'POST' && r.uri.path == '/api/v1/world/avatars') {
+          r.response.write(profileJson(1));
+        } else if (r.method == 'POST' &&
+            r.uri.path == '/api/v1/world/avatars/av7/enable') {
+          r.response.write(profileJson(2));
+        } else {
+          r.response.statusCode = 404;
+          r.response.write('{"error":"not_found"}');
+        }
+        await r.response.close();
+      });
+
+      final created = await api.createAvatar(kind: 'vrm', modelId: 'whale');
+      expect(created.avatarId, 'av7');
+      expect(created.ownerId, 'owner');
+      expect(created.kind, 'vrm');
+      expect(created.modelId, 'whale');
+      expect(created.profileRev, 1);
+      expect(created.updatedAt, DateTime.utc(2026, 11, 17));
+
+      final enabled = await api.enableAvatar(
+        avatarId: created.avatarId,
+        expectedRevision: created.profileRev,
+      );
+      expect(enabled.avatarId, 'av7');
+      expect(enabled.profileRev, 2);
+
+      expect(requests, hasLength(2));
+      expect(requests[0].$1, 'POST');
+      expect(requests[0].$2, '/api/v1/world/avatars');
+      expect(requests[0].$3, {'kind': 'vrm', 'modelId': 'whale'});
+      expect(requests[1].$1, 'POST');
+      expect(requests[1].$2, '/api/v1/world/avatars/av7/enable');
+      expect(requests[1].$3, {'expectedRevision': 1});
+    },
+  );
+
+  test(
+    'malformed avatar write responses raise readable FormatException',
+    () async {
+      var requests = 0;
+      server.listen((r) async {
+        requests++;
+        await r.drain<void>();
+        if (r.uri.path == '/api/v1/world/avatars') {
+          r.response.write(
+            jsonEncode({
+              'avatarId': 'av1',
+              'ownerId': 'owner',
+              'kind': 'hologram',
+              'modelId': 'whale',
+              'profileRev': 1,
+              'updatedAt': '2026-11-17T00:00:00.000Z',
+            }),
+          );
+        } else {
+          r.response.write('{"avatarId":');
+        }
+        await r.response.close();
+      });
+
+      await expectLater(
+        api.createAvatar(kind: 'vrm', modelId: 'whale'),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            '形象创建响应无效',
+          ),
+        ),
+      );
+      await expectLater(
+        api.enableAvatar(avatarId: 'av1', expectedRevision: 1),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            '形象启用响应无效',
+          ),
+        ),
+      );
+      expect(requests, 2);
+    },
+  );
+
+  test(
+    'invalid avatar writes are rejected locally without any request',
+    () async {
+      var requests = 0;
+      server.listen((r) async {
+        requests++;
+        await r.drain<void>();
+        r.response.write(_avatarsJson());
+        await r.response.close();
+      });
+      await expectLater(
+        api.createAvatar(kind: 'hologram', modelId: 'whale'),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.createAvatar(kind: 'vrm', modelId: ''),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.createAvatar(kind: 'vrm', modelId: 'legacy_avatar'),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.enableAvatar(avatarId: 'bad/id', expectedRevision: 1),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.enableAvatar(avatarId: 'av1', expectedRevision: 0),
+        throwsFormatException,
+      );
+      expect(requests, 0);
+    },
+  );
+
   test('invalid space id is rejected locally without any request', () async {
     var requests = 0;
     server.listen((r) async {

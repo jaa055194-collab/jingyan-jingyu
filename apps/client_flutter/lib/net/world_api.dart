@@ -261,9 +261,7 @@ class WorldPresenceRecord {
       motion: motion,
       updatedAt: updated,
       label: rawLabel is String ? rawLabel.trim() : null,
-      status: rawStatus == null
-          ? null
-          : WorldPresenceStatus.parse(rawStatus),
+      status: rawStatus == null ? null : WorldPresenceStatus.parse(rawStatus),
     );
   }
 }
@@ -361,7 +359,8 @@ class WorldAvatarActive {
   }
 }
 
-/// World API: read adapters plus owner-only CAS layout saves.
+/// World API: read adapters plus owner-only writes (CAS layout saves and avatar
+/// registration/activation).
 class WorldApi {
   WorldApi(this.connection);
 
@@ -376,11 +375,25 @@ class WorldApi {
     'chinese_courtyard',
   };
 
+  /// Host `AvatarKind` wire values accepted by the registration endpoint.
+  static const Set<String> _avatarKinds = {'vrm', 'live2d'};
+
+  /// Mirrors the host model-id rule so an obviously bad id never reaches the wire.
+  static final RegExp _modelIdPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
+
   String _spaceId(String raw) {
     try {
       return validateId(raw, kind: 'space');
     } on FormatException {
       throw const FormatException('空间标识非法');
+    }
+  }
+
+  String _avatarId(String raw) {
+    try {
+      return validateId(raw, kind: 'avatar');
+    } on FormatException {
+      throw const FormatException('形象标识非法');
     }
   }
 
@@ -545,6 +558,64 @@ class WorldApi {
       );
     } on FormatException {
       throw const FormatException('形象列表响应无效');
+    }
+  }
+
+  /// 登记一个设备本地可解析的形象引用。
+  ///
+  /// 宿主只接受严格的 `{kind, modelId}`：设备身份取自认证 principal，绝不信
+  /// 请求体。登记有副作用，认证过期时不重放，避免重复创建。
+  Future<WorldAvatarProfile> createAvatar({
+    required String kind,
+    required String modelId,
+  }) async {
+    if (!_avatarKinds.contains(kind)) {
+      throw const FormatException('未知的形象类型');
+    }
+    if (modelId.isEmpty ||
+        modelId.length > 128 ||
+        modelId.toLowerCase().startsWith('legacy_') ||
+        !_modelIdPattern.hasMatch(modelId)) {
+      throw const FormatException('形象模型标识非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldAvatars,
+        body: {'kind': kind, 'modelId': modelId},
+        retryAuthentication: false,
+      );
+      return WorldAvatarProfile.fromJson(json);
+    } on FormatException {
+      throw const FormatException('形象创建响应无效');
+    }
+  }
+
+  /// 启用（切换）[avatarId]，并要求宿主档案仍是 [expectedRevision]。
+  ///
+  /// 启用同样有副作用，认证过期时不重放；版本不匹配由宿主以冲突返回，调用方
+  /// 应重新读取后再决定，绝不强行覆盖。
+  Future<WorldAvatarProfile> enableAvatar({
+    required String avatarId,
+    required int expectedRevision,
+  }) async {
+    final id = _avatarId(avatarId);
+    if (expectedRevision < 1) {
+      throw const FormatException('形象版本号非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldAvatarEnable.replaceFirst(
+          '{avatarId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {'expectedRevision': expectedRevision},
+        retryAuthentication: false,
+      );
+      return WorldAvatarProfile.fromJson(json);
+    } on FormatException {
+      throw const FormatException('形象启用响应无效');
     }
   }
 

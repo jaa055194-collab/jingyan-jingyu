@@ -673,6 +673,11 @@ class _ChatPaneState extends State<ChatPane> {
   Future<void> _sendMessage() async {
     _revealAfterOwnSend = true;
     _ownSendFinished = false;
+    // The submitted row can only reach the local list on a later sync, after
+    // the send future has already returned. Waiting for the row to appear
+    // therefore leaves a send from deep history below the fold; return to the
+    // newest edge as soon as the send starts, and the appended row lands there.
+    _revealNewestEdge();
     try {
       await widget.model.sendMessage();
     } finally {
