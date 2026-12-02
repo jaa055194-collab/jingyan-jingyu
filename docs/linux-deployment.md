@@ -129,6 +129,8 @@ journalctl -u jingyu-host -n 100 --no-pager
 ls -ld /opt/jingyu-host /var/lib/jingyu-host /etc/jingyu/host.env
 ```
 
+停止/重启与信号：systemd 默认向宿主发送 **SIGTERM**，Ctrl+C / `kill -INT` 则是 **SIGINT**。`apps/host/bin/server.dart` 对两者都做优雅停机（关闭 HTTP 监听并执行 `host.shutdown()` 收起数据库）后 `exit(0)`。所以 `systemctl stop/restart`、`docker stop` 都会走优雅路径，unit 不需要 `KillSignal` 覆盖；请保留足够的 `TimeoutStopSec`（默认 30s），不要在超时后立刻 SIGKILL，否则下次启动要先做 WAL 恢复。冒烟脚本会对 SIGINT 与 SIGTERM 两条路径分别断言「退出码 0、端口释放、重启后数据一致」。
+
 ## 5. 首次初始化（全新数据目录）
 
 服务未启动时（`--skip-service` 或先 `systemctl stop jingyu-host`），用 `bin/init_accounts.dart` 创建管理员。下面的方式通过 stdin 传口令，避免口令出现在命令行参数/`ps` 历史里：
@@ -318,8 +320,10 @@ stat -c '%a %U:%G %n' /var/lib/jingyu-host /var/lib/jingyu-host/host.sqlite.kek 
 # 4. 数据库
 sudo -u jingyu sqlite3 /var/lib/jingyu-host/host.sqlite "PRAGMA integrity_check; SELECT count(*) FROM account;"
 
-# 5. 重启后仍健康（并最终做一次整机 reboot）
-sudo systemctl restart jingyu-host && sleep 2
+# 5. 停止/重启后仍健康（systemd stop 发 SIGTERM，应优雅退出并释放端口；最终做一次整机 reboot）
+sudo systemctl stop jingyu-host
+curl -fsS --max-time 2 http://127.0.0.1:8787/api/v1/health || true   # 应连接失败（端口已释放）
+sudo systemctl start jingyu-host
 curl -fsS http://127.0.0.1:8787/api/v1/health
 
 # 6. 备份：手动跑一次，verify 通过，再 drill 到临时目录
@@ -351,6 +355,7 @@ sudo systemctl restart systemd-journald
 
 - 本文命令按 Linux systemd 发行版编写；本仓库的开发机是 Windows，**没有在真实阿里云实例上跑过**。Linux 包检查与宿主冒烟由 GitHub Actions `ubuntu-latest` 执行；真实部署、域名、备案、TLS 需按本文在服务器上验收。
 - `tool/install_host_linux.sh`、`tool/systemd/*` 只做了 `bash -n`、模板渲染与静态审查；首次在服务器执行时请先 `--skip-service` 并逐条看输出。
+- `tool/linux_host_smoke.sh` 在 Linux 上覆盖 SIGINT 与 SIGTERM 两条优雅停机断言（退出码 0、端口释放、重启后 inode/wrapped_dek 不变）；本机 Windows 只能演练脚本控制流，真实信号路径以 CI `linux-host` 结果为准。
 - 备份 timer 包装脚本依赖迁移工具 `apps/host/tool/host_migrate.dart` 的最终 CLI；工具参数若调整，需要同步 `tool/systemd/jingyu-host-backup.sh`。工具未合入时备份 timer 会失败，属预期。
 - Windows 专属的停机恢复工具 `apps/host/tool/age_sqlite_recovery.dart` 仍只支持 Windows；Linux 请使用 `host_migrate.dart`。
 - 语音厂商（火山豆包）、本机小模型、Flutter 客户端的行为仍以各自文档为准；Linux 宿主不播放音频。
