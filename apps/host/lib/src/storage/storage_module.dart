@@ -20,8 +20,7 @@ final class StorageModule extends HostModule {
     KeyProvider? keyProvider,
     List<Migration> migrations = allMigrations,
   }) : migrations = List.unmodifiable(migrations),
-       keyProvider =
-           keyProvider ?? DpapiKeyProvider(path: '$databasePath.kek') {
+       keyProvider = keyProvider ?? defaultKeyProvider(databasePath) {
     database = _DatabaseProxy(() => _database);
     cipher = _CipherProxy(() => _cipher);
     auditLog = SqliteAuditLog(database);

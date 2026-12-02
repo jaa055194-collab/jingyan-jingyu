@@ -1,9 +1,19 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:jingyu_core/jingyu_core.dart';
+// `meta` reaches apps/host transitively through the Dart toolchain; the
+// pubspec is owned by the integration lead, so this annotation-only import is
+// exempted from the direct-dependency lint instead of editing pubspec.yaml.
+// ignore: depend_on_referenced_packages
+import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:pointycastle/api.dart'
+    show AEADParameters, InvalidCipherTextException, KeyParameter;
+import 'package:pointycastle/block/aes.dart' show AESEngine;
+import 'package:pointycastle/block/modes/gcm.dart' show GCMBlockCipher;
 
 abstract class ColumnCipher {
   /// Returns `v1:` + base64(nonce|ciphertext|tag).
@@ -11,15 +21,33 @@ abstract class ColumnCipher {
   Result<String> decrypt(String sealed, {required String aad});
 }
 
-/// Windows CNG AES-256-GCM with a fresh 96-bit nonce and a 128-bit tag.
+enum _AesBackend { windowsCng, pureDart }
+
+/// AES-256-GCM with a fresh 96-bit nonce and a 128-bit tag.
+///
+/// Windows keeps using the native CNG (BCrypt) implementation; every other
+/// platform uses the pure-Dart `pointycastle` backend. Both backends use the
+/// same sealed format (`v1:` + base64(nonce|ciphertext|tag)) and the same
+/// UTF-8 AAD bytes, so encrypted columns remain readable when a host database
+/// moves between Windows and Linux.
 final class AesGcmColumnCipher implements ColumnCipher {
-  AesGcmColumnCipher(List<int> key) : _key = _validateKey(key) {
-    if (!Platform.isWindows) {
-      throw UnsupportedError('AES-GCM storage requires Windows BCrypt');
-    }
-  }
+  factory AesGcmColumnCipher(List<int> key) => AesGcmColumnCipher._(
+    _validateKey(key),
+    Platform.isWindows ? _AesBackend.windowsCng : _AesBackend.pureDart,
+  );
+
+  /// Forces the pure-Dart backend on every platform.
+  ///
+  /// Windows tests use this to prove that native and pure-Dart ciphertexts are
+  /// interchangeable; POSIX hosts always use this backend.
+  @visibleForTesting
+  factory AesGcmColumnCipher.dartBackend(List<int> key) =>
+      AesGcmColumnCipher._(_validateKey(key), _AesBackend.pureDart);
+
+  AesGcmColumnCipher._(this._key, this._backend);
 
   final Uint8List _key;
+  final _AesBackend _backend;
   bool _disposed = false;
 
   /// Erases the owned key buffer and makes this instance unusable.
@@ -42,33 +70,67 @@ final class AesGcmColumnCipher implements ColumnCipher {
   @override
   String encrypt(String plaintext, {required String aad}) {
     _checkActive();
-    final nonce = _randomBytes(12);
-    final tag = Uint8List(16);
-    final ciphertext = _crypt(
-      utf8.encode(plaintext),
-      utf8.encode(aad),
-      nonce,
-      tag,
-      decrypt: false,
-    );
-    return 'v1:${base64Encode([...nonce, ...ciphertext, ...tag])}';
+    final input = utf8.encode(plaintext);
+    final aadBytes = utf8.encode(aad);
+    if (_backend == _AesBackend.windowsCng) {
+      final nonce = _randomBytes(12);
+      final tag = Uint8List(16);
+      final ciphertext = _cryptNative(
+        input,
+        aadBytes,
+        nonce,
+        tag,
+        decrypt: false,
+      );
+      return 'v1:${base64Encode([...nonce, ...ciphertext, ...tag])}';
+    }
+    final nonce = _secureRandomBytes(12);
+    // The pure-Dart backend returns ciphertext || tag, so the layout already
+    // matches the native backend.
+    final sealed = _cryptDart(input, aadBytes, nonce, decrypt: false);
+    return 'v1:${base64Encode([...nonce, ...sealed])}';
   }
 
   @override
-  Result<String> decrypt(String sealed, {required String aad}) {
+  Result<String> decrypt(String sealed, {required String aad}) =>
+      _openEnvelope(sealed, utf8.encode(aad)).flatMap(_decodeUtf8);
+
+  /// Test-only: decrypts an envelope into the raw plaintext bytes.
+  ///
+  /// The production API returns UTF-8 strings, but NIST SP 800-38D known
+  /// answer vectors use binary plaintext and AAD, so tests need the bytes.
+  @visibleForTesting
+  Result<Uint8List> decryptBytes(
+    String sealed, {
+    required List<int> aadBytes,
+  }) => _openEnvelope(sealed, aadBytes);
+
+  Result<String> _decodeUtf8(Uint8List plaintext) {
+    try {
+      return Ok(utf8.decode(plaintext));
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'Invalid encrypted column');
+    }
+  }
+
+  Result<Uint8List> _openEnvelope(String sealed, List<int> aadBytes) {
     _checkActive();
     try {
       if (!sealed.startsWith('v1:')) throw const FormatException();
       final bytes = base64Decode(sealed.substring(3));
       if (bytes.length < 28) throw const FormatException();
-      final plaintext = _crypt(
-        bytes.sublist(12, bytes.length - 16),
-        utf8.encode(aad),
-        bytes.sublist(0, 12),
-        bytes.sublist(bytes.length - 16),
-        decrypt: true,
-      );
-      return Ok(utf8.decode(plaintext));
+      final nonce = bytes.sublist(0, 12);
+      final tag = bytes.sublist(bytes.length - 16);
+      final ciphertext = bytes.sublist(12, bytes.length - 16);
+      final plaintext = _backend == _AesBackend.windowsCng
+          ? _cryptNative(ciphertext, aadBytes, nonce, tag, decrypt: true)
+          : _cryptDart(
+              Uint8List.fromList([...ciphertext, ...tag]),
+              aadBytes,
+              nonce,
+              decrypt: true,
+            );
+      return Ok(plaintext);
     } on FormatException {
       return err(FailureCode.invalidArgument, 'Invalid encrypted column');
     } on StateError {
@@ -76,10 +138,34 @@ final class AesGcmColumnCipher implements ColumnCipher {
         FailureCode.invalidArgument,
         'Encrypted column authentication failed',
       );
+    } on InvalidCipherTextException {
+      return err(
+        FailureCode.invalidArgument,
+        'Encrypted column authentication failed',
+      );
     }
   }
 
-  Uint8List _crypt(
+  Uint8List _cryptDart(
+    List<int> input,
+    List<int> aad,
+    List<int> nonce, {
+    required bool decrypt,
+  }) {
+    final cipher = GCMBlockCipher(AESEngine())
+      ..init(
+        !decrypt,
+        AEADParameters(
+          KeyParameter(Uint8List.fromList(_key)),
+          128,
+          Uint8List.fromList(nonce),
+          Uint8List.fromList(aad),
+        ),
+      );
+    return cipher.process(Uint8List.fromList(input));
+  }
+
+  Uint8List _cryptNative(
     List<int> input,
     List<int> aad,
     List<int> nonce,
@@ -300,6 +386,17 @@ Uint8List _randomBytes(int length) {
   } finally {
     memory.release();
   }
+}
+
+/// Cryptographically secure nonce bytes for the pure-Dart backend.
+///
+/// This deliberately avoids `dart:ffi`/Windows DLLs so the same code path runs
+/// on Linux and other POSIX hosts.
+Uint8List _secureRandomBytes(int length) {
+  final random = Random.secure();
+  return Uint8List.fromList(
+    List<int>.generate(length, (_) => random.nextInt(256)),
+  );
 }
 
 final class _Memory {
