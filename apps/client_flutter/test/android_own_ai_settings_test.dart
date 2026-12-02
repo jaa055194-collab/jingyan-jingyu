@@ -1,7 +1,7 @@
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/ai_config/ai_config_editor.dart';
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/ai_hub/ai_hub_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -23,7 +23,7 @@ class _Connection extends HostConnection {
     bool allowEmptySuccess = false,
   }) async {
     requests.add((method, path));
-    throw StateError('Opening Settings must not contact the host');
+    throw StateError('Opening the AI page must not contact the host');
   }
 }
 
@@ -150,9 +150,7 @@ Future<void> _open(
       listenable: runtime,
       // Match the shell's MaterialApp rebuild on runtime notifications.
       builder: (_, _) => MaterialApp(
-        home: Scaffold(
-          body: SettingsScreen(model: runtime, onBack: () {}),
-        ),
+        home: Scaffold(body: AiHubScreen(model: runtime)),
       ),
     ),
   );
@@ -168,15 +166,11 @@ Future<void> _tap(WidgetTester tester, String key) async {
 
 void main() {
   testWidgets(
-    'Android Settings leads to the selected AI without a host write',
+    'the AI page leads to the selected AI without a host write',
     (tester) async {
       final host = _Connection();
       await _open(tester, _Runtime(host), TargetPlatform.android);
-      expect(find.text('我的 AI 配置'), findsOneWidget);
-      final directory = find.byKey(const Key('open-android-ai-directory'));
-      await tester.ensureVisible(directory);
-      await tester.tap(directory);
-      await tester.pumpAndSettle();
+      expect(find.text('我的 AI'), findsOneWidget);
       final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
       await tester.ensureVisible(entry);
       await tester.tap(entry);
@@ -198,7 +192,6 @@ void main() {
     final host = _ConfigConnection();
     final runtime = _Runtime(host);
     await _open(tester, runtime, TargetPlatform.android);
-    await _tap(tester, 'open-android-ai-directory');
     await _tap(tester, 'android-ai-open-config-ai-b');
     expect(host.requests, isEmpty);
 
@@ -238,10 +231,6 @@ void main() {
       final host = _Connection();
       final runtime = _Runtime(host);
       await _open(tester, runtime, TargetPlatform.android);
-      final directory = find.byKey(const Key('open-android-ai-directory'));
-      await tester.ensureVisible(directory);
-      await tester.tap(directory);
-      await tester.pumpAndSettle();
       final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
       await tester.ensureVisible(entry);
       // Invalidate after render, before a queued tap can use the old row.
@@ -254,21 +243,19 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Windows keeps its existing Settings and has no Android AI links',
-    (tester) async {
-      final host = _Connection();
-      await _open(tester, _Runtime(host), TargetPlatform.windows);
-      expect(find.text('我的 AI'), findsNothing);
-      final previousRow = find.text('Jo · 未停用');
-      await tester.scrollUntilVisible(
-        previousRow,
-        220,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(previousRow, findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Jo'), findsNothing);
-      expect(host.requests, isEmpty);
-    },
-  );
+  testWidgets('Windows lists owned AIs without Android-only chat rows', (
+    tester,
+  ) async {
+    final host = _Connection();
+    await _open(tester, _Runtime(host), TargetPlatform.windows);
+    expect(find.text('我的 AI'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Jo'), findsOneWidget);
+    expect(find.byKey(const Key('android-ai-open-chat-ai-b')), findsNothing);
+    expect(
+      find.byKey(const Key('android-ai-open-config-ai-b')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('android-ai-remove-ai-b')), findsOneWidget);
+    expect(host.requests, isEmpty);
+  });
 }

@@ -1,4 +1,4 @@
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/features/voice/voice_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/voice_api.dart';
@@ -126,11 +126,11 @@ void main() {
       expect(find.textContaining('ai_'), findsOneWidget);
       expect(find.textContaining('不代表音色可用'), findsOneWidget);
       expect(find.textContaining('当前入口未接线宿主连接'), findsOneWidget);
-      // The entry help text (settings) explains the workbench scope honestly.
+      // The entry help text (developer page) explains the workbench scope honestly.
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+            body: DeveloperSettingsScreen(model: TestShellModel()),
           ),
         ),
       );
@@ -165,13 +165,13 @@ void main() {
     },
   );
 
-  testWidgets('settings developer entry opens the voice workbench launcher', (
+  testWidgets('developer page entry opens the voice workbench launcher', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );

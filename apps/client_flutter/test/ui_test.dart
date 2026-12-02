@@ -929,7 +929,17 @@ void main() {
     await tester.pumpWidget(WhaleChatApp(model: model));
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('应用锁'));
+    final privacy = find.text('应用锁');
+    await tester.scrollUntilVisible(
+      privacy,
+      160,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(privacy);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('new-pin')), '12');
     await tester.tap(find.text('保存'));
@@ -940,13 +950,17 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(model.appLockEnabled, isTrue);
-    await tester.tap(find.text('隐藏通知正文'));
+    final hideBody = find.text('隐藏通知正文');
+    await tester.ensureVisible(hideBody);
+    await tester.pumpAndSettle();
+    await tester.tap(hideBody);
     await tester.pumpAndSettle();
     expect(model.hideNotificationBody, isFalse);
     final darkTheme = find.text('深色');
+    // 外观 now sits above 隐私与安全, so scroll back up to reach it.
     await tester.scrollUntilVisible(
       darkTheme,
-      160,
+      -160,
       scrollable: find.descendant(
         of: find.byType(SettingsScreen),
         matching: find.byType(Scrollable),

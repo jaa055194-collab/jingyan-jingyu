@@ -113,11 +113,20 @@ void main() {
     Finder key(String value) => find.byKey(Key(value));
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
+    // The AI run-configuration entries now live on the pushed developer page.
     final settingsScroll = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      key('open-developer-settings'),
+      300,
+      scrollable: settingsScroll,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(key('open-developer-settings'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       key('open-ai-config-write'),
       300,
-      scrollable: settingsScroll,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
     await tester.tap(key('open-ai-config-write'));
