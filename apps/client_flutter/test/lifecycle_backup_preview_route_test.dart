@@ -121,6 +121,9 @@ Future<void> _open(WidgetTester tester, ClientRuntime runtime) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  await _show(tester, find.byKey(const Key('open-developer-settings')));
+  await tester.tap(find.byKey(const Key('open-developer-settings')));
+  await tester.pumpAndSettle();
   final entry = find.byKey(const Key('open-lifecycle-status'));
   await _show(tester, entry);
   await tester.tap(entry);

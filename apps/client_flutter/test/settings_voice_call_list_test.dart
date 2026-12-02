@@ -1,4 +1,4 @@
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +9,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );

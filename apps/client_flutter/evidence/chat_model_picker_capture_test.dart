@@ -115,6 +115,10 @@ void main() {
 
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
+    // The AI run-configuration entries now live on the pushed developer page.
+    await show(key('open-developer-settings'));
+    await tester.tap(key('open-developer-settings'));
+    await tester.pumpAndSettle();
     await show(key('open-ai-config-write'));
     await tester.tap(key('open-ai-config-write'));
     await tester.pumpAndSettle();

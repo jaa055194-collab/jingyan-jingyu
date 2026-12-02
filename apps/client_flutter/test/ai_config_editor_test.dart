@@ -1,5 +1,5 @@
 import 'package:client_flutter/features/ai_config/ai_config_editor.dart';
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/net/ai_config_write_api.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/ui/jy_palette.dart';
@@ -422,13 +422,13 @@ void main() {
     expect(icon().icon, isNot(successIcon));
   });
 
-  testWidgets('settings exposes the write hub entry and opens it', (
+  testWidgets('developer page exposes the write hub entry and opens it', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
+          body: DeveloperSettingsScreen(model: TestShellModel()),
         ),
       ),
     );

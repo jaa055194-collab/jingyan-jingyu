@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:client_flutter/app/shell_view_model.dart';
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/ai_hub/ai_hub_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -159,9 +159,7 @@ Future<void> _pump(
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
       home: ListenableBuilder(
         listenable: model,
-        builder: (_, _) => Scaffold(
-          body: SettingsScreen(model: model, onBack: () {}),
-        ),
+        builder: (_, _) => Scaffold(body: AiHubScreen(model: model)),
       ),
     ),
   );

@@ -273,6 +273,15 @@ Future<void> openGreetingSettings(
 }
 
 Future<void> openGreetingEditor(WidgetTester t) async {
+  // AI configuration moved to the single-row developer page.
+  final developer = greetingKey('open-developer-settings');
+  await t.scrollUntilVisible(
+    developer,
+    280,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.pumpAndSettle();
+  await tapGreeting(t, 'open-developer-settings');
   await t.scrollUntilVisible(
     greetingKey('open-ai-config-write'),
     280,
