@@ -1,6 +1,6 @@
 # 需求追踪与验收
 
-基线：需求v4.2及2026-11-13原始答复；代码主干`b4ab568`（M01 PR #6、M02 PR #9及后端增量PR #7已合并）。本记录仅覆盖已调查要求，不宣称完整需求矩阵或全产品验收。
+基线：需求v4.2及2026-11-13原始答复；代码主干`b4ab568`（M01 PR #6、M02 PR #9及后端增量PR #7已合并）。本记录仅覆盖已调查要求，不宣称完整需求矩阵或全产品验收。**当前验收增量基线为 `db78893`（2026-12-02）；主表历史基线 `b4ab568` 保留，最新非真机复核见 [`docs/acceptance.md` §P](acceptance.md#p-全矩阵非真机复核fresh2026-12-02ticket-ac-closeout-174c53fdcfd3)。** 本文件历史段落存在同名 REQ 编号复用（Live2D/插件段），引用时以段落上下文为准。
 
 | ID | 来源/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态与缺口 |
 |---|---|---|---|---|---|---|---|
@@ -398,10 +398,18 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 
 ## 阶段十二：验收矩阵对账与证据闭环（2026-12-02）
 
-当前授权来自原线程对“验收矩阵逐条闭环和少量创意细节”的续做。闭环采用可核验口径：每行列证据、当前状态与剩余缺口，不把局部自动化或矩阵完整冒充全产品通过。工作起点 `main e966002`，执行期间 #217 合入后已 rebase 到 `main 78a1d77` 并以 rebase 后结果复验；fresh 命令与结果集中在 [`docs/acceptance.md` §O](acceptance.md#o-阶段十二验收对账与创意细节闭环fresh2026-12-02)。
+当前授权来自原线程对“验收矩阵逐条闭环和少量创意细节”的续做。闭环采用可核验口径：每行列证据、当前状态与剩余缺口，不把局部自动化或矩阵完整冒充全产品通过。工作起点 `main e966002`，执行期间 #217 合入后已 rebase 到 `main 78a1d77` 并以 rebase 后结果复验；fresh 命令与结果集中在 [`docs/acceptance.md` §O](acceptance.md#o-阶段十二验收对账与创意细节闭环fresh2026-12-02)。该票合入后 main 前进到 `db78893`；`db78893` 上的复核见阶段十三与 §P。
 
 | ID | 来源/版本/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态/缺口 |
 |---|---|---|---|---|---|---|---|
 | REQ-116 | v4.2 AC-01、NFR-07/09/10；当前续做 | 扩展跨用户私密动态/日记隔离和默认宿主审计证据 | 已授权局部 | self-only 动态与私密日记有 owner 正向对照，其他账号在分享前后均不可读；全 GET 扫描不含 sentinel；预算/绑定/好友/私聊/等级/群管理审计含正确 actor/target/meta | `apps/host/test/regression/cross_user_test.dart`、`audit_coverage_test.dart` | fresh 合计 25 passed / 2 skipped；目标 analyze clean；详见 §O | **验证通过（扩展宿主子集）**；通用 memories 与 Flutter 展示层两个 skip 保留，不计 AC-01 全量通过 |
 | REQ-117 | v4.2 AC-02、AC-31；当前续做 | 刷新账号安全判据与从零宿主初始化证据 | 已授权局部 | AC-02a～e 在 HTTP、内存/SQLite 契约和持久化层通过；全新空目录完成迁移、管理员、邀请码、健康检查与配置，临时宿主停止 | 既有账号实现与 `tool/init_host.ps1`，无生产代码改动 | AC-02 32 passed；AC-31 init EXIT 0 且监听清理；详见 §O | **验证通过（各自限定范围）**；AC-02 不外推客户端，AC-31 不含 tailnet/生产组合 |
 | REQ-118 | v4.2 §14 CR-03/CR-07；设计规范 `creative.md`；当前续做 | 只读创作页的确定性创意/交互细节 | 已授权局部 | 年报除关键词/里程碑/最热闹一天外显示最高频话题（最大计数，并列保留宿主顺序，空则省略）；电台行只陈述宿主离线标记并明确本端无音频下载/缓存/播放；重试/刷新按压态、详情分段入场、减少动效零时长、2× 字号和 375/1280 宽无溢出 | `apps/client_flutter/lib/features/creative/{creative_screen,creative_report_detail}.dart`；`test/creative_closeout_interaction_test.dart`；`design-system/jingyu/pages/creative.md` | 受影响 Flutter **63 passed**、目标 analyze clean、捕获驱动 3/3；真实 production headless Before/After 390×844/DPR1/浅色，基线 `78a1d77`，哈希/限制见 `evidence/creative-closeout/README.md` 与 §O | **验证通过（widget/无头渲染子集）**；未接真实音频下载/缓存/播放、PNG 分享、真实宿主联调或实体机；不改变 AC-27 仍为部分 |
+
+## 阶段十三：全矩阵非真机复核（2026-12-02，ticket `ac-closeout-174c53fdcfd3`）
+
+授权：原线程「把验收矩阵中未闭环的 AC 逐条查实补齐；不做真机复验（等完整版齐了）」。基线 `origin/main db78893`（PR #219 的 `1a183ad`、PR #221 之后；PR #220 在本复核完成后才合入 main `d7fb89e`，不在本次复核范围）。本轮不做实体机/模拟器、真实付费厂商与音频播放，只对 AC-01～AC-35、CR-01～CR-12 的已实现子集做当前修订的非真机自动化复核；命令、结果、skip/失败复跑与逐条结论见 [`docs/acceptance.md` §P](acceptance.md#p-全矩阵非真机复核fresh2026-12-02ticket-ac-closeout-174c53fdcfd3)。
+
+| ID | 来源/版本/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态/缺口 |
+|---|---|---|---|---|---|---|---|
+| REQ-119 | 用户 2026-12-02「继续直到完整版」；路由「剩余 AC 逐条查实补齐，不做真机复验」 | 在最新 main 上逐条复核 AC/CR 的非真机证据并刷新矩阵，不关闭真机/真实厂商判据 | 已授权局部（非真机复核，不改产品代码） | 对 §B/§C 每行给出当前修订的非真机证据类别（自动化 fresh / 仅实现无自动化 / 未实现）与剩余缺口；记录套件命令、结果、退出码、skip 与失败复跑；不把套件通过数当需求通过数 | 仅改 `docs/acceptance.md`、`docs/requirements-traceability.md`；无产品/UI 代码改动 | `docs/acceptance.md` §P：H host **2240 passed / 1 failed / 10 skipped**（失败为负载超时，单跑通过）；C Flutter **2445 passed / 1 failed / 3 skipped**（失败为负载超时，单跑 7/7 通过）；core 31、protocol 65、host_kit 10、client_kit 501、live2d Dart 4、plugin_runtime 426/1 skipped；Node 134+101 passed；平台插件包 `flutter test` 6+13 passed；AC-31 init 全新目录 **EXIT 0**；APK debug 构建 **EXIT 0**（176,438,419 B）；Windows debug 构建默认长路径 MAX_PATH 失败、同 tree 短路径复跑 **EXIT 0**（环境限制与复跑见 §P.2.4）；各包 analyze 全 clean | **完成非真机复核（V=37 / P=9 / U=1；AC-02/AC-31 保持「通过（限定）」，AC-12 未实现，其余「部分」）**；真机、真实厂商、未实现功能与 #220 插件生产 Agent/MCP 均未关闭；不能据此宣称完整版验收通过 |
