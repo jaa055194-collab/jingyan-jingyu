@@ -90,6 +90,11 @@ class _AiHubScreenState extends State<AiHubScreen> {
       interaction != null &&
       identical(model.ownAiDirectContext, interaction);
 
+  /// Session-wide list writes (refresh, create, remove) need the same live
+  /// session as the Android directory, but not a rendered interaction epoch:
+  /// those actions reload the list themselves instead of acting on one row.
+  bool get _canManage => mounted && _current && model.online && !model.busy;
+
   bool _sameAi(ShellOwnedAi ai) => model.ownAiAccounts.any(
     (row) =>
         row.accountId == ai.accountId &&
@@ -99,8 +104,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
 
   /// Refreshes from this page and keeps the outcome on it: the shell's error
   /// banner sits under the content and cannot be seen while it covers it.
-  Future<void> _refresh(Object? interaction) async {
-    if (_refreshing || !_canWrite(interaction)) return;
+  Future<void> _refresh() async {
+    if (_refreshing || !_canManage) return;
     setState(() {
       _refreshing = true;
       _refreshError = null;
@@ -126,8 +131,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
     if (shown != null && model.error == shown) model.clearError();
   }
 
-  Future<void> _confirmRemove(ShellOwnedAi ai, Object? interaction) async {
-    bool current() => _canWrite(interaction) && _sameAi(ai);
+  Future<void> _confirmRemove(ShellOwnedAi ai) async {
+    bool current() => _canManage && _sameAi(ai);
     if (!current()) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -168,8 +173,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
     _showError();
   }
 
-  Future<void> _create(Object? interaction) async {
-    if (!_canWrite(interaction)) return;
+  Future<void> _create() async {
+    if (!_canManage) return;
     await showDialog<void>(
       context: context,
       builder: (_) => _CreateOwnAiDialog(model: model),
@@ -241,6 +246,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
           );
         }
         final interaction = model.ownAiDirectContext;
+        final canManage = _canManage;
         final canWrite = _canWrite(interaction);
         final hostReason = _hostReason(interaction);
         final empty = model.ownAiAccounts.isEmpty;
@@ -305,12 +311,6 @@ class _AiHubScreenState extends State<AiHubScreen> {
               ),
             JySectionHeader(
               title: '我的 AI',
-              trailing: model.busy
-                  ? const SizedBox.square(
-                      dimension: JySpace.xl,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: JySpace.sm),
@@ -327,8 +327,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
               children: [
                 OutlinedButton.icon(
                   key: const Key('own-ai-refresh'),
-                  onPressed: canWrite && !_refreshing
-                      ? () => _refresh(interaction)
+                  onPressed: canManage && !_refreshing
+                      ? _refresh
                       : null,
                   icon: _refreshing
                       ? const SizedBox.square(
@@ -340,7 +340,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                 ),
                 FilledButton.icon(
                   key: const Key('own-ai-create'),
-                  onPressed: canWrite ? () => _create(interaction) : null,
+                  onPressed: canManage ? _create : null,
                   icon: const Icon(Icons.add),
                   label: const Text('创建 AI 账户'),
                 ),
@@ -366,8 +366,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
                   children: [
                     OutlinedButton(
                       key: const Key('ai-hub-retry'),
-                      onPressed: canWrite && !_refreshing
-                          ? () => _refresh(interaction)
+                      onPressed: canManage && !_refreshing
+                          ? _refresh
                           : null,
                       child: const Text('重试'),
                     ),
@@ -398,7 +398,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                       detail: '创建后，可以在这里与它私聊，或管理它的模型与人格。',
                       action: FilledButton.icon(
                         key: const Key('ai-hub-empty-create'),
-                        onPressed: canWrite ? () => _create(interaction) : null,
+                        onPressed: canManage ? _create : null,
                         icon: const Icon(Icons.add),
                         label: const Text('创建 AI 账户'),
                       ),
@@ -415,8 +415,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
                           : '连接宿主后，点“刷新”读取。',
                       action: OutlinedButton(
                         key: const Key('ai-hub-unloaded-refresh'),
-                        onPressed: canWrite && !_refreshing
-                            ? () => _refresh(interaction)
+                        onPressed: canManage && !_refreshing
+                            ? _refresh
                             : null,
                         child: const Text('刷新'),
                       ),
@@ -428,6 +428,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                   model: model,
                   ai: ai,
                   android: _android,
+                  canManage: canManage,
                   canWrite: canWrite,
                   hostReason: hostReason,
                   chatAvailable:
@@ -436,7 +437,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                       !ai.disabled &&
                       _android,
                   interaction: interaction,
-                  checkingChat: widget.checkingOwnAiAccount == ai.accountId,
+                  checkingAccount: widget.checkingOwnAiAccount,
                   onOpenChat:
                       widget.onOpenOwnAiChat == null
                           ? null
@@ -451,7 +452,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                     androidAi: _android ? ai : null,
                     renderedInteraction: interaction,
                   ),
-                  onRemove: () => _confirmRemove(ai, interaction),
+                  onRemove: () => _confirmRemove(ai),
                 ),
               ),
           ],
@@ -468,11 +469,12 @@ class _AiRow extends StatelessWidget {
     required this.model,
     required this.ai,
     required this.android,
+    required this.canManage,
     required this.canWrite,
     required this.hostReason,
     required this.chatAvailable,
     required this.interaction,
-    required this.checkingChat,
+    required this.checkingAccount,
     required this.onOpenChat,
     required this.onOpenPrivateChat,
     required this.onOpenConfig,
@@ -482,11 +484,12 @@ class _AiRow extends StatelessWidget {
   final ShellViewModel model;
   final ShellOwnedAi ai;
   final bool android;
+  final bool canManage;
   final bool canWrite;
   final String? hostReason;
   final bool chatAvailable;
   final Object? interaction;
-  final bool checkingChat;
+  final String? checkingAccount;
   final Future<void> Function(BuildContext, String)? onOpenChat;
   final void Function(ShellOwnedAi, Object) onOpenPrivateChat;
   final VoidCallback onOpenConfig;
@@ -570,15 +573,17 @@ class _AiRow extends StatelessWidget {
               style: text.bodyLarge?.copyWith(color: palette.danger),
             ),
             subtitle: const Text('停止使用；不删除已有聊天或共享历史'),
-            enabled: canWrite,
-            onTap: canWrite ? onRemove : null,
+            enabled: canManage,
+            onTap: canManage ? onRemove : null,
           ),
-          Divider(height: 1, color: palette.hairline),
+          if (!ai.disabled) ...[
+            Divider(height: 1, color: palette.hairline),
+          ],
           _OwnAiConsentControls(
             model: model,
             ai: ai,
             interaction: interaction,
-            checkingChat: checkingChat,
+            checkingAccount: checkingAccount,
             onOpenChat: onOpenChat,
           ),
         ],
@@ -593,20 +598,22 @@ class _OwnAiConsentControls extends StatelessWidget {
     required this.model,
     required this.ai,
     required this.interaction,
-    required this.checkingChat,
+    required this.checkingAccount,
     required this.onOpenChat,
   });
 
   final ShellViewModel model;
   final ShellOwnedAi ai;
   final Object? interaction;
-  final bool checkingChat;
+  final String? checkingAccount;
   final Future<void> Function(BuildContext, String)? onOpenChat;
 
   @override
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final state = model.ownAiDirectState(ai.accountId);
+    final checking = checkingAccount == ai.accountId;
+    final anyChecking = checkingAccount != null;
     final available =
         model.authenticated &&
         model.online &&
@@ -684,10 +691,10 @@ class _OwnAiConsentControls extends StatelessWidget {
                   onOpenChat != null)
                 TextButton(
                   key: Key('own-ai-direct-chat-${ai.accountId}'),
-                  onPressed: available && !checkingChat
+                  onPressed: available && !anyChecking
                       ? () => onOpenChat!(context, ai.accountId)
                       : null,
-                  child: Text(checkingChat ? '正在核对私聊…' : '打开私聊'),
+                  child: Text(checking ? '正在核对私聊…' : '打开私聊'),
                 ),
             ],
           ),
