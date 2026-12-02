@@ -1,0 +1,134 @@
+[17:22:42] STEP1 === S03 create own AI account ===
+[17:22:45] STEP2 TAP bounds=[1032,111][1176,255] center=1104,183 text=[] desc=[设置]
+HITS text=[设置] count=1
+CAPTURE name=03-settings-top png=256912 xml=11095 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[Gyj8tMXy0n5KfKTZoHXjVw&#10;已连接宿主] clickable=false cls=android.view.View bounds=[48,483][1128,747]
+UI text=[] desc=[隐私与安全] clickable=false cls=android.view.View bounds=[96,795][1080,855]
+UI text=[] desc=[设备会话&#10;查看已登录设备，或远程下线] clickable=true cls=android.widget.Button bounds=[48,879][1128,1752]
+UI text=[] desc=[应用锁&#10;使用 PIN 保护本机聊天内容] clickable=true cls=android.widget.Switch bounds=[48,879][1128,1095]
+UI text=[] desc=[隐藏通知正文&#10;通知仅显示有新消息] clickable=true cls=android.widget.Switch bounds=[48,1098][1128,1314]
+UI text=[] desc=[允许 AI 读取附件&#10;请先选择会话，再管理附件授权] clickable=false cls=android.widget.Switch bounds=[48,1317][1128,1533]
+UI text=[] desc=[本人规则问候 · 账户级停止&#10;停止所有本人规则问候。单个 AI 的授权在 AI 运行配置中管理。] clickable=true cls=android.widget.Button bounds=[48,1776][1128,2028]
+UI text=[] desc=[我的 AI 配置] clickable=false cls=android.view.View bounds=[96,2172][1080,2232]
+UI text=[] desc=[查看每个 AI 使用的模型与 API、人格和活人感设置，或打开本机私聊。] clickable=false cls=android.view.View bounds=[48,2256][1128,2301]
+UI text=[] desc=[选择 AI&#10;模型与 API · 人格 · 活人感 · 私聊] clickable=true cls=android.widget.Button bounds=[0,0][0,0]
+[17:22:51] STEP3 refresh my-AI directory (scroll to 我的 AI section)
+SCROLL swipe=1 looking_for=[刷新我的 AI]
+SCROLL swipe=2 looking_for=[刷新我的 AI]
+SCROLL swipe=3 looking_for=[刷新我的 AI]
+SCROLL swipe=4 looking_for=[刷新我的 AI]
+SCROLL swipe=5 looking_for=[刷新我的 AI]
+[17:23:13] STEP4 TAP bounds=[48,2142][444,2286] center=246,2214 text=[] desc=[刷新我的 AI]
+HITS text=[刷新我的 AI] count=1
+CAPTURE name=03-ai-directory-empty png=355882 xml=13156 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[创作与陪伴] clickable=false cls=android.view.View bounds=[96,438][1080,498]
+UI text=[] desc=[周报/电台与时间胶囊只读或私密展示；共同目标由宿主记录每日打卡。AI 教练提醒、每周复盘、目标拆解或系统通知尚未实现。] clickable=false cls=android.view.View bounds=[48,522][1128,720]
+UI text=[] desc=[关系周报与电台&#10;AI 关系周报、年报与深夜电台；只读展示] clickable=true cls=android.widget.Button bounds=[48,720][1128,879]
+UI text=[] desc=[共同目标&#10;每日习惯打卡 · 与你的 AI 一起坚持] clickable=true cls=android.widget.Button bounds=[48,882][1128,1041]
+UI text=[] desc=[时间胶囊&#10;写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密] clickable=true cls=android.widget.Button bounds=[48,1044][1128,1257]
+UI text=[] desc=[记忆与陪伴] clickable=false cls=android.view.View bounds=[96,1401][1080,1461]
+UI text=[] desc=[她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。正文在宿主加密存储；日记正文需要她通过收件箱同意分享后才能看。] clickable=false cls=android.view.View bounds=[48,1485][1128,1683]
+UI text=[] desc=[记忆与陪伴&#10;关于我 · AI 日记 · 约定日程 · 提议收件箱] clickable=true cls=android.widget.Button bounds=[48,1683][1128,1842]
+UI text=[] desc=[我的 AI] clickable=false cls=android.view.View bounds=[48,1938][1128,2010]
+UI text=[] desc=[仅管理你拥有的 AI 账户。回复仍需宿主配置；创建不会自动配置模型、社交等级或授权。] clickable=false cls=android.view.View bounds=[48,2010][1128,2142]
+UI text=[] desc=[刷新我的 AI] clickable=true cls=android.widget.Button bounds=[48,2142][444,2286]
+UI text=[] desc=[创建 AI 账户] clickable=true cls=android.widget.Button bounds=[468,2142][913,2286]
+UI text=[] desc=[你还没有 AI 账户。] clickable=false cls=android.view.View bounds=[48,2286][1128,2301]
+[17:23:20] STEP5 tap 创建 AI 账户
+[17:23:23] STEP6 TAP bounds=[468,2142][913,2286] center=690,2214 text=[] desc=[创建 AI 账户]
+HITS text=[创建 AI 账户] count=1
+CAPTURE name=03-ai-create-dialog png=438130 xml=7162 dumpOk=True recovered=False
+UI text=[] desc=[创建 AI 账户] clickable=false cls=android.view.View bounds=[192,504][984,588]
+UI text=[] desc=[仅创建当前账号拥有的独立 AI 账户，不自动开启回复。] clickable=false cls=android.view.View bounds=[192,636][984,768]
+UI text=[] desc=[] clickable=true cls=android.widget.EditText bounds=[192,768][984,936]
+UI text=[] desc=[取消] clickable=true cls=android.widget.Button bounds=[539,1008][731,1152]
+UI text=[] desc=[创建] clickable=true cls=android.widget.Button bounds=[755,1008][984,1152]
+UI text=[] desc=[Dismiss] clickable=true cls=android.view.View bounds=[0,0][1176,2301]
+[17:23:28] STEP7 type AI display name AhJing
+TYPE_FIELD index=0 bounds=[192,768][984,936] len=6 visibleFields=1
+[17:23:33] STEP8 type_field_exit=0
+CAPTURE name=03-ai-create-dialog-filled png=355894 xml=13156 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[创作与陪伴] clickable=false cls=android.view.View bounds=[96,438][1080,498]
+UI text=[] desc=[周报/电台与时间胶囊只读或私密展示；共同目标由宿主记录每日打卡。AI 教练提醒、每周复盘、目标拆解或系统通知尚未实现。] clickable=false cls=android.view.View bounds=[48,522][1128,720]
+UI text=[] desc=[关系周报与电台&#10;AI 关系周报、年报与深夜电台；只读展示] clickable=true cls=android.widget.Button bounds=[48,720][1128,879]
+UI text=[] desc=[共同目标&#10;每日习惯打卡 · 与你的 AI 一起坚持] clickable=true cls=android.widget.Button bounds=[48,882][1128,1041]
+UI text=[] desc=[时间胶囊&#10;写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密] clickable=true cls=android.widget.Button bounds=[48,1044][1128,1257]
+UI text=[] desc=[记忆与陪伴] clickable=false cls=android.view.View bounds=[96,1401][1080,1461]
+UI text=[] desc=[她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。正文在宿主加密存储；日记正文需要她通过收件箱同意分享后才能看。] clickable=false cls=android.view.View bounds=[48,1485][1128,1683]
+UI text=[] desc=[记忆与陪伴&#10;关于我 · AI 日记 · 约定日程 · 提议收件箱] clickable=true cls=android.widget.Button bounds=[48,1683][1128,1842]
+UI text=[] desc=[我的 AI] clickable=false cls=android.view.View bounds=[48,1938][1128,2010]
+UI text=[] desc=[仅管理你拥有的 AI 账户。回复仍需宿主配置；创建不会自动配置模型、社交等级或授权。] clickable=false cls=android.view.View bounds=[48,2010][1128,2142]
+UI text=[] desc=[刷新我的 AI] clickable=true cls=android.widget.Button bounds=[48,2142][444,2286]
+UI text=[] desc=[创建 AI 账户] clickable=true cls=android.widget.Button bounds=[468,2142][913,2286]
+UI text=[] desc=[你还没有 AI 账户。] clickable=false cls=android.view.View bounds=[48,2286][1128,2301]
+[17:23:37] STEP9 confirm create
+[17:23:40] STEP10 NO_MATCH text=[创建] mode=exact swipes=0
+CAPTURE name=03-ai-created png=355894 xml=13156 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[创作与陪伴] clickable=false cls=android.view.View bounds=[96,438][1080,498]
+UI text=[] desc=[周报/电台与时间胶囊只读或私密展示；共同目标由宿主记录每日打卡。AI 教练提醒、每周复盘、目标拆解或系统通知尚未实现。] clickable=false cls=android.view.View bounds=[48,522][1128,720]
+UI text=[] desc=[关系周报与电台&#10;AI 关系周报、年报与深夜电台；只读展示] clickable=true cls=android.widget.Button bounds=[48,720][1128,879]
+UI text=[] desc=[共同目标&#10;每日习惯打卡 · 与你的 AI 一起坚持] clickable=true cls=android.widget.Button bounds=[48,882][1128,1041]
+UI text=[] desc=[时间胶囊&#10;写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密] clickable=true cls=android.widget.Button bounds=[48,1044][1128,1257]
+UI text=[] desc=[记忆与陪伴] clickable=false cls=android.view.View bounds=[96,1401][1080,1461]
+UI text=[] desc=[她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。正文在宿主加密存储；日记正文需要她通过收件箱同意分享后才能看。] clickable=false cls=android.view.View bounds=[48,1485][1128,1683]
+UI text=[] desc=[记忆与陪伴&#10;关于我 · AI 日记 · 约定日程 · 提议收件箱] clickable=true cls=android.widget.Button bounds=[48,1683][1128,1842]
+UI text=[] desc=[我的 AI] clickable=false cls=android.view.View bounds=[48,1938][1128,2010]
+UI text=[] desc=[仅管理你拥有的 AI 账户。回复仍需宿主配置；创建不会自动配置模型、社交等级或授权。] clickable=false cls=android.view.View bounds=[48,2010][1128,2142]
+UI text=[] desc=[刷新我的 AI] clickable=true cls=android.widget.Button bounds=[48,2142][444,2286]
+UI text=[] desc=[创建 AI 账户] clickable=true cls=android.widget.Button bounds=[468,2142][913,2286]
+UI text=[] desc=[你还没有 AI 账户。] clickable=false cls=android.view.View bounds=[48,2286][1128,2301]
+[17:23:49] STEP11 refresh my-AI directory after create
+[17:23:51] STEP12 TAP bounds=[48,2142][444,2286] center=246,2214 text=[] desc=[刷新我的 AI]
+HITS text=[刷新我的 AI] count=1
+CAPTURE name=03-ai-created-refreshed png=355894 xml=13156 dumpOk=True recovered=False
+UI text=[] desc=[鲸言鲸语] clickable=false cls=android.view.View bounds=[48,141][288,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[设置] clickable=false cls=android.view.View bounds=[0,267][1176,435]
+UI text=[] desc=[返回] clickable=true cls=android.widget.Button bounds=[48,279][192,423]
+UI text=[] desc=[创作与陪伴] clickable=false cls=android.view.View bounds=[96,438][1080,498]
+UI text=[] desc=[周报/电台与时间胶囊只读或私密展示；共同目标由宿主记录每日打卡。AI 教练提醒、每周复盘、目标拆解或系统通知尚未实现。] clickable=false cls=android.view.View bounds=[48,522][1128,720]
+UI text=[] desc=[关系周报与电台&#10;AI 关系周报、年报与深夜电台；只读展示] clickable=true cls=android.widget.Button bounds=[48,720][1128,879]
+UI text=[] desc=[共同目标&#10;每日习惯打卡 · 与你的 AI 一起坚持] clickable=true cls=android.widget.Button bounds=[48,882][1128,1041]
+UI text=[] desc=[时间胶囊&#10;写给未来某个日期的 AI 一段加密留言；到期前宿主也不解密] clickable=true cls=android.widget.Button bounds=[48,1044][1128,1257]
+UI text=[] desc=[记忆与陪伴] clickable=false cls=android.view.View bounds=[96,1401][1080,1461]
+UI text=[] desc=[她记得你、写下自己的日记、记得你们的约定，并把需要你决定的事集中到收件箱。正文在宿主加密存储；日记正文需要她通过收件箱同意分享后才能看。] clickable=false cls=android.view.View bounds=[48,1485][1128,1683]
+UI text=[] desc=[记忆与陪伴&#10;关于我 · AI 日记 · 约定日程 · 提议收件箱] clickable=true cls=android.widget.Button bounds=[48,1683][1128,1842]
+UI text=[] desc=[我的 AI] clickable=false cls=android.view.View bounds=[48,1938][1128,2010]
+UI text=[] desc=[仅管理你拥有的 AI 账户。回复仍需宿主配置；创建不会自动配置模型、社交等级或授权。] clickable=false cls=android.view.View bounds=[48,2010][1128,2142]
+UI text=[] desc=[刷新我的 AI] clickable=true cls=android.widget.Button bounds=[48,2142][444,2286]
+UI text=[] desc=[创建 AI 账户] clickable=true cls=android.widget.Button bounds=[468,2142][913,2286]
+UI text=[] desc=[你还没有 AI 账户。] clickable=false cls=android.view.View bounds=[48,2286][1128,2301]
+[17:24:00] STEP13 ai_row_visible=False
+DB=host.sqlite section=accounts
+-- account (2)
+{"id":"Gyj8tMXy0n5KfKTZoHXjVw","display_name":"FinalQA","kind":"human","is_admin":0,"disabled":0,"has_password":1}
+{"id":"<admin-account-id>","display_name":"Root","kind":"human","is_admin":1,"disabled":0,"has_password":1}
+-- ai_profile (0)
+-- ai_operator (0)
+-- device (3)
+{"id":"t5sub6t2ynIrTKmjRm34cA","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796205476802,"last_used_at":1796201876973}
+{"id":"_uOhHklWFb4StjEZRPYzmw","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796206185993,"last_used_at":1796202585993}
+{"id":"mKf1FTPI89AfrBO1VaxwZQ","account_id":"Gyj8tMXy0n5KfKTZoHXjVw","device_name":"LIO-AN00","access_expires":1796206698999,"last_used_at":1796203434209}
+[17:24:01] STEP14 dbcheck section=accounts saved=03-db-accounts.txt
+[17:24:01] STEP15 FAIL ai account id not found in DB

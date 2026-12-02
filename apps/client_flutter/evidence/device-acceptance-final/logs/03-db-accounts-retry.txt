@@ -1,0 +1,12 @@
+DB=host.sqlite section=accounts
+-- account (3)
+{"id":"bfrcg28pq8dH6YQdpgBX3Q","display_name":"AhJing","kind":"ai","is_admin":0,"disabled":0,"has_password":0}
+{"id":"Gyj8tMXy0n5KfKTZoHXjVw","display_name":"FinalQA","kind":"human","is_admin":0,"disabled":0,"has_password":1}
+{"id":"<admin-account-id>","display_name":"Root","kind":"human","is_admin":1,"disabled":0,"has_password":1}
+-- ai_profile (0)
+-- ai_operator (1)
+{"ai_id":"bfrcg28pq8dH6YQdpgBX3Q","operator_id":"Gyj8tMXy0n5KfKTZoHXjVw"}
+-- device (3)
+{"id":"t5sub6t2ynIrTKmjRm34cA","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796205476802,"last_used_at":1796201876973}
+{"id":"_uOhHklWFb4StjEZRPYzmw","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796206185993,"last_used_at":1796202585993}
+{"id":"mKf1FTPI89AfrBO1VaxwZQ","account_id":"Gyj8tMXy0n5KfKTZoHXjVw","device_name":"LIO-AN00","access_expires":1796206698999,"last_used_at":1796203524220}

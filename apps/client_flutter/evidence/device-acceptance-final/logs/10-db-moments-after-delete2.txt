@@ -1,0 +1,4 @@
+﻿DB=host.sqlite section=moments
+-- moments (0)
+-- moment_seq (1)
+{"id":"moment","next_seq":2}

@@ -1,0 +1,42 @@
+﻿[18:17:02] STEP1 === S18 performance/stability (descriptive, no pass threshold) ===
+[18:17:02] STEP2 activity pass: chat tab, moments refresh, world tab, settings scroll
+[18:17:05] STEP3 TAP bounds=[60,2184][271,2301] center=166,2242 text=[] desc=[聊天]
+HITS text=[聊天] count=1
+[18:17:11] STEP4 TAP bounds=[482,2184][694,2301] center=588,2242 text=[] desc=[动态]
+HITS text=[动态] count=1
+[18:17:16] STEP5 TAP bounds=[688,291][832,435] center=760,363 text=[] desc=[刷新动态]
+HITS text=[刷新动态] count=1
+[18:17:21] STEP6 TAP bounds=[905,2184][1116,2301] center=1010,2242 text=[] desc=[世界]
+HITS text=[世界] count=1
+[18:17:27] STEP7 TAP bounds=[60,2184][271,2301] center=166,2242 text=[] desc=[聊天]
+HITS text=[聊天] count=1
+[18:17:44] STEP8 crash_buffer_lines=155 anr_hits=0 process_alive=5748
+Native Heap    49629    49560        0       49    50964    62628    47009    15618
+Java Heap:    14740                          26896
+Native Heap:    49560                          50964
+TOTAL PSS:   341603            TOTAL RSS:   480420       TOTAL SWAP PSS:      224
+Total frames rendered: 10
+Janky frames: 0 (0.00%)
+Janky frames (legacy): 0 (0.00%)
+50th percentile: 7ms
+[18:17:44] STEP9 === S19 final silence proof + evidence sealing ===
+== S19 silence verification 2026-12-02 18:17:52 ==
+- mode (internal) = SILENT
+- mode (external) = SILENT
+- zen mode:ZEN_MODE_NO_INTERRUPTIONS
+STREAM_VOICE_CALL muted=false volume=
+STREAM_SYSTEM muted=true volume=
+STREAM_RING muted=true volume=
+STREAM_MUSIC muted=true volume=
+STREAM_ALARM muted=true volume=
+STREAM_NOTIFICATION muted=true volume=
+STREAM_SYSTEM_ENFORCED muted=true volume=
+STREAM_DTMF muted=true volume=
+STREAM_TTS muted=false volume=
+Sessions Stack - have 0 sessions:
+[18:17:52] STEP10 no_jingyu_playback_log_events=True
+[18:17:52] STEP11 secret scan of evidence text files (invite must not appear)
+[18:17:58] STEP12 secret_scan=CLEAN (no invite in evidence text files)
+[18:17:58] STEP13 SHA-256 manifest of evidence folder
+[18:18:08] STEP14 sha256_manifest_entries=245
+[18:18:08] STEP15 S18_S19_RESULT=DONE (descriptive perf + silence proof + manifest)

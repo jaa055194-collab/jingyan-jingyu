@@ -1,0 +1,38 @@
+﻿[17:22:06] STEP1 === S02 D1 first-session Moments (no restart allowed before this) ===
+[17:22:09] STEP2 TAP bounds=[482,2184][694,2301] center=588,2242 text=[] desc=[动态]
+HITS text=[动态] count=1
+CAPTURE name=02-d1-moments-after png=155216 xml=8319 dumpOk=True recovered=False
+UI text=[] desc=[动态] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[只读展示宿主返回的当前可见动态；发布、点赞与评论需宿主回执。] clickable=false cls=android.view.View bounds=[48,309][688,417]
+UI text=[] desc=[刷新动态] clickable=true cls=android.widget.Button bounds=[688,291][832,435]
+UI text=[] desc=[发布] clickable=true cls=android.widget.Button bounds=[844,291][1128,435]
+UI text=[] desc=[还没有动态&#10;发布第一条动态，或等待好友分享。] clickable=false cls=android.view.View bounds=[156,959][1020,1673]
+UI text=[] desc=[发布动态] clickable=true cls=android.widget.Button bounds=[428,1457][748,1601]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[17:22:19] STEP3 initial: badHostText=False emptyState=True onlineMarker=True
+[17:22:19] STEP4 tap 刷新动态
+[17:22:22] STEP5 TAP bounds=[688,291][832,435] center=760,363 text=[] desc=[刷新动态]
+HITS text=[刷新动态] count=1
+[17:22:22] STEP6 refresh_tap=[17:22:22] STEP5 TAP bounds=[688,291][832,435] center=760,363 text=[] desc=[刷新动态] True
+CAPTURE name=02-d1-moments-after-refresh png=155560 xml=8319 dumpOk=True recovered=False
+UI text=[] desc=[动态] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[只读展示宿主返回的当前可见动态；发布、点赞与评论需宿主回执。] clickable=false cls=android.view.View bounds=[48,309][688,417]
+UI text=[] desc=[刷新动态] clickable=true cls=android.widget.Button bounds=[688,291][832,435]
+UI text=[] desc=[发布] clickable=true cls=android.widget.Button bounds=[844,291][1128,435]
+UI text=[] desc=[还没有动态&#10;发布第一条动态，或等待好友分享。] clickable=false cls=android.view.View bounds=[156,959][1020,1673]
+UI text=[] desc=[发布动态] clickable=true cls=android.widget.Button bounds=[428,1457][748,1601]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[17:22:31] STEP7 after_refresh: badHostText=False emptyState=True
+[17:22:31] STEP8 D1_RESULT=PASS (no disconnected-host text; empty state rendered; refresh usable)

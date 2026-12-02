@@ -1,0 +1,11 @@
+﻿[17:47:27] body_edit=[60,1176][1116,1488]
+[17:47:28] ime_after_tap=True
+[17:47:32] body_typed=True
+[17:47:32] ime_before_hide=True
+[17:47:36] sheet_still_open=True
+[17:47:36] tap 好友可见 bounds=[320,1608][656,1752]
+[17:47:39] tap publish bounds=[60,2136][1116,2280]
+[17:47:50] moment_visible=True
+[17:48:14] tap 删除动态 bounds=[936,711][1080,855]
+[17:48:23] tap confirm 删除 bounds=[755,1346][984,1490]
+[17:48:33] moment_after_delete=False

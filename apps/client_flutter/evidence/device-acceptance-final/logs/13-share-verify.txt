@@ -1,0 +1,13 @@
+﻿device_path=/sdcard/Download/鲸言鲸语-分享图.png.json.png
+local_path=evidence\artifacts\13-share-annual.png
+bytes=172406
+sha256=54FA9147E949C879A2E60ED2EBD5A5107BDE32AFFD91A21084CF080888FFC9DB
+png_signature=89 50 4e 47 0d 0a 1a 0a
+signature_ok=True
+ihdr_width=1080
+ihdr_height=2010
+saved_status_name=鲸言鲸语-分享图.png.json.png
+note=app suggested 鲸言鲸语-分享图.png; MainActivity.sanitizeBackupName appends .json; DocumentsUI appends .png for MIME image/png
+watermark_manual_check=PENDING
+watermark_manual_check=PASS (manual visual check: bottom watermark 由鲸言鲸语生成 · 仅统计已授权范围 clearly readable; fixture content rendered completely)
+filename_defect=D-NEW-1: default save filename gets .json appended (app suggested 鲸言鲸语-分享图.png -> picker/file 鲸言鲸语-分享图.png.json.png); root cause MainActivity.sanitizeBackupName unconditionally appends .json (MainActivity.kt:508-514)

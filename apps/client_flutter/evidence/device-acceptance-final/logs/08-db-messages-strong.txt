@@ -1,0 +1,7 @@
+﻿DB=host.sqlite section=messages
+-- messages.summary (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","n":8,"min_seq":1,"max_seq":8}
+-- messages.by_sender (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","sender_id":"Gyj8tMXy0n5KfKTZoHXjVw","n":8}
+-- messages.kinds (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","kind":"text","n":8}
