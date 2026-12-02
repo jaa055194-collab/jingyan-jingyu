@@ -92,7 +92,9 @@ class _ConnectedShell extends ClientRuntime {
         ownerId: owner,
         api: () {
           final live = connection;
-          return live == null ? throw const FormatException('离线') : MomentsApi(live);
+          return live == null
+              ? throw const FormatException('离线')
+              : MomentsApi(live);
         },
         isOnline: () => onlineForRepository && connection != null,
       );
@@ -172,6 +174,29 @@ void main() {
     expect(find.byKey(const Key('moments-open-compose')), findsNothing);
   });
 
+  testWidgets(
+    'a live session without an account-scoped cache keeps the honest unbound gap',
+    (tester) async {
+      final connection = _CannedConnection();
+      addTearDown(connection.close);
+      // The guard that D1 accidentally hit: a usable session but no
+      // account-scoped repository (e.g. an unopenable local cache) must stay an
+      // honest unconnected panel, never a fabricated feed.
+      final model = _ConnectedShell(connection)..offlineMoments = null;
+      await tester.pumpWidget(WhaleChatApp(model: model));
+      await tester.tap(find.text('动态'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('moments-unbound')), findsOneWidget);
+      expect(find.textContaining('当前未连接宿主'), findsOneWidget);
+      expect(find.byKey(const Key('moments-open-compose')), findsNothing);
+      expect(
+        connection.reads,
+        isEmpty,
+        reason: 'the unbound page must not claim host data',
+      );
+    },
+  );
+
   testWidgets('with a live repository the 动态 tab loads the host feed', (
     tester,
   ) async {
@@ -208,7 +233,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('moments-feed')), findsOneWidget);
     expect(find.text('宿主返回的动态正文'), findsOneWidget);
-    expect(connection.reads, hasLength(1), reason: 'offline must not call the host');
+    expect(
+      connection.reads,
+      hasLength(1),
+      reason: 'offline must not call the host',
+    );
   });
 
   for (final interruption in ['logout', 'account', 'session']) {
