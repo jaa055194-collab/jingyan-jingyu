@@ -312,6 +312,21 @@ void main() {
     expect(find.byType(Image), findsNothing);
   });
 
+  testWidgets('a busy shell shows a still notice instead of a spinner', (
+    WidgetTester tester,
+  ) async {
+    final model = _ImageModel()..busy = true;
+    await _pump(tester, model);
+
+    expect(model.openCalls, 0);
+    expect(
+      find.byKey(const Key('message-image-busy-message-image')),
+      findsOneWidget,
+    );
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'an unavailable image shows an honest error and only retries on request',
     (WidgetTester tester) async {
