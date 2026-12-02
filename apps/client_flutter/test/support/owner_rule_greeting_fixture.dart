@@ -270,6 +270,14 @@ Future<void> openGreetingSettings(
   await t.pumpAndSettle();
   await t.tap(find.byTooltip('设置'));
   await t.pumpAndSettle();
+  // The account-level greeting entry sits below the fold in the grouped v3
+  // settings page; build it the way a user scrolls to it.
+  await t.scrollUntilVisible(
+    greetingKey('open-owner-rule-greeting-global'),
+    240,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.pumpAndSettle();
 }
 
 Future<void> openGreetingEditor(WidgetTester t) async {
