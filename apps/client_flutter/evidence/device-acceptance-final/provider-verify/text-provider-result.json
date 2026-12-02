@@ -1,0 +1,10 @@
+{
+ "provider_created": true,
+ "binding_chat": "ok",
+ "owner_reply_status": "completed",
+ "failure_code": null,
+ "reply_text": "你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。",
+ "reply_source": "s2",
+ "sync_message_count": 3,
+ "recorded_tokens": "136"
+}

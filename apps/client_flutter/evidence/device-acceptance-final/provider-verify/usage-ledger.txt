@@ -1,0 +1,10 @@
+== usage_ledger (last 8) ==
+{"request_id": "od_2be9c9ec96c2d1e…", "budget_day": "2026-12-02", "layer": "b1FastBrain", "capability": "chatFast", "input": null, "output": null, "total": null, "unknown": 1}
+{"request_id": "od_2600534e5287215…", "budget_day": "2026-12-02", "layer": "b2DeepChat", "capability": "chat", "input": null, "output": null, "total": null, "unknown": 1}
+{"request_id": "od_471596bc55d5eb3…", "budget_day": "2026-12-02", "layer": "b2DeepChat", "capability": "chat", "input": "76", "output": "60", "total": "136", "unknown": 0}
+== owner_reply_attempts (last 8) ==
+{"source": "pEhEU8BZ16eK", "status": "failed", "failure": "unavailable"}
+{"source": "ZaeXfa0QFsSd", "status": "failed", "failure": "conflict"}
+{"source": "CUlEvBTtzZVu", "status": "failed", "failure": "unavailable"}
+{"source": "ygPv5Yvnm_7D", "status": "failed", "failure": "modelUnavailable"}
+{"source": "oLOrtpjLfOZx", "status": "completed", "failure": null}
