@@ -26,8 +26,9 @@ Environment=HOME=@CACHE_DIR@
 ExecStart=@DART@ run bin/server.dart
 Restart=always
 RestartSec=3
-# bin/server.dart 只监听 SIGINT 调用 host.shutdown()；默认 SIGTERM 会跳过优雅停机。
-KillSignal=SIGINT
+# systemd 停止/重启默认发送 SIGTERM；bin/server.dart 同时处理 SIGINT 与 POSIX
+# SIGTERM，收到后调用 host.shutdown() 优雅停机（关闭监听、收起数据库），
+# 因此这里不需要自定义 KillSignal。TimeoutStopSec 为优雅停机留出时间。
 TimeoutStopSec=30
 # 宿主默认只绑 127.0.0.1；对外由 Caddy/Tailscale 等受信 HTTPS 反代转发。
 LimitNOFILE=65535
