@@ -557,6 +557,27 @@ class ChatPane extends StatefulWidget {
 
 class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
+
+  /// Drives the reversed message list, whose offset zero is the newest edge.
+  /// Without it a reversed list cannot follow a row inserted at that edge: the
+  /// framework keeps the old visible content, so a send stays below the fold.
+  final messageScroll = ScrollController();
+
+  /// How close to the newest edge still counts as "following the chat".
+  static const double _newestEdgeTolerance = 48;
+
+  /// Identity of the list currently rendered; a new identity starts at offset 0.
+  Object? _messageListScope;
+  int _knownMessageCount = 0;
+  String? _knownNewestMessageId;
+  bool _messageListAtNewest = true;
+  bool _revealScheduled = false;
+
+  /// Set by a send from this pane. Kept until the appended row is rendered so
+  /// the user's own message is revealed even from deep history.
+  bool _revealAfterOwnSend = false;
+  bool _ownSendFinished = false;
+
   ModalRoute<dynamic>? _voiceRoute;
   bool _paneActive = true;
   late bool _paneVisible = widget.visible;
@@ -599,6 +620,79 @@ class _ChatPaneState extends State<ChatPane> {
       _paneActive &&
       _paneVisible &&
       (_voiceRoute?.isCurrent ?? true);
+
+  @override
+  void initState() {
+    super.initState();
+    messageScroll.addListener(_onMessageScroll);
+  }
+
+  void _onMessageScroll() {
+    if (!messageScroll.hasClients) return;
+    _messageListAtNewest =
+        messageScroll.offset <= _newestEdgeTolerance;
+  }
+
+  /// Sending from this pane always reveals the appended row once it is built.
+  /// The send future can complete either before or after that frame, so the
+  /// reveal stays armed until the list change is observed (or the send ends
+  /// without one).
+  Future<void> _sendMessage() async {
+    _revealAfterOwnSend = true;
+    _ownSendFinished = false;
+    try {
+      await widget.model.sendMessage();
+    } finally {
+      _ownSendFinished = true;
+    }
+  }
+
+  /// Watches the newest row of the reversed list. A new row inserted at the
+  /// leading edge does not move the viewport by itself, so follow it when the
+  /// user was at the newest edge, when this pane sent the message, or when the
+  /// empty state is replaced by the first row.
+  void _trackMessageList(Object scope, List<ShellMessage> messages) {
+    final newestId = messages.isEmpty ? null : messages.last.id;
+    if (scope != _messageListScope) {
+      // A new list identity (conversation, account or open revision) starts at
+      // offset zero; seed the tracker instead of scrolling a fresh list.
+      _messageListScope = scope;
+      _knownMessageCount = messages.length;
+      _knownNewestMessageId = newestId;
+      _messageListAtNewest = true;
+      _revealAfterOwnSend = false;
+      _ownSendFinished = false;
+      return;
+    }
+    final newestChanged = newestId != _knownNewestMessageId;
+    final firstMessage = messages.isNotEmpty && _knownMessageCount == 0;
+    _knownMessageCount = messages.length;
+    _knownNewestMessageId = newestId;
+    if (!newestChanged) {
+      if (_revealAfterOwnSend && _ownSendFinished) {
+        _revealAfterOwnSend = false;
+        _ownSendFinished = false;
+      }
+      return;
+    }
+    final reveal =
+        messages.isNotEmpty &&
+        (_revealAfterOwnSend || _messageListAtNewest || firstMessage);
+    _revealAfterOwnSend = false;
+    _ownSendFinished = false;
+    if (!reveal || _revealScheduled) return;
+    _revealScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      _revealNewestEdge();
+    });
+  }
+
+  void _revealNewestEdge() {
+    if (!mounted || !messageScroll.hasClients) return;
+    if (messageScroll.offset == 0) return;
+    messageScroll.jumpTo(0);
+  }
 
   void _onFavoriteNavigationChanged() {
     // The shell's Navigator observer reports even a push and pop between
@@ -682,6 +776,9 @@ class _ChatPaneState extends State<ChatPane> {
     _removeNavigationListeners();
     _stopVoice();
     composer.dispose();
+    messageScroll
+      ..removeListener(_onMessageScroll)
+      ..dispose();
     super.dispose();
   }
 
@@ -914,6 +1011,13 @@ class _ChatPaneState extends State<ChatPane> {
     final favoriteViewRevision = _favoriteViewRevision;
     final favoriteAccount = model.connectedAccountId;
     final favoriteSession = model.ownAiSessionContext;
+    _trackMessageList((
+      model,
+      favoriteAccount,
+      favoriteSession,
+      conversationId,
+      widget.openRevision,
+    ), messages);
     bool favoriteViewIsCurrent() =>
         mounted &&
         _paneActive &&
@@ -1147,6 +1251,7 @@ class _ChatPaneState extends State<ChatPane> {
                     conversationId,
                     widget.openRevision,
                   )),
+                  controller: messageScroll,
                   // Offset zero is the newest edge, even for lazily laid-out
                   // history. Invert indices so rows still read oldest to newest.
                   reverse: true,
@@ -1528,7 +1633,7 @@ class _ChatPaneState extends State<ChatPane> {
                             tooltip: '发送',
                             onPressed: model.busy || model.draft.trim().isEmpty
                                 ? null
-                                : model.sendMessage,
+                                : _sendMessage,
                             icon: const Icon(Icons.send),
                           ),
                         ],
