@@ -301,13 +301,27 @@ String _randomToken() {
 /// POSIX permission changes performed in-process through libc.
 ///
 /// `dart:io` can read [FileStat.mode] but cannot change it, and the contract
-/// forbids depending on an external `chmod` process.
+/// forbids depending on an external `chmod` process. Symbols are resolved
+/// lazily; on Windows this class is never constructed (guarded below), so no
+/// libc handle is ever loaded there. Every lookup/allocation/chmod failure
+/// throws instead of silently skipping the permission change: writing a KEK
+/// with unknown file modes must fail closed.
 final class _PosixFileMode {
   _PosixFileMode() {
-    final libc = DynamicLibrary.process();
-    _chmod = libc.lookupFunction<_ChmodNative, _ChmodDart>('chmod');
-    _malloc = libc.lookupFunction<_MallocNative, _MallocDart>('malloc');
-    _release = libc.lookupFunction<_FreeNative, _FreeDart>('free');
+    if (Platform.isWindows) {
+      throw UnsupportedError('POSIX file modes are not available on Windows');
+    }
+    try {
+      final libc = DynamicLibrary.process();
+      _chmod = libc.lookupFunction<_ChmodNative, _ChmodDart>('chmod');
+      _malloc = libc.lookupFunction<_MallocNative, _MallocDart>('malloc');
+      _release = libc.lookupFunction<_FreeNative, _FreeDart>('free');
+    } catch (error) {
+      throw StateError(
+        'POSIX libc chmod/malloc/free lookup failed; refusing to write a KEK '
+        'without confirmed 0600 permissions: $error',
+      );
+    }
   }
 
   late final _ChmodDart _chmod;
