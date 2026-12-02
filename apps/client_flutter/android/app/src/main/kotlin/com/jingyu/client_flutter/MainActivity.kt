@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
@@ -98,6 +99,8 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         }
                     }
                     "getDataDirectory" -> result.success(filesDir.absolutePath)
+                    "getLocalModelDirectory" -> result.success(localModelDirectory().absolutePath)
+                    "getLocalModelFreeSpace" -> result.success(StatFs(localModelDirectory().absolutePath).availableBytes)
                     "getLive2DPreviewDirectory" -> result.success(Live2DZipCache.previewDirectory(cacheDir).absolutePath)
                     "pickLive2DZip" -> pickLive2DZip(result)
                     "readPrivateAiVault", "writePrivateAiVault", "removePrivateAiVault" ->
@@ -304,6 +307,14 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         voiceCallMedia.captureVisionFrame { payload ->
             mainHandler.post { if (!isDestroyed) result.success(payload) }
         }
+    }
+
+    private fun localModelDirectory(): File {
+        val directory = File(noBackupFilesDir, "local-models")
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("Cannot create the local model directory")
+        }
+        return directory
     }
 
     private fun hasPermission(permission: String): Boolean =

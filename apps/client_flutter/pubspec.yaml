@@ -51,6 +51,8 @@ dependencies:
     path: ../../packages/jingyu_street3d_web
   jingyu_street3d_android:
     path: ../../packages/jingyu_street3d_android
+  jingyu_llama_android:
+    path: ../../packages/jingyu_llama_android
 
 dev_dependencies:
   flutter_test:
@@ -76,6 +78,8 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/licenses/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
