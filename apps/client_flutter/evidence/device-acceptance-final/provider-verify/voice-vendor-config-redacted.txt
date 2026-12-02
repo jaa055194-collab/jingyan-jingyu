@@ -1,0 +1,14 @@
+{
+ "apiKey": "<redacted>",
+ "ttsResourceId": "seed-tts-2.0",
+ "asrResourceId": "volc.seedasr.sauc.duration",
+ "ttsEndpoint": "wss://openspeech.bytedance.com/api/v3/tts/bidirection",
+ "asrEndpoint": "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream",
+ "defaultSpeaker": "zh_female_gaolengyujie_uranus_bigtts",
+ "voiceModel": "seed-tts-2.0-standard",
+ "consentRef": "local-owner-doubao-voice",
+ "params": {
+  "format": "mp3",
+  "sample_rate": 24000
+ }
+}

@@ -1,0 +1,9 @@
+--- attempts recent ---
+{"source_message_id":"<redacted-id>","ai_profile_id":"<test-ai-profile>","owner_account_id":"<test-owner-account>","ai_account_id":"<test-ai-account>","conversation_id":"<test-direct-conversation>","grant_revision":1,"request_id":"<redacted-id>","status":"failed","reply_id":null,"safe_failure_code":"unavailable"}
+{"source_message_id":"<redacted-id>","ai_profile_id":"<test-ai-profile>","owner_account_id":"<test-owner-account>","ai_account_id":"<test-ai-account>","conversation_id":"<test-direct-conversation>","grant_revision":1,"request_id":"<redacted-id>","status":"failed","reply_id":null,"safe_failure_code":"modelUnavailable"}
+{"source_message_id":"<redacted-id>","ai_profile_id":"<test-ai-profile>","owner_account_id":"<test-owner-account>","ai_account_id":"<test-ai-account>","conversation_id":"<test-direct-conversation>","grant_revision":1,"request_id":"<redacted-id>","status":"completed","reply_id":"<redacted-id>","safe_failure_code":null}
+--- usage recent ---
+{"owner_id":"<test-owner-account>","ai_id":"<test-ai-profile>","request_id":"<redacted-id>","budget_day":"2026-12-02","offset_minutes":480,"layer":"b2DeepChat","capability":"chat","input_tokens":null,"output_tokens":null,"total_tokens":null,"source_usage_unknown":1}
+{"owner_id":"<test-owner-account>","ai_id":"<test-ai-profile>","request_id":"<redacted-id>","budget_day":"2026-12-02","offset_minutes":480,"layer":"b2DeepChat","capability":"chat","input_tokens":"76","output_tokens":"60","total_tokens":"136","source_usage_unknown":0}
+--- heads ---
+[{"conversation_id":"<test-group-conversation>","seq":9},{"conversation_id":"<test-direct-conversation>","seq":7}]

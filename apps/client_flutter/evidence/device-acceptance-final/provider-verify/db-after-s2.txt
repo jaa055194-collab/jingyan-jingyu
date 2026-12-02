@@ -1,0 +1,11 @@
+DB=host.sqlite section=messages
+-- messages.summary (2)
+{"conversation_id":"<test-direct-conversation>","n":7,"min_seq":1,"max_seq":7}
+{"conversation_id":"<test-group-conversation>","n":9,"min_seq":1,"max_seq":9}
+-- messages.by_sender (3)
+{"conversation_id":"<test-direct-conversation>","sender_id":"<test-owner-account>","n":3}
+{"conversation_id":"<test-direct-conversation>","sender_id":"<test-ai-account>","n":4}
+{"conversation_id":"<test-group-conversation>","sender_id":"<test-owner-account>","n":9}
+-- messages.kinds (2)
+{"conversation_id":"<test-direct-conversation>","kind":"text","n":7}
+{"conversation_id":"<test-group-conversation>","kind":"text","n":9}

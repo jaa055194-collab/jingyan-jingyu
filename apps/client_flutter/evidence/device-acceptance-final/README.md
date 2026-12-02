@@ -14,7 +14,7 @@
 - **CR-04：PASS**（客户端卡片 + 手选 + 三开关 + 宿主持久化；重启后仍在）；**CR-03：PASS（fixture）**，同时发现**新缺陷 D-NEW-1**（分享图文件名被追加 `.json`）。
 - **CR-12 便利贴：SKIPPED**（无中文输入通道）；**S09 群投票：SKIPPED**（时间原因）；S11/S17 为 PASS/CHECK（只验到首帧/断链恢复）。
 - 静音：全程未播放任何声音；Ringer=SILENT（int/ext）、DND=NO_INTERRUPTIONS、可静音流=Muted+0、`media_session` 0 会话；平台钳制流如实记录；**未验证物理可听性**。
-- 状态：本目录不升级任何 AC/CR；§B 仍通过（限定）2 条（AC-02、AC-31）+ 部分 32 条 + 未实现 1 条（AC-12），§C 12 条全部部分，AC-27 仍部分。
+- 状态：本目录不升级任何 AC/CR；§B 仍通过（限定）2 条（AC-02、AC-31）+ 部分 32 条 + 未实现 1 条（AC-12），§C 12 条全部部分，AC-27 仍部分。真实 API 静音补测（§Q.10）也不升级状态：文字宿主侧 PASS/设备触发 FAIL（D-NEW-2）、豆包 TTS/ASR 宿主静音 PASS，Windows 客户端移出范围。
 
 ## 1. 修订与构建身份
 
@@ -37,7 +37,7 @@
 | 宿主 | ticket 本地全新 `host-data`（`tool/init_host.ps1` 初始化；旧演练数据另行归档），`127.0.0.1:18981`，health `{"status":"ok"}`（开始/结束复核） |
 | 连接 | `adb reverse tcp:18981 tcp:18981`（USB 回环）；**非 tailnet/HTTPS**；结束时仍生效 |
 | 采集时间 | 2026-12-02 17:11–18:26（Asia/Shanghai），执行者 `device-runner` |
-| 证据根 | 本目录（选定子集，99 个文件）；ticket 本地全量证据 245 项（含未提交文件） |
+| 证据根 | 主证据（99 个文件）+ `provider-verify/`（25 个文件 + 独立清单）；ticket 本地全量证据 245 项（含未提交文件） |
 
 ## 3. 分场景结果（S00–S19）
 
@@ -159,7 +159,7 @@
 | 最终 APK（不在本目录） | 205,980,024 | `90E6C7E06196D1FA42859DFDE4A317F19BB7F6537EBB791AF9BDE6F3B3FC0916` |
 
 - 截图均为 1176×2400 PNG（设备物理像素；`13-share-save-picker-crop.png` 为 1176×195 的裁剪图）。
-- `ui/` 为与截图同名的 `uiautomator` dump（仅关键页；全量 dump 在 ticket 本地）。
+- `ui/` 为与截图同名的 `uiautomator` dump（仅关键页；全量 dump 在 ticket 本地）。`provider-verify/` 有独立清单 `sha256-provider-verify.txt`（25 项），主清单 `sha256-list.txt`（98 项）不含补测文件，两者分开核对。
 
 ## 10. 隐私与脱敏说明
 
@@ -169,10 +169,19 @@
   2. `logs/19-db-final-summary.txt`：移除含主机名/设备名的 `device` 段，管理员账号 ID 替换为 `<admin-account-id>`；`logs/01-db-accounts.txt`、`logs/03-db-accounts-retry.txt`、`logs/03-s04-ai-account.log`、`logs/17-offline-persistence.log` 的 `device_name`（非 <redacted-device>）替换为 `<redacted-device>`、管理员账号 ID 替换为 `<admin-account-id>`；
   3. `screens/13-share-save-picker-crop.png`：系统保存器整屏截图会显示设备下载目录里其它 App 的文件（隐私），
      故只裁剪底部**文件名栏**（`鲸言鲸语-分享图.png.js…` + 保存按钮）；原图保留在 ticket 本地。
-- 未提交含邀请码的表单截图/uidump；S01 只提交注册成功后的形象/shell 页（账号 ID 可见，非凭据）。
+- 未提交含邀请码的表单截图/uidump；S01 只提交注册成功后的形象/shell 页（账号 ID 可见，非凭据）。`provider-verify/` 的 `text-provider-config.txt` / `voice-vendor-config-redacted.txt` 中 key 均为 `<redacted>`，无密钥。
 - ticket 本地保留全量证据与 `sha256-all.txt`（245 项，含未提交文件）；本目录清单只覆盖已提交文件。
 
-## 11. 诚实声明
+## 11. 真实文字/语音 API 静音补测（§Q.10）
+
+补测时间 2026-12-02 19:20–19:55，证据在 `provider-verify/`（独立清单 `sha256-provider-verify.txt`），摘要：
+
+- 文字真实 provider（`https://api.hcnsec.cn/v1`，model `auto`）：**宿主侧 PASS**（`completed`、`source=s2`、136 tokens），该回复在真机 canonical 聊天 seq3 可见（`device-text-before-send.png`）；设备触发的两次 S2 发送均 FAIL（上游 channel 抖动 + 用量对账保护），记录为 **D-NEW-2（未修复产品风险）**；上游曾返回 HTTP 500 `No available channel for model sensenova-6.8-flash-lite under group auto`。
+- 豆包 TTS/ASR：**宿主侧静音 PASS**（TTS 96,516 B WAV / 3,013 ms / SHA-256 `75c4076e…`；ASR 转写匹配）；未播放、未验真机音频输出/AEC；客户端音色工作台仅截图（`device-voice-settings.png`），未点朗读/试听。
+- 全程未播放声音；密钥仅环境变量注入，证据无 key。设备侧失败/超时证据：`device-text-reply.png`（红色 `TimeoutException after 0:00:15`）、`device-text-s2-reply.png`。
+- Windows 客户端已由需求方删除、不再纳入验收范围（Windows 仅作为宿主）；D-NEW-2 只记录、未修改产品代码。
+
+## 12. 诚实声明
 
 本 README 及其证据**仅代表**最终构建（tree `f09ff8a5…`）在单台 HUAWEI <redacted-device>/Android 12 上的真机实测结果，
 **不代表** AC-01～35 / CR-01～12 全产品验收，也不改变 `docs/acceptance.md` 中任何“部分/未实现”状态。
