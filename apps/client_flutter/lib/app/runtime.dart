@@ -3536,9 +3536,41 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _chatEntered = true;
     notifyListeners();
   });
+
+  /// 首次设置的「选择你的形象」：向宿主登记初始形象并启用它。
+  ///
+  /// onboarding 的 characterId（whale/fox/cat）是稳定的 VRM 模型引用，产品默认
+  /// 轨道是 VRM（FR-38）。登记成功后才用宿主返回的 profileRev 启用，不在本地
+  /// 伪造已启用状态，也不在这里标记世界设置完成。
   @override
   Future<void> chooseCharacter(String characterId) => _run(() async {
-    throw const HttpException('宿主人物创建接口尚未提供，无法保存形象');
+    if (!authenticated || _sessionRejected || locked) {
+      throw const FormatException('请先解锁应用并连接宿主登录');
+    }
+    final session = connection;
+    if (session == null || !_online || _switching) {
+      throw const FormatException('请先连接宿主并保持在线，再设置形象');
+    }
+    final generation = _generation;
+    final api = WorldApi(session);
+    try {
+      final profile = await api.createAvatar(kind: 'vrm', modelId: characterId);
+      // A lock, logout or account switch during the create must not enable the
+      // avatar on a session that no longer owns it.
+      if (!_current(generation) ||
+          !identical(connection, session) ||
+          locked ||
+          _sessionRejected ||
+          !_online) {
+        return;
+      }
+      await api.enableAvatar(
+        avatarId: profile.avatarId,
+        expectedRevision: profile.profileRev,
+      );
+    } on HostRequestException catch (error) {
+      throw FormatException('形象设置失败：${error.failure.message}');
+    }
   });
   @override
   Future<void> generateRoom(String preset) => _run(() async {
@@ -4372,7 +4404,39 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _draft = '';
       notifyListeners();
     }
-    if (_online && !locked) await sessionShell.flush();
+    if (_online && !locked) {
+      final report = await sessionShell.flush();
+      // A successful submit only acknowledges the send; the canonical row is
+      // merged locally by a history sync. Read this conversation right away so
+      // the just-sent row is present before the send returns, instead of
+      // waiting for the periodic refresh. The chat follows that row itself; a
+      // failed read is retried by the next refresh and must not turn an
+      // accepted send into a visible error.
+      if (report.remaining == 0 &&
+          _current(generation) &&
+          identical(shell, sessionShell) &&
+          _selected == selected &&
+          _online &&
+          !locked &&
+          connection != null) {
+        try {
+          await _syncConversation(
+            connection!,
+            sessionShell,
+            SyncRequestFrame(
+              id: 'send-${sessionShell.lastSeqFor(selected)}',
+              at: DateTime.now().toUtc(),
+              conversationId: selected,
+              afterSeq: sessionShell.lastSeqFor(selected),
+            ),
+            generation,
+            _historySyncEpoch,
+          );
+        } catch (_) {
+          // The send stays accepted; the next refresh retries the read.
+        }
+      }
+    }
   });
 
   /// Puts the text of a send that did not complete back into an empty

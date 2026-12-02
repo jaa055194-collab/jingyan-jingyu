@@ -217,7 +217,6 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         if (pendingFileResult != null || pendingBackupResult != null) {
                             result.error("busy", "A file dialog is already open", null)
                         } else {
-                            val suggestedName = sanitizeBackupName(call.argument<String>("suggestedName"))
                             val bytes = call.argument<ByteArray>("bytes")
                             val maxBytes = call.argument<Int>("maxBytes")
                             // Optional destination type: backup callers keep JSON, the
@@ -229,7 +228,13 @@ private const val REQUEST_RECORD_AUDIO = 1203
                             } else {
                                 null
                             }
-                            if (suggestedName == null || bytes == null || bytes.isEmpty() || maxBytes == null || maxBytes <= 0 || maxBytes > MAX_BACKUP_BYTES || mime == null) {
+                            // The title must end with the destination type's own extension.
+                            // Otherwise the provider appends a second one (the share image
+                            // used to save as "鲸言鲸语-分享图.png.json.png").
+                            val suggestedName = mime?.let {
+                                SaveFileName.sanitize(call.argument<String>("suggestedName"), it)
+                            }
+                            if (mime == null || suggestedName == null || bytes == null || bytes.isEmpty() || maxBytes == null || maxBytes <= 0 || maxBytes > MAX_BACKUP_BYTES) {
                                 result.error("invalid_arguments", "Backup name, bytes, a valid mime and a valid limit are required", null)
                             } else if (bytes.size > maxBytes) {
                                 result.error("invalid_arguments", "Backup exceeds the requested byte limit", null)
@@ -503,15 +508,6 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         val cleaned = basename.filter { it.code >= 32 && it.code != 127 }.trim()
         if (cleaned.isEmpty() || cleaned.length > 200) return null
         return cleaned
-    }
-
-    private fun sanitizeBackupName(raw: String?): String? {
-        val base = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val basename = base.substringAfterLast('/').substringAfterLast('\\').trim()
-        val cleaned = basename.filter { it.code >= 32 && it.code != 127 }.trim().trimStart('.')
-        if (cleaned.isEmpty()) return null
-        val withExtension = if (cleaned.endsWith(".json", ignoreCase = true)) cleaned else "$cleaned.json"
-        return if (withExtension.length <= 100) withExtension else withExtension.take(95) + ".json"
     }
 
     private fun copyPickedFile(uri: Uri): File {
