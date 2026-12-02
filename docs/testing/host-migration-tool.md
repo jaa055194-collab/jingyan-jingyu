@@ -326,5 +326,40 @@ dart test test/migration
   非空目标拒绝、错口令/坏包/错 KEK 的退出码、`--online` 与停机导出的 WAL 规则、
   POSIX 0600/0700 权限（Linux CI）。
 
-实测命令与结果见交付说明（PR 描述）；`apps/host/test/migration/` 下测试是唯一
-可复现证据。
+实测命令与结果见 §11.1；`apps/host/test/migration/` 下测试是唯一可复现证据。
+
+### 11.1 生产备份副本实测（2026-12-03，Windows x64）
+
+源：工单目录 `backups/prod-20261203-001022`（生产在线备份的**只读副本**，
+`host.sqlite-wal` 为 0 字节，因此走默认停机快照路径；生产目录本身未被写入）。
+全程使用随机生成的一次性口令文件，口令不写入仓库/日志。
+
+```powershell
+dart run tool/host_migrate.dart export --data-dir backups/prod-20261203-001022 `
+  --out tmp-migrate/prod-drill.jyhostpkg --passphrase-file tmp-migrate/passphrase.txt
+dart run tool/host_migrate.dart verify --package tmp-migrate/prod-drill.jyhostpkg --passphrase-file tmp-migrate/passphrase.txt
+dart run tool/host_migrate.dart drill  --package tmp-migrate/prod-drill.jyhostpkg --work-dir tmp-migrate/drill --passphrase-file tmp-migrate/passphrase.txt
+dart run tool/host_migrate.dart import --package tmp-migrate/prod-drill.jyhostpkg --data-dir tmp-migrate/restored/host-data --passphrase-file tmp-migrate/passphrase.txt
+```
+
+实测结果（退出码均为 0）：
+
+- `export`：52 个成员（`host.sqlite` + 49 个 media + `host.env` + `kek.bin`；
+  源副本无 `voice-vendor.json`，故不生成空文件），payload **8,398,107 字节**；
+  DB `integrity_check=ok`，schema_version=1206，migrations=86，
+  account=13、device=9、messages=1063、attachments=49、key_store=1；
+  包 SHA-256 `48aaf8524307256acf03d1605a906759d8813eb69e54538cf0362299ae70af13`，
+  `.sha256` 旁文件生成。
+- `verify`：`sidecar=ok`，52 个成员 / 8,398,107 字节，DB 完整性/计数同上。
+- `drill`：probe `integrity=ok key_store=ok message_body=ok`，计数 13/9/1063/49，
+  schema_version=1206，migrations=86；解包目录保留供检查，目录内**无** `kek.bin`。
+- `import`：目标目录新建成功，`kek=platform_protected`（目标机 DPAPI），
+  probe 与 drill 相同；目标 `host.sqlite` 的 SHA-256 与源副本完全一致
+  （`52C750E0316B9F662673A3656C87F8533108A0570EDDAF3FA5C5AA391915CE96`），
+  49 个 media 文件逐一 SHA-256 一致，目标目录无 `kek.bin`、无 `-wal`/`-shm`；
+  另用 `readKekFile('<target>/host.sqlite.kek')` + `AesGcmColumnCipher` 复核：
+  目标机 KEK 可解开 `wrapped_dek`，DEK 可解开一条真实消息正文。
+- 说明：本次真实副本只有 `host.env`，没有 `voice-vendor.json`；生产数据目录本身
+  未被本工具读写。`--online` 在线导出与非空 WAL 拒绝逻辑由运行中 WAL 夹具测试
+  覆盖，未直接对运行中的生产宿主执行导出。
+
