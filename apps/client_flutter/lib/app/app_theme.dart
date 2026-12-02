@@ -5,11 +5,11 @@ import '../ui/jy_palette.dart';
 import '../ui/jy_tokens.dart';
 import '../ui/jy_typography.dart';
 
-/// 品牌强调色：浅色调色板的 signal（MASTER.md 第 4 节）。
+/// 品牌强调色：v3 浅色调色板的 signal（松绿，见 [JyPalette.light]）。
 ///
 /// 主题不再从种子色推导，[buildAppTheme] 直接用 [JyPalette.dark] 或
 /// [JyPalette.light]；这个常量只留给需要一个与亮度无关的强调色的地方。
-const Color appAccentSeed = Color(0xFF0B6BD3);
+const Color appAccentSeed = Color(0xFF146C60);
 
 /// 第 4 节的 ColorScheme 映射，见 [JyPalette.toColorScheme]。
 ColorScheme appColorScheme(Brightness brightness) =>
