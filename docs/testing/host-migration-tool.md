@@ -27,8 +27,8 @@ dart run tool/host_migrate.dart --help
 
 # 生产备份（宿主运行时必须 --online；建议由 systemd timer 调用）
 dart run tool/host_migrate.dart export `
-  --data-dir C:\jyqa-c0208b7\host-data `
-  --out D:\jingyu-host-backups\encrypted-20261203.jyhostpkg `
+  --data-dir C:\path\to\jingyu\host-data `
+  --out D:\backups\encrypted-20261203.jyhostpkg `
   --online `
   --passphrase-file C:\secrets\migration-passphrase.txt
 
