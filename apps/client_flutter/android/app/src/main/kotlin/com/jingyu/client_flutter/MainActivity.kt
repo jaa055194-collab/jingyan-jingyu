@@ -34,6 +34,9 @@ private const val REQUEST_RECORD_AUDIO = 1203
         private const val REQUEST_VOICE_RECORD = 1301
         private const val PICK_LIVE2D_ZIP_REQUEST = 1401
         private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
+        // Destination type for the explicit local file save. Backups stay JSON;
+        // the creative share image overrides it with image/png.
+        private const val DEFAULT_SAVE_MIME = "application/json"
         // Serialize read/replace/delete across Activity recreation, including
         // Keystore key creation. Tasks access app-private storage only.
         private val privateAiVaultExecutor = Executors.newSingleThreadExecutor()
@@ -217,8 +220,17 @@ private const val REQUEST_RECORD_AUDIO = 1203
                             val suggestedName = sanitizeBackupName(call.argument<String>("suggestedName"))
                             val bytes = call.argument<ByteArray>("bytes")
                             val maxBytes = call.argument<Int>("maxBytes")
-                            if (suggestedName == null || bytes == null || bytes.isEmpty() || maxBytes == null || maxBytes <= 0 || maxBytes > MAX_BACKUP_BYTES) {
-                                result.error("invalid_arguments", "Backup name, bytes and a valid limit are required", null)
+                            // Optional destination type: backup callers keep JSON, the
+                            // creative share image asks for PNG. Anything else is rejected
+                            // instead of being handed to the document picker.
+                            val requestedMime = call.argument<String>("mime") ?: DEFAULT_SAVE_MIME
+                            val mime = if (requestedMime == "application/json" || requestedMime == "image/png") {
+                                requestedMime
+                            } else {
+                                null
+                            }
+                            if (suggestedName == null || bytes == null || bytes.isEmpty() || maxBytes == null || maxBytes <= 0 || maxBytes > MAX_BACKUP_BYTES || mime == null) {
+                                result.error("invalid_arguments", "Backup name, bytes, a valid mime and a valid limit are required", null)
                             } else if (bytes.size > maxBytes) {
                                 result.error("invalid_arguments", "Backup exceeds the requested byte limit", null)
                             } else {
@@ -227,7 +239,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
                                 pendingBackupName = suggestedName
                                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                     addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "application/json"
+                                    type = mime
                                     putExtra(Intent.EXTRA_TITLE, suggestedName)
                                 }
                                 try {

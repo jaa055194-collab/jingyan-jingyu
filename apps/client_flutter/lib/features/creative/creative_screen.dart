@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
 import '../../net/creative_api.dart';
+import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import 'creative_report_detail.dart';
 
@@ -20,6 +23,7 @@ class CreativeScreen extends StatefulWidget {
     this.loadRadio,
     this.sessionContext,
     this.sessionChanges,
+    this.saveShareImage,
   });
 
   /// Host-backed readers. [CreativeApi.listReports] / [CreativeApi.listRadio]
@@ -32,6 +36,11 @@ class CreativeScreen extends StatefulWidget {
   /// the previously loaded data.
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
+
+  /// Explicit local save boundary for the report share PNG (CR-03 / REQ-118).
+  /// Wired by the shell to [NativePlatform.saveImageFile]; tests inject a fake.
+  /// Null hides the share action instead of pretending the client can save.
+  final Future<PlatformSavedFile?> Function(Uint8List bytes)? saveShareImage;
 
   @override
   State<CreativeScreen> createState() => _CreativeScreenState();
@@ -447,7 +456,15 @@ class _CreativeScreenState extends State<CreativeScreen> {
                   curve: JyCurves.enter,
                   reverseCurve: JyCurves.exit,
                 ),
-          children: [CreativeReportDetail(report: report)],
+          children: [
+            CreativeReportDetail(
+              report: report,
+              aiId: summary.aiId,
+              saveShareImage: widget.saveShareImage,
+              sessionChanges: _sessionChanges,
+              sessionActive: () => _sessionMatches,
+            ),
+          ],
         ),
       ),
     );

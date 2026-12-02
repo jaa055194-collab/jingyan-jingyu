@@ -622,11 +622,19 @@ class SettingsScreen extends StatelessWidget {
           }
           final activeRuntime = runtime;
           final api = CreativeApi(connection);
+          final platform = NativePlatform();
           return Scaffold(
             appBar: AppBar(title: const Text(title)),
             body: CreativeScreen(
               loadReports: api.listReports,
               loadRadio: api.listRadio,
+              // CR-03 / REQ-118: save the rendered share card as a real PNG
+              // through the same explicit destination picker as backups. This
+              // is a local file save, not a moments/OS share intent.
+              saveShareImage: (bytes) => platform.saveImageFile(
+                suggestedName: '鲸言鲸语-分享图.png',
+                bytes: bytes,
+              ),
               sessionChanges: activeRuntime,
               sessionContext: () {
                 final epoch = activeRuntime.ownAiSessionContext;
