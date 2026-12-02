@@ -331,6 +331,13 @@ install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$CACHE_DIR/pub"
 install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$BACKUP_DIR"
 install -d -m 0750 -o root -g root "$ENV_DIR"
 
+STEP="校验运行用户可执行 dart"
+if ! run_as_user env HOME="$CACHE_DIR" "$DART_BIN" --version >/dev/null 2>&1; then
+  fail "运行用户 $SERVICE_USER 无法执行 $DART_BIN。
+  请把 Dart SDK 安装到系统路径（如 /usr/lib/dart-sdk，755）或用 --dart 指定该用户可执行的绝对路径。"
+fi
+log "运行用户可执行 dart：$DART_BIN"
+
 # ---- 复制程序 ----
 STEP="复制宿主程序"
 copy_tree() {
