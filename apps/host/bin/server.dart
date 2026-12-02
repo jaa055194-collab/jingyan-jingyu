@@ -44,11 +44,21 @@ Future<void> main() async {
     'jingyu host ${config.hostVersion} listening on ${config.bindAddress}:${config.port}',
   );
 
-  ProcessSignal.sigint.watch().listen((_) async {
+  var shuttingDown = false;
+  Future<void> shutdown() async {
+    if (shuttingDown) return;
+    shuttingDown = true;
     await server.close();
     await host.shutdown();
     exit(0);
-  });
+  }
+
+  ProcessSignal.sigint.watch().listen((_) => shutdown());
+  if (!Platform.isWindows) {
+    // systemd sends SIGTERM on stop by default; `ProcessSignal.sigterm.watch`
+    // is not implemented on Windows, so only register it on POSIX.
+    ProcessSignal.sigterm.watch().listen((_) => shutdown());
+  }
 
   await serve(server, host.pipeline, voiceStreams: host.voiceStreams);
 }
