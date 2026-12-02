@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:client_flutter/app/app_theme.dart';
+import 'package:client_flutter/features/group_tools/group_album_screen.dart';
+import 'package:client_flutter/net/group_media_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,6 +54,44 @@ Widget _consentDialog() => AlertDialog(
     FilledButton(onPressed: () {}, child: const Text('允许')),
   ],
 );
+
+const _pngBytes = <int>[
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, //
+  0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, //
+  0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0, //
+  1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130, //
+];
+
+GroupAlbumItem _albumItem() => GroupAlbumItem(
+  id: 'album-1',
+  conversationId: 'group-1',
+  uploaderId: 'me',
+  attachmentId: 'attachment-1',
+  createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+  mime: 'image/png',
+  size: _pngBytes.length,
+);
+
+/// Opens the real group album screen and its full-screen photo viewer.
+Future<void> _pumpAlbumViewer(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(Brightness.light),
+      home: GroupAlbumScreen(
+        conversationId: 'group-1',
+        myAccountId: 'me',
+        loadItems: () async => <GroupAlbumItem>[_albumItem()],
+        readImage: (String itemId) async => Uint8List.fromList(_pngBytes),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('album-item-album-1')));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   test('the theme carries the shared dialog size and insets', () {
@@ -132,4 +174,31 @@ void main() {
     expect(scrollable.position.pixels, greaterThan(0));
     expect(tester.takeException(), isNull);
   });
+
+  for (final Size size in const <Size>[Size(390, 844), Size(1280, 960)]) {
+    testWidgets('the album photo viewer keeps the full viewport at '
+        '${size.width.toInt()}x${size.height.toInt()}', (
+      WidgetTester tester,
+    ) async {
+      await _pumpAlbumViewer(tester, size);
+
+      expect(find.byKey(const Key('album-fullscreen')), findsOneWidget);
+      final Finder surface = find.descendant(
+        of: find.byKey(const Key('album-fullscreen')),
+        matching: find.byWidgetPredicate(
+          (Widget widget) =>
+              widget is Material && widget.type == MaterialType.card,
+        ),
+      );
+      expect(surface, findsOneWidget);
+      final Rect rect = tester.getRect(surface);
+      // The full-bleed image viewer ignores the shared text-dialog cap.
+      expect(rect.width, closeTo(size.width, 1));
+      expect(rect.height, closeTo(size.height, 1));
+      expect(rect.left, closeTo(0, 1));
+      expect(rect.top, closeTo(0, 1));
+      expect(find.byKey(const Key('album-fullscreen-close')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
