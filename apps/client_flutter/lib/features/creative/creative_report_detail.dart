@@ -31,27 +31,44 @@ class CreativeReportDetail extends StatelessWidget {
         .map((scope) => _scopeLabels[scope] ?? scope)
         .toList();
     final busiestDay = report.busiestDay;
+    // CR-03 annual Wrapped line: the most frequent common topic. The first
+    // maximum wins, so equal counts keep the host's own order.
+    final CreativeTopicCount? topTopic =
+        report.kind == 'annual' && report.commonTopics.isNotEmpty
+        ? report.commonTopics.reduce(
+            (best, topic) => topic.count > best.count ? topic : best,
+          )
+        : null;
 
-    Widget section(String label, Widget body) => Padding(
-      padding: const EdgeInsets.only(top: JySpace.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              label,
-              style: text.labelMedium?.copyWith(
-                color: palette.text2,
-                fontWeight: FontWeight.w600,
+    // Each section enters with the already-specified JyEntrance stagger
+    // (JyDurations.stagger, 30ms); reduced motion is handled by the component.
+    var entranceIndex = 0;
+    Widget section(String label, Widget body) {
+      final index = entranceIndex++;
+      return JyEntrance(
+        index: index,
+        child: Padding(
+          padding: const EdgeInsets.only(top: JySpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  label,
+                  style: text.labelMedium?.copyWith(
+                    color: palette.text2,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: JySpace.xs),
+              body,
+            ],
           ),
-          const SizedBox(height: JySpace.xs),
-          body,
-        ],
-      ),
-    );
+        ),
+      );
+    }
 
     Widget pill(String value) => Container(
       decoration: ShapeDecoration(
@@ -151,6 +168,14 @@ class CreativeReportDetail extends StatelessWidget {
                     style: text.bodyMedium?.copyWith(color: palette.text1),
                   ),
                 ),
+                if (topTopic != null)
+                  section(
+                    '最高频话题',
+                    Text(
+                      '${topTopic.label}（${topTopic.count} 次）',
+                      style: text.bodyMedium?.copyWith(color: palette.text1),
+                    ),
+                  ),
                 section(
                   '年度里程碑',
                   report.milestones.isEmpty
