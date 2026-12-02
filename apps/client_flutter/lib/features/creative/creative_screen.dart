@@ -198,6 +198,9 @@ class _CreativeScreenState extends State<CreativeScreen> {
                       ),
                     ),
                     JyPressable(
+                      // No pressed feedback while the button itself is disabled
+                      // (unbound host or a load already in flight).
+                      enabled: bound && !_loading,
                       borderRadius: BorderRadius.circular(JyRadius.md),
                       child: TextButton.icon(
                         key: const Key('creative-refresh'),
@@ -252,14 +255,17 @@ class _CreativeScreenState extends State<CreativeScreen> {
             icon: Icons.cloud_off_rounded,
             title: '没能读取动态',
             detail: '读取失败，请稍后重试；不会自动重试。',
-            action: FilledButton.tonal(
-              key: const Key('creative-retry'),
-              style: FilledButton.styleFrom(
-                backgroundColor: palette.signalSoft,
-                foregroundColor: palette.onSignalSoft,
+            action: JyPressable(
+              borderRadius: BorderRadius.circular(JyRadius.md),
+              child: FilledButton.tonal(
+                key: const Key('creative-retry'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.signalSoft,
+                  foregroundColor: palette.onSignalSoft,
+                ),
+                onPressed: _load,
+                child: const Text('手动重试'),
               ),
-              onPressed: _load,
-              child: const Text('手动重试'),
             ),
           ),
         ),
@@ -421,6 +427,7 @@ class _CreativeScreenState extends State<CreativeScreen> {
     }
     final id = '${summary.aiId}|${summary.kind}|${summary.periodKey}';
     final expanded = _expanded.contains(id);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return JyPressable(
       borderRadius: BorderRadius.circular(JyRadius.lg),
       child: JySlab(
@@ -433,11 +440,13 @@ class _CreativeScreenState extends State<CreativeScreen> {
           trailing: JyChevron(expanded: expanded),
           onExpansionChanged: (open) =>
               setState(() => open ? _expanded.add(id) : _expanded.remove(id)),
-          expansionAnimationStyle: AnimationStyle(
-            duration: JyMotion.of(context, JyDurations.standard),
-            curve: JyCurves.enter,
-            reverseCurve: JyCurves.exit,
-          ),
+          expansionAnimationStyle: reduceMotion
+              ? AnimationStyle.noAnimation
+              : AnimationStyle(
+                  duration: JyMotion.of(context, JyDurations.standard),
+                  curve: JyCurves.enter,
+                  reverseCurve: JyCurves.exit,
+                ),
           children: [CreativeReportDetail(report: report)],
         ),
       ),
@@ -468,9 +477,17 @@ class _CreativeScreenState extends State<CreativeScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '音色 ${_clip(episode.voiceId)} · '
+            // Only the host flag: whether the host marks the audio reference
+            // playable offline. It says nothing about this client's abilities.
+            '音色 ${_clip(episode.voiceId)} · 宿主标记：'
             '${episode.playableOffline ? '可离线播放' : '在线播放'}',
             style: text.bodyMedium?.copyWith(color: palette.text2),
+          ),
+          Text(
+            // This client reads metadata and the script only: there is no
+            // audio download, cache or playback here, whichever host flag.
+            '本端不提供音频下载、缓存或播放。',
+            style: text.bodySmall?.copyWith(color: palette.text3),
           ),
           Text(
             _clip(episode.script.text),
