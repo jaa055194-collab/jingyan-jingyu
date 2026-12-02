@@ -1,0 +1,118 @@
+﻿
+- STREAM_VOICE_CALL:
+   Muted: false
+   streamVolume:15
+- STREAM_SYSTEM:
+   Muted: true
+   streamVolume:0
+- STREAM_RING:
+   Muted: true
+   streamVolume:0
+- STREAM_MUSIC:
+   Muted: true
+   streamVolume:0
+- STREAM_ALARM:
+   Muted: true
+   streamVolume:0
+- STREAM_NOTIFICATION:
+   Muted: true
+   streamVolume:0
+   Muted: false
+   streamVolume:12
+- STREAM_SYSTEM_ENFORCED:
+   Muted: true
+   streamVolume:0
+- STREAM_DTMF:
+   Muted: true
+   streamVolume:0
+- STREAM_TTS:
+   Muted: false
+   streamVolume:6
+   Muted: true
+   streamVolume:0
+   Muted: true
+   streamVolume:0
+   Muted: false
+   streamVolume:5
+- VOLUME GROUP AUDIO_STREAM_ALARM:
+- VOLUME GROUP AUDIO_STREAM_DTMF:
+- VOLUME GROUP AUDIO_STREAM_MUSIC:
+- VOLUME GROUP AUDIO_STREAM_NOTIFICATION:
+- VOLUME GROUP AUDIO_STREAM_RING:
+- VOLUME GROUP AUDIO_STREAM_SYSTEM:
+- VOLUME GROUP AUDIO_STREAM_TTS:
+- VOLUME GROUP AUDIO_STREAM_VOICE_CALL:
+Ringer mode: 
+- mode (internal) = SILENT
+- mode (external) = SILENT
+- zen mode:ZEN_MODE_NO_INTERRUPTIONS
+- ringer mode affected streams = 0x9be (STREAM_SYSTEM,STREAM_RING,STREAM_MUSIC,STREAM_ALARM,STREAM_NOTIFICATION,STREAM_
+SYSTEM_ENFORCED,STREAM_DTMF,STREAM_ASSISTANT)
+- ringer mode muted streams = 0x9be (STREAM_SYSTEM,STREAM_RING,STREAM_MUSIC,STREAM_ALARM,STREAM_NOTIFICATION,STREAM_SYS
+TEM_ENFORCED,STREAM_DTMF,STREAM_ASSISTANT)
+12-01 09:35:15:554 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 09:35:15:623 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:32:58:673 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:32:59:064 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:32:59:129 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:32:59:194 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:32:59:263 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:44:20:519 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:44:20:791 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:44:20:851 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 11:44:20:921 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 15:05:36:845 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 15:05:37:387 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 15:05:37:488 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:04:56:739 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:04:57:041 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:04:57:112 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:04:57:173 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:30:54:012 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:30:54:304 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-01 17:30:54:372 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-02 12:43:33:958 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-02 12:43:34:319 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-02 12:43:34:386 adjustSuggestedStreamVolume(sugg:USE_DEFAULT_STREAM_TYPE dir:ADJUST_LOWER flags:0x1011) from android
+/android uid:1000
+12-02 16:00:43:423 setStreamVolume(stream:STREAM_SYSTEM index:0 flags:0x0) from com.android.server.media
+12-02 16:00:43:667 setStreamVolume(stream:STREAM_RING index:0 flags:0x0) from com.android.server.media
+12-02 16:00:43:864 setStreamVolume(stream:STREAM_MUSIC index:0 flags:0x0) from com.android.server.media
+12-02 16:00:44:275 setStreamVolume(stream:STREAM_NOTIFICATION index:0 flags:0x0) from com.android.server.media
+12-02 16:00:44:661 setStreamVolume(stream:STREAM_SYSTEM_ENFORCED index:0 flags:0x0) from com.android.server.media
+12-02 16:00:44:887 setStreamVolume(stream:STREAM_DTMF index:0 flags:0x0) from com.android.server.media
+12-02 16:03:54:868 setStreamVolume(stream:STREAM_VOICE_CALL index:1 flags:0x0) from com.android.server.media
+12-02 16:03:55:205 setStreamVolume(stream:STREAM_ALARM index:1 flags:0x0) from com.android.server.media
+12-02 16:03:55:556 setStreamVolume(stream:STREAM_TTS index:1 flags:0x0) from com.android.server.media
+12-02 16:04:32:837 setStreamVolume(stream:STREAM_ALARM index:1 flags:0x0) from com.android.server.media
+12-02 16:04:33:009 setStreamVolume(stream:STREAM_ALARM index:5 flags:0x0) from com.android.server.media
+12-02 16:04:33:194 setStreamVolume(stream:STREAM_VOICE_CALL index:1 flags:0x0) from com.android.server.media
+12-02 16:04:33:363 setStreamVolume(stream:STREAM_BLUETOOTH_SCO index:1 flags:0x0) from com.android.server.media
+12-02 16:04:33:526 setStreamVolume(stream:STREAM_TTS index:1 flags:0x0) from com.android.server.media
+12-02 16:04:56:467 setStreamVolume(stream:STREAM_ALARM index:1 flags:0x0) from com.android.server.media
+12-02 16:04:56:723 setStreamVolume(stream:STREAM_VOICE_CALL index:1 flags:0x0) from com.android.server.media
+
+

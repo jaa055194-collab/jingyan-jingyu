@@ -1,0 +1,11 @@
+﻿DB=host.sqlite section=messages
+-- messages.summary (2)
+{"conversation_id":"N23greivn-Zgr2aXHjPVtkAs","n":5,"min_seq":1,"max_seq":5}
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","n":9,"min_seq":1,"max_seq":9}
+-- messages.by_sender (3)
+{"conversation_id":"N23greivn-Zgr2aXHjPVtkAs","sender_id":"Gyj8tMXy0n5KfKTZoHXjVw","n":2}
+{"conversation_id":"N23greivn-Zgr2aXHjPVtkAs","sender_id":"bfrcg28pq8dH6YQdpgBX3Q","n":3}
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","sender_id":"Gyj8tMXy0n5KfKTZoHXjVw","n":9}
+-- messages.kinds (2)
+{"conversation_id":"N23greivn-Zgr2aXHjPVtkAs","kind":"text","n":5}
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","kind":"text","n":9}

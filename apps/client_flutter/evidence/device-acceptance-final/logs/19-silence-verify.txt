@@ -1,0 +1,14 @@
+﻿== S19 silence verification 2026-12-02 18:17:52 ==
+- mode (internal) = SILENT
+- mode (external) = SILENT
+- zen mode:ZEN_MODE_NO_INTERRUPTIONS
+STREAM_VOICE_CALL muted=false volume=
+STREAM_SYSTEM muted=true volume=
+STREAM_RING muted=true volume=
+STREAM_MUSIC muted=true volume=
+STREAM_ALARM muted=true volume=
+STREAM_NOTIFICATION muted=true volume=
+STREAM_SYSTEM_ENFORCED muted=true volume=
+STREAM_DTMF muted=true volume=
+STREAM_TTS muted=false volume=
+Sessions Stack - have 0 sessions:

@@ -1,0 +1,6 @@
+﻿DB=host.sqlite section=mood
+-- mood_settings (1)
+{"owner_account_id":"Gyj8tMXy0n5KfKTZoHXjVw","ai_account_id":"bfrcg28pq8dH6YQdpgBX3Q","enabled":1,"allow_inferred":1,"allow_care":1,"updated_at":"2026-12-02T09:36:37.135987Z"}
+-- mood_entries (1)
+{"owner_account_id":"Gyj8tMXy0n5KfKTZoHXjVw","ai_account_id":"bfrcg28pq8dH6YQdpgBX3Q","day_key":"2026-12-02","subject":"owner","weather":"sunny","source":"manual","updated_at":"2026-12-02T09:31:38.785911Z"}
+-- mood_care_events ERR no such column: kind

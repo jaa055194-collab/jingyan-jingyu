@@ -1,0 +1,39 @@
+﻿[19:31:16] ime_shown=True
+[19:31:21] typed_visible=True
+[19:31:21] ime_before_hide=True
+[19:31:26] tapped 发送 bounds=[984,2220][1128,2301] at 19:31:26
+[19:31:33] poll t+4s message_texts=你好，请用一句简短的中文介绍你自己。 || 嗯…… || 你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。
+[19:31:39] poll t+8s message_texts=你好，请用一句简短的中文介绍你自己。 || 嗯…… || 你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。
+[19:31:46] poll t+12s message_texts=嗯…… || 你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1
+[19:31:53] poll t+16s message_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:32:00] poll t+20s message_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:32:06] poll t+24s message_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:32:13] poll t+28s message_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:32:17] sent_text_visible=True
+[19:32:17] reply_visible=False
+[19:34:15] wait20_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:34:20] reopened 私聊 bounds=[24,1110][1152,1305]
+[19:34:27] after_reopen_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:36:38] pre_s2_texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:36:38] pre_s2_banner_timeout=True
+[19:36:48] typed_s2_visible=True
+[19:36:52] tapped send S2 at 19:36:52
+[19:36:59] s2poll t+4s banner= texts=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。 || Hello-from-device-real-model-1 || 嗯……
+[19:36:59] REPLY_TEXT_AT_4s=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。
+[19:37:05] final_reply_text=你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。
+[19:37:05] final_banner=
+[19:38:17] s2poll t+4s new= | banner=
+[19:38:24] s2poll t+8s new= | banner=
+[19:38:31] s2poll t+12s new= | banner=
+[19:38:38] s2poll t+16s new= | banner=
+[19:38:45] s2poll t+20s new= | banner=
+[19:38:53] s2poll t+24s new= | banner=
+[19:39:00] s2poll t+28s new= | banner=
+[19:39:07] s2poll t+32s new= | banner=
+[19:39:14] s2poll t+36s new= | banner=
+[19:39:21] s2poll t+40s new= | banner=
+[19:39:29] s2poll t+44s new= | banner=
+[19:39:36] s2poll t+48s new= | banner=
+[19:39:42] S2_REPLY_TEXT=
+[19:39:42] S2_BANNER=
+[19:39:43] S2_SENT_VISIBLE=True

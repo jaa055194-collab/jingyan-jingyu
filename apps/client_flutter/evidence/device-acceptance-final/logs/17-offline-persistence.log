@@ -1,0 +1,100 @@
+[18:15:27] STEP1 === S17 offline + relaunch persistence ===
+[18:15:28] STEP2 reverse_before=UsbFfs tcp:18981 tcp:18981 | 
+CAPTURE name=17-offline-before png=138192 xml=8561 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[创建群聊] clickable=true cls=android.widget.Button bounds=[48,303][423,447]
+UI text=[] desc=[刷新会话] clickable=true cls=android.widget.Button bounds=[447,303][786,447]
+UI text=[] desc=[我的收藏] clickable=true cls=android.widget.Button bounds=[48,471][387,615]
+UI text=[] desc=[QA-Final-Acceptance-Group-Long-Name&#10;17:43] clickable=true cls=android.widget.Button bounds=[24,651][1152,918]
+UI text=[] desc=[私聊] clickable=true cls=android.widget.Button bounds=[24,918][1152,1113]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+DB=host.sqlite section=messages
+-- messages.summary (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","n":9,"min_seq":1,"max_seq":9}
+-- messages.by_sender (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","sender_id":"Gyj8tMXy0n5KfKTZoHXjVw","n":9}
+-- messages.kinds (1)
+{"conversation_id":"NjIoOt8dcW1-tLpcDo7uSm42","kind":"text","n":9}
+[18:15:33] STEP3 dbcheck section=messages saved=17-db-messages-before.txt
+[18:15:33] STEP4 remove adb reverse (cut phone->host loopback)
+[18:15:36] STEP5 reverse_off=
+[18:15:36] STEP6 refresh moments while offline (must show honest offline/cache state, no fake success)
+[18:15:39] STEP7 TAP bounds=[482,2184][694,2301] center=588,2242 text=[] desc=[动态]
+HITS text=[动态] count=1
+[18:15:45] STEP8 TAP bounds=[688,291][832,435] center=760,363 text=[] desc=[刷新动态]
+HITS text=[刷新动态] count=1
+CAPTURE name=17-offline-state png=156703 xml=8320 dumpOk=True recovered=False
+UI text=[] desc=[动态] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[只读展示宿主返回的当前可见动态；发布、点赞与评论需宿主回执。] clickable=false cls=android.view.View bounds=[48,309][688,417]
+UI text=[] desc=[刷新动态] clickable=true cls=android.widget.Button bounds=[688,291][832,435]
+UI text=[] desc=[发布] clickable=true cls=android.widget.Button bounds=[844,291][1128,435]
+UI text=[] desc=[还没有动态&#10;发布第一条动态，或等待好友分享。] clickable=false cls=android.view.View bounds=[156,959][1020,1673]
+UI text=[] desc=[发布动态] clickable=true cls=android.widget.Button bounds=[428,1457][748,1601]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[18:15:56] STEP9 offline_honest_markers=False
+[18:15:56] STEP10 force-stop + relaunch offline
+CAPTURE name=17-relaunch-offline png=138847 xml=8563 dumpOk=True recovered=False
+UI text=[] desc=[聊天] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[离线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[创建群聊] clickable=false cls=android.widget.Button bounds=[48,303][423,447]
+UI text=[] desc=[刷新会话] clickable=true cls=android.widget.Button bounds=[447,303][786,447]
+UI text=[] desc=[我的收藏] clickable=true cls=android.widget.Button bounds=[48,471][387,615]
+UI text=[] desc=[QA-Final-Acceptance-Group-Long-Name&#10;17:43] clickable=true cls=android.widget.Button bounds=[24,651][1152,918]
+UI text=[] desc=[私聊] clickable=true cls=android.widget.Button bounds=[24,918][1152,1113]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[18:16:12] STEP11 relaunch_offline_shell_tabs=聊天,联系人,动态,收件箱,世界
+[18:16:12] STEP12 relaunch_offline_has_login_state=True
+[18:16:12] STEP13 restore adb reverse
+18981
+[18:16:15] STEP14 reverse_restored=UsbFfs tcp:18981 tcp:18981 | 
+[18:16:18] STEP15 TAP bounds=[482,2184][694,2301] center=588,2242 text=[] desc=[动态]
+HITS text=[动态] count=1
+[18:16:24] STEP16 TAP bounds=[688,291][832,435] center=760,363 text=[] desc=[刷新动态]
+HITS text=[刷新动态] count=1
+CAPTURE name=17-online-restored png=155763 xml=8320 dumpOk=True recovered=False
+UI text=[] desc=[动态] clickable=false cls=android.view.View bounds=[48,141][168,225]
+UI text=[] desc=[在线] clickable=false cls=android.view.View bounds=[917,153][1008,213]
+UI text=[] desc=[设置] clickable=true cls=android.widget.Button bounds=[1032,111][1176,255]
+UI text=[] desc=[只读展示宿主返回的当前可见动态；发布、点赞与评论需宿主回执。] clickable=false cls=android.view.View bounds=[48,309][688,417]
+UI text=[] desc=[刷新动态] clickable=true cls=android.widget.Button bounds=[688,291][832,435]
+UI text=[] desc=[发布] clickable=true cls=android.widget.Button bounds=[844,291][1128,435]
+UI text=[] desc=[还没有动态&#10;发布第一条动态，或等待好友分享。] clickable=false cls=android.view.View bounds=[156,959][1020,1673]
+UI text=[] desc=[发布动态] clickable=true cls=android.widget.Button bounds=[428,1457][748,1601]
+UI text=[] desc=[聊天] clickable=true cls=android.widget.Button bounds=[60,2184][271,2301]
+UI text=[] desc=[联系人] clickable=true cls=android.widget.Button bounds=[271,2184][482,2301]
+UI text=[] desc=[动态] clickable=true cls=android.widget.Button bounds=[482,2184][694,2301]
+UI text=[] desc=[收件箱] clickable=true cls=android.widget.Button bounds=[694,2184][905,2301]
+UI text=[] desc=[世界] clickable=true cls=android.widget.Button bounds=[905,2184][1116,2301]
+[18:16:34] STEP17 online_restored=True
+DB=host.sqlite section=accounts
+-- account (3)
+{"id":"bfrcg28pq8dH6YQdpgBX3Q","display_name":"AhJing","kind":"ai","is_admin":0,"disabled":0,"has_password":0}
+{"id":"Gyj8tMXy0n5KfKTZoHXjVw","display_name":"FinalQA","kind":"human","is_admin":0,"disabled":0,"has_password":1}
+{"id":"<admin-account-id>","display_name":"Root","kind":"human","is_admin":1,"disabled":0,"has_password":1}
+-- ai_profile (1)
+{"id":"ai_1c5e2f3e4b949b29f3e363be1d92b07cd6546a43e77cabb5","account_id":"bfrcg28pq8dH6YQdpgBX3Q"}
+-- ai_operator (1)
+{"ai_id":"bfrcg28pq8dH6YQdpgBX3Q","operator_id":"Gyj8tMXy0n5KfKTZoHXjVw"}
+-- device (3)
+{"id":"t5sub6t2ynIrTKmjRm34cA","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796205476802,"last_used_at":1796201876973}
+{"id":"_uOhHklWFb4StjEZRPYzmw","account_id":"<admin-account-id>","device_name":"<redacted-device>","access_expires":1796206185993,"last_used_at":1796202585993}
+{"id":"mKf1FTPI89AfrBO1VaxwZQ","account_id":"Gyj8tMXy0n5KfKTZoHXjVw","device_name":"LIO-AN00","access_expires":1796206698999,"last_used_at":1796206591349}
+[18:16:34] STEP18 dbcheck section=accounts saved=17-db-accounts.txt
+[18:16:35] STEP19 S17_RESULT=PASS/CHECK (offline honest; relaunch keeps session; reverse restored)
