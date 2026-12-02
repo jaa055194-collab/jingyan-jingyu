@@ -7,6 +7,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
+import '../../net/attachment_api.dart';
 import '../../net/mood_api.dart';
 import '../../ui/jy_palette.dart';
 import '../../ui/jy_presence.dart';
@@ -19,10 +20,12 @@ import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
+import 'chat_image_preview.dart';
 import 'chat_mood_strip.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
+import 'message_image_viewer.dart';
 import 'message_operations_ui.dart';
 import 'scheduled_messages_dialog.dart';
 import 'voice_message_playback.dart';
@@ -606,6 +609,12 @@ class _ChatPaneState extends State<ChatPane> {
   int _stickyBannerRevision = 0;
   List<Listenable> _navigationChanges = const [];
   bool _favoriteViewRefreshQueued = false;
+
+  /// Bounded, session-scoped cache for inline chat images. Rows read once;
+  /// scrolling and rebuilds reuse it, and a session change drops every byte.
+  late final ChatImageStore _imageStore = ChatImageStore(
+    readModel: () => widget.model,
+  );
   // Keep one tear-off so an old pane can stop only the attempt it owns.
   late final bool Function() _voiceViewIsCurrent = _isVoiceViewCurrent;
   StickyConversationBinding? _runtimeStickyBinding(
@@ -894,6 +903,7 @@ class _ChatPaneState extends State<ChatPane> {
     }
     if (!identical(oldWidget.model, widget.model)) {
       _favoriteViewRevision++;
+      _imageStore.reset();
       oldWidget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
       oldWidget.model.stopAssistantVoice(viewIsCurrent: _voiceViewIsCurrent);
     }
@@ -917,6 +927,7 @@ class _ChatPaneState extends State<ChatPane> {
   void dispose() {
     _removeNavigationListeners();
     _stopVoice();
+    _imageStore.dispose();
     composer.dispose();
     messageScroll
       ..removeListener(_onMessageScroll)
@@ -967,65 +978,19 @@ class _ChatPaneState extends State<ChatPane> {
     );
   }
 
-  /// Explicit, bounded image open. Nothing is fetched until the user taps.
-  Future<void> _openImage(ShellMessage message) async {
+  /// Opens the immersive viewer with bytes the inline row already read.
+  /// Nothing is fetched here, so a tap never repeats the host read.
+  Future<void> _openImageViewer(
+    ShellMessage message,
+    MessageImage image,
+  ) async {
     final model = widget.model;
-    final account = model.connectedAccountId;
-    final conversation = model.selectedConversationId;
-    final image = await model.openImageAttachment(message.id);
-    if (!mounted) return;
-    if (image == null) {
-      if (!model.locked) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('图片暂不可用；不会自动重试。')));
-      }
-      return;
-    }
-    if (!model.authenticated ||
-        model.locked ||
-        model.connectedAccountId != account ||
-        model.selectedConversationId != conversation) {
-      return;
-    }
-    // Decode inside a bounded 1080 px box while keeping the original
-    // proportions; evicting this same provider frees the decoded pixels.
-    final provider = ResizeImage(
-      MemoryImage(image.bytes),
-      width: 1080,
-      height: 1080,
-      policy: ResizeImagePolicy.fit,
+    if (!mounted || !model.authenticated || model.locked) return;
+    await MessageImageViewer.open(
+      context,
+      image: image,
+      name: message.attachmentName ?? '图片',
     );
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('message-image-dialog'),
-        title: Text(message.attachmentName ?? '图片'),
-        content: SizedBox(
-          width: 360,
-          child: InteractiveViewer(
-            key: const Key('message-image-viewer'),
-            minScale: 1,
-            maxScale: 4,
-            child: Image(
-              image: provider,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Text('图片无法显示。'),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              provider.evict();
-              Navigator.of(dialogContext).pop();
-            },
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-    provider.evict();
   }
 
   /// One explicit, host-authorised flash open. The countdown comes from the
@@ -1130,6 +1095,8 @@ class _ChatPaneState extends State<ChatPane> {
       );
     }
     final messages = model.messages;
+    // A new account, conversation or lock state drops every cached image.
+    _imageStore.syncSession();
     final pluginCards = <String, PluginMessageCardContent>{};
     if (widget.plugins != null &&
         model is ClientRuntime &&
@@ -1202,6 +1169,17 @@ class _ChatPaneState extends State<ChatPane> {
     final canManageAttachment =
         model.authenticated && !model.busy && !model.locked;
     final canSendAttachment = canManageAttachment && model.online;
+    // Inline images follow the same session gates as an explicit read: no
+    // bytes are requested while locked, signed out, offline or busy.
+    final imageAccess = !model.authenticated
+        ? ChatImageAccess.signedOut
+        : model.locked
+        ? ChatImageAccess.locked
+        : !model.online
+        ? ChatImageAccess.offline
+        : model.busy
+        ? ChatImageAccess.busy
+        : ChatImageAccess.ready;
     final recording = model.supportsVoiceRecording && model.voiceRecording;
     final canRecord =
         model.supportsVoiceRecording &&
@@ -1527,18 +1505,17 @@ class _ChatPaneState extends State<ChatPane> {
                               if (!message.recalled &&
                                   message.imageAttachment &&
                                   message.attachmentId != null)
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton.icon(
-                                    key: Key('open-image-${message.id}'),
-                                    onPressed: model.busy || model.locked
-                                        ? null
-                                        : () => _openImage(message),
-                                    icon: const Icon(
-                                      Icons.image_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('查看图片'),
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: JySpace.sm,
+                                  ),
+                                  child: ChatImagePreview(
+                                    store: _imageStore,
+                                    messageId: message.id,
+                                    name: message.attachmentName,
+                                    access: imageAccess,
+                                    onOpen: (MessageImage image) =>
+                                        _openImageViewer(message, image),
                                   ),
                                 ),
                               if (!message.recalled &&
