@@ -92,6 +92,15 @@
 - **mention_message_ui_test**：Key `mention-ai-message`；文案 `取消`
 - **group_chat_ui_test**：Key `add-group-member`（头部「添加成员」）
 - **android_private_ai_screen_test**：文案 `私聊我的 AI` `会话已失效` `欢迎与说明` `模型设置` `查看人格` `会话同步` `直连模型服务 · 不在本机运行大模型` `待同步（仅本机）` `已同步 #7`；类型 `Material` `IconButton` `TextField` `AlertDialog` `SwitchListTile`；提示条的展开语义、≥ 48dp、Material 祖先；处理中发送键 onPressed 为空
+- **chat_mood_strip_test**（CR-04，新增）：Key `chat-mood-strip` `chat-mood-loading` `chat-mood-summary` `chat-mood-disabled` `chat-mood-error` `chat-mood-retry`、面板 Key `chat-mood-sheet` `mood-weather-$kind` `mood-enabled` `mood-allow-inferred` `mood-allow-care` `mood-sheet-close` `mood-settings-retry`；文案 `正在读取今日天气…` `情绪天气已关闭 · 开启` `天气读取失败；不会自动重试。` `情绪天气` `今天你的天气` `关闭` `重试`；生产 ChatPane 里只有本人 AI canonical 私聊出现条，其他会话/分组、锁屏/离线、会话代次变化后不得显示旧数据。
+
+## 11 CR-04 情绪天气常驻条（仅追加，2026-12-02）
+- **位置**：只有「本人 ↔ 本人 AI」canonical 1:1 私聊。`ChatPane` 用 `stickyAiForConversation(conversationId)` 解析 aiId，`moodApiFor(aiAccountId)` 为 null（未登录/离线/锁屏/切换中/非本人 AI）时整条不渲染；分组和好友私聊永不出现。条在头部 `Divider` 之下、Live2D 头像卡之上，固定不随消息滚动。
+- **形态**：`JySlab(tone: raised)` 紧凑一条，左天气图标（emoji 不用），中间单行文字（省略号），右侧 chevron 或「重试」；点条或「开启」文案打开 `showJySheet(isScrollControlled: true)` 的「情绪天气」面板。无自定义动画；减少动效下也没有位移/缩放，只有底部面板自身的既有动效（`JyMotion` 会缩短）。
+- **文案状态**：读取中「正在读取今日天气…」；正常「你：晴 · 小鲸：雨」（宿主回执；缺记录显示「未记录」，AI 名未知退回「TA」）；关闭「情绪天气已关闭 · 开启」；失败「天气读取失败；不会自动重试。」+「重试」（只响应用户显式点击，绝不自动重试）。
+- **面板**：六个 `ChoiceChip`（晴/多云/雨/暴雨/雪/风）手选今天「你」的天气，选择即一次显式 PUT；关闭状态下先 PUT `enabled=true` 再 PUT today（宿主 today 路由在关闭时返回 409）。三个 `SwitchListTile`——启用 / 允许推断 / 允许关怀——分别只 PUT 变化的那一个设置字段。面板底部如实说明：开关只保存宿主设置，聊天情绪推断与 AI 关怀的触发、文案和发送都在宿主侧且当前尚未实现，本端不推断、不生成、不自动关怀。
+- **会话安全**：条与面板都绑定打开时的账号、会话、AI 和会话代次；锁屏/登出/切换账号时整条移除，面板由 `JySessionDismiss` 关闭；代次变化后组件 key 变化并从宿主重读，不保留上一会话天气。`MoodApi` 全部请求 `retryAuthentication: false`，每次用户动作至多一次请求。
+- **尺寸与颜色**：375 宽 + 2x 字号不溢出（条内单行省略、面板可滚动），1280 宽同一形态；颜色只用 `JyPalette`/主题 token，不写 `Color(0x…)`。
 
 ## 9 风险
 1. 长按和选词：正文是 SelectableText，长按会被选词抢走。正文长按保持选词，并在选择菜单里加「消息操作」；气泡留白、状态行、图片和语音行长按开面板；「消息操作」IconButton 保留。
