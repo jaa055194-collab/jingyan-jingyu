@@ -1,8 +1,11 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/chat/chat_image_preview.dart';
 import 'package:client_flutter/features/chat/chat_pane.dart';
+import 'package:client_flutter/features/chat/message_image_viewer.dart';
 import 'package:client_flutter/net/attachment_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -139,10 +142,27 @@ class _ImageModel extends ShellViewModel {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<void> _pump(WidgetTester tester, ShellViewModel model) async {
+Future<void> _pump(
+  WidgetTester tester,
+  ShellViewModel model, {
+  bool listen = false,
+}) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final Widget pane = ChatPane(model: model);
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: ChatPane(model: model)),
+      theme: buildAppTheme(Brightness.light),
+      home: Scaffold(
+        body: listen
+            ? ListenableBuilder(
+                listenable: model,
+                builder: (BuildContext context, Widget? child) =>
+                    ChatPane(model: model),
+              )
+            : pane,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -168,56 +188,189 @@ Future<_ImageModel> _wideImageModel(WidgetTester tester) async {
     ..result = MessageImage(mime: 'image/png', bytes: bytes!, sha256: 'wide');
 }
 
-Finder get _previewImage => find.descendant(
-  of: find.byKey(const Key('message-image-dialog')),
-  matching: find.byType(RawImage),
-);
+Finder get _viewer => find.byKey(messageImageViewerKey);
+Finder _open(String messageId) => find.byKey(Key('open-image-$messageId'));
+Finder _thumbnail(String messageId) =>
+    find.byKey(Key('message-image-thumbnail-$messageId'));
+Finder _retry(String messageId) =>
+    find.byKey(Key('message-image-retry-$messageId'));
+Finder get _viewerImage =>
+    find.descendant(of: _viewer, matching: find.byType(Image));
+Finder get _viewerRawImage =>
+    find.descendant(of: _viewer, matching: find.byType(RawImage));
 
-/// Opens the preview and lets the real image codec finish decoding.
-Future<void> _openPreview(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('open-image-message-image')));
-  await tester.pumpAndSettle();
+/// Opens the viewer and lets the real image codec finish decoding.
+Future<ui.Image> _waitForDecodedViewerImage(WidgetTester tester) async {
   for (var attempt = 0; attempt < 50; attempt++) {
-    if (tester.widget<RawImage>(_previewImage).image != null) return;
+    final Iterable<RawImage> images = tester.widgetList<RawImage>(
+      _viewerRawImage,
+    );
+    if (images.isNotEmpty && images.first.image != null) {
+      return images.first.image!;
+    }
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pump();
   }
-  fail('the preview image never finished decoding');
+  fail('the full-screen image never finished decoding');
+}
+
+Future<void> _openViewer(WidgetTester tester) async {
+  await tester.tap(_open('message-image'));
+  await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('a wide image keeps its proportions in the preview', (
-    tester,
+  testWidgets('a visible image row loads bounded bytes once for the session', (
+    WidgetTester tester,
+  ) async {
+    final model = _ImageModel();
+    await _pump(tester, model);
+
+    expect(model.openCalls, 1);
+    expect(model.requested, ['message-image']);
+    expect(_open('message-image'), findsOneWidget);
+    expect(find.text('查看图片'), findsNothing);
+    expect(find.text('图片暂不可用'), findsNothing);
+    expect(_thumbnail('message-image'), findsOneWidget);
+
+    final Image thumbnail = tester.widget<Image>(
+      find.descendant(
+        of: _thumbnail('message-image'),
+        matching: find.byType(Image),
+      ),
+    );
+    final ResizeImage provider = thumbnail.image as ResizeImage;
+    expect(provider.width, 480);
+    expect(provider.height, 480);
+    expect(provider.policy, ResizeImagePolicy.fit);
+
+    // Rebuilds and settling frames do not start another read for the same row.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(model.openCalls, 1);
+  });
+
+  testWidgets('tapping the thumbnail opens the viewer without a second fetch', (
+    WidgetTester tester,
+  ) async {
+    final model = _ImageModel();
+    await _pump(tester, model);
+
+    await _openViewer(tester);
+
+    expect(model.openCalls, 1);
+    expect(_viewer, findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('message-image-viewer-name')))
+          .data,
+      'report.png',
+    );
+    final Image viewerImage = tester.widget<Image>(_viewerImage);
+    final ResizeImage provider = viewerImage.image as ResizeImage;
+    expect(provider.width, 1080);
+    expect(provider.height, 1080);
+
+    await tester.tap(find.byKey(const Key('message-image-viewer-close')));
+    await tester.pumpAndSettle();
+    expect(_viewer, findsNothing);
+    expect(model.openCalls, 1);
+  });
+
+  testWidgets('a locked session never fetches an inline image', (
+    WidgetTester tester,
+  ) async {
+    final model = _ImageModel()..locked = true;
+    await _pump(tester, model);
+
+    expect(model.openCalls, 0);
+    expect(
+      find.byKey(const Key('message-image-locked-message-image')),
+      findsOneWidget,
+    );
+    expect(find.byType(Image), findsNothing);
+
+    await tester.tap(_open('message-image'));
+    await tester.pumpAndSettle();
+    expect(model.openCalls, 0);
+    expect(_viewer, findsNothing);
+  });
+
+  testWidgets('a signed-out session never fetches an inline image', (
+    WidgetTester tester,
+  ) async {
+    final model = _ImageModel()..connectedAccountId = null;
+    await _pump(tester, model);
+
+    expect(model.openCalls, 0);
+    expect(
+      find.byKey(const Key('message-image-signed-out-message-image')),
+      findsOneWidget,
+    );
+    expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets(
+    'an unavailable image shows an honest error and only retries on request',
+    (WidgetTester tester) async {
+      final model = _ImageModel()..result = null;
+      await _pump(tester, model);
+
+      expect(model.openCalls, 1);
+      expect(
+        find.byKey(const Key('message-image-error-message-image')),
+        findsOneWidget,
+      );
+      expect(find.text('图片暂不可用'), findsOneWidget);
+      expect(_viewer, findsNothing);
+      expect(find.byType(Image), findsNothing);
+
+      // The error is cached: extra frames must not hammer the host.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(model.openCalls, 1);
+
+      await tester.tap(_retry('message-image'));
+      await tester.pumpAndSettle();
+      expect(model.openCalls, 2);
+      expect(find.text('图片暂不可用'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a wide image decodes bounded in the viewer and keeps proportions',
+    (WidgetTester tester) async {
+      final model = await _wideImageModel(tester);
+      await _pump(tester, model);
+      await _openViewer(tester);
+
+      final ui.Image decoded = await _waitForDecodedViewerImage(tester);
+      expect(decoded.width, lessThanOrEqualTo(1080));
+      expect(decoded.height, lessThanOrEqualTo(1080));
+      expect(decoded.width / decoded.height, closeTo(2, 0.02));
+    },
+  );
+
+  testWidgets('the full-screen viewer can be pinched to zoom', (
+    WidgetTester tester,
   ) async {
     final model = await _wideImageModel(tester);
     await _pump(tester, model);
+    await _openViewer(tester);
+    await _waitForDecodedViewerImage(tester);
 
-    await _openPreview(tester);
-
-    final raw = tester.widget<RawImage>(_previewImage);
-    final decoded = raw.image!;
-    expect(decoded.width / decoded.height, closeTo(2, 0.01));
-    final painted = applyBoxFit(
-      raw.fit ?? BoxFit.scaleDown,
-      Size(decoded.width.toDouble(), decoded.height.toDouble()),
-      tester.getSize(_previewImage),
-    ).destination;
-    expect(painted.width / painted.height, closeTo(2, 0.01));
-  });
-
-  testWidgets('the preview can be pinched to zoom in', (tester) async {
-    final model = await _wideImageModel(tester);
-    await _pump(tester, model);
-    await _openPreview(tester);
-
-    final before = tester.getRect(_previewImage);
-    final center = before.center;
-    final left = await tester.startGesture(center - const Offset(20, 0));
-    final right = await tester.startGesture(center + const Offset(20, 0));
+    final Rect before = tester.getRect(_viewerRawImage);
+    final Offset center = before.center;
+    final TestGesture left = await tester.startGesture(
+      center - const Offset(20, 0),
+    );
+    final TestGesture right = await tester.startGesture(
+      center + const Offset(20, 0),
+    );
     for (var step = 1; step <= 5; step++) {
-      final spread = Offset(20.0 + step * 16, 0);
+      final Offset spread = Offset(20.0 + step * 16, 0);
       await left.moveTo(center - spread);
       await right.moveTo(center + spread);
       await tester.pump();
@@ -227,53 +380,97 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      tester.getRect(_previewImage).width,
+      tester.getRect(_viewerRawImage).width,
       greaterThan(before.width * 1.5),
     );
   });
 
-  testWidgets('image messages need an explicit tap before any fetch', (
-    tester,
+  testWidgets('double tap zooms the viewer, even with reduced motion', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final model = _ImageModel();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(body: ChatPane(model: model)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openViewer(tester);
+
+    InteractiveViewer zoom() => tester.widget<InteractiveViewer>(
+      find.byKey(const Key('message-image-viewer-zoom')),
+    );
+    final Offset center = tester.getCenter(
+      find.byKey(const Key('message-image-viewer-zoom')),
+    );
+    expect(zoom().transformationController!.value.getMaxScaleOnAxis(), 1);
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(
+      zoom().transformationController!.value.getMaxScaleOnAxis(),
+      greaterThan(1.5),
+    );
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(
+      zoom().transformationController!.value.getMaxScaleOnAxis(),
+      closeTo(1, 0.01),
+    );
+  });
+
+  testWidgets('an account switch clears the cached image and reads it again', (
+    WidgetTester tester,
   ) async {
     final model = _ImageModel();
-    await _pump(tester, model);
-
-    expect(model.openCalls, 0);
-    expect(find.byKey(const Key('open-image-message-image')), findsOneWidget);
-    expect(find.byKey(const Key('open-image-message-text')), findsNothing);
-
-    await tester.tap(find.byKey(const Key('open-image-message-image')));
-    await tester.pumpAndSettle();
-
+    await _pump(tester, model, listen: true);
     expect(model.openCalls, 1);
-    expect(model.requested, ['message-image']);
-    expect(find.byKey(const Key('message-image-dialog')), findsOneWidget);
 
-    await tester.tap(find.text('关闭'));
+    model.connectedAccountId = 'another-account';
+    model.notifyListeners();
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('message-image-dialog')), findsNothing);
+
+    expect(model.openCalls, 2);
+    expect(_thumbnail('message-image'), findsOneWidget);
   });
 
-  testWidgets('a refused or unavailable image shows no dialog', (tester) async {
-    final model = _ImageModel()..result = null;
-    await _pump(tester, model);
-
-    await tester.tap(find.byKey(const Key('open-image-message-image')));
-    await tester.pumpAndSettle();
-
+  test('the cache is bounded and serves a hit without another read', () async {
+    final model = _ImageModel();
+    final store = ChatImageStore(readModel: () => model);
+    store.syncSession();
+    store.load('image-0');
+    await Future<void>.delayed(Duration.zero);
     expect(model.openCalls, 1);
-    expect(find.byKey(const Key('message-image-dialog')), findsNothing);
-    expect(find.textContaining('图片暂不可用'), findsOneWidget);
-  });
+    expect(store.entryFor('image-0').phase, ChatImagePhase.ready);
 
-  testWidgets('locked sessions cannot request an image', (tester) async {
-    final model = _ImageModel()..locked = true;
-    await _pump(tester, model);
+    store.load('image-0');
+    await Future<void>.delayed(Duration.zero);
+    expect(model.openCalls, 1);
 
-    final button = tester.widget<TextButton>(
-      find.byKey(const Key('open-image-message-image')),
+    for (var index = 1; index <= ChatImageStore.maxEntries; index++) {
+      store.load('image-$index');
+    }
+    for (var settle = 0; settle < 4; settle++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(store.entryFor('image-0').phase, ChatImagePhase.idle);
+    expect(
+      store.entryFor('image-${ChatImageStore.maxEntries}').phase,
+      ChatImagePhase.ready,
     );
-    expect(button.onPressed, isNull);
-    expect(model.openCalls, 0);
+    store.dispose();
   });
 }
