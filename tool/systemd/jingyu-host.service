@@ -1,0 +1,43 @@
+# 鲸言鲸语宿主 systemd 服务单元（模板）。
+#
+# 不要直接复制使用：`@...@` 是占位符，由 tool/install_host_linux.sh 按安装参数
+# 渲染后写入 /etc/systemd/system/jingyu-host.service。默认安装参数：
+#   @USER@=jingyu  @GROUP@=jingyu  @PREFIX@=/opt/jingyu-host
+#   @DATA_DIR@=/var/lib/jingyu-host  @CACHE_DIR@=/var/cache/jingyu-host
+#   @ENV_FILE@=/etc/jingyu/host.env  @DART@=/usr/local/bin/dart
+#
+# 手动安装（默认路径）时，可自行替换占位符后用：
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now jingyu-host.service
+#
+# 端口/绑定地址/数据目录来自 EnvironmentFile，不要把密钥写进本单元或环境文件。
+[Unit]
+Description=Jingyu host server (鲸言鲸语宿主)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@PREFIX@/apps/host
+EnvironmentFile=-@ENV_FILE@
+Environment=HOME=@CACHE_DIR@
+ExecStart=@DART@ run bin/server.dart
+Restart=always
+RestartSec=3
+# bin/server.dart 只监听 SIGINT 调用 host.shutdown()；默认 SIGTERM 会跳过优雅停机。
+KillSignal=SIGINT
+TimeoutStopSec=30
+# 宿主默认只绑 127.0.0.1；对外由 Caddy/Tailscale 等受信 HTTPS 反代转发。
+LimitNOFILE=65535
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# 仅数据目录、运行时缓存与 .dart_tool 可写；前缀 - 表示路径不存在时忽略。
+ReadWritePaths=@DATA_DIR@ -@PREFIX@/apps/host/.dart_tool -@CACHE_DIR@
+
+[Install]
+WantedBy=multi-user.target
