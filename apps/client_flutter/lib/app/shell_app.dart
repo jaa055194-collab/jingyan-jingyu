@@ -57,6 +57,11 @@ class _WhaleChatAppState extends State<WhaleChatApp> {
       theme: _lightTheme,
       darkTheme: _darkTheme,
       themeMode: model.themeMode,
+      // The default 200 ms cross-fade rebuilds every Theme-dependent widget on
+      // each of its frames; on a mid-range phone that showed up as dropped
+      // frames when switching the light/dark background. The palette switch is
+      // instant instead, so the shell rebuilds once.
+      themeAnimationDuration: Duration.zero,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: TextScaler.linear(
@@ -638,6 +643,10 @@ class _ShellHomeState extends State<_ShellHome> {
       final showChat = destination == 0 && mobileChat && !settings;
       final chatActive = destination == 0 && !settings;
       final chatVisible = chatActive && (wide || mobileChat);
+      // Only the visible conversation gets the low-latency read; a covered or
+      // list-only chat keeps the periodic full refresh, which also owns the
+      // foreground notification banner.
+      model.setChatVisible(chatVisible);
       final chatRoot = wide
           // Wide: the conversation list and the chat are separate boards
           // with a 12dp gap that shows the canvas (MASTER.md section 9).

@@ -64,6 +64,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       ? ForegroundMessageActivity()
       : null;
 
+  @override
+  void setChatVisible(bool visible) {
+    if (_chatVisible == visible) return;
+    _chatVisible = visible;
+  }
+
   final native = NativePlatform();
   final authenticator = AccountAuthenticator();
   late Directory _dataRoot;
@@ -117,6 +123,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   // direct conversation. Names and titles are never accepted as proof.
   Map<String, Set<String>> _directConversationAccounts = const {};
   Timer? reconnect;
+
+  /// Foreground low-latency read of the open conversation, plus its in-flight
+  /// guard. The 15 s full refresh above walks every conversation, so in an open
+  /// chat a peer's message only became visible after that whole cycle.
+  Timer? _visibleSync;
+  Future<void>? _visibleSyncWork;
+
+  /// Whether the chat surface is on screen; set by the shell each build. The
+  /// low-latency read is only useful (and only safe for foreground notices)
+  /// while the user can actually see the conversation.
+  bool _chatVisible = false;
+
   Map<String, Object?> preferences = {};
   List<ShellConversation> _conversations = [];
   List<ShellConversation> _cachedConversations = const [];
@@ -2356,6 +2374,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       reconnect = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!locked && connection != null && !_busy) unawaited(_refresh());
       });
+      // The slow refresh above covers every conversation; while the app is in
+      // the foreground, read only the open conversation on a small timer so a
+      // peer's message lands in about a second instead of waiting for the
+      // whole cycle. Offline, locked, background and busy states skip it.
+      _visibleSync = Timer.periodic(
+        const Duration(milliseconds: 1200),
+        (_) => unawaited(_syncVisibleConversation()),
+      );
     } catch (_) {
       _error = '启动失败：无法读取本地设置或登录记录，请检查存储后重试';
       _ready = true;
@@ -3424,6 +3450,82 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
     }
     if (_current(generation)) notifyListeners();
+  }
+
+  /// Reads only the selected conversation while the app is foregrounded.
+  ///
+  /// The periodic full refresh stays the source of truth for host state, the
+  /// conversation list and every other chat. This small read exists so the chat
+  /// the user is looking at converges in about a second instead of waiting for
+  /// that whole cycle. Failures stay silent: the full refresh reports
+  /// connectivity and retries the same range.
+  Future<void> _syncVisibleConversation() async {
+    if (_disposed || _busy || locked || _switching || _sessionRejected) return;
+    if (!_voiceFlutterResumed ||
+        !_online ||
+        !_chatVisible ||
+        _refreshWork != null) {
+      return;
+    }
+    final conversationId = _selected;
+    final transport = connection;
+    if (conversationId == null || transport == null) return;
+    if (_visibleSyncWork != null) return;
+    if (!_canSync(_generation, _historySyncEpoch)) return;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    final sessionShell = shell;
+    final before = sessionShell.lastSeqFor(conversationId);
+    final work = _syncConversation(
+      transport,
+      sessionShell,
+      SyncRequestFrame(
+        id: 'visible-${DateTime.now().microsecondsSinceEpoch}',
+        at: DateTime.now().toUtc(),
+        conversationId: conversationId,
+        afterSeq: before,
+      ),
+      generation,
+      epoch,
+    );
+    _visibleSyncWork = work;
+    try {
+      final completed = await work;
+      if (completed &&
+          _current(generation) &&
+          _historySyncEpoch == epoch &&
+          identical(connection, transport) &&
+          identical(shell, sessionShell) &&
+          sessionShell.lastSeqFor(conversationId) > before) {
+        notifyListeners();
+      }
+    } catch (_) {
+      // The full refresh owns the offline/error state.
+    } finally {
+      if (identical(_visibleSyncWork, work)) _visibleSyncWork = null;
+    }
+  }
+
+  /// Applies a device appearance preference immediately and persists it after.
+  ///
+  /// Unlike [_run], this is a local-only choice: routing it through the shared
+  /// busy gate rebuilt the whole shell twice around the save and briefly
+  /// disabled unrelated controls. [_savePreferences] already serializes
+  /// read/modify/write per store, so a fast sequence of theme or text-size
+  /// choices persists the newest snapshot. A failed write keeps the in-memory
+  /// choice and surfaces the error like [_run].
+  Future<void> _applyPreference(String key, Object? value) async {
+    if (_disposed) return;
+    preferences[key] = value;
+    _error = null;
+    notifyListeners();
+    try {
+      await _savePreferences();
+    } catch (error) {
+      if (_disposed) return;
+      _error = error.toString();
+      notifyListeners();
+    }
   }
 
   @override
@@ -5157,22 +5259,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   });
 
   @override
-  Future<void> setThemeMode(ThemeMode value) => _run(() async {
-    preferences['theme'] = value.name;
-    await _savePreferences();
-  });
+  Future<void> setThemeMode(ThemeMode value) =>
+      _applyPreference('theme', value.name);
 
   @override
-  Future<void> setFontScale(double value) => _run(() async {
-    preferences['fontScale'] = value;
-    await _savePreferences();
-  });
+  Future<void> setFontScale(double value) =>
+      _applyPreference('fontScale', value);
 
   @override
-  Future<void> setReduceMotion(bool value) => _run(() async {
-    preferences['reduceMotion'] = value;
-    await _savePreferences();
-  });
+  Future<void> setReduceMotion(bool value) =>
+      _applyPreference('reduceMotion', value);
 
   @override
   void clearError() {
@@ -5194,6 +5290,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _credentials = null;
     _pendingRenewal = null;
     reconnect?.cancel();
+    _visibleSync?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     foregroundMessageActivity?.dispose();
     _pluginController?.dispose();

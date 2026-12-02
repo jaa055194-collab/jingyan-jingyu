@@ -40,11 +40,19 @@ ThemeData buildAppTheme(Brightness brightness) {
       states.contains(WidgetState.disabled);
 
   // 三种按钮共用：JyShapes.button，最小高 48（触控目标）。
+  //
+  // Buttons in this Material version wrap their content in their own
+  // `AnimatedTheme` with `kThemeAnimationDuration` (200 ms) by default; when the
+  // light/dark palette changes, every visible button then rebuilds its text and
+  // icon subtree on each of those animation frames. That is the frame drop the
+  // real-device acceptance reported when switching the background. The palette
+  // switch is instant, so the buttons update in the same frame instead.
   final ButtonStyle button = ButtonStyle(
     minimumSize: const WidgetStatePropertyAll<Size>(
       Size(64, kMinInteractiveDimension),
     ),
     shape: WidgetStatePropertyAll<OutlinedBorder>(JyShapes.button),
+    animationDuration: Duration.zero,
   );
 
   // 分段按钮：选中段 signalSoft 底；未选中段保持主文字色；禁用走默认。
@@ -155,6 +163,15 @@ ThemeData buildAppTheme(Brightness brightness) {
     filledButtonTheme: FilledButtonThemeData(style: button),
     outlinedButtonTheme: OutlinedButtonThemeData(style: button),
     textButtonTheme: TextButtonThemeData(style: button),
+    // IconButton (including its filled/outlined variants) and menu items are
+    // ButtonStyleButtons too; the same zero-duration rule keeps the palette
+    // switch to a single frame for them.
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(animationDuration: Duration.zero),
+    ),
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(animationDuration: Duration.zero),
+    ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: button.copyWith(
         elevation: const WidgetStatePropertyAll<double>(0),
