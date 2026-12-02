@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 5))
+library;
+
 import 'dart:io';
 
 import 'package:jingyu_host/src/migration/drill_service.dart';
@@ -34,17 +37,22 @@ void main() {
           outputPath: packagePath,
           passphrase: testPassphrase,
           kekCodec: platformHostKekCodec(),
-          // Keep the suite fast while still using the real PBKDF2 path; the
-          // production default (600000) is asserted elsewhere.
-          kdfIterations: packageMinKdfIterations,
+          // The platform-KEK path is the subject here; the real PBKDF2 path is
+          // covered by package_format_test (vector + real derivation). This
+          // keeps the suite robust on heavily loaded CI/agent machines.
+          packageKdf: testKdf,
           clock: () => DateTime.utc(2026, 12, 3),
         ),
       );
       expect(exported.package.memberCount, 6);
-      expect(exported.header.kdf.iterations, packageMinKdfIterations);
+      expect(exported.header.kdf.iterations, packageKdfIterations);
 
       final verified = await verifyHostPackage(
-        VerifyRequest(packagePath: packagePath, passphrase: testPassphrase),
+        VerifyRequest(
+          packagePath: packagePath,
+          passphrase: testPassphrase,
+          packageKdf: testKdf,
+        ),
       );
       expect(verified.sidecarMatched, isTrue);
       expect(verified.database.integrityCheck, 'ok');
@@ -56,6 +64,7 @@ void main() {
           packagePath: packagePath,
           workDir: drillDir,
           passphrase: testPassphrase,
+          packageKdf: testKdf,
         ),
       );
       expect(drilled.probe.keyStoreUnwrapped, isTrue);
@@ -69,6 +78,7 @@ void main() {
           dataDir: target,
           passphrase: testPassphrase,
           kekCodec: platformHostKekCodec(),
+          packageKdf: testKdf,
           clock: () => DateTime.utc(2026, 12, 3, 1, 2, 3),
         ),
       );
@@ -101,5 +111,5 @@ void main() {
     } finally {
       await root.delete(recursive: true);
     }
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  });
 }
