@@ -32,6 +32,19 @@
 - 上游：<https://github.com/dint-dev/cryptography>
 - 用途：插件发布者 detached Ed25519 签名的验签；签名绑定实际加载的 bundle id/version 与归档 sha256，信任键、撤销与有效期由调用方注入，不进行联网密钥发现。
 
+### jingyu_llama_android / llama.cpp
+
+- 实现：仓库内 `packages/jingyu_llama_android` 的自有 Dart FFI/C++ 薄封装，Android ARM64 / API 26+；不使用第三方插件的 `jni_wrapper.cpp`。
+- llama.cpp：b8201 源码快照，原样取自 `llama_flutter_android 0.2.6`（pub archive SHA-256 `7f31b242a8a19ad2ee3a7cbf1ed4ac3bb17c19d4e360d19ae1ea24bdd86f5b05`）的 `android/src/main/cpp/llama.cpp`；快照归档 3,775,390 字节，SHA-256 `fd691e5ff562d7200480c56d181894b31aea5e7a11342b8513e2cc81e6dd03d7`，CMake 每次配置强制核对。
+- 许可证：llama.cpp MIT（Copyright (c) 2023-2026 The ggml authors）。上游：<https://github.com/ggml-org/llama.cpp>；来源包归属 <https://github.com/dragneel2074/Llama-Flutter>。
+- 用途：在 Android 应用内直接加载 GGUF 并生成文本；不启动兼容 HTTP 服务，不保留跨回复 KV context，不写 prompt/path/token 日志。完整许可文本随 `apps/client_flutter/assets/licenses/llama_runtime.txt` 打进应用，可在「手机本机模型 → 许可与来源」阅读。
+
+### Qwen2.5 0.5B Instruct GGUF（按需下载，不随 APK 预装）
+
+- 模型/权重许可：Apache-2.0，Copyright 2023 Alibaba Cloud；上游 <https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF>，模型许可全文来自 <https://github.com/QwenLM/Qwen> 并随 `qwen2.5.txt` 打进应用。
+- 固定 revision：`9217f5db79a29953eb74d5343926648285ec7e67`；文件 `qwen2.5-0.5b-instruct-q4_k_m.gguf`；精确大小 `491400032` 字节；SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`。
+- 用途：用户在手机设置中显式确认后，下载到应用私有的 no-backup 模型目录；只有大小、SHA-256、GGUF 头部、原生加载和试运行全部通过才可选择。下载源或内容损坏不会替换旧权重。
+
 ### path（传递依赖）
 
 - 版本：随依赖解析（1.9.x）
