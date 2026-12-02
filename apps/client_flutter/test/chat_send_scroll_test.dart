@@ -34,6 +34,31 @@ class _ScrollModel extends TestShellModel {
   }
 }
 
+/// The host acknowledges a send but the canonical row only reaches this device
+/// on a later history sync, as with the real runtime: the send future returns
+/// before the row is in [messages].
+class _DelayedCanonicalModel extends _ScrollModel {
+  _DelayedCanonicalModel({super.history});
+
+  @override
+  Future<void> sendMessage() async {
+    updateDraft('');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+
+  void deliverCanonical(String text) {
+    messages = [
+      ...messages,
+      ShellMessage(
+        id: 'canonical-${messages.length}',
+        text: text,
+        outgoing: true,
+      ),
+    ];
+    notifyListeners();
+  }
+}
+
 void _setViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -161,6 +186,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(_listOffset(tester), 0);
       expect(find.text('贴近最新端时收到的消息').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a send from history returns to the newest edge when the row is synced later',
+    (tester) async {
+      _setViewport(tester);
+      final model = _DelayedCanonicalModel(history: 30);
+      await _pumpChat(tester, model);
+      await _scrollIntoHistory(tester);
+      expect(_listOffset(tester), greaterThan(200));
+
+      await tester.enterText(find.byKey(const Key('composer')), '稍后同步的最新消息');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+
+      // The send returns before the canonical row exists, but the viewport must
+      // already be at the newest edge so the row is visible when it arrives.
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.pump();
+      expect(_listOffset(tester), 0);
+
+      model.deliverCanonical('稍后同步的最新消息');
+      await tester.pumpAndSettle();
+      expect(find.text('稍后同步的最新消息').hitTestable(), findsOneWidget);
+      expect(_listOffset(tester), 0);
+      expect(tester.takeException(), isNull);
     },
   );
 }
