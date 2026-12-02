@@ -4,11 +4,13 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
+import 'plugin_activation_section.dart';
 import 'plugin_controller.dart';
 import 'plugin_details_screen.dart';
 import 'plugin_install_sheet.dart';
 import 'plugin_labels.dart';
 import 'plugin_market_screen.dart';
+import 'plugin_trust_section.dart';
 
 /// 插件中心初始 Tab。
 enum PluginCenterTab { installed, market }
@@ -100,6 +102,12 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
               ),
             ),
             const SizedBox(height: JySpace.xl),
+            // 激活与信任状态放在安装/市场内容之后：概览、清单与操作的
+            // 主路径保持原有层级，诊断与信任设置作为可滚动的第二段。
+            PluginActivationSection(view: controller),
+            const SizedBox(height: JySpace.md),
+            PluginTrustSection(view: controller),
+            const SizedBox(height: JySpace.xl),
           ],
         ),
       ),
@@ -156,7 +164,8 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
               Text(
                 controller.canLaunchPlugins
                     ? '插件在设备本地管理；Android 已支持 WebView 页面、'
-                          '六个受限宿主 slot 与配置表单；Agent 扩展仍待接入。'
+                          '受限宿主 slot、配置表单，以及启用后的 Agent/MCP 激活。'
+                          '模型适配器暂不调用插件工具。'
                     : '插件在设备本地管理；当前平台尚未接入运行适配器，'
                           '启用状态不代表插件已在运行。',
                 key: const Key('plugin-honest-note'),

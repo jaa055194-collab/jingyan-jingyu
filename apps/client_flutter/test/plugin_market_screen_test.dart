@@ -123,6 +123,14 @@ void main() {
         find.byKey(const Key('market-row-jingyu.demo.plugin')),
         findsOneWidget,
       );
+      // 插件中心在清单之后新增了激活与信任区块，页面变长；概览计数仍在
+      // 列表顶部，先滚回顶部再断言，避免依赖当前滚动位置。
+      await tester.fling(
+        find.byType(ListView),
+        const Offset(0, 2000),
+        2000,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('已安装 0'), findsOneWidget);
       expect(find.text('市场条目 1'), findsOneWidget);
       expect(

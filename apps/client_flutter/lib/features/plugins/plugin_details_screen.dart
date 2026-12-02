@@ -4,6 +4,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
+import 'plugin_activation_section.dart';
 import 'plugin_config_screen.dart';
 import 'plugin_controller.dart';
 import 'plugin_labels.dart';
@@ -241,6 +242,11 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
           ),
         ),
         const SizedBox(height: JySpace.md),
+        PluginActivationSection(
+          view: widget.controller,
+          bundleId: bundle.bundleId,
+        ),
+        const SizedBox(height: JySpace.md),
         const JySectionHeader(title: '依赖'),
         JySlab(
           child: bundle.dependencies.isEmpty
@@ -320,7 +326,9 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
         const SizedBox(height: JySpace.md),
         Text(
           '说明：Android 已接入 WebView 页面插件运行；启用后可在本页运行页面。'
-          '已声明的配置可在此生成表单并保存；Agent 扩展、Dart 运行行和 Windows 适配仍待后续批次接入。',
+          '已声明的配置可在此生成表单并保存；启用后本页显示 Agent/MCP 激活状态。'
+          'Dart 运行行只支持宿主编译期预注册的受信任工厂，模型适配器暂不调用插件工具；'
+          'Windows 页面适配仍未接入。',
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),
       ],

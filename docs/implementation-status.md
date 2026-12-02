@@ -8,6 +8,7 @@ M01 提供 SQLite、事务迁移、Windows 密钥保护、加密列及持久审�
 
 ## 本分支增量
 
+- 插件 Agent/MCP 生产激活与跨启动信任持久化：`PluginActivationService` 按安装记录的 sha256 重新读取并校验真实包字节，把 `runtime: dart` 的受信任 Host 扩展与 `runtime: declarative` 的 MCP 会话真正激活，暴露统一工具箱 `tools` / `callTool`；停用/卸载/更新/退出撤销贡献并关闭会话。插件中心与详情页显示无正文激活状态、工具数量与诊断；发布者信任（原始 Ed25519 公钥、撤销 keyId、要求签名）保存到 `<appData>/plugins/trust.json` 并在启动恢复，坏文件显示不可读且不覆盖。模型适配器仍未接入 `tools`/`tool_choice`，工具只能经工具箱 API 调用；未做真机、真实 MCP 服务器与公网市场验收。见 `docs/plugins/12-plugin-agent-mcp.md`。
 - Outbox.flush增加每实例single-flight：重叠调用共享首调用的submit/onDropped和report/error，不再并发读取同一head然后删错队首；transient保持显式下一次重试，throw后释放guard。原FIFO/永久失败drop/追加期间继续drain语义不变。12个确定性并发/错误/reentry测试与全client44通过；未接真实持久化/Flutter，callback不得await自身阻塞的flight。
 - OutboxItem构造时为JSON map/list建立独立只读容器快照，调用方后改source或试图改items/submit看到的容器不再改变相同clientMsgId的重试内容。ID/time/attempts/restoreidentity保留；custom非容器leaf仍同对象，序列化与校验仍交既有encoder；非JSONcycle用memo保持有限构造，不冒称可序列化。7项snapshot与全client39通过，未接持久化/Flutter/并发flight改动。
 - protocol整数解码在double转换前拒绝非finite值，合法JSON `1e999`解析为Infinity后不再toInt抛异常，而返既有invalidArgument。有限整值double仍兼容，不扩展数值范围/序号/schema规则；13新增+原9=22项protocol测试与分析通过。当前无生产decoder调用点，不宣称已证明远程host攻击路径。
