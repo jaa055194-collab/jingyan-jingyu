@@ -7,6 +7,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
+import '../../net/mood_api.dart';
 import '../../ui/jy_palette.dart';
 import '../../ui/jy_presence.dart';
 import '../../ui/jy_surfaces.dart';
@@ -18,6 +19,7 @@ import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
+import 'chat_mood_strip.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
@@ -640,6 +642,19 @@ class _ChatPaneState extends State<ChatPane> {
       _paneVisible &&
       (_voiceRoute?.isCurrent ?? true);
 
+  /// 设备当前 UTC offset，显式传给宿主计算日键（客户端不传日期）。宿主接受
+  /// 的真实时区范围是 -720..840，超出时按边界截断而不是伪造日期。
+  static int _deviceUtcOffsetMinutes() {
+    final value = DateTime.now().timeZoneOffset.inMinutes;
+    if (value < MoodApi.minUtcOffsetMinutes) {
+      return MoodApi.minUtcOffsetMinutes;
+    }
+    if (value > MoodApi.maxUtcOffsetMinutes) {
+      return MoodApi.maxUtcOffsetMinutes;
+    }
+    return value;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1216,6 +1231,37 @@ class _ChatPaneState extends State<ChatPane> {
     final stickyBinding = isGroup
         ? null
         : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
+    // CR-04 情绪天气常驻条：只有「本人 ↔ 本人 AI」的 canonical 1:1 会话才解析
+    // 出 aiId；分组、好友私聊、锁屏/离线/切换中、非本人 AI 都返回 null，整条不
+    // 渲染。会话代次变化时 key 变化，让条先清空再从宿主重读，绝不显示旧会话数据。
+    final moodAiAccountId = isGroup
+        ? null
+        : model.stickyAiForConversation(conversationId);
+    final moodApi = moodAiAccountId == null
+        ? null
+        : model.moodApiFor(moodAiAccountId);
+    var moodAiDisplayName = 'TA';
+    if (moodAiAccountId != null) {
+      for (final ai in model.ownAiAccounts) {
+        if (ai.accountId == moodAiAccountId) {
+          moodAiDisplayName = ai.displayName;
+          break;
+        }
+      }
+    }
+    final moodSession = model.ownAiSessionContext;
+    final moodAccount = model.connectedAccountId;
+    bool moodSessionActive() =>
+        mounted &&
+        _paneActive &&
+        identical(widget.model, model) &&
+        model.authenticated &&
+        !model.locked &&
+        model.connectedAccountId == moodAccount &&
+        model.ownAiSessionContext == moodSession &&
+        model.selectedConversationId == conversationId &&
+        moodAiAccountId != null &&
+        model.moodApiFor(moodAiAccountId) != null;
     final chatActions = <_ChatHeaderAction>[
       if (isGroup)
         _ChatHeaderAction(
@@ -1312,6 +1358,21 @@ class _ChatPaneState extends State<ChatPane> {
       children: [
         _buildChatHeader(title: title, model: model, actions: chatActions),
         const Divider(height: 1),
+        if (moodApi != null && moodAiAccountId != null)
+          ChatMoodStrip(
+            key: ValueKey((
+              'chat-mood',
+              conversationId,
+              moodAiAccountId,
+              moodSession,
+            )),
+            api: moodApi,
+            aiAccountId: moodAiAccountId,
+            aiDisplayName: moodAiDisplayName,
+            utcOffsetMinutes: _deviceUtcOffsetMinutes(),
+            sessionActive: moodSessionActive,
+            sessionChanges: model,
+          ),
         ?widget.avatar,
         if (stickyBinding != null)
           StickyChatBanner(

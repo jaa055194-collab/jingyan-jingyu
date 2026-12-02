@@ -13,6 +13,32 @@ class NativePlatform implements NativeLockAuth {
   Future<PlatformSavedFile?> saveBackupFile({
     required String suggestedName,
     required List<int> bytes,
+  }) => _saveFile(
+    suggestedName: suggestedName,
+    bytes: bytes,
+    mime: 'application/json',
+  );
+
+  /// Same explicit local-save boundary as [saveBackupFile], for a PNG this
+  /// client rendered itself (CR-03 / REQ-118 report share image).
+  ///
+  /// The platform document picker is the only writer: this never shares
+  /// anything, never posts to moments and never stores the file beyond what
+  /// the user picked. Returns null when the user cancels the dialog.
+  Future<PlatformSavedFile?> saveImageFile({
+    required String suggestedName,
+    required List<int> bytes,
+  }) =>
+      _saveFile(suggestedName: suggestedName, bytes: bytes, mime: 'image/png');
+
+  /// Shared explicit-save implementation: a plain display name, a non-empty
+  /// bounded byte payload, and a name/size echoed back by the platform.
+  /// [mime] only tells the document picker which destination type to show; the
+  /// backup caller keeps the historical JSON type and limits.
+  Future<PlatformSavedFile?> _saveFile({
+    required String suggestedName,
+    required List<int> bytes,
+    required String mime,
   }) async {
     if (suggestedName.trim().isEmpty ||
         suggestedName.contains('/') ||
@@ -27,6 +53,7 @@ class NativePlatform implements NativeLockAuth {
       'suggestedName': suggestedName,
       'bytes': Uint8List.fromList(bytes),
       'maxBytes': maxBackupFileBytes,
+      'mime': mime,
     });
     if (raw == null) return null;
     if (raw is! Map) throw const FormatException('保存结果无效');

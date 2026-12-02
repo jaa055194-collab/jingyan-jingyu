@@ -84,3 +84,11 @@
 2. 页内去掉「动态」标题；状态面板标题改成「还没有连接宿主」「没能读取动态」「动态已清除」。
 3. 「手动重试」在调用处改用 signalSoft 底（brief 的要求）。
 4. 报告和电台的图标底用 emberSoft，算作伙伴写的内容；如果觉得 ember 用得太宽，就改成 raised 底、text2 图标。
+
+## 10 CR-03 / REQ-118 报告分享图（PNG + 水印，仅追加，2026-12-02）
+- **入口**：报告详情（展开的 `ExpansionTile` 内）新增「生成分享图」（Key `creative-share-image`）及一行说明（Key `creative-share-image-note`）：「生成带水印的 PNG 并保存到本机；保存后由你自行分享，本端不提供朋友圈或系统分享。」只有外壳注入 `saveShareImage` 保存桥时才渲染（当前由 Settings 的创作入口用 `NativePlatform.saveImageFile` 接线）；没有桥时整块不出现，不显示死控件。
+- **预览**：点按钮打开 `showJySheet(isScrollControlled: true)` 的「分享图预览」面板：只放生产 `CreativeShareCard`（`RepaintBoundary`，Key `creative-share-card`）与「保存 PNG」（Key `creative-share-save`），另有「关闭」（Key `creative-share-close`）、说明（Key `creative-share-note`）和状态行（Key `creative-share-status`）。卡片宽度上限 360 逻辑像素、可滚动。
+- **卡片内容**：只组合宿主已返回的报告字段——「鲸言鲸语」标识、周报/年报 + 周期、`AI：<id>`、完成的约定/打卡天数、共同话题胶囊、年报的年度关键词/最高频话题/里程碑/最热闹的一天、来源范围；空字段整节省略，不编造。底部固定水印「由鲸言鲸语生成 · 仅统计已授权范围」（Key `creative-share-watermark`），与宿主 `ShareCard` 水印一致。
+- **保存**：`RepaintBoundary.toImage(pixelRatio: 3)` 只渲染卡片本身（不含面板 chrome），编码 PNG 后交给注入的保存桥；返回 null 显示「已取消保存」，成功显示「已保存：<name>」，失败显示「保存失败，请重试」且不泄露平台错误。沿用既有文件保存上限与名称校验，不改备份行为。
+- **边界**：不打开系统分享 Intent、不发布朋友圈图片（产品尚未支持朋友圈图片）；会话失效时面板随 `JySessionDismiss` 关闭；减少动效下无自定义动画；2× 字号与 375/1280 宽可滚动、不溢出。
+- **测试契约**：`creative_share_card_test.dart`（7：字段组合与水印、年报专属字段、空节省略等）与 `creative_share_image_test.dart`（8：入口与预览、真实 PNG 字节、取消/失败、2× 字号、会话失效关闭、展开收起不受影响）；`native_platform_save_test.dart` 覆盖 mime 载荷与沿用备份限制。证据在 `evidence/creative-polish/`（Before = upstream main `d7fb89e5`；After = PR 头提交；无头渲染，不是真机）。
