@@ -7,8 +7,8 @@
 - 下面按状态换：读取中（居中 `CircularProgressIndicator`）、未连接（`creative-unbound`：图标、「动态」、说明）、失败（图标、「动态」、「读取失败，请稍后重试；不会自动重试。」、`FilledButton.tonal`「手动重试」`creative-retry`）、内容。会话失效（登录、锁定、换账号）时整页换成 `creative-session-invalid`，清掉数据，不自动重读。
 - 内容：`RefreshIndicator` + `ListView`：来源说明（`creative-live-note`）→「关系周报 / 年报」→ 报告行或空行（`creative-empty-reports`）→ `Divider` →「深夜电台」→ 电台行或空行（`creative-empty-radio`）。
 - 报告行：Key 是 `(aiId, kind, periodKey)` 的 `ValueKey`；标题「周报 · <周期>」/「年报 · <年>」，副标题两行：「AI：<id>」和状态（已生成 · 话题、已生成 · 缺少报告内容、已错过、待重试、状态未知）。报告内容可用时是 `ExpansionTile`，展开显示 `CreativeReportDetail`；不可用时是 `ListTile`，点了不展开。
-- 详情：统计区间、生成时间、话题、心情、约定和打卡、年度关键词和里程碑（年报）、最热闹的一天、信件、来源范围；节名带 `Semantics(header: true)`。
-- 电台行：`ListTile`（`radio-<日期>`），图标区分可离线和在线，标题是日期，副标题「音色 … · 可离线播放/在线播放」，行尾是截短的脚本。
+- 详情：统计区间、生成时间、话题、心情、约定和打卡、年度关键词、最高频话题、里程碑（年报）、最热闹的一天、信件、来源范围；节名带 `Semantics(header: true)`；各节按 `JyEntrance` 错开 30ms 入场。
+- 电台行：`ListTile`（`radio-<日期>`），图标区分可离线和在线（宿主标记），标题是日期，副标题三行：「音色 … · 宿主标记：可离线播放/在线播放」、「本端不提供音频下载、缓存或播放。」和截短的脚本。
 
 ## 2 布局
 - 页内不再显示「动态」标题：外壳头部已经显示页名（shell.md），现在未连接、失败、失效三处的 `Text('动态')` 和头部、dock 重复。
@@ -18,8 +18,8 @@
   1. 来源说明 `creative-live-note`：bodySmall、text3，前面一枚装饰 info 图标（对读屏隐藏），文字照旧。
   2. `JySectionHeader`「关系周报 / 年报」；每条报告一块 `JySlab`（padding 0，lg 圆角，卡间 12），里面仍是原来的 `ExpansionTile` / `ListTile`，Key 留在它们身上。去掉两节之间的 `Divider`，节间留 24。
   3. 报告卡：行首 `JyIconTile`（周报 `Icons.article_outlined`、年报 `Icons.auto_awesome_outlined`，emberSoft 底，因为报告是伙伴写的）；标题 titleMedium；「AI：<id>」bodySmall text2；状态一行 bodyMedium text2，文字照旧。可展开的卡尾部放 `JyChevron`（signal）；不可展开的卡没有箭头，也没有按压效果。卡内的 `ExpansionTile` 去掉展开时的上下边线。
-  4. 详情（展开在卡内）：第一行是区间和生成时间（bodySmall，等宽数字）；每节是 labelMedium text2 的节名加内容；话题、心情排成胶囊（raised 底、pill，`Wrap` 间距 8），每枚仍是一个 `Text`，文字照旧；年度关键词「旅行、电影」、来源范围「私聊、朋友圈」仍是一整串 `Text`，不拆成胶囊；约定和打卡天数做成两块并排的小板，每块仍是原来那一个 `Text`（「完成的约定：2 项」整串不拆）；信件放在 raised 底的引文块里，左上角一枚 ember 小光点；来源范围放最后，bodySmall text3。
-  5. `JySectionHeader`「深夜电台」；期次放进一个 `JyGroup`（行间发丝线），行仍是 `ListTile`（`radio-<日期>`）：行首 `JyIconTile`（offline_pin / play_circle，emberSoft 底），标题是日期（等宽数字），副标题两行：「音色 … · 可离线播放/在线播放」和截短的脚本（bodySmall text3）。脚本从行尾挪到副标题，窄屏不挤标题。行不可点，不加按压效果。
+  4. 详情（展开在卡内）：第一行是区间和生成时间（bodySmall，等宽数字）；每节是 labelMedium text2 的节名加内容；话题、心情排成胶囊（raised 底、pill，`Wrap` 间距 8），每枚仍是一个 `Text`，文字照旧；年度关键词「旅行、电影」、来源范围「私聊、朋友圈」仍是一整串 `Text`，不拆成胶囊；年报在「年度关键词」之后、「年度里程碑」之前有「最高频话题」节，正文「<话题>（<次数> 次）」，取宿主 `commonTopics` 计数最大项、并列保留宿主原顺序，无共同话题时整节省略（CR-03 年度 Wrapped）；约定和打卡天数做成两块并排的小板，每块仍是原来那一个 `Text`（「完成的约定：2 项」整串不拆）；信件放在 raised 底的引文块里，左上角一枚 ember 小光点；来源范围放最后，bodySmall text3。
+  5. `JySectionHeader`「深夜电台」；期次放进一个 `JyGroup`（行间发丝线），行仍是 `ListTile`（`radio-<日期>`）：行首 `JyIconTile`（offline_pin / play_circle，emberSoft 底），标题是日期（等宽数字），副标题三行：「音色 … · 宿主标记：可离线播放/在线播放」（bodyMedium text2，只陈述宿主的音频引用/离线标记）、「本端不提供音频下载、缓存或播放。」（bodySmall text3，本端能力声明，不随标记真假改变）和截短的脚本（bodySmall text3）。脚本从行尾挪到副标题，窄屏不挤标题。行不可点，不加按压效果，不实现下载/缓存/播放链路。
   6. 空：`creative-empty-reports`「暂无周报或年报。」、`creative-empty-radio`「暂无电台期次。」各是一块小的内缩板（text2，装饰图标），Key 在板上，文字照旧。不用 `StatusPanel`，一页两个太重。
 - 整页状态（工具行下面）：
   - 读取中：居中 `JyBusyIndicator(label: '正在读取动态')`。
@@ -38,14 +38,14 @@
 | 首现 | `JyEntrance` | 首次读取成功时前 8 张卡；详情展开时各节错开 |
 | 状态面板 | `StatusPanel` | 未连接、失败、会话失效 |
 | 进度 | `JyBusyIndicator` | 读取中；正常动效时内部仍是 `CircularProgressIndicator` |
-| 手感 | `JyPressable` | onTap 为空，包在可展开的报告卡、「刷新」「手动重试」外 |
+| 手感 | `JyPressable` | onTap 为空，包在可展开的报告卡、「刷新」「手动重试」外；「刷新」外层 `enabled: bound && !_loading`，未连接/读取中没有按压反馈 |
 - 不用 `JyExpand`：展开收起交给 `ExpansionTile`（测试按类型断言），时长和曲线从 motion tokens 传进去（第 4 节）。
 - 不用 `JyStackDeck`、弹窗和底部面板。
 
 ## 4 五类动效落点
 | 类 | 落点 | 做法 |
 |---|---|---|
-| 触摸 | 可展开的报告卡；「刷新」「手动重试」 | `JyPressable`：卡缩到 0.97，按钮用默认值；不可展开的卡和电台行不加 |
+| 触摸 | 可展开的报告卡；「刷新」「手动重试」 | `JyPressable`：卡缩到 0.97，按钮用默认值；不可展开的卡和电台行不加；「刷新」外层 pressable 在未连接/读取中 `enabled: false`（与按钮 onPressed 禁用同步） |
 | 展开 | 报告详情 | `ExpansionTile` 就地展开，`expansionAnimationStyle` 用 `JyMotion.of(context, JyDurations.standard)` 和 `JyCurves.enter` / `exit`；`JyChevron` 转 180°；详情各节用 `JyEntrance` 错开 30ms |
 | 缩放 | 无 | 本页没有弹窗和图片；详情就地展开，不做 MASTER 第 9 节说的缩放转场（理由见第 8 节） |
 | 堆叠 | 无 | 每条报告属于不同周期或 AI，要逐条能点开；收成一摞会藏住入口 |
@@ -68,6 +68,7 @@
 - `ui_test.dart`（本页部分）：点「动态」；文案「创作内容需要接入宿主连接后显示；宿主读取接口已就绪。」正好一个，整句是一个 `Text`。
 - `shell_creative_wiring_test.dart`：点「动态」（必须唯一）；未连接时包含「创作内容需要接入宿主连接后显示」一个，没有 `ListTile`；已连接时「周报 · 2026-11-15」「2026-11-16」各一个，包含「可离线播放」一个；375、768、1280 宽（高 960）下不滚动直接点「周报 · 2026-11-15」展开；reports、radio 各只读一次；lock、logout、account、session 中断后详情和标题都消失，不重读；迟到的列表响应要丢掉。
 - `creative_api_test.dart`：只测接口，没有界面契约。tooltip：本页无。
+- `creative_closeout_interaction_test.dart`（11，本页新增）：电台行包含「宿主标记：可离线播放」「宿主标记：在线播放」各一个、整串「本端不提供音频下载、缓存或播放。」按期次各一个，offline_pin/play_circle 图标保留；`creative-retry` 外包一层 `JyPressable`（onTap 为空）；`creative-refresh` 外层 pressable 未连接/读取中 `enabled: false`、加载完成后恢复 true；展开的 `ExpansionTile` 内有 `JyEntrance`；年报详情有「最高频话题」「旅行（3 次）」（计数并列时宿主顺序优先），无共同话题的年报省略该节、周报没有该节；减少动效、2.0x 大字号（390 宽）、375/1280 宽视口不溢出且内容与动作状态保留。`creative_screen_test.dart` 的「可离线播放」「在线播放」仍是包含匹配、各恰好一个（现在出现在「宿主标记：」行里），`shell_creative_wiring_test.dart`、`honest_copy_test.dart` 契约不变。Before/After 真实无头 Flutter 截图在 `evidence/creative-closeout/`（390×844、DPR1、浅色，基线 main `e966002`）。
 
 ## 8 风险
 - 头部和 dock 已经有「动态」，页内再加同名文字只会让同一屏出现三处；测试都是从别的页点「动态」进来，不受这一条影响。
