@@ -386,7 +386,6 @@ class _ChatImagePreviewState extends State<ChatImagePreview> {
           label: '联网后加载',
         );
       case ChatImageAccess.ready:
-      case ChatImageAccess.busy:
         final MessageImage? image = entry.image;
         if (entry.phase == ChatImagePhase.ready && image != null) {
           return _thumbnail(context, image);
@@ -395,6 +394,15 @@ class _ChatImagePreviewState extends State<ChatImagePreview> {
           return _error(context);
         }
         return _placeholder(context);
+      case ChatImageAccess.busy:
+        // While the shell is busy no read is started; show a still notice
+        // instead of a spinner that would turn forever.
+        return _notice(
+          context,
+          key: Key('message-image-busy-${widget.messageId}'),
+          icon: Icons.hourglass_empty_rounded,
+          label: '稍后加载',
+        );
     }
   }
 
