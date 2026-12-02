@@ -1,0 +1,36 @@
+# 鲸言鲸语宿主加密备份（迁移包导出）systemd 服务单元（模板）。
+#
+# 由 tool/install_host_linux.sh 渲染安装；默认不启用，配置口令后手动启用：
+#   sudo install -m 600 /dev/null /etc/jingyu/host-backup.env
+#   sudo sh -c 'printf "JINGYU_MIGRATION_PASSPHRASE=%s\n" "<至少 32 位的随机口令>" > /etc/jingyu/host-backup.env'
+#   sudo systemctl enable --now jingyu-host-backup.timer
+#
+# 说明：export 需要 apps/host/tool/host_migrate.dart（迁移/备份工具）。
+# 若该工具的最终子命令/参数与此示例不同，以 `dart run tool/host_migrate.dart --help`
+# 为准，并同步修改 @PREFIX@/bin/jingyu-host-backup。
+[Unit]
+Description=Jingyu host encrypted export (host_migrate export --online)
+After=jingyu-host.service
+Wants=jingyu-host.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@PREFIX@/apps/host
+# 口令只放在 root-only EnvironmentFile；不要写进本单元或命令行参数。
+EnvironmentFile=-@BACKUP_ENV_FILE@
+Environment=HOME=@CACHE_DIR@
+Environment=JINGYU_DART=@DART@
+Environment=JINGYU_APP_DIR=@PREFIX@/apps/host
+Environment=JINGYU_DATA_DIR=@DATA_DIR@
+Environment=JINGYU_BACKUP_DIR=@BACKUP_DIR@
+ExecStart=@PREFIX@/bin/jingyu-host-backup
+TimeoutStartSec=1800
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=@DATA_DIR@ @BACKUP_DIR@ -@CACHE_DIR@
