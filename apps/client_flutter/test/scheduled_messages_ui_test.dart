@@ -54,6 +54,7 @@ void main() {
     'only explicit confirmation creates a plain text schedule and preserves the draft',
     (t) async {
       await chat(t);
+      await revealHeaderAction(t, open);
       expect(scheduleKey(open).hitTestable(), findsOneWidget);
       expect(fixture.calls, isEmpty);
       await reviewCreate(t);

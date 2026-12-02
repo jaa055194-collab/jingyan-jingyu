@@ -439,9 +439,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// page disables approval-like actions instead of queuing them.
   StickyApi? stickyApiFor(String aiAccountId) {
     final session = connection;
-    if (session == null ||
-        !_offlineOnline ||
-        !_activeOwnAi(aiAccountId)) {
+    if (session == null || !_offlineOnline || !_activeOwnAi(aiAccountId)) {
       return null;
     }
     return StickyApi(session);
@@ -475,7 +473,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _switching) {
       return null;
     }
-    final conversation = _conversations.where((row) => row.id == conversationId);
+    final conversation = _conversations.where(
+      (row) => row.id == conversationId,
+    );
     if (conversation.isEmpty || conversation.first.kind == 'group') return null;
     final owner = connectedAccountId;
     final directAccounts = _directConversationAccounts[conversationId];
@@ -2256,9 +2256,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _invalidateOwnAiDirect();
           _invalidateSharedTextContext();
           if (appLock.enabled) _historySyncEpoch++;
-          // A lock is a new epoch for the cached offline content too: the
-          // instances hold decrypted rows and queued writes of that session.
-          _dropOfflineSessions();
+          // Ephemeral recording/transcript state is discarded on every lock-
+          // like event. The decrypted account caches are only dropped when a
+          // lock is actually engaged: the unlock path rebuilds them, while a
+          // background pass with the device lock disabled has no unlock screen
+          // and would leave 动态/世界 without their account-scoped repository
+          // on resume. That was the real-device D1 first-session failure (the
+          // onboarding permission dialog paused the app).
+          _discardVoiceRecording();
+          _discardFlashTranscriptState();
+          if (appLock.isLocked) _dropOfflineCaches();
         },
       );
       await appLock.initialize();
@@ -2973,10 +2980,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         : _createOfflineWorld(persistence, owner);
   }
 
-  void _dropOfflineSessions() {
+  /// Frees the account-scoped offline caches. Only a real epoch change
+  /// (logout, account switch, engaged lock, terminal auth) may call this: no
+  /// other path rebuilds the repositories, because only the unlock path runs
+  /// after a lifecycle pause.
+  void _dropOfflineCaches() {
     _offlineMoments = null;
     _offlineWorld = null;
     _offlineSticky.clear();
+  }
+
+  void _dropOfflineSessions() {
+    _dropOfflineCaches();
     // Keep the owner+own-AI fixed member proof across a lock so an offline
     // unlock can still show the cached canonical chat banner. It contains ids
     // only, never正文; logout/account switch replaces it from the prepared

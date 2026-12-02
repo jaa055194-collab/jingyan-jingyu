@@ -182,12 +182,27 @@ Future<void> tapSchedule(WidgetTester t, String key) async {
   await t.pumpAndSettle();
 }
 
+/// A narrow chat header collapses the schedule entry into the 更多 menu. Open
+/// that menu when the entry is not directly hittable.
+Future<void> revealHeaderAction(WidgetTester t, String key) async {
+  final target = scheduleKey(key);
+  if (target.hitTestable().evaluate().isNotEmpty) return;
+  final more = scheduleKey('chat-more-actions');
+  if (more.evaluate().isEmpty) return;
+  expect(more.hitTestable(), findsOneWidget);
+  await t.tap(more);
+  await t.pumpAndSettle();
+}
+
 Future<void> tapScheduleAndWait(
   WidgetTester t,
   String action,
   String result,
 ) async {
   final target = scheduleKey(action);
+  if (action == 'open-scheduled-messages') {
+    await revealHeaderAction(t, action);
+  }
   await t.ensureVisible(target);
   await t.pump();
   expect(target.hitTestable(), findsOneWidget);
