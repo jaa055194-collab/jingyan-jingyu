@@ -1,0 +1,3 @@
+seeded:
+{"owner_account_id":"<test-owner-account>","ai_id":"<test-ai-account>","kind":"annual","period_key":"2026","status":"generated","len":520}
+{"owner_account_id":"<test-owner-account>","ai_id":"<test-ai-account>","kind":"weekly","period_key":"2026-11-30","status":"generated","len":450}

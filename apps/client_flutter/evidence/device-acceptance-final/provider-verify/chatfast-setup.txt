@@ -1,0 +1,1 @@
+provider=p_661a4e4587de2_c834cc2872f0050ac2648d366421b4bd capabilities=chat,chatFast binding_chatFast=ok budget chatFast=50000 b1FastBrain=50000

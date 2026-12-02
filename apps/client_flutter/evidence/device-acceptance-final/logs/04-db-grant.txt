@@ -1,0 +1,7 @@
+DB=host.sqlite section=grants
+-- owner_ai_direct_grants (1)
+{"owner_account_id":"<test-owner-account>","ai_profile_id":"<test-ai-profile>","ai_account_id":"<test-ai-account>","conversation_id":"<test-direct-conversation>","enabled":1,"revision":1,"updated_at":1796203609763}
+-- direct_conversations (1)
+{"id":"<test-direct-conversation>","account_low":"<test-owner-account>","account_high":"<test-ai-account>","created_at":1796203609763}
+-- social_conversations (0)
+-- social_members (0)

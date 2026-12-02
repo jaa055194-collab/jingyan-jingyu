@@ -1,0 +1,7 @@
+DB=host.sqlite section=messages
+-- messages.summary (1)
+{"conversation_id":"<test-group-conversation>","n":8,"min_seq":1,"max_seq":8}
+-- messages.by_sender (1)
+{"conversation_id":"<test-group-conversation>","sender_id":"<test-owner-account>","n":8}
+-- messages.kinds (1)
+{"conversation_id":"<test-group-conversation>","kind":"text","n":8}

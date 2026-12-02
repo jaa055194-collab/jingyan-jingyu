@@ -1,0 +1,6 @@
+provider_name=验收真实文字API（临时）
+base_url=https://api.hcnsec.cn/v1
+model=auto
+provider_id=p_661a4e4587de2_c834cc2872f0050ac2648d366421b4bd
+profile_id=<test-ai-profile>
+api_key=<redacted, env only>

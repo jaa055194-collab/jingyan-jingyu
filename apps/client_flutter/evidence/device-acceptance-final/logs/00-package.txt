@@ -1,0 +1,339 @@
+﻿Activity Resolver Table:
+  Full MIME Types:
+      */*:
+        924311 com.jingyu.client_flutter/.MainActivity filter ef3d277
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+        924311 com.jingyu.client_flutter/.MainActivity filter 6fb0ee4
+          Action: "android.intent.action.SEND_MULTIPLE"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+  Wild MIME Types:
+      *:
+        924311 com.jingyu.client_flutter/.MainActivity filter ef3d277
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+        924311 com.jingyu.client_flutter/.MainActivity filter 6fb0ee4
+          Action: "android.intent.action.SEND_MULTIPLE"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        924311 com.jingyu.client_flutter/.MainActivity filter edbec76
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+
+  MIME Typed Actions:
+      android.intent.action.SEND:
+        924311 com.jingyu.client_flutter/.MainActivity filter ef3d277
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+      android.intent.action.SEND_MULTIPLE:
+        924311 com.jingyu.client_flutter/.MainActivity filter 6fb0ee4
+          Action: "android.intent.action.SEND_MULTIPLE"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "*"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+Receiver Resolver Table:
+  Non-Data Actions:
+      androidx.profileinstaller.action.SAVE_PROFILE:
+        fc6ff4d com.jingyu.client_flutter/androidx.profileinstaller.ProfileInstallReceiver filter acc3550
+          Action: "androidx.profileinstaller.action.SAVE_PROFILE"
+      androidx.profileinstaller.action.INSTALL_PROFILE:
+        fc6ff4d com.jingyu.client_flutter/androidx.profileinstaller.ProfileInstallReceiver filter c125a02
+          Action: "androidx.profileinstaller.action.INSTALL_PROFILE"
+      androidx.profileinstaller.action.SKIP_FILE:
+        fc6ff4d com.jingyu.client_flutter/androidx.profileinstaller.ProfileInstallReceiver filter ac91f13
+          Action: "androidx.profileinstaller.action.SKIP_FILE"
+      androidx.profileinstaller.action.BENCHMARK_OPERATION:
+        fc6ff4d com.jingyu.client_flutter/androidx.profileinstaller.ProfileInstallReceiver filter d114349
+          Action: "androidx.profileinstaller.action.BENCHMARK_OPERATION"
+
+Domain verification status:
+
+Permissions:
+  Permission [com.jingyu.client_flutter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION] (2a6b74f):
+    sourcePackage=com.jingyu.client_flutter
+    uid=10381 gids=[] type=0 prot=signature
+    perm=PermissionInfo{2f04edc com.jingyu.client_flutter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION}
+
+Registered ContentProviders:
+  com.jingyu.client_flutter/androidx.startup.InitializationProvider:
+    Provider{280cbe5 com.jingyu.client_flutter/androidx.startup.InitializationProvider}
+
+ContentProvider Authorities:
+  [com.jingyu.client_flutter.androidx-startup]:
+    Provider{280cbe5 com.jingyu.client_flutter/androidx.startup.InitializationProvider}
+      applicationInfo=ApplicationInfo{714c6ba com.jingyu.client_flutter}
+
+Key Set Manager:
+  [com.jingyu.client_flutter]
+      Signing KeySets: 307
+
+Packages:
+  Package [com.jingyu.client_flutter] (641796b):
+    userId=10381
+    pkg=Package{f05b738 com.jingyu.client_flutter}
+    codePath=/data/app/~~EyjYy_Kb5BdXv4igwnHt-w==/com.jingyu.client_flutter-QsJf4zLL19_YYCkoMHHrMQ==
+    resourcePath=/data/app/~~EyjYy_Kb5BdXv4igwnHt-w==/com.jingyu.client_flutter-QsJf4zLL19_YYCkoMHHrMQ==
+    legacyNativeLibraryDir=/data/app/~~EyjYy_Kb5BdXv4igwnHt-w==/com.jingyu.client_flutter-QsJf4zLL19_YYCkoMHHrMQ==/lib
+    extractNativeLibs=false
+    primaryCpuAbi=arm64-v8a
+    secondaryCpuAbi=null
+    cpuAbiOverride=null
+    versionCode=2 minSdk=26 targetSdk=36
+    minExtensionVersions=[]
+    versionName=1.0.1
+    usesNonSdkApi=false
+    splits=[base]
+    apkSigningVersion=2
+    applicationInfo=PackageImpl{f05b738 com.jingyu.client_flutter}
+    applicationInfo.owns=-1
+    flags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    hwflags=[ ]
+    privateFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION ALLOW_AUDIO_PLAYBACK_CAPTURE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+    forceQueryable=false
+    queriesPackages=[]
+    queriesIntents=[Intent { act=android.intent.action.PROCESS_TEXT dat=content://*/* typ=text/plain }]
+    dataDir=/data/user/0/com.jingyu.client_flutter
+    supportsScreens=[small, medium, large, xlarge, resizeable, anyDensity]
+    usesOptionalLibraries:
+      androidx.window.extensions
+      androidx.window.sidecar
+    timeStamp=2026-12-02 17:11:11
+    firstInstallTime=2026-12-02 17:11:11
+    lastUpdateTime=2026-12-02 17:11:11
+    signatures=PackageSignatures{3774161 version:2, signatures:[848733e], past signatures:[]}
+    installPermissionsFixed=true
+    pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    declared permissions:
+      com.jingyu.client_flutter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: prot=signature, INSTALLED
+    requested permissions:
+      android.permission.INTERNET
+      android.permission.POST_NOTIFICATIONS
+      android.permission.RECORD_AUDIO
+      android.permission.FOREGROUND_SERVICE
+      android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING
+      android.permission.USE_BIOMETRIC
+      android.permission.CAMERA
+      com.jingyu.client_flutter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+    install permissions:
+      com.jingyu.client_flutter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: granted=true
+      android.permission.FOREGROUND_SERVICE: granted=true
+      android.permission.INTERNET: granted=true
+      android.permission.USE_BIOMETRIC: granted=true
+    User 0: ceDataInode=89376 installed=true hidden=false suspended=false distractionFlags=0 stopped=true notLaunched=true enabled=0 instant=false virtual=false
+      gids=[3003]
+      runtime permissions:
+        android.permission.POST_NOTIFICATIONS: granted=false
+        android.permission.CAMERA: granted=false
+        android.permission.RECORD_AUDIO: granted=false
+
+Queries:
+  system apps queryable: false
+  queries via package name:
+  queries via intent:
+    [com.huawei.android.projectmenu,com.android.wallpaperbackup,com.android.server.telecom,com.android.networkstack.tethering.inprocess,com.huawei.gateway,android,com.android.networkstack.inprocess,com.huawei.android.internal.app,com.huawei.hwddmp,com.android.settings,com.huawei.powergenie,com.huawei.android.extdisplay,com.huawei.iaware,com.android.keychain,com.huawei.dmsdp,com.android.location.fused,com.huawei.android.chr,com.android.providers.settings,com.huawei.mmitest,com.huawei.audioaccessorymanager,com.huawei.vrservice,com.huawei.waudio,com.huawei.searchservice,com.huawei.msdp,com.android.localtransport,com.huawei.systemmanager,com.huawei.android.karaoke,com.huawei.ca,com.huawei.game.kitserver,com.huawei.nb.service,com.huawei.systemserver,com.huawei.hwdetectrepair,androidhwext,com.huawei.android.hwaps,com.huawei.harmonyos.foundation,com.android.inputdevices,com.huawei.hiview]:
+      com.jingyu.client_flutter
+    com.huawei.nemo:
+      com.jingyu.client_flutter
+    com.android.mediacenter:
+      com.jingyu.client_flutter
+    com.shba.jpmn:
+      com.jingyu.client_flutter
+    com.baidu.input_huawei:
+      com.jingyu.client_flutter
+    com.xingin.xhs:
+      com.jingyu.client_flutter
+    com.Qunar:
+      com.jingyu.client_flutter
+    com.google.android.youtube:
+      com.jingyu.client_flutter
+    com.baidu.netdisk:
+      com.jingyu.client_flutter
+    com.quark.browser:
+      com.jingyu.client_flutter
+    com.taptap:
+      com.jingyu.client_flutter
+    com.tencent.mm:
+      com.jingyu.client_flutter
+    com.dragon.read:
+      com.jingyu.client_flutter
+    nutstore.android:
+      com.jingyu.client_flutter
+    com.twtapp:
+      com.jingyu.client_flutter
+    net.hpoi:
+      com.jingyu.client_flutter
+    com.netease.uuremote:
+      com.jingyu.client_flutter
+    com.baidu.tieba:
+      com.jingyu.client_flutter
+    com.ss.android.auto:
+      com.jingyu.client_flutter
+    com.drakeet.purewriter:
+      com.jingyu.client_flutter
+    com.xiaomi.smarthome:
+      com.jingyu.client_flutter
+    com.netease.mail:
+      com.jingyu.client_flutter
+    com.larus.nova:
+      com.jingyu.client_flutter
+    com.youdao.dict:
+      com.jingyu.client_flutter
+    com.kuangxiangciweimao.novel:
+      com.jingyu.client_flutter
+    com.sina.weibo:
+      com.jingyu.client_flutter
+    cn.wps.moffice_eng:
+      com.jingyu.client_flutter
+    com.jingyu.client_flutter:
+      com.huawei.browser
+      com.deepseek.chat
+      com.microsoft.emmx
+      com.youdao.dict
+      com.eusoft.eudic
+  queryable via interaction:
+    User 0:
+  queryable via uses-library:
+
+Package Changes:
+  Sequence number=215
+  User 0:
+    seq=3, package=com.huawei.filemanager
+    seq=4, package=com.blizzard.wtcg.hearthstone
+    seq=7, package=com.huawei.audioaccessorymanager
+    seq=8, package=com.huawei.ohos.inputmethod
+    seq=13, package=com.tencent.mm
+    seq=47, package=org.localsend.localsend_app
+    seq=48, package=com.rdever.areader
+    seq=50, package=com.taptap
+    seq=64, package=com.hicloud.android.clone
+    seq=65, package=com.huawei.hwireader
+    seq=72, package=com.huawei.phoneservice
+    seq=78, package=com.netease.mail
+    seq=82, package=com.xiaomi.smarthome
+    seq=84, package=com.max.xiaoheihe
+    seq=94, package=com.huawei.gameassistant
+    seq=96, package=com.qq.ac.android
+    seq=99, package=com.huawei.appmarket
+    seq=100, package=com.huawei.android.totemweather
+    seq=101, package=com.huawei.hbm
+    seq=114, package=com.miHoYo.hkrpg
+    seq=125, package=com.sdkdns.ui
+    seq=128, package=com.tailscale.ipn
+    seq=132, package=com.huawei.health
+    seq=137, package=net.hpoi
+    seq=144, package=com.huawei.hwread.dz
+    seq=151, package=com.jingyu.client_flutter.qa184
+    seq=153, package=com.android.mediacenter
+    seq=155, package=com.tencent.androidqqmail
+    seq=156, package=com.modian.app
+    seq=158, package=com.huawei.hwid
+    seq=160, package=com.kuangxiangciweimao.novel
+    seq=161, package=com.huawei.hidisk
+    seq=162, package=cn.wps.moffice_eng
+    seq=163, package=com.baidu.tieba
+    seq=164, package=com.ss.android.auto
+    seq=165, package=com.xingin.xhs
+    seq=166, package=com.larus.nova
+    seq=167, package=com.ss.android.ugc.aweme
+    seq=168, package=nutstore.android
+    seq=169, package=com.huawei.himovie
+    seq=170, package=com.deepseek.chat
+    seq=172, package=com.huawei.intelligent
+    seq=173, package=com.huawei.skytone
+    seq=174, package=com.youdao.dict
+    seq=175, package=com.sina.weibo
+    seq=176, package=com.microsoft.emmx
+    seq=177, package=com.baidu.netdisk
+    seq=178, package=com.huawei.vassistant
+    seq=179, package=com.huawei.fastapp
+    seq=180, package=tv.danmaku.bili
+    seq=181, package=com.huawei.browser
+    seq=182, package=com.tencent.ima
+    seq=183, package=com.drakeet.purewriter
+    seq=184, package=com.huawei.hwdiagnosis
+    seq=185, package=com.Qunar
+    seq=186, package=com.maimemo.android.momo
+    seq=187, package=com.netease.uuremote
+    seq=188, package=com.shba.jpmn
+    seq=189, package=com.quark.browser
+    seq=191, package=com.mapp
+    seq=193, package=com.huawei.wallet
+    seq=201, package=com.fileunzip.zxwknight
+    seq=202, package=com.twtapp
+    seq=203, package=com.tencent.qqmusic
+    seq=204, package=com.tencent.hunyuan.app.chat
+    seq=205, package=com.dragon.read
+    seq=208, package=com.tencent.mobileqq
+    seq=214, package=com.jingyu.client_flutter
+
+
+
+Compiler stats:
+  [com.jingyu.client_flutter]
+     base.apk - 874
+
+APEX session state:
+
+Active APEX packages:
+
+
+Inactive APEX packages:
+
+
+Factory APEX packages:
+
+
+Snapshot statistics
+   Unrecorded-hits: 5728  Cork-level: 0
+   Summary stats               TotBlds     TotUsed     TotCork     BigBlds    ShortLvd     TotTime     MaxTime
+          0:56         now           7       61554           0           3           3         140          71
+          1:56        0:56           0           0           0           0           0           0           0
+          2:56        1:56           0           0           0           0           0           0           0
+          3:56        2:56           0           0           0           0           0           0           0
+          4:56        3:56           8      100772           0           1           1          36          28
+          5:56        4:56           3       71539           0           1           1          60          55
+          6:56        5:56           0           0           0           0           0           0           0
+          7:56        6:56           0           0           0           0           0           0           0
+          8:56        7:56           0           0           0           0           0           0           0
+          9:56        8:56           0           0           0           0           0           0           0
+   31:07:29:34         now        5066    48380066           0         163         401       31337       20106
+
+   Build times                  <= 1ms      <= 2ms      <= 5ms     <= 10ms     <= 20ms     <= 50ms    <= 100ms     > 100ms
+          0:56         now           4           0           0           0           1           0           2           0
+          1:56        0:56           0           0           0           0           0           0           0           0
+          2:56        1:56           0           0           0           0           0           0           0           0
+          3:56        2:56           0           0           0           0           0           0           0           0
+          4:56        3:56           5           2           0           0           0           1           0           0
+          5:56        4:56           1           0           1           0           0           0           1           0
+          6:56        5:56           0           0           0           0           0           0           0           0
+          7:56        6:56           0           0           0           0           0           0           0           0
+          8:56        7:56           0           0           0           0           0           0           0           0
+          9:56        8:56           0           0           0           0           0           0           0           0
+   31:07:29:34         now        4628         203          62          12          21          71          68           1
+
+   Use counters                   <= 1        <= 2        <= 5       <= 10       <= 20       <= 50      <= 100       > 100
+          0:56         now           3           0           0           0           1           0           0           3
+          1:56        0:56           0           0           0           0           0           0           0           0
+          2:56        1:56           0           0           0           0           0           0           0           0
+          3:56        2:56           0           0           0           0           0           0           0           0
+          4:56        3:56           1           0           0           0           1           0           0           6
+          5:56        4:56           1           0           0           1           0           0           0           1
+          6:56        5:56           0           0           0           0           0           0           0           0
+          7:56        6:56           0           0           0           0           0           0           0           0
+          8:56        7:56           0           0           0           0           0           0           0           0
+          9:56        8:56           0           0           0           0           0           0           0           0
+   31:07:29:34         now         348          20          32          55         118         173         245        4074
