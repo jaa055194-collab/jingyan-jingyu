@@ -117,11 +117,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设置'), findsWidgets);
 
+    // The diagnostic entries now live on the pushed developer page; open it
+    // through the single 开发者 row.
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-developer-settings')),
+      200,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-developer-settings')));
+    await tester.pumpAndSettle();
+
     // Pin the pre-existing AI config tile to the top of the viewport. It exists
     // in both revisions, so the scroll position is identical and the only
     // difference in the pair is the presence of the new entry below it.
     const anchorKey = Key('open-ai-config');
-    final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
       find.byKey(anchorKey),
       200,

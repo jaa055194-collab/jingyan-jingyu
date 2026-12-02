@@ -169,6 +169,8 @@ Future<void> _openSettings(WidgetTester tester, _Runtime runtime) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
+  // AI configuration moved to the single-row developer page.
+  await _tap(tester, _key('open-developer-settings'));
 }
 
 Future<void> _open(WidgetTester tester, _Runtime runtime) async {

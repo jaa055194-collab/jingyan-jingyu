@@ -77,6 +77,9 @@ class _FlashPhotoViewState extends State<FlashPhotoView> {
       canPop: false,
       child: Dialog(
         key: const Key('flash-photo-dialog'),
+        // The flash view is deliberately full-bleed; opt out of the shared
+        // dialog width cap in the theme so its immersive surface stays intact.
+        constraints: const BoxConstraints(minWidth: 280),
         insetPadding: EdgeInsets.zero,
         backgroundColor: palette.scrim,
         child: SafeArea(
@@ -123,9 +126,8 @@ class _FlashPhotoViewState extends State<FlashPhotoView> {
                         '闪照将在 $remaining 秒后销毁 · 只可查看一次',
                         key: const Key('flash-photo-countdown-text'),
                         textAlign: TextAlign.center,
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodyMedium?.copyWith(color: palette.onDanger),
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: palette.onDanger),
                       ),
                     ),
                     const SizedBox(height: JySpace.sm),

@@ -266,8 +266,13 @@ class _GroupAlbumScreenState extends State<GroupAlbumScreen> {
       context: context,
       builder: (dialogContext) => Dialog(
         key: const Key('album-fullscreen'),
+        // A photo viewer is not a text dialog: opt out of the theme's shared
+        // width cap and the default insets so the image fills the viewport.
+        insetPadding: EdgeInsets.zero,
+        constraints: const BoxConstraints.expand(),
         clipBehavior: Clip.antiAlias,
         child: Stack(
+          fit: StackFit.expand,
           children: <Widget>[
             InteractiveViewer(
               maxScale: 4,

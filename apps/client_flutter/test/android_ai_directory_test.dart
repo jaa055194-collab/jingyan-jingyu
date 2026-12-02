@@ -88,22 +88,22 @@ Future<void> _to(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
-  testWidgets('Android directory opens once and hides disabled AI actions', (
+  testWidgets('Settings links to the AI page instead of the AI directory', (
     tester,
   ) async {
     final runtime = _Runtime(_Connection());
     await _open(tester, runtime, TargetPlatform.android);
-    final entry = find.byKey(const Key('open-android-ai-directory'));
-    await _to(tester, entry);
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
-    expect(find.byType(AndroidAiDirectoryScreen), findsOneWidget);
-    expect(find.text('Lin'), findsOneWidget);
-    expect(
-      find.byKey(const Key('android-ai-open-config-ai-c')),
-      findsNothing,
-      reason: 'a disabled AI has no actionable rows',
+    final developer = find.byKey(const Key('open-developer-settings'));
+    await tester.scrollUntilVisible(
+      developer,
+      240,
+      scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-android-ai-directory')), findsNothing);
+    // The AI destination is a primary tab; the standalone directory screen
+    // stays available for its own deep link but is no longer a Settings row.
+    expect(find.byType(AndroidAiDirectoryScreen), findsNothing);
   });
 
   testWidgets('directory exposes private chat separately from host config', (

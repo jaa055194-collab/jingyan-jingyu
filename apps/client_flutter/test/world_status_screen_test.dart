@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/features/world/world_status_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,7 +147,7 @@ void main() {
         home: ListenableBuilder(
           listenable: model,
           builder: (_, _) => Scaffold(
-            body: SettingsScreen(model: model, onBack: () {}),
+            body: DeveloperSettingsScreen(model: model),
           ),
         ),
       ),

@@ -243,10 +243,19 @@ void main() {
     await _capture(tester, boundary, _out(dir, phase, 'settings-top'));
 
     final scroll = find.byType(Scrollable).first;
+    if (phase == 'after') {
+      // The AI run-configuration entries moved to the pushed developer page.
+      final developer = find.byKey(const Key('open-developer-settings'));
+      await tester.scrollUntilVisible(developer, 300, scrollable: scroll);
+      await tester.pumpAndSettle();
+      await tester.tap(developer);
+      await tester.pumpAndSettle();
+    }
+    final pageScroll = find.byType(Scrollable).first;
     final entry = find.byKey(const Key('open-ai-config-write'));
-    await tester.scrollUntilVisible(entry, 300, scrollable: scroll);
+    await tester.scrollUntilVisible(entry, 300, scrollable: pageScroll);
     await tester.pumpAndSettle();
-    await _anchor(tester, scroll, entry);
+    await _anchor(tester, pageScroll, entry);
     expect(entry.hitTestable(), findsOneWidget);
     await _capture(tester, boundary, _out(dir, phase, 'settings-ai-entry'));
   });
@@ -268,8 +277,20 @@ void main() {
     await tester.pumpAndSettle();
 
     final settingsScroll = find.byType(Scrollable).first;
+    if (phase == 'after') {
+      // The AI run-configuration entries moved to the pushed developer page.
+      final developer = find.byKey(const Key('open-developer-settings'));
+      await tester.scrollUntilVisible(developer, 300, scrollable: settingsScroll);
+      await tester.pumpAndSettle();
+      await tester.tap(developer);
+      await tester.pumpAndSettle();
+    }
     final entry = find.byKey(const Key('open-ai-config-write'));
-    await tester.scrollUntilVisible(entry, 300, scrollable: settingsScroll);
+    await tester.scrollUntilVisible(
+      entry,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();

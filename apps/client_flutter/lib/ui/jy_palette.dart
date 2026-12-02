@@ -1,9 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 镜语的颜色 token（MASTER.md 第 4 节）。
+/// v3「精密陪伴」的颜色 token。
 ///
 /// 挂在 [ThemeData.extensions] 上；页面用 [JyPalette.of] 取色，不写
 /// `Color(0x…)`。字段名和规范表格里的 token 同名，[dark]、[light] 是两套值。
+///
+/// v3 把页面底色换成雾青/松烟、主强调色换成松绿/青绿，深浅两套都只用
+/// 一个强调色；token 名沿用 v2（`signal` 是主行动/当前选择，`ember` 只留给
+/// 伙伴在场），这样页面不必跟着改名。候选对比（以 v3 规格记录）：
+/// 浅色 signal/canvas 5.66:1、白字/signal 6.28:1、正文/canvas 14.85:1、
+/// 深色 signal/canvas 10.43:1、正文/canvas 16.01:1；其余见各组件测试。
 @immutable
 class JyPalette extends ThemeExtension<JyPalette> {
   /// 一套完整的 token。
@@ -36,64 +42,64 @@ class JyPalette extends ThemeExtension<JyPalette> {
     required this.shadow,
   });
 
-  /// 深色。
+  /// 深色（松烟底 + 青绿强调）。
   static const JyPalette dark = JyPalette(
-    canvas: Color(0xFF070B12),
-    slab: Color(0xFF0E1520),
-    raised: Color(0xFF141D2B),
-    overlay: Color(0xFF1A2536),
-    text1: Color(0xFFE9EEF5),
-    text2: Color(0xFFA9B4C2),
-    text3: Color(0xFF8693A4),
-    signal: Color(0xFF5BC4FF),
-    onSignal: Color(0xFF03131F),
-    signalSoft: Color(0xFF0F2A40),
-    onSignalSoft: Color(0xFFBFE6FF),
-    ember: Color(0xFFFFB45E),
-    onEmber: Color(0xFF1F1206),
-    emberSoft: Color(0xFF33220F),
-    onEmberSoft: Color(0xFFFFDDB5),
-    success: Color(0xFF5FD3A2),
-    warning: Color(0xFFF4C95D),
-    danger: Color(0xFFFF7884),
+    canvas: Color(0xFF111815),
+    slab: Color(0xFF161E1A),
+    raised: Color(0xFF1D2721),
+    overlay: Color(0xFF1B2420),
+    text1: Color(0xFFEDF3EE),
+    text2: Color(0xFFAEB9B2),
+    text3: Color(0xFF93A099),
+    signal: Color(0xFF7AD6BA),
+    onSignal: Color(0xFF07231B),
+    signalSoft: Color(0xFF16332B),
+    onSignalSoft: Color(0xFFC3EEDF),
+    ember: Color(0xFFF2C98A),
+    onEmber: Color(0xFF231806),
+    emberSoft: Color(0xFF33281A),
+    onEmberSoft: Color(0xFFF7DFB8),
+    success: Color(0xFF6FD9AE),
+    warning: Color(0xFFF1C86B),
+    danger: Color(0xFFFF8591),
     onDanger: Color(0xFF2A0509),
     dangerSoft: Color(0xFF3A161B),
     onDangerSoft: Color(0xFFFFD3D7),
-    outline: Color(0xFF66768B),
-    hairline: Color(0xFF1F2A3B),
+    outline: Color(0xFF6E7F77),
+    hairline: Color(0xFF23302A),
     edgeHighlight: Color(0x14FFFFFF), // 白，8%
     scrim: Color(0x99000000), // 黑，60%
     shadow: Color(0x73000000), // 黑，45%
   );
 
-  /// 浅色。
+  /// 浅色（雾青底 + 松绿强调）。
   static const JyPalette light = JyPalette(
-    canvas: Color(0xFFEEF2F7),
-    slab: Color(0xFFFFFFFF),
-    raised: Color(0xFFF5F7FA),
-    overlay: Color(0xFFFFFFFF),
-    text1: Color(0xFF0C1727),
-    text2: Color(0xFF48566A),
-    text3: Color(0xFF5E6C82),
-    signal: Color(0xFF0B6BD3),
+    canvas: Color(0xFFF1F4EF),
+    slab: Color(0xFFF7FAF5),
+    raised: Color(0xFFE7EDE4),
+    overlay: Color(0xFFFCFDFA),
+    text1: Color(0xFF18211D),
+    text2: Color(0xFF4A564F),
+    text3: Color(0xFF5E6A63),
+    signal: Color(0xFF146C60),
     onSignal: Color(0xFFFFFFFF),
-    signalSoft: Color(0xFFDCEBFC),
-    onSignalSoft: Color(0xFF06335F),
-    ember: Color(0xFFA65A0A),
+    signalSoft: Color(0xFFD9E9E2),
+    onSignalSoft: Color(0xFF0C3B32),
+    ember: Color(0xFF8A5A24),
     onEmber: Color(0xFFFFFFFF),
-    emberSoft: Color(0xFFFBEBD8),
-    onEmberSoft: Color(0xFF5A2F03),
+    emberSoft: Color(0xFFF4E7D6),
+    onEmberSoft: Color(0xFF4A2D08),
     success: Color(0xFF127A55),
     warning: Color(0xFF8A6100),
     danger: Color(0xFFC42F40),
     onDanger: Color(0xFFFFFFFF),
     dangerSoft: Color(0xFFFBE3E6),
     onDangerSoft: Color(0xFF6E0F1B),
-    outline: Color(0xFF76849A),
-    hairline: Color(0xFFDCE2EA),
+    outline: Color(0xFF6F7C74),
+    hairline: Color(0xFFDBE3DB),
     edgeHighlight: Color(0xFFFFFFFF), // 白，100%
-    scrim: Color(0x660C1727), // #0C1727，40%
-    shadow: Color(0x1F0C1727), // #0C1727，12%
+    scrim: Color(0x66131F19), // #131F19，40%
+    shadow: Color(0x1F131F19), // #131F19，12%
   );
 
   /// 按亮度取 [dark] 或 [light]。
@@ -185,7 +191,7 @@ class JyPalette extends ThemeExtension<JyPalette> {
   final Color shadow;
 
   /// 第 4 节的 ColorScheme 映射。surfaceContainerHighest 没有对应 token：
-  /// 深色 #223047、浅色 #E6EBF2。关掉 surfaceTint，面只用 token 色。
+  /// 深色 #24312B、浅色 #E3EAE2。关掉 surfaceTint，面只用 token 色。
   ColorScheme toColorScheme(Brightness brightness) {
     return ColorScheme(
       brightness: brightness,
@@ -212,8 +218,8 @@ class JyPalette extends ThemeExtension<JyPalette> {
       surfaceContainer: raised,
       surfaceContainerHigh: overlay,
       surfaceContainerHighest: brightness == Brightness.dark
-          ? const Color(0xFF223047)
-          : const Color(0xFFE6EBF2),
+          ? const Color(0xFF24312B)
+          : const Color(0xFFE3EAE2),
       outline: outline,
       outlineVariant: hairline,
       shadow: shadow.withAlpha(0xFF),

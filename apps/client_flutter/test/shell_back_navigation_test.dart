@@ -36,7 +36,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.people_outline));
     await tester.pumpAndSettle();
     final rail = find.byType(NavigationRail);
-    expect(tester.widget<NavigationRail>(rail).selectedIndex, 1);
+    expect(tester.widget<NavigationRail>(rail).selectedIndex, 2);
 
     await systemBack(tester);
     expect(tester.widget<NavigationRail>(rail).selectedIndex, 0);
