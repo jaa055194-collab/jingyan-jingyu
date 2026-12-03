@@ -241,8 +241,6 @@ class ConversationList extends StatelessWidget {
                       _ConversationRow(
                         conversation: partner,
                         selected: model.selectedConversationId == partner.id,
-                        partner: true,
-                        online: model.online,
                         onTap: model.busy ? null : () => onSelected(partner.id),
                       ),
                       if (rows.isNotEmpty) hairline(),
@@ -266,31 +264,20 @@ class ConversationList extends StatelessWidget {
 /// One conversation: a 44dp avatar (two stacked discs for a group), the title,
 /// one caption line, and the time above the unread badge. The selected row
 /// gets a signalSoft fill and a 3dp signal bar on its leading edge, so the
-/// selection does not rely on colour alone. Rows sit open between hairlines;
-/// only the pinned partner row carries a surface of its own.
+/// selection does not rely on colour alone. Rows sit open between hairlines.
 ///
-/// The partner row keeps the same key, tap and title as the plain row. It
-/// swaps in the AI light core, uses the ember presence tint and shows the one
-/// real connection line instead of the preview; [ConversationList] decides
-/// when the runtime data proves that this conversation is the partner chat.
+/// The user's own AI conversation is pinned first by [ConversationList], but it
+/// renders exactly like the other rows (a round AI avatar, the real preview and
+/// no separate partner surface), per the Telegram-style feedback.
 class _ConversationRow extends StatelessWidget {
   const _ConversationRow({
     required this.conversation,
     required this.selected,
     required this.onTap,
-    this.partner = false,
-    this.online = true,
   });
   final ShellConversation conversation;
   final bool selected;
   final VoidCallback? onTap;
-
-  /// Whether this row is the user's own AI direct chat, pinned as partner card.
-  final bool partner;
-
-  /// Host connection state; only the partner card shows it, and only as the
-  /// connection really is.
-  final bool online;
 
   static String _timeLabel(DateTime at, DateTime now) {
     final local = at.toLocal();
@@ -304,47 +291,32 @@ class _ConversationRow extends StatelessWidget {
     return '${local.year}/${local.month}/${local.day}';
   }
 
-  /// The one honest state line of the partner card. The reachability is the
-  /// host connection's, never an invented "companion is here" claim.
-  static String _partnerStatus(bool online) => online ? '在线' : '离线';
-
   @override
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
     final at = conversation.lastActivityAt;
     final unread = conversation.unread > 0;
-    final shape = JyShapes.rounded(
-      JyRadius.md,
-      side: partner && !selected
-          ? BorderSide(color: palette.ember.withValues(alpha: 0.4))
-          : BorderSide.none,
-    );
+    final shape = JyShapes.rounded(JyRadius.md);
     final tile = ListTile(
       key: ValueKey(conversation.id),
       selected: selected,
-      minTileHeight: partner ? 72 : 64,
+      minTileHeight: 64,
       shape: shape,
-      tileColor: partner && !selected ? palette.emberSoft : null,
       selectedTileColor: palette.signalSoft,
       contentPadding: const EdgeInsetsDirectional.only(
         start: JySpace.md,
         end: JySpace.md,
       ),
       horizontalTitleGap: JySpace.md,
-      leading: partner
-          ? JyPresenceOrb(
-              size: 44,
-              state: online ? JyPresence.idle : JyPresence.offline,
-            )
-          : JyAvatar(
-              label: conversation.title.isEmpty
-                  ? '?'
-                  : conversation.title.characters.first,
-              kind: conversation.kind == 'group'
-                  ? JyAvatarKind.group
-                  : JyAvatarKind.person,
-            ),
+      leading: JyAvatar(
+        label: conversation.title.isEmpty
+            ? '?'
+            : conversation.title.characters.first,
+        kind: conversation.kind == 'group'
+            ? JyAvatarKind.group
+            : JyAvatarKind.person,
+      ),
       title: Text(
         conversation.title,
         maxLines: 1,
@@ -354,29 +326,12 @@ class _ConversationRow extends StatelessWidget {
           fontWeight: unread ? FontWeight.w700 : null,
         ),
       ),
-      subtitle: partner
-          ? Row(
-              children: [
-                JyStatusDot(online: online),
-                const SizedBox(width: JySpace.sm),
-                Flexible(
-                  child: Text(
-                    _partnerStatus(online),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(
-                      color: selected ? palette.onSignalSoft : palette.text2,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : Text(
-              conversation.preview,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodySmall?.copyWith(color: palette.text2),
-            ),
+      subtitle: Text(
+        conversation.preview,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: text.bodySmall?.copyWith(color: palette.text2),
+      ),
       trailing: at == null && !unread
           ? null
           : Column(
@@ -1011,12 +966,7 @@ class _ChatPaneState extends State<ChatPane> {
       // Only the short status is shown here; the full offline explanation
       // stays in the empty state / queue strip and is not hidden.
       final status = model.online ? '已连接' : '离线 · 消息将加入待发送队列';
-      final avatar = avatarKind == JyAvatarKind.ai
-          ? JyPresenceOrb(
-              size: 40,
-              state: model.online ? JyPresence.idle : JyPresence.offline,
-            )
-          : JyAvatar(label: title, size: 40, kind: avatarKind);
+      final avatar = JyAvatar(label: title, size: 40, kind: avatarKind);
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(
           JySpace.md,
@@ -2494,12 +2444,7 @@ class _ChatFocalEmptyState extends State<_ChatFocalEmpty>
   Widget _panel(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
-    final identity = widget.kind == JyAvatarKind.ai
-        ? JyPresenceOrb(
-            size: 80,
-            state: widget.online ? JyPresence.idle : JyPresence.offline,
-          )
-        : JyAvatar(label: widget.title, size: 80, kind: widget.kind);
+    final identity = JyAvatar(label: widget.title, size: 80, kind: widget.kind);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
       child: Padding(

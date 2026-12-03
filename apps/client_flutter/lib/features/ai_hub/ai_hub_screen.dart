@@ -154,12 +154,12 @@ class _AiHubScreenState extends State<AiHubScreen> {
                   FilledButton(
                     key: const Key('android-ai-remove-confirm'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: Theme.of(
-                        dialogContext,
-                      ).colorScheme.error,
-                      foregroundColor: Theme.of(
-                        dialogContext,
-                      ).colorScheme.onError,
+                      backgroundColor: Theme.of(dialogContext)
+                          .colorScheme
+                          .error,
+                      foregroundColor: Theme.of(dialogContext)
+                          .colorScheme
+                          .onError,
                     ),
                     onPressed: () => Navigator.pop(dialogContext, true),
                     child: const Text('确认移除'),
@@ -183,9 +183,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
 
   void _showError() {
     if (mounted && _current && model.error != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(model.error!)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(model.error!)));
     }
   }
 
@@ -276,11 +275,10 @@ class _AiHubScreenState extends State<AiHubScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ExcludeSemantics(
-                      child: JyPresenceOrb(
+                      child: JyAvatar(
+                        label: 'AI',
                         size: 40,
-                        state: model.online
-                            ? JyPresence.idle
-                            : JyPresence.offline,
+                        kind: JyAvatarKind.ai,
                       ),
                     ),
                     const SizedBox(width: JySpace.md),
@@ -288,9 +286,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
                       child: Text(
                         '形象预览在 Android 客户端可用；'
                         '你仍可在这里管理 AI，或去世界页设置本机形象。',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.bodyMedium?.copyWith(color: palette.text2),
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: palette.text2),
                       ),
                     ),
                   ],
@@ -304,21 +301,17 @@ class _AiHubScreenState extends State<AiHubScreen> {
                 ),
                 child: Text(
                   '形象来自本机已启用的 Live2D 模型；未启用时可去世界页设置。',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: palette.text3),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: palette.text3),
                 ),
               ),
-            JySectionHeader(
-              title: '我的 AI',
-            ),
+            JySectionHeader(title: '我的 AI'),
             Padding(
               padding: const EdgeInsets.only(bottom: JySpace.sm),
               child: Text(
                 '预览形象、私聊、调整模型与人格，都在这里。',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: palette.text3),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: palette.text3),
               ),
             ),
             Wrap(
@@ -327,9 +320,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
               children: [
                 OutlinedButton.icon(
                   key: const Key('own-ai-refresh'),
-                  onPressed: canManage && !_refreshing
-                      ? _refresh
-                      : null,
+                  onPressed: canManage && !_refreshing ? _refresh : null,
                   icon: _refreshing
                       ? const SizedBox.square(
                           dimension: 18,
@@ -366,9 +357,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
                   children: [
                     OutlinedButton(
                       key: const Key('ai-hub-retry'),
-                      onPressed: canManage && !_refreshing
-                          ? _refresh
-                          : null,
+                      onPressed: canManage && !_refreshing ? _refresh : null,
                       child: const Text('重试'),
                     ),
                     TextButton(
@@ -384,9 +373,8 @@ class _AiHubScreenState extends State<AiHubScreen> {
                 padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
                 child: SelectableText(
                   notice,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: palette.text2),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: palette.text2),
                 ),
               ),
             if (empty && _refreshError == null)
@@ -410,14 +398,10 @@ class _AiHubScreenState extends State<AiHubScreen> {
                           : StatusTone.offline,
                       icon: Icons.cloud_download_outlined,
                       title: '尚未读取 AI 列表',
-                      detail: model.online
-                          ? '点“刷新”，从宿主读取。'
-                          : '连接宿主后，点“刷新”读取。',
+                      detail: model.online ? '点“刷新”，从宿主读取。' : '连接宿主后，点“刷新”读取。',
                       action: OutlinedButton(
                         key: const Key('ai-hub-unloaded-refresh'),
-                        onPressed: canManage && !_refreshing
-                            ? _refresh
-                            : null,
+                        onPressed: canManage && !_refreshing ? _refresh : null,
                         child: const Text('刷新'),
                       ),
                     ),
@@ -438,13 +422,9 @@ class _AiHubScreenState extends State<AiHubScreen> {
                       _android,
                   interaction: interaction,
                   checkingAccount: widget.checkingOwnAiAccount,
-                  onOpenChat:
-                      widget.onOpenOwnAiChat == null
-                          ? null
-                          : (context, id) => widget.onOpenOwnAiChat!(
-                              context,
-                              id,
-                            ),
+                  onOpenChat: widget.onOpenOwnAiChat == null
+                      ? null
+                      : (context, id) => widget.onOpenOwnAiChat!(context, id),
                   onOpenPrivateChat: _openPrivateChat,
                   onOpenConfig: () => openAiConfigEditor(
                     context,
@@ -576,9 +556,7 @@ class _AiRow extends StatelessWidget {
             enabled: canManage,
             onTap: canManage ? onRemove : null,
           ),
-          if (!ai.disabled) ...[
-            Divider(height: 1, color: palette.hairline),
-          ],
+          if (!ai.disabled) ...[Divider(height: 1, color: palette.hairline)],
           _OwnAiConsentControls(
             model: model,
             ai: ai,
@@ -646,16 +624,14 @@ class _OwnAiConsentControls extends StatelessWidget {
         children: [
           Text(
             status,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: palette.text2),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text2),
           ),
           if (state.notice != null)
             Text(
               state.notice!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: palette.text3),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: palette.text3),
             ),
           Wrap(
             spacing: JySpace.sm,

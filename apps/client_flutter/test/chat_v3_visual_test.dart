@@ -388,7 +388,13 @@ void main() {
         final title = tester.widget<Text>(find.byKey(const Key('chat-title')));
         expect(title.maxLines, 1);
         expect(title.style?.fontSize, 20);
-        expect(find.byType(JyPresenceOrb), findsWidgets);
+        expect(
+          find.byWidgetPredicate(
+            (Widget widget) =>
+                widget is JyAvatar && widget.kind == JyAvatarKind.ai,
+          ),
+          findsOneWidget,
+        );
         // The AI reply still renders as a normal message bubble.
         expect(find.byKey(const Key('message-bubble-reply')), findsOneWidget);
         expect(
