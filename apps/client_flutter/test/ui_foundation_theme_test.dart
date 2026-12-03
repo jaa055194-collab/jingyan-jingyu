@@ -113,8 +113,12 @@ void main() {
         expect(theme.extension<JyPalette>(), p);
         expect(theme.scaffoldBackgroundColor, p.canvas);
         final TextTheme text = theme.textTheme;
-        expect(text.bodyMedium?.fontSize, 15);
+        // v3 详细设计规格 2.2 的排版角色：正文 16/24，焦点标题 34/42。
+        expect(text.bodyMedium?.fontSize, 16);
         expect(text.bodyMedium?.color, p.text1);
+        expect(text.bodyLarge?.fontSize, 17);
+        expect(text.displaySmall?.fontSize, 34);
+        expect(text.displaySmall?.fontWeight, FontWeight.w600);
         expect(text.titleLarge?.fontSize, 20);
         expect(text.titleLarge?.fontWeight, FontWeight.w600);
         for (final TextStyle? style in <TextStyle?>[
