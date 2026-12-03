@@ -1,3 +1,5 @@
+import 'package:jingyu_client_kit/jingyu_client_kit.dart'
+    show PluginBundleEntry;
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_plugin_runtime/plugin_signature.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,6 +52,7 @@ class _InspectedPluginInstallSheetState
     extends State<InspectedPluginInstallSheet> {
   var _saving = false;
   String? _error;
+  bool _technicalOpen = false;
   late PluginPreparedInstallation _prepared = widget.prepared;
 
   @override
@@ -110,32 +113,17 @@ class _InspectedPluginInstallSheetState
                 ],
               ),
               const SizedBox(height: JySpace.md),
+              PluginInstallStepRail(current: _saving ? 3 : 2),
+              const SizedBox(height: JySpace.md),
               if (bundle != null) ...[
                 Text(
                   '${bundle.name} · v${bundle.version}',
                   style: text.titleMedium?.copyWith(color: palette.text1),
                 ),
-                const SizedBox(height: JySpace.sm),
-                JySlab(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PluginFactRow(label: '插件包 id', value: bundle.id),
-                      PluginFactRow(
-                        label: '文件大小',
-                        value: formatPluginBytes(prepared.sizeBytes),
-                      ),
-                      PluginFactRow(
-                        label: 'sha256',
-                        value:
-                            '${inspection.sha256Hex?.substring(0, 12) ?? '未知'}…（整包完整性）',
-                      ),
-                      PluginFactRow(
-                        label: '来源',
-                        value: pluginInstallSourceLabel(widget.source),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: JySpace.xs),
+                Text(
+                  pluginImpactSummary(bundle.plugins),
+                  style: text.bodySmall?.copyWith(color: palette.text2),
                 ),
                 if (installed != null)
                   Padding(
@@ -202,22 +190,10 @@ class _InspectedPluginInstallSheetState
                   style: text.bodyMedium?.copyWith(color: palette.text2),
                 )
               else
-                JySlab(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final scope in sortedPluginPermissions(
-                        inspection.permissions,
-                      ))
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: JySpace.xs,
-                          ),
-                          child: _PermissionLine(scope: scope),
-                        ),
-                    ],
-                  ),
+                PluginPermissionList(
+                  permissions: inspection.permissions,
+                  isUpdate: isUpdate,
+                  newPermissions: newPermissions,
                 ),
               if (isUpdate && newPermissions.isNotEmpty)
                 Padding(
@@ -228,39 +204,45 @@ class _InspectedPluginInstallSheetState
                     messageKey: const Key('plugin-new-permissions'),
                   ),
                 ),
-              if (bundle != null) ...[
-                const SizedBox(height: JySpace.md),
-                const JySectionHeader(title: '插件行与入口'),
-                JySlab(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final entry in bundle.plugins)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: JySpace.xs,
-                          ),
-                          child: Text(
-                            '${entry.id ?? '(未命名行)'} · ${pluginRuntimeLabel(entry.runtime)}\n'
-                            '${entry.entry == null ? '无代码入口（声明式）' : '入口：${entry.entry}'}',
-                            style: text.bodySmall?.copyWith(
-                              color: palette.text2,
-                            ),
-                          ),
+              if (bundle != null)
+                PluginTechnicalDetails(
+                  expanded: _technicalOpen,
+                  onToggle: () =>
+                      setState(() => _technicalOpen = !_technicalOpen),
+                  children: [
+                    PluginFactRow(label: '插件包 id', value: bundle.id),
+                    PluginFactRow(
+                      label: '文件大小',
+                      value: formatPluginBytes(prepared.sizeBytes),
+                    ),
+                    PluginFactRow(
+                      label: 'sha256',
+                      value:
+                          '${inspection.sha256Hex?.substring(0, 12) ?? '未知'}…（整包完整性）',
+                    ),
+                    PluginFactRow(
+                      label: '来源',
+                      value: pluginInstallSourceLabel(widget.source),
+                    ),
+                    const PluginIntegrityNote(),
+                    for (final entry in bundle.plugins)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: JySpace.xs,
                         ),
-                    ],
-                  ),
+                        child: Text(
+                          '${entry.id ?? '(未命名行)'} · ${pluginRuntimeLabel(entry.runtime)}\n'
+                          '${entry.entry == null ? '无代码入口（声明式）' : '入口：${entry.entry}'}',
+                          style: text.bodySmall?.copyWith(color: palette.text2),
+                        ),
+                      ),
+                  ],
                 ),
-              ],
               if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: JySpace.md),
-                  child: JyBanner(
-                    kind: JyBannerKind.error,
-                    message: _error!,
-                    messageKey: const Key('plugin-install-error'),
-                  ),
+                PluginInstallFailure(
+                  message: _error!,
+                  saving: _saving,
+                  onRetry: _confirm,
                 ),
               const SizedBox(height: JySpace.xl),
               OverflowBar(
@@ -286,11 +268,7 @@ class _InspectedPluginInstallSheetState
                   ),
                 ],
               ),
-              if (_saving)
-                const Padding(
-                  padding: EdgeInsets.only(top: JySpace.md),
-                  child: JyBusyIndicator(label: '正在安装插件', linear: true),
-                ),
+              if (_saving) const PluginInstallProgress(),
             ],
           ),
         ),
@@ -394,33 +372,304 @@ class _SignatureEvidence extends StatelessWidget {
       value == null ? '未知' : '${value.substring(0, 12)}…';
 }
 
-class _PermissionLine extends StatelessWidget {
-  const _PermissionLine({required this.scope});
+// ---------------------------------------------------------------------------
+// Shared v3 install widgets (also used by plugin_install_sheet.dart).
+// ---------------------------------------------------------------------------
+
+/// Three honest steps of an install/update: pick a package, read the impact,
+/// then confirm and see the result. [current] is 1-based.
+class PluginInstallStepRail extends StatelessWidget {
+  const PluginInstallStepRail({super.key, required this.current});
+
+  final int current;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    const labels = ['1 选包', '2 看懂影响', '3 确认结果'];
+    return Semantics(
+      container: true,
+      label: '安装步骤：选包 → 看懂影响 → 确认结果，当前第 $current 步',
+      child: Row(
+        children: [
+          for (var index = 0; index < labels.length; index++) ...[
+            if (index > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: JySpace.sm),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: palette.text3,
+                ),
+              ),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JySpace.sm,
+                  vertical: JySpace.xs,
+                ),
+                decoration: ShapeDecoration(
+                  color: index + 1 == current
+                      ? palette.signalSoft
+                      : palette.raised,
+                  shape: JyShapes.pill,
+                ),
+                child: Text(
+                  labels[index],
+                  key: Key('plugin-install-step-${index + 1}'),
+                  textAlign: TextAlign.center,
+                  style: text.labelMedium?.copyWith(
+                    color: index + 1 == current
+                        ? palette.onSignalSoft
+                        : palette.text2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Plain-language impact summary: what the bundle does and where it appears.
+String pluginImpactSummary(List<PluginBundleEntry> entries) {
+  final slots = <String>{for (final entry in entries) ...entry.slots};
+  final where = slots.isEmpty ? '不注册界面插槽' : '界面位置：${slots.join('、')}';
+  return '共 ${entries.length} 个插件行；$where。';
+}
+
+/// One permission scope as a short sentence, its risk and its "new in this
+/// update" flag. High-risk scopes are called out in words, not only by colour.
+class PluginPermissionRow extends StatelessWidget {
+  const PluginPermissionRow({
+    super.key,
+    required this.scope,
+    required this.isNew,
+  });
+
   final String scope;
+  final bool isNew;
 
   @override
   Widget build(BuildContext context) {
     final info = pluginPermissionInfo(scope);
     final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final highRisk = info.risk == PluginPermissionRisk.high;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    highRisk ? Icons.gpp_maybe_outlined : Icons.shield_outlined,
+                    size: 18,
+                    color: highRisk ? palette.warning : palette.text3,
+                  ),
+                ),
+              ),
+              const SizedBox(width: JySpace.sm),
+              Expanded(
+                child: Text(
+                  info.label,
+                  style: text.bodyMedium?.copyWith(color: palette.text1),
+                ),
+              ),
+              if (isNew) PluginStatusPill(label: '新增', emphasis: true),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 26),
+            child: Text(
+              '${info.riskLabel} · $scope',
+              style: text.bodySmall?.copyWith(
+                color: highRisk ? palette.warning : palette.text2,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 26),
+            child: Text(
+              info.description,
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The permission list of an install/update preview. Permissions are never
+/// folded away: they are what the user is agreeing to.
+class PluginPermissionList extends StatelessWidget {
+  const PluginPermissionList({
+    super.key,
+    required this.permissions,
+    required this.isUpdate,
+    required this.newPermissions,
+  });
+
+  final Set<String> permissions;
+  final bool isUpdate;
+  final Set<String> newPermissions;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        for (final scope in sortedPluginPermissions(permissions))
+          PluginPermissionRow(
+            scope: scope,
+            isNew: isUpdate && newPermissions.contains(scope),
+          ),
+        const SizedBox(height: JySpace.xs),
         Text(
-          info.label,
-          style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(color: palette.text1),
-        ),
-        Text(
-          '${info.riskLabel} · $scope',
+          '只有点确认后才会授予上述权限；未授予前插件不会运行。',
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: palette.text2),
-        ),
-        Text(
-          info.description,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: palette.text2),
+              ?.copyWith(color: palette.text3),
         ),
       ],
+    );
+  }
+}
+
+/// 「技术详情」：版本/ID/sha256/依赖/入口折叠，默认收起，打开用一次展开动效。
+class PluginTechnicalDetails extends StatelessWidget {
+  const PluginTechnicalDetails({
+    super.key,
+    required this.expanded,
+    required this.onToggle,
+    required this.children,
+  });
+
+  final bool expanded;
+  final VoidCallback onToggle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: JySpace.md),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: const Key('plugin-technical-toggle'),
+            onPressed: onToggle,
+            icon: Icon(
+              expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            ),
+            label: const Text('技术详情'),
+          ),
+        ),
+        JyExpand(
+          expanded: expanded,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: JySpace.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: children,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 只有完整性校验时的诚实说明：哈希不证明发布者身份。
+class PluginIntegrityNote extends StatelessWidget {
+  const PluginIntegrityNote({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: JySpace.xs, bottom: JySpace.xs),
+      child: Text(
+        'sha256 只证明整包字节一致性；来源未能验证发布者身份。',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: palette.text3),
+      ),
+    );
+  }
+}
+
+/// 失败结果：原因 + 重试，不清空当前页面。
+class PluginInstallFailure extends StatelessWidget {
+  const PluginInstallFailure({
+    super.key,
+    required this.message,
+    required this.saving,
+    required this.onRetry,
+  });
+
+  final String message;
+  final bool saving;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: JySpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          JyBanner(
+            kind: JyBannerKind.error,
+            message: message,
+            messageKey: const Key('plugin-install-error'),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const Key('plugin-retry-install'),
+              onPressed: saving ? null : onRetry,
+              child: const Text('重试安装'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 真实安装/校验阶段：只在操作真实进行中显示，不循环装饰。
+class PluginInstallProgress extends StatelessWidget {
+  const PluginInstallProgress({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: JySpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const JyBusyIndicator(label: '正在安装插件', linear: true),
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '正在校验并安装…请不要关闭面板；失败会给出原因与重试。',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text3),
+          ),
+        ],
+      ),
     );
   }
 }

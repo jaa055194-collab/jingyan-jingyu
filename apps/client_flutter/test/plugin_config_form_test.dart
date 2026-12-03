@@ -70,14 +70,15 @@ BuiltPluginPackage _configurablePackage() => buildPluginPackage(
 );
 
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
-  await tester.runAsync(() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!condition() && DateTime.now().isBefore(deadline)) {
-      await tester.pump(const Duration(milliseconds: 16));
-      await Future<void>.delayed(const Duration(milliseconds: 12));
-    }
-    if (!condition()) throw StateError('UI operation did not complete in 15s');
-  });
+  // 保存走真实异步：fake 帧推进 + 真实短延时，避免 runAsync 内假超时。
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  if (!condition()) throw StateError('UI operation did not complete in 30s');
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
 }

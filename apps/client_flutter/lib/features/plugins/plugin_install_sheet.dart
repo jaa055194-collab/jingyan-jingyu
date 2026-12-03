@@ -75,6 +75,7 @@ class PluginInstallSheet extends StatefulWidget {
 class _PluginInstallSheetState extends State<PluginInstallSheet> {
   bool saving = false;
   String? installError;
+  bool _technicalOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +139,8 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                 ],
               ),
               const SizedBox(height: JySpace.md),
+              PluginInstallStepRail(current: saving ? 3 : 2),
+              const SizedBox(height: JySpace.md),
               if (!preview.ok) ...[
                 JyBanner(
                   message: '插件包校验未通过',
@@ -145,23 +148,21 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                 ),
                 if (preview.issues.isNotEmpty) ...[
                   const SizedBox(height: JySpace.sm),
-                  JySlab(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final issue in preview.issues)
-                          Padding(
-                            padding: const EdgeInsets.only(top: JySpace.xs),
-                            child: Text(
-                              '• ${issue.code.name}：${issue.message}',
-                              style: text.bodySmall?.copyWith(
-                                color: palette.text2,
-                              ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final issue in preview.issues)
+                        Padding(
+                          padding: const EdgeInsets.only(top: JySpace.xs),
+                          child: Text(
+                            '• ${issue.code.name}：${issue.message}',
+                            style: text.bodySmall?.copyWith(
+                              color: palette.text2,
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
                 ],
               ] else if (loaded != null) ...[
@@ -169,26 +170,10 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                   '${loaded.bundle.name} · v${loaded.bundle.version}',
                   style: text.titleMedium?.copyWith(color: palette.text1),
                 ),
-                const SizedBox(height: JySpace.sm),
-                JySlab(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PluginFactRow(label: '插件包 id', value: loaded.bundle.id),
-                      PluginFactRow(
-                        label: '文件大小',
-                        value: formatPluginBytes(widget.package.sizeBytes),
-                      ),
-                      PluginFactRow(
-                        label: 'sha256',
-                        value: '${preview.sha256Hex.substring(0, 12)}…（整包完整性）',
-                      ),
-                      PluginFactRow(
-                        label: '来源',
-                        value: pluginInstallSourceLabel(widget.source),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: JySpace.xs),
+                Text(
+                  pluginImpactSummary(loaded.bundle.plugins),
+                  style: text.bodySmall?.copyWith(color: palette.text2),
                 ),
                 if (isUpdate)
                   Padding(
@@ -216,19 +201,10 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                     style: text.bodyMedium?.copyWith(color: palette.text2),
                   )
                 else
-                  JySlab(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final scope in sortedPluginPermissions(
-                          permissions,
-                        ))
-                          _PermissionRow(
-                            scope: scope,
-                            isNew: isUpdate && newPermissions.contains(scope),
-                          ),
-                      ],
-                    ),
+                  PluginPermissionList(
+                    permissions: permissions,
+                    isUpdate: isUpdate,
+                    newPermissions: newPermissions,
                   ),
                 if (isUpdate && newPermissions.isNotEmpty) ...[
                   const SizedBox(height: JySpace.sm),
@@ -240,56 +216,68 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                     messageKey: const Key('plugin-new-permissions'),
                   ),
                 ],
-                const SizedBox(height: JySpace.md),
-                const JySectionHeader(title: '插件行与入口'),
-                JySlab(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final entry in loaded.entries)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: JySpace.xs,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${entry.id} · ${pluginRuntimeLabel(entry.runtime)}',
-                                style: text.bodyMedium?.copyWith(
-                                  color: palette.text1,
-                                ),
-                              ),
-                              Text(
-                                entry.entry == null
-                                    ? '无代码入口（声明式）'
-                                    : '入口：${entry.entry}',
-                                style: text.bodySmall?.copyWith(
-                                  color: palette.text2,
-                                ),
-                              ),
-                              if (entry.slots.isNotEmpty)
-                                Text(
-                                  '插槽：${entry.slots.join('、')}',
-                                  style: text.bodySmall?.copyWith(
-                                    color: palette.text3,
-                                  ),
-                                ),
-                            ],
-                          ),
+                PluginTechnicalDetails(
+                  expanded: _technicalOpen,
+                  onToggle: () =>
+                      setState(() => _technicalOpen = !_technicalOpen),
+                  children: [
+                    PluginFactRow(label: '插件包 id', value: loaded.bundle.id),
+                    PluginFactRow(
+                      label: '文件大小',
+                      value: formatPluginBytes(widget.package.sizeBytes),
+                    ),
+                    PluginFactRow(
+                      label: 'sha256',
+                      value: '${preview.sha256Hex.substring(0, 12)}…（整包完整性）',
+                    ),
+                    PluginFactRow(
+                      label: '来源',
+                      value: pluginInstallSourceLabel(widget.source),
+                    ),
+                    const PluginIntegrityNote(),
+                    for (final entry in loaded.entries)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: JySpace.xs,
                         ),
-                    ],
-                  ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${entry.id} · ${pluginRuntimeLabel(entry.runtime)}',
+                              style: text.bodyMedium?.copyWith(
+                                color: palette.text1,
+                              ),
+                            ),
+                            Text(
+                              entry.entry == null
+                                  ? '无代码入口（声明式）'
+                                  : '入口：${entry.entry}',
+                              style: text.bodySmall?.copyWith(
+                                color: palette.text2,
+                              ),
+                            ),
+                            if (entry.slots.isNotEmpty)
+                              Text(
+                                '插槽：${entry.slots.join('、')}',
+                                style: text.bodySmall?.copyWith(
+                                  color: palette.text3,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ],
-              if (installError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: JySpace.md),
-                  child: JyBanner(
-                    kind: JyBannerKind.error,
-                    message: installError!,
-                    messageKey: const Key('plugin-install-error'),
+              if (installError != null && loaded != null)
+                PluginInstallFailure(
+                  message: installError!,
+                  saving: saving,
+                  onRetry: () => _confirm(
+                    loaded: loaded,
+                    permissions: permissions,
+                    isUpdate: isUpdate,
                   ),
                 ),
               const SizedBox(height: JySpace.xl),
@@ -329,11 +317,7 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
                   ),
                 ],
               ),
-              if (saving)
-                const Padding(
-                  padding: EdgeInsets.only(top: JySpace.md),
-                  child: JyBusyIndicator(label: '正在安装插件', linear: true),
-                ),
+              if (saving) const PluginInstallProgress(),
             ],
           ),
         ),
@@ -382,56 +366,5 @@ class _PluginInstallSheetState extends State<PluginInstallSheet> {
   static String _issueMessage(PluginManagerIssue? issue) {
     if (issue == null) return '安装失败：未知原因';
     return '安装失败（${issue.code.name}）：${issue.message}';
-  }
-}
-
-class _PermissionRow extends StatelessWidget {
-  const _PermissionRow({required this.scope, required this.isNew});
-
-  final String scope;
-  final bool isNew;
-
-  @override
-  Widget build(BuildContext context) {
-    final info = pluginPermissionInfo(scope);
-    final palette = JyPalette.of(context);
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: JySpace.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  info.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(color: palette.text1),
-                ),
-              ),
-              if (isNew)
-                Padding(
-                  padding: const EdgeInsets.only(left: JySpace.sm),
-                  child: PluginStatusPill(label: '新增', emphasis: true),
-                ),
-              const SizedBox(width: JySpace.sm),
-              Flexible(
-                child: Text(
-                  '${info.riskLabel} · $scope',
-                  textAlign: TextAlign.end,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: palette.text3),
-                ),
-              ),
-            ],
-          ),
-          Text(
-            info.description,
-            style: text.bodySmall?.copyWith(color: palette.text2),
-          ),
-        ],
-      ),
-    );
   }
 }

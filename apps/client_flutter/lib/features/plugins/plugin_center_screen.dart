@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:jingyu_client_kit/jingyu_client_kit.dart' show PluginRuntime;
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
+import 'package:jingyu_plugin_runtime/plugin_activation.dart';
 
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
@@ -10,7 +12,9 @@ import 'plugin_details_screen.dart';
 import 'plugin_install_sheet.dart';
 import 'plugin_labels.dart';
 import 'plugin_market_screen.dart';
+import 'plugin_page_screen.dart';
 import 'plugin_trust_section.dart';
+import 'plugin_widgets.dart';
 
 /// 插件中心初始 Tab。
 enum PluginCenterTab { installed, market }
@@ -21,10 +25,15 @@ String _importTooltip(PluginController controller) {
   return '从文件安装…';
 }
 
-/// 插件中心：概览 + 已安装 / 私有市场。
+/// 插件中心：真实状态焦点 + 已安装 / 私有市场。
 ///
 /// [controller] 为空时仍可打开页面，但显示诚实不可用状态
 /// （`Key('plugin-center-unavailable')`）。
+///
+/// v3 版面（规格 6.1）：首屏焦点是当前需要处理的插件包（激活失败 → 市场可
+/// 更新 → 未启用 → 第一个已安装包），它的状态与主行动都来自真实数据；
+/// 已安装与私有市场是下方的开放列表。概览计数、诚实说明、启停/卸载回调与
+/// 全部 Key 保持不变；已安装、已启用与 Agent/MCP 激活始终分开陈述。
 class PluginCenterScreen extends StatefulWidget {
   const PluginCenterScreen({
     super.key,
@@ -67,6 +76,9 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
         ),
       );
     }
+    final double pagePad = MediaQuery.sizeOf(context).width < 720
+        ? JySpace.pageNarrow
+        : JySpace.pageWide;
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => Scaffold(
@@ -83,97 +95,114 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(JySpace.lg),
-          children: [
-            _overview(context, controller),
-            const SizedBox(height: JySpace.md),
-            _tabBar(context),
-            const SizedBox(height: JySpace.md),
-            JySwitcher(
-              child: KeyedSubtree(
-                key: ValueKey(_tab),
-                child: _tab == PluginCenterTab.installed
-                    ? _InstalledPane(
-                        controller: controller,
-                        onImport: () => _importPackage(context, controller),
-                      )
-                    : PluginMarketPane(controller: controller),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                pagePad,
+                JySpace.sm,
+                pagePad,
+                JySpace.xxl,
               ),
+              children: [
+                _overview(context, controller),
+                const SizedBox(height: JySpace.md),
+                _tabBar(context),
+                const SizedBox(height: JySpace.md),
+                JySwitcher(
+                  child: KeyedSubtree(
+                    key: ValueKey(_tab),
+                    child: _tab == PluginCenterTab.installed
+                        ? _InstalledPane(
+                            controller: controller,
+                            onImport: () => _importPackage(context, controller),
+                          )
+                        : PluginMarketPane(controller: controller),
+                  ),
+                ),
+                const SizedBox(height: JySpace.xl),
+                const Divider(height: 1, thickness: 1),
+                // 激活与信任状态放在安装/市场内容之后：概览、清单与操作的
+                // 主路径保持原有层级，诊断与信任设置作为可滚动的第二段。
+                PluginActivationSection(view: controller),
+                const SizedBox(height: JySpace.md),
+                const Divider(height: 1, thickness: 1),
+                PluginTrustSection(view: controller),
+                const SizedBox(height: JySpace.xl),
+              ],
             ),
-            const SizedBox(height: JySpace.xl),
-            // 激活与信任状态放在安装/市场内容之后：概览、清单与操作的
-            // 主路径保持原有层级，诊断与信任设置作为可滚动的第二段。
-            PluginActivationSection(view: controller),
-            const SizedBox(height: JySpace.md),
-            PluginTrustSection(view: controller),
-            const SizedBox(height: JySpace.xl),
-          ],
+          ),
         ),
       ),
     );
   }
 
+  /// 开放的首屏焦点区：计数、诚实说明，以及当前需要处理的插件包与它的
+  /// 状态驱动主行动。不用装饰性卡片；所有状态都来自 controller。
   Widget _overview(BuildContext context, PluginController controller) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
     final loadError = controller.loadError;
     final notice = controller.packageFileNotice;
+    final target = _focusTarget(controller);
     return Column(
+      key: const Key('plugin-overview'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const JySectionHeader(title: '插件概览'),
-        JySlab(
-          key: const Key('plugin-overview'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Wrap(
-                spacing: JySpace.xl,
-                runSpacing: JySpace.sm,
-                children: [
-                  Text(
-                    '已安装 ${controller.installed.length}',
-                    key: const Key('plugin-overview-installed'),
-                    style: text.titleMedium?.copyWith(
-                      color: palette.text1,
-                      fontFeatures: JyTypography.tabularFigures,
-                    ),
-                  ),
-                  Text(
-                    '已启用 ${controller.installed.where((bundle) => bundle.enabled).length}',
-                    key: const Key('plugin-overview-enabled'),
-                    style: text.titleMedium?.copyWith(
-                      color: palette.text1,
-                      fontFeatures: JyTypography.tabularFigures,
-                    ),
-                  ),
-                  Text(
-                    '市场条目 ${controller.marketEntries.length}',
-                    key: const Key('plugin-overview-market'),
-                    style: text.titleMedium?.copyWith(
-                      color: palette.text1,
-                      fontFeatures: JyTypography.tabularFigures,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: JySpace.sm),
-              Text(
-                controller.canLaunchPlugins
-                    ? '插件在设备本地管理；Android 已支持 WebView 页面、'
-                          '受限宿主 slot、配置表单，以及启用后的 Agent/MCP 激活。'
-                          '模型适配器暂不调用插件工具。'
-                    : '插件在设备本地管理；当前平台尚未接入运行适配器，'
-                          '启用状态不代表插件已在运行。',
-                key: const Key('plugin-honest-note'),
-                style: text.bodySmall?.copyWith(color: palette.text3),
-              ),
-            ],
-          ),
+        Text(
+          '插件概览',
+          style: text.headlineSmall?.copyWith(color: palette.text1),
         ),
+        const SizedBox(height: JySpace.sm),
+        Wrap(
+          spacing: JySpace.xl,
+          runSpacing: JySpace.sm,
+          children: [
+            Text(
+              '已安装 ${controller.installed.length}',
+              key: const Key('plugin-overview-installed'),
+              style: text.titleMedium?.copyWith(
+                color: palette.text1,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+            Text(
+              '已启用 ${controller.installed.where((bundle) => bundle.enabled).length}',
+              key: const Key('plugin-overview-enabled'),
+              style: text.titleMedium?.copyWith(
+                color: palette.text1,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+            Text(
+              '市场条目 ${controller.marketEntries.length}',
+              key: const Key('plugin-overview-market'),
+              style: text.titleMedium?.copyWith(
+                color: palette.text1,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          controller.canLaunchPlugins
+              ? '插件在设备本地管理；Android 已支持 WebView 页面、'
+                    '受限宿主 slot、配置表单，以及启用后的 Agent/MCP 激活。'
+                    '模型适配器暂不调用插件工具。'
+              : '插件在设备本地管理；当前平台尚未接入运行适配器，'
+                    '启用状态不代表插件已在运行。',
+          key: const Key('plugin-honest-note'),
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
+        if (target != null) ...[
+          const SizedBox(height: JySpace.lg),
+          Divider(height: 1, thickness: 1, color: palette.hairline),
+          const SizedBox(height: JySpace.lg),
+          _focusBlock(context, controller, target),
+        ],
         if (notice != null)
           Padding(
             padding: const EdgeInsets.only(top: JySpace.sm),
@@ -191,6 +220,151 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
     );
   }
 
+  /// 焦点插件：名字、分开的启停/运行状态与一个状态驱动的主行动。
+  Widget _focusBlock(
+    BuildContext context,
+    PluginController controller,
+    _PluginFocusTarget target,
+  ) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final bundle = target.bundle;
+    final bool canWrite = controller.canWrite;
+    final String subtitle;
+    final Color subtitleColor;
+    final String actionLabel;
+    final IconData actionIcon;
+    final VoidCallback? action;
+    switch (target.kind) {
+      case _PluginFocusKind.failure:
+        subtitle = 'Agent/MCP 激活失败；详情里给出无正文原因。';
+        subtitleColor = palette.danger;
+        actionLabel = '查看失败原因';
+        actionIcon = Icons.error_outline;
+        action = () => _openPluginDetails(context, controller, bundle.bundleId);
+      case _PluginFocusKind.update:
+        subtitle =
+            '私有市场可更新到 v${target.update!.version}；当前 v${bundle.version}。';
+        subtitleColor = palette.text2;
+        actionLabel = '查看市场更新';
+        actionIcon = Icons.system_update_alt_outlined;
+        action = () => setState(() => _tab = PluginCenterTab.market);
+      case _PluginFocusKind.disabled:
+        subtitle = '启用后才可能运行；启用不等于正在运行。';
+        subtitleColor = palette.text2;
+        actionLabel = '启用插件';
+        actionIcon = Icons.play_circle_outline;
+        action = canWrite ? () => _enableFocus(context, controller, bundle) : null;
+      case _PluginFocusKind.runnable:
+        subtitle = '运行会打开插件自己的页面。';
+        subtitleColor = palette.text2;
+        actionLabel = '运行页面插件';
+        actionIcon = Icons.open_in_new;
+        action = () => _runFocus(context, controller, bundle);
+      case _PluginFocusKind.details:
+        subtitle = '启用状态不代表插件已在运行。';
+        subtitleColor = palette.text2;
+        actionLabel = '打开详情';
+        actionIcon = Icons.info_outline;
+        action = () => _openPluginDetails(context, controller, bundle.bundleId);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const JyIconTile(icon: Icons.extension_outlined),
+            const SizedBox(width: JySpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${bundle.name} · v${bundle.version}',
+                    style: text.titleLarge?.copyWith(color: palette.text1),
+                  ),
+                  const SizedBox(height: JySpace.xs),
+                  Wrap(
+                    spacing: JySpace.sm,
+                    runSpacing: JySpace.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      PluginStatusPill(
+                        label: bundle.enabled ? '已启用' : '已停用',
+                        emphasis: bundle.enabled,
+                      ),
+                      Text(
+                        subtitle,
+                        style: text.bodySmall?.copyWith(color: subtitleColor),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.md),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            enabled: action != null,
+            child: FilledButton.icon(
+              key: const Key('plugin-focus-action'),
+              onPressed: action,
+              icon: Icon(actionIcon),
+              label: Text(actionLabel),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _enableFocus(
+    BuildContext context,
+    PluginController controller,
+    InstalledPluginBundle bundle,
+  ) async {
+    final outcome = await controller.setEnabled(bundle.bundleId, true);
+    if (!context.mounted || outcome.ok) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(outcome.issue?.message ?? '操作失败')));
+  }
+
+  /// 与详情页同一条真实运行链路：prepareLaunch → PluginPageScreen。
+  Future<void> _runFocus(
+    BuildContext context,
+    PluginController controller,
+    InstalledPluginBundle bundle,
+  ) async {
+    final result = await controller.prepareLaunch(bundle.bundleId);
+    if (!context.mounted) return;
+    if (result == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('此版本未接入插件页面运行适配器')));
+      return;
+    }
+    if (!result.ok) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result.failure!.message)));
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PluginPageScreen(target: result.target!, plugins: controller),
+      ),
+    );
+  }
+
   Widget _tabBar(BuildContext context) {
     final palette = JyPalette.of(context);
     Widget tab(PluginCenterTab tab, Key key, String label) {
@@ -203,8 +377,9 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
           padding: const EdgeInsets.symmetric(horizontal: JySpace.xs),
           child: Text(label),
         ),
-        labelStyle: Theme.of(context).textTheme.labelLarge
-            ?.copyWith(color: selected ? palette.onSignalSoft : palette.text2),
+        labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: selected ? palette.onSignalSoft : palette.text2,
+        ),
         selectedColor: palette.signalSoft,
         backgroundColor: palette.raised,
         side: BorderSide(color: palette.hairline),
@@ -213,20 +388,14 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
       );
     }
 
-    return JySlab(
-      padding: const EdgeInsets.all(JySpace.xs),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          tab(
-            PluginCenterTab.installed,
-            const Key('plugin-tab-installed'),
-            '已安装',
-          ),
-          const SizedBox(width: JySpace.sm),
-          tab(PluginCenterTab.market, const Key('plugin-tab-market'), '私有市场'),
-        ],
-      ),
+    // 开放的一行选择，不再给 tab 单独一块板。
+    return Wrap(
+      spacing: JySpace.sm,
+      runSpacing: JySpace.sm,
+      children: [
+        tab(PluginCenterTab.installed, const Key('plugin-tab-installed'), '已安装'),
+        tab(PluginCenterTab.market, const Key('plugin-tab-market'), '私有市场'),
+      ],
     );
   }
 
@@ -240,8 +409,9 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
       picked = await controller.pickPackage();
     } catch (error) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('无法读取所选插件包：$error')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('无法读取所选插件包：$error')));
       }
       return;
     }
@@ -266,6 +436,65 @@ class _PluginCenterScreenState extends State<PluginCenterScreen> {
       ),
     );
   }
+}
+
+/// 当前需要处理的插件包：失败 > 可更新 > 未启用 > 第一个已安装包。
+class _PluginFocusTarget {
+  const _PluginFocusTarget(this.bundle, this.kind, [this.update]);
+
+  final InstalledPluginBundle bundle;
+  final _PluginFocusKind kind;
+  final PrivatePluginMarketEntry? update;
+}
+
+enum _PluginFocusKind { failure, update, disabled, runnable, details }
+
+_PluginFocusTarget? _focusTarget(PluginController controller) {
+  final installed = controller.installed;
+  if (installed.isEmpty) return null;
+  for (final bundle in installed) {
+    final status = controller.activation.forBundle(bundle.bundleId);
+    if (status != null &&
+        (status.state == PluginActivationState.failed || status.issue != null)) {
+      return _PluginFocusTarget(bundle, _PluginFocusKind.failure);
+    }
+  }
+  for (final bundle in installed) {
+    for (final entry in controller.marketEntries) {
+      if (entry.bundleId.toLowerCase() == bundle.bundleId.toLowerCase() &&
+          comparePluginVersions(entry.version, bundle.version) > 0) {
+        return _PluginFocusTarget(bundle, _PluginFocusKind.update, entry);
+      }
+    }
+  }
+  for (final bundle in installed) {
+    if (!bundle.enabled) {
+      return _PluginFocusTarget(bundle, _PluginFocusKind.disabled);
+    }
+  }
+  final first = installed.first;
+  final bool runnable =
+      controller.canLaunchPlugins &&
+      first.entries.any(
+        (entry) => entry.runtime == PluginRuntime.webview && entry.entry != null,
+      );
+  return _PluginFocusTarget(
+    first,
+    runnable ? _PluginFocusKind.runnable : _PluginFocusKind.details,
+  );
+}
+
+void _openPluginDetails(
+  BuildContext context,
+  PluginController controller,
+  String bundleId,
+) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          PluginDetailsScreen(controller: controller, bundleId: bundleId),
+    ),
+  );
 }
 
 class _InstalledPane extends StatelessWidget {
@@ -319,19 +548,15 @@ class _InstalledPane extends StatelessWidget {
           JyEntrance(
             key: ValueKey('plugin-row-entrance-${installed[index].bundleId}'),
             index: index,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: JySpace.sm),
-              child: _InstalledRow(
-                controller: controller,
-                bundle: installed[index],
-              ),
-            ),
+            child: _InstalledRow(controller: controller, bundle: installed[index]),
           ),
       ],
     );
   }
 }
 
+/// 一条已安装插件：开放行 + 发丝线，不用卡片。名称、来源、权限、入口、启停
+/// 开关与详情/卸载都保持原 Key、文案和回调。
 class _InstalledRow extends StatelessWidget {
   const _InstalledRow({required this.controller, required this.bundle});
 
@@ -349,97 +574,93 @@ class _InstalledRow extends StatelessWidget {
     return JyPressable(
       borderRadius: BorderRadius.circular(JyRadius.lg),
       onTap: () => _openDetails(context),
-      child: JySlab(
+      child: Column(
         key: Key('plugin-row-${bundle.bundleId}'),
-        padding: EdgeInsets.zero,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              minTileHeight: JySpace.rowMinHeight,
-              contentPadding: const EdgeInsetsDirectional.fromSTEB(
-                JySpace.lg,
-                JySpace.sm,
-                JySpace.md,
-                JySpace.xs,
-              ),
-              leading: const JyIconTile(icon: Icons.extension_outlined),
-              title: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      bundle.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleMedium?.copyWith(color: palette.text1),
-                    ),
-                  ),
-                  const SizedBox(width: JySpace.sm),
-                  Text(
-                    'v${bundle.version}',
-                    style: text.labelSmall?.copyWith(
-                      color: palette.text3,
-                      fontFeatures: JyTypography.tabularFigures,
-                    ),
-                  ),
-                ],
-              ),
-              subtitle: Text(
-                '${bundle.bundleId}\n'
-                '${pluginInstallSourceLabel(bundle.source)} · 权限 $permissionCount · '
-                '入口 ${bundle.entries.length}',
-                style: text.bodySmall?.copyWith(color: palette.text2),
-              ),
-              isThreeLine: true,
-              onTap: () => _openDetails(context),
-              trailing: Switch(
-                key: Key('plugin-toggle-${bundle.bundleId}'),
-                value: bundle.enabled,
-                onChanged: (value) => _toggle(context, value),
-              ),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            minTileHeight: JySpace.rowMinHeight,
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(
+              JySpace.xs,
+              JySpace.sm,
+              JySpace.xs,
+              JySpace.xs,
             ),
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
-              spacing: JySpace.sm,
-              overflowSpacing: JySpace.sm,
+            leading: const JyIconTile(icon: Icons.extension_outlined),
+            title: Row(
               children: [
-                JyPressable(
-                  borderRadius: BorderRadius.circular(JyRadius.md),
-                  child: TextButton.icon(
-                    key: Key('plugin-details-${bundle.bundleId}'),
-                    onPressed: () => _openDetails(context),
-                    icon: const Icon(Icons.info_outline, size: 18),
-                    label: const Text('详情'),
+                Flexible(
+                  child: Text(
+                    bundle.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(color: palette.text1),
                   ),
                 ),
-                JyPressable(
-                  borderRadius: BorderRadius.circular(JyRadius.md),
-                  child: TextButton.icon(
-                    key: Key('plugin-uninstall-${bundle.bundleId}'),
-                    onPressed: () => _uninstall(context),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('卸载'),
+                const SizedBox(width: JySpace.sm),
+                Text(
+                  'v${bundle.version}',
+                  style: text.labelSmall?.copyWith(
+                    color: palette.text3,
+                    fontFeatures: JyTypography.tabularFigures,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: JySpace.xs),
-          ],
-        ),
+            subtitle: Text(
+              '${bundle.bundleId}\n'
+              '${pluginInstallSourceLabel(bundle.source)} · 权限 $permissionCount · '
+              '入口 ${bundle.entries.length}',
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
+            isThreeLine: true,
+            onTap: () => _openDetails(context),
+            trailing: Switch(
+              key: Key('plugin-toggle-${bundle.bundleId}'),
+              value: bundle.enabled,
+              onChanged: (value) => _toggle(context, value),
+            ),
+          ),
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            spacing: JySpace.sm,
+            overflowSpacing: JySpace.sm,
+            children: [
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: TextButton.icon(
+                  key: Key('plugin-details-${bundle.bundleId}'),
+                  onPressed: () => _openDetails(context),
+                  icon: const Icon(Icons.info_outline, size: 18),
+                  label: const Text('详情'),
+                ),
+              ),
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: TextButton.icon(
+                  key: Key('plugin-uninstall-${bundle.bundleId}'),
+                  onPressed: () => _uninstall(context),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('卸载'),
+                ),
+              ),
+            ],
+          ),
+          Divider(
+            height: JySpace.lg,
+            thickness: 1,
+            indent: JySpace.xs,
+            endIndent: JySpace.xs,
+            color: palette.hairline,
+          ),
+        ],
       ),
     );
   }
 
   void _openDetails(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PluginDetailsScreen(
-          controller: controller,
-          bundleId: bundle.bundleId,
-        ),
-      ),
-    );
+    _openPluginDetails(context, controller, bundle.bundleId);
   }
 
   Future<void> _toggle(BuildContext context, bool enabled) async {
