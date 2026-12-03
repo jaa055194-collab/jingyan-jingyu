@@ -97,8 +97,8 @@ class _WhaleChatAppState extends State<WhaleChatApp> {
 
 // Observes route intent without altering any push, pop, or back behavior. A
 // generation tracks transient dialogs/pages even if the source is current again.
-/// Shown while the app starts: the companion's light core breathes above the
-/// app name (MASTER.md section 7). With reduced motion the core is still.
+/// Shown while the app starts: the app wordmark, Telegram style, with no soft
+/// companion orb. The live region announces the start.
 class ShellSplash extends StatelessWidget {
   /// Creates the start-up screen.
   const ShellSplash({super.key});
@@ -113,9 +113,13 @@ class ShellSplash extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const JyPresenceOrb(size: 72, state: JyPresence.thinking),
-              const SizedBox(height: 20),
-              Text('鲸言鲸语', style: Theme.of(context).textTheme.titleMedium),
+              Text('鲸言鲸语', style: Theme.of(context).textTheme.displaySmall),
+              const SizedBox(height: JySpace.sm),
+              Text(
+                '正在启动',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: JyPalette.of(context).text3),
+              ),
             ],
           ),
         ),

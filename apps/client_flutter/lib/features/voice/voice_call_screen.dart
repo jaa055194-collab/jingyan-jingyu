@@ -907,16 +907,6 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
     _CallPhase.failed => '通话不可用',
   };
 
-  JyPresence get _orbPresence => switch (_phase) {
-    _CallPhase.idle => JyPresence.idle,
-    _CallPhase.preparing => JyPresence.attention,
-    _CallPhase.ringing => JyPresence.attention,
-    _CallPhase.active => _speechPlaying ? JyPresence.speaking : JyPresence.idle,
-    _CallPhase.ending => JyPresence.idle,
-    _CallPhase.ended => JyPresence.offline,
-    _CallPhase.failed => JyPresence.offline,
-  };
-
   String _formatDuration(int seconds) {
     final safe = seconds < 0 ? 0 : seconds;
     final hours = safe ~/ 3600;
@@ -1015,7 +1005,12 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          JyPresenceOrb(size: 64, state: _orbPresence, semanticsLabel: '通话状态'),
+          Semantics(
+            label: '通话状态',
+            child: ExcludeSemantics(
+              child: JyAvatar(label: 'AI', size: 64, kind: JyAvatarKind.ai),
+            ),
+          ),
           const SizedBox(width: JySpace.lg),
           Expanded(
             child: Column(

@@ -577,7 +577,7 @@ enum JyAvatarKind {
   /// A group chat: two stacked discs.
   group,
 
-  /// The AI companion: its light core.
+  /// An AI companion: a circular disc with the AI glyph.
   ai,
 }
 
@@ -605,7 +605,9 @@ class JyAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (kind) {
       case JyAvatarKind.ai:
-        return JyPresenceOrb(size: size);
+        return ExcludeSemantics(
+          child: _AvatarDisc(label: label, size: size, aiGlyph: true),
+        );
       case JyAvatarKind.person:
         return ExcludeSemantics(
           child: _AvatarDisc(label: label, size: size),
@@ -645,6 +647,7 @@ class _AvatarDisc extends StatelessWidget {
     required this.size,
     this.muted = false,
     this.ring,
+    this.aiGlyph = false,
   });
 
   final String label;
@@ -652,12 +655,18 @@ class _AvatarDisc extends StatelessWidget {
   final bool muted;
   final Color? ring;
 
+  /// Draws the AI glyph instead of the initial (v3 feedback: the companion is
+  /// a normal round avatar, not a light-core orb).
+  final bool aiGlyph;
+
   @override
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
     final Color ink = muted ? palette.text2 : palette.onSignalSoft;
     final String name = label.trim();
-    final Widget face = name.isEmpty
+    final Widget face = aiGlyph
+        ? Icon(Icons.smart_toy_outlined, size: size * 0.5, color: ink)
+        : name.isEmpty
         ? Icon(Icons.person_outline_rounded, size: size * 0.5, color: ink)
         : Text(
             name.characters.first.toUpperCase(),
