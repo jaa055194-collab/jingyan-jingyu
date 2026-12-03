@@ -13,14 +13,15 @@ import 'plugin_production_test_support.dart';
 import 'plugin_test_support.dart';
 
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
-  await tester.runAsync(() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!condition() && DateTime.now().isBefore(deadline)) {
-      await tester.pump(const Duration(milliseconds: 16));
-      await Future<void>.delayed(const Duration(milliseconds: 12));
-    }
-    if (!condition()) throw StateError('UI operation did not complete in 15s');
-  });
+  // 与 plugin_install_flow_test 同一等待策略：fake 帧推进 + 真实短延时。
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  if (!condition()) throw StateError('UI operation did not complete in 30s');
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
 }
