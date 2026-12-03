@@ -5,6 +5,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
+import '../../ui/ui.dart';
 import 'plugin_controller.dart';
 import 'plugin_page_gateway.dart';
 import 'plugin_runtime_controller.dart';
@@ -196,10 +197,15 @@ class _PluginPageScreenState extends State<PluginPageScreen>
     final body = failure != null
         ? StatusPanel(
             icon: Icons.error_outline,
-            tone: StatusTone.offline,
+            tone: StatusTone.error,
             title: '插件页面无法运行',
             titleKey: const Key('plugin-page-failure'),
             detail: failure.detail,
+            action: OutlinedButton(
+              key: const Key('plugin-page-failure-close'),
+              onPressed: _close,
+              child: const Text('关闭插件页'),
+            ),
           )
         : Platform.isAndroid
         ? PluginWebViewAndroidView(
@@ -217,6 +223,7 @@ class _PluginPageScreenState extends State<PluginPageScreen>
                 'Windows 端将在后续批次接入。',
           );
     if (widget.embedded) return body;
+    final palette = JyPalette.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -229,7 +236,42 @@ class _PluginPageScreenState extends State<PluginPageScreen>
           ),
         ],
       ),
-      body: body,
+      // 宿主拥有外壳、来源标识、关闭/返回与安全区；插件只拥有任务内容。
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                JySpace.lg,
+                JySpace.sm,
+                JySpace.lg,
+                JySpace.xs,
+              ),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      Icons.shield_outlined,
+                      size: 16,
+                      color: palette.text3,
+                    ),
+                  ),
+                  const SizedBox(width: JySpace.xs),
+                  Expanded(
+                    child: Text(
+                      '鲸言鲸语宿主 · 受限 WebView（仅加载已暂存包内页面）',
+                      key: const Key('plugin-page-source'),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: palette.text3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      ),
     );
   }
 }

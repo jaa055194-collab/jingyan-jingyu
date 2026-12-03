@@ -84,12 +84,12 @@ class _ActivationOverview extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         const JySectionHeader(title: 'Agent / MCP 激活'),
-        JySlab(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Wrap(
+        // 开放区块：计数、诚实说明与真实批量操作，不再包一层板。
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Wrap(
                 spacing: JySpace.xl,
                 runSpacing: JySpace.sm,
                 children: <Widget>[
@@ -154,7 +154,6 @@ class _ActivationOverview extends StatelessWidget {
                 deactivateKey: const Key('plugin-activation-deactivate-all'),
               ),
             ],
-          ),
         ),
         if (tools.isEmpty)
           Padding(
@@ -168,17 +167,24 @@ class _ActivationOverview extends StatelessWidget {
         else ...<Widget>[
           const SizedBox(height: JySpace.md),
           const JySectionHeader(title: '工具箱'),
-          JySlab(
+          // 工具箱是开放列表，发丝线分隔，不再包卡片。
+          Column(
             key: const Key('plugin-tool-list'),
-            padding: const EdgeInsets.symmetric(vertical: JySpace.xs),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                for (final PluginAgentTool tool in tools)
-                  _ToolRow(tool: tool),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              for (var index = 0; index < tools.length; index++) ...<Widget>[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: JySpace.lg,
+                    endIndent: JySpace.md,
+                    color: palette.hairline,
+                  ),
+                _ToolRow(tool: tools[index]),
               ],
-            ),
+            ],
           ),
           Padding(
             padding: const EdgeInsets.only(top: JySpace.xs),
@@ -233,16 +239,24 @@ class _BundleActivation extends StatelessWidget {
             style: text.labelSmall?.copyWith(color: palette.text3),
           ),
         ),
-        JySlab(
-          padding: const EdgeInsets.symmetric(vertical: JySpace.xs),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              for (final PluginEntryActivationStatus entry in bundle.entries)
-                _EntryRow(entry: entry),
-            ],
-          ),
+        // 入口列表开放呈现：每个入口的真实类型与状态都直接可读。
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (var index = 0; index < bundle.entries.length; index++)
+              ...<Widget>[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: JySpace.lg,
+                    endIndent: JySpace.md,
+                    color: palette.hairline,
+                  ),
+                _EntryRow(entry: bundle.entries[index]),
+              ],
+          ],
         ),
         if (bundleIssue != null)
           Padding(

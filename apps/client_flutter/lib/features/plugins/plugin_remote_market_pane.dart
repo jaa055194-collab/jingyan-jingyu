@@ -51,12 +51,14 @@ class _PluginRemoteMarketPaneState extends State<PluginRemoteMarketPane> {
     final page = _page;
     return Padding(
       padding: const EdgeInsets.only(top: JySpace.sm),
-      child: JySlab(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 开放的可展开工具区：远程索引默认关闭，不伪装在线生态。
+          Divider(height: 1, thickness: 1, color: palette.hairline),
+          const SizedBox(height: JySpace.md),
+          Row(
               children: [
                 const JyIconTile(icon: Icons.public_outlined),
                 const SizedBox(width: JySpace.md),
@@ -160,7 +162,6 @@ class _PluginRemoteMarketPaneState extends State<PluginRemoteMarketPane> {
               ],
             ],
           ],
-        ),
       ),
     );
   }
@@ -291,11 +292,10 @@ class _RemoteRow extends StatelessWidget {
         : '检查并安装';
     return Padding(
       padding: const EdgeInsets.only(bottom: JySpace.sm),
-      child: JySlab(
+      child: Column(
         key: Key('plugin-remote-row-${entry.bundleId}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               '${entry.name} · v${entry.version}',
@@ -321,8 +321,9 @@ class _RemoteRow extends StatelessWidget {
                 child: Text(row.canInstall ? action : row.status.name),
               ),
             ),
+            const SizedBox(height: JySpace.sm),
+            Divider(height: 1, thickness: 1, color: palette.hairline),
           ],
-        ),
       ),
     );
   }
