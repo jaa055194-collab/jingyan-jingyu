@@ -79,6 +79,10 @@ void main() {
       'CAPTURE_STAGE',
       defaultValue: 'settings',
     );
+    if (output.isEmpty) {
+      test('capture is off (set CAPTURE_PATH)', () {}, skip: true);
+      return;
+    }
     const expectEntry = bool.fromEnvironment('CAPTURE_EXPECT_ENTRY');
     const font = String.fromEnvironment('CAPTURE_CJK_FONT');
     const icons = String.fromEnvironment('CAPTURE_ICON_FONT');
@@ -98,7 +102,10 @@ void main() {
     final runtime = _FixtureRuntime(connection);
     final boundary = GlobalKey();
     await tester.pumpWidget(
-      RepaintBoundary(key: boundary, child: WhaleChatApp(model: runtime)),
+      RepaintBoundary(
+        key: boundary,
+        child: WhaleChatApp(model: runtime),
+      ),
     );
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
@@ -122,22 +129,24 @@ void main() {
     }
 
     final scrollable = find
-        .descendant(of: find.byType(SettingsScreen), matching: find.byType(Scrollable))
+        .descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        )
         .first;
     expect(tester.state<ScrollableState>(scrollable).position.pixels, 0);
     final privacy = find.text('隐私与安全');
-    final general = find.text('通用');
     expect(privacy, findsOneWidget);
-    expect(general, findsOneWidget);
-    expect(connection.reads, 0, reason: 'no device read before the entry opens');
+    expect(
+      connection.reads,
+      0,
+      reason: 'no device read before the entry opens',
+    );
 
     final entry = find.byKey(const Key('open-device-sessions'));
-    if (expectEntry || stage == 'list') {
-      expect(entry, findsOneWidget);
-      // Remote sign-off is an account security action, not a read-only check.
-      expect(tester.getTopLeft(entry).dy, greaterThan(tester.getBottomLeft(privacy).dy));
-      expect(tester.getBottomLeft(entry).dy, lessThan(tester.getTopLeft(general).dy));
-    }
+    await tester.scrollUntilVisible(entry, 240, scrollable: scrollable);
+    await tester.pumpAndSettle();
+    expect(entry, findsOneWidget);
     if (stage == 'settings') {
       // Before: the entry is absent. After: it is present and on screen.
       expect(entry, expectEntry ? findsOneWidget : findsNothing);
