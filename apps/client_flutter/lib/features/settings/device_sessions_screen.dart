@@ -244,54 +244,75 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
   };
 
   Widget _deviceCard(DeviceSummary device, TextStyle? title) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
     final failure = _confirmation?.device.id == device.id
         ? _confirmation?.failure
         : null;
-    return Card(
+    return Container(
       key: Key('device-row-${device.id}'),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(device.deviceName, style: title)),
-                if (device.current)
-                  Padding(
-                    key: Key('device-current-${device.id}'),
-                    padding: const EdgeInsets.only(left: 8),
-                    child: const Text('本机'),
+      padding: const EdgeInsets.symmetric(vertical: JySpace.lg),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.hairline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(device.deviceName, style: title)),
+              if (device.current)
+                Padding(
+                  key: Key('device-current-${device.id}'),
+                  padding: const EdgeInsets.only(left: JySpace.sm),
+                  child: Text(
+                    '本机',
+                    style: text.bodySmall?.copyWith(color: palette.signal),
                   ),
-              ],
-            ),
-            Text('设备标识：${device.id}'),
-            Text('最近使用：${device.lastUsedAt.toIso8601String()}'),
-            if (device.current) const Text('这是宿主标记的当前设备：下线后本机需要重新登录。'),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                key: Key('device-revoke-${device.id}'),
-                onPressed:
-                    _routeInvalid ||
-                        _loading ||
-                        _revoking ||
-                        _routeRevoker == null
-                    ? null
-                    : () => _askRevoke(device),
-                child: const Text('远程下线'),
-              ),
-            ),
-            if (failure != null)
-              Padding(
-                key: Key('device-failure-${device.id}'),
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${_statusLabel(failure.status)} 不会自动重试；如需再次尝试，请重新确认。',
                 ),
+            ],
+          ),
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '设备标识：${device.id}',
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+          Text(
+            '最近使用：${device.lastUsedAt.toIso8601String()}',
+            style: text.bodySmall?.copyWith(
+              color: palette.text2,
+              fontFeatures: JyTypography.tabularFigures,
+            ),
+          ),
+          if (device.current)
+            Text(
+              '这是宿主标记的当前设备：下线后本机需要重新登录。',
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: Key('device-revoke-${device.id}'),
+              onPressed:
+                  _routeInvalid ||
+                      _loading ||
+                      _revoking ||
+                      _routeRevoker == null
+                  ? null
+                  : () => _askRevoke(device),
+              child: const Text('远程下线'),
+            ),
+          ),
+          if (failure != null)
+            Padding(
+              key: Key('device-failure-${device.id}'),
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                '${_statusLabel(failure.status)} 不会自动重试；如需再次尝试，请重新确认。',
+                style: text.bodySmall?.copyWith(color: palette.danger),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -307,62 +328,58 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
         _routeRevoker != null &&
         (!confirmation.strong ||
             confirmation.typed.trim() == device.deviceName);
-    return Card(
+    return JySlab(
       key: const Key('device-confirm-panel'),
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              confirmation.strong ? '确认下线当前设备？' : '确认远程下线？',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text('设备：${device.deviceName}（${device.id}）'),
-            const SizedBox(height: 4),
-            Text(
-              confirmation.strong
-                  ? '宿主未明确标记本机，或这台就是本机。下线后该设备会立即失去登录，'
-                        '需要重新登录；为免误操作，请输入设备名以确认。'
-                  : '该设备会立即失去登录，需要重新登录。此操作不可撤销。',
-            ),
-            if (confirmation.strong)
-              TextField(
-                key: const Key('device-confirm-name'),
-                enabled: !confirmation.submitting,
-                decoration: const InputDecoration(
-                  labelText: '输入设备名以确认',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (value) =>
-                    setState(() => confirmation.typed = value),
-                onSubmitted: (_) => _submit(),
+      padding: const EdgeInsets.all(JySpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            confirmation.strong ? '确认下线当前设备？' : '确认远程下线？',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text('设备：${device.deviceName}（${device.id}）'),
+          const SizedBox(height: 4),
+          Text(
+            confirmation.strong
+                ? '宿主未明确标记本机，或这台就是本机。下线后该设备会立即失去登录，'
+                      '需要重新登录；为免误操作，请输入设备名以确认。'
+                : '该设备会立即失去登录，需要重新登录。此操作不可撤销。',
+          ),
+          if (confirmation.strong)
+            TextField(
+              key: const Key('device-confirm-name'),
+              enabled: !confirmation.submitting,
+              decoration: const InputDecoration(
+                labelText: '输入设备名以确认',
+                border: OutlineInputBorder(),
               ),
-            if (confirmation.submitting)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: JyBusyIndicator(label: '正在下线', linear: true),
-              ),
-            Row(
-              children: [
-                TextButton(
-                  key: const Key('device-confirm-cancel'),
-                  onPressed: confirmation.submitting
-                      ? null
-                      : () => setState(() => _confirmation = null),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  key: const Key('device-confirm-submit'),
-                  onPressed: canSubmit ? _submit : null,
-                  child: Text(confirmation.submitting ? '正在下线…' : '确认下线'),
-                ),
-              ],
+              onChanged: (value) => setState(() => confirmation.typed = value),
+              onSubmitted: (_) => _submit(),
             ),
-          ],
-        ),
+          if (confirmation.submitting)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: JyBusyIndicator(label: '正在下线', linear: true),
+            ),
+          Row(
+            children: [
+              TextButton(
+                key: const Key('device-confirm-cancel'),
+                onPressed: confirmation.submitting
+                    ? null
+                    : () => setState(() => _confirmation = null),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('device-confirm-submit'),
+                onPressed: canSubmit ? _submit : null,
+                child: Text(confirmation.submitting ? '正在下线…' : '确认下线'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
