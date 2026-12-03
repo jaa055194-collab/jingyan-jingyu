@@ -126,93 +126,171 @@ class ConversationList extends StatelessWidget {
     }
   }
 
+  /// The user's own AI direct chat, or null.
+  ///
+  /// Two real proofs are accepted: the loaded owner-AI list with a ready and
+  /// enabled direct-consent read, or the runtime's live/cached membership
+  /// proof for the canonical owner+AI pair (the same proof the sticky banner
+  /// uses). A missing or unconfirmed proof keeps every row plain; nothing is
+  /// invented.
+  ShellConversation? _partnerConversation() {
+    if (model.ownAiLoaded) {
+      final String? directId = model.partnerConversationId;
+      if (directId != null && directId.isNotEmpty) {
+        for (final ShellOwnedAi ai in model.ownAiAccounts) {
+          if (ai.disabled) continue;
+          final ShellOwnAiDirectState state = model.ownAiDirectState(
+            ai.accountId,
+          );
+          if (state.conversationId != directId) continue;
+          if (state.phase == ShellOwnAiDirectPhase.ready &&
+              state.enabled == true) {
+            for (final ShellConversation conversation in model.conversations) {
+              if (conversation.id == directId) return conversation;
+            }
+          }
+          break;
+        }
+      }
+    }
+    for (final ShellConversation conversation in model.conversations) {
+      if (conversation.kind == 'group') continue;
+      if (model.stickyAiForConversation(conversation.id) != null) {
+        return conversation;
+      }
+    }
+    return null;
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      // One compact action row (pages/conversations.md section 2); it wraps
-      // on small screens and large text instead of scrolling sideways.
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-          JySpace.lg,
-          JySpace.md,
-          JySpace.lg,
-          JySpace.sm,
-        ),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Wrap(
-            spacing: JySpace.sm,
-            runSpacing: JySpace.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                key: const Key('create-group'),
-                onPressed:
-                    model.authenticated &&
-                        model.online &&
-                        !model.locked &&
-                        !model.busy
-                    ? () => create(context)
-                    : null,
-                icon: const Icon(Icons.group_add_outlined),
-                label: const Text('创建群聊'),
-              ),
-              TextButton.icon(
-                key: const Key('refresh-conversations'),
-                onPressed: model.authenticated && !model.locked && !model.busy
-                    ? model.refreshConversations
-                    : null,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('刷新会话'),
-              ),
-              if (FavoritesScreen.canOpen(model))
-                TextButton.icon(
-                  key: const Key('open-favorites'),
-                  onPressed: () => FavoritesScreen.open(context, model),
-                  icon: const Icon(Icons.bookmark_border_rounded),
-                  label: const Text('我的收藏'),
+  Widget build(BuildContext context) {
+    final JyPalette palette = JyPalette.of(context);
+    final ShellConversation? partner = _partnerConversation();
+    final List<ShellConversation> rows = <ShellConversation>[
+      for (final ShellConversation conversation in model.conversations)
+        if (conversation.id != partner?.id) conversation,
+    ];
+    // Rows stay open; inset hairlines group them without wrapping each one in
+    // a card (v3 spec 2.4).
+    Widget hairline() => Divider(
+      height: 1,
+      thickness: 1,
+      indent: JySpace.lg,
+      endIndent: JySpace.lg,
+      color: palette.hairline,
+    );
+    return Column(
+      children: [
+        // One compact action row (pages/conversations.md section 2): the
+        // primary entry keeps its filled button and icon, the two secondary
+        // entries are text buttons, so all three fit the 320dp list column.
+        // Large text wraps the row instead of scrolling sideways.
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            JySpace.lg,
+            JySpace.sm,
+            JySpace.lg,
+            JySpace.xs,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Wrap(
+              spacing: JySpace.sm,
+              runSpacing: JySpace.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  key: const Key('create-group'),
+                  onPressed:
+                      model.authenticated &&
+                          model.online &&
+                          !model.locked &&
+                          !model.busy
+                      ? () => create(context)
+                      : null,
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('创建群聊'),
                 ),
-            ],
+                TextButton(
+                  key: const Key('refresh-conversations'),
+                  onPressed: model.authenticated && !model.locked && !model.busy
+                      ? model.refreshConversations
+                      : null,
+                  child: const Text('刷新会话'),
+                ),
+                if (FavoritesScreen.canOpen(model))
+                  TextButton(
+                    key: const Key('open-favorites'),
+                    onPressed: () => FavoritesScreen.open(context, model),
+                    child: const Text('我的收藏'),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-      Expanded(
-        child: model.conversations.isEmpty
-            ? _ConversationsStatus(model: model)
-            : ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: JySpace.sm,
-                  vertical: JySpace.xs,
+        Expanded(
+          child: model.conversations.isEmpty
+              ? _ConversationsStatus(model: model)
+              : ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.sm,
+                    vertical: JySpace.xs,
+                  ),
+                  children: [
+                    if (partner != null) ...[
+                      _ConversationRow(
+                        conversation: partner,
+                        selected: model.selectedConversationId == partner.id,
+                        partner: true,
+                        online: model.online,
+                        onTap: model.busy ? null : () => onSelected(partner.id),
+                      ),
+                      if (rows.isNotEmpty) hairline(),
+                    ],
+                    for (int i = 0; i < rows.length; i++) ...[
+                      if (i > 0) hairline(),
+                      _ConversationRow(
+                        conversation: rows[i],
+                        selected: model.selectedConversationId == rows[i].id,
+                        onTap: model.busy ? null : () => onSelected(rows[i].id),
+                      ),
+                    ],
+                  ],
                 ),
-                children: [
-                  for (final conversation in model.conversations)
-                    _ConversationRow(
-                      conversation: conversation,
-                      selected: model.selectedConversationId == conversation.id,
-                      onTap: model.busy
-                          ? null
-                          : () => onSelected(conversation.id),
-                    ),
-                ],
-              ),
-      ),
-    ],
-  );
+        ),
+      ],
+    );
+  }
 }
 
-/// One conversation: a 44dp avatar (two stacked discs for a group), the
-/// title, a one-line preview, and the time above the unread badge. The
-/// selected row gets a signalSoft fill and a 3dp signal bar on its leading
-/// edge, so the selection does not rely on colour alone.
+/// One conversation: a 44dp avatar (two stacked discs for a group), the title,
+/// one caption line, and the time above the unread badge. The selected row
+/// gets a signalSoft fill and a 3dp signal bar on its leading edge, so the
+/// selection does not rely on colour alone. Rows sit open between hairlines;
+/// only the pinned partner row carries a surface of its own.
+///
+/// The partner row keeps the same key, tap and title as the plain row. It
+/// swaps in the AI light core, uses the ember presence tint and shows the one
+/// real connection line instead of the preview; [ConversationList] decides
+/// when the runtime data proves that this conversation is the partner chat.
 class _ConversationRow extends StatelessWidget {
   const _ConversationRow({
     required this.conversation,
     required this.selected,
     required this.onTap,
+    this.partner = false,
+    this.online = true,
   });
   final ShellConversation conversation;
   final bool selected;
   final VoidCallback? onTap;
+
+  /// Whether this row is the user's own AI direct chat, pinned as partner card.
+  final bool partner;
+
+  /// Host connection state; only the partner card shows it, and only as the
+  /// connection really is.
+  final bool online;
 
   static String _timeLabel(DateTime at, DateTime now) {
     final local = at.toLocal();
@@ -226,32 +304,47 @@ class _ConversationRow extends StatelessWidget {
     return '${local.year}/${local.month}/${local.day}';
   }
 
+  /// The one honest state line of the partner card. The reachability is the
+  /// host connection's, never an invented "companion is here" claim.
+  static String _partnerStatus(bool online) => online ? '在线' : '离线';
+
   @override
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
     final at = conversation.lastActivityAt;
     final unread = conversation.unread > 0;
-    final shape = JyShapes.rounded(JyRadius.md);
+    final shape = JyShapes.rounded(
+      JyRadius.md,
+      side: partner && !selected
+          ? BorderSide(color: palette.ember.withValues(alpha: 0.4))
+          : BorderSide.none,
+    );
     final tile = ListTile(
       key: ValueKey(conversation.id),
       selected: selected,
-      minTileHeight: 64,
+      minTileHeight: partner ? 72 : 64,
       shape: shape,
+      tileColor: partner && !selected ? palette.emberSoft : null,
       selectedTileColor: palette.signalSoft,
       contentPadding: const EdgeInsetsDirectional.only(
         start: JySpace.md,
         end: JySpace.md,
       ),
       horizontalTitleGap: JySpace.md,
-      leading: JyAvatar(
-        label: conversation.title.isEmpty
-            ? '?'
-            : conversation.title.characters.first,
-        kind: conversation.kind == 'group'
-            ? JyAvatarKind.group
-            : JyAvatarKind.person,
-      ),
+      leading: partner
+          ? JyPresenceOrb(
+              size: 44,
+              state: online ? JyPresence.idle : JyPresence.offline,
+            )
+          : JyAvatar(
+              label: conversation.title.isEmpty
+                  ? '?'
+                  : conversation.title.characters.first,
+              kind: conversation.kind == 'group'
+                  ? JyAvatarKind.group
+                  : JyAvatarKind.person,
+            ),
       title: Text(
         conversation.title,
         maxLines: 1,
@@ -261,12 +354,29 @@ class _ConversationRow extends StatelessWidget {
           fontWeight: unread ? FontWeight.w700 : null,
         ),
       ),
-      subtitle: Text(
-        conversation.preview,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: text.bodySmall?.copyWith(color: palette.text2),
-      ),
+      subtitle: partner
+          ? Row(
+              children: [
+                JyStatusDot(online: online),
+                const SizedBox(width: JySpace.sm),
+                Flexible(
+                  child: Text(
+                    _partnerStatus(online),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(
+                      color: selected ? palette.onSignalSoft : palette.text2,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Text(
+              conversation.preview,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
       trailing: at == null && !unread
           ? null
           : Column(
