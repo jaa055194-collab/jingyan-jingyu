@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -9,6 +10,8 @@ import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
 import '../../net/attachment_api.dart';
 import '../../net/mood_api.dart';
+import '../../ui/jy_interaction.dart';
+import '../../ui/jy_motion.dart';
 import '../../ui/jy_palette.dart';
 import '../../ui/jy_presence.dart';
 import '../../ui/jy_surfaces.dart';
@@ -31,6 +34,74 @@ import 'scheduled_messages_dialog.dart';
 import 'voice_message_playback.dart';
 import 'voice_recorder_control.dart';
 import 'voice_transcription_control.dart';
+
+/// v3 聊天版面的宽度上限（规格 2.3）：宽屏时消息列与输入区居中。
+const double _chatContentMaxWidth = 760;
+
+/// 气泡最大宽度（规格 2.4 / 本批简报 2.2.3）：可用宽度的 80%，且不超过 560。
+/// 图片缩略图有自己的固定宽度，窄屏时给气泡留出它的最小可用宽度。
+const double _bubbleMaxWidth = 560;
+const double _bubbleMinWidth = 248;
+
+/// 首屏进入动效最多作用于几条消息（简报 2.2.3：≤8 项，只播一次）。
+const int _maxEntranceItems = 8;
+
+/// 同一方向相邻消息在此时长内才收紧间距、合并相邻圆角。
+const Duration _messageJoinWindow = Duration(minutes: 5);
+
+/// 跨天或超过此时长插入时间胶囊（简报 2.2.3）。
+const Duration _messageTimeGap = Duration(minutes: 10);
+
+/// Formats the centered time capsule. It never claims a year or a day that the
+/// host did not send; rows without a host timestamp simply get no capsule.
+String _timeCapsuleLabel(DateTime at) {
+  final DateTime local = at.toLocal();
+  final DateTime now = DateTime.now();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final DateTime today = DateTime(now.year, now.month, now.day);
+  final DateTime day = DateTime(local.year, local.month, local.day);
+  final int days = today.difference(day).inDays;
+  final String time = '${two(local.hour)}:${two(local.minute)}';
+  if (days == 0) return '今天 $time';
+  if (days == 1) return '昨天 $time';
+  if (local.year == now.year) return '${local.month}月${local.day}日 $time';
+  return '${local.year}年${local.month}月${local.day}日 $time';
+}
+
+/// Whether a time capsule separates message [index] from the row before it.
+bool _needsTimeCapsule(List<ShellMessage> messages, int index) {
+  final DateTime? at = messages[index].sentAt;
+  if (at == null) return false;
+  if (index == 0) return true;
+  final DateTime? before = messages[index - 1].sentAt;
+  if (before == null) return true;
+  final DateTime current = at.toLocal();
+  final DateTime previous = before.toLocal();
+  if (current.year != previous.year ||
+      current.month != previous.month ||
+      current.day != previous.day) {
+    return true;
+  }
+  return current.difference(previous).abs() > _messageTimeGap;
+}
+
+/// Whether two adjacent rows may share their touching corners and 4dp gap.
+/// The message model carries no sender id, so peer rows in a group never join;
+/// recalled rows and rows separated by a time capsule stay apart as well.
+bool _canJoinMessages(
+  ShellMessage previous,
+  ShellMessage current, {
+  required bool isGroup,
+}) {
+  if (previous.outgoing != current.outgoing) return false;
+  if (previous.recalled || current.recalled) return false;
+  if (!current.outgoing && isGroup) return false;
+  final DateTime? before = previous.sentAt;
+  final DateTime? at = current.sentAt;
+  if (before == null || at == null) return true;
+  final Duration gap = at.toLocal().difference(before.toLocal());
+  return !gap.isNegative && gap <= _messageJoinWindow;
+}
 
 class ConversationList extends StatelessWidget {
   const ConversationList({
@@ -172,6 +243,7 @@ class _ConversationRow extends StatelessWidget {
         start: JySpace.md,
         end: JySpace.md,
       ),
+      horizontalTitleGap: JySpace.md,
       leading: JyAvatar(
         label: conversation.title.isEmpty
             ? '?'
@@ -182,6 +254,8 @@ class _ConversationRow extends StatelessWidget {
       ),
       title: Text(
         conversation.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: text.titleMedium?.copyWith(
           color: selected ? palette.onSignalSoft : palette.text1,
           fontWeight: unread ? FontWeight.w700 : null,
@@ -191,7 +265,7 @@ class _ConversationRow extends StatelessWidget {
         conversation.preview,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: text.bodyMedium?.copyWith(color: palette.text2),
+        style: text.bodySmall?.copyWith(color: palette.text2),
       ),
       trailing: at == null && !unread
           ? null
@@ -203,7 +277,7 @@ class _ConversationRow extends StatelessWidget {
                 if (at != null)
                   Text(
                     _timeLabel(at, DateTime.now()),
-                    style: text.labelSmall?.copyWith(
+                    style: text.bodySmall?.copyWith(
                       color: palette.text3,
                       fontFeatures: JyTypography.tabularFigures,
                     ),
@@ -582,6 +656,10 @@ class ChatPane extends StatefulWidget {
 class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
 
+  /// Focus of the real composer field. The focal empty state moves keyboard
+  /// focus here as its one honest next step; nothing is sent by itself.
+  final composerFocus = FocusNode(debugLabel: 'chat-composer');
+
   /// Drives the reversed message list, whose offset zero is the newest edge.
   /// Without it a reversed list cannot follow a row inserted at that edge: the
   /// framework keeps the old visible content, so a send stays below the fold.
@@ -596,6 +674,15 @@ class _ChatPaneState extends State<ChatPane> {
   String? _knownNewestMessageId;
   bool _messageListAtNewest = true;
   bool _revealScheduled = false;
+
+  /// One-time message entrance bookkeeping (v3: only once, never on scroll).
+  /// [_openingMessages] covers the first screenful after a conversation opens;
+  /// [_pendingEntranceIds] covers rows that really arrived at the newest edge
+  /// later. [_enteredMessageIds] makes every row animate at most once.
+  bool _openingMessages = false;
+  int _openingEntranceCount = 0;
+  final Set<String> _enteredMessageIds = <String>{};
+  final Set<String> _pendingEntranceIds = <String>{};
 
   /// Set by a send from this pane. Kept until the appended row is rendered so
   /// the user's own message is revealed even from deep history.
@@ -709,6 +796,17 @@ class _ChatPaneState extends State<ChatPane> {
       _messageListAtNewest = true;
       _revealAfterOwnSend = false;
       _ownSendFinished = false;
+      _enteredMessageIds.clear();
+      _pendingEntranceIds.clear();
+      _openingMessages = messages.isNotEmpty;
+      _openingEntranceCount = 0;
+      if (messages.isNotEmpty) {
+        // The first screenful gets one short staggered entrance; after this
+        // frame no scroll or rebuild may replay it.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _openingMessages = false;
+        });
+      }
       return;
     }
     final newestChanged = newestId != _knownNewestMessageId;
@@ -722,6 +820,9 @@ class _ChatPaneState extends State<ChatPane> {
       }
       return;
     }
+    // A row that really arrived at the newest edge animates once, when it is
+    // built. Rows revealed by scrolling history are not in this set.
+    if (newestId != null) _pendingEntranceIds.add(newestId);
     final reveal =
         messages.isNotEmpty &&
         (_revealAfterOwnSend || _messageListAtNewest || firstMessage);
@@ -733,6 +834,19 @@ class _ChatPaneState extends State<ChatPane> {
       _revealScheduled = false;
       _revealNewestEdge();
     });
+  }
+
+  /// Whether [messageId] should play its one-time entrance now, and which
+  /// stagger slot it takes (0 for a row that simply arrived later). Called
+  /// from the item builder, so the bookkeeping is synchronous with the build.
+  (bool, int) _takeMessageEntrance(String messageId) {
+    if (!_enteredMessageIds.add(messageId)) return (false, 0);
+    if (_pendingEntranceIds.remove(messageId)) return (true, 0);
+    if (_openingMessages && _openingEntranceCount < _maxEntranceItems) {
+      final int slot = _openingEntranceCount++;
+      return (true, slot);
+    }
+    return (false, 0);
   }
 
   void _revealNewestEdge() {
@@ -766,10 +880,15 @@ class _ChatPaneState extends State<ChatPane> {
     );
   }
 
+  /// The v3 chat header: back, one identity (avatar + name), one short
+  /// connection status, then the existing actions. On a narrow pane (or with
+  /// large text) only the primary entries stay inline; the rest stay reachable
+  /// from one 「更多」 menu, so the title never gets squeezed out.
   Widget _buildChatHeader({
     required String title,
     required ShellViewModel model,
     required List<_ChatHeaderAction> actions,
+    required JyAvatarKind avatarKind,
   }) => LayoutBuilder(
     builder: (context, constraints) {
       // Collapse by available pane width, and also when large text makes the
@@ -778,12 +897,22 @@ class _ChatPaneState extends State<ChatPane> {
       final compact = constraints.maxWidth < 480 || textScale > 1.3;
       final (inline, overflow) = _splitHeaderActions(actions, compact);
       final theme = Theme.of(context);
+      final palette = JyPalette.of(context);
+      // Only the short status is shown here; the full offline explanation
+      // stays in the empty state / queue strip and is not hidden.
+      final status = model.online ? '已连接' : '离线 · 消息将加入待发送队列';
+      final avatar = avatarKind == JyAvatarKind.ai
+          ? JyPresenceOrb(
+              size: 40,
+              state: model.online ? JyPresence.idle : JyPresence.offline,
+            )
+          : JyAvatar(label: title, size: 40, kind: avatarKind);
       return Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(
+          JySpace.md,
           JySpace.sm,
-          JySpace.xs,
           JySpace.sm,
-          JySpace.xs,
+          JySpace.sm,
         ),
         child: Row(
           children: [
@@ -793,6 +922,13 @@ class _ChatPaneState extends State<ChatPane> {
                 icon: const Icon(Icons.arrow_back),
                 onPressed: widget.onBack,
               ),
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: widget.onBack == null ? JySpace.xs : 0,
+                end: JySpace.md,
+              ),
+              child: avatar,
+            ),
             Expanded(
               child: Semantics(
                 header: true,
@@ -807,15 +943,26 @@ class _ChatPaneState extends State<ChatPane> {
                         key: const Key('chat-title'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
+                        style: theme.textTheme.titleLarge,
                       ),
                     ),
-                    Text(
-                      model.online ? '已连接' : '离线 · 消息将加入待发送队列',
-                      key: const Key('chat-status'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        JyStatusDot(online: model.online),
+                        const SizedBox(width: JySpace.sm),
+                        Flexible(
+                          child: Text(
+                            status,
+                            key: const Key('chat-status'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: palette.text2,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -934,6 +1081,7 @@ class _ChatPaneState extends State<ChatPane> {
     _stopVoice();
     _imageStore.dispose();
     composer.dispose();
+    composerFocus.dispose();
     messageScroll
       ..removeListener(_onMessageScroll)
       ..dispose();
@@ -1337,9 +1485,60 @@ class _ChatPaneState extends State<ChatPane> {
               : null,
         ),
     ];
+    // ai 光核 / 群头像 / 单人身份：头部与空会话焦点共用同一判断（v3 5.1）。
+    final bool partnerDirect =
+        !isGroup && model.partnerConversationId == conversationId;
+    final JyAvatarKind avatarKind = isGroup
+        ? JyAvatarKind.group
+        : partnerDirect
+        ? JyAvatarKind.ai
+        : JyAvatarKind.person;
+    final _ChatMessageEnv messageEnv = _ChatMessageEnv(
+      model: model,
+      conversationId: conversationId,
+      isGroup: isGroup,
+      partnerDirect: partnerDirect,
+      imageAccess: imageAccess,
+      pluginCards: pluginCards,
+      showVoice: showVoice,
+      showAssistantVoice: showAssistantVoice,
+      voice: voice,
+      assistantVoice: assistantVoice,
+      playbackActive: playbackActive,
+      favoriteContext: favoriteContext,
+      favoriteViewRevision: favoriteViewRevision,
+      favoriteViewIsCurrent: favoriteViewIsCurrent,
+      operationsContext: operationsContext,
+      operationsViewIsCurrent: operationsViewIsCurrent,
+    );
+    // 时间胶囊和相邻气泡的合并一起算：胶囊把两段消息分开，跨胶囊不合并。
+    final List<bool> joinedAbove = List<bool>.filled(messages.length, false);
+    final List<bool> joinedBelow = List<bool>.filled(messages.length, false);
+    final List<String?> timeCapsules = List<String?>.filled(
+      messages.length,
+      null,
+    );
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      final at = message.sentAt;
+      if (at != null && _needsTimeCapsule(messages, i)) {
+        timeCapsules[i] = _timeCapsuleLabel(at);
+      }
+      if (i == 0 || timeCapsules[i] != null) continue;
+      if (_canJoinMessages(messages[i - 1], message, isGroup: isGroup)) {
+        joinedAbove[i] = true;
+        joinedBelow[i - 1] = true;
+      }
+    }
+
     return Column(
       children: [
-        _buildChatHeader(title: title, model: model, actions: chatActions),
+        _buildChatHeader(
+          title: title,
+          model: model,
+          actions: chatActions,
+          avatarKind: avatarKind,
+        ),
         const Divider(height: 1),
         if (moodApi != null && moodAiAccountId != null)
           ChatMoodStrip(
@@ -1381,27 +1580,25 @@ class _ChatPaneState extends State<ChatPane> {
               ),
             ),
           ),
-        if (model.queuedCount > 0)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(
-              '${model.queuedCount} 条待发送 · 联网后自动重试',
-              key: const Key('queue-status'),
-            ),
-          ),
+        if (model.queuedCount > 0) _QueueStrip(count: model.queuedCount),
         Expanded(
           child: messages.isEmpty
-              ? StatusPanel(
+              // 空会话是这一页的焦点（v3 5.1），不是一块卡片；文案与旧面板
+              // 逐字一致，在线时只多一个真实的下一步：把焦点放进输入框。
+              ? _ChatFocalEmpty(
                   key: ValueKey(('no-messages', conversationId)),
-                  fill: true,
-                  tone: model.online ? StatusTone.empty : StatusTone.offline,
-                  icon: model.online
-                      ? Icons.chat_outlined
-                      : Icons.cloud_off_outlined,
-                  title: '还没有消息',
+                  title: title,
+                  kind: avatarKind,
+                  online: model.online,
                   detail: model.online
                       ? '发一条消息，开始这段对话。'
                       : '离线时发出的文字消息会先排队，联网后会自动尝试发送。',
+                  canStart:
+                      model.authenticated &&
+                      model.online &&
+                      !model.locked &&
+                      !model.busy,
+                  onStart: composerFocus.requestFocus,
                 )
               : ListView.builder(
                   key: ValueKey((
@@ -1415,398 +1612,954 @@ class _ChatPaneState extends State<ChatPane> {
                   // Offset zero is the newest edge, even for lazily laid-out
                   // history. Invert indices so rows still read oldest to newest.
                   reverse: true,
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    JySpace.lg,
+                    JySpace.md,
+                    JySpace.lg,
+                    JySpace.md,
+                  ),
                   itemCount: messages.length,
                   findChildIndexCallback: (key) => key is ValueKey<String>
                       ? messageIndices[key.value]
                       : null,
                   itemBuilder: (context, index) {
-                    final message = messages[messages.length - 1 - index];
-                    final pluginCard =
-                        message.operationEligible && !message.recalled
-                        ? pluginCards[message.id]
-                        : null;
-                    Widget plainText() => SelectableText(
-                      message.text,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: message.outgoing
-                            ? JyPalette.of(context).onSignal
-                            : JyPalette.of(context).text1,
-                      ),
-                    );
-                    return Align(
+                    final messageIndex = messages.length - 1 - index;
+                    final message = messages[messageIndex];
+                    final (bool animate, int staggerIndex) =
+                        _takeMessageEntrance(message.id);
+                    return KeyedSubtree(
                       key: ValueKey(message.id),
-                      alignment: message.outgoing
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(12),
-                          decoration: ShapeDecoration(
-                            color: message.outgoing
-                                ? JyPalette.of(context).signal
-                                : JyPalette.of(context).raised,
-                            shape: JyShapes.bubble(mine: message.outgoing),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (message.recalled)
-                                Text(
-                                  '消息已撤回',
-                                  key: Key('message-recalled-${message.id}'),
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        fontStyle: FontStyle.italic,
-                                        color: JyPalette.of(context).text2,
-                                      ),
-                                )
-                              else if (message.viewOnce)
-                                Text(
-                                  message.text,
-                                  key: Key(
-                                    message.outgoing
-                                        ? 'flash-sent-${message.id}'
-                                        : message.viewOnceOpenedLocal
-                                        ? 'flash-destroyed-${message.id}'
-                                        : 'flash-hint-${message.id}',
-                                  ),
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: message.outgoing
-                                            ? JyPalette.of(context).onSignal
-                                            : JyPalette.of(context).text1,
-                                      ),
-                                )
-                              else if (pluginCard != null &&
-                                  widget.plugins != null)
-                                PluginMessageCardView(
-                                  controller: widget.plugins!,
-                                  content: pluginCard,
-                                  fallback: plainText(),
-                                )
-                              else
-                                plainText(),
-                              if (!message.recalled &&
-                                  message.viewOnce &&
-                                  !message.outgoing &&
-                                  !message.viewOnceOpenedLocal)
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton.icon(
-                                    key: Key('open-flash-${message.id}'),
-                                    onPressed: model.online && !model.busy
-                                        ? () => _openFlash(message)
-                                        : null,
-                                    icon: const Icon(
-                                      Icons.visibility_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('查看闪照（仅一次）'),
-                                  ),
-                                ),
-                              if (!message.recalled &&
-                                  message.imageAttachment &&
-                                  message.attachmentId != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: JySpace.sm,
-                                  ),
-                                  child: ChatImagePreview(
-                                    store: _imageStore,
-                                    messageId: message.id,
-                                    name: message.attachmentName,
-                                    access: imageAccess,
-                                    onOpen: (MessageImage image) =>
-                                        _openImageViewer(message, image),
-                                  ),
-                                ),
-                              if (!message.recalled &&
-                                  showVoice &&
-                                  message.voiceAttachment)
-                                // Playback and transcription share one wrapped
-                                // row so an extra control never pushes the
-                                // oldest bubbles out of the pane.
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.start,
-                                  spacing: JySpace.sm,
-                                  runSpacing: JySpace.xs,
-                                  children: [
-                                    VoiceMessagePlaybackControl(
-                                      messageId: message.id,
-                                      phase: voice?.messageId == message.id
-                                          ? voice?.phase
-                                          : null,
-                                      onPlay:
-                                          model.online &&
-                                              !model.busy &&
-                                              !playbackActive
-                                          ? () => _playVoice(message)
-                                          : null,
-                                      onStop: _stopVoice,
-                                    ),
-                                    VoiceTranscriptionControl(
-                                      messageId: message.id,
-                                      transcript: message.transcript,
-                                      pending: message.transcriptPending,
-                                      onTranscribe: model.online && !model.busy
-                                          ? () => model.transcribeVoice(
-                                              message.id,
-                                              viewIsCurrent:
-                                                  _voiceViewIsCurrent,
-                                            )
-                                          : null,
-                                    ),
-                                  ],
-                                ),
-                              if (!message.recalled &&
-                                  showAssistantVoice &&
-                                  message.assistantVoiceEligible)
-                                AssistantReadAloudControl(
-                                  messageId: message.id,
-                                  phase: assistantVoice?.messageId == message.id
-                                      ? assistantVoice?.phase
-                                      : null,
-                                  onPlay:
-                                      model.online &&
-                                          !model.busy &&
-                                          !playbackActive
-                                      ? () => _playAssistantVoice(message)
-                                      : null,
-                                  onStop: _stopAssistantVoice,
-                                ),
-                              if (!message.recalled &&
-                                  message.favoriteEligible &&
-                                  favoriteContext != null &&
-                                  favoriteViewIsCurrent())
-                                MessageFavoriteAction(
-                                  key: ValueKey((
-                                    favoriteViewRevision,
-                                    favoriteContext,
-                                    conversationId,
-                                    message.id,
-                                  )),
-                                  model: model,
-                                  conversationId: conversationId,
-                                  messageId: message.id,
-                                  expectedContext: favoriteContext,
-                                  viewIsCurrent: favoriteViewIsCurrent,
-                                ),
-                              if (!message.recalled) ...[
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  children: [
-                                    Text(
-                                      message.status,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall,
-                                    ),
-                                    if (message.edited)
-                                      Text(
-                                        '已编辑',
-                                        key: Key(
-                                          'message-edited-${message.id}',
-                                        ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall,
-                                      ),
-                                    if (operationsContext != null &&
-                                        (message.canCopy ||
-                                            message.canEdit ||
-                                            message.canRecall ||
-                                            (message.operationEligible &&
-                                                (model.supportsChatPins ||
-                                                    model
-                                                        .supportsMessageReactions))))
-                                      IconButton(
-                                        key: Key(
-                                          'message-actions-${message.id}',
-                                        ),
-                                        tooltip: '消息操作',
-                                        onPressed: () => _openMessageActions(
-                                          message,
-                                          expectedContext: operationsContext,
-                                          viewIsCurrent:
-                                              operationsViewIsCurrent,
-                                        ),
-                                        icon: const Icon(
-                                          Icons.more_horiz,
-                                          size: 20,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                      child: _buildMessageRow(
+                        context,
+                        messageEnv,
+                        message: message,
+                        joinedAbove: joinedAbove[messageIndex],
+                        joinedBelow: joinedBelow[messageIndex],
+                        timeCapsule: timeCapsules[messageIndex],
+                        animate: animate,
+                        staggerIndex: staggerIndex,
                       ),
                     );
                   },
                 ),
         ),
-        const Divider(height: 1),
-        if (model.conversations.any(
-          (item) =>
-              item.id == model.selectedConversationId && item.kind == 'group',
-        ))
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: const Key('mention-ai-message'),
-              onPressed: model.canMentionAi
-                  ? () {
-                      final groupId = model.selectedConversationId;
-                      final draft = model.draft;
-                      showDialog<void>(
-                        context: context,
-                        builder: (_) => _GroupActionDialog(
-                          model: model,
-                          groupId: groupId,
-                          mentionDraft: draft,
-                        ),
-                      );
-                    }
-                  : null,
-              icon: const Icon(Icons.alternate_email),
-              label: const Text('提及 AI 并发送'),
-            ),
-          ),
-        if (attachmentName != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: attachmentName,
-                    child: Text(
-                      attachmentName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: canManageAttachment
-                      ? model.discardSelectedAttachment
-                      : null,
-                  child: const Text('取消附件'),
-                ),
-                FilledButton(
-                  onPressed: canSendAttachment
-                      ? model.sendSelectedAttachment
-                      : null,
-                  child: const Text('发送附件'),
-                ),
-              ],
-            ),
-          ),
+        // 浮动输入胶囊（v3 2.2.4）：overlay 面、左右内缩、离底留白。待发附件
+        // 条和「提及 AI 并发送」在胶囊上方，仍沿用原来的控件与文案。
         Padding(
-          padding: const EdgeInsets.all(JySpace.sm),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              JySlab(
-                tone: JyTone.overlay,
-                floating: true,
-                radius: JyRadius.xl,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: JySpace.sm,
-                  vertical: JySpace.xs,
-                ),
-                child: recording
-                    ? Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: VoiceRecorderControl(
-                          recording: true,
-                          enabled: true,
-                          onStart: model.startVoiceRecording,
-                          onStop: model.stopVoiceRecording,
-                          onCancel: model.cancelVoiceRecording,
-                        ),
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            JySpace.md,
+            JySpace.sm,
+            JySpace.md,
+            JySpace.md,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _chatContentMaxWidth),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isGroup)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        key: const Key('mention-ai-message'),
+                        onPressed: model.canMentionAi
+                            ? () {
+                                final groupId = model.selectedConversationId;
+                                final draft = model.draft;
+                                showDialog<void>(
+                                  context: context,
+                                  builder: (_) => _GroupActionDialog(
+                                    model: model,
+                                    groupId: groupId,
+                                    mentionDraft: draft,
+                                  ),
+                                );
+                              }
+                            : null,
+                        icon: const Icon(Icons.alternate_email),
+                        label: const Text('提及 AI 并发送'),
+                      ),
+                    ),
+                  if (attachmentName != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: JySpace.xs,
+                      ),
+                      child: Row(
                         children: [
-                          if (model.supportsVoiceRecording)
-                            VoiceRecorderControl(
-                              recording: false,
-                              enabled: canRecord,
+                          Expanded(
+                            child: Tooltip(
+                              message: attachmentName,
+                              child: Text(
+                                attachmentName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: JyPalette.of(context).text2,
+                                    ),
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: canManageAttachment
+                                ? model.discardSelectedAttachment
+                                : null,
+                            child: const Text('取消附件'),
+                          ),
+                          FilledButton(
+                            onPressed: canSendAttachment
+                                ? model.sendSelectedAttachment
+                                : null,
+                            child: const Text('发送附件'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  JySlab(
+                    key: const Key('chat-composer-capsule'),
+                    tone: JyTone.overlay,
+                    floating: true,
+                    radius: JyRadius.xl,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: JySpace.sm,
+                      vertical: JySpace.xs,
+                    ),
+                    child: recording
+                        ? Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: VoiceRecorderControl(
+                              recording: true,
+                              enabled: true,
                               onStart: model.startVoiceRecording,
                               onStop: model.stopVoiceRecording,
                               onCancel: model.cancelVoiceRecording,
                             ),
-                          if (model.supportsFlashPhoto)
-                            IconButton(
-                              key: const Key('send-flash-photo'),
-                              tooltip: '发送闪照（查看后销毁）',
-                              onPressed: canSendAttachment && !model.busy
-                                  ? model.sendFlashPhoto
-                                  : null,
-                              icon: const Icon(Icons.visibility_outlined),
-                            ),
-                          IconButton(
-                            tooltip: '添加图片',
-                            onPressed: canManageAttachment
-                                ? () => attach('image')
-                                : null,
-                            icon: const Icon(Icons.image_outlined),
-                          ),
-                          IconButton(
-                            tooltip: '添加文件',
-                            onPressed: canManageAttachment
-                                ? () => attach('file')
-                                : null,
-                            icon: const Icon(Icons.attach_file),
-                          ),
-                          if (widget.plugins != null)
-                            PluginSlotView(
-                              controller: widget.plugins!,
-                              slot: 'conversation.composer.actions',
-                            ),
-                          Expanded(
-                            child: TextField(
-                              key: const Key('composer'),
-                              controller: composer,
-                              minLines: 1,
-                              maxLines: 5,
-                              // Stays enabled while busy: disabling it drops focus
-                              // and closes the keyboard mid-typing. Only sending
-                              // waits.
-                              onChanged: model.updateDraft,
-                              decoration: const InputDecoration(
-                                hintText: '输入消息',
-                                border: OutlineInputBorder(),
+                          )
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (model.supportsVoiceRecording)
+                                VoiceRecorderControl(
+                                  recording: false,
+                                  enabled: canRecord,
+                                  onStart: model.startVoiceRecording,
+                                  onStop: model.stopVoiceRecording,
+                                  onCancel: model.cancelVoiceRecording,
+                                ),
+                              if (model.supportsFlashPhoto)
+                                IconButton(
+                                  key: const Key('send-flash-photo'),
+                                  tooltip: '发送闪照（查看后销毁）',
+                                  onPressed: canSendAttachment && !model.busy
+                                      ? model.sendFlashPhoto
+                                      : null,
+                                  icon: const Icon(Icons.visibility_outlined),
+                                ),
+                              IconButton(
+                                tooltip: '添加图片',
+                                onPressed: canManageAttachment
+                                    ? () => attach('image')
+                                    : null,
+                                icon: const Icon(Icons.image_outlined),
                               ),
-                            ),
+                              IconButton(
+                                tooltip: '添加文件',
+                                onPressed: canManageAttachment
+                                    ? () => attach('file')
+                                    : null,
+                                icon: const Icon(Icons.attach_file),
+                              ),
+                              if (widget.plugins != null)
+                                PluginSlotView(
+                                  controller: widget.plugins!,
+                                  slot: 'conversation.composer.actions',
+                                ),
+                              Expanded(
+                                child: TextField(
+                                  key: const Key('composer'),
+                                  controller: composer,
+                                  focusNode: composerFocus,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  style: Theme.of(context).textTheme.bodyLarge,
+                                  // Stays enabled while busy: disabling it
+                                  // drops focus and closes the keyboard
+                                  // mid-typing. Only sending waits.
+                                  onChanged: model.updateDraft,
+                                  decoration: const InputDecoration(
+                                    hintText: '输入消息',
+                                    // 胶囊本身就是输入面：主题的描边输入框
+                                    // 会把「盒子里再套一个盒子」，这里全部去掉。
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    errorBorder: InputBorder.none,
+                                    focusedErrorBorder: InputBorder.none,
+                                    filled: false,
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: JySpace.sm,
+                                      vertical: JySpace.md,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: JySpace.xs),
+                              // 按下有 80ms 的按压反馈；禁用时不反馈，也不抢
+                              // IconButton 自己的 onPressed。
+                              JyPressable(
+                                pressedScale: 0.92,
+                                borderRadius: const BorderRadius.all(
+                                  Radius.circular(JySpace.xxl),
+                                ),
+                                enabled:
+                                    !model.busy &&
+                                    model.draft.trim().isNotEmpty,
+                                child: IconButton.filled(
+                                  tooltip: '发送',
+                                  onPressed:
+                                      model.busy || model.draft.trim().isEmpty
+                                      ? null
+                                      : _sendMessage,
+                                  icon: const Icon(Icons.send),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          IconButton.filled(
-                            tooltip: '发送',
-                            onPressed: model.busy || model.draft.trim().isEmpty
-                                ? null
-                                : _sendMessage,
-                            icon: const Icon(Icons.send),
-                          ),
-                        ],
-                      ),
+                  ),
+                  if (widget.plugins != null)
+                    PluginSlotView(
+                      controller: widget.plugins!,
+                      slot: 'conversation.composer.dock',
+                    ),
+                ],
               ),
-              if (widget.plugins != null)
-                PluginSlotView(
-                  controller: widget.plugins!,
-                  slot: 'conversation.composer.dock',
-                ),
-            ],
+            ),
           ),
         ),
       ],
     );
   }
+
+  /// One message row: optional centered time capsule, the bubble itself, and
+  /// the honest status / edit marker / 48dp actions below it. Consecutive
+  /// same-direction rows tighten to 4dp and square their touching corners.
+  Widget _buildMessageRow(
+    BuildContext context,
+    _ChatMessageEnv env, {
+    required ShellMessage message,
+    required bool joinedAbove,
+    required bool joinedBelow,
+    required String? timeCapsule,
+    required bool animate,
+    required int staggerIndex,
+  }) {
+    final palette = JyPalette.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final bool outgoing = message.outgoing;
+    final bool recalled = message.recalled;
+    return _ChatMessageEntrance(
+      animate: animate,
+      staggerIndex: staggerIndex,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 气泡最大 = 可用宽 80%，且 ≤560；图片缩略图有固定宽度，窄屏时
+          // 至少给它留出可用的最小宽度，避免溢出。
+          final double available = constraints.maxWidth;
+          final double bubbleMax = math.min(
+            available,
+            math.max(
+              _bubbleMinWidth,
+              math.min(available * 0.8, _bubbleMaxWidth),
+            ),
+          );
+          final Widget bubble = Container(
+            key: Key('message-bubble-${message.id}'),
+            constraints: BoxConstraints(maxWidth: bubbleMax),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: ShapeDecoration(
+              color: recalled
+                  ? palette.raised
+                  : outgoing
+                  ? palette.signal
+                  : palette.raised,
+              shape: _bubbleShape(
+                mine: outgoing,
+                joinedAbove: joinedAbove,
+                joinedBelow: joinedBelow,
+                border: outgoing && !recalled
+                    ? BorderSide.none
+                    : BorderSide(color: palette.hairline),
+              ),
+            ),
+            child: _buildMessageContent(
+              context,
+              env,
+              message,
+              outgoing: outgoing,
+              recalled: recalled,
+              textTheme: textTheme,
+              palette: palette,
+            ),
+          );
+          final Widget? footer = _buildMessageFooter(
+            context,
+            env,
+            message,
+            outgoing: outgoing,
+            textTheme: textTheme,
+            palette: palette,
+          );
+          final Widget block = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (timeCapsule != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: JySpace.sm),
+                  child: Center(
+                    child: _TimeCapsule(
+                      messageId: message.id,
+                      label: timeCapsule,
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: outgoing
+                    ? AlignmentDirectional.centerEnd
+                    : AlignmentDirectional.centerStart,
+                child: bubble,
+              ),
+              if (footer != null)
+                Align(
+                  alignment: outgoing
+                      ? AlignmentDirectional.centerEnd
+                      : AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: bubbleMax),
+                    child: footer,
+                  ),
+                ),
+            ],
+          );
+          return Padding(
+            padding: EdgeInsets.only(
+              // A visible status/edit row belongs to the bubble above it: keep
+              // it close to that bubble and open the gap before the next one,
+              // so the label can never read as the next bubble's state.
+              bottom: footer != null
+                  ? JySpace.sm
+                  : joinedBelow
+                  ? JySpace.xs
+                  : JySpace.lg,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: _chatContentMaxWidth,
+                ),
+                child: block,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// The bubble body: every existing message kind and behaviour is kept; only
+  /// the typography, colours and the 48dp action target move outside.
+  Widget _buildMessageContent(
+    BuildContext context,
+    _ChatMessageEnv env,
+    ShellMessage message, {
+    required bool outgoing,
+    required bool recalled,
+    required TextTheme textTheme,
+    required JyPalette palette,
+  }) {
+    final model = env.model;
+    final Color ink = outgoing ? palette.onSignal : palette.text1;
+    Widget plainText() => SelectableText(
+      message.text,
+      style: textTheme.bodyLarge?.copyWith(color: ink),
+    );
+    final pluginCard = message.operationEligible && !message.recalled
+        ? env.pluginCards[message.id]
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (recalled)
+          Text(
+            '消息已撤回',
+            key: Key('message-recalled-${message.id}'),
+            style: textTheme.bodyLarge?.copyWith(
+              fontStyle: FontStyle.italic,
+              color: palette.text2,
+            ),
+          )
+        else if (message.viewOnce)
+          Text(
+            message.text,
+            key: Key(
+              message.outgoing
+                  ? 'flash-sent-${message.id}'
+                  : message.viewOnceOpenedLocal
+                  ? 'flash-destroyed-${message.id}'
+                  : 'flash-hint-${message.id}',
+            ),
+            style: textTheme.bodyLarge?.copyWith(
+              color: message.outgoing ? palette.onSignal : palette.text1,
+            ),
+          )
+        else if (pluginCard != null && widget.plugins != null)
+          PluginMessageCardView(
+            controller: widget.plugins!,
+            content: pluginCard,
+            fallback: plainText(),
+          )
+        else
+          plainText(),
+        if (!message.recalled &&
+            message.viewOnce &&
+            !message.outgoing &&
+            !message.viewOnceOpenedLocal)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: Key('open-flash-${message.id}'),
+              onPressed: model.online && !model.busy
+                  ? () => _openFlash(message)
+                  : null,
+              icon: const Icon(Icons.visibility_outlined, size: 18),
+              label: const Text('查看闪照（仅一次）'),
+            ),
+          ),
+        if (!message.recalled &&
+            message.imageAttachment &&
+            message.attachmentId != null)
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.sm),
+            child: ChatImagePreview(
+              store: _imageStore,
+              messageId: message.id,
+              name: message.attachmentName,
+              access: env.imageAccess,
+              onOpen: (MessageImage image) => _openImageViewer(message, image),
+            ),
+          ),
+        if (!message.recalled && env.showVoice && message.voiceAttachment)
+          // Playback and transcription share one wrapped row so an extra
+          // control never pushes the oldest bubbles out of the pane.
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.start,
+            spacing: JySpace.sm,
+            runSpacing: JySpace.xs,
+            children: [
+              VoiceMessagePlaybackControl(
+                messageId: message.id,
+                phase: env.voice?.messageId == message.id
+                    ? env.voice?.phase
+                    : null,
+                onPlay: model.online && !model.busy && !env.playbackActive
+                    ? () => _playVoice(message)
+                    : null,
+                onStop: _stopVoice,
+              ),
+              VoiceTranscriptionControl(
+                messageId: message.id,
+                transcript: message.transcript,
+                pending: message.transcriptPending,
+                onTranscribe: model.online && !model.busy
+                    ? () => model.transcribeVoice(
+                        message.id,
+                        viewIsCurrent: _voiceViewIsCurrent,
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        if (!message.recalled &&
+            env.showAssistantVoice &&
+            message.assistantVoiceEligible)
+          AssistantReadAloudControl(
+            messageId: message.id,
+            phase: env.assistantVoice?.messageId == message.id
+                ? env.assistantVoice?.phase
+                : null,
+            onPlay: model.online && !model.busy && !env.playbackActive
+                ? () => _playAssistantVoice(message)
+                : null,
+            onStop: _stopAssistantVoice,
+          ),
+        if (!message.recalled &&
+            message.favoriteEligible &&
+            env.favoriteContext != null &&
+            env.favoriteViewIsCurrent())
+          MessageFavoriteAction(
+            key: ValueKey((
+              env.favoriteViewRevision,
+              env.favoriteContext,
+              env.conversationId,
+              message.id,
+            )),
+            model: model,
+            conversationId: env.conversationId,
+            messageId: message.id,
+            expectedContext: env.favoriteContext!,
+            viewIsCurrent: env.favoriteViewIsCurrent,
+          ),
+      ],
+    );
+  }
+
+  /// The honest tail of a message: real delivery states only (the ordinary
+  /// 「已发送」 is silent now), the edit marker, and the existing 48dp action
+  /// button. Nothing is shown for recalled rows, as before.
+  Widget? _buildMessageFooter(
+    BuildContext context,
+    _ChatMessageEnv env,
+    ShellMessage message, {
+    required bool outgoing,
+    required TextTheme textTheme,
+    required JyPalette palette,
+  }) {
+    if (message.recalled) return null;
+    final String status = message.status.trim();
+    final bool showStatus = status.isNotEmpty && status != '已发送';
+    final bool showEdited = message.edited;
+    final bool showActions =
+        env.operationsContext != null &&
+        (message.canCopy ||
+            message.canEdit ||
+            message.canRecall ||
+            (message.operationEligible &&
+                (env.model.supportsChatPins ||
+                    env.model.supportsMessageReactions)));
+    if (!showStatus && !showEdited && !showActions) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: JySpace.sm,
+        runSpacing: JySpace.xs,
+        children: [
+          if (showStatus)
+            Text(
+              status,
+              key: Key('message-status-${message.id}'),
+              style: textTheme.bodySmall?.copyWith(
+                color: _statusColor(palette, status),
+              ),
+            ),
+          if (showEdited)
+            Text(
+              '已编辑',
+              key: Key('message-edited-${message.id}'),
+              style: textTheme.bodySmall?.copyWith(color: palette.text3),
+            ),
+          if (showActions)
+            IconButton(
+              key: Key('message-actions-${message.id}'),
+              tooltip: '消息操作',
+              onPressed: () => _openMessageActions(
+                message,
+                expectedContext: env.operationsContext!,
+                viewIsCurrent: env.operationsViewIsCurrent,
+              ),
+              icon: const Icon(Icons.more_horiz, size: 20),
+              style: IconButton.styleFrom(
+                foregroundColor: palette.text2,
+                minimumSize: const Size(
+                  JySpace.touchTarget,
+                  JySpace.touchTarget,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Build-scope values every message row needs, kept together so the item
+/// builder stays readable and nothing is recomputed per row.
+class _ChatMessageEnv {
+  const _ChatMessageEnv({
+    required this.model,
+    required this.conversationId,
+    required this.isGroup,
+    required this.partnerDirect,
+    required this.imageAccess,
+    required this.pluginCards,
+    required this.showVoice,
+    required this.showAssistantVoice,
+    required this.voice,
+    required this.assistantVoice,
+    required this.playbackActive,
+    required this.favoriteContext,
+    required this.favoriteViewRevision,
+    required this.favoriteViewIsCurrent,
+    required this.operationsContext,
+    required this.operationsViewIsCurrent,
+  });
+
+  final ShellViewModel model;
+  final String conversationId;
+  final bool isGroup;
+  final bool partnerDirect;
+  final ChatImageAccess imageAccess;
+  final Map<String, PluginMessageCardContent> pluginCards;
+  final bool showVoice;
+  final bool showAssistantVoice;
+  final ShellVoicePlayback? voice;
+  final ShellVoicePlayback? assistantVoice;
+  final bool playbackActive;
+  final Object? favoriteContext;
+  final int favoriteViewRevision;
+  final bool Function() favoriteViewIsCurrent;
+  final Object? operationsContext;
+  final bool Function() operationsViewIsCurrent;
+}
+
+/// One short message entrance: fade in and rise 8dp over 220ms (plus a 30ms
+/// stagger for the first screenful). It runs only when the row really arrived
+/// once; reduced motion shows the row at once. The controller is finite, so
+/// no test or frame loop can be held open by it.
+class _ChatMessageEntrance extends StatefulWidget {
+  const _ChatMessageEntrance({
+    required this.animate,
+    required this.staggerIndex,
+    required this.child,
+  });
+
+  final bool animate;
+  final int staggerIndex;
+  final Widget child;
+
+  @override
+  State<_ChatMessageEntrance> createState() => _ChatMessageEntranceState();
+}
+
+class _ChatMessageEntranceState extends State<_ChatMessageEntrance>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  bool _decided = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_decided) return;
+    _decided = true;
+    if (!widget.animate || JyMotion.reducedOf(context)) return;
+    _controller = AnimationController(
+      vsync: this,
+      duration:
+          JyDurations.standard + JyDurations.stagger * widget.staggerIndex,
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) return widget.child;
+    final double start = widget.staggerIndex == 0
+        ? 0
+        : ((JyDurations.stagger * widget.staggerIndex).inMicroseconds /
+                  controller.duration!.inMicroseconds)
+              .clamp(0.0, 0.9);
+    final Interval interval = Interval(start, 1, curve: JyCurves.enter);
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: controller,
+        child: widget.child,
+        builder: (BuildContext context, Widget? child) {
+          final double t = interval.transform(controller.value);
+          return Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, 8 * (1 - t)),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A centered time capsule: caption size, text3, tabular digits, quiet pill.
+class _TimeCapsule extends StatelessWidget {
+  const _TimeCapsule({required this.messageId, required this.label});
+
+  final String messageId;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: palette.raised, shape: JyShapes.pill),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: JySpace.md,
+          vertical: 3,
+        ),
+        child: Text(
+          label,
+          key: Key('message-time-$messageId'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: palette.text3,
+            fontFeatures: JyTypography.tabularFigures,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The focal empty conversation. Identity + one short honest line + (only
+/// while sending is really possible) one next step that focuses the composer.
+/// Offline never looks online: a grey dot and the queued-message explanation
+/// are shown instead of an action.
+class _ChatFocalEmpty extends StatefulWidget {
+  const _ChatFocalEmpty({
+    super.key,
+    required this.title,
+    required this.kind,
+    required this.online,
+    required this.detail,
+    required this.canStart,
+    required this.onStart,
+  });
+
+  final String title;
+  final JyAvatarKind kind;
+  final bool online;
+  final String detail;
+  final bool canStart;
+  final VoidCallback onStart;
+
+  @override
+  State<_ChatFocalEmpty> createState() => _ChatFocalEmptyState();
+}
+
+class _ChatFocalEmptyState extends State<_ChatFocalEmpty>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _entrance;
+  bool _decided = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_decided) return;
+    _decided = true;
+    // 每页只有焦点拥有较强运动：空会话首次出现时一次 480ms 淡入上浮；
+    // 减少动效时直接显示，返回或重建不重播。
+    if (JyMotion.reducedOf(context)) return;
+    _entrance = AnimationController(
+      vsync: this,
+      duration: JyDurations.focalEnter,
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _entrance?.dispose();
+    super.dispose();
+  }
+
+  Widget _panel(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final identity = widget.kind == JyAvatarKind.ai
+        ? JyPresenceOrb(
+            size: 80,
+            state: widget.online ? JyPresence.idle : JyPresence.offline,
+          )
+        : JyAvatar(label: widget.title, size: 80, kind: widget.kind);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: JySpace.xxl,
+          vertical: JySpace.xxl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            identity,
+            const SizedBox(height: JySpace.xl),
+            Text(
+              widget.title,
+              key: const Key('chat-empty-title'),
+              textAlign: TextAlign.center,
+              style: text.headlineSmall?.copyWith(color: palette.text1),
+            ),
+            const SizedBox(height: JySpace.sm),
+            if (!widget.online) ...[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  JyStatusDot(online: false),
+                  const SizedBox(width: JySpace.sm),
+                  Text(
+                    '当前离线',
+                    key: const Key('chat-empty-offline'),
+                    style: text.bodySmall?.copyWith(color: palette.text2),
+                  ),
+                ],
+              ),
+              const SizedBox(height: JySpace.sm),
+            ],
+            Text(
+              '还没有消息',
+              key: const Key('chat-empty-state'),
+              textAlign: TextAlign.center,
+              style: text.titleMedium?.copyWith(color: palette.text2),
+            ),
+            const SizedBox(height: JySpace.xs),
+            Text(
+              widget.detail,
+              textAlign: TextAlign.center,
+              style: text.bodyMedium?.copyWith(color: palette.text2),
+            ),
+            if (widget.canStart) ...[
+              const SizedBox(height: JySpace.xl),
+              OutlinedButton.icon(
+                key: const Key('chat-empty-start'),
+                onPressed: widget.onStart,
+                icon: const Icon(Icons.keyboard_alt_outlined, size: 20),
+                label: const Text('写第一条消息'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _entrance;
+    Widget panel = _panel(context);
+    if (controller != null) {
+      panel = AnimatedBuilder(
+        animation: controller,
+        child: panel,
+        builder: (BuildContext context, Widget? child) {
+          final double t = JyCurves.enter.transform(controller.value);
+          return Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, 12 * (1 - t)),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) =>
+          SingleChildScrollView(
+            primary: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.hasBoundedHeight
+                    ? constraints.maxHeight
+                    : 0,
+              ),
+              child: Center(child: panel),
+            ),
+          ),
+    );
+  }
+}
+
+/// The queued-message strip. It states the real queue count and the existing
+/// promise; no animation and no colour alone carries the meaning.
+class _QueueStrip extends StatelessWidget {
+  const _QueueStrip({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        JySpace.lg,
+        JySpace.xs,
+        JySpace.lg,
+        0,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ExcludeSemantics(
+            child: Icon(
+              Icons.cloud_upload_outlined,
+              size: 16,
+              color: palette.text3,
+            ),
+          ),
+          const SizedBox(width: JySpace.sm),
+          Flexible(
+            child: Text(
+              '$count 条待发送 · 联网后自动重试',
+              key: const Key('queue-status'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: palette.text3),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Delivery-state colour: failure is danger, a real wait is warning, anything
+/// else stays secondary. The text itself always says what happened.
+Color _statusColor(JyPalette palette, String status) {
+  if (status.contains('失败')) return palette.danger;
+  if (status.contains('等待') ||
+      status.contains('补传') ||
+      status.contains('重试') ||
+      status.contains('离线')) {
+    return palette.warning;
+  }
+  return palette.text3;
+}
+
+/// A chat bubble shape with per-corner radii for joined neighbours. The side
+/// is a hairline for raised surfaces only.
+OutlinedBorder _bubbleShape({
+  required bool mine,
+  required bool joinedAbove,
+  required bool joinedBelow,
+  required BorderSide border,
+}) {
+  const Radius big = Radius.circular(JyRadius.lg);
+  const Radius small = Radius.circular(JyRadius.xs);
+  return JyShapes.roundedBy(
+    BorderRadiusDirectional.only(
+      topStart: !mine && joinedAbove ? small : big,
+      topEnd: mine && joinedAbove ? small : big,
+      bottomStart: !mine && joinedBelow ? small : big,
+      bottomEnd: mine && joinedBelow ? small : big,
+    ),
+    side: border,
+  );
 }
