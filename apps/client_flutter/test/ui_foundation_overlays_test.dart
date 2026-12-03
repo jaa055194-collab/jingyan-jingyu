@@ -144,7 +144,7 @@ void main() {
       expect(_opacity(tester), 1);
     });
 
-    testWidgets('uses the scrim, 360ms in and 252ms out', (
+    testWidgets('uses the scrim, panel duration in and 0.7x out', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
@@ -165,7 +165,7 @@ void main() {
       expect(route.transitionDuration, JyDurations.emphasized);
       expect(
         route.reverseTransitionDuration,
-        const Duration(milliseconds: 252),
+        JyDurations.exit(JyDurations.emphasized),
       );
     });
 

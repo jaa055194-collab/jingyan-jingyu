@@ -1,34 +1,56 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Motion durations from MASTER.md section 7.
+/// Motion durations from v3 详细设计规格 3.1.
+///
+/// 旧的 v2 名称（[quick]、[emphasized]、[gentle]）保留给尚未迁移的页面，
+/// 数值与 v3 刻度一致；新页面优先用 v3 名称（[micro]、[panel]、
+/// [focalEnter]、[sceneEnter]）。离场通常取入场时长的约 0.7 倍，见 [exit]。
 abstract final class JyDurations {
-  /// Press feedback.
-  static const Duration press = Duration(milliseconds: 90);
+  /// 直接操控：滑块、波形、拖动中画面，0ms 跟踪输入。
+  static const Duration direct = Duration.zero;
 
-  /// Small fades, colour and selection changes.
-  static const Duration quick = Duration(milliseconds: 160);
+  /// 按下反馈，不改变布局。
+  static const Duration press = Duration(milliseconds: 80);
 
-  /// Expanding and collapsing, elements entering or leaving, tab changes.
-  static const Duration standard = Duration(milliseconds: 240);
+  /// 图标、颜色、复制、小型状态反馈。
+  static const Duration micro = Duration(milliseconds: 140);
 
-  /// Page transitions, bottom sheets, dialogs.
-  static const Duration emphasized = Duration(milliseconds: 360);
+  /// 旧的 micro 名称，等同 [micro]。
+  static const Duration quick = micro;
 
-  /// The presence orb lighting up, one sonar wave, onboarding.
-  static const Duration gentle = Duration(milliseconds: 520);
+  /// 展开、收起、局部状态切换、新消息进入。
+  static const Duration standard = Duration(milliseconds: 220);
+
+  /// 底部面板、详情、共享元素、弹窗。
+  static const Duration panel = Duration(milliseconds: 280);
+
+  /// 旧的 panel 名称，等同 [panel]。
+  static const Duration emphasized = panel;
+
+  /// 主页面焦点首次入场，不阻塞操作。
+  static const Duration focalEnter = Duration(milliseconds: 480);
+
+  /// 旧的 focal 名称，等同 [focalEnter]。
+  static const Duration gentle = focalEnter;
+
+  /// 世界/语音首次场景建立，需可跳过/降级。
+  static const Duration sceneEnter = Duration(milliseconds: 720);
 
   /// Delay between items of a staggered entrance or an expanding stack.
   static const Duration stagger = Duration(milliseconds: 30);
 
-  /// Longest fade that is kept when motion is reduced.
-  static const Duration reduced = Duration(milliseconds: 120);
+  /// 减少动效时保留的最长淡入淡出；位移、缩放、弹簧、粒子一律取消。
+  static const Duration reduced = Duration(milliseconds: 100);
 
   /// Exit duration for something that entered over [enter]: about 0.7x.
   static Duration exit(Duration enter) =>
       Duration(microseconds: (enter.inMicroseconds * 0.7).round());
 }
 
-/// Motion curves from MASTER.md section 7.
+/// Motion curves from v3 详细设计规格 3.1.
+///
+/// 进出场用减速曲线，退场用加速曲线；强调动效使用一段前快后慢的
+/// cubic，弹簧接近临界阻尼、最多一次轻微回弹。
 abstract final class JyCurves {
   /// Elements entering.
   static const Curve enter = Curves.easeOutCubic;
@@ -52,9 +74,9 @@ abstract final class JyCurves {
   );
 }
 
-/// Reduced-motion policy (MASTER.md section 7).
+/// Reduced-motion policy (v3 详细设计规格 3.1).
 ///
-/// When motion is reduced, movement, scaling, springs and sonar waves are
+/// When motion is reduced, movement, scaling, springs and decorative loops are
 /// turned off; only fades of at most [JyDurations.reduced] remain, and loops
 /// become static indicators that still have a text description.
 abstract final class JyMotion {
@@ -98,16 +120,16 @@ class JyMotionScope extends InheritedWidget {
 
 /// Page transition for every platform: the new page fades in, moves in
 /// 24px from the end side and grows from 0.98 to 1; going back reverses it
-/// faster. With reduced motion it is a fade of at most 120ms.
+/// faster. With reduced motion it is a fade of at most 100ms.
 class JyPageTransitionsBuilder extends PageTransitionsBuilder {
   const JyPageTransitionsBuilder();
 
   @override
-  Duration get transitionDuration => JyDurations.emphasized;
+  Duration get transitionDuration => JyDurations.panel;
 
   @override
   Duration get reverseTransitionDuration =>
-      JyDurations.exit(JyDurations.emphasized);
+      JyDurations.exit(JyDurations.panel);
 
   @override
   Widget buildTransitions<T>(
@@ -167,10 +189,15 @@ class _JyPageTransitionState extends State<_JyPageTransition> {
       parent: widget.animation,
       curve: const Interval(0, 0.6, curve: Curves.easeOutCubic),
     );
-    // 120ms of the 360ms transition.
+    // The reduced fade lasts only [JyDurations.reduced] of the 280ms panel.
     _reducedFade = CurvedAnimation(
       parent: widget.animation,
-      curve: const Interval(0, 1 / 3),
+      curve: Interval(
+        0,
+        (JyDurations.reduced.inMicroseconds /
+                JyDurations.panel.inMicroseconds)
+            .clamp(0.0, 1.0),
+      ),
     );
   }
 
