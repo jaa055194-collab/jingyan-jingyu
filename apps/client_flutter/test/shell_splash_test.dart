@@ -6,17 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import 'ui_test.dart' show TestShellModel;
 
 void main() {
-  testWidgets('start-up shows the light core splash until the model is ready', (
+  testWidgets('start-up shows the wordmark splash until the model is ready', (
     tester,
   ) async {
     final model = TestShellModel()..ready = false;
     await tester.pumpWidget(WhaleChatApp(model: model));
-    // The thinking core breathes, so never settle here.
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byType(ShellSplash), findsOneWidget);
-    expect(find.byType(JyPresenceOrb), findsOneWidget);
     expect(find.text('鲸言鲸语'), findsOneWidget);
+    expect(find.text('正在启动'), findsOneWidget);
     expect(find.bySemanticsLabel('正在启动鲸言鲸语'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 

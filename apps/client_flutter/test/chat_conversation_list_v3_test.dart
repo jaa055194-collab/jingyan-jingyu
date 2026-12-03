@@ -134,23 +134,26 @@ ListTile _tile(WidgetTester tester, String id) =>
     tester.widget<ListTile>(_row(id));
 
 void main() {
-  group('pinned AI partner card', () {
+  group('pinned AI conversation', () {
     testWidgets(
-      'a proven own-AI direct chat is promoted once, on top, with its key',
+      'a proven own-AI direct chat is pinned once, on top, with its key',
       (tester) async {
         await _pumpList(tester, _ListModel());
 
         expect(_row(_partnerId), findsOneWidget);
         // One copy of the title only: the row moved, it was not duplicated.
         expect(find.text('小鲸'), findsOneWidget);
-        expect(find.byType(JyPresenceOrb), findsOneWidget);
-        expect(find.text('在线'), findsOneWidget);
+        // Telegram-style rows: a round avatar and the real preview, no soft
+        // companion orb and no separate presence line.
+        expect(find.byType(JyPresenceOrb), findsNothing);
+        expect(find.text('在线'), findsNothing);
 
         final ListTile partner = _tile(tester, _partnerId);
         expect(partner.selected, isFalse);
-        expect(partner.leading, isA<JyPresenceOrb>());
-        expect(partner.minTileHeight, 72);
-        expect(partner.tileColor, JyPalette.light.emberSoft);
+        expect(partner.leading, isA<JyAvatar>());
+        expect(partner.minTileHeight, 64);
+        expect(partner.tileColor, isNull);
+        expect((partner.subtitle! as Text).data, '明早有雨，出门记得带伞。');
         expect(
           tester
               .widget<JyBadge>(
@@ -175,7 +178,7 @@ void main() {
       },
     );
 
-    testWidgets('tapping the card opens that conversation, busy disables it', (
+    testWidgets('tapping the row opens that conversation, busy disables it', (
       tester,
     ) async {
       final model = _ListModel();
@@ -214,23 +217,19 @@ void main() {
       }
     });
 
-    testWidgets(
-      'offline turns the core grey and says so, never fakes presence',
-      (tester) async {
-        await _pumpList(tester, _ListModel(online: false));
+    testWidgets('offline keeps the AI row plain, never fakes presence', (
+      tester,
+    ) async {
+      await _pumpList(tester, _ListModel(online: false));
 
-        expect(
-          tester.widget<JyPresenceOrb>(find.byType(JyPresenceOrb)).state,
-          JyPresence.offline,
-        );
-        expect(find.text('离线'), findsOneWidget);
-        expect(find.text('在线'), findsNothing);
-        // The card still marks the partner's presence, only the state changes.
-        expect(_tile(tester, _partnerId).tileColor, JyPalette.light.emberSoft);
-      },
-    );
+      expect(find.byType(JyPresenceOrb), findsNothing);
+      expect(find.text('离线'), findsNothing);
+      expect(find.text('在线'), findsNothing);
+      expect(_tile(tester, _partnerId).tileColor, isNull);
+      expect(_tile(tester, _partnerId).leading, isA<JyAvatar>());
+    });
 
-    testWidgets('the runtime membership proof also promotes the partner', (
+    testWidgets('the runtime membership proof also pins the conversation', (
       tester,
     ) async {
       // The runtime can prove the canonical owner+AI pair from the host's
@@ -239,20 +238,20 @@ void main() {
         tester,
         _ListModel(consentReady: false, stickyFor: _partnerId),
       );
-      expect(find.byType(JyPresenceOrb), findsOneWidget);
+      expect(find.byType(JyPresenceOrb), findsNothing);
       expect(find.text('小鲸'), findsOneWidget);
-      expect(find.text('在线'), findsOneWidget);
-      expect(_tile(tester, _partnerId).tileColor, JyPalette.light.emberSoft);
+      expect(find.text('在线'), findsNothing);
+      expect(_tile(tester, _partnerId).tileColor, isNull);
+      expect(_tile(tester, _partnerId).minTileHeight, 64);
     });
 
-    testWidgets('the ember tint follows the dark theme', (tester) async {
+    testWidgets('dark theme keeps the AI row on the normal surface', (
+      tester,
+    ) async {
       await _pumpList(tester, _ListModel(), brightness: Brightness.dark);
 
-      expect(_tile(tester, _partnerId).tileColor, JyPalette.dark.emberSoft);
-      expect(
-        tester.widget<JyPresenceOrb>(find.byType(JyPresenceOrb)).state,
-        JyPresence.idle,
-      );
+      expect(_tile(tester, _partnerId).tileColor, isNull);
+      expect(_tile(tester, _partnerId).leading, isA<JyAvatar>());
     });
   });
 
@@ -283,13 +282,13 @@ void main() {
         tester.getSize(_row('friend')).height,
         greaterThanOrEqualTo(JySpace.touchTarget),
       );
-      expect(_tile(tester, _partnerId).minTileHeight, 72);
+      expect(_tile(tester, _partnerId).minTileHeight, 64);
       expect(
         tester.getSize(_row(_partnerId)).height,
         greaterThanOrEqualTo(JySpace.touchTarget),
       );
 
-      // The partner card is a selection too: same signal fill, no ember tint.
+      // The pinned row is a selection too: same signal fill, normal surface.
       model.selectedConversationId = _partnerId;
       model.notifyListeners();
       await tester.pump();
@@ -338,7 +337,7 @@ void main() {
       expect(find.byKey(const Key('refresh-conversations')), findsOneWidget);
       expect(_row(_partnerId), findsOneWidget);
       expect(find.text('小鲸'), findsOneWidget);
-      expect(find.text('在线'), findsOneWidget);
+      expect(find.text('在线'), findsNothing);
     });
   });
 }
