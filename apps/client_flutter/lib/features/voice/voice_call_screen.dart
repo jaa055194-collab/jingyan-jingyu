@@ -897,16 +897,6 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   // ---- 展示辅助 ----
 
-  String get _phaseLabel => switch (_phase) {
-    _CallPhase.idle => '准备通话',
-    _CallPhase.preparing => '正在建立通话…',
-    _CallPhase.ringing => '响铃中',
-    _CallPhase.active => '通话中',
-    _CallPhase.ending => '正在结束…',
-    _CallPhase.ended => '已结束',
-    _CallPhase.failed => '通话不可用',
-  };
-
   String _formatDuration(int seconds) {
     final safe = seconds < 0 ? 0 : seconds;
     final hours = safe ~/ 3600;
@@ -963,157 +953,187 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
   // ---- UI ----
 
+  /// v3 页边距：窄屏 16、宽屏 24（详细规格 2.3）。
+  static double _pagePadding(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= 720
+      ? JySpace.pageWide
+      : JySpace.pageNarrow;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('语音通话')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          JySpace.pageNarrow,
-          JySpace.lg,
-          JySpace.pageNarrow,
-          JySpace.x3,
-        ),
-        children: [
-          _buildStatusCard(context),
-          const SizedBox(height: JySpace.lg),
-          if (_notice != null) ...[
-            JyBanner(
-              message: _notice!,
-              kind: JyBannerKind.info,
-              messageKey: const Key('voice-call-notice'),
-              onClose: () => setState(() => _notice = null),
-            ),
-            const SizedBox(height: JySpace.md),
-          ],
-          if (_phase == _CallPhase.failed) ...[
-            _buildFailure(context),
-            const SizedBox(height: JySpace.md),
-          ],
-          ..._buildPhaseContent(context),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusCard(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
-    final conversation = _displayConversationId;
-    return JySlab(
-      key: const Key('voice-call-status'),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            label: '通话状态',
-            child: ExcludeSemantics(
-              child: JyAvatar(label: 'AI', size: 64, kind: JyAvatarKind.ai),
-            ),
-          ),
-          const SizedBox(width: JySpace.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _phaseLabel,
-                  key: const Key('voice-call-phase'),
-                  style: text.titleLarge,
-                ),
-                const SizedBox(height: JySpace.xs),
-                Text(
-                  'AI：${widget.aiId}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: palette.text3),
-                ),
-                if (_phase == _CallPhase.active)
-                  Text(
-                    _formatDuration(_elapsedSeconds),
-                    key: const Key('voice-call-timer'),
-                    style: text.headlineSmall?.copyWith(
-                      color: palette.signal,
-                      fontFeatures: JyTypography.tabularFigures,
-                    ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                _pagePadding(context),
+                JySpace.xl,
+                _pagePadding(context),
+                JySpace.x3,
+              ),
+              children: <Widget>[
+                _buildFocus(context),
+                if (_notice != null) ...<Widget>[
+                  const SizedBox(height: JySpace.lg),
+                  JyBanner(
+                    message: _notice!,
+                    kind: JyBannerKind.info,
+                    messageKey: const Key('voice-call-notice'),
+                    onClose: () => setState(() => _notice = null),
                   ),
-                if (_phase == _CallPhase.ringing)
-                  Text(
-                    '响铃中…',
-                    key: const Key('voice-call-ringing'),
-                    style: text.bodyMedium?.copyWith(color: palette.ember),
-                  ),
-                if (_phase == _CallPhase.ended)
-                  Text(
-                    '已结束 · 时长 ${_formatDuration(_finalDurationSeconds)}',
-                    key: const Key('voice-call-ended'),
-                    style: text.bodyMedium,
-                  ),
-                if (_voiceProvider != null || _voiceRevision != null)
-                  Text(
-                    _voiceLabel,
-                    key: const Key('voice-call-voice'),
-                    style: text.bodySmall?.copyWith(color: palette.text3),
-                  ),
-                if (_hostState != null)
-                  Text(
-                    '宿主状态：${_stateLabel(_hostState!)}',
-                    style: text.bodySmall?.copyWith(color: palette.text3),
-                  ),
-                if (conversation.isNotEmpty)
-                  Text(
-                    widget.localMode
-                        ? '本机私聊：$conversation'
-                        : '摘要卡会话：$conversation',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(color: palette.text3),
-                  ),
+                ],
+                const SizedBox(height: JySpace.lg),
+                ..._buildPhaseContent(context),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildFailure(BuildContext context) {
-    final failure = _failure;
-    if (failure == null) {
-      return JyBanner(
-        message: '通话不可用；不会自动重试。',
-        kind: JyBannerKind.error,
-        messageKey: const Key('voice-call-unknown'),
-      );
-    }
-    return JyBanner(
-      message: failure.message,
-      kind: JyBannerKind.error,
-      messageKey: Key('voice-call-${failure.kind.name}'),
+  /// 焦点：伙伴的轻量圆形形象预览（不是 3D 场景）+ 当前真实状态。
+  ///
+  /// 口型条只在本句真实音频事件（[VoiceCallSpeechEvent.mouth]）期间显示，
+  /// 没有音频就静止；状态短句只来自真实 phase / 播放事件。
+  Widget _buildFocus(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
+    final bool active = _phase == _CallPhase.active;
+    final bool speaking = active && _speechPlaying;
+    final String state = switch (_phase) {
+      _CallPhase.idle => '准备通话',
+      _CallPhase.preparing => '正在连接',
+      _CallPhase.ringing => '等待接听',
+      _CallPhase.active =>
+        speaking
+            ? '正在说话'
+            : _captureStarted
+            ? '正在聆听'
+            : '通话中',
+      _CallPhase.ending => '正在结束',
+      _CallPhase.ended => '已结束',
+      _CallPhase.failed => '连接失败',
+    };
+    return Column(
+      key: const Key('voice-call-status'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Center(
+          child: Semantics(
+            label: 'AI 伙伴',
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const JyAvatar(label: 'AI', size: 104, kind: JyAvatarKind.ai),
+                  if (speaking && _mouth.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: JySpace.sm),
+                    KeyedSubtree(
+                      key: const Key('voice-call-mouth'),
+                      child: _MouthBars(levels: _mouth, color: palette.ember),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: JySpace.lg),
+        Text(
+          state,
+          key: const Key('voice-call-phase'),
+          textAlign: TextAlign.center,
+          style: text.headlineSmall?.copyWith(color: palette.text1),
+        ),
+        const SizedBox(height: JySpace.xs),
+        Text(
+          'AI · ${widget.aiId}',
+          textAlign: TextAlign.center,
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
+        if (active) ...<Widget>[
+          const SizedBox(height: JySpace.sm),
+          Text(
+            _formatDuration(_elapsedSeconds),
+            key: const Key('voice-call-timer'),
+            textAlign: TextAlign.center,
+            style: text.displaySmall?.copyWith(
+              color: palette.signal,
+              fontWeight: FontWeight.w500,
+              fontFeatures: JyTypography.tabularFigures,
+            ),
+          ),
+        ],
+        if (_phase == _CallPhase.ringing) ...<Widget>[
+          const SizedBox(height: JySpace.sm),
+          Text(
+            '响铃中…',
+            key: const Key('voice-call-ringing'),
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: palette.ember),
+          ),
+        ],
+        if (_phase == _CallPhase.ended) ...<Widget>[
+          const SizedBox(height: JySpace.sm),
+          Text(
+            '已结束 · 时长 ${_formatDuration(_finalDurationSeconds)}',
+            key: const Key('voice-call-ended'),
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: palette.text1),
+          ),
+        ],
+        if (_voiceProvider != null || _voiceRevision != null) ...<Widget>[
+          const SizedBox(height: JySpace.xs),
+          Text(
+            _voiceLabel,
+            key: const Key('voice-call-voice'),
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+        ],
+        if (_hostState != null)
+          Text(
+            '宿主状态：${_stateLabel(_hostState!)}',
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+        if (_displayConversationId.isNotEmpty)
+          Text(
+            widget.localMode
+                ? '本机私聊：$_displayConversationId'
+                : '摘要卡会话：$_displayConversationId',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+      ],
     );
   }
 
   List<Widget> _buildPhaseContent(BuildContext context) {
     return switch (_phase) {
       _CallPhase.idle => _buildIdle(context),
-      _CallPhase.preparing => [
-        const Padding(
-          padding: EdgeInsets.all(JySpace.xl),
-          child: Center(child: JyBusyIndicator(label: '正在建立通话')),
-        ),
-        const Text(
+      _CallPhase.preparing => <Widget>[
+        const Center(child: JyBusyIndicator(label: '正在建立通话')),
+        const SizedBox(height: JySpace.md),
+        Text(
           '正在建立实时连接并等待接听；不会自动开始采集或播放。',
-          key: Key('voice-call-preparing'),
+          key: const Key('voice-call-preparing'),
           textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JyPalette.of(context).text3),
         ),
       ],
       _CallPhase.ringing => _buildRinging(context),
       _CallPhase.active => _buildActive(context),
-      _CallPhase.ending => [
-        const Padding(
-          padding: EdgeInsets.all(JySpace.xl),
-          child: Center(child: JyBusyIndicator(label: '正在结束通话')),
-        ),
+      _CallPhase.ending => <Widget>[
+        const Center(child: JyBusyIndicator(label: '正在结束通话')),
       ],
       _CallPhase.ended => _buildEnded(context),
       _CallPhase.failed => _buildFailedActions(context),
@@ -1121,19 +1141,20 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   List<Widget> _buildIdle(BuildContext context) {
-    final palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
     final media = widget.media;
-    return [
+    return <Widget>[
       Text(
         widget.localMode
             ? '本机直连 1v1 语音通话：手机直接连接你配置的 ASR、聊天与固定音色 TTS 服务；'
                   '只在点“开始通话”后采集，不自动发声，字幕与原始音视频不落盘。'
             : '1v1 语音通话：你说话 → AI 用固定音色回答。只在点“开始通话”后建立连接与采集；'
                   '不自动发声、不写消息历史，字幕只在内存显示，原始音视频不落盘。',
-        style: Theme.of(context).textTheme.bodyMedium,
+        style: text.bodyMedium?.copyWith(color: palette.text2),
       ),
-      const SizedBox(height: JySpace.md),
-      if (widget.host == null) ...[
+      const SizedBox(height: JySpace.lg),
+      if (widget.host == null) ...<Widget>[
         JyBanner(
           message: '当前入口未接线宿主连接：无法发起通话（需装配 VoiceCallHost）。',
           kind: JyBannerKind.info,
@@ -1141,52 +1162,53 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         ),
         const SizedBox(height: JySpace.md),
       ],
-      if (media == null) ...[
+      if (media == null) ...<Widget>[
         Text(
           '本机麦克风/相机通道未接线：通话可以建立，但不会有上行语音与画面。',
           key: const Key('voice-call-media-unbound'),
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: palette.text3),
+          style: text.bodySmall?.copyWith(color: palette.text3),
         ),
         const SizedBox(height: JySpace.md),
       ],
-      FilledButton.icon(
-        key: const Key('voice-call-start'),
-        onPressed: widget.host == null || _busy ? null : _startCall,
-        icon: const Icon(Icons.call_outlined),
-        label: Text(_busy ? '正在准备…' : '开始通话'),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FilledButton.icon(
+          key: const Key('voice-call-start'),
+          onPressed: widget.host == null || _busy ? null : _startCall,
+          icon: const Icon(Icons.call_outlined),
+          label: Text(_busy ? '正在准备…' : '开始通话'),
+        ),
       ),
     ];
   }
 
   List<Widget> _buildRinging(BuildContext context) {
-    final palette = JyPalette.of(context);
-    return [
+    final JyPalette palette = JyPalette.of(context);
+    return <Widget>[
       Text(
         '等待你接听。30 秒未接将转为未接来电；接通前不会采集麦克风。',
         key: const Key('voice-call-ringing-help'),
+        textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: palette.text3),
       ),
       const SizedBox(height: JySpace.lg),
-      Row(
-        children: [
-          Expanded(
-            child: FilledButton.icon(
-              key: const Key('voice-call-answer'),
-              onPressed: _busy ? null : _answer,
-              icon: const Icon(Icons.call),
-              label: const Text('接听'),
-            ),
+      OverflowBar(
+        alignment: MainAxisAlignment.center,
+        spacing: JySpace.md,
+        overflowSpacing: JySpace.sm,
+        children: <Widget>[
+          FilledButton.icon(
+            key: const Key('voice-call-answer'),
+            onPressed: _busy ? null : _answer,
+            icon: const Icon(Icons.call),
+            label: const Text('接听'),
           ),
-          const SizedBox(width: JySpace.md),
-          Expanded(
-            child: OutlinedButton.icon(
-              key: const Key('voice-call-cancel'),
-              onPressed: _busy ? null : _endCall,
-              icon: const Icon(Icons.call_end),
-              label: const Text('取消'),
-            ),
+          OutlinedButton.icon(
+            key: const Key('voice-call-cancel'),
+            onPressed: _busy ? null : _endCall,
+            icon: const Icon(Icons.call_end),
+            label: const Text('取消'),
           ),
         ],
       ),
@@ -1194,71 +1216,83 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   List<Widget> _buildActive(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
-    final media = widget.media;
-    return [
-      if (widget.localMode) ...[
-        Text('本机直连 · ASR / 聊天 / 固定音色 TTS 不经过宿主', style: text.bodyMedium),
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
+    return <Widget>[
+      if (widget.localMode) ...<Widget>[
+        Text(
+          '本机直连 · ASR / 聊天 / 固定音色 TTS 不经过宿主',
+          key: const Key('voice-call-local'),
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
         const SizedBox(height: JySpace.md),
       ],
       _buildSpeakingRow(context),
       const SizedBox(height: JySpace.md),
-      if (!_captureStarted && media != null) ...[
-        OutlinedButton.icon(
-          key: const Key('voice-call-enable-mic'),
-          onPressed: _busy ? null : _startCapture,
-          icon: const Icon(Icons.mic_none),
-          label: const Text('启用麦克风'),
-        ),
-        const SizedBox(height: JySpace.md),
-      ],
+      _buildControls(context),
+      const SizedBox(height: JySpace.xxl),
       _buildSubtitlesCard(context),
-      const SizedBox(height: JySpace.md),
-      if (!widget.localMode) ...[
+      if (!widget.localMode) ...<Widget>[
+        const SizedBox(height: JySpace.xxl),
         _buildVisionCard(context),
-        const SizedBox(height: JySpace.md),
       ],
-      Wrap(
-        spacing: JySpace.sm,
-        runSpacing: JySpace.sm,
-        children: [
-          OutlinedButton.icon(
-            key: const Key('voice-call-interrupt'),
-            onPressed: _busy ? null : _interrupt,
-            icon: const Icon(Icons.stop_circle_outlined),
-            label: const Text('打断'),
-          ),
-          FilledButton.icon(
-            key: const Key('voice-call-end'),
-            onPressed: _busy ? null : _endCall,
-            icon: const Icon(Icons.call_end),
-            style: FilledButton.styleFrom(
-              backgroundColor: palette.danger,
-              foregroundColor: palette.onDanger,
-            ),
-            label: const Text('结束通话'),
-          ),
-        ],
-      ),
-      const SizedBox(height: JySpace.sm),
+      const SizedBox(height: JySpace.lg),
       Text(
-        '静音/扬声器切换与回声消除未接线：本切片为半双工 VAD 通话，真机音频路由待验证。',
+        '静音与扬声器切换未接线：本切片为半双工 VAD 通话，真机音频路由待验证。',
+        key: const Key('voice-call-honest-controls'),
         style: text.bodySmall?.copyWith(color: palette.text3),
       ),
     ];
   }
 
+  /// 主要控制保持少数：结束（危险主行动）、打断、按需启用麦克风。
+  ///
+  /// 静音/扬声器没有真实接线，因此不提供假开关，只在底部如实说明。
+  Widget _buildControls(BuildContext context) {
+    final JyPalette palette = JyPalette.of(context);
+    final media = widget.media;
+    return Wrap(
+      spacing: JySpace.md,
+      runSpacing: JySpace.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        FilledButton.icon(
+          key: const Key('voice-call-end'),
+          onPressed: _busy ? null : _endCall,
+          icon: const Icon(Icons.call_end),
+          style: FilledButton.styleFrom(
+            backgroundColor: palette.danger,
+            foregroundColor: palette.onDanger,
+          ),
+          label: const Text('结束通话'),
+        ),
+        OutlinedButton.icon(
+          key: const Key('voice-call-interrupt'),
+          onPressed: _busy ? null : _interrupt,
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: const Text('打断'),
+        ),
+        if (!_captureStarted && media != null)
+          OutlinedButton.icon(
+            key: const Key('voice-call-enable-mic'),
+            onPressed: _busy ? null : _startCapture,
+            icon: const Icon(Icons.mic_none),
+            label: const Text('启用麦克风'),
+          ),
+      ],
+    );
+  }
+
   Widget _buildSpeakingRow(BuildContext context) {
-    final palette = JyPalette.of(context);
+    final JyPalette palette = JyPalette.of(context);
     final (IconData icon, Color color, String label) = _speechPlaying
         ? (Icons.graphic_eq, palette.ember, 'AI 正在说话（仅本端播放）')
         : _captureStarted
         ? (Icons.mic, palette.signal, '正在聆听：自动分句，静音约 0.6 秒后发送')
         : (Icons.mic_off_outlined, palette.text3, '麦克风未启用');
     return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
+      children: <Widget>[
+        ExcludeSemantics(child: Icon(icon, size: 18, color: color)),
         const SizedBox(width: JySpace.sm),
         Expanded(
           child: Text(
@@ -1268,15 +1302,13 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                 ?.copyWith(color: color),
           ),
         ),
-        if (_speechPlaying && _mouth.isNotEmpty)
-          _MouthBars(levels: _mouth, color: palette.ember),
       ],
     );
   }
 
   Widget _buildSubtitlesCard(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
     final visible = _subtitleLines.length > 8
         ? _subtitleLines.sublist(_subtitleLines.length - 8)
         : _subtitleLines;
@@ -1285,17 +1317,26 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: <Widget>[
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(
               JySpace.lg,
-              JySpace.sm,
+              JySpace.xs,
               JySpace.sm,
               0,
             ),
             child: Row(
-              children: [
-                Expanded(child: Text('实时字幕', style: text.titleSmall)),
+              children: <Widget>[
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      '实时字幕',
+                      style: text.titleMedium?.copyWith(color: palette.text1),
+                    ),
+                  ),
+                ),
                 Switch(
                   key: const Key('voice-call-subtitles-toggle'),
                   value: _subtitlesOn,
@@ -1314,7 +1355,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
             child: _subtitlesOn
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                    children: <Widget>[
                       if (_subtitleLines.isEmpty)
                         Text(
                           '还没有字幕；说话后这里会显示本端转写。',
@@ -1326,7 +1367,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                             padding: const EdgeInsets.only(bottom: JySpace.xs),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                              children: <Widget>[
                                 SizedBox(
                                   width: 30,
                                   child: Text(
@@ -1369,8 +1410,8 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   Widget _buildVisionCard(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
     final media = widget.media;
     final summary = _visionSummary;
     final evidence = _visionEvidence;
@@ -1378,14 +1419,21 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       key: const Key('voice-call-vision'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: <Widget>[
           Row(
-            children: [
+            children: <Widget>[
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('画面理解（按需）', style: text.titleSmall),
+                  children: <Widget>[
+                    Semantics(
+                      container: true,
+                      header: true,
+                      child: Text(
+                        '画面理解（按需）',
+                        style: text.titleMedium?.copyWith(color: palette.text1),
+                      ),
+                    ),
                     Text(
                       '仅在你点“让她看”时抽 1 帧；本机已做人脸像素化与去元数据。',
                       style: text.bodySmall?.copyWith(color: palette.text3),
@@ -1412,7 +1460,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               label: Text(_visionBusy ? '抓取中…' : '让她看'),
             ),
           ),
-          if (!_visionOn) ...[
+          if (!_visionOn) ...<Widget>[
             const SizedBox(height: JySpace.sm),
             Text(
               '视觉已关闭：纯语音仍可用。',
@@ -1420,7 +1468,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
           ],
-          if (_visionHostEnabled == false) ...[
+          if (_visionHostEnabled == false) ...<Widget>[
             const SizedBox(height: JySpace.sm),
             Text(
               '宿主侧：视觉理解已关闭。',
@@ -1428,7 +1476,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
           ],
-          if (summary != null) ...[
+          if (summary != null) ...<Widget>[
             const SizedBox(height: JySpace.sm),
             Text(
               summary,
@@ -1436,7 +1484,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               style: text.bodyMedium,
             ),
           ],
-          if (evidence != null) ...[
+          if (evidence != null) ...<Widget>[
             const SizedBox(height: JySpace.xs),
             Text(
               _evidenceLabel(evidence),
@@ -1448,7 +1496,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
               ),
             ),
           ],
-          if (summary == null && evidence == null) ...[
+          if (summary == null && evidence == null) ...<Widget>[
             const SizedBox(height: JySpace.sm),
             Text(
               '画面描述只作临时上下文，不写消息历史、不进记忆。',
@@ -1461,17 +1509,24 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   List<Widget> _buildEnded(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
     final summary = _summary;
-    return [
+    return <Widget>[
       if (summary != null)
         JySlab(
           key: const Key('voice-call-summary'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('通话摘要卡（宿主写入）', style: text.titleSmall),
+            children: <Widget>[
+              Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  '通话摘要卡（宿主写入）',
+                  style: text.titleMedium?.copyWith(color: palette.text1),
+                ),
+              ),
               const SizedBox(height: JySpace.sm),
               _summaryRow(context, '消息', summary.messageId),
               _summaryRow(
@@ -1514,43 +1569,77 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
             style: text.bodyMedium,
           ),
         ),
-      const SizedBox(height: JySpace.md),
+      const SizedBox(height: JySpace.lg),
       if (widget.host != null)
-        OutlinedButton.icon(
-          key: const Key('voice-call-restart'),
-          onPressed: _busy ? null : _resetToIdle,
-          icon: const Icon(Icons.refresh),
-          label: const Text('重新开始'),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            key: const Key('voice-call-restart'),
+            onPressed: _busy ? null : _resetToIdle,
+            icon: const Icon(Icons.refresh),
+            label: const Text('重新开始'),
+          ),
         ),
     ];
   }
 
+  /// 失败态保留上下文（焦点区仍在），给「重新开始」和「返回」，不自动重试。
   List<Widget> _buildFailedActions(BuildContext context) {
-    return [
-      if (widget.host == null)
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
+    final failure = _failure;
+    return <Widget>[
+      if (widget.host == null) ...<Widget>[
         JyBanner(
           message: '当前入口未接线宿主连接：无法发起通话（需装配 VoiceCallHost）。',
           kind: JyBannerKind.info,
           messageKey: const Key('voice-call-unbound'),
         ),
-      if (widget.host == null) const SizedBox(height: JySpace.md),
-      OutlinedButton.icon(
-        key: const Key('voice-call-restart'),
-        onPressed: _busy ? null : _resetToIdle,
-        icon: const Icon(Icons.refresh),
-        label: const Text('重新开始'),
+        const SizedBox(height: JySpace.md),
+      ],
+      if (failure != null) ...<Widget>[
+        JyBanner(
+          message: failure.message,
+          kind: JyBannerKind.error,
+          messageKey: Key('voice-call-${failure.kind.name}'),
+        ),
+        const SizedBox(height: JySpace.md),
+        Text(
+          '通话没有建立；上面的 AI、会话与失败原因都保留在这里。可以重新开始、或返回上一页。',
+          key: const Key('voice-call-failure-context'),
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
+        const SizedBox(height: JySpace.md),
+      ],
+      Wrap(
+        spacing: JySpace.md,
+        runSpacing: JySpace.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          OutlinedButton.icon(
+            key: const Key('voice-call-restart'),
+            onPressed: _busy ? null : _resetToIdle,
+            icon: const Icon(Icons.refresh),
+            label: const Text('重新开始'),
+          ),
+          TextButton(
+            key: const Key('voice-call-back'),
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: const Text('返回'),
+          ),
+        ],
       ),
     ];
   }
 
   Widget _summaryRow(BuildContext context, String label, String value) {
-    final text = Theme.of(context).textTheme;
-    final palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: JySpace.xs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           SizedBox(
             width: 84,
             child: Text(
@@ -1565,35 +1654,38 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 }
 
-/// 语义口型幅度的轻量条：不发声、不驱动动画，只按本句参数显示。
+/// 语义口型幅度的轻量条：只按本句真实 mouth 参数显示，不发声、不循环。
 class _MouthBars extends StatelessWidget {
   const _MouthBars({required this.levels, required this.color});
 
   final List<double> levels;
   final Color color;
 
+  /// 条数：真实值不足时按比例采样，不补造数据。
+  static const int _bars = 7;
+
   @override
   Widget build(BuildContext context) {
     final sampled = <double>[
-      for (var i = 0; i < 5; i++)
+      for (var i = 0; i < _bars; i++)
         levels.isEmpty
-            ? 0.2
-            : levels[(i * levels.length ~/ 5)
+            ? 0.1
+            : levels[(i * levels.length ~/ _bars)
                   .clamp(0, levels.length - 1)
                   .toInt()],
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: [
+      children: <Widget>[
         for (final level in sampled)
           Padding(
-            padding: const EdgeInsetsDirectional.only(start: 2),
+            padding: const EdgeInsetsDirectional.only(start: 3),
             child: SizedBox(
               width: 3,
-              height: 6 + (level.clamp(0.0, 1.0) * 12),
+              height: 6 + (level.clamp(0.0, 1.0) * 18),
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  color: color.withValues(alpha: 0.7),
+                  color: color.withValues(alpha: 0.75),
                   shape: const StadiumBorder(),
                 ),
               ),

@@ -311,6 +311,45 @@ void main() {
     expect(played.single.$2, 'audio/wav');
   });
 
+  testWidgets('speaking state exists only while the injected playback runs', (
+    tester,
+  ) async {
+    final stream = _FakeStream();
+    final playback = Completer<void>();
+    final wav = _wav();
+    await _pump(
+      tester,
+      stream: stream,
+      playAudio: (bytes, mime) => playback.future,
+    );
+    await _join(tester);
+    expect(find.byKey(const Key('voice-room-speaking')), findsNothing);
+
+    stream.emit(
+      VoiceRoomRelayedSpeech(
+        fromAccountId: 'owner-1',
+        seq: 5,
+        mime: 'audio/wav',
+        bytes: wav,
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 收到语音只是入列，不能因此显示“正在说话”。
+    expect(find.byKey(const Key('voice-room-speaking')), findsNothing);
+    expect(find.textContaining('正在播放…'), findsNothing);
+
+    await _tap(tester, find.byKey(const Key('voice-room-play-0')));
+    // 真实播放调用期间才显示发言人焦点；页面没有伪造波形或循环动画。
+    expect(find.byKey(const Key('voice-room-speaking')), findsOneWidget);
+    expect(find.textContaining('正在说话'), findsWidgets);
+    expect(find.textContaining('正在播放…'), findsOneWidget);
+
+    playback.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('voice-room-speaking')), findsNothing);
+    expect(find.textContaining('正在播放…'), findsNothing);
+  });
+
   testWidgets('AI transcript is shown but its audio is not auto-played',
       (tester) async {
     final stream = _FakeStream();

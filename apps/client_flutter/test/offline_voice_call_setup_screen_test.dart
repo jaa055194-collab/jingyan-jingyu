@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:client_flutter/features/voice/offline_voice_call_setup_screen.dart';
 import 'package:client_flutter/net/direct_doubao_voice_api.dart';
 import 'package:client_flutter/net/direct_voice_api.dart';
+import 'package:client_flutter/ui/ui.dart' show JyBanner;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -289,4 +292,131 @@ void main() {
       expect(savedDoubao, isFalse);
     },
   );
+
+  // ---- v3 视觉行为（批次 4）----
+
+  testWidgets('setup groups real parameters and explains their scope', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 2400);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OfflineVoiceCallSetupScreen(
+          chatRecord: _chatRecord,
+          onSave: (asr, tts) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final title in <String>['语音服务提供方', '语音识别（ASR）', '语音合成（TTS）', '音频格式']) {
+      expect(find.text(title), findsOneWidget, reason: 'missing group $title');
+    }
+    expect(find.byKey(const Key('offline-voice-format')), findsOneWidget);
+    expect(find.byKey(const Key('offline-voice-save-note')), findsOneWidget);
+    // 仍然只显示真实可保存参数，没有假试听/假播放控件。
+    expect(find.byIcon(Icons.play_arrow), findsNothing);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+  });
+
+  testWidgets('saving disables repeat taps and keeps entered values', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 2400);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OfflineVoiceCallSetupScreen(
+          chatRecord: _chatRecord,
+          onSave: (asr, tts) => gate.future,
+        ),
+      ),
+    );
+    await _fillValidOpenAiConfig(tester);
+    await tester.tap(find.byKey(const Key('offline-voice-save')));
+    await tester.pump();
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('offline-voice-save')),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.text('正在保存…'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('offline-voice-asr-model')),
+          )
+          .controller!
+          .text,
+      'capture-asr-model',
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('保存语音设置'), findsOneWidget);
+  });
+
+  testWidgets('save failure keeps input and shows a local error', (
+    tester,
+  ) async {
+    var attempts = 0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 2400);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OfflineVoiceCallSetupScreen(
+          chatRecord: _chatRecord,
+          onSave: (asr, tts) async {
+            attempts += 1;
+            throw StateError('capture failure');
+          },
+        ),
+      ),
+    );
+    await _fillValidOpenAiConfig(tester);
+    await tester.tap(find.byKey(const Key('offline-voice-save')));
+    await tester.pumpAndSettle();
+    expect(attempts, 1);
+    expect(find.byType(JyBanner), findsOneWidget);
+    expect(find.byKey(const Key('offline-voice-error')), findsOneWidget);
+    expect(find.textContaining('语音设置未保存，请重试'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('offline-voice-fixed-voice')),
+          )
+          .controller!
+          .text,
+      'capture-owner-voice',
+    );
+  });
+}
+
+/// 填入一份合法、可保存的 OpenAI 兼容配置（只写内存 controller）。
+Future<void> _fillValidOpenAiConfig(WidgetTester tester) async {
+  const values = <String, String>{
+    'offline-voice-asr-endpoint':
+        'https://provider.example/v1/audio/transcriptions',
+    'offline-voice-asr-model': 'capture-asr-model',
+    'offline-voice-asr-key': 'capture-asr-key',
+    'offline-voice-tts-endpoint': 'https://provider.example/v1/audio/speech',
+    'offline-voice-tts-model': 'capture-tts-model',
+    'offline-voice-tts-key': 'capture-tts-key',
+    'offline-voice-fixed-voice': 'capture-owner-voice',
+  };
+  for (final entry in values.entries) {
+    await tester.enterText(find.byKey(Key(entry.key)), entry.value);
+  }
+  await tester.pump();
 }

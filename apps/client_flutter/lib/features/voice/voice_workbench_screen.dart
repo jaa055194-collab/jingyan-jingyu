@@ -7,6 +7,11 @@
 /// 页面覆盖：档案卡、创建/绑定已有 voice_id、参数编辑（stage + 句边界 apply）、
 /// revision 历史与回滚、A/B 预览（current vs pending）、同意记录、样本质检表、
 /// 删除二次确认；厂商到期/保活与目录均按“未知/不可用”诚实标注，不伪造。
+///
+/// v3 布局（批次 4 §2.5）：按真实任务分区（当前档案 → 参数 → 试听 → 创建 →
+/// 历史 → 目录 → 同意 → 样本 → 删除），开放版面 + 发丝线，不再叠卡片墙；
+/// 每个滑块写清当前值、单位与范围；试听只由注入播放通道的真实调用驱动，
+/// 没有播放回调就禁用；失败保留输入与上下文，不自动重试。
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
@@ -44,6 +49,8 @@ class VoiceWorkbenchScreen extends StatefulWidget {
 }
 
 class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
+  static const double _contentMaxWidth = 760;
+
   final _createProvider = TextEditingController();
   final _createModel = TextEditingController();
   final _createVoiceId = TextEditingController();
@@ -79,6 +86,14 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
   bool _busy = false;
   String? _error;
   String? _status;
+
+  /// 正在交给注入播放通道的是哪一路预览；null 表示没有真实播放。
+  /// 试听状态只由此驱动，页面不生成假波形或自动播放。
+  String? _previewPlaying;
+
+  /// 是否至少完成过一次成功的档案读取（含“未配置”这一真实结果）。
+  /// 读取失败时保持 false，避免把“没读到”写成“没有配置”。
+  bool _loadedProfile = false;
 
   @override
   void initState() {
@@ -146,6 +161,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
         _voices = voices;
         _currentPreview = null;
         _pendingPreview = null;
+        _loadedProfile = true;
         if (profile != null) _syncParamsFrom(profile);
         _status = profile == null ? '尚未配置音色档案。' : '已读取音色档案与历史。';
       });
@@ -190,9 +206,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
         );
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _error = '状态未知：未连接宿主或响应异常，不会自动重试。');
-      }
+      if (mounted) setState(() => _error = '状态未知：未连接宿主或响应异常，不会自动重试。');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -316,9 +330,16 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     });
   }
 
-  Future<void> _playPreview(VoicePreviewView preview) async {
+  Future<void> _playPreview(
+    VoicePreviewView preview, {
+    required String slot,
+  }) async {
     final playback = widget.previewPlayback;
-    if (playback == null) return;
+    if (playback == null || _previewPlaying != null) return;
+    setState(() {
+      _previewPlaying = slot;
+      _error = null;
+    });
     try {
       await playback(preview.bytes, preview.mime);
       if (!mounted) return;
@@ -326,6 +347,8 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = '播放通道不可用；预览字节仍可重新生成。');
+    } finally {
+      if (mounted) setState(() => _previewPlaying = null);
     }
   }
 
@@ -420,6 +443,14 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
   Widget build(BuildContext context) {
     final api = widget.api;
     final canWrite = api != null && !_busy;
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final pagePad = width < 720
+        ? JySpace.pageNarrow
+        : (width - _contentMaxWidth) / 2 < JySpace.pageWide
+        ? JySpace.pageWide
+        : (width - _contentMaxWidth) / 2;
     return Scaffold(
       appBar: AppBar(
         title: const Text('音色工作台'),
@@ -442,22 +473,24 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            JySpace.pageNarrow,
-            JySpace.md,
-            JySpace.pageNarrow,
-            JySpace.x3,
+          key: const Key('voice-wb-page'),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            pagePad,
+            JySpace.lg,
+            pagePad,
+            JySpace.x5,
           ),
           children: [
             Text(
               'AI 档案：${widget.aiId}',
-              style: Theme.of(context).textTheme.titleMedium,
+              key: const Key('voice-wb-top'),
+              style: theme.textTheme.titleLarge?.copyWith(color: palette.text1),
             ),
             const SizedBox(height: JySpace.xs),
             Text(
               '本页只操作本人 AI 的音色档案；参数改动先登记，再在句边界生效。'
               '厂商到期/保活策略未知，需人工确认。',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(color: palette.text2),
             ),
             const SizedBox(height: JySpace.md),
             if (_error != null)
@@ -476,10 +509,21 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
               ),
             if (_status != null) const SizedBox(height: JySpace.md),
             if (_busy)
-              Text(
-                '处理中…',
-                key: const Key('voice-wb-busy'),
-                style: Theme.of(context).textTheme.bodySmall,
+              Row(
+                children: [
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: JyBusyIndicator(label: '正在处理'),
+                  ),
+                  const SizedBox(width: JySpace.sm),
+                  Text(
+                    '处理中…',
+                    key: const Key('voice-wb-busy'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: palette.text2,
+                    ),
+                  ),
+                ],
               ),
             if (api == null)
               JyBanner(
@@ -487,36 +531,58 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
                 message: '未接线：未连接宿主工作台 API；读取与所有写入口暂不可用。',
                 messageKey: const Key('voice-wb-unwired-text'),
               ),
-            if (api == null) const SizedBox(height: JySpace.md),
-            _profileCard(api),
-            _createCard(canWrite),
-            _paramsCard(canWrite),
-            _historyCard(canWrite),
-            _previewCard(canWrite),
-            _voicesCard(),
-            _consentsCard(),
-            _sampleCard(canWrite),
-            _deleteCard(canWrite),
+            _profileSection(api),
+            _paramsSection(canWrite),
+            _previewSection(canWrite),
+            _createSection(canWrite),
+            _historySection(canWrite),
+            _voicesSection(),
+            _consentsSection(),
+            _sampleSection(canWrite),
+            _deleteSection(canWrite),
           ],
         ),
       ),
     );
   }
 
-  Widget _card({required String title, required List<Widget> children}) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          JySectionHeader(title: title),
-          JySlab(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
-            ),
+  // ---- 分区骨架 -------------------------------------------------------------
+
+  Widget _section({
+    Key? key,
+    required String title,
+    String? description,
+    required List<Widget> children,
+  }) {
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: JySpace.xl),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+        const SizedBox(height: JySpace.lg),
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(color: palette.text1),
           ),
-          const SizedBox(height: JySpace.md),
+        ),
+        if (description != null) ...[
+          const SizedBox(height: JySpace.xs),
+          Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(color: palette.text2),
+          ),
         ],
-      );
+        const SizedBox(height: JySpace.sm),
+        ...children,
+      ],
+    );
+  }
 
   Widget _textField(
     String label,
@@ -542,31 +608,158 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     ),
   );
 
-  Widget _profileCard(VoiceWorkbenchApiContract? api) {
+  Widget _infoLine(String text, {bool tabular = false}) {
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.xs),
+      child: Text(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: palette.text1,
+          fontFeatures: tabular ? JyTypography.tabularFigures : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _caption(String text) {
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
+    );
+  }
+
+  /// 一个滑块加上当前值、单位与范围；值用等宽数字，避免拖动时跳动。
+  Widget _sliderBlock({
+    required String label,
+    required String readout,
+    required String range,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double>? onChanged,
+    required Key sliderKey,
+  }) {
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: JySpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: palette.text1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: JySpace.sm),
+              Text(
+                readout,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: palette.text1,
+                  fontFeatures: JyTypography.tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            key: sliderKey,
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            label: readout,
+            onChanged: onChanged,
+          ),
+          Row(
+            children: [
+              Expanded(child: _caption('范围 $range')),
+              if (onChanged != null) _caption('保存后在句边界生效'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---- 当前档案（焦点） ------------------------------------------------------
+
+  Widget _profileSection(VoiceWorkbenchApiContract? api) {
     final profile = _profile;
-    return _card(
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return _section(
       title: '当前档案',
+      description: '唯一焦点：当前生效的 revision 与待生效改动；读取失败时保留已读取内容。',
       children: [
         if (api == null)
-          const Text('未接线：无法读取档案。', key: Key('voice-wb-profile-unwired'))
+          Text(
+            '未接线：无法读取档案。',
+            key: const Key('voice-wb-profile-unwired'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: palette.text2),
+          )
         else if (profile == null)
-          const Text(
-            '尚未配置音色档案（未配置不是权限问题；创建成功后立即生效）。',
-            key: Key('voice-wb-no-profile'),
+          Text(
+            _busy
+                ? '正在读取音色档案…（一次有界读取，不自动重试）'
+                : !_loadedProfile && _error != null
+                ? '音色档案尚未读取成功；不会自动重试，输入与已有内容未改动。'
+                : '尚未配置音色档案（未配置不是权限问题；创建成功后立即生效）。',
+            key: const Key('voice-wb-no-profile'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: palette.text2),
           ),
         if (profile != null)
           Column(
             key: const Key('voice-wb-profile'),
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('provider：${profile.provider}'),
-              Text('model：${profile.model}'),
-              Text('voiceId：${profile.voiceId}'),
-              Text('revision：${profile.revision}'),
-              Text('待生效 revision：${profile.pendingRevision ?? '无'}'),
-              Text('consentRef：${profile.consentRef}'),
-              Text(
+              Row(
+                children: [
+                  JyAvatar(label: widget.aiId, size: 48, kind: JyAvatarKind.ai),
+                  const SizedBox(width: JySpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '已生效 revision ${profile.revision}',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: palette.text1,
+                          ),
+                        ),
+                        _caption(
+                          profile.pendingRevision == null
+                              ? '没有待生效 revision。'
+                              : '有待生效 revision，保存/回滚后才在句边界切换。',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: JySpace.sm),
+              Divider(height: 1, thickness: 1, color: palette.hairline),
+              _infoLine('provider：${profile.provider}'),
+              _infoLine('model：${profile.model}'),
+              _infoLine('voiceId：${profile.voiceId}'),
+              _infoLine('revision：${profile.revision}', tabular: true),
+              _infoLine(
+                '待生效 revision：${profile.pendingRevision ?? '无'}',
+                tabular: true,
+              ),
+              _infoLine('consentRef：${profile.consentRef}'),
+              _infoLine(
                 'activatedAt：${profile.activatedAt.toUtc().toIso8601String()}',
+                tabular: true,
               ),
             ],
           ),
@@ -574,11 +767,13 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
         Text(
           '厂商到期/保活策略未知，需人工确认；宿主未提供到期字段，本页不伪造提醒。',
           key: const Key('voice-wb-expiry-hint'),
-          style: Theme.of(context).textTheme.bodySmall,
+          style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
         ),
       ],
     );
   }
+
+  // ---- 参数编辑 -------------------------------------------------------------
 
   bool get _createReady =>
       widget.api != null &&
@@ -590,10 +785,79 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
       _createConsentRef.text.trim().isNotEmpty &&
       _createGrantedBy.text.trim().isNotEmpty;
 
-  Widget _createCard(bool canWrite) {
+  Widget _paramsSection(bool canWrite) {
+    final enabled = canWrite && _profile != null;
+    return _section(
+      title: '参数编辑（保存 = stage + 句边界 apply）',
+      description: '改动先登记为待生效参数，apply 后才成为新 revision；不改变 voice_id/provider。',
+      children: [
+        _sliderBlock(
+          label: '语速',
+          readout: '${_speed.toStringAsFixed(2)}×',
+          range: '0.5–2.0×',
+          value: _speed,
+          min: VoiceWorkbenchLimits.minSpeed,
+          max: VoiceWorkbenchLimits.maxSpeed,
+          divisions: 30,
+          onChanged: enabled ? (value) => setState(() => _speed = value) : null,
+          sliderKey: const Key('voice-wb-speed'),
+        ),
+        _sliderBlock(
+          label: '音调',
+          readout: '${_pitch.toStringAsFixed(0)} 半音',
+          range: '-12–12 半音',
+          value: _pitch,
+          min: VoiceWorkbenchLimits.minPitch,
+          max: VoiceWorkbenchLimits.maxPitch,
+          divisions: 48,
+          onChanged: enabled ? (value) => setState(() => _pitch = value) : null,
+          sliderKey: const Key('voice-wb-pitch'),
+        ),
+        _sliderBlock(
+          label: '音量',
+          readout: '${_volume.toStringAsFixed(2)}×',
+          range: '0–2×',
+          value: _volume,
+          min: VoiceWorkbenchLimits.minVolume,
+          max: VoiceWorkbenchLimits.maxVolume,
+          divisions: 40,
+          onChanged: enabled
+              ? (value) => setState(() => _volume = value)
+              : null,
+          sliderKey: const Key('voice-wb-volume'),
+        ),
+        _textField(
+          'instruction（风格指令，≤200 字，可留空）',
+          _instruction,
+          key: const Key('voice-wb-instruction'),
+          enabled: enabled,
+          maxLength: VoiceWorkbenchLimits.maxStyleChars,
+          helper: '只在保存后生效；留空表示不额外指定风格。',
+        ),
+        _textField(
+          'emotion（情绪，≤200 字，可留空）',
+          _emotion,
+          key: const Key('voice-wb-emotion'),
+          enabled: enabled,
+          maxLength: VoiceWorkbenchLimits.maxStyleChars,
+          helper: '只在保存后生效；留空表示不额外指定情绪。',
+        ),
+        FilledButton(
+          key: const Key('voice-wb-params-save'),
+          onPressed: enabled ? _saveParams : null,
+          child: const Text('保存（stage + 句边界 apply）'),
+        ),
+      ],
+    );
+  }
+
+  // ---- 创建 / 绑定 ----------------------------------------------------------
+
+  Widget _createSection(bool canWrite) {
     final enabled = canWrite;
-    return _card(
+    return _section(
       title: '创建 / 绑定已有 voice_id',
+      description: '绑定厂商已存在的 voice_id；本切片不做上传克隆，不做跨厂商自动切换。',
       children: [
         _textField(
           'provider（厂商）',
@@ -648,107 +912,68 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     );
   }
 
-  Widget _paramsCard(bool canWrite) {
-    final enabled = canWrite && _profile != null;
-    return _card(
-      title: '参数编辑（保存 = stage + 句边界 apply）',
-      children: [
-        Text('语速 speed：${_speed.toStringAsFixed(2)}（0.5–2.0）'),
-        Slider(
-          key: const Key('voice-wb-speed'),
-          value: _speed,
-          min: VoiceWorkbenchLimits.minSpeed,
-          max: VoiceWorkbenchLimits.maxSpeed,
-          divisions: 30,
-          label: _speed.toStringAsFixed(2),
-          onChanged: enabled ? (value) => setState(() => _speed = value) : null,
-        ),
-        Text('音调 pitch：${_pitch.toStringAsFixed(0)}（-12–12 半音）'),
-        Slider(
-          key: const Key('voice-wb-pitch'),
-          value: _pitch,
-          min: VoiceWorkbenchLimits.minPitch,
-          max: VoiceWorkbenchLimits.maxPitch,
-          divisions: 48,
-          label: _pitch.toStringAsFixed(0),
-          onChanged: enabled ? (value) => setState(() => _pitch = value) : null,
-        ),
-        Text('音量 volume：${_volume.toStringAsFixed(2)}（0–2）'),
-        Slider(
-          key: const Key('voice-wb-volume'),
-          value: _volume,
-          min: VoiceWorkbenchLimits.minVolume,
-          max: VoiceWorkbenchLimits.maxVolume,
-          divisions: 40,
-          label: _volume.toStringAsFixed(2),
-          onChanged: enabled
-              ? (value) => setState(() => _volume = value)
-              : null,
-        ),
-        _textField(
-          'instruction（风格指令，≤200 字，可留空）',
-          _instruction,
-          key: const Key('voice-wb-instruction'),
-          enabled: enabled,
-          maxLength: VoiceWorkbenchLimits.maxStyleChars,
-        ),
-        _textField(
-          'emotion（情绪，≤200 字，可留空）',
-          _emotion,
-          key: const Key('voice-wb-emotion'),
-          enabled: enabled,
-          maxLength: VoiceWorkbenchLimits.maxStyleChars,
-        ),
-        FilledButton(
-          key: const Key('voice-wb-params-save'),
-          onPressed: enabled ? _saveParams : null,
-          child: const Text('保存（stage + 句边界 apply）'),
-        ),
-        const SizedBox(height: JySpace.sm),
-        Text(
-          '改动先登记为待生效参数，apply 后才成为新 revision；不改变 voice_id/provider。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
-    );
-  }
+  // ---- 历史 -----------------------------------------------------------------
 
-  Widget _historyCard(bool canWrite) {
+  Widget _historySection(bool canWrite) {
     final profile = _profile;
+    final currentRevision = profile?.revision;
     final enabled = canWrite && profile != null;
-    return _card(
+    return _section(
       title: 'revision 历史与回滚',
+      description: '回滚同样先登记，再在句边界生效，不会改写历史 revision。',
       children: [
         if (_history.isEmpty)
-          const Text('暂无 revision 历史。', key: Key('voice-wb-history-empty'))
+          Text(
+            '暂无 revision 历史。',
+            key: const Key('voice-wb-history-empty'),
+            style: _captionStyle(),
+          )
         else
           for (final revision in _history)
             Padding(
-              key: Key('voice-wb-history-${revision.revision}'),
               padding: const EdgeInsets.only(bottom: JySpace.sm),
-              child: Row(
+              child: Column(
+                key: Key('voice-wb-history-${revision.revision}'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'revision ${revision.revision} · '
-                      '${_paramsSummary(revision.params)} · '
-                      '${revision.createdAt.toUtc().toIso8601String()}',
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'revision ${revision.revision} · '
+                              '${revision.revision == currentRevision ? '当前生效' : '历史'}',
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            _caption(_paramsSummary(revision.params)),
+                            _caption(
+                              revision.createdAt.toUtc().toIso8601String(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: JySpace.sm),
+                      TextButton(
+                        key: Key('voice-wb-rollback-${revision.revision}'),
+                        onPressed:
+                            enabled && revision.revision != currentRevision
+                            ? () => _rollback(revision.revision)
+                            : null,
+                        child: const Text('回滚并生效'),
+                      ),
+                    ],
                   ),
-                  TextButton(
-                    key: Key('voice-wb-rollback-${revision.revision}'),
-                    onPressed: enabled && revision.revision != profile.revision
-                        ? () => _rollback(revision.revision)
-                        : null,
-                    child: const Text('回滚并生效'),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: JyPalette.of(context).hairline,
                   ),
                 ],
               ),
             ),
-        Text(
-          '回滚同样先登记，再在句边界生效，不会改写历史 revision。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
       ],
     );
   }
@@ -770,11 +995,18 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     return parts.isEmpty ? '参数：空' : parts.join('，');
   }
 
-  Widget _previewCard(bool canWrite) {
+  // ---- 试听 -----------------------------------------------------------------
+
+  Widget _previewSection(bool canWrite) {
     final enabled = canWrite && _profile != null;
     final hasPending = _profile?.pendingRevision != null;
-    return _card(
+    final playing = _previewPlaying;
+    return _section(
+      key: const Key('voice-wb-preview-section'),
       title: '试听预览（A/B：current vs pending）',
+      description:
+          '只展示宿主返回的大小/时长/哈希摘要；试听必须点按钮并交给外部播放回调，'
+          '本页不自动播放、不落盘。',
       children: [
         _textField(
           '预览文本（1–500 字）',
@@ -783,24 +1015,21 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           enabled: enabled,
           maxLength: VoiceWorkbenchLimits.maxPreviewChars,
         ),
-        Row(
+        Wrap(
+          spacing: JySpace.sm,
+          runSpacing: JySpace.sm,
           children: [
-            Expanded(
-              child: OutlinedButton(
-                key: const Key('voice-wb-preview-current'),
-                onPressed: enabled ? () => _preview(pending: false) : null,
-                child: const Text('预览当前 revision'),
-              ),
+            OutlinedButton(
+              key: const Key('voice-wb-preview-current'),
+              onPressed: enabled ? () => _preview(pending: false) : null,
+              child: const Text('预览当前 revision'),
             ),
-            const SizedBox(width: JySpace.sm),
-            Expanded(
-              child: OutlinedButton(
-                key: const Key('voice-wb-preview-pending'),
-                onPressed: enabled && hasPending
-                    ? () => _preview(pending: true)
-                    : null,
-                child: const Text('预览待生效 revision'),
-              ),
+            OutlinedButton(
+              key: const Key('voice-wb-preview-pending'),
+              onPressed: enabled && hasPending
+                  ? () => _preview(pending: true)
+                  : null,
+              child: const Text('预览待生效 revision'),
             ),
           ],
         ),
@@ -809,24 +1038,33 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           _previewResult(
             preview: _currentPreview!,
             label: '当前',
+            slot: 'current',
             summaryKey: const Key('voice-wb-current-summary'),
             playKey: const Key('voice-wb-play-current'),
+            playing: playing == 'current',
           ),
         if (_pendingPreview != null)
           _previewResult(
             preview: _pendingPreview!,
             label: '待生效',
+            slot: 'pending',
             summaryKey: const Key('voice-wb-pending-summary'),
             playKey: const Key('voice-wb-play-pending'),
+            playing: playing == 'pending',
           ),
         if (_currentPreview == null && _pendingPreview == null)
-          const Text('尚未生成预览。', key: Key('voice-wb-preview-empty')),
+          Text(
+            '尚未生成预览。',
+            key: const Key('voice-wb-preview-empty'),
+            style: _captionStyle(),
+          ),
         const SizedBox(height: JySpace.sm),
-        Text(
-          '只展示宿主返回的大小/时长/哈希摘要；试听必须点按钮并交给外部播放回调，'
-          '本页不自动播放、不落盘。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+        if (playing != null)
+          Text(
+            '正在试听…（由注入的播放通道驱动，结束即停止）',
+            key: const Key('voice-wb-preview-playing'),
+            style: _captionStyle(),
+          ),
       ],
     );
   }
@@ -834,8 +1072,10 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
   Widget _previewResult({
     required VoicePreviewView preview,
     required String label,
+    required String slot,
     required Key summaryKey,
     required Key playKey,
+    required bool playing,
   }) {
     final digest = preview.sha256.length >= 12
         ? '${preview.sha256.substring(0, 12)}…'
@@ -849,50 +1089,86 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
             '$label revision：${preview.revision} · ${preview.mime} · '
             '${preview.size} 字节 · ${preview.durationMs} ms · sha256 $digest',
             key: summaryKey,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: JyPalette.of(context).text2,
+              fontFeatures: JyTypography.tabularFigures,
+            ),
           ),
           const SizedBox(height: JySpace.xs),
           OutlinedButton(
             key: playKey,
-            onPressed: widget.previewPlayback == null
+            onPressed: widget.previewPlayback == null || _previewPlaying != null
                 ? null
-                : () => _playPreview(preview),
-            child: Text(widget.previewPlayback == null ? '未接线播放' : '试听（不自动播放）'),
+                : () => _playPreview(preview, slot: slot),
+            child: Text(
+              widget.previewPlayback == null
+                  ? '未接线播放'
+                  : playing
+                  ? '正在试听…'
+                  : '试听（不自动播放）',
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _voicesCard() {
+  // ---- 目录 / 同意 / 样本 ----------------------------------------------------
+
+  Widget _voicesSection() {
     final voices = _voices;
-    return _card(
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    return _section(
       title: '可绑定音色目录',
+      description: '目录来自宿主；不可用或未读取时如实标注，不伪造厂商列表。',
       children: [
         if (voices == null)
-          const Text('未读取目录（未接线或响应无效）。', key: Key('voice-wb-voices-unknown'))
+          Text(
+            '未读取目录（未接线或响应无效）。',
+            key: const Key('voice-wb-voices-unknown'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: palette.text2),
+          )
         else ...[
           Text(
             voices.available
                 ? '厂商目录可用：${voices.voices.length} 个音色。'
                 : '厂商目录不可用：${voices.reason ?? 'unknown'}；不伪造厂商列表。',
             key: const Key('voice-wb-voices'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: palette.text1),
           ),
           for (final voice in voices.voices)
-            Text(
-              '${voice.provider} / ${voice.model} / ${voice.voiceId}'
-              '（${voice.source}）',
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                '${voice.provider} / ${voice.model} / ${voice.voiceId}'
+                '（${voice.source}）',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: palette.text2,
+                  fontFeatures: JyTypography.tabularFigures,
+                ),
+              ),
             ),
-          if (voices.voices.isEmpty) const Text('本机未配置默认音色。'),
+          if (voices.voices.isEmpty)
+            Text(
+              '本机未配置默认音色。',
+              style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
+            ),
         ],
       ],
     );
   }
 
-  Widget _consentsCard() => _card(
+  Widget _consentsSection() => _section(
     title: '同意记录（删除档案后仍保留）',
+    description: '同意声明只读；删除档案不会删除同意记录。',
     children: [
       if (_consents.isEmpty)
-        const Text('暂无同意记录。', key: Key('voice-wb-consents-empty'))
+        Text(
+          '暂无同意记录。',
+          key: const Key('voice-wb-consents-empty'),
+          style: _captionStyle(),
+        )
       else
         for (final consent in _consents)
           Padding(
@@ -902,15 +1178,18 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
               '${consent.consentRef} · ${consent.grantedBy} · '
               '${consent.grantedAt.toUtc().toIso8601String()}\n'
               '范围：${consent.scope}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: JyPalette.of(context).text2),
             ),
           ),
     ],
   );
 
-  Widget _sampleCard(bool canWrite) {
+  Widget _sampleSection(bool canWrite) {
     final enabled = canWrite;
-    return _card(
+    return _section(
       title: '样本质检表（只登记元数据，不保存音频）',
+      description: '数值字段在本地预检，失败不发送请求；样本只登记质检元数据。',
       children: [
         _textField(
           '时长（秒，10–30）',
@@ -918,6 +1197,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-duration'),
           enabled: enabled,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          helper: '范围 10–30 秒',
         ),
         _textField(
           '采样率 Hz（≥16000）',
@@ -925,6 +1205,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-rate'),
           enabled: enabled,
           keyboardType: TextInputType.number,
+          helper: '最小 16000 Hz',
         ),
         _textField(
           '声道数（必须 1）',
@@ -932,6 +1213,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-channels'),
           enabled: enabled,
           keyboardType: TextInputType.number,
+          helper: '只接受单声道',
         ),
         SwitchListTile(
           key: const Key('voice-wb-sample-bgm'),
@@ -969,6 +1251,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-silence'),
           enabled: enabled,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          helper: '范围 0–1，最大 0.5',
         ),
         _textField(
           '削波占比（0–1，须 ≤0.01）',
@@ -976,6 +1259,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-clipping'),
           enabled: enabled,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          helper: '范围 0–1，最大 0.01',
         ),
         _textField(
           '信噪比 dB（须 ≥15）',
@@ -983,12 +1267,14 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           key: const Key('voice-wb-sample-snr'),
           enabled: enabled,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          helper: '范围 ≥15 dB',
         ),
         _textField(
           'consentRef（同意声明引用，必填）',
           _sampleConsent,
           key: const Key('voice-wb-sample-consent'),
           enabled: enabled,
+          helper: '必填；与样本质检一起登记',
         ),
         FilledButton(
           key: const Key('voice-wb-sample-submit'),
@@ -1000,22 +1286,20 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
           Text(
             'sampleId：$_sampleId（仅元数据，未上传音频）',
             key: const Key('voice-wb-sample-id'),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: JyPalette.of(context).text1),
           ),
         ],
       ],
     );
   }
 
-  Widget _deleteCard(bool canWrite) {
+  Widget _deleteSection(bool canWrite) {
     final enabled = canWrite && _profile != null;
-    return _card(
+    return _section(
       title: '删除档案',
+      description: '删除会移除档案与音频引用；同意记录保留，删除不可恢复。',
       children: [
-        Text(
-          '删除会移除档案与音频引用；同意记录保留，删除不可恢复。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: JySpace.sm),
         OutlinedButton(
           key: const Key('voice-wb-delete'),
           onPressed: enabled ? _confirmDelete : null,
@@ -1024,4 +1308,8 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
       ],
     );
   }
+
+  TextStyle? _captionStyle() =>
+      Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: JyPalette.of(context).text3);
 }
