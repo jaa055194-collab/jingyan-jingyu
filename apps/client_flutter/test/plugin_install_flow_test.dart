@@ -39,14 +39,16 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
-  await tester.runAsync(() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (!condition() && DateTime.now().isBefore(deadline)) {
-      await tester.pump(const Duration(milliseconds: 16));
-      await Future<void>.delayed(const Duration(milliseconds: 12));
-    }
-    if (!condition()) throw StateError('UI operation did not complete in 15s');
-  });
+  // 安装/更新/取消走真实异步与路由动画：交替 fake 帧推进与真实短延时，
+  // 避免 runAsync 内只 pump 时路由退出动画不推进造成的假超时。
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  while (!condition() && DateTime.now().isBefore(deadline)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  if (!condition()) throw StateError('UI operation did not complete in 30s');
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
 }

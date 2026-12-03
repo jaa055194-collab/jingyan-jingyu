@@ -67,12 +67,12 @@ class PluginTrustSection extends StatelessWidget {
             label: const Text('配置信任…'),
           ),
         ),
-        JySlab(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Wrap(
+        // 开放区块：真实计数与本地持久化说明，不再包一层板。
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
                 spacing: JySpace.xl,
                 runSpacing: JySpace.sm,
                 children: [
@@ -115,8 +115,7 @@ class PluginTrustSection extends StatelessWidget {
                   style: text.bodySmall?.copyWith(color: palette.text2),
                 ),
               ],
-            ],
-          ),
+          ],
         ),
         if (loadError != null)
           Padding(

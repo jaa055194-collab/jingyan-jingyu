@@ -336,5 +336,78 @@ void main() {
       );
       expect(find.textContaining('本地插件目录尚未初始化'), findsOneWidget);
     });
+
+    testWidgets('焦点区：未启用插件的主行动是启用（真实调用）', (tester) async {
+      await tester.runAsync(() => rig.install(buildTestPluginPackage()));
+      await tester.runAsync(
+        () => rig.controller.setEnabled('jingyu.demo.plugin', false),
+      );
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // 焦点区是真实插件包：名字+版本、已停用状态、主行动「启用插件」。
+      expect(find.byKey(const Key('plugin-overview')), findsOneWidget);
+      expect(find.text('示例插件 · v1.0.0'), findsOneWidget);
+      expect(find.text('已停用'), findsOneWidget);
+      final action = find.byKey(const Key('plugin-focus-action'));
+      expect(action, findsOneWidget);
+      expect(find.text('启用插件'), findsOneWidget);
+      await tester.tap(action);
+      await _waitFor(tester, () => rig.manager.installed.single.enabled);
+      expect(rig.manager.installed.single.enabled, isTrue);
+      expect(find.text('已启用 1'), findsOneWidget);
+    });
+
+    testWidgets('焦点区：可运行时主行动是运行页面插件，启停与运行分开', (
+      tester,
+    ) async {
+      final runtimeRig = PluginTestRig(memory: true, runtimeSupported: true);
+      addTearDown(runtimeRig.dispose);
+      await runtimeRig.initialize();
+      await tester.runAsync(
+        () => runtimeRig.install(
+          buildTestPluginPackage(
+            bundleId: 'jingyu.demo.notes',
+            name: '便签面板',
+            permissions: const ['storage', 'ui.chrome'],
+            slots: const ['page.plugin'],
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: runtimeRig.controller)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('便签面板 · v1.0.0'), findsOneWidget);
+      expect(find.text('已启用'), findsOneWidget);
+      expect(find.text('运行页面插件'), findsOneWidget);
+      expect(find.text('运行会打开插件自己的页面。'), findsOneWidget);
+    });
+
+    testWidgets('焦点区：市场有更高版本时主行动进入市场更新', (tester) async {
+      await tester.runAsync(() => rig.install(buildTestPluginPackage()));
+      final newer = buildTestPluginPackage(version: '1.1.0');
+      await tester.runAsync(() => rig.controller.addToMarket(newer.bytes));
+      await tester.pumpWidget(
+        _app(PluginCenterScreen(controller: rig.controller)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('查看市场更新'), findsOneWidget);
+      expect(
+        find.text('私有市场可更新到 v1.1.0；当前 v1.0.0。'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('plugin-focus-action')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('market-row-jingyu.demo.plugin')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 }
