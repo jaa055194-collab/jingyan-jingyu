@@ -359,51 +359,41 @@ class SettingsScreen extends StatelessWidget {
     final account = model.connectedAccountId;
     final onOpenProfile = this.onOpenProfile;
     final localName = model.profileDisplayName.trim();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: JySpace.sm),
-      child: JySlab(
-        key: const Key('settings-account-card'),
-        padding: EdgeInsets.zero,
-        onTap: onOpenProfile,
-        child: Padding(
-          padding: const EdgeInsets.all(JySpace.lg),
-          child: Row(
-            children: [
-              ProfileAvatar(
-                styleId: model.profileAvatarStyle,
-                label: localName.isEmpty ? (account ?? '?') : localName,
-              ),
-              const SizedBox(width: JySpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      localName.isEmpty ? (account ?? '未登录') : localName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleMedium?.copyWith(color: palette.text1),
-                    ),
-                    Text(
-                      model.online ? '已连接宿主' : '未连接到宿主',
-                      style: text.bodySmall?.copyWith(color: palette.text3),
-                    ),
-                  ],
-                ),
-              ),
-              if (onOpenProfile != null)
-                ExcludeSemantics(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          key: const Key('settings-account-card'),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: JySpace.lg,
+            vertical: JySpace.sm,
+          ),
+          leading: ProfileAvatar(
+            styleId: model.profileAvatarStyle,
+            label: localName.isEmpty ? (account ?? '?') : localName,
+          ),
+          title: Text(
+            localName.isEmpty ? (account ?? '未登录') : localName,
+            style: text.titleLarge?.copyWith(color: palette.text1),
+          ),
+          subtitle: Text(
+            model.online ? '已连接宿主' : '未连接到宿主',
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+          trailing: onOpenProfile == null
+              ? null
+              : ExcludeSemantics(
                   child: Icon(Icons.chevron_right, color: palette.text3),
                 ),
-            ],
-          ),
+          onTap: onOpenProfile,
         ),
-      ),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+      ],
     );
   }
 
-  Widget _appearance(BuildContext context) => JySlab(
+  Widget _appearance(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -430,10 +420,15 @@ class SettingsScreen extends StatelessWidget {
         _FontScaleControl(model: model),
         const SizedBox(height: JySpace.xs),
         Text(
+          '外观即时生效；字号在松开后保存。',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JyPalette.of(context).text2),
+        ),
+        const SizedBox(height: JySpace.xs),
+        Text(
           '字号同时应用于导航和消息。',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: JyPalette.of(context).text3),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JyPalette.of(context).text3),
         ),
         const SizedBox(height: JySpace.sm),
         SwitchListTile(
@@ -457,7 +452,14 @@ class SettingsScreen extends StatelessWidget {
           onPressed: onBack,
           icon: const Icon(Icons.arrow_back),
         ),
-        title: const Text('设置'),
+        title: Semantics(
+          header: true,
+          child: Text(
+            '设置',
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(color: JyPalette.of(context).text1),
+          ),
+        ),
       ),
       Expanded(
         child: ListView(
@@ -472,7 +474,7 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '外观'),
             _appearance(context),
             const JySectionHeader(title: '隐私与安全'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 SwitchListTile(
                   title: const Text('应用锁'),
@@ -486,9 +488,7 @@ class SettingsScreen extends StatelessWidget {
                   title: const Text('隐藏通知正文'),
                   subtitle: const Text('通知只显示有新消息'),
                   value: model.hideNotificationBody,
-                  onChanged: model.busy
-                      ? null
-                      : model.setHideNotificationBody,
+                  onChanged: model.busy ? null : model.setHideNotificationBody,
                 ),
                 SwitchListTile(
                   title: const Text('允许 AI 读取附件'),
@@ -544,7 +544,7 @@ class SettingsScreen extends StatelessWidget {
                     : null,
               ),
             const JySectionHeader(title: '创作与陪伴'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 ListTile(
                   key: const Key('open-creative-reports'),
@@ -619,7 +619,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             const JySectionHeader(title: '记忆与陪伴'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 ListTile(
                   key: const Key('open-companion'),
@@ -639,7 +639,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             const JySectionHeader(title: '插件'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 ListTile(
                   key: const Key('open-plugin-center'),
@@ -686,7 +686,7 @@ class SettingsScreen extends StatelessWidget {
             if (plugins != null)
               PluginSlotView(controller: plugins!, slot: 'settings.section'),
             const JySectionHeader(title: '通用'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 SwitchListTile(
                   title: const Text('开机自启动'),
@@ -697,7 +697,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             const JySectionHeader(title: '开发者'),
-            JyGroup(
+            _SettingsGroup(
               children: [
                 ListTile(
                   key: const Key('open-developer-settings'),
@@ -723,6 +723,35 @@ class SettingsScreen extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Settings rows sit on the page canvas and use only hairline separators.
+/// Keeping this local avoids changing the slab-based groups on unmigrated pages.
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: JySpace.lg,
+              color: palette.hairline,
+            ),
+          children[i],
+        ],
+      ],
+    );
+  }
 }
 
 /// Completes the next time [listenable] notifies its listeners.
@@ -782,6 +811,7 @@ class _FontScaleControlState extends State<_FontScaleControl> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
     final theme = Theme.of(context);
     final model = widget.model;
     final value = _pending ?? model.fontScale;
@@ -793,7 +823,19 @@ class _FontScaleControlState extends State<_FontScaleControl> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('字体大小 · $percent'),
+        Row(
+          children: [
+            Expanded(child: Text('字体大小 · $percent')),
+            IconButton(
+              key: const Key('font-scale-reset'),
+              tooltip: '恢复默认字号',
+              onPressed: value == 1.0 && _pending == null
+                  ? null
+                  : () => _save(1.0),
+              icon: const Icon(Icons.restart_alt),
+            ),
+          ],
+        ),
         MergeSemantics(
           child: Semantics(
             label: '字体大小',
@@ -818,8 +860,8 @@ class _FontScaleControlState extends State<_FontScaleControl> {
         ),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            color: palette.raised,
+            borderRadius: BorderRadius.circular(JyRadius.md),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

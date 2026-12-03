@@ -99,6 +99,16 @@ final List<CaptureScenario> captureScenarios = [
     () => CaptureModel(),
     (tester, _) => openSettings(tester),
   ),
+  CaptureScenario(
+    'settings-large',
+    () => CaptureModel(fontScale: 2),
+    (tester, _) => openSettings(tester),
+  ),
+  CaptureScenario(
+    'settings-reduced',
+    () => CaptureModel(reduceMotion: true),
+    (tester, _) => openSettings(tester),
+  ),
   // The chat composer's long-text attachment-consent dialog: before the
   // app-wide dialog constraints it stretched toward the window width; after
   // them it keeps a readable measure.
@@ -432,18 +442,24 @@ class CaptureModel extends TestShellModel {
     bool? onboarded,
     bool online = true,
     String? error,
+    double fontScale = 1,
+    this.reduceMotion = false,
   }) {
     this.onboarded = onboarded ?? signedIn;
     chatEntered = this.onboarded;
     connectedAccountId = signedIn ? 'account-a' : null;
     this.online = online;
     this.error = error;
+    this.fontScale = fontScale;
     queuedCount = 0;
     this.conversations = signedIn ? conversations : const [];
   }
 
   final Map<String, List<ShellMessage>> messagesById;
   final Object _ownAiEpoch = Object();
+
+  @override
+  final bool reduceMotion;
 
   @override
   List<ShellOwnedAi> get ownAiAccounts =>
