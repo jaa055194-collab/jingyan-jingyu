@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/features/world/world_status_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
+import 'package:client_flutter/ui/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -146,9 +147,8 @@ void main() {
       MaterialApp(
         home: ListenableBuilder(
           listenable: model,
-          builder: (_, _) => Scaffold(
-            body: DeveloperSettingsScreen(model: model),
-          ),
+          builder: (_, _) =>
+              Scaffold(body: DeveloperSettingsScreen(model: model)),
         ),
       ),
     );
@@ -163,5 +163,79 @@ void main() {
     expect(find.byType(WorldStatusScreen), findsOneWidget);
     // TestShellModel is not a ClientRuntime, so no connection -> honest unknown.
     expect(find.byKey(const Key('world-status-unknown')), findsOneWidget);
+  });
+
+  testWidgets(
+    'query area keeps the field, empty hint and refresh as one tool',
+    (tester) async {
+      await _pump(tester, (spaceId) async => _snapshot());
+      expect(find.text('只读检查'), findsOneWidget);
+      expect(find.byKey(const Key('world-space-id')), findsOneWidget);
+      expect(find.byKey(const Key('world-space-unconfigured')), findsOneWidget);
+      final refresh = tester.widget<TextButton>(
+        find.byKey(const Key('world-status-refresh')),
+      );
+      expect(refresh.onPressed, isNotNull);
+    },
+  );
+
+  testWidgets('each section owns a status capsule with colour and words', (
+    tester,
+  ) async {
+    await _pump(tester, (spaceId) async => _snapshot());
+    for (final (title, label) in const [
+      ('世界布局', '已读取'),
+      ('在场', '未找到'),
+      ('形象', '无权限'),
+    ]) {
+      final section = find.byKey(Key('world-section-$title'));
+      final pill = find.byKey(Key('world-section-pill-$title'));
+      expect(pill, findsOneWidget, reason: title);
+      expect(find.descendant(of: section, matching: pill), findsOneWidget);
+      expect(
+        find.descendant(of: pill, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('unknown block stays neutral instead of an error colour', (
+    tester,
+  ) async {
+    await _pump(tester, null);
+    final block = find.byKey(const Key('world-status-unknown'));
+    expect(block, findsOneWidget);
+    final palette = JyPalette.of(tester.element(block));
+    final stateLine = tester.widget<Text>(
+      find.text('状态未知（未知≠错误）：未连接宿主或读取失败；不会自动重试。'),
+    );
+    expect(stateLine.style?.color, palette.text1);
+    expect(stateLine.style?.color, isNot(palette.danger));
+    // Unknown is not an error: no error glyph or danger text in that block.
+    expect(
+      find.descendant(of: block, matching: find.byIcon(Icons.error_outline)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('status page holds at 200% text scale on a phone', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: WorldStatusScreen(load: (spaceId) async => _snapshot()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('已读取'), findsOneWidget);
+    expect(find.byKey(const Key('world-status-refresh')), findsOneWidget);
   });
 }
