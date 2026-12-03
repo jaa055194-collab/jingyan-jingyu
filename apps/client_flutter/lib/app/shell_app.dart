@@ -839,23 +839,6 @@ class _ShellHomeState extends State<_ShellHome> {
           body: SafeArea(
             child: Column(
               children: [
-                if (model.authenticated && !model.locked)
-                  SharedTextPanel(
-                    model: model,
-                    navigationGeneration: () => widget.navigation.generation,
-                    navigationChanges: widget.navigation,
-                    onApplied: () async {
-                      if (!mounted || !model.authenticated || model.locked) {
-                        return;
-                      }
-                      setState(() {
-                        destination = 0;
-                        settings = false;
-                        if (!wide) mobileChat = true;
-                        _chatOpenRevision++;
-                      });
-                    },
-                  ),
                 // v3 2.5：忙碌进度线贴在头部下沿；整行宽 3dp，头部高度不变。
                 if (model.busy)
                   const JyBusyIndicator(label: '正在处理', linear: true),
@@ -898,7 +881,33 @@ class _ShellHomeState extends State<_ShellHome> {
                     children: [
                       if (wide) _shellNavRail(context, plugins),
                       if (wide) const SizedBox(width: JySpace.md),
-                      Expanded(child: content),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            if (model.authenticated && !model.locked)
+                              SharedTextPanel(
+                                model: model,
+                                navigationGeneration: () =>
+                                    widget.navigation.generation,
+                                navigationChanges: widget.navigation,
+                                onApplied: () async {
+                                  if (!mounted ||
+                                      !model.authenticated ||
+                                      model.locked) {
+                                    return;
+                                  }
+                                  setState(() {
+                                    destination = 0;
+                                    settings = false;
+                                    if (!wide) mobileChat = true;
+                                    _chatOpenRevision++;
+                                  });
+                                },
+                              ),
+                            Expanded(child: content),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
