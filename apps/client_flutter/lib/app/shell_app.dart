@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/jy_motion.dart';
 import '../ui/jy_dock.dart';
+import '../ui/jy_palette.dart';
 import '../ui/jy_presence.dart';
 import '../ui/jy_surfaces.dart';
 import '../ui/jy_tokens.dart';
@@ -14,6 +17,7 @@ import 'shell_view_model.dart';
 import 'voice_media.dart';
 import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
@@ -683,31 +687,30 @@ class _ShellHomeState extends State<_ShellHome> {
       // foreground notification banner.
       model.setChatVisible(chatVisible);
       final chatRoot = wide
-          // Wide: the conversation list and the chat are separate boards
-          // with a 12dp gap that shows the canvas (MASTER.md section 9).
+          // Wide (v3 2.2): open columns. The conversation list and the chat sit
+          // directly on the canvas with a 12dp gap between them; no card wraps
+          // either column. Their keys stay on the container the tests measure.
           ? Padding(
-              padding: const EdgeInsets.fromLTRB(
+              padding: const EdgeInsetsDirectional.fromSTEB(
                 0,
-                JySpace.md,
-                JySpace.md,
-                JySpace.md,
+                JySpace.lg,
+                JySpace.pageWide,
+                JySpace.lg,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
                     width: 320,
-                    child: JySlab(
+                    child: KeyedSubtree(
                       key: const Key('shell-list-board'),
-                      padding: EdgeInsets.zero,
                       child: ConversationList(model: model, onSelected: select),
                     ),
                   ),
                   const SizedBox(width: JySpace.md),
                   Expanded(
-                    child: JySlab(
+                    child: KeyedSubtree(
                       key: const Key('shell-chat-board'),
-                      padding: EdgeInsets.zero,
                       child: ChatPane(
                         model: model,
                         plugins: plugins,
@@ -797,8 +800,9 @@ class _ShellHomeState extends State<_ShellHome> {
           if (!chatActive && otherContent != null) otherContent,
           if (plugins != null)
             Positioned(
-              left: wide ? null : JySpace.lg,
-              right: JySpace.lg,
+              // 插件浮层贴页边距：窄屏 16、宽屏 24，与 v3 页边距一致。
+              left: wide ? null : JySpace.pageNarrow,
+              right: wide ? JySpace.pageWide : JySpace.pageNarrow,
               bottom: JySpace.lg,
               width: wide ? 360 : null,
               child: PluginSlotView(controller: plugins, slot: 'shell.overlay'),
@@ -825,160 +829,75 @@ class _ShellHomeState extends State<_ShellHome> {
           });
         },
         child: Scaffold(
-          appBar: AppBar(
-            title: Text(settings ? '鲸言鲸语' : labels[destination]),
-            actions: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      JyStatusDot(online: model.online),
-                      const SizedBox(width: 6),
-                      Text(
-                        model.online ? '在线' : '离线',
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              IconButton(
-                key: const Key('shell-open-profile'),
-                tooltip: '个人资料',
-                onPressed: openProfile,
-                icon: ProfileAvatar(
-                  styleId: model.profileAvatarStyle,
-                  label: model.profileDisplayName.isEmpty
-                      ? (model.connectedAccountId ?? '我')
-                      : model.profileDisplayName,
-                  size: 28,
-                ),
-              ),
-              IconButton(
-                tooltip: '设置',
-                onPressed: () => setState(() {
-                  // Shell-level navigation must notify like a route change so
-                  // the chat pane retires its callbacks in the same frame.
-                  widget.navigation.advance();
-                  settings = !settings;
-                }),
-                icon: const Icon(Icons.settings_outlined),
-              ),
-            ],
+          // v3 2.1：窄屏打开会话或设置时，页面标题与连接状态由会话/设置自己的
+          // 头部承担；外壳只留个人资料与设置两个 48dp 入口，不再重复。
+          appBar: _shellAppBar(
+            context,
+            wide: wide,
+            collapsed: !wide && (showChat || settings),
           ),
           body: SafeArea(
-            child: Row(
+            child: Column(
               children: [
-                if (wide)
+                if (model.authenticated && !model.locked)
+                  SharedTextPanel(
+                    model: model,
+                    navigationGeneration: () => widget.navigation.generation,
+                    navigationChanges: widget.navigation,
+                    onApplied: () async {
+                      if (!mounted || !model.authenticated || model.locked) {
+                        return;
+                      }
+                      setState(() {
+                        destination = 0;
+                        settings = false;
+                        if (!wide) mobileChat = true;
+                        _chatOpenRevision++;
+                      });
+                    },
+                  ),
+                // v3 2.5：忙碌进度线贴在头部下沿；整行宽 3dp，头部高度不变。
+                if (model.busy)
+                  const JyBusyIndicator(label: '正在处理', linear: true),
+                // v3 4.2：错误靠近发生位置，内缩在头部下方；文案与关闭不变。
+                if (model.error != null)
                   Padding(
-                    padding: const EdgeInsets.all(JySpace.md),
-                    child: JySlab(
-                      key: const Key('shell-nav-board'),
-                      padding: EdgeInsets.zero,
-                      child: ListenableBuilder(
-                        listenable: Listenable.merge([model, ?plugins]),
-                        builder: (context, _) {
-                          final showPluginEntries =
-                              plugins != null &&
-                              plugins.slots
-                                  .contributionsFor('shell.sidebar.entry')
-                                  .isNotEmpty;
-                          return Stack(
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: showPluginEntries ? 160 : 0,
-                                ),
-                                child: NavigationRail(
-                                  backgroundColor: Colors.transparent,
-                                  labelType: NavigationRailLabelType.all,
-                                  selectedIndex: destination,
-                                  onDestinationSelected: (value) =>
-                                      setState(() {
-                                        widget.navigation.advance();
-                                        destination = value;
-                                        settings = false;
-                                      }),
-                                  destinations: [
-                                    for (var i = 0; i < labels.length; i++)
-                                      NavigationRailDestination(
-                                        icon: Icon(icons[i]),
-                                        selectedIcon: Icon(iconsSelected[i]),
-                                        label: Text(labels[i]),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              if (showPluginEntries)
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 0,
-                                  height: 160,
-                                  child: SingleChildScrollView(
-                                    child: PluginSlotView(
-                                      controller: plugins,
-                                      slot: 'shell.sidebar.entry',
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      wide ? JySpace.pageWide : JySpace.pageNarrow,
+                      JySpace.sm,
+                      wide ? JySpace.pageWide : JySpace.pageNarrow,
+                      0,
+                    ),
+                    child: JyBanner(
+                      message: model.error!,
+                      onClose: model.clearError,
+                    ),
+                  ),
+                if (activity != null &&
+                    model.authenticated &&
+                    !model.locked &&
+                    _noticeViewGeneration() != null)
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                      wide ? JySpace.pageWide : JySpace.pageNarrow,
+                      JySpace.sm,
+                      wide ? JySpace.pageWide : JySpace.pageNarrow,
+                      0,
+                    ),
+                    child: ForegroundMessageNotice(
+                      key: ValueKey(destination),
+                      model: model,
+                      activity: activity,
+                      navigation: widget.navigation,
+                      activeViewGeneration: _noticeViewGeneration,
                     ),
                   ),
                 Expanded(
-                  child: Column(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (model.authenticated && !model.locked)
-                        SharedTextPanel(
-                          model: model,
-                          navigationGeneration: () =>
-                              widget.navigation.generation,
-                          navigationChanges: widget.navigation,
-                          onApplied: () async {
-                            if (!mounted ||
-                                !model.authenticated ||
-                                model.locked) {
-                              return;
-                            }
-                            setState(() {
-                              destination = 0;
-                              settings = false;
-                              if (!wide) mobileChat = true;
-                              _chatOpenRevision++;
-                            });
-                          },
-                        ),
-                      if (model.busy)
-                        const JyBusyIndicator(label: '正在处理', linear: true),
-                      if (model.error != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            JySpace.lg,
-                            JySpace.sm,
-                            JySpace.lg,
-                            0,
-                          ),
-                          child: JyBanner(
-                            message: model.error!,
-                            onClose: model.clearError,
-                          ),
-                        ),
-                      if (activity != null &&
-                          model.authenticated &&
-                          !model.locked &&
-                          _noticeViewGeneration() != null)
-                        ForegroundMessageNotice(
-                          key: ValueKey(destination),
-                          model: model,
-                          activity: activity,
-                          navigation: widget.navigation,
-                          activeViewGeneration: _noticeViewGeneration,
-                        ),
+                      if (wide) _shellNavRail(context, plugins),
+                      if (wide) const SizedBox(width: JySpace.md),
                       Expanded(child: content),
                     ],
                   ),
@@ -1008,4 +927,189 @@ class _ShellHomeState extends State<_ShellHome> {
       );
     },
   );
+
+  /// v3 外壳头部（批次 2 §2.1）。
+  ///
+  /// 页面标题用 page-title（headlineSmall，28/36），右侧是连接状态（点 + 在线/
+  /// 离线文字）、个人资料与设置。窄屏打开会话或设置时 [collapsed] 为真：标题和
+  /// 外壳连接状态由会话/设置自己的头部承担，这里只保留两个 48dp 入口，头部
+  /// 高度收窄。标题与状态在超大字号下按 Material 处理大号文字的方式封顶，
+  /// 保证 200% 字号下标题不被裁切，也不挤掉右侧入口。
+  AppBar _shellAppBar(
+    BuildContext context, {
+    required bool wide,
+    required bool collapsed,
+  }) {
+    final model = widget.model;
+    final JyPalette palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    // 28/36 的页面标题放不进 56 的默认头高；按标题行高加 24 留白增高，
+    // 字号变大时头部一起变高，而不是裁切标题。
+    final double titleScale = math.min(
+      MediaQuery.textScalerOf(context).scale(1),
+      1.3,
+    );
+    final double toolbarHeight = collapsed
+        ? JySpace.x5 + JySpace.sm
+        : math.max(64, 36 * titleScale + JySpace.xxl);
+    return AppBar(
+      automaticallyImplyLeading: false,
+      toolbarHeight: toolbarHeight,
+      titleSpacing: wide ? JySpace.pageWide : JySpace.pageNarrow,
+      title: collapsed
+          ? null
+          : Semantics(
+              header: true,
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Text(
+                  settings ? '鲸言鲸语' : labels[destination],
+                  maxLines: 1,
+                  softWrap: false,
+                  style: text.headlineSmall,
+                ),
+              ),
+            ),
+      actions: [
+        if (!collapsed)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: JySpace.md),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  JyStatusDot(online: model.online),
+                  const SizedBox(width: JySpace.sm),
+                  MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.5,
+                    child: Text(
+                      model.online ? '在线' : '离线',
+                      style: text.labelLarge?.copyWith(color: palette.text2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        IconButton(
+          key: const Key('shell-open-profile'),
+          tooltip: '个人资料',
+          onPressed: openProfile,
+          icon: ProfileAvatar(
+            styleId: model.profileAvatarStyle,
+            label: model.profileDisplayName.isEmpty
+                ? (model.connectedAccountId ?? '我')
+                : model.profileDisplayName,
+            size: 28,
+          ),
+        ),
+        IconButton(
+          tooltip: '设置',
+          onPressed: () => setState(() {
+            // Shell-level navigation must notify like a route change so the
+            // chat pane retires its callbacks in the same frame.
+            widget.navigation.advance();
+            settings = !settings;
+          }),
+          icon: const Icon(Icons.settings_outlined),
+        ),
+        SizedBox(width: wide ? JySpace.md : JySpace.xs),
+      ],
+    );
+  }
+
+  /// 宽屏导航列（批次 2 §2.2）：开放版面，不再包 JySlab。
+  ///
+  /// 选中项用 signalSoft 胶囊、图标 24、标签常显；列宽随字号增长，让三个汉字
+  /// 的标签单行放下而不是裁切。插件侧栏入口仍贴在列的底部。
+  Widget _shellNavRail(BuildContext context, PluginController? plugins) {
+    final model = widget.model;
+    final JyPalette palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    // 标签是 13sp 的 caption 级；三个汉字约 39sp，加上字距与两侧各 8dp
+    // 内边距，列宽随字号增长，标签保持单行而不是换行或裁切。
+    final double minWidth = math.max(
+      80,
+      16 + 42 * MediaQuery.textScalerOf(context).scale(1),
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: JySpace.pageWide,
+        top: JySpace.lg,
+        bottom: JySpace.lg,
+      ),
+      child: KeyedSubtree(
+        key: const Key('shell-nav-board'),
+        child: ListenableBuilder(
+          listenable: Listenable.merge([model, ?plugins]),
+          builder: (context, _) {
+            final showPluginEntries =
+                plugins != null &&
+                plugins.slots
+                    .contributionsFor('shell.sidebar.entry')
+                    .isNotEmpty;
+            return Stack(
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(bottom: showPluginEntries ? 160 : 0),
+                  child: NavigationRailTheme(
+                    data: NavigationRailThemeData(
+                      backgroundColor: Colors.transparent,
+                      indicatorColor: palette.signalSoft,
+                      selectedIconTheme: IconThemeData(
+                        size: 24,
+                        color: palette.onSignalSoft,
+                      ),
+                      unselectedIconTheme: IconThemeData(
+                        size: 24,
+                        color: palette.text2,
+                      ),
+                      selectedLabelTextStyle: text.labelMedium?.copyWith(
+                        color: palette.onSignalSoft,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      unselectedLabelTextStyle: text.labelMedium?.copyWith(
+                        color: palette.text2,
+                      ),
+                      minWidth: minWidth,
+                    ),
+                    child: NavigationRail(
+                      labelType: NavigationRailLabelType.all,
+                      selectedIndex: destination,
+                      onDestinationSelected: (value) => setState(() {
+                        widget.navigation.advance();
+                        destination = value;
+                        settings = false;
+                      }),
+                      destinations: [
+                        for (var i = 0; i < labels.length; i++)
+                          NavigationRailDestination(
+                            icon: Icon(icons[i]),
+                            selectedIcon: Icon(iconsSelected[i]),
+                            label: Text(labels[i]),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (showPluginEntries)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 160,
+                    child: SingleChildScrollView(
+                      child: PluginSlotView(
+                        controller: plugins,
+                        slot: 'shell.sidebar.entry',
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

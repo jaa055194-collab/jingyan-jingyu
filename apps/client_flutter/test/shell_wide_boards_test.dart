@@ -1,4 +1,6 @@
 import 'package:client_flutter/app/shell_app.dart';
+import 'package:client_flutter/ui/jy_palette.dart';
+import 'package:client_flutter/ui/jy_surfaces.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +36,32 @@ void main() {
       find.descendant(of: nav, matching: find.byType(NavigationRail)),
       findsOneWidget,
     );
+
+    // v3 2.2：三栏是开放版面，没有任何一栏再包整块 JySlab 白卡。
+    for (final board in <Finder>[nav, list, chat]) {
+      expect(
+        find.ancestor(of: board, matching: find.byType(JySlab)),
+        findsNothing,
+      );
+    }
+    // 导航列：透明底，选中项用 signalSoft 胶囊，图标 24、标签常显。
+    final rail = find.descendant(
+      of: nav,
+      matching: find.byType(NavigationRail),
+    );
+    expect(
+      tester.widget<NavigationRail>(rail).labelType,
+      NavigationRailLabelType.all,
+    );
+    final railTheme = tester.widget<NavigationRailTheme>(
+      find.ancestor(of: rail, matching: find.byType(NavigationRailTheme)).first,
+    );
+    final palette = JyPalette.light;
+    expect(railTheme.data.backgroundColor, Colors.transparent);
+    expect(railTheme.data.indicatorColor, palette.signalSoft);
+    expect(railTheme.data.selectedIconTheme?.size, 24);
+    expect(railTheme.data.selectedIconTheme?.color, palette.onSignalSoft);
+    expect(railTheme.data.unselectedIconTheme?.color, palette.text2);
   });
 
   testWidgets('narrow screen keeps the dock and no boards', (tester) async {
