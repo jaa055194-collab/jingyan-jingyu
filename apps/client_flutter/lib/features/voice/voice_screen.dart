@@ -12,6 +12,11 @@ import '../../ui/ui.dart';
 /// the same as an AI account id, so the id is entered explicitly rather than
 /// inferred. Parameter values are never rendered (keys only) to avoid leaking
 /// any vendor or secret material. States are honest: missing/denied/unknown.
+///
+/// v3 layout (批次 4 §2.5): the page stays a Telegram-style open list — one
+/// short read action, an honest status sentence, then the profile as labelled
+/// rows with hairlines instead of a floating card. No list rows are tappable
+/// and no audio is rendered: the host still offers no voice asset list.
 class VoiceScreen extends StatefulWidget {
   const VoiceScreen({super.key, this.loadProfile});
 
@@ -24,6 +29,8 @@ class VoiceScreen extends StatefulWidget {
 enum _VoiceState { idle, loading, present, missing, denied, unknown }
 
 class _VoiceScreenState extends State<VoiceScreen> {
+  static const double _contentMaxWidth = 720;
+
   final _input = TextEditingController();
   _VoiceState _state = _VoiceState.idle;
   VoiceProfileView? _profile;
@@ -94,105 +101,363 @@ class _VoiceScreenState extends State<VoiceScreen> {
           '未知不代表已配置，也不代表未配置。',
   };
 
+  ({IconData icon, Color color}) _stateLook(JyPalette palette) =>
+      switch (_state) {
+        _VoiceState.idle => (
+          icon: Icons.info_outline_rounded,
+          color: palette.text3,
+        ),
+        _VoiceState.loading => (
+          icon: Icons.hourglass_empty_rounded,
+          color: palette.text3,
+        ),
+        _VoiceState.present => (
+          icon: Icons.check_circle_outline_rounded,
+          color: palette.success,
+        ),
+        _VoiceState.missing => (
+          icon: Icons.search_off_rounded,
+          color: palette.warning,
+        ),
+        _VoiceState.denied => (
+          icon: Icons.lock_outline_rounded,
+          color: palette.danger,
+        ),
+        _VoiceState.unknown => (
+          icon: Icons.help_outline_rounded,
+          color: palette.warning,
+        ),
+      };
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('语音音色')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          '只读：查看某 AI 的音色档案。AI 档案 id 与 AI 账户 id 不是同一个概念，需显式输入；不自动推断、不签发票据、不修改配置。',
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '提示：档案 id 形如 ai_…，在“我的 AI”创建后由宿主生成；本页读取的 provider/model/voiceId '
-          '仅为配置元数据，不代表音色可用、已授权或可发起语音通话。',
-          key: const Key('voice-help'),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('voice-ai-id'),
-          controller: _input,
-          enabled: widget.loadProfile != null && _state != _VoiceState.loading,
-          decoration: InputDecoration(
-            labelText: 'AI 档案 id',
-            helperText: widget.loadProfile == null
-                ? '当前入口未接线宿主连接，读取不可用'
-                : '例如 ai_xxx；留空无法读取',
-            border: const OutlineInputBorder(),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = JyPalette.of(context);
+    final pagePad = MediaQuery.sizeOf(context).width < 720
+        ? JySpace.pageNarrow
+        : JySpace.pageWide;
+    final look = _stateLook(palette);
+    return Scaffold(
+      appBar: AppBar(title: const Text('语音音色')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          key: const Key('voice-page'),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            pagePad,
+            JySpace.lg,
+            pagePad,
+            JySpace.x5,
           ),
-          onSubmitted: (_) => _read(),
-        ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton(
-            key: const Key('voice-read'),
-            onPressed:
-                widget.loadProfile == null || _state == _VoiceState.loading
-                ? null
-                : _read,
-            child: const Text('读取'),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(_stateText()),
-        if (_state == _VoiceState.loading)
-          const Padding(
-            padding: EdgeInsets.all(JySpace.lg),
-            child: Center(child: JyBusyIndicator(label: '正在读取音色档案')),
-          ),
-        if (_state == _VoiceState.present && _profile != null)
-          JySlab(
-            key: const Key('voice-profile'),
-            padding: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('AI 档案：${_profile!.aiId}'),
-                  Text('provider：${_profile!.provider}'),
-                  Text('model：${_profile!.model}'),
-                  Text('voiceId：${_profile!.voiceId}'),
-                  Text('revision：${_profile!.revision}'),
-                  Text('consentRef：${_profile!.consentRef}'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
                   Text(
-                    'activatedAt：${_profile!.activatedAt.toUtc().toIso8601String()}',
+                    '只读：查看某 AI 的音色档案。AI 档案 id 与 AI 账户 id 不是同一个概念，需显式输入；不自动推断、不签发票据、不修改配置。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: palette.text1,
+                    ),
                   ),
+                  const SizedBox(height: JySpace.sm),
                   Text(
-                    '待生效 revision：${_profile!.pendingRevision?.toString() ?? '无'}',
+                    '提示：档案 id 形如 ai_…，在“我的 AI”创建后由宿主生成；本页读取的 provider/model/voiceId '
+                    '仅为配置元数据，不代表音色可用、已授权或可发起语音通话。',
+                    key: const Key('voice-help'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: palette.text2,
+                    ),
                   ),
-                  Text('待生效参数键：${_paramsKeys(_profile!.pendingParams)}'),
-                  Text('参数键：${_paramsKeys(_profile!.params)}'),
-                  const SizedBox(height: 4),
-                  const Text('已配置音色档案仅表示配置存在，不代表可用或已授权；本页不签发票据、不做厂商调用。'),
+                  const SizedBox(height: JySpace.xl),
+                  _hairline(palette),
+                  const SizedBox(height: JySpace.lg),
+                  Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      '读取音色档案',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: palette.text1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: JySpace.xs),
+                  Text(
+                    '按宿主生成的 AI 档案 id 读取；读取不会签发票据，也不会改动任何配置。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: palette.text2,
+                    ),
+                  ),
+                  const SizedBox(height: JySpace.md),
+                  TextField(
+                    key: const Key('voice-ai-id'),
+                    controller: _input,
+                    enabled:
+                        widget.loadProfile != null &&
+                        _state != _VoiceState.loading,
+                    decoration: InputDecoration(
+                      labelText: 'AI 档案 id',
+                      helperText: widget.loadProfile == null
+                          ? '当前入口未接线宿主连接，读取不可用'
+                          : '例如 ai_xxx；留空无法读取',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => _read(),
+                  ),
+                  const SizedBox(height: JySpace.md),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: JyPressable(
+                      borderRadius: BorderRadius.circular(JyRadius.md),
+                      child: FilledButton(
+                        key: const Key('voice-read'),
+                        onPressed:
+                            widget.loadProfile == null ||
+                                _state == _VoiceState.loading
+                            ? null
+                            : _read,
+                        child: const Text('读取'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: JySpace.lg),
+                  // 状态短句：永远是真实状态，未知不写成已配置。
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: ExcludeSemantics(
+                            child: Icon(look.icon, size: 18, color: look.color),
+                          ),
+                        ),
+                        const SizedBox(width: JySpace.sm),
+                        Expanded(
+                          child: Text(
+                            _stateText(),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: palette.text1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_state == _VoiceState.loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: JySpace.lg),
+                      child: Center(child: JyBusyIndicator(label: '正在读取音色档案')),
+                    ),
+                  if (_state == _VoiceState.present && _profile != null) ...[
+                    const SizedBox(height: JySpace.xl),
+                    _profileView(context, palette, _profile!),
+                  ],
+                  const SizedBox(height: JySpace.xl),
+                  _hairline(palette),
+                  const SizedBox(height: JySpace.lg),
+                  Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      '语音文件',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: palette.text1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: JySpace.xs),
+                  _assetsUnavailable(context, palette),
                 ],
               ),
             ),
           ),
-        const Divider(height: 32),
-        Text('语音文件', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        JySlab(
-          key: const Key('voice-assets-unavailable'),
-          padding: EdgeInsets.zero,
-          child: const Padding(
-            padding: EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('当前不可用：宿主未提供语音资产/文件列表路由。'),
-                SizedBox(height: 4),
-                Text('合成音频不落盘，仅返回短期可播放句柄；宿主没有可列的音频 blob 元数据。'),
-                SizedBox(height: 4),
-                Text('本页不列出语音文件、不播放、也不渲染任何音频内容；此处如实标注缺口，不代表没有配置音色。'),
-              ],
+        ),
+      ),
+    );
+  }
+
+  Widget _profileView(
+    BuildContext context,
+    JyPalette palette,
+    VoiceProfileView profile,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('voice-profile'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            JyAvatar(label: profile.aiId, size: 44, kind: JyAvatarKind.ai),
+            const SizedBox(width: JySpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'AI 档案：${profile.aiId}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: palette.text1,
+                    ),
+                  ),
+                  Text(
+                    '只读元数据；不代表音色可用或已授权。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: palette.text3,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
+        ),
+        const SizedBox(height: JySpace.sm),
+        _infoRow(
+          context,
+          palette,
+          Icons.storefront_outlined,
+          'provider：${profile.provider}',
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.memory_outlined,
+          'model：${profile.model}',
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.record_voice_over_outlined,
+          'voiceId：${profile.voiceId}',
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.history_rounded,
+          'revision：${profile.revision}',
+          tabular: true,
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.verified_user_outlined,
+          'consentRef：${profile.consentRef}',
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.schedule_rounded,
+          'activatedAt：${profile.activatedAt.toUtc().toIso8601String()}',
+          tabular: true,
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.pending_outlined,
+          '待生效 revision：${profile.pendingRevision?.toString() ?? '无'}',
+          tabular: true,
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.tune_rounded,
+          '待生效参数键：${_paramsKeys(profile.pendingParams)}',
+        ),
+        _infoRow(
+          context,
+          palette,
+          Icons.tune_rounded,
+          '参数键：${_paramsKeys(profile.params)}',
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          '已配置音色档案仅表示配置存在，不代表可用或已授权；本页不签发票据、不做厂商调用。',
+          style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
         ),
       ],
-    ),
-  );
+    );
+  }
+
+  Widget _infoRow(
+    BuildContext context,
+    JyPalette palette,
+    IconData icon,
+    String text, {
+    bool tabular = false,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 32,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: palette.signalSoft,
+                      shape: const CircleBorder(),
+                    ),
+                    child: Icon(icon, size: 18, color: palette.onSignalSoft),
+                  ),
+                ),
+              ),
+              const SizedBox(width: JySpace.md),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: palette.text1,
+                    fontFeatures: tabular ? JyTypography.tabularFigures : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        _hairline(palette),
+      ],
+    );
+  }
+
+  Widget _assetsUnavailable(BuildContext context, JyPalette palette) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('voice-assets-unavailable'),
+      decoration: ShapeDecoration(
+        color: palette.raised,
+        shape: JyShapes.rounded(JyRadius.md),
+      ),
+      padding: const EdgeInsets.all(JySpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '当前不可用：宿主未提供语音资产/文件列表路由。',
+            style: theme.textTheme.bodyMedium?.copyWith(color: palette.text1),
+          ),
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '合成音频不落盘，仅返回短期可播放句柄；宿主没有可列的音频 blob 元数据。',
+            style: theme.textTheme.bodySmall?.copyWith(color: palette.text2),
+          ),
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '本页不列出语音文件、不播放、也不渲染任何音频内容；此处如实标注缺口，不代表没有配置音色。',
+            style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hairline(JyPalette palette) =>
+      Divider(height: 1, thickness: 1, color: palette.hairline);
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../net/direct_doubao_voice_api.dart';
 import '../../net/direct_voice_api.dart';
+import '../../ui/ui.dart';
 
 typedef OfflineVoiceConfigSave = Future<void> Function(
   DirectAsrConfig asr,
@@ -256,6 +257,12 @@ class _OfflineVoiceCallSetupScreenState
     });
   }
 
+  /// v3 页边距：窄屏 16、宽屏 24。
+  static double _pagePadding(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= 720
+      ? JySpace.pageWide
+      : JySpace.pageNarrow;
+
   @override
   Widget build(BuildContext context) {
     if (!_valid) {
@@ -264,149 +271,250 @@ class _OfflineVoiceCallSetupScreenState
         body: const Center(child: Text('会话已失效，请解锁后重新进入。')),
       );
     }
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
+    final doubao = _provider == _OfflineVoiceProvider.doubao;
+    // Chip 的 label 走 chipTheme.labelStyle；显式带上主题 control 样式，字体
+    // 与其它控件一致（截图 harness 会把默认字体替换成中文字体）。
+    final TextStyle? chipLabel = text.labelLarge;
     return Scaffold(
       appBar: AppBar(title: const Text('本机语音通话设置')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            '宿主不可用时，手机直接连接你指定的 ASR、聊天与 TTS 服务。'
-            '模型和固定音色不自动猜测；密钥只写入当前本人 AI 的加密本机空间。',
-          ),
-          const SizedBox(height: 16),
-          const Text('语音服务提供方'),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ChoiceChip(
-                key: const Key('offline-voice-provider-openai'),
-                label: const Text('OpenAI 兼容'),
-                selected: _provider == _OfflineVoiceProvider.openAi,
-                onSelected: (_) =>
-                    _selectProvider(_OfflineVoiceProvider.openAi),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                _pagePadding(context),
+                JySpace.xl,
+                _pagePadding(context),
+                JySpace.x3,
               ),
-              ChoiceChip(
-                key: const Key('offline-voice-provider-doubao'),
-                label: const Text('豆包（火山引擎）'),
-                selected: _provider == _OfflineVoiceProvider.doubao,
-                onSelected: (_) =>
-                    _selectProvider(_OfflineVoiceProvider.doubao),
-              ),
-            ],
+              children: <Widget>[
+                Text(
+                  '宿主不可用时，手机直接连接你指定的 ASR、聊天与 TTS 服务。'
+                  '模型和固定音色不自动猜测；密钥只写入当前本人 AI 的加密本机空间。',
+                  key: const Key('offline-voice-intro'),
+                  style: text.bodySmall?.copyWith(color: palette.text2),
+                ),
+                _section(
+                  context,
+                  title: '语音服务提供方',
+                  description: '选择这套本机语音配置连接的供应商；切换不会清空已输入内容。',
+                  children: <Widget>[
+                    Wrap(
+                      spacing: JySpace.sm,
+                      runSpacing: JySpace.sm,
+                      children: <Widget>[
+                        ChoiceChip(
+                          key: const Key('offline-voice-provider-openai'),
+                          label: Text('OpenAI 兼容', style: chipLabel),
+                          selected: !doubao,
+                          onSelected: (_) =>
+                              _selectProvider(_OfflineVoiceProvider.openAi),
+                        ),
+                        ChoiceChip(
+                          key: const Key('offline-voice-provider-doubao'),
+                          label: Text('豆包（火山引擎）', style: chipLabel),
+                          selected: doubao,
+                          onSelected: (_) =>
+                              _selectProvider(_OfflineVoiceProvider.doubao),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (!doubao) ...<Widget>[
+                  _section(
+                    context,
+                    title: '语音识别（ASR）',
+                    description: '你说话后由这里转成文字；地址、模型与密钥都要显式填写。',
+                    children: <Widget>[
+                      _field(
+                        'offline-voice-asr-endpoint',
+                        _asrEndpoint,
+                        'ASR HTTPS 地址',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-asr-model',
+                        _asrModel,
+                        'ASR 模型',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-asr-key',
+                        _asrKey,
+                        'ASR API 密钥',
+                        obscure: true,
+                      ),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    title: '语音合成（TTS）',
+                    description: 'AI 的回答由这里合成声音；固定音色不做自动猜测。',
+                    children: <Widget>[
+                      _field(
+                        'offline-voice-tts-endpoint',
+                        _ttsEndpoint,
+                        'TTS HTTPS 地址',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-tts-model',
+                        _ttsModel,
+                        'TTS 模型',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-tts-key',
+                        _ttsKey,
+                        'TTS API 密钥',
+                        obscure: true,
+                      ),
+                      _field(
+                        'offline-voice-fixed-voice',
+                        _voice,
+                        '固定音色 voice',
+                        obscure: false,
+                      ),
+                    ],
+                  ),
+                ] else ...<Widget>[
+                  _section(
+                    context,
+                    title: '语音识别（ASR）',
+                    description: '豆包流式识别：WSS 地址与资源 ID 由你显式填写。',
+                    children: <Widget>[
+                      _field(
+                        'offline-voice-doubao-asr-endpoint',
+                        _doubaoAsrEndpoint,
+                        '豆包 ASR WSS 地址',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-doubao-asr-resource-id',
+                        _doubaoAsrResourceId,
+                        '豆包 ASR resourceId',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-doubao-key',
+                        _doubaoKey,
+                        '豆包 API 密钥',
+                        obscure: true,
+                      ),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    title: '语音合成（TTS）',
+                    description: '豆包双向流式合成；模型与固定音色都要显式填写。',
+                    children: <Widget>[
+                      _field(
+                        'offline-voice-doubao-tts-endpoint',
+                        _doubaoTtsEndpoint,
+                        '豆包 TTS WSS 地址',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-doubao-tts-resource-id',
+                        _doubaoTtsResourceId,
+                        '豆包 TTS resourceId',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-doubao-model',
+                        _doubaoModel,
+                        '豆包 voiceModel',
+                        obscure: false,
+                      ),
+                      _field(
+                        'offline-voice-doubao-fixed-voice',
+                        _doubaoVoice,
+                        '豆包固定音色 voice',
+                        obscure: false,
+                      ),
+                    ],
+                  ),
+                ],
+                _section(
+                  context,
+                  title: '音频格式',
+                  description: '本机直连使用的固定输出格式；页面只读显示，不额外伪造试听。',
+                  children: <Widget>[
+                    Text(
+                      doubao
+                          ? '音频格式：WAV（audio/wav） · 采样率：16000 Hz'
+                          : '音频格式：WAV（audio/wav）',
+                      key: const Key('offline-voice-format'),
+                      style: text.bodyMedium?.copyWith(color: palette.text1),
+                    ),
+                  ],
+                ),
+                if (_error != null) ...<Widget>[
+                  const SizedBox(height: JySpace.lg),
+                  JyBanner(
+                    message: _error!,
+                    kind: JyBannerKind.error,
+                    messageKey: const Key('offline-voice-error'),
+                  ),
+                ],
+                const SizedBox(height: JySpace.xxl),
+                Text(
+                  '保存只影响这台设备上的本人 AI 通话；保存中不能重复提交，失败会保留已输入内容。',
+                  key: const Key('offline-voice-save-note'),
+                  style: text.bodySmall?.copyWith(color: palette.text3),
+                ),
+                const SizedBox(height: JySpace.md),
+                FilledButton.icon(
+                  key: const Key('offline-voice-save'),
+                  onPressed: _saving ? null : _save,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(_saving ? '正在保存…' : '保存语音设置'),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          if (_provider == _OfflineVoiceProvider.openAi) ...[
-            _field(
-              'offline-voice-asr-endpoint',
-              _asrEndpoint,
-              'ASR HTTPS 地址',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-asr-model',
-              _asrModel,
-              'ASR 模型',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-asr-key',
-              _asrKey,
-              'ASR API 密钥',
-              obscure: true,
-            ),
-            const SizedBox(height: 16),
-            _field(
-              'offline-voice-tts-endpoint',
-              _ttsEndpoint,
-              'TTS HTTPS 地址',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-tts-model',
-              _ttsModel,
-              'TTS 模型',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-tts-key',
-              _ttsKey,
-              'TTS API 密钥',
-              obscure: true,
-            ),
-            _field(
-              'offline-voice-fixed-voice',
-              _voice,
-              '固定音色 voice',
-              obscure: false,
-            ),
-          ] else ...[
-            _field(
-              'offline-voice-doubao-asr-endpoint',
-              _doubaoAsrEndpoint,
-              '豆包 ASR WSS 地址',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-doubao-asr-resource-id',
-              _doubaoAsrResourceId,
-              '豆包 ASR resourceId',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-doubao-key',
-              _doubaoKey,
-              '豆包 API 密钥',
-              obscure: true,
-            ),
-            const SizedBox(height: 16),
-            _field(
-              'offline-voice-doubao-tts-endpoint',
-              _doubaoTtsEndpoint,
-              '豆包 TTS WSS 地址',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-doubao-tts-resource-id',
-              _doubaoTtsResourceId,
-              '豆包 TTS resourceId',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-doubao-model',
-              _doubaoModel,
-              '豆包 voiceModel',
-              obscure: false,
-            ),
-            _field(
-              'offline-voice-doubao-fixed-voice',
-              _doubaoVoice,
-              '豆包固定音色 voice',
-              obscure: false,
-            ),
-          ],
-          Text(
-            _provider == _OfflineVoiceProvider.doubao
-                ? '音频格式：WAV（audio/wav） · 采样率：16000 Hz'
-                : '音频格式：WAV（audio/wav）',
-          ),
-          const SizedBox(height: 16),
-          if (_error != null) ...[
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            const SizedBox(height: 8),
-          ],
-          FilledButton.icon(
-            key: const Key('offline-voice-save'),
-            onPressed: _saving ? null : _save,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(_saving ? '正在保存…' : '保存语音设置'),
-          ),
-        ],
+        ),
       ),
+    );
+  }
+
+  /// 一组真实可保存参数：发丝线 + 一句短说明作用范围 + 字段。
+  Widget _section(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required List<Widget> children,
+  }) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final JyPalette palette = JyPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const SizedBox(height: JySpace.xxl),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+        const SizedBox(height: JySpace.lg),
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            title,
+            style: text.titleMedium?.copyWith(color: palette.text1),
+          ),
+        ),
+        const SizedBox(height: JySpace.xs),
+        Text(
+          description,
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
+        const SizedBox(height: JySpace.md),
+        ...children,
+      ],
     );
   }
 
@@ -416,7 +524,7 @@ class _OfflineVoiceCallSetupScreenState
     String label, {
     required bool obscure,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.only(bottom: JySpace.md),
     child: TextFormField(
       key: Key(key),
       controller: controller,

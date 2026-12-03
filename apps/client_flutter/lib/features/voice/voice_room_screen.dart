@@ -9,6 +9,11 @@
 /// * 点名 AI：提示词 → `room.ai.prompt`，转写直接展示，音频同样待播放；
 /// * 未接 stream / 回调时按钮禁用并显示原因，不假装可用。
 ///
+/// v3 布局（规格 5.6 / 批次 4 §2.4）：唯一焦点是当前房间状态与发言人；
+/// 成员用圆形头像的开放列表；说话/播放状态只来自注入播放通道的真实调用，
+/// 没有音频时保持静止；控制保持少数（加入/离开、按住说话、AI 旁听开关）。
+/// 空/离线/未连接/失败状态沿用原有 Key、文案与行为。
+///
 /// 生命周期：页面订阅注入的 [VoiceRoomStream] 事件，并在 dispose 时关闭它
 /// （Lead 接线时应按页面生命周期创建该 stream）。
 library;
@@ -30,11 +35,19 @@ class _QueuedAudio {
     required this.label,
     required this.mime,
     required this.bytes,
+    this.fromAccountId,
+    this.isAi = false,
   });
 
   final String label;
   final String mime;
   final Uint8List bytes;
+
+  /// 群成员语音的发送者；AI 语音为 null。
+  final String? fromAccountId;
+
+  /// 是否是 AI 旁听/点名生成的语音。
+  final bool isAi;
 }
 
 /// 群语音房页面。
@@ -98,6 +111,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
   final List<_QueuedAudio> _queued = <_QueuedAudio>[];
   final List<String> _transcripts = <String>[];
   final List<String> _localTexts = <String>[];
+
+  /// 正在交给注入播放通道的那段语音。只有真实播放调用期间才非空，
+  /// 页面用它显示“正在说话/正在播放”，播放结束后立即回到静止状态。
+  _QueuedAudio? _playing;
 
   @override
   void initState() {
@@ -169,12 +186,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
           _notice = null;
         });
       case VoiceRoomSpeech(:final mime, :final text, :final bytes):
-        _enqueueAudio(label: 'AI：$text', mime: mime, bytes: bytes);
-      case VoiceRoomRelayedSpeech(:final fromAccountId, :final mime, :final bytes):
+        _enqueueAudio(label: 'AI：$text', mime: mime, bytes: bytes, isAi: true);
+      case VoiceRoomRelayedSpeech(
+        :final fromAccountId,
+        :final mime,
+        :final bytes,
+      ):
         _enqueueAudio(
           label: '群成员 $fromAccountId 的语音',
           mime: mime,
           bytes: bytes,
+          fromAccountId: fromAccountId,
         );
       case VoiceRoomFailure(:final code):
         setState(() => _notice = _failureCopy(code));
@@ -192,10 +214,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
     required String label,
     required String mime,
     required Uint8List bytes,
+    String? fromAccountId,
+    bool isAi = false,
   }) {
     setState(() {
       _queued.add(
-        _QueuedAudio(label: label, mime: mime, bytes: bytes),
+        _QueuedAudio(
+          label: label,
+          mime: mime,
+          bytes: bytes,
+          fromAccountId: fromAccountId,
+          isAi: isAi,
+        ),
       );
     });
   }
@@ -313,12 +343,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
 
   Future<void> _play(_QueuedAudio item) async {
     final playAudio = widget.playAudio;
-    if (playAudio == null) return;
+    if (playAudio == null || _playing != null) return;
+    setState(() {
+      _playing = item;
+      _notice = null;
+    });
     try {
       await playAudio(item.bytes, item.mime);
     } catch (_) {
       if (!mounted) return;
       setState(() => _notice = '播放失败；没有重试。');
+    } finally {
+      if (mounted) setState(() => _playing = null);
     }
   }
 
@@ -370,261 +406,763 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
 
   static String _joinedAt(DateTime value) => value.toUtc().toIso8601String();
 
+  /// 当前真实播放对应的发言人；没有播放时为空（页面保持静止）。
+  ({String name, String? accountId, bool isAi})? get _speaker {
+    final playing = _playing;
+    if (playing == null) return null;
+    if (playing.isAi) {
+      return (name: 'AI 旁听', accountId: null, isAi: true);
+    }
+    final accountId = playing.fromAccountId;
+    for (final participant in _participants) {
+      if (participant.accountId == accountId) {
+        return (
+          name: participant.displayName,
+          accountId: accountId,
+          isAi: false,
+        );
+      }
+    }
+    return (
+      name: accountId == null ? '群成员' : '群成员 $accountId',
+      accountId: accountId,
+      isAi: false,
+    );
+  }
+
+  /// 一句话说明当前房间/加入状态。
+  String get _roomSentence {
+    if (_statusNotice != null) return '房间状态未读取成功；不会自动重试。';
+    if (_status == null) return '尚未读取房间状态。';
+    if (!_status!.active) return '暂无人在线。';
+    if (!_joined) return '你还没有加入；加入后才能说话。';
+    return '你在房间里。';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = JyPalette.of(context);
     final stream = widget.stream;
     final unbound = stream == null;
+    final pagePad = MediaQuery.sizeOf(context).width < 720
+        ? JySpace.pageNarrow
+        : JySpace.pageWide;
+    final speaker = _speaker;
     return Scaffold(
       appBar: AppBar(title: const Text('群语音房')),
-      // 单列滚动容器（非懒构建）：房间页内容有界，测试与可访问性都更直接。
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            if (unbound)
-              const JyBanner(
-                key: Key('voice-room-unbound'),
-                message: '未接入实时连接（VoiceRoomStream 未注入）：加入、说话与点名暂不可用。',
-                kind: JyBannerKind.info,
-              ),
-            if (widget.loadStatus == null)
-              const JyBanner(
-                key: Key('voice-room-status-unbound'),
-                message: '未注入房间状态读取：房间状态与参与者暂不可用。',
-                kind: JyBannerKind.info,
-              ),
-            if (_notice != null)
-              JyBanner(
-                key: const Key('voice-room-notice'),
-                message: _notice!,
-                kind: JyBannerKind.info,
-              ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '房间状态',
+      body: SafeArea(
+        child: SingleChildScrollView(
+          key: const Key('voice-room-page'),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            pagePad,
+            JySpace.lg,
+            pagePad,
+            JySpace.x5,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  if (_loadingStatus)
-                    const ListTile(title: Text('读取中…'))
-                  else if (_statusNotice != null)
-                    ListTile(
-                      key: const Key('voice-room-status-error'),
-                      title: Text(_statusNotice!),
-                    )
-                  else if (_status != null)
-                    Padding(
-                      key: _statusKey,
-                      padding: const EdgeInsets.all(JySpace.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            _status!.active ? '房间在线' : '房间已挂起（无人在线）',
-                            key: const Key('voice-room-active'),
-                            style: theme.textTheme.titleMedium,
+                  if (unbound)
+                    const JyBanner(
+                      key: Key('voice-room-unbound'),
+                      message: '未接入实时连接（VoiceRoomStream 未注入）：加入、说话与点名暂不可用。',
+                      kind: JyBannerKind.info,
+                    ),
+                  if (widget.loadStatus == null)
+                    const JyBanner(
+                      key: Key('voice-room-status-unbound'),
+                      message: '未注入房间状态读取：房间状态与参与者暂不可用。',
+                      kind: JyBannerKind.info,
+                    ),
+                  if (_notice != null)
+                    JyBanner(
+                      key: const Key('voice-room-notice'),
+                      message: _notice!,
+                      kind: JyBannerKind.info,
+                    ),
+                  if (unbound || widget.loadStatus == null || _notice != null)
+                    const SizedBox(height: JySpace.md),
+                  // 焦点：当前发言人（仅在真实播放时出现）或当前房间状态。
+                  if (speaker != null)
+                    _speakerFocus(context, palette, speaker)
+                  else
+                    _roomFocus(context, palette),
+                  const SizedBox(height: JySpace.md),
+                  _peopleSection(context, palette),
+                  _section(
+                    context,
+                    palette,
+                    title: '进出房间',
+                    description: _joined
+                        ? '已在房间内：按住下方按钮说一句话，松手发送。'
+                        : '未加入：加入后才能说话或点名。',
+                    children: <Widget>[
+                      _actionRow(
+                        context,
+                        label: '加入语音房',
+                        control: FilledButton(
+                          key: _joinKey,
+                          onPressed: unbound || _joined || _busy ? null : _join,
+                          child: const Text('加入'),
+                        ),
+                      ),
+                      _hairline(palette),
+                      _actionRow(
+                        context,
+                        label: '离开语音房',
+                        control: OutlinedButton(
+                          key: _leaveKey,
+                          onPressed: unbound || !_joined ? null : _leave,
+                          child: const Text('离开'),
+                        ),
+                      ),
+                      if (stream != null && !stream.isConnected && _joined)
+                        _noteRow(
+                          context,
+                          palette,
+                          key: _disconnectedKey,
+                          icon: Icons.link_off_rounded,
+                          text: '实时连接已断开；不会自动重连。',
+                        ),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    palette,
+                    title: '按住说话',
+                    description: widget.playAudio == null
+                        ? '未注入播放回调：收到语音只入列，不播放。'
+                        : '收到语音不会自动播放；请在“待播放音频”里手动播放。',
+                    children: <Widget>[
+                      Semantics(
+                        button: true,
+                        enabled: _canSpeak,
+                        label: '按住说话',
+                        child: GestureDetector(
+                          key: _pressKey,
+                          onTapDown: _canSpeak ? (_) => _startPress() : null,
+                          onTapUp: _canSpeak
+                              ? (_) => unawaited(_endPress())
+                              : null,
+                          onTapCancel: _canSpeak
+                              ? () => _recording = null
+                              : null,
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minHeight: JySpace.rowMinHeight + JySpace.lg,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: JySpace.lg,
+                              vertical: JySpace.lg,
+                            ),
+                            alignment: Alignment.center,
+                            decoration: ShapeDecoration(
+                              color: _canSpeak
+                                  ? palette.signalSoft
+                                  : palette.raised,
+                              shape: JyShapes.rounded(JyRadius.lg),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                Icon(
+                                  _canSpeak
+                                      ? Icons.mic_rounded
+                                      : Icons.mic_off_rounded,
+                                  color: _canSpeak
+                                      ? palette.onSignalSoft
+                                      : palette.text2,
+                                ),
+                                const SizedBox(width: JySpace.sm),
+                                Flexible(
+                                  child: Text(
+                                    _canSpeak
+                                        ? '按住说话（松手发送）'
+                                        : '按住说话（需先加入并注入采集回调）',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: _canSpeak
+                                          ? palette.onSignalSoft
+                                          : palette.text2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: JySpace.xs),
-                          Text('模式：按住说话（push-to-talk）'),
-                          Row(
+                        ),
+                      ),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    palette,
+                    title: '点名 AI 参与',
+                    description: '点名会请求人格化回复与固定音色语音；音频需手动播放。',
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.only(top: JySpace.md),
+                        child: TextField(
+                          key: _promptInputKey,
+                          controller: _promptController,
+                          enabled: stream != null && _joined,
+                          decoration: const InputDecoration(
+                            labelText: '提示词（1–200 字）',
+                            border: OutlineInputBorder(),
+                          ),
+                          onSubmitted: (_) => unawaited(_promptAi()),
+                        ),
+                      ),
+                      _actionRow(
+                        context,
+                        label: '点名',
+                        control: FilledButton(
+                          key: _promptSendKey,
+                          onPressed: stream == null || !_joined || _promptBusy
+                              ? null
+                              : () => unawaited(_promptAi()),
+                          child: Text(_promptBusy ? '点名中…' : '点名 AI'),
+                        ),
+                      ),
+                      if (_transcripts.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: JySpace.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              Expanded(
-                                child: Text(
-                                  'AI 旁听：${_listenEnabled ? '已开启' : '已关闭'}',
-                                  key: const Key('voice-room-listen'),
+                              Text(
+                                '转写',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: palette.text2,
                                 ),
                               ),
-                              if (widget.updateListenEnabled != null)
-                                Switch(
-                                  key: const Key('voice-room-listen-switch'),
-                                  value: _listenEnabled,
-                                  onChanged: _busy ? null : _toggleListen,
+                              const SizedBox(height: JySpace.xs),
+                              for (final line in _transcripts)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: JySpace.xs,
+                                  ),
+                                  child: Text(line),
                                 ),
                             ],
                           ),
-                          const SizedBox(height: JySpace.xs),
-                          Text(
-                            '参与者（${_participants.length}）',
-                            style: theme.textTheme.titleSmall,
+                        ),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    palette,
+                    title: '待播放音频',
+                    description: '本页绝不自动播放；每段都需手动点播放。',
+                    children: <Widget>[
+                      if (_queued.isEmpty)
+                        _emptyLine(context, palette, '暂无待播放语音')
+                      else
+                        for (var index = 0; index < _queued.length; index++)
+                          _queuedRow(context, palette, index),
+                    ],
+                  ),
+                  _section(
+                    context,
+                    palette,
+                    title: '文字伴聊（本地展示）',
+                    description: '文字伴聊由消息页承载；这里只做本机展示，不写消息历史。',
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.only(top: JySpace.md),
+                        child: TextField(
+                          key: _textInputKey,
+                          controller: _textController,
+                          decoration: const InputDecoration(
+                            labelText: '本地展示一句话（不发送）',
+                            border: OutlineInputBorder(),
                           ),
-                          for (final participant in _participants)
-                            Text(
-                              '${participant.displayName}'
-                              '${participant.muted ? '（已静音）' : ''}'
-                              ' · ${_joinedAt(participant.joinedAt)}',
-                            ),
-                        ],
-                      ),
-                    )
-                  else
-                    const ListTile(title: Text('尚未读取房间状态')),
-                ],
-              ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '进出房间',
-                footer: _joined
-                    ? '已在房间内：按住下方按钮说一句话，松手发送。'
-                    : '未加入：加入后才能说话或点名。',
-                children: <Widget>[
-                  ListTile(
-                    title: const Text('加入语音房'),
-                    trailing: FilledButton(
-                      key: _joinKey,
-                      onPressed: unbound || _joined || _busy ? null : _join,
-                      child: const Text('加入'),
-                    ),
-                  ),
-                  ListTile(
-                    title: const Text('离开语音房'),
-                    trailing: OutlinedButton(
-                      key: _leaveKey,
-                      onPressed: unbound || !_joined ? null : _leave,
-                      child: const Text('离开'),
-                    ),
-                  ),
-                  if (stream != null && !stream.isConnected && _joined)
-                    const ListTile(
-                      key: _disconnectedKey,
-                      title: Text('实时连接已断开；不会自动重连。'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '按住说话',
-                footer: widget.playAudio == null
-                    ? '未注入播放回调：收到语音只入列，不播放。'
-                    : '收到语音不会自动播放；请在“待播放音频”里手动播放。',
-                children: <Widget>[
-                  Semantics(
-                    button: true,
-                    enabled: _canSpeak,
-                    label: '按住说话',
-                    child: GestureDetector(
-                      key: _pressKey,
-                      onTapDown: _canSpeak ? (_) => _startPress() : null,
-                      onTapUp: _canSpeak ? (_) => unawaited(_endPress()) : null,
-                      onTapCancel: _canSpeak ? () => _recording = null : null,
-                      child: Container(
-                        margin: const EdgeInsets.all(JySpace.md),
-                        padding: const EdgeInsets.symmetric(
-                          vertical: JySpace.lg,
-                        ),
-                        alignment: Alignment.center,
-                        decoration: ShapeDecoration(
-                          color: _canSpeak
-                              ? palette.signalSoft
-                              : palette.raised,
-                          shape: JyShapes.rounded(JyRadius.md),
-                        ),
-                        child: Text(
-                          _canSpeak ? '按住说话（松手发送）' : '按住说话（需先加入并注入采集回调）',
-                          style: theme.textTheme.titleSmall,
+                          onSubmitted: (_) => _sendLocalText(),
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '点名 AI 参与',
-                footer: '点名会请求人格化回复与固定音色语音；音频需手动播放。',
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.all(JySpace.md),
-                    child: TextField(
-                      key: _promptInputKey,
-                      controller: _promptController,
-                      enabled: stream != null && _joined,
-                      decoration: const InputDecoration(
-                        labelText: '提示词（1–200 字）',
-                        border: OutlineInputBorder(),
-                      ),
-                      onSubmitted: (_) => unawaited(_promptAi()),
-                    ),
-                  ),
-                  ListTile(
-                    title: const Text('点名'),
-                    trailing: FilledButton(
-                      key: _promptSendKey,
-                      onPressed: stream == null || !_joined || _promptBusy
-                          ? null
-                          : () => unawaited(_promptAi()),
-                      child: Text(_promptBusy ? '点名中…' : '点名 AI'),
-                    ),
-                  ),
-                  if (_transcripts.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(JySpace.md),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text('转写', style: theme.textTheme.titleSmall),
-                          for (final line in _transcripts) Text(line),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '待播放音频',
-                footer: '本页绝不自动播放；每段都需手动点播放。',
-                children: <Widget>[
-                  if (_queued.isEmpty)
-                    const ListTile(title: Text('暂无待播放语音'))
-                  else
-                    for (var index = 0; index < _queued.length; index++)
-                      ListTile(
-                        key: Key('voice-room-audio-$index'),
-                        title: Text(_queued[index].label),
-                        subtitle: Text(_queued[index].mime),
-                        trailing: IconButton(
-                          key: Key('voice-room-play-$index'),
-                          tooltip: '播放这段语音',
-                          onPressed: widget.playAudio == null
-                              ? null
-                              : () => unawaited(_play(_queued[index])),
-                          icon: const Icon(Icons.play_arrow),
+                      _actionRow(
+                        context,
+                        label: '加入本地展示',
+                        control: TextButton(
+                          key: _textSendKey,
+                          onPressed: _sendLocalText,
+                          child: const Text('展示'),
                         ),
                       ),
+                      for (final line in _localTexts)
+                        Padding(
+                          padding: const EdgeInsets.only(top: JySpace.sm),
+                          child: Text(line),
+                        ),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: JySpace.md),
-              JyGroup(
-                header: '文字伴聊（本地展示）',
-                footer: '文字伴聊由消息页承载；这里只做本机展示，不写消息历史。',
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- 焦点与成员 -----------------------------------------------------------
+
+  Widget _speakerFocus(
+    BuildContext context,
+    JyPalette palette,
+    ({String name, String? accountId, bool isAi}) speaker,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('voice-room-focus'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: ShapeDecoration(
+                shape: CircleBorder(
+                  side: BorderSide(color: palette.signal, width: 2),
+                ),
+              ),
+              child: JyAvatar(
+                label: speaker.isAi ? 'AI' : speaker.name,
+                size: 60,
+                kind: speaker.isAi ? JyAvatarKind.ai : JyAvatarKind.person,
+              ),
+            ),
+            const SizedBox(width: JySpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.all(JySpace.md),
-                    child: TextField(
-                      key: _textInputKey,
-                      controller: _textController,
-                      decoration: const InputDecoration(
-                        labelText: '本地展示一句话（不发送）',
-                        border: OutlineInputBorder(),
+                  Text(
+                    speaker.name,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: palette.text1,
+                    ),
+                  ),
+                  Row(
+                    children: <Widget>[
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 16,
+                          color: palette.signal,
+                        ),
                       ),
-                      onSubmitted: (_) => _sendLocalText(),
-                    ),
+                      const SizedBox(width: JySpace.xs),
+                      Text(
+                        '正在说话',
+                        key: const Key('voice-room-speaking'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: palette.text2,
+                        ),
+                      ),
+                    ],
                   ),
-                  ListTile(
-                    title: const Text('加入本地展示'),
-                    trailing: TextButton(
-                      key: _textSendKey,
-                      onPressed: _sendLocalText,
-                      child: const Text('展示'),
-                    ),
-                  ),
-                  for (final line in _localTexts)
-                    ListTile(dense: true, title: Text(line)),
                 ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          '声音来自注入的播放通道；播放结束后回到静止状态。',
+          style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
+        ),
+        const SizedBox(height: JySpace.md),
+        _roomStatusBody(context, palette),
+      ],
+    );
+  }
+
+  Widget _roomFocus(BuildContext context, JyPalette palette) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('voice-room-focus'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '当前房间',
+          style: theme.textTheme.titleSmall?.copyWith(color: palette.text2),
+        ),
+        const SizedBox(height: JySpace.xs),
+        _roomStatusBody(context, palette),
+      ],
+    );
+  }
+
+  /// 真实房间状态（原有 Key/文案保持）；焦点里只放一个短句。
+  Widget _roomStatusBody(BuildContext context, JyPalette palette) {
+    final theme = Theme.of(context);
+    if (_loadingStatus) {
+      return Row(
+        children: <Widget>[
+          const SizedBox.square(
+            dimension: 18,
+            child: JyBusyIndicator(label: '正在读取房间状态'),
+          ),
+          const SizedBox(width: JySpace.sm),
+          Text('读取中…', style: theme.textTheme.bodyMedium),
+        ],
+      );
+    }
+    final statusNotice = _statusNotice;
+    if (statusNotice != null) {
+      return Container(
+        key: const Key('voice-room-status-error'),
+        decoration: ShapeDecoration(
+          color: palette.raised,
+          shape: JyShapes.rounded(JyRadius.md),
+        ),
+        padding: const EdgeInsets.all(JySpace.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ExcludeSemantics(
+              child: Icon(
+                Icons.error_outline_rounded,
+                size: 20,
+                color: palette.danger,
+              ),
+            ),
+            const SizedBox(width: JySpace.sm),
+            Expanded(
+              child: Text(
+                statusNotice,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: palette.text1,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final status = _status;
+    if (status == null) {
+      return Text(
+        '尚未读取房间状态',
+        style: theme.textTheme.bodyMedium?.copyWith(color: palette.text2),
+      );
+    }
+    final online = status.active;
+    return Column(
+      key: _statusKey,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: JyStatusDot(online: online),
+            ),
+            const SizedBox(width: JySpace.sm),
+            Expanded(
+              child: Text(
+                online ? '房间在线' : '房间已挂起（无人在线）',
+                key: const Key('voice-room-active'),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: palette.text1,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.xs),
+        Text(
+          _roomSentence,
+          style: theme.textTheme.bodyMedium?.copyWith(color: palette.text2),
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          '模式：按住说话（push-to-talk）',
+          style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
+        ),
+        const SizedBox(height: JySpace.sm),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'AI 旁听：${_listenEnabled ? '已开启' : '已关闭'}',
+                key: const Key('voice-room-listen'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: palette.text1,
+                ),
+              ),
+            ),
+            if (widget.updateListenEnabled != null)
+              Switch(
+                key: const Key('voice-room-listen-switch'),
+                value: _listenEnabled,
+                onChanged: _busy ? null : _toggleListen,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _peopleSection(BuildContext context, JyPalette palette) {
+    final theme = Theme.of(context);
+    final participants = _participants;
+    final empty = _status != null && participants.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const SizedBox(height: JySpace.lg),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '参与者（${participants.length}）',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: palette.text2,
+                ),
+              ),
+            ),
+            if (participants.isNotEmpty)
+              Text(
+                participants.any((item) => item.muted) ? '有成员静音' : '均可发言',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: palette.text3,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: JySpace.xs),
+        if (participants.isEmpty)
+          _emptyLine(
+            context,
+            palette,
+            empty ? '房间里还没有人；加入后可以说话或点名 AI。' : '暂无成员。',
+          )
+        else
+          for (var index = 0; index < participants.length; index++)
+            _memberRow(context, palette, participants[index]),
+      ],
+    );
+  }
+
+  Widget _memberRow(
+    BuildContext context,
+    JyPalette palette,
+    VoiceRoomParticipant participant,
+  ) {
+    final theme = Theme.of(context);
+    final speaking =
+        _playing != null &&
+        !_playing!.isAi &&
+        _playing!.fromAccountId == participant.accountId;
+    return Row(
+      key: Key('voice-room-member-${participant.accountId}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Container(
+            padding: const EdgeInsets.all(2),
+            decoration: ShapeDecoration(
+              shape: CircleBorder(
+                side: speaking
+                    ? BorderSide(color: palette.signal, width: 2)
+                    : BorderSide.none,
+              ),
+            ),
+            child: JyAvatar(label: participant.displayName, size: 44),
+          ),
+        ),
+        const SizedBox(width: JySpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                participant.displayName,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: palette.text1,
+                ),
+              ),
+              Text(
+                '${participant.muted ? '已静音 · ' : ''}'
+                '${speaking ? '正在说话 · ' : ''}'
+                '加入于 ${_joinedAt(participant.joinedAt)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: palette.text3,
+                  fontFeatures: JyTypography.tabularFigures,
+                ),
               ),
             ],
           ),
         ),
-      );
+      ],
+    );
+  }
+
+  // ---- 行与分组 -------------------------------------------------------------
+
+  Widget _section(
+    BuildContext context,
+    JyPalette palette, {
+    required String title,
+    String? description,
+    required List<Widget> children,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const SizedBox(height: JySpace.xl),
+        _hairline(palette),
+        const SizedBox(height: JySpace.lg),
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(color: palette.text1),
+          ),
+        ),
+        if (description != null) ...[
+          const SizedBox(height: JySpace.xs),
+          Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(color: palette.text2),
+          ),
+        ],
+        const SizedBox(height: JySpace.sm),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _hairline(JyPalette palette) =>
+      Divider(height: 1, thickness: 1, color: palette.hairline);
+
+  Widget _actionRow(
+    BuildContext context, {
+    required String label,
+    required Widget control,
+  }) {
+    final palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: palette.text1),
+            ),
+          ),
+          const SizedBox(width: JySpace.md),
+          control,
+        ],
+      ),
+    );
+  }
+
+  Widget _noteRow(
+    BuildContext context,
+    JyPalette palette, {
+    Key? key,
+    required IconData icon,
+    required String text,
+  }) {
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          ExcludeSemantics(child: Icon(icon, size: 18, color: palette.warning)),
+          const SizedBox(width: JySpace.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: palette.text2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyLine(BuildContext context, JyPalette palette, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: palette.text2),
+      ),
+    );
+  }
+
+  Widget _queuedRow(BuildContext context, JyPalette palette, int index) {
+    final theme = Theme.of(context);
+    final item = _queued[index];
+    final playing = identical(_playing, item);
+    return Padding(
+      key: Key('voice-room-audio-$index'),
+      padding: const EdgeInsets.symmetric(vertical: JySpace.sm),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: palette.raised,
+              shape: const CircleBorder(),
+            ),
+            child: Icon(
+              item.isAi
+                  ? Icons.smart_toy_outlined
+                  : Icons.record_voice_over_outlined,
+              size: 20,
+              color: palette.text2,
+            ),
+          ),
+          const SizedBox(width: JySpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  item.label,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: palette.text1,
+                  ),
+                ),
+                Text(
+                  playing ? '正在播放… · ${item.mime}' : item.mime,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.text3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: Key('voice-room-play-$index'),
+            tooltip: '播放这段语音',
+            onPressed: widget.playAudio == null || _playing != null
+                ? null
+                : () => unawaited(_play(item)),
+            icon: Icon(playing ? Icons.graphic_eq_rounded : Icons.play_arrow),
+          ),
+        ],
+      ),
+    );
   }
 }
