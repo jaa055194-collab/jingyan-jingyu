@@ -34,8 +34,7 @@ class _ChatModel extends TestShellModel {
   }
 }
 
-/// The canonical owner↔own-AI direct chat, so the header uses the light core
-/// and the AI reply carries the still ember mark.
+/// The canonical owner↔own-AI direct chat, so the header uses the light core.
 class _PartnerModel extends _ChatModel {
   _PartnerModel()
     : super(
@@ -390,8 +389,8 @@ void main() {
         expect(title.maxLines, 1);
         expect(title.style?.fontSize, 20);
         expect(find.byType(JyPresenceOrb), findsWidgets);
-        // The own-AI reply carries one still ember mark outside the bubble.
-        expect(find.byKey(const Key('message-ai-dot-reply')), findsOneWidget);
+        // The AI reply still renders as a normal message bubble.
+        expect(find.byKey(const Key('message-bubble-reply')), findsOneWidget);
         expect(
           tester.widget<Text>(find.byKey(const Key('chat-status'))).data,
           '已连接',

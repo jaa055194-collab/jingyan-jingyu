@@ -1862,9 +1862,6 @@ class _ChatPaneState extends State<ChatPane> {
     final textTheme = Theme.of(context).textTheme;
     final bool outgoing = message.outgoing;
     final bool recalled = message.recalled;
-    // 本人 AI 的回复在气泡左上一枚 ember 小点（语义=伙伴，不闪烁）。
-    final bool aiReply =
-        !outgoing && !recalled && (message.senderOwnedAi || env.partnerDirect);
     return _ChatMessageEntrance(
       animate: animate,
       staggerIndex: staggerIndex,
@@ -1935,18 +1932,7 @@ class _ChatPaneState extends State<ChatPane> {
                 alignment: outgoing
                     ? AlignmentDirectional.centerEnd
                     : AlignmentDirectional.centerStart,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    bubble,
-                    if (aiReply)
-                      PositionedDirectional(
-                        top: 3,
-                        start: -8,
-                        child: _AiPresenceDot(messageId: message.id),
-                      ),
-                  ],
-                ),
+                child: bubble,
               ),
               if (footer != null)
                 Align(
@@ -2338,28 +2324,6 @@ class _TimeCapsule extends StatelessWidget {
             color: palette.text3,
             fontFeatures: JyTypography.tabularFigures,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The companion mark on an own-AI reply: one still ember dot, no animation.
-class _AiPresenceDot extends StatelessWidget {
-  const _AiPresenceDot({required this.messageId});
-
-  final String messageId;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Container(
-        key: Key('message-ai-dot-$messageId'),
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(
-          color: JyPalette.of(context).ember,
-          shape: BoxShape.circle,
         ),
       ),
     );
