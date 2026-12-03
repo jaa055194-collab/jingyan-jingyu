@@ -18,6 +18,10 @@ import '../../ui/ui.dart';
 /// only when [acceptFriend]/[denyFriend] are wired; every action is
 /// user-triggered, refreshes the list afterwards and reports failures honestly.
 /// Outgoing requests require a known account ID and a separate confirmation.
+///
+/// v3 layout (spec 5.2): one focal contact, an open list of the others, and the
+/// matching action for the focal contact's real relation state. Account IDs and
+/// troubleshooting live in the focal details, not in the default reading order.
 class ContactsScreen extends StatefulWidget {
   const ContactsScreen({
     super.key,
@@ -49,8 +53,14 @@ class ContactsScreen extends StatefulWidget {
 }
 
 class _ContactsScreenState extends State<ContactsScreen> {
+  /// Content column cap on wide layouts; the page keeps one readable column.
+  static const double _contentMaxWidth = 720;
+
   final _account = TextEditingController();
   final _requestAccount = TextEditingController();
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
+  bool _searchOpen = false;
   bool _requestActive = false;
   bool _requestSending = false;
   String? _requestIdError;
@@ -66,8 +76,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
   bool _friendsActionFailed = false;
   String? _friendActionBusy;
 
-  /// Whether the deck of incoming requests is open; kept across reloads.
-  bool _requestsExpanded = false;
+  /// The contact the user explicitly picked. Null means the page follows the
+  /// default focus order: first incoming request, then the first friend.
+  String? _selectedAccountId;
+
+  /// Whether the focal contact's details (account ID, source) are open.
+  bool _detailsOpen = false;
 
   @override
   void initState() {
@@ -79,6 +93,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
   void dispose() {
     _account.dispose();
     _requestAccount.dispose();
+    _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -122,6 +138,15 @@ class _ContactsScreenState extends State<ContactsScreen> {
     FriendState.blocked => '已拉黑/被拉黑',
   };
 
+  /// One honest sentence about what the real relation state means.
+  static String _focusContext(FriendState state) => switch (state) {
+    FriendState.none => '你们还不是好友。',
+    FriendState.outgoingPending => '你已经发出好友请求，等对方确认；这不代表对方已经同意。',
+    FriendState.incomingPending => '对方想添加你为好友；接受后你们会成为好友。',
+    FriendState.friends => '你们已经是好友，可以在「聊天」里继续联系。',
+    FriendState.blocked => '你们目前互相屏蔽，不会收到对方的消息。',
+  };
+
   Future<void> _lookup() async {
     final lookup = widget.lookupState;
     final id = _account.text.trim();
@@ -156,6 +181,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
       setState(() {
         _friendActionBusy = null;
         _friendsMessage = null;
+        // The decision is settled: hand the focus back to the list context.
+        _selectedAccountId = null;
+        _detailsOpen = false;
       });
       await _loadFriends();
     } catch (error) {
@@ -331,184 +359,254 @@ class _ContactsScreenState extends State<ContactsScreen> {
     }
   }
 
-  Widget _sectionGap() => const SizedBox(height: JySpace.lg);
+  double get _pagePad => MediaQuery.sizeOf(context).width < 720
+      ? JySpace.pageNarrow
+      : JySpace.pageWide;
 
-  InputDecoration _pillInput(
-    BuildContext context, {
-    required String labelText,
-    String? errorText,
+  /// The focal contact: the explicit pick while it still exists, else the first
+  /// incoming request that still needs a decision. A friend-only list stays a
+  /// plain list until the user picks someone; after an accept/deny the focus
+  /// returns to the list context instead of jumping to another friend.
+  FriendContact? _focusedContact(List<FriendContact> friends) {
+    final selected = _selectedAccountId;
+    if (selected != null) {
+      for (final friend in friends) {
+        if (friend.accountId == selected) return friend;
+      }
+    }
+    for (final friend in friends) {
+      if (friend.state == FriendState.incomingPending) return friend;
+    }
+    return null;
+  }
+
+  void _select(FriendContact friend) {
+    final searching = _searchOpen;
+    if (!searching && _selectedAccountId == friend.accountId) return;
+    setState(() {
+      _selectedAccountId = friend.accountId;
+      _detailsOpen = false;
+      // Picking a search result returns to the normal page so the focal
+      // contact it just selected is visible.
+      if (_searchOpen) {
+        _searchOpen = false;
+        _search.clear();
+      }
+    });
+    // The focal card lives at the top: bring the one finite hand-over into
+    // view instead of leaving it above the scroll position.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final reduced = JyMotion.reducedOf(context);
+      final duration = reduced ? Duration.zero : JyDurations.standard;
+      unawaited(
+        _scroll.animateTo(0, duration: duration, curve: JyCurves.enter),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final query = _searchOpen ? _search.text.trim() : '';
+    final friends = _friends;
+    final hasList =
+        widget.loadFriends != null &&
+        !_loadingFriends &&
+        _friendsMessage == null &&
+        friends != null &&
+        friends.isNotEmpty;
+    final showFocal = hasList && query.isEmpty;
+    final focused = showFocal ? _focusedContact(friends) : null;
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          key: const Key('contacts-page'),
+          controller: _scroll,
+          padding: EdgeInsetsDirectional.fromSTEB(
+            _pagePad,
+            JySpace.lg,
+            _pagePad,
+            JySpace.x5,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Telegram-like order: the search entry sits above the list,
+                  // and the focal contact only takes over while a decision
+                  // (an incoming request) or an explicit pick exists.
+                  if (hasList) ...[
+                    _searchArea(context, palette),
+                    const SizedBox(height: JySpace.sm),
+                  ],
+                  if (focused != null) ...[
+                    JyEntrance(
+                      index: 0,
+                      child: _focalCard(context, palette, focused),
+                    ),
+                    const SizedBox(height: JySpace.lg),
+                  ],
+                  _friendsSection(context),
+                  if (widget.requestFriend != null)
+                    if (widget.requestContext?.call() case final scope?) ...[
+                      _requestForm(context, scope),
+                    ],
+                  if (widget.lookupState != null) _lookupForm(context),
+                  const SizedBox(height: JySpace.xxl),
+                  _liveNote(context, palette),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- focal contact -------------------------------------------------------
+
+  /// The page's only focal subject: the selected contact's avatar, name, real
+  /// relation and the matching next action. Only the avatar/name block changes
+  /// when the selection changes; the transition is one finite 220ms swap and
+  /// becomes instant with reduced motion.
+  Widget _focalCard(
+    BuildContext context,
+    JyPalette palette,
+    FriendContact friend,
+  ) {
+    final Widget card = _FocalContact(
+      key: ValueKey<String>('contacts-focal-${friend.accountId}'),
+      friend: friend,
+      title: _contactTitle(friend),
+      stateLabel: _label(friend.state),
+      contextLine: _focusContext(friend.state),
+      detailsOpen: _detailsOpen,
+      busy: _friendActionBusy != null || _requestActive,
+      canAccept: widget.acceptFriend != null,
+      canDeny: widget.denyFriend != null,
+      onAccept: () => _respondFriend(friend, accept: true),
+      onDeny: () => _respondFriend(friend, accept: false),
+      onToggleDetails: () => setState(() => _detailsOpen = !_detailsOpen),
+    );
+    final reduced = JyMotion.reducedOf(context);
+    return AnimatedSwitcher(
+      duration: reduced ? Duration.zero : JyDurations.standard,
+      reverseDuration: reduced
+          ? Duration.zero
+          : JyDurations.exit(JyDurations.standard),
+      switchInCurve: JyCurves.enter,
+      switchOutCurve: JyCurves.exitReverse,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.985, end: 1).animate(animation),
+          child: child,
+        ),
+      ),
+      child: card,
+    );
+  }
+
+  // ---- list ----------------------------------------------------------------
+
+  Widget _sectionHeader(
+    BuildContext context,
+    JyPalette palette,
+    String title, {
+    Key? key,
   }) {
-    final palette = JyPalette.of(context);
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(JyRadius.pill),
-          borderSide: BorderSide(color: color, width: width),
-        );
-    return InputDecoration(
-      labelText: labelText,
-      errorText: errorText,
-      border: border(palette.outline),
-      enabledBorder: border(palette.outline),
-      focusedBorder: border(palette.signal, 2),
-      errorBorder: border(palette.danger),
-      focusedErrorBorder: border(palette.danger, 2),
-      disabledBorder: border(palette.hairline),
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: JySpace.lg,
-        vertical: JySpace.md,
-      ),
-    );
-  }
-
-  Widget _resultStrip(BuildContext context, String text, bool ok) {
-    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
     return Semantics(
-      liveRegion: true,
-      child: Container(
-        decoration: ShapeDecoration(
-          color: ok ? palette.signalSoft : palette.dangerSoft,
-          shape: JyShapes.rounded(JyRadius.md),
+      container: true,
+      header: true,
+      child: Padding(
+        key: key,
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          0,
+          JySpace.lg,
+          0,
+          JySpace.xs,
         ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: JySpace.md,
-          vertical: JySpace.sm,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              ok
-                  ? Icons.check_circle_outline_rounded
-                  : Icons.error_outline_rounded,
-              size: 18,
-              color: ok ? palette.onSignalSoft : palette.onDangerSoft,
-            ),
-            const SizedBox(width: JySpace.sm),
-            Expanded(
-              child: Text(
-                text,
-                key: const Key('contacts-request-result'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: ok ? palette.onSignalSoft : palette.onDangerSoft,
-                ),
-              ),
-            ),
-          ],
+        child: Text(
+          title,
+          style: text.titleSmall?.copyWith(color: palette.text2),
         ),
       ),
     );
   }
 
-  Widget _requestForm(BuildContext context, Object scope) {
-    final palette = JyPalette.of(context);
-    final result = _requestResult;
-    final shown = result != null && result.scope == scope ? result : null;
-    return JySlab(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '发起好友请求',
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(color: palette.text1),
+  Widget _hairline(JyPalette palette) =>
+      Divider(height: 1, thickness: 1, color: palette.hairline);
+
+  Widget _searchArea(BuildContext context, JyPalette palette) {
+    final text = Theme.of(context).textTheme;
+    if (!_searchOpen) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: JyPressable(
+          borderRadius: BorderRadius.circular(JyRadius.md),
+          child: TextButton.icon(
+            key: const Key('contacts-search-open'),
+            onPressed: () => setState(() => _searchOpen = true),
+            icon: const Icon(Icons.search_rounded),
+            label: const Text('搜索联系人'),
           ),
-          const SizedBox(height: JySpace.sm),
-          Text(
-            '输入对方提供的账号 ID。请求需对方同意，不会自动开启聊天。',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: palette.text2),
-          ),
-          const SizedBox(height: JySpace.md),
-          TextField(
-            key: const Key('contacts-request-account'),
-            controller: _requestAccount,
-            enabled: !_requestActive,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: _pillInput(
-              context,
-              labelText: '对方的账号 ID',
-              errorText: _requestIdError,
+        ),
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: TextField(
+            key: const Key('contacts-search'),
+            controller: _search,
+            decoration: InputDecoration(
+              labelText: '搜索联系人',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清除搜索',
+                      onPressed: () => setState(_search.clear),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
             ),
-            onChanged: (_) => setState(() {
-              _requestIdError = null;
-              _requestResult = null;
-            }),
+            onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: JySpace.md),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: JyPressable(
-              borderRadius: BorderRadius.circular(JyRadius.md),
-              child: FilledButton(
-                key: const Key('contacts-request-review'),
-                onPressed: _requestActive || _friendActionBusy != null
-                    ? null
-                    : _reviewRequest,
-                child: Text(_requestSending ? '正在发送…' : '核对好友请求'),
-              ),
+        ),
+        const SizedBox(width: JySpace.sm),
+        Padding(
+          padding: const EdgeInsets.only(top: JySpace.xs),
+          child: JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: TextButton(
+              onPressed: () => setState(() {
+                _searchOpen = false;
+                _search.clear();
+              }),
+              child: Text('取消', style: text.labelLarge),
             ),
           ),
-          JySwitcher(
-            child: shown == null
-                ? const SizedBox.shrink(key: ValueKey('request-result-none'))
-                : Padding(
-                    key: const ValueKey('request-result-shown'),
-                    padding: const EdgeInsets.only(top: JySpace.md),
-                    child: _resultStrip(context, shown.text, shown.ok),
-                  ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _lookupForm(BuildContext context) {
-    final palette = JyPalette.of(context);
-    return JySlab(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            key: const Key('contacts-account-id'),
-            controller: _account,
-            decoration: _pillInput(context, labelText: '按账号 ID 查询关系'),
-          ),
-          const SizedBox(height: JySpace.md),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: JyPressable(
-              borderRadius: BorderRadius.circular(JyRadius.md),
-              child: FilledButton(
-                key: const Key('contacts-query'),
-                onPressed: _busy ? null : _lookup,
-                child: const Text('查询关系'),
-              ),
-            ),
-          ),
-          if (_result != null) ...[
-            const SizedBox(height: JySpace.sm),
-            Text(
-              _result!,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: palette.text2),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _friendRow(BuildContext context, FriendContact friend) {
-    final palette = JyPalette.of(context);
+  Widget _contactRow(
+    BuildContext context,
+    JyPalette palette,
+    FriendContact friend,
+  ) {
     final text = Theme.of(context).textTheme;
     return ListTile(
       key: Key('contacts-friend-${friend.accountId}'),
       minTileHeight: JySpace.rowMinHeight,
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: JySpace.lg,
-        vertical: JySpace.xs,
-      ),
+      contentPadding: EdgeInsets.zero,
       leading: JyAvatar(label: _contactTitle(friend)),
       title: Text(
         _contactTitle(friend),
@@ -516,120 +614,181 @@ class _ContactsScreenState extends State<ContactsScreen> {
       ),
       subtitle: Text(
         '${friend.accountId} · ${_label(friend.state)}',
-        style: text.bodyMedium?.copyWith(color: palette.text2),
+        style: text.bodySmall?.copyWith(color: palette.text2),
       ),
+      onTap: () => _select(friend),
     );
   }
 
-  Widget _requestCard(BuildContext context, FriendContact friend) {
-    final palette = JyPalette.of(context);
+  /// An incoming request row keeps its explicit accept/deny pair, even when it
+  /// is not the focal contact, so processing many requests never needs a detour.
+  Widget _requestRow(
+    BuildContext context,
+    JyPalette palette,
+    FriendContact friend,
+  ) {
+    final text = Theme.of(context).textTheme;
     final busy = _requestActive || _friendActionBusy != null;
-    return JySlab(
-      tone: JyTone.raised,
-      padding: const EdgeInsets.all(JySpace.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _friendRow(context, friend),
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: JySpace.sm,
-            overflowSpacing: JySpace.sm,
-            children: [
-              JyPressable(
-                borderRadius: BorderRadius.circular(JyRadius.md),
-                child: TextButton(
-                  key: Key('friend-deny-${friend.accountId}'),
-                  onPressed: !busy && widget.denyFriend != null
-                      ? () => _respondFriend(friend, accept: false)
-                      : null,
-                  child: const Text('拒绝'),
-                ),
-              ),
-              JyPressable(
-                borderRadius: BorderRadius.circular(JyRadius.md),
-                child: TextButton(
-                  key: Key('friend-accept-${friend.accountId}'),
-                  style: TextButton.styleFrom(
-                    backgroundColor: palette.signalSoft,
-                    foregroundColor: palette.onSignalSoft,
-                  ),
-                  onPressed: !busy && widget.acceptFriend != null
-                      ? () => _respondFriend(friend, accept: true)
-                      : null,
-                  child: const Text('接受'),
-                ),
-              ),
-            ],
+    final requestActions = OverflowBar(
+      alignment: MainAxisAlignment.end,
+      spacing: JySpace.sm,
+      overflowSpacing: JySpace.sm,
+      children: [
+        JyPressable(
+          borderRadius: BorderRadius.circular(JyRadius.md),
+          child: TextButton(
+            key: Key('friend-deny-${friend.accountId}'),
+            onPressed: !busy && widget.denyFriend != null
+                ? () => _respondFriend(friend, accept: false)
+                : null,
+            child: const Text('拒绝'),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _friendsList(BuildContext context) {
-    final friends = _friends!;
-    final pending = [
-      for (final f in friends)
-        if (f.state == FriendState.incomingPending) f,
-    ];
-    final mine = [
-      for (final f in friends)
-        if (f.state == FriendState.friends) f,
-    ];
-    final others = [
-      for (final f in friends)
-        if (f.state != FriendState.incomingPending &&
-            f.state != FriendState.friends)
-          f,
-    ];
-    final sections = <Widget>[];
-    if (pending.isNotEmpty) {
-      final cards = [for (final f in pending) _requestCard(context, f)];
-      sections.add(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const JySectionHeader(title: '好友申请'),
-            if (cards.length == 1)
-              cards.first
-            else
-              JyStackDeck(
-                summary: '${cards.length} 条好友申请',
-                expanded: _requestsExpanded,
-                onExpandedChanged: (open) =>
-                    setState(() => _requestsExpanded = open),
-                children: cards,
-              ),
-          ],
         ),
-      );
-    }
-    var entranceIndex = 0;
-    Widget group(String header, List<FriendContact> list) {
-      final rows = <Widget>[];
-      for (final f in list) {
-        rows.add(
-          JyEntrance(index: entranceIndex, child: _friendRow(context, f)),
-        );
-        entranceIndex++;
-      }
-      return JyGroup(header: header, children: rows);
-    }
-
-    if (mine.isNotEmpty) sections.add(group('我的好友', mine));
-    if (others.isNotEmpty) sections.add(group('其他关系', others));
+        JyPressable(
+          borderRadius: BorderRadius.circular(JyRadius.md),
+          child: TextButton(
+            key: Key('friend-accept-${friend.accountId}'),
+            style: TextButton.styleFrom(
+              backgroundColor: palette.signalSoft,
+              foregroundColor: palette.onSignalSoft,
+            ),
+            onPressed: !busy && widget.acceptFriend != null
+                ? () => _respondFriend(friend, accept: true)
+                : null,
+            child: const Text('接受'),
+          ),
+        ),
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final section in sections)
-          Padding(
-            padding: const EdgeInsets.only(bottom: JySpace.lg),
-            child: section,
+        ListTile(
+          key: Key('contacts-friend-${friend.accountId}'),
+          minTileHeight: JySpace.rowMinHeight,
+          contentPadding: EdgeInsets.zero,
+          leading: JyAvatar(label: _contactTitle(friend)),
+          title: Text(
+            _contactTitle(friend),
+            style: text.titleMedium?.copyWith(color: palette.text1),
           ),
+          subtitle: Text(
+            '${friend.accountId} · ${_label(friend.state)}',
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+          onTap: () => _select(friend),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: JySpace.xs),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 60),
+            child: requestActions,
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _friendsList(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final friends = _friends!;
+    final query = _searchOpen ? _search.text.trim().toLowerCase() : '';
+    final focused = query.isEmpty ? _focusedContact(friends) : null;
+    final focusId = focused?.accountId;
+
+    bool matches(FriendContact friend) {
+      if (query.isEmpty) return true;
+      return _contactTitle(friend).toLowerCase().contains(query) ||
+          friend.accountId.toLowerCase().contains(query);
+    }
+
+    final pending = [
+      for (final friend in friends)
+        if (friend.state == FriendState.incomingPending &&
+            friend.accountId != focusId)
+          friend,
+    ];
+    final mine = [
+      for (final friend in friends)
+        if (friend.state == FriendState.friends && friend.accountId != focusId)
+          friend,
+    ];
+    final others = [
+      for (final friend in friends)
+        if (friend.state != FriendState.friends &&
+            friend.state != FriendState.incomingPending &&
+            friend.accountId != focusId)
+          friend,
+    ];
+    final matched = [
+      for (final friend in friends)
+        if (matches(friend)) friend,
+    ];
+
+    final sections = <Widget>[];
+    void addGroup(
+      String title,
+      List<FriendContact> rows,
+      Widget Function(FriendContact) build,
+    ) {
+      if (rows.isEmpty) return;
+      sections.add(_sectionHeader(context, palette, title));
+      for (var index = 0; index < rows.length; index++) {
+        if (index > 0) sections.add(_hairline(palette));
+        sections.add(JyEntrance(index: index + 1, child: build(rows[index])));
+      }
+    }
+
+    if (query.isNotEmpty) {
+      if (matched.isEmpty) {
+        sections.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: JySpace.xl),
+            child: Text(
+              '没有匹配的联系人。',
+              key: const Key('contacts-search-empty'),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: palette.text2),
+            ),
+          ),
+        );
+      } else {
+        sections.add(_sectionHeader(context, palette, '搜索结果'));
+        for (var index = 0; index < matched.length; index++) {
+          if (index > 0) sections.add(_hairline(palette));
+          final friend = matched[index];
+          sections.add(
+            JyEntrance(
+              index: index + 1,
+              child: friend.state == FriendState.incomingPending
+                  ? _requestRow(context, palette, friend)
+                  : _contactRow(context, palette, friend),
+            ),
+          );
+        }
+      }
+    } else {
+      addGroup(
+        '好友申请',
+        pending,
+        (friend) => _requestRow(context, palette, friend),
+      );
+      addGroup('我的好友', mine, (friend) => _contactRow(context, palette, friend));
+      addGroup(
+        '其他关系',
+        others,
+        (friend) => _contactRow(context, palette, friend),
+      );
+      if (sections.isEmpty) {
+        sections.add(_sectionHeader(context, palette, '联系人'));
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final section in sections) section],
     );
   }
 
@@ -680,6 +839,201 @@ class _ContactsScreenState extends State<ContactsScreen> {
     return JySwitcher(child: body);
   }
 
+  // ---- tools ---------------------------------------------------------------
+
+  Widget _section(
+    BuildContext context, {
+    required String title,
+    String? description,
+    required List<Widget> children,
+  }) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: JySpace.xxl),
+        _hairline(palette),
+        const SizedBox(height: JySpace.lg),
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            title,
+            style: text.titleLarge?.copyWith(color: palette.text1),
+          ),
+        ),
+        if (description != null) ...[
+          const SizedBox(height: JySpace.xs),
+          Text(
+            description,
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+        ],
+        const SizedBox(height: JySpace.md),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _liveNote(BuildContext context, JyPalette palette) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: ExcludeSemantics(
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: palette.text3,
+            ),
+          ),
+        ),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            widget.requestFriend == null
+                ? '数据来自宿主实时读取；仅显式点击「接受/拒绝」处理好友邀请，其余只读。'
+                : '数据来自宿主实时读取；可接受或拒绝来信，也可核对账号 ID 后确认发送好友请求。',
+            key: const Key('contacts-live-note'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text3),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _resultStrip(BuildContext context, String text, bool ok) {
+    final palette = JyPalette.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        decoration: ShapeDecoration(
+          color: ok ? palette.signalSoft : palette.dangerSoft,
+          shape: JyShapes.rounded(JyRadius.md),
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JySpace.md,
+          vertical: JySpace.sm,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              ok
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.error_outline_rounded,
+              size: 18,
+              color: ok ? palette.onSignalSoft : palette.onDangerSoft,
+            ),
+            const SizedBox(width: JySpace.sm),
+            Expanded(
+              child: Text(
+                text,
+                key: const Key('contacts-request-result'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: ok ? palette.onSignalSoft : palette.onDangerSoft,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _requestForm(BuildContext context, Object scope) {
+    final result = _requestResult;
+    final shown = result != null && result.scope == scope ? result : null;
+    return _section(
+      context,
+      title: '发起好友请求',
+      description: '输入对方提供的账号 ID。请求需对方同意，不会自动开启聊天。',
+      children: [
+        TextField(
+          key: const Key('contacts-request-account'),
+          controller: _requestAccount,
+          enabled: !_requestActive,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: '对方的账号 ID',
+            errorText: _requestIdError,
+          ),
+          onChanged: (_) => setState(() {
+            _requestIdError = null;
+            _requestResult = null;
+          }),
+        ),
+        const SizedBox(height: JySpace.md),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: FilledButton(
+              key: const Key('contacts-request-review'),
+              onPressed: _requestActive || _friendActionBusy != null
+                  ? null
+                  : _reviewRequest,
+              child: Text(_requestSending ? '正在发送…' : '核对好友请求'),
+            ),
+          ),
+        ),
+        JySwitcher(
+          child: shown == null
+              ? const SizedBox.shrink(key: ValueKey('request-result-none'))
+              : Padding(
+                  key: const ValueKey('request-result-shown'),
+                  padding: const EdgeInsets.only(top: JySpace.md),
+                  child: _resultStrip(context, shown.text, shown.ok),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _lookupForm(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return _section(
+      context,
+      title: '查询关系',
+      description: '按对方提供的账号 ID 查看当前关系；只读，不修改好友关系。',
+      children: [
+        TextField(
+          key: const Key('contacts-account-id'),
+          controller: _account,
+          decoration: const InputDecoration(labelText: '按账号 ID 查询关系'),
+        ),
+        const SizedBox(height: JySpace.md),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: FilledButton(
+              key: const Key('contacts-query'),
+              onPressed: _busy ? null : _lookup,
+              child: const Text('查询关系'),
+            ),
+          ),
+        ),
+        if (_result != null) ...[
+          const SizedBox(height: JySpace.sm),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _result!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: palette.text2),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   // Account names may contain controls per the host contract. Only the
   // rendered label changes; the DTO and account ID are kept intact.
   static final _displayControls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
@@ -688,70 +1042,170 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final display = friend.displayName.replaceAll(_displayControls, ' ');
     return display.trim().isEmpty ? friend.accountId : display;
   }
+}
+
+/// The focal contact block: the page's only strong subject. [ListTile] keeps the
+/// row semantics and the `contacts-friend-<id>` key that existing tests use.
+class _FocalContact extends StatelessWidget {
+  const _FocalContact({
+    super.key,
+    required this.friend,
+    required this.title,
+    required this.stateLabel,
+    required this.contextLine,
+    required this.detailsOpen,
+    required this.busy,
+    required this.canAccept,
+    required this.canDeny,
+    required this.onAccept,
+    required this.onDeny,
+    required this.onToggleDetails,
+  });
+
+  final FriendContact friend;
+  final String title;
+  final String stateLabel;
+  final String contextLine;
+  final bool detailsOpen;
+  final bool busy;
+  final bool canAccept;
+  final bool canDeny;
+  final VoidCallback onAccept;
+  final VoidCallback onDeny;
+  final VoidCallback onToggleDetails;
+
+  bool get _pending => friend.state == FriendState.incomingPending;
 
   @override
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
-    final width = MediaQuery.sizeOf(context).width;
-    final pagePad = width < 720 ? JySpace.pageNarrow : JySpace.pageWide;
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: pagePad,
-                  vertical: JySpace.lg,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: JySpace.lg),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 1),
-                            child: Icon(
-                              Icons.info_outline_rounded,
-                              size: 16,
-                              color: palette.text3,
-                            ),
-                          ),
-                          const SizedBox(width: JySpace.sm),
-                          Expanded(
-                            child: Text(
-                              widget.requestFriend == null
-                                  ? '数据来自宿主实时读取；仅显式点击「接受/拒绝」处理好友邀请，其余只读。'
-                                  : '数据来自宿主实时读取；可接受或拒绝来信，也可核对账号 ID 后确认发送好友请求。',
-                              key: const Key('contacts-live-note'),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: palette.text3),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _friendsSection(context),
-                    if (widget.requestFriend != null)
-                      if (widget.requestContext?.call() case final scope?) ...[
-                        _sectionGap(),
-                        _requestForm(context, scope),
-                      ],
-                    if (widget.lookupState != null) ...[
-                      _sectionGap(),
-                      _lookupForm(context),
-                    ],
-                  ],
-                ),
-              ),
+    final text = Theme.of(context).textTheme;
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          key: Key('contacts-friend-${friend.accountId}'),
+          minTileHeight: 64,
+          contentPadding: EdgeInsets.zero,
+          leading: JyAvatar(label: title, size: 48),
+          title: Text(
+            title,
+            style: text.titleLarge?.copyWith(color: palette.text1),
+          ),
+          subtitle: Text(
+            stateLabel,
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+        ),
+        Text(
+          contextLine,
+          key: const Key('contacts-focal-context'),
+          style: text.bodySmall?.copyWith(color: palette.text2),
+        ),
+        JyExpand(
+          expanded: detailsOpen,
+          child: Padding(
+            padding: const EdgeInsets.only(top: JySpace.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _detailLine(context, '账号 ID', friend.accountId, tabular: true),
+                _detailLine(context, '关系状态', stateLabel),
+                _detailLine(context, '本页数据', '打开本页时从宿主实时读取，不缓存联系人。'),
+              ],
             ),
           ),
         ),
+      ],
+    );
+
+    final actions = _pending
+        ? OverflowBar(
+            alignment: MainAxisAlignment.end,
+            spacing: JySpace.sm,
+            overflowSpacing: JySpace.sm,
+            children: [
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: TextButton(
+                  key: Key('friend-deny-${friend.accountId}'),
+                  onPressed: !busy && canDeny ? onDeny : null,
+                  child: const Text('拒绝'),
+                ),
+              ),
+              JyPressable(
+                borderRadius: BorderRadius.circular(JyRadius.md),
+                child: TextButton(
+                  key: Key('friend-accept-${friend.accountId}'),
+                  style: TextButton.styleFrom(
+                    backgroundColor: palette.signalSoft,
+                    foregroundColor: palette.onSignalSoft,
+                  ),
+                  onPressed: !busy && canAccept ? onAccept : null,
+                  child: const Text('接受'),
+                ),
+              ),
+            ],
+          )
+        : Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: JyPressable(
+              borderRadius: BorderRadius.circular(JyRadius.md),
+              child: TextButton.icon(
+                key: const Key('contacts-focus-details'),
+                onPressed: onToggleDetails,
+                icon: Icon(
+                  detailsOpen
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                ),
+                label: Text(
+                  friend.state == FriendState.outgoingPending ? '查看邀请' : '查看详情',
+                ),
+              ),
+            ),
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        info,
+        const SizedBox(height: JySpace.sm),
+        actions,
+      ],
+    );
+  }
+
+  Widget _detailLine(
+    BuildContext context,
+    String label,
+    String value, {
+    bool tabular = false,
+  }) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: JySpace.xs),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$label：',
+              style: text.bodySmall?.copyWith(color: palette.text3),
+            ),
+            TextSpan(
+              text: value,
+              style: text.bodySmall?.copyWith(
+                color: palette.text2,
+                fontFeatures: tabular ? JyTypography.tabularFigures : null,
+              ),
+            ),
+          ],
+        ),
+        style: text.bodySmall?.copyWith(color: palette.text2),
       ),
     );
   }
