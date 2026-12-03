@@ -137,8 +137,9 @@ Future<void> _chat(
   GlobalKey<NavigatorState>? navigator,
 }) async {
   // Tall enough that every fixture row is built and hittable; a reversed lazy
-  // list would otherwise only build the newest rows.
-  tester.view.physicalSize = const Size(420, 2000);
+  // list would otherwise only build the newest rows. The v3 bubble cap (80% of
+  // the pane width) makes the long fixture row taller, so the viewport grew.
+  tester.view.physicalSize = const Size(420, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
