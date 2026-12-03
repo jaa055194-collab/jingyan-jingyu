@@ -169,4 +169,142 @@ void main() {
     );
     expect(find.byKey(const Key('world-open-setup')), findsNothing);
   });
+
+  testWidgets('world focal block carries the real setup state once', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(model: model, onOpenSetup: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final titleFinder = find.byKey(const Key('world-title'));
+    final title = tester.widget<Text>(titleFinder);
+    final theme = Theme.of(tester.element(titleFinder));
+    // The page has one focal title, in the focal-title style role.
+    expect(title.style?.fontSize, theme.textTheme.displaySmall?.fontSize);
+    expect(find.text('世界与形象'), findsOneWidget);
+    expect(find.byKey(const Key('world-setup-status')), findsOneWidget);
+    expect(find.text('未设置'), findsOneWidget);
+    expect(find.text('设置形象与房间（可选）'), findsOneWidget);
+    // Open sections, not a wall of equal white cards.
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(SingleChildScrollView), findsWidgets);
+  });
+
+  testWidgets('done world setup reads as a quiet summary', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model(onboarded: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(model: model, onOpenSetup: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('world-setup-status')), findsOneWidget);
+    expect(find.text('已设置'), findsOneWidget);
+    expect(find.text('形象与房间已设置。'), findsOneWidget);
+    expect(find.byKey(const Key('world-open-setup')), findsNothing);
+  });
+
+  testWidgets('world entrance is finite and stops on its own', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(model: model, onOpenSetup: () {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('world renders without entrance under reduced motion', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+            body: WorldScreen(model: model, onOpenSetup: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('世界与形象'), findsOneWidget);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('world page holds at 200% text scale on a phone', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: WorldScreen(model: model, onOpenSetup: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('设置形象与房间（可选）'));
+    expect(find.text('设置形象与房间（可选）'), findsOneWidget);
+  });
+
+  testWidgets('villa section states its real sync status', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 4000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _Model();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(
+            model: model,
+            onOpenSetup: () {},
+            onSaveVilla: ({required String style, String? mainColor}) async {},
+            villa: const WorldVillaSummary(style: 'forest', pendingSync: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('world-villa-status')), findsOneWidget);
+    expect(find.text('待同步'), findsOneWidget);
+    expect(find.textContaining('当前布局：森林木屋'), findsOneWidget);
+  });
 }

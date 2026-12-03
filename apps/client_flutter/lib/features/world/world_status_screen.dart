@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
+import '../../ui/ui.dart';
+import 'world_pill.dart';
 
 /// Honest, read-only status of one host world. No 3D rendering, no model bytes,
 /// no paths and no secrets are shown; every section is reported independently.
@@ -29,6 +31,11 @@ class WorldStatusSnapshot {
 /// default space is invented. Avatars are fetched independently of the space.
 /// A failed/malformed section is reported as missing/denied/unknown without
 /// leaking transport details and without blocking the other sections.
+///
+/// v3 layout: the explanation and the query stay together as one clear
+/// read-only tool group; each section is an open block under a hairline with
+/// its own status capsule (colour plus the status word). Reading shows only
+/// the real progress; switching results does not replay an entrance.
 class WorldStatusScreen extends StatefulWidget {
   const WorldStatusScreen({
     super.key,
@@ -196,68 +203,209 @@ class _WorldStatusScreenState extends State<WorldStatusScreen> {
     }
   }
 
+  double _pagePad(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 720
+      ? JySpace.pageNarrow
+      : JySpace.pageWide;
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          '只读世界状态：展示宿主已返回的安全元数据；不做 3D 渲染、不读取模型字节、文件路径或任何密钥。'
-          '世界布局与在场按空间查询，需显式填写空间标识；未找到/无权限/未知均如实标注，未知≠错误。',
-          key: Key('world-help'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('world-space-id'),
-          controller: _space,
-          decoration: const InputDecoration(
-            labelText: '空间标识（需显式填写）',
-            helperText: '留空则不读取世界布局/在场（形象仍按当前账号读取）；不填不做默认推断',
-          ),
-          onSubmitted: (_) => _load(),
-        ),
-        if (widget.load != null && !_loading && _space.text.trim().isEmpty)
-          const Padding(
-            key: Key('world-space-unconfigured'),
-            padding: EdgeInsets.only(top: 4),
-            child: Text('未填写空间标识：布局/在场为空不读取，形象仍按当前账号读取。未知≠错误，不代表未配置。'),
-          ),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
-            key: const Key('world-status-refresh'),
-            onPressed: _loading || widget.load == null ? null : _load,
-            child: Text(_loading ? '加载中…' : '刷新/加载'),
-          ),
-        ),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-        if (_unknown)
-          Padding(
-            key: const Key('world-status-unknown'),
-            padding: const EdgeInsets.only(top: 8),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('状态未知（未知≠错误）：未连接宿主或读取失败；不会自动重试。'),
-                SizedBox(height: 4),
-                Text('未知不代表已配置，也不代表未配置；这不是错误，也不是权限判定。'),
-              ],
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final WorldStatusSnapshot? snapshot = _snapshot;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: SafeArea(
+        // Top-aligned, full-height scroll area: a short page starts right
+        // under the app bar instead of floating in the middle of the body.
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            // A plain scroll view: every section is built, so the honest
+            // per-section status stays findable on any viewport (the page is
+            // still a normal scrollable page).
+            child: SingleChildScrollView(
+              key: const Key('world-status-page'),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                _pagePad(context),
+                JySpace.lg,
+                _pagePad(context),
+                JySpace.xl,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _helpNote(palette, text),
+                  const SizedBox(height: JySpace.xxl),
+                  _queryArea(palette, text),
+                  if (_loading)
+                    Padding(
+                      key: const Key('world-status-loading'),
+                      padding: const EdgeInsets.symmetric(vertical: JySpace.xl),
+                      child: Center(child: JyBusyIndicator(label: '正在读取世界状态')),
+                    ),
+                  if (_unknown)
+                    Padding(
+                      padding: const EdgeInsets.only(top: JySpace.lg),
+                      child: JySlab(
+                        key: const Key('world-status-unknown'),
+                        tone: JyTone.raised,
+                        radius: JyRadius.md,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            ExcludeSemantics(
+                              child: Icon(
+                                Icons.help_outline_rounded,
+                                size: 20,
+                                color: palette.text2,
+                              ),
+                            ),
+                            const SizedBox(width: JySpace.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    '状态未知（未知≠错误）：未连接宿主或读取失败；不会自动重试。',
+                                    style: text.bodyMedium?.copyWith(
+                                      color: palette.text1,
+                                    ),
+                                  ),
+                                  const SizedBox(height: JySpace.xs),
+                                  Text(
+                                    '未知不代表已配置，也不代表未配置；这不是错误，也不是权限判定。',
+                                    style: text.bodyMedium?.copyWith(
+                                      color: palette.text2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (snapshot != null)
+                    for (final section in snapshot.sections)
+                      _SectionView(section: section),
+                  const SizedBox(height: JySpace.md),
+                ],
+              ),
             ),
           ),
-        if (_snapshot case final snapshot?)
-          for (final section in snapshot.sections) _SectionCard(section),
+        ),
+      ),
+    );
+  }
+
+  /// The read-only explanation. One text, so screen readers read it in order.
+  Widget _helpNote(JyPalette palette, TextTheme text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: ExcludeSemantics(
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: palette.text3,
+            ),
+          ),
+        ),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            '只读世界状态：展示宿主已返回的安全元数据；不做 3D 渲染、不读取模型字节、文件路径或任何密钥。'
+            '世界布局与在场按空间查询，需显式填写空间标识；未找到/无权限/未知均如实标注，未知≠错误。',
+            key: const Key('world-help'),
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+        ),
       ],
-    ),
-  );
+    );
+  }
+
+  /// The query tool group: the explanation above it, the field, the honest
+  /// empty-space hint and the refresh action. Everything stays disabled while
+  /// a read is in flight, and no default space is invented.
+  Widget _queryArea(JyPalette palette, TextTheme text) {
+    final bool canRefresh = widget.load != null && !_loading;
+    return JySlab(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.manage_search_rounded,
+                  size: 20,
+                  color: palette.text2,
+                ),
+              ),
+              const SizedBox(width: JySpace.sm),
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(
+                    '只读检查',
+                    style: text.titleMedium?.copyWith(color: palette.text1),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: JySpace.md),
+          TextField(
+            key: const Key('world-space-id'),
+            controller: _space,
+            decoration: const InputDecoration(
+              labelText: '空间标识（需显式填写）',
+              helperText: '留空则不读取世界布局/在场（形象仍按当前账号读取）；不填不做默认推断',
+              // The helper carries honest scope text; wrap it instead of
+              // cutting it at a large text scale.
+              helperMaxLines: 4,
+            ),
+            onSubmitted: (_) => _load(),
+          ),
+          if (widget.load != null && !_loading && _space.text.trim().isEmpty)
+            Padding(
+              key: const Key('world-space-unconfigured'),
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                '未填写空间标识：布局/在场为空不读取，形象仍按当前账号读取。未知≠错误，不代表未配置。',
+                style: text.bodySmall?.copyWith(color: palette.text2),
+              ),
+            ),
+          const SizedBox(height: JySpace.sm),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: JyPressable(
+              borderRadius: BorderRadius.circular(JyRadius.md),
+              enabled: canRefresh,
+              child: TextButton.icon(
+                key: const Key('world-status-refresh'),
+                onPressed: canRefresh ? _load : null,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(_loading ? '加载中…' : '刷新/加载'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _SectionCard extends StatelessWidget {
-  const _SectionCard(this.section);
+/// One read-only section: a hairline, the section title and its status capsule
+/// on one row (the capsule moves below the title when the text scale does not
+/// fit), then every returned line on its own row.
+class _SectionView extends StatelessWidget {
+  const _SectionView({required this.section});
 
   final WorldSection section;
 
@@ -269,30 +417,113 @@ class _SectionCard extends StatelessWidget {
     WorldReadStatus.unconfigured => '未指定',
   };
 
-  @override
-  Widget build(BuildContext context) => Card(
-    key: Key('world-section-${section.title}'),
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  section.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Text(_label(section.status)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final line in section.lines) Text(line),
-        ],
+  /// The capsule for the section state. Colour is a soft semantic tint, the
+  /// icon carries the semantic colour and the label keeps the text colour, so
+  /// the state never depends on colour alone.
+  WorldPill _pill(JyPalette palette) {
+    final String label = _label(section.status);
+    return switch (section.status) {
+      WorldReadStatus.present => WorldPill(
+        key: Key('world-section-pill-${section.title}'),
+        label: label,
+        icon: Icons.check_circle_outline_rounded,
+        foreground: palette.text1,
+        iconColor: palette.success,
+        background: palette.success.withValues(alpha: 0.14),
+        semanticLabel: '状态：$label',
       ),
-    ),
-  );
+      WorldReadStatus.missing => WorldPill(
+        key: Key('world-section-pill-${section.title}'),
+        label: label,
+        icon: Icons.search_off_rounded,
+        foreground: palette.text2,
+        background: palette.raised,
+        semanticLabel: '状态：$label',
+      ),
+      WorldReadStatus.denied => WorldPill(
+        key: Key('world-section-pill-${section.title}'),
+        label: label,
+        icon: Icons.lock_outline_rounded,
+        foreground: palette.text1,
+        iconColor: palette.warning,
+        background: palette.warning.withValues(alpha: 0.16),
+        semanticLabel: '状态：$label',
+      ),
+      WorldReadStatus.unknown => WorldPill(
+        key: Key('world-section-pill-${section.title}'),
+        label: label,
+        icon: Icons.help_outline_rounded,
+        foreground: palette.text2,
+        background: palette.raised,
+        semanticLabel: '状态：$label',
+      ),
+      WorldReadStatus.unconfigured => WorldPill(
+        key: Key('world-section-pill-${section.title}'),
+        label: label,
+        icon: Icons.remove_rounded,
+        foreground: palette.text3,
+        background: palette.raised,
+        semanticLabel: '状态：$label',
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Column(
+      key: Key('world-section-${section.title}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const SizedBox(height: JySpace.xxl),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+        const SizedBox(height: JySpace.lg),
+        // The title wraps; the capsule drops below it only when the row cannot
+        // fit, which keeps both readable at the largest text scale.
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final Widget title = Semantics(
+              container: true,
+              header: true,
+              child: Text(
+                section.title,
+                style: text.titleMedium?.copyWith(color: palette.text1),
+              ),
+            );
+            final WorldPill pill = _pill(palette);
+            // Half of the row at most for the title: the capsule keeps its
+            // intrinsic width and drops below the title when both do not fit.
+            final double titleMaxWidth = constraints.maxWidth > 240
+                ? constraints.maxWidth - 140
+                : constraints.maxWidth;
+            return Wrap(
+              spacing: JySpace.sm,
+              runSpacing: JySpace.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: titleMaxWidth),
+                  child: title,
+                ),
+                pill,
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: JySpace.sm),
+        for (final line in section.lines)
+          Padding(
+            padding: const EdgeInsets.only(bottom: JySpace.xs + 2),
+            child: Text(
+              line,
+              style: text.bodyMedium?.copyWith(
+                color: palette.text2,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
