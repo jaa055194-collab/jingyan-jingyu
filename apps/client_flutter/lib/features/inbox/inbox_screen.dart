@@ -34,6 +34,10 @@ class _RowOutcome {
 /// confirmation is open or the write is in flight, both the pending
 /// confirmation and the late result are discarded — the screen never claims a
 /// stale success. All other notification kinds stay read-only.
+///
+/// v3 layout (spec 5.4): the first invitation that still needs a decision is the
+/// only focal proposal (who, why, impact, the two actions); the rest stay in an
+/// open grouped list; settled rows move to history instead of taking the focus.
 class InboxScreen extends StatefulWidget {
   const InboxScreen({
     super.key,
@@ -65,13 +69,26 @@ class InboxScreen extends StatefulWidget {
 }
 
 class _InboxScreenState extends State<InboxScreen> {
+  /// Content column cap on wide layouts; the list stays one readable column.
+  static const double _contentMaxWidth = 760;
+
   List<NotificationItem>? _items;
   bool _loading = false;
   String? _message;
   final _outcomes = <String, _RowOutcome>{};
-  final _expandedKinds = <String, bool>{};
   String? _busyRefId;
   bool get _refreshBlocked => _loading || _busyRefId != null;
+
+  /// The one proposal that still needs a decision: the first pending friend
+  /// request that may actually be acted on. Everything else is list/history.
+  NotificationItem? get _decision {
+    final items = _items;
+    if (items == null) return null;
+    for (final item in items) {
+      if (_actionable(item)) return item;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -253,33 +270,39 @@ class _InboxScreenState extends State<InboxScreen> {
         ),
       );
     }
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            _pagePad,
-            JySpace.sm,
-            _pagePad,
-            0,
-          ),
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: JyPressable(
-              borderRadius: BorderRadius.circular(JyRadius.md),
-              child: TextButton.icon(
-                key: const Key('inbox-refresh'),
-                onPressed: _refreshBlocked ? null : _load,
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  color: _refreshBlocked ? palette.text3 : null,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                _pagePad,
+                JySpace.sm,
+                _pagePad,
+                0,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: JyPressable(
+                  borderRadius: BorderRadius.circular(JyRadius.md),
+                  child: TextButton.icon(
+                    key: const Key('inbox-refresh'),
+                    onPressed: _refreshBlocked ? null : _load,
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      color: _refreshBlocked ? palette.text3 : null,
+                    ),
+                    label: Text(_message == null ? '刷新收件箱' : '重试读取'),
+                  ),
                 ),
-                label: Text(_message == null ? '刷新收件箱' : '重试读取'),
               ),
             ),
-          ),
+            Expanded(child: _connectedBody()),
+          ],
         ),
-        Expanded(child: _connectedBody()),
-      ],
+      ),
     );
   }
 
@@ -326,9 +349,50 @@ class _InboxScreenState extends State<InboxScreen> {
     return groups;
   }
 
+  String _kindLabel(String kind) => switch (kind) {
+    'friendRequest' => '好友邀请',
+    _ => '其他通知',
+  };
+
+  Widget _sectionTitle(String label, {Key? key}) {
+    final palette = JyPalette.of(context);
+    return Semantics(
+      container: true,
+      header: true,
+      child: Padding(
+        key: key,
+        padding: EdgeInsetsDirectional.fromSTEB(
+          _pagePad,
+          JySpace.xl,
+          _pagePad,
+          JySpace.xs,
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(color: palette.text2),
+        ),
+      ),
+    );
+  }
+
+  Widget _hairline(JyPalette palette) =>
+      Divider(height: 1, thickness: 1, color: palette.hairline);
+
   Widget _list() {
     final items = _items ?? const <NotificationItem>[];
+    final palette = JyPalette.of(context);
     final children = <Widget>[];
+    final decision = _decision;
+    final settled = [
+      for (final item in items)
+        if (_outcomes.containsKey(item.refId)) item,
+    ];
+    final rest = [
+      for (final item in items)
+        if (!identical(item, decision) && !_outcomes.containsKey(item.refId))
+          item,
+    ];
     if (items.isEmpty) {
       children.add(
         const StatusPanel(
@@ -338,31 +402,68 @@ class _InboxScreenState extends State<InboxScreen> {
         ),
       );
     } else {
-      var index = 0;
-      _grouped(items).forEach((kind, group) {
-        final cards = <Widget>[
-          for (final item in group)
-            JyEntrance(index: index++, child: _card(item)),
-        ];
+      if (decision != null) {
         children.add(
-          cards.length == 1
-              ? cards.first
-              : JyStackDeck(
-                  summary: kind == 'friendRequest'
-                      ? '${cards.length} 条好友邀请'
-                      : '${cards.length} 条同类通知',
-                  expanded: _expandedKinds[kind] ?? false,
-                  onExpandedChanged: (open) =>
-                      setState(() => _expandedKinds[kind] = open),
-                  children: cards,
-                ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: _pagePad),
+            child: _focusCard(decision),
+          ),
         );
-        children.add(const SizedBox(height: JySpace.md));
-      });
+      }
+      if (rest.isNotEmpty) {
+        children.add(_sectionTitle(decision == null ? '待处理' : '其余待处理'));
+        var first = true;
+        _grouped(rest).forEach((kind, group) {
+          if (group.length > 1) {
+            children.add(
+              _sectionTitle('${_kindLabel(kind)} · ${group.length} 条'),
+            );
+            first = true;
+          }
+          for (final item in group) {
+            if (!first) children.add(_hairline(palette));
+            first = false;
+            children.add(_restRow(item));
+          }
+        });
+      }
+      if (settled.isNotEmpty) {
+        children.add(_sectionTitle('已处理'));
+        if (decision == null && rest.isEmpty) {
+          children.add(
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                _pagePad,
+                JySpace.xs,
+                _pagePad,
+                JySpace.sm,
+              ),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  '都处理完了。',
+                  key: const Key('inbox-all-done'),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: palette.text2),
+                ),
+              ),
+            ),
+          );
+        }
+        for (var index = 0; index < settled.length; index++) {
+          if (index > 0) children.add(_hairline(palette));
+          children.add(_settledRow(settled[index]));
+        }
+      }
     }
     children.add(
       Padding(
-        padding: const EdgeInsets.only(top: JySpace.sm, bottom: JySpace.xl),
+        padding: EdgeInsetsDirectional.fromSTEB(
+          _pagePad,
+          JySpace.xl,
+          _pagePad,
+          JySpace.xl,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -372,7 +473,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 child: Icon(
                   Icons.info_outline_rounded,
                   size: 16,
-                  color: JyPalette.of(context).text3,
+                  color: palette.text3,
                 ),
               ),
             ),
@@ -383,7 +484,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 '其他通知只读。',
                 key: const Key('inbox-footer'),
                 style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: JyPalette.of(context).text3),
+                    ?.copyWith(color: palette.text3),
               ),
             ),
           ],
@@ -391,7 +492,7 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
     return ListView(
-      padding: EdgeInsets.symmetric(horizontal: _pagePad, vertical: JySpace.sm),
+      padding: const EdgeInsets.only(top: JySpace.sm, bottom: JySpace.xs),
       children: children,
     );
   }
@@ -403,10 +504,7 @@ class _InboxScreenState extends State<InboxScreen> {
     IconData? icon,
   }) {
     return Container(
-      decoration: ShapeDecoration(
-        color: background,
-        shape: JyShapes.rounded(JyRadius.pill),
-      ),
+      decoration: ShapeDecoration(color: background, shape: JyShapes.pill),
       padding: const EdgeInsets.symmetric(
         horizontal: JySpace.md,
         vertical: JySpace.xs,
@@ -428,29 +526,121 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
-  Widget _card(NotificationItem item) {
+  /// The only focal proposal: who sent it, why it arrived, what accepting
+  /// changes and the two explicit actions. It is open (no card) and appears
+  /// only while a real decision is still possible.
+  Widget _focusCard(NotificationItem item) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
-    final outcome = _outcomes[item.refId];
+    final busy = _busyRefId != null;
+    final actions = <Widget>[
+      if (widget.denyFriend != null)
+        JyPressable(
+          borderRadius: BorderRadius.circular(JyRadius.md),
+          child: TextButton(
+            key: Key('inbox-deny-${item.refId}'),
+            onPressed: busy ? null : () => _respond(item, accept: false),
+            child: const Text('拒绝'),
+          ),
+        ),
+      if (widget.acceptFriend != null)
+        JyPressable(
+          borderRadius: BorderRadius.circular(JyRadius.md),
+          child: TextButton(
+            key: Key('inbox-accept-${item.refId}'),
+            style: TextButton.styleFrom(
+              backgroundColor: palette.signalSoft,
+              foregroundColor: palette.onSignalSoft,
+            ),
+            onPressed: busy ? null : () => _respond(item, accept: true),
+            child: const Text('接受'),
+          ),
+        ),
+    ];
+    return Column(
+      key: Key('notification-${item.refId}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _NotificationAvatar(
+              label: item.refId,
+              isRequest: item.kind == 'friendRequest',
+            ),
+            const SizedBox(width: JySpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.title,
+                    style: text.titleMedium?.copyWith(color: palette.text1),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '来自 ${item.refId}',
+                    style: text.bodySmall?.copyWith(color: palette.text2),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.sm),
+        Wrap(
+          spacing: JySpace.sm,
+          runSpacing: JySpace.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _statusChip(
+              '待你决定',
+              background: palette.signalSoft,
+              foreground: palette.onSignalSoft,
+              icon: Icons.pending_actions_rounded,
+            ),
+            Text(
+              '时间：${_timeLabel(item.createdAt)}',
+              style: text.bodySmall?.copyWith(
+                color: palette.text3,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          '对方请求添加你为好友。',
+          key: const Key('inbox-focus-why'),
+          style: text.bodyMedium?.copyWith(color: palette.text1),
+        ),
+        Text(
+          '接受后你们会成为好友；这会修改好友关系，需要宿主确认。',
+          key: const Key('inbox-focus-impact'),
+          style: text.bodySmall?.copyWith(color: palette.text2),
+        ),
+        const SizedBox(height: JySpace.sm),
+        OverflowBar(
+          alignment: MainAxisAlignment.end,
+          spacing: JySpace.sm,
+          overflowSpacing: JySpace.sm,
+          children: actions,
+        ),
+      ],
+    );
+  }
+
+  /// One row of the remaining list. Actionable rows keep their two explicit
+  /// buttons; read-only rows say their host status in words.
+  Widget _restRow(NotificationItem item) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
     final actionable = _actionable(item);
     final busy = _busyRefId != null;
     final actions = <Widget>[];
-    Widget? trailingStatus;
-    if (outcome?.label != null) {
-      trailingStatus = outcome!.label == '已接受'
-          ? _statusChip(
-              outcome.label!,
-              background: palette.success.withValues(alpha: 0.16),
-              foreground: palette.success,
-              icon: Icons.check_rounded,
-            )
-          : _statusChip(
-              outcome.label!,
-              background: palette.raised,
-              foreground: palette.text2,
-              icon: Icons.close_rounded,
-            );
-    } else if (actionable) {
+    if (actionable) {
       if (widget.denyFriend != null) {
         actions.add(
           JyPressable(
@@ -479,82 +669,200 @@ class _InboxScreenState extends State<InboxScreen> {
           ),
         );
       }
-    } else {
-      trailingStatus = _statusChip(
-        item.status,
-        background: palette.raised,
-        foreground: palette.text2,
-      );
     }
-    return JySlab(
-      padding: EdgeInsets.zero,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: _pagePad),
+          child: ListTile(
+            key: Key('notification-${item.refId}'),
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: JySpace.rowMinHeight,
+            leading: _NotificationAvatar(
+              label: item.refId,
+              isRequest: item.kind == 'friendRequest',
+            ),
+            title: Text(
+              item.title,
+              style: text.titleMedium?.copyWith(color: palette.text1),
+            ),
+            subtitle: Text(
+              '来自 ${item.refId} · ${_timeLabel(item.createdAt)}',
+              style: text.bodySmall?.copyWith(
+                color: palette.text3,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+            trailing: actionable
+                ? null
+                : _statusChip(
+                    item.status,
+                    background: palette.raised,
+                    foreground: palette.text2,
+                  ),
+          ),
+        ),
+        if (actions.isNotEmpty)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              _pagePad + 56,
+              JySpace.xs,
+              _pagePad,
+              JySpace.sm,
+            ),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.end,
+              spacing: JySpace.sm,
+              overflowSpacing: JySpace.sm,
+              children: actions,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// A row that already received a host-confirmed outcome. It never offers the
+  /// action again and never claims a success the host did not confirm.
+  Widget _settledRow(NotificationItem item) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final outcome = _outcomes[item.refId]!;
+    final label = outcome.label;
+    final Widget result = label == null
+        ? _statusChip(
+            item.status,
+            background: palette.raised,
+            foreground: palette.text2,
+          )
+        : label == '已接受'
+        ? _statusChip(
+            label,
+            background: palette.success.withValues(alpha: 0.16),
+            foreground: palette.success,
+            icon: Icons.check_rounded,
+          )
+        : _statusChip(
+            label,
+            background: palette.raised,
+            foreground: palette.text2,
+            icon: Icons.close_rounded,
+          );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: _pagePad),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
             key: Key('notification-${item.refId}'),
-            leading: JyIconTile(
-              icon: item.kind == 'friendRequest'
-                  ? Icons.person_add_alt_rounded
-                  : Icons.notifications_none_rounded,
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: JySpace.rowMinHeight,
+            leading: _NotificationAvatar(
+              label: item.refId,
+              isRequest: item.kind == 'friendRequest',
+              muted: true,
             ),
             title: Text(
               item.title,
-              style: text.titleMedium?.copyWith(color: palette.text1),
+              style: text.titleMedium?.copyWith(color: palette.text2),
             ),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '来自 ${item.refId} · ${item.createdAt}',
+                  '来自 ${item.refId} · ${_timeLabel(item.createdAt)}',
                   style: text.bodySmall?.copyWith(
                     color: palette.text3,
                     fontFeatures: JyTypography.tabularFigures,
                   ),
                 ),
-                if (outcome?.failure != null)
+                if (outcome.failure != null)
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      outcome!.failure!,
+                      outcome.failure!,
                       key: Key('inbox-action-failure-${item.refId}'),
-                      style: TextStyle(color: palette.danger),
+                      style: text.bodySmall?.copyWith(color: palette.danger),
                     ),
                   ),
               ],
             ),
           ),
-          if (actions.isNotEmpty)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                JySpace.lg,
-                0,
-                JySpace.lg,
-                JySpace.md,
-              ),
-              child: OverflowBar(
-                alignment: MainAxisAlignment.end,
-                spacing: JySpace.sm,
-                overflowSpacing: JySpace.sm,
-                children: actions,
-              ),
-            )
-          else if (trailingStatus != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                JySpace.lg,
-                0,
-                JySpace.lg,
-                JySpace.md,
-              ),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: trailingStatus,
-              ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: JySpace.sm),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: result,
             ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// One honest ISO timestamp as the short local label the rows show; an
+/// unparseable value stays exactly as the host sent it.
+String _timeLabel(String raw) {
+  final at = DateTime.tryParse(raw);
+  if (at == null) return raw;
+  final local = at.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}';
+}
+
+/// A plain circular avatar for one notification row, like a chat list row:
+/// the account's initial for a friend request, a bell for a read-only notice.
+/// It is decorative; the row text says who and what.
+class _NotificationAvatar extends StatelessWidget {
+  const _NotificationAvatar({
+    required this.label,
+    required this.isRequest,
+    this.muted = false,
+  });
+
+  final String label;
+  final bool isRequest;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final String name = label.trim();
+    final Color background = muted ? palette.raised : palette.signalSoft;
+    final Color ink = muted ? palette.text2 : palette.onSignalSoft;
+    final Widget face = isRequest && name.isNotEmpty
+        ? Text(
+            name.characters.first.toUpperCase(),
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              color: ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              height: 1,
+            ),
+          )
+        : Icon(
+            isRequest
+                ? Icons.person_add_alt_rounded
+                : Icons.notifications_none_rounded,
+            size: 20,
+            color: ink,
+          );
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: 40,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: background,
+            shape: const CircleBorder(),
+          ),
+          child: Center(child: face),
+        ),
       ),
     );
   }
