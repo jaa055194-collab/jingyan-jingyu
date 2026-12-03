@@ -1,6 +1,8 @@
+import 'package:client_flutter/app/status_panel.dart';
 import 'package:client_flutter/features/voice/voice_call_list_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/voice_call_api.dart';
+import 'package:client_flutter/ui/ui.dart' show JyAvatar, JySlab;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,7 +42,9 @@ Future<void> _pump(
   int pageSize = 50,
 }) async {
   await tester.pumpWidget(
+    // 同一次测试里多次 pump 时强制重建 State，避免复用上一份 lister。
     MaterialApp(
+      key: UniqueKey(),
       home: VoiceCallListScreen(listCalls: lister?.call, pageSize: pageSize),
     ),
   );
@@ -132,5 +136,47 @@ void main() {
     expect(lister.calls.length, 2);
     expect(lister.calls.last.before, DateTime.utc(2026, 3, 1, 10));
     expect(find.byKey(const Key('voice-call-list-load-more')), findsNothing);
+  });
+
+  // ---- v3 视觉行为（批次 4）----
+
+  testWidgets('rows are an open list with round avatars and hairlines', (
+    tester,
+  ) async {
+    final lister = _FakeLister()
+      ..pages[null] = [
+        [_call('call-1'), _call('call-2')],
+      ];
+    await _pump(tester, lister);
+    expect(find.byType(JyAvatar), findsNWidgets(2));
+    expect(find.byType(Divider), findsWidgets);
+    expect(find.textContaining('状态：已结束'), findsNWidgets(2));
+    // 行是开放列表，不再用整卡外壳包住每条元数据。
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('voice-call-item-call-1')),
+        matching: find.byType(JySlab),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('honest states reuse the shared status panel', (tester) async {
+    await _pump(tester, null);
+    expect(find.byType(StatusPanel), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-list-unbound')), findsOneWidget);
+
+    final empty = _FakeLister()..pages[null] = [<VoiceCallView>[]];
+    await _pump(tester, empty);
+    expect(find.byType(StatusPanel), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-list-empty')), findsOneWidget);
+
+    final denied = _FakeLister()
+      ..error = const HostRequestException(
+        Failure(FailureCode.forbidden, 'secret-denied-detail'),
+      );
+    await _pump(tester, denied);
+    expect(find.byType(StatusPanel), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-list-denied')), findsOneWidget);
   });
 }

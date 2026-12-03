@@ -6,6 +6,7 @@ import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/voice_call_media_api.dart';
 import 'package:client_flutter/net/voice_call_stream.dart';
 import 'package:client_flutter/platform/voice_call_platform.dart';
+import 'package:client_flutter/ui/ui.dart' show JyAvatar, JySlab;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -610,32 +611,33 @@ void main() {
     await _dispose(tester);
   });
 
-  testWidgets('interrupt during pre-play stop prevents stale audio from starting', (
-    tester,
-  ) async {
-    final host = _FakeHost();
-    final recorder = _Recorder()..stopGate = Completer<void>();
-    await _answerCall(tester, host: host, recorder: recorder);
-    host.stream!.emit(
-      VoiceCallSpeechEvent(
-        _frame('speech'),
-        seq: 1,
-        mime: 'audio/wav',
-        durationMs: 100,
-        text: 'stale speech',
-        mouth: const <double>[],
-        bytes: _wavBytes(),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('voice-call-interrupt')));
-    recorder.stopGate!.complete();
-    await _pumpFrames(tester);
+  testWidgets(
+    'interrupt during pre-play stop prevents stale audio from starting',
+    (tester) async {
+      final host = _FakeHost();
+      final recorder = _Recorder()..stopGate = Completer<void>();
+      await _answerCall(tester, host: host, recorder: recorder);
+      host.stream!.emit(
+        VoiceCallSpeechEvent(
+          _frame('speech'),
+          seq: 1,
+          mime: 'audio/wav',
+          durationMs: 100,
+          text: 'stale speech',
+          mouth: const <double>[],
+          bytes: _wavBytes(),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('voice-call-interrupt')));
+      recorder.stopGate!.complete();
+      await _pumpFrames(tester);
 
-    expect(recorder.played, isEmpty);
-    expect(host.stream!.calls, contains('interrupt'));
-    await _dispose(tester);
-  });
+      expect(recorder.played, isEmpty);
+      expect(host.stream!.calls, contains('interrupt'));
+      await _dispose(tester);
+    },
+  );
 
   testWidgets('interrupt invalidates a late player completion', (tester) async {
     final host = _FakeHost();
@@ -860,6 +862,94 @@ void main() {
     await tester.tap(find.byKey(const Key('voice-call-answer')));
     await _pumpFrames(tester);
     expect(find.byKey(const Key('voice-call-subtitles-off')), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  // ---- v3 视觉行为（批次 4）----
+
+  testWidgets('focus is a round companion preview with short real states', (
+    tester,
+  ) async {
+    final host = _FakeHost();
+    final media = _FakeMedia();
+    final recorder = _Recorder();
+    await _pump(tester, _screen(host: host, media: media, recorder: recorder));
+    // 焦点是普通圆形 AI 头像；焦点区是开放版面，不再包成整卡。
+    expect(find.byType(JyAvatar), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('voice-call-status')),
+        matching: find.byType(JySlab),
+      ),
+      findsNothing,
+    );
+    String phase() =>
+        tester.widget<Text>(find.byKey(const Key('voice-call-phase'))).data!;
+    expect(phase(), '准备通话');
+
+    await tester.tap(find.byKey(const Key('voice-call-start')));
+    await _pumpFrames(tester);
+    expect(phase(), '等待接听');
+    expect(find.byKey(const Key('voice-call-mouth')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('voice-call-answer')));
+    await _pumpFrames(tester);
+    expect(phase(), '正在聆听');
+
+    // 口型条只由真实 speech 事件里的 mouth 参数驱动，没有音频就静止。
+    host.stream!.emit(
+      VoiceCallSpeechEvent(
+        _frame('speech'),
+        seq: 1,
+        mime: 'audio/mpeg',
+        durationMs: 300,
+        text: '一句真实的回答',
+        mouth: const <double>[0.3, 0.8, 0.4],
+        bytes: Uint8List.fromList(<int>[1, 2, 3]),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(phase(), '正在说话');
+    expect(find.byKey(const Key('voice-call-mouth')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice-call-interrupt')));
+    await _pumpFrames(tester);
+    expect(find.byKey(const Key('voice-call-mouth')), findsNothing);
+    await _dispose(tester);
+  });
+
+  testWidgets('failure keeps context and offers restart and back', (
+    tester,
+  ) async {
+    final host = _FakeHost()
+      ..createFailure = const HostRequestException(
+        Failure(FailureCode.unavailable, 'secret-upstream-detail'),
+      );
+    await _pump(tester, _screen(host: host));
+    await tester.tap(find.byKey(const Key('voice-call-start')));
+    await _pumpFrames(tester);
+    expect(find.byKey(const Key('voice-call-unavailable')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-failure-context')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-restart')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-back')), findsOneWidget);
+    // 失败仍保留上下文：AI 与摘要卡会话没有被清空。
+    expect(find.textContaining('AI · ai-1'), findsOneWidget);
+    expect(find.textContaining('摘要卡会话：conv-1'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('active controls stay few and never fake mute or speaker', (
+    tester,
+  ) async {
+    final host = _FakeHost();
+    final media = _FakeMedia()
+      ..startResult = VoiceCaptureStart.permissionDenied;
+    await _answerCall(tester, host: host, media: media);
+    expect(find.byKey(const Key('voice-call-end')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-interrupt')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-enable-mic')), findsOneWidget);
+    // 未接线的静音/扬声器不提供假开关，只如实说明。
+    expect(find.textContaining('静音与扬声器切换未接线'), findsOneWidget);
     await _dispose(tester);
   });
 }
