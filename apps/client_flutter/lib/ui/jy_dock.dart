@@ -83,7 +83,8 @@ class JyDock extends StatelessWidget {
             ),
             child: Material(
               color: palette.overlay,
-              shape: StadiumBorder(side: BorderSide(color: palette.hairline)),
+              // v3 2.3：只保留一层柔和阴影，不再叠发丝线描边。
+              shape: const StadiumBorder(),
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.all(JySpace.xs),
@@ -245,7 +246,8 @@ class _DockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
     final Color color = selected ? palette.onSignalSoft : palette.text2;
-    final TextStyle? style = Theme.of(context).textTheme.labelMedium?.copyWith(
+    // v3 control 角色（15/20）：五个目的地的短标签比 caption 更易读。
+    final TextStyle? style = Theme.of(context).textTheme.labelLarge?.copyWith(
       color: color,
       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
     );
