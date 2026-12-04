@@ -161,7 +161,12 @@ class GroupToolsHubSheet extends StatelessWidget {
                     ),
                   ),
                   trailing: _available
-                      ? const JyChevron(expanded: true)
+                      ? ExcludeSemantics(
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            color: palette.text3,
+                          ),
+                        )
                       : null,
                 ),
               ),

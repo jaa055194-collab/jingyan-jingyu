@@ -3,9 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../net/attachment_api.dart';
-import '../../ui/jy_palette.dart';
-import '../../ui/jy_tokens.dart';
-import '../../ui/jy_typography.dart';
+import '../../ui/ui.dart';
 
 /// Honest, read-only attachment metadata viewer.
 ///
@@ -131,7 +129,6 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
                 const _Banner(
                   '当前入口未接线宿主连接：读取不可用（需装配 AttachmentApi）。',
                   key: Key('attachment-unbound'),
-                  icon: Icons.link_off,
                 ),
               ],
               if (notice != null) ...<Widget>[
@@ -139,7 +136,6 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
                 _Banner(
                   notice,
                   key: const Key('attachment-notice'),
-                  icon: Icons.error_outline,
                   error: true,
                 ),
               ],
@@ -154,8 +150,8 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
     );
   }
 
-  /// The metadata as one slab: one line per field, each a single sentence,
-  /// with a hairline between lines and the scope note at the foot.
+  /// The metadata as one open list: one line per field, each a single
+  /// sentence, with a hairline between lines and the scope note at the foot.
   Widget _metadataCard(AttachmentMetadata metadata) {
     final JyPalette palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
@@ -169,56 +165,53 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
       (Icons.chat_bubble_outline, '会话：${metadata.conversationId ?? '未绑定会话'}'),
       (Icons.schedule, '创建：${metadata.createdAt.toUtc().toIso8601String()}'),
     ];
-    return Card(
+    return Column(
       key: const Key('attachment-metadata'),
-      margin: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          for (final (int index, (IconData icon, String line))
-              in lines.indexed) ...<Widget>[
-            if (index > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                indent: _lineTextStart,
-                color: palette.hairline,
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: JySpace.lg,
-                vertical: JySpace.md,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(icon, size: 20, color: palette.text3),
-                  const SizedBox(width: JySpace.lg),
-                  Expanded(
-                    child: Text(
-                      line,
-                      style: (index == 0 ? text.titleSmall : text.bodyMedium)
-                          ?.copyWith(fontFeatures: JyTypography.tabularFigures),
-                    ),
-                  ),
-                ],
-              ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final (int index, (IconData icon, String line))
+            in lines.indexed) ...<Widget>[
+          if (index > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: _lineTextStart,
+              color: palette.hairline,
             ),
-          ],
-          Divider(height: 1, thickness: 1, color: palette.hairline),
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              JySpace.lg,
-              JySpace.md,
-              JySpace.lg,
-              JySpace.lg,
+            padding: const EdgeInsets.symmetric(
+              horizontal: JySpace.lg,
+              vertical: JySpace.md,
             ),
-            child: Text(
-              '仅为元数据，不代表可发送、可下载或已授权。',
-              style: text.bodySmall?.copyWith(color: palette.text3),
+            child: Row(
+              children: <Widget>[
+                Icon(icon, size: 20, color: palette.text3),
+                const SizedBox(width: JySpace.lg),
+                Expanded(
+                  child: Text(
+                    line,
+                    style: (index == 0 ? text.titleSmall : text.bodyMedium)
+                        ?.copyWith(fontFeatures: JyTypography.tabularFigures),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
-      ),
+        Divider(height: 1, thickness: 1, color: palette.hairline),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            JySpace.lg,
+            JySpace.md,
+            JySpace.lg,
+            JySpace.lg,
+          ),
+          child: Text(
+            '仅为元数据，不代表可发送、可下载或已授权。',
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+        ),
+      ],
     );
   }
 
@@ -282,7 +275,7 @@ class _QueryRow extends StatelessWidget {
   }
 }
 
-/// What the page does and does not do: text2 on a raised block.
+/// What the page does and does not do: one open caption line, no box.
 class _Note extends StatelessWidget {
   const _Note(this.message);
 
@@ -292,83 +285,36 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: palette.raised,
-        shape: JyShapes.rounded(
-          JyRadius.lg,
-          side: BorderSide(color: palette.hairline),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(Icons.info_outline, size: 16, color: palette.text3),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            message,
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(Icons.info_outline, size: 20, color: palette.text2),
-            const SizedBox(width: JySpace.md),
-            Expanded(
-              child: Text(
-                message,
-                style: text.bodySmall?.copyWith(color: palette.text2),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
 
-/// A notice next to the control it is about: info on signalSoft, an error on
-/// dangerSoft and announced as a live region. Stands in for JyBanner until
-/// the lib/ui components land.
+/// A notice next to the control it is about: the shared [JyBanner]; info for
+/// the unbound entry, error (live region) for a failed read. The key stays on
+/// the banner so `attachment-unbound` / `attachment-notice` still resolve.
 class _Banner extends StatelessWidget {
-  const _Banner(
-    this.message, {
-    super.key,
-    required this.icon,
-    this.error = false,
-  });
+  const _Banner(this.message, {super.key, this.error = false});
 
   final String message;
-  final IconData icon;
   final bool error;
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    final Color fill = error ? palette.dangerSoft : palette.signalSoft;
-    final Color ink = error ? palette.onDangerSoft : palette.onSignalSoft;
-    return Semantics(
-      container: true,
-      liveRegion: error,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: fill,
-          shape: JyShapes.rounded(JyRadius.md),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: JySpace.lg,
-            vertical: JySpace.md,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(icon, size: 20, color: error ? palette.danger : ink),
-              const SizedBox(width: JySpace.md),
-              Expanded(
-                child: Text(
-                  message,
-                  style: text.bodyMedium?.copyWith(color: ink),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return JyBanner(
+      message: message,
+      kind: error ? JyBannerKind.error : JyBannerKind.info,
     );
   }
 }

@@ -348,188 +348,193 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
     );
     return Scaffold(
       appBar: AppBar(title: const Text('配额与生命周期状态')),
-      body: ListView(
-        padding: const EdgeInsets.all(JySpace.lg),
-        children: [
-          Text(
-            '只读配额/清点；导出为非破坏性，导入为显式写操作（需确认），清理仅只读预览、不执行删除。不代表可用、已授权或已清理。',
-            style: text.bodySmall?.copyWith(color: palette.text2),
-          ),
-          const SizedBox(height: JySpace.md),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(JySpace.xl),
-              child: Center(child: JyBusyIndicator(label: '正在读取用量')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              JySpace.lg,
+              JySpace.lg,
+              JySpace.lg,
+              JySpace.x5,
             ),
-          if (_unknown)
-            StatusPanel(
-              key: const Key('lifecycle-unknown'),
-              tone: StatusTone.error,
-              icon: Icons.help_outline_rounded,
-              title: '状态未知：宿主暂不可用，或响应无法验证。不会自动重试或推测配置。',
-            ),
-          if (!_loading && !_unknown && _quota != null)
-            JySlab(
-              padding: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '只读配额/清点；导出为非破坏性，导入为显式写操作（需确认），清理仅只读预览、不执行删除。不代表可用、已授权或已清理。',
+                  style: text.bodySmall?.copyWith(color: palette.text3),
+                ),
+                const SizedBox(height: JySpace.md),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(JySpace.xl),
+                    child: Center(child: JyBusyIndicator(label: '正在读取用量')),
+                  ),
+                if (_unknown)
+                  StatusPanel(
+                    key: const Key('lifecycle-unknown'),
+                    tone: StatusTone.error,
+                    icon: Icons.help_outline_rounded,
+                    title: '状态未知：宿主暂不可用，或响应无法验证。不会自动重试或推测配置。',
+                  ),
+                if (!_loading && !_unknown && _quota != null)
+                  JyGroup(
+                    header: '配额与磁盘',
+                    children: [
+                      _fieldRow('已用：${_bytes(_quota!.usedBytes)}'),
+                      _fieldRow('配额：${_bytes(_quota!.quotaBytes)}'),
+                      _fieldRow(
+                        '磁盘可用：${_bytes(_quota!.diskFreeBytes)} / '
+                        '${_bytes(_quota!.diskTotalBytes)}',
+                      ),
+                    ],
+                  ),
+                if (!_loading && !_unknown && _survey != null)
+                  JyGroup(
+                    header: '生命周期对象清点',
+                    footer: '此处为离开/清理前的对象清点，不等于已清理。',
+                    children: [
+                      for (final entry in _survey!.objectCounts.entries)
+                        _fieldRow('${entry.key}：${entry.value}'),
+                      _fieldRow('待匿名化动态：${_survey!.momentsToAnonymize}'),
+                      _fieldRow('对象合计：${_survey!.totalObjects}'),
+                    ],
+                  ),
+                const SizedBox(height: JySpace.lg),
+                Text(
+                  '操作（显式点击，不会自动执行）',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: JySpace.sm),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Text(
-                      '配额与磁盘',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    FilledButton(
+                      key: const Key('export-lifecycle'),
+                      onPressed:
+                          actionsAvailable && widget.canWritePlaintext && !_busy
+                          ? _export
+                          : null,
+                      child: const Text('导出'),
                     ),
-                    const SizedBox(height: 8),
-                    Text('已用：${_bytes(_quota!.usedBytes)}'),
-                    Text('配额：${_bytes(_quota!.quotaBytes)}'),
-                    Text(
-                      '磁盘可用：${_bytes(_quota!.diskFreeBytes)} / ${_bytes(_quota!.diskTotalBytes)}',
+                    FilledButton(
+                      key: const Key('save-lifecycle'),
+                      style: secondaryButtonStyle,
+                      onPressed:
+                          actionsAvailable &&
+                              widget.canWritePlaintext &&
+                              widget.backupFiles != null &&
+                              !_busy &&
+                              _exported != null
+                          ? _saveToFile
+                          : null,
+                      child: const Text('保存到文件'),
+                    ),
+                    FilledButton(
+                      key: const Key('import-lifecycle'),
+                      style: secondaryButtonStyle,
+                      onPressed:
+                          actionsAvailable &&
+                              widget.canWritePlaintext &&
+                              !_busy &&
+                              _exported != null
+                          ? _import
+                          : null,
+                      child: const Text('导入'),
                     ),
                   ],
                 ),
-              ),
-            ),
-          if (!_loading && !_unknown && _survey != null)
-            JySlab(
-              padding: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '生命周期对象清点',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    for (final entry in _survey!.objectCounts.entries)
-                      Text('${entry.key}：${entry.value}'),
-                    Text('待匿名化动态：${_survey!.momentsToAnonymize}'),
-                    Text('对象合计：${_survey!.totalObjects}'),
-                    const SizedBox(height: 4),
-                    const Text('此处为离开/清理前的对象清点，不等于已清理。'),
+                const SizedBox(height: 4),
+                if (!actionsAvailable)
+                  const Text('当前入口未接线宿主连接：导出/导入不可用（需装配 LifecycleApi）。'),
+                if (actionsAvailable && _exported == null)
+                  const Text('导入需先成功导出到内存。'),
+                if (actionsAvailable && widget.backupFiles == null)
+                  const Text('未接线本机文件保存：导出仍可查看，保存到文件不可用。'),
+                if (actionsAvailable)
+                  const Text('保存的文件为聊天明文，不受应用锁保护；宿主导入当前仍为内存参考实现，重启后不会保留。'),
+                if (actionsAvailable && !widget.canWritePlaintext)
+                  JyBanner(
+                    key: const Key('lifecycle-write-locked'),
+                    kind: JyBannerKind.info,
+                    message: '当前已锁定或账号状态已变化：保存和导入已停用。',
+                  ),
+                if (widget.filePreview case final access?)
+                  BackupFilePreviewPanel(
+                    access: access,
+                    enabled: !_busy && widget.canWritePlaintext,
+                  ),
+                if (actionsAvailable) ...[
+                  Text(
+                    '清理预览（只读，不执行）',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  if (_cleanupLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: JySpace.sm),
+                      child: Center(child: JyBusyIndicator(label: '正在读取清理预览')),
+                    )
+                  else if (_cleanupUnknown)
+                    JyBanner(
+                      key: const Key('cleanup-preview-unknown'),
+                      kind: JyBannerKind.error,
+                      message: '清理预览读取失败或结果未知；不会自动重试。',
+                    )
+                  else if (_cleanupPreview != null) ...[
+                    Text('运行日：${_cleanupPreview!.dayKey}'),
+                    const Text('将提醒（即将到期）：'),
+                    _cleanupRows(_cleanupPreview!.remindSoon),
+                    const Text('将过期删除（blob 将被清理，保留消息占位）：'),
+                    _cleanupRows(_cleanupPreview!.expiring),
+                    const Text('当前持有的可过期媒体：'),
+                    _cleanupRows(_cleanupPreview!.totalHeld),
                   ],
-                ),
-              ),
+                  OutlinedButton(
+                    key: const Key('cleanup-preview-refresh'),
+                    onPressed: _cleanupLoading ? null : _loadCleanupPreview,
+                    child: const Text('刷新清理预览'),
+                  ),
+                  JyBanner(
+                    key: const Key('cleanup-execution-gap'),
+                    kind: JyBannerKind.info,
+                    message: '执行尚未提供：宿主仅有每日系统清理任务，本页只做只读预览，不会删除任何数据。',
+                  ),
+                ] else
+                  JyBanner(
+                    key: const Key('cleanup-execution-gap'),
+                    kind: JyBannerKind.info,
+                    message: '清理：宿主未提供清理 HTTP 接口（缺口），本页不执行清理。',
+                  ),
+                if (_actionNotice != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: JySpace.sm),
+                    child: JyBanner(
+                      key: const Key('lifecycle-action-notice'),
+                      kind: _noticeKind(_actionNotice!),
+                      message: _actionNotice!,
+                    ),
+                  ),
+              ],
             ),
-          const SizedBox(height: 12),
-          Text(
-            '操作（显式点击，不会自动执行）',
-            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton(
-                key: const Key('export-lifecycle'),
-                onPressed:
-                    actionsAvailable && widget.canWritePlaintext && !_busy
-                    ? _export
-                    : null,
-                child: const Text('导出'),
-              ),
-              FilledButton(
-                key: const Key('save-lifecycle'),
-                style: secondaryButtonStyle,
-                onPressed:
-                    actionsAvailable &&
-                        widget.canWritePlaintext &&
-                        widget.backupFiles != null &&
-                        !_busy &&
-                        _exported != null
-                    ? _saveToFile
-                    : null,
-                child: const Text('保存到文件'),
-              ),
-              FilledButton(
-                key: const Key('import-lifecycle'),
-                style: secondaryButtonStyle,
-                onPressed:
-                    actionsAvailable &&
-                        widget.canWritePlaintext &&
-                        !_busy &&
-                        _exported != null
-                    ? _import
-                    : null,
-                child: const Text('导入'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          if (!actionsAvailable)
-            const Text('当前入口未接线宿主连接：导出/导入不可用（需装配 LifecycleApi）。'),
-          if (actionsAvailable && _exported == null) const Text('导入需先成功导出到内存。'),
-          if (actionsAvailable && widget.backupFiles == null)
-            const Text('未接线本机文件保存：导出仍可查看，保存到文件不可用。'),
-          if (actionsAvailable)
-            const Text('保存的文件为聊天明文，不受应用锁保护；宿主导入当前仍为内存参考实现，重启后不会保留。'),
-          if (actionsAvailable && !widget.canWritePlaintext)
-            JyBanner(
-              key: const Key('lifecycle-write-locked'),
-              kind: JyBannerKind.info,
-              message: '当前已锁定或账号状态已变化：保存和导入已停用。',
-            ),
-          if (widget.filePreview case final access?)
-            BackupFilePreviewPanel(
-              access: access,
-              enabled: !_busy && widget.canWritePlaintext,
-            ),
-          if (actionsAvailable) ...[
-            Text(
-              '清理预览（只读，不执行）',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            if (_cleanupLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: JySpace.sm),
-                child: Center(child: JyBusyIndicator(label: '正在读取清理预览')),
-              )
-            else if (_cleanupUnknown)
-              JyBanner(
-                key: const Key('cleanup-preview-unknown'),
-                kind: JyBannerKind.error,
-                message: '清理预览读取失败或结果未知；不会自动重试。',
-              )
-            else if (_cleanupPreview != null) ...[
-              Text('运行日：${_cleanupPreview!.dayKey}'),
-              const Text('将提醒（即将到期）：'),
-              _cleanupRows(_cleanupPreview!.remindSoon),
-              const Text('将过期删除（blob 将被清理，保留消息占位）：'),
-              _cleanupRows(_cleanupPreview!.expiring),
-              const Text('当前持有的可过期媒体：'),
-              _cleanupRows(_cleanupPreview!.totalHeld),
-            ],
-            OutlinedButton(
-              key: const Key('cleanup-preview-refresh'),
-              onPressed: _cleanupLoading ? null : _loadCleanupPreview,
-              child: const Text('刷新清理预览'),
-            ),
-            JyBanner(
-              key: const Key('cleanup-execution-gap'),
-              kind: JyBannerKind.info,
-              message: '执行尚未提供：宿主仅有每日系统清理任务，本页只做只读预览，不会删除任何数据。',
-            ),
-          ] else
-            JyBanner(
-              key: const Key('cleanup-execution-gap'),
-              kind: JyBannerKind.info,
-              message: '清理：宿主未提供清理 HTTP 接口（缺口），本页不执行清理。',
-            ),
-          if (_actionNotice != null)
-            Padding(
-              padding: const EdgeInsets.only(top: JySpace.sm),
-              child: JyBanner(
-                key: const Key('lifecycle-action-notice'),
-                kind: _noticeKind(_actionNotice!),
-                message: _actionNotice!,
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
+
+  /// One key/value line inside a [JyGroup] section, with tabular figures.
+  Widget _fieldRow(String label) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: JySpace.lg,
+      vertical: JySpace.sm,
+    ),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontFeatures: JyTypography.tabularFigures),
+    ),
+  );
 }
