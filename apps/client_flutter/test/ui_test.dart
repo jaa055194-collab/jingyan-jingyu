@@ -335,6 +335,9 @@ void main() {
     await tester.ensureVisible(switchFinder);
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
+    expect(find.text('允许不安全 HTTP？'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-insecure-http')));
+    await tester.pumpAndSettle();
     final field = tester.widget<TextField>(
       find.byKey(const Key('host-address')),
     );
