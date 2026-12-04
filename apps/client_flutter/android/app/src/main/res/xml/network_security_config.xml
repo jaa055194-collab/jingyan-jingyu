@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- The app supports both https:// and, when the user explicitly turns on
+         the login-page HTTP switch, plaintext http://. Cleartext is therefore
+         permitted at the platform layer; the in-app switch is the consent
+         boundary. HTTPS remains the default. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
