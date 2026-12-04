@@ -15,6 +15,7 @@ class ClientCredentials {
     required this.deviceId,
     required this.accessToken,
     required this.refreshToken,
+    this.allowInsecureHttp = false,
   });
 
   final Uri host;
@@ -23,14 +24,28 @@ class ClientCredentials {
   final String accessToken;
   final String refreshToken;
 
-  factory ClientCredentials.fromJson(Map<String, Object?> json) =>
-      ClientCredentials._(
-        host: _hostOrigin(_requiredString(json, 'host')),
-        accountId: _checkedId(_requiredString(json, 'accountId'), 'account'),
-        deviceId: _checkedId(_requiredString(json, 'deviceId'), 'device'),
-        accessToken: _requiredString(json, 'accessToken'),
-        refreshToken: _requiredString(json, 'refreshToken'),
-      );
+  /// Explicit user opt-in for a plaintext HTTP host. Loopback HTTP never needs
+  /// this flag; non-loopback HTTP is only accepted when it is true.
+  final bool allowInsecureHttp;
+
+  factory ClientCredentials.fromJson(Map<String, Object?> json) {
+    final rawAllow = json['allowInsecureHttp'];
+    if (rawAllow != null && rawAllow is! bool) {
+      throw const FormatException('Invalid client credentials');
+    }
+    final allowInsecureHttp = rawAllow == true;
+    return ClientCredentials._(
+      host: _hostOrigin(
+        _requiredString(json, 'host'),
+        allowInsecureHttp: allowInsecureHttp,
+      ),
+      accountId: _checkedId(_requiredString(json, 'accountId'), 'account'),
+      deviceId: _checkedId(_requiredString(json, 'deviceId'), 'device'),
+      accessToken: _requiredString(json, 'accessToken'),
+      refreshToken: _requiredString(json, 'refreshToken'),
+      allowInsecureHttp: allowInsecureHttp,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'host': host.toString(),
@@ -38,6 +53,7 @@ class ClientCredentials {
     'deviceId': deviceId,
     'accessToken': accessToken,
     'refreshToken': refreshToken,
+    'allowInsecureHttp': allowInsecureHttp,
   };
 }
 
@@ -61,8 +77,12 @@ class AccountAuthenticator {
     String invite = '',
     String displayName = '',
     String accountId = '',
+    bool allowInsecureHttp = false,
   }) async {
-    final host = _hostOrigin(hostAddress);
+    final host = _hostOrigin(
+      hostAddress,
+      allowInsecureHttp: allowInsecureHttp,
+    );
     var id = accountId.isEmpty ? '' : _checkedId(accountId, 'account');
     final redemption = (host: host, invite: invite, displayName: displayName);
     final client = HttpClient()
@@ -99,6 +119,7 @@ class AccountAuthenticator {
         'deviceId': session['deviceId'],
         'accessToken': session['accessToken'],
         'refreshToken': session['refreshToken'],
+        'allowInsecureHttp': allowInsecureHttp,
       });
     } on FormatException {
       throw const FormatException('Invalid host authentication response');
@@ -129,6 +150,7 @@ class AccountAuthenticator {
         'deviceId': session['deviceId'],
         'accessToken': session['accessToken'],
         'refreshToken': session['refreshToken'],
+        'allowInsecureHttp': current.allowInsecureHttp,
       });
       if (refreshed.deviceId != current.deviceId) {
         throw const FormatException('Host refresh changed device identity');
@@ -207,7 +229,7 @@ String _checkedId(String value, String kind) {
   }
 }
 
-Uri _hostOrigin(String address) {
+Uri _hostOrigin(String address, {bool allowInsecureHttp = false}) {
   const invalid = FormatException('Invalid host origin; HTTPS is required');
   try {
     // Uri.parse normalizes empty userinfo, backslashes and dot segments away.
@@ -232,7 +254,9 @@ Uri _hostOrigin(String address) {
     }
     final ip = InternetAddress.tryParse(uri.host);
     final loopback = uri.host == 'localhost' || (ip?.isLoopback ?? false);
-    if (uri.scheme == 'http' && !loopback) throw invalid;
+    // Plaintext HTTP is only accepted on loopback by default. Any other host
+    // requires an explicit per-login opt-in, never an automatic downgrade.
+    if (uri.scheme == 'http' && !loopback && !allowInsecureHttp) throw invalid;
     return Uri.parse(uri.origin);
   } on FormatException {
     // Uri.parse errors can contain URL userinfo; return no raw input or source.

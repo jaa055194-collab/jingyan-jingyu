@@ -36,6 +36,7 @@ void main() {
           'deviceId': 'device_1',
           'accessToken': 'access-secret',
           'refreshToken': 'refresh-secret',
+          'allowInsecureHttp': false,
         });
       },
     );
@@ -94,6 +95,33 @@ void main() {
         });
       }
     }
+    test('non-loopback HTTP needs an explicit, persisted opt-in', () {
+      final json = _credentials()..['host'] = 'http://203.0.113.10:8787';
+      expect(() => ClientCredentials.fromJson(json), throwsFormatException);
+
+      json['allowInsecureHttp'] = true;
+      final credentials = ClientCredentials.fromJson(json);
+      expect(credentials.host.toString(), 'http://203.0.113.10:8787');
+      expect(credentials.allowInsecureHttp, isTrue);
+      expect(credentials.toJson()['allowInsecureHttp'], isTrue);
+
+      final restored = ClientCredentials.fromJson(
+        Map<String, Object?>.from(jsonDecode(jsonEncode(json)) as Map),
+      );
+      expect(restored.allowInsecureHttp, isTrue);
+      expect(restored.host.toString(), 'http://203.0.113.10:8787');
+
+      expect(
+        () => ClientCredentials.fromJson(
+          _credentials()..['allowInsecureHttp'] = 'true',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        ClientCredentials.fromJson(_credentials()).allowInsecureHttp,
+        isFalse,
+      );
+    });
   });
 
   group('AccountAuthenticator real HTTP', () {
@@ -177,6 +205,7 @@ void main() {
         expect(credentials.toJson(), {
           'host': host,
           'accountId': 'account-1',
+          'allowInsecureHttp': false,
           ..._session,
         });
         expect(auth.redeemedAccountId, 'account-1');
@@ -236,12 +265,25 @@ void main() {
           'deviceId': 'device_1',
           'accessToken': 'rotated-access',
           'refreshToken': 'rotated-refresh',
+          'allowInsecureHttp': false,
         });
         expect(current.accessToken, 'access-secret');
         expect(current.refreshToken, 'refresh-secret');
         expect(auth.redeemedAccountId, isNull);
       },
     );
+
+    test('refresh preserves an explicit HTTP opt-in', () async {
+      final current = ClientCredentials.fromJson(
+        _credentials()
+          ..['host'] = host
+          ..['allowInsecureHttp'] = true,
+      );
+      respond((_) => _session);
+      final refreshed = await auth.refresh(current);
+      expect(refreshed.allowInsecureHttp, isTrue);
+      expect(refreshed.host.toString(), host);
+    });
 
     for (final fixture in <String, Object?>{
       'changed device': {..._session, 'deviceId': 'different_device'},
