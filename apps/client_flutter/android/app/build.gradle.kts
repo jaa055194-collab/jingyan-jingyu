@@ -165,18 +165,22 @@ val apkSignerTool: File? = run {
         ?.takeIf { it.isFile }
 }
 
-fun runSigningTool(command: List<String>): String {
+fun runSigningTool(command: List<String>, env: Map<String, String> = emptyMap()): String {
     val effective =
         if (command.first().endsWith(".bat") || command.first().endsWith(".cmd")) {
             listOf("cmd", "/c") + command
         } else {
             command
         }
-    val process = ProcessBuilder(effective).redirectErrorStream(true).start()
-    val output = process.inputStream.bufferedReader().readText()
-    val code = process.waitFor()
+    val process = ProcessBuilder(effective).redirectErrorStream(true)
+    if (env.isNotEmpty()) {
+        process.environment().putAll(env)
+    }
+    val running = process.start()
+    val output = running.inputStream.bufferedReader().readText()
+    val code = running.waitFor()
     if (code != 0) {
-        // Tool output never contains the passwords passed as arguments.
+        // Tool output never contains the passwords passed via the child env.
         throw GradleException(
             "signing verification tool failed (exit $code): ${command.first()}\n$output",
         )
@@ -233,7 +237,15 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
                 keytool.path, "-list",
                 "-keystore", config.store.path,
                 "-alias", config.alias,
-                "-storepass", config.storePassword,
+                // The store password travels via the child environment,
+                // never argv. JDK 9+ keytool reads -storepass:env. -list
+                // does not accept or need -keypass; the signing build itself
+                // receives both passwords through AGP's signing config.
+                "-storepass:env", "JINGYU_RELEASE_KEYSTORE_PASSWORD",
+            ),
+            env = mapOf(
+                "JINGYU_RELEASE_KEYSTORE_PASSWORD" to config.storePassword,
+                "JINGYU_RELEASE_KEY_PASSWORD" to config.keyPassword,
             ),
         )
     }
@@ -296,7 +308,10 @@ tasks.register("verifyReleaseApkProvenance") {
                 keytool.path, "-list", "-v",
                 "-keystore", config.store.path,
                 "-alias", config.alias,
-                "-storepass", config.storePassword,
+                "-storepass:env", "JINGYU_RELEASE_KEYSTORE_PASSWORD",
+            ),
+            env = mapOf(
+                "JINGYU_RELEASE_KEYSTORE_PASSWORD" to config.storePassword,
             ),
         )
         val storeDigest = Regex("SHA256:\\s*([0-9A-Fa-f:]+)")

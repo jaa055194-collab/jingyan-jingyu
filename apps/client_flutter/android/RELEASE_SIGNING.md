@@ -49,7 +49,12 @@ the resource shrinker.
 ## CI verification hooks
 
 All hooks are plain Gradle tasks in `app/build.gradle.kts`; they need no
-keystore unless stated otherwise.
+keystore unless stated otherwise. Verification tools receive the resolved store
+password through the **child process environment** (`keytool -storepass:env`),
+not command-line arguments, whether the configuration came from the environment
+or `key.properties`; passwords therefore do not appear in the process list or
+failure messages. `apksigner verify` only reads an existing artifact and needs
+no password.
 
 - `gradlew :app:verifyDebugSigning` — configuration-level gate for the
   debug-only pipeline: debug stays debuggable and debug-signed; release is
