@@ -176,6 +176,12 @@ class VoiceRoomService implements VoiceSessionHandler {
               await _closeWithError(socket, 'invalid_argument');
               return;
             }
+            // 保活也复验（A-03）：被移除/停用的连接不得靠 ping 续命。
+            if (await _access(session.accountId, conversationId) == null) {
+              session.joined = false;
+              await _closeRevoked(socket);
+              return;
+            }
             await _send(socket, VoiceHostFrameType.pong, const {});
           } else if (frame.type == VoiceClientFrameType.roomJoin) {
             if (frame.payload.isNotEmpty) {
@@ -249,7 +255,18 @@ class VoiceRoomService implements VoiceSessionHandler {
   // ---------------------------------------------------------------------------
 
   Future<void> _join(_Session session) async {
+    // join 前复验（A-03）：建连/join 窗口内被移除或停用的账号不得进入房间。
+    final active = await _activeMembers(session.conversationId);
+    if (!active.contains(session.accountId)) {
+      session.joined = false;
+      await _closeRevoked(session.socket);
+      return;
+    }
     final room = _roomForJoin(session.conversationId);
+    // 顺带清理已被撤权的旧参与者，再计算容量。
+    if (await _evictRevoked(room, active)) {
+      await _broadcastParticipants(room);
+    }
     final existing = room.participants[session.accountId];
     if (existing == null && room.participants.length >= maxRoomParticipants) {
       await _sendError(session.socket, 'room_full');
@@ -320,6 +337,18 @@ class VoiceRoomService implements VoiceSessionHandler {
       await _sendError(session.socket, 'not_joined');
       return;
     }
+    // 发言前复验（A-03）：发送者必须仍是有效成员；任何已被移除/停用的
+    // 参与者先撤权关闭，保证“移除后下一帧不得送达”即使错过钩子也成立。
+    final active = await _activeMembers(session.conversationId);
+    if (!active.contains(session.accountId)) {
+      session.joined = false;
+      room.participants.remove(session.accountId);
+      await _closeRevoked(session.socket);
+      return;
+    }
+    if (await _evictRevoked(room, active)) {
+      await _broadcastParticipants(room);
+    }
     room.lastActivity = _clock.now().toUtc();
     final seq = room.nextSeq();
     for (final participant in room.participants.values.toList()) {
@@ -337,6 +366,12 @@ class VoiceRoomService implements VoiceSessionHandler {
   Future<void> _handleAiPrompt(_Session session, Object? rawText) async {
     if (!session.joined) {
       await _sendError(session.socket, 'not_joined');
+      return;
+    }
+    // 点名前复验（A-03）：被撤权成员不得再触发模型/TTS 支出。
+    if (await _access(session.accountId, session.conversationId) == null) {
+      session.joined = false;
+      await _closeRevoked(session.socket);
       return;
     }
     final text = _promptText(rawText);
@@ -359,6 +394,16 @@ class VoiceRoomService implements VoiceSessionHandler {
     if (room == null) {
       await _sendError(session.socket, 'not_joined');
       return;
+    }
+    // 生成可能耗时；广播前再复验一次，期间被撤权的参与者不得收到回复。
+    final active = await _activeMembers(session.conversationId);
+    if (!active.contains(session.accountId)) {
+      session.joined = false;
+      await _closeRevoked(session.socket);
+      return;
+    }
+    if (await _evictRevoked(room, active)) {
+      await _broadcastParticipants(room);
     }
     final seq = room.nextSeq();
     for (final participant in room.participants.values.toList()) {
@@ -727,6 +772,81 @@ class VoiceRoomService implements VoiceSessionHandler {
     }
   }
 
+  /// 当前有效成员集合（成员行存在且账号未停用）。单次索引读：
+  /// `social_members` 按 conversation_id 前缀定位、`account` 按主键 join，
+  /// 不做全表扫描。缺表/坏库与 [_access] 一样 fail-closed（空集合）。
+  Future<Set<String>> _activeMembers(String conversationId) async {
+    try {
+      final rows = await _database.query(
+        '''SELECT m.account_id FROM social_members m
+        JOIN account a ON a.id = m.account_id AND a.disabled = 0
+        WHERE m.conversation_id = ?''',
+        [conversationId],
+      );
+      return <String>{
+        for (final row in rows)
+          if (row['account_id'] is String) row['account_id'] as String,
+      };
+    } catch (_) {
+      return const <String>{};
+    }
+  }
+
+  /// 撤权连接的统一收尾：not_found 错误帧 + 1008，不泄露更多状态。
+  Future<void> _closeRevoked(VoiceSocket socket) async {
+    await _sendError(socket, 'not_found');
+    try {
+      await socket.close(1008, 'access revoked');
+    } catch (_) {
+      // 已关闭的对端无需再处理。
+    }
+  }
+
+  /// 把已不在有效成员集合里的参与者移出房间并关闭其连接。
+  /// 返回是否有参与者被撤权（调用方据此补发 participants）。
+  Future<bool> _evictRevoked(_Room room, Set<String> active) async {
+    final revoked = <_Participant>[
+      for (final participant in room.participants.values.toList())
+        if (!active.contains(participant.accountId)) participant,
+    ];
+    if (revoked.isEmpty) return false;
+    for (final participant in revoked) {
+      room.participants.remove(participant.accountId);
+    }
+    room.lastActivity = _clock.now().toUtc();
+    for (final participant in revoked) {
+      await _closeRevoked(participant.socket);
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A-03 主动撤权入口（由默认装配在成员移除/账号停用提交后调用）
+  // ---------------------------------------------------------------------------
+
+  /// 成员被移除/退群/AI 撤出后立即撤销其在此群的语音会话并关闭连接。
+  ///
+  /// 尚未 join 的连接不在参与者表里，由 join/发言/ping 的帧级复验兜底关闭。
+  Future<void> revokeMember({
+    required String conversationId,
+    required String accountId,
+  }) async {
+    final room = _rooms[conversationId];
+    if (room == null) return;
+    final participant = room.participants.remove(accountId);
+    if (participant == null) return;
+    room.lastActivity = _clock.now().toUtc();
+    await _closeRevoked(participant.socket);
+    await _broadcastParticipants(room);
+  }
+
+  /// 账号停用/逻辑删除后撤销其在所有群的语音会话。
+  Future<void> revokeAccount(String accountId) async {
+    for (final conversationId in _rooms.keys.toList()) {
+      await revokeMember(conversationId: conversationId, accountId: accountId);
+    }
+  }
+
   /// 解析群主名下、且为当前群成员的 AI（多个时按 accountId 排序取第一个）。
   Future<_GroupAi?> _resolveGroupAi(String conversationId) async {
     try {
@@ -827,6 +947,9 @@ class VoiceRoomService implements VoiceSessionHandler {
   }
 
   Future<void> _broadcastParticipants(_Room room) async {
+    // 广播前复验（A-03）：被移除/停用的参与者不再收到任何 presence 事件。
+    final active = await _activeMembers(room.conversationId);
+    await _evictRevoked(room, active);
     final payload = {'participants': _participantJson(room)};
     for (final participant in room.participants.values.toList()) {
       await _send(

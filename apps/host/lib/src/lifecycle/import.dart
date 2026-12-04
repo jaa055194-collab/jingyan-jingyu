@@ -73,8 +73,40 @@ class ImportReport {
   };
 }
 
+/// 导入包含当前宿主不支持的域（persona/memories/attachments 等）。
+///
+/// fail-closed 信号：导入服务必须整体回滚并显式失败，绝不返回成功计数。
+class ImportUnsupported implements Exception {
+  const ImportUnsupported(this.reason);
+
+  /// 安全、无正文的原因说明（只描述域，不含用户数据）。
+  final String reason;
+
+  @override
+  String toString() => 'ImportUnsupported($reason)';
+}
+
+/// 导入数据本身不可落库（字段非法/主键冲突等）。
+class ImportRejected implements Exception {
+  const ImportRejected(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'ImportRejected($reason)';
+}
+
 /// 导入落点契约：检查/写入一个 owner 的数据。
+///
+/// 写阶段前必须调用 [begin] 开启事务，全部写入成功后 [commit]；任一失败由
+/// 导入服务调用 [rollback]，保证不出现部分写入或"计数先于持久化"。
 abstract class ImportSink {
+  Future<void> begin();
+
+  Future<void> commit();
+
+  Future<void> rollback();
+
   Future<bool> hasPersona(String ownerAccountId);
 
   Future<void> putPersona(String ownerAccountId, Map<String, Object?> persona);
@@ -104,6 +136,66 @@ class InMemoryImportSink implements ImportSink {
   final Map<String, Map<String, List<ExportMessage>>> _conversations = {};
   final Map<String, List<Map<String, Object?>>> _memories = {};
   final Map<String, List<Map<String, Object?>>> _attachments = {};
+
+  Map<String, Map<String, Object?>>? _personaSnapshot;
+  Map<String, Map<String, List<ExportMessage>>>? _conversationSnapshot;
+  Map<String, List<Map<String, Object?>>>? _memorySnapshot;
+  Map<String, List<Map<String, Object?>>>? _attachmentSnapshot;
+
+  @override
+  Future<void> begin() async {
+    _personaSnapshot = {
+      for (final entry in _personas.entries)
+        entry.key: Map<String, Object?>.of(entry.value),
+    };
+    _conversationSnapshot = {
+      for (final entry in _conversations.entries)
+        entry.key: {
+          for (final conversation in entry.value.entries)
+            conversation.key: List<ExportMessage>.of(conversation.value),
+        },
+    };
+    _memorySnapshot = {
+      for (final entry in _memories.entries)
+        entry.key: [for (final memory in entry.value) Map<String, Object?>.of(memory)],
+    };
+    _attachmentSnapshot = {
+      for (final entry in _attachments.entries)
+        entry.key: [
+          for (final attachment in entry.value)
+            Map<String, Object?>.of(attachment),
+        ],
+    };
+  }
+
+  @override
+  Future<void> commit() async {
+    _personaSnapshot = null;
+    _conversationSnapshot = null;
+    _memorySnapshot = null;
+    _attachmentSnapshot = null;
+  }
+
+  @override
+  Future<void> rollback() async {
+    void restore<T>(
+      Map<String, T> target,
+      Map<String, T>? snapshot,
+    ) {
+      target
+        ..clear()
+        ..addAll(snapshot ?? const {});
+    }
+
+    restore(_personas, _personaSnapshot);
+    restore(_conversations, _conversationSnapshot);
+    restore(_memories, _memorySnapshot);
+    restore(_attachments, _attachmentSnapshot);
+    _personaSnapshot = null;
+    _conversationSnapshot = null;
+    _memorySnapshot = null;
+    _attachmentSnapshot = null;
+  }
 
   @override
   Future<bool> hasPersona(String ownerAccountId) async =>
@@ -279,7 +371,7 @@ class ImportService {
       }
     }
 
-    // 解析全部通过，开始写入；写入顺序与冲突语义保持不变。
+    // 解析全部通过，开启导入事务后写入；任何失败整体回滚，绝不返回成功计数。
     final conflicts = <ImportConflict>[];
     var importedPersona = 0;
     var importedConversations = 0;
@@ -287,86 +379,97 @@ class ImportService {
     var importedMemories = 0;
     var importedAttachments = 0;
 
-    if (await sink.hasPersona(ownerAccountId)) {
-      conflicts.add(
-        const ImportConflict(
-          kind: 'persona',
-          oldId: 'persona',
-          newId: 'existing',
-        ),
-      );
-    } else {
-      await sink.putPersona(ownerAccountId, persona);
-      if (persona.isNotEmpty) importedPersona = 1;
+    try {
+      await sink.begin();
+    } catch (_) {
+      return err(FailureCode.unavailable, '导入落点不可用');
     }
 
-    if (mode == ImportMode.personaOnly) {
-      return Ok(
-        ImportReport(
-          mode: mode,
-          checksumVerified: true,
-          importedPersona: importedPersona,
-          importedConversations: 0,
-          importedMessages: 0,
-          importedMemories: 0,
-          importedAttachments: 0,
-          conflicts: conflicts,
-        ),
-      );
-    }
-
-    for (final conversation in conversations) {
-      final conflicting = await sink.hasConversation(
-        ownerAccountId,
-        conversation.oldId,
-      );
-      var targetConversationId = conversation.oldId;
-      if (conflicting) {
-        targetConversationId = _newId('conversation');
+    try {
+      if (await sink.hasPersona(ownerAccountId)) {
         conflicts.add(
-          ImportConflict(
-            kind: 'conversation',
-            oldId: conversation.oldId,
-            newId: targetConversationId,
+          const ImportConflict(
+            kind: 'persona',
+            oldId: 'persona',
+            newId: 'existing',
           ),
         );
+      } else {
+        await sink.putPersona(ownerAccountId, persona);
+        if (persona.isNotEmpty) importedPersona = 1;
       }
-      final stored = <ExportMessage>[];
-      for (final message in conversation.messages) {
-        if (conflicting) {
-          final newMessageId = _newId('message');
-          conflicts.add(
-            ImportConflict(
-              kind: 'message',
-              oldId: message.messageId,
-              newId: newMessageId,
-            ),
+
+      if (mode != ImportMode.personaOnly) {
+        for (final conversation in conversations) {
+          final conflicting = await sink.hasConversation(
+            ownerAccountId,
+            conversation.oldId,
           );
-          stored.add(
-            message.copyWith(
-              messageId: newMessageId,
-              conversationId: targetConversationId,
-            ),
+          var targetConversationId = conversation.oldId;
+          if (conflicting) {
+            targetConversationId = _newId('conversation');
+            conflicts.add(
+              ImportConflict(
+                kind: 'conversation',
+                oldId: conversation.oldId,
+                newId: targetConversationId,
+              ),
+            );
+          }
+          final stored = <ExportMessage>[];
+          for (final message in conversation.messages) {
+            if (conflicting) {
+              final newMessageId = _newId('message');
+              conflicts.add(
+                ImportConflict(
+                  kind: 'message',
+                  oldId: message.messageId,
+                  newId: newMessageId,
+                ),
+              );
+              stored.add(
+                message.copyWith(
+                  messageId: newMessageId,
+                  conversationId: targetConversationId,
+                ),
+              );
+            } else {
+              stored.add(
+                message.conversationId == targetConversationId
+                    ? message
+                    : message.copyWith(conversationId: targetConversationId),
+              );
+            }
+          }
+          await sink.putConversation(
+            ownerAccountId,
+            targetConversationId,
+            stored,
           );
-        } else {
-          stored.add(
-            message.conversationId == targetConversationId
-                ? message
-                : message.copyWith(conversationId: targetConversationId),
-          );
+          importedConversations++;
+          importedMessages += stored.length;
+        }
+
+        await sink.putMemories(ownerAccountId, memories);
+        importedMemories = memories.length;
+
+        if (attachments != null) {
+          await sink.putAttachments(ownerAccountId, attachments);
+          importedAttachments = attachments.length;
         }
       }
-      await sink.putConversation(ownerAccountId, targetConversationId, stored);
-      importedConversations++;
-      importedMessages += stored.length;
-    }
 
-    await sink.putMemories(ownerAccountId, memories);
-    importedMemories = memories.length;
-
-    if (attachments != null) {
-      await sink.putAttachments(ownerAccountId, attachments);
-      importedAttachments = attachments.length;
+      // 只有事务提交成功后才允许构造/返回成功计数（fail-closed）。
+      await sink.commit();
+    } on ImportUnsupported catch (_) {
+      await sink.rollback();
+      return err(FailureCode.invalidArgument, '导入包含当前宿主暂不支持的域');
+    } on ImportRejected catch (_) {
+      await sink.rollback();
+      return err(FailureCode.invalidArgument, '导入数据不可写入');
+    } catch (_) {
+      await sink.rollback();
+      return err(FailureCode.internal, '导入未完成');
     }
 
     return Ok(

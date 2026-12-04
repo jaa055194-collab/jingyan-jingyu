@@ -375,3 +375,69 @@ test('parse() returns null for wrong shapes and non-finite numbers without throw
     assert.equal(Live2DPhysics.parse(json), null, 'case ' + i);
   }
 });
+
+// A-07: Meta.Fps must be bounded so a hostile/corrupt physics3.json cannot turn
+// one frame into an unbounded fixed-step loop. Positive Fps is clamped into
+// [1, 120]; zero/negative keeps the variable-step (dtS) behaviour.
+test('parse clamps Meta.Fps into [1, 120] and keeps non-positive as variable step', () => {
+  const cases = [[1e9, 120], [100000, 120], [121, 120], [120, 120], [30, 30],
+    [1, 1], [0.5, 1], [0, 0], [-5, 0]];
+  for (let i = 0; i < cases.length; i++) {
+    const rig = Live2DPhysics.parse(tiltJson({ fps: cases[i][0] }));
+    assert.ok(rig, 'rig for Fps ' + cases[i][0]);
+    assert.equal(rig.fps, cases[i][1], 'Fps ' + cases[i][0] + ' -> ' + cases[i][1]);
+  }
+});
+
+// A-07: settings/input/output/vertices counts are bounded at parse time so a
+// tiny file cannot declare an enormous strand graph.
+test('parse rejects oversized settings, inputs, outputs and vertices', () => {
+  const manySettings = [];
+  for (let i = 0; i < 33; i++) { manySettings.push(setting({ id: 'S' + i })); }
+  assert.equal(Live2DPhysics.parse(physicsJson(manySettings)), null, '33 settings');
+
+  const manyInputs = [];
+  for (let i = 0; i < 17; i++) { manyInputs.push(input('PA', 'Angle')); }
+  assert.equal(Live2DPhysics.parse(physicsJson([setting({ inputs: manyInputs })])),
+    null, '17 inputs');
+
+  const manyOutputs = [];
+  for (let i = 0; i < 17; i++) { manyOutputs.push(output('PX', 1, 'X')); }
+  assert.equal(Live2DPhysics.parse(physicsJson([setting({ outputs: manyOutputs })])),
+    null, '17 outputs');
+
+  const manyVertices = [];
+  for (let i = 0; i < 65; i++) { manyVertices.push(vertex(1)); }
+  assert.equal(Live2DPhysics.parse(physicsJson([setting({ vertices: manyVertices })])),
+    null, '65 vertices');
+
+  // The exact limits are still accepted.
+  const okSettings = [];
+  for (let i = 0; i < 32; i++) { okSettings.push(setting({ id: 'S' + i })); }
+  assert.ok(Live2DPhysics.parse(physicsJson(okSettings)), '32 settings ok');
+});
+
+// A-07: even a rig handed straight to create() (bypassing parse) is clamped, and
+// one evaluate() call stays within the per-frame step budget instead of spinning
+// ~1e8 fixed steps for a hostile Fps.
+test('create clamps rig.fps and evaluate stays within the per-frame step budget', () => {
+  const rig = Live2DPhysics.parse(tiltJson({ fps: 30 }));
+  rig.fps = 1e9; // hostile value supplied directly, not via Meta.Fps
+  const phys = Live2DPhysics.create(rig, ['PA', 'PX'], [-30, -1], [30, 1], [0, 0]);
+  const values = Float64Array.from([30, 0]);
+  let t0 = performance.now();
+  phys.evaluate(values, 0.1); // 1e9 fps would be ~1e8 steps without the clamp
+  let elapsed = performance.now() - t0;
+  assert.ok(elapsed < 50, 'extreme-fps frame took ' + elapsed + 'ms');
+  assert.ok(Number.isFinite(values[1]), 'output stays finite');
+
+  // A long stall at the maximum clamped fps is truncated to the step budget.
+  const capped = Live2DPhysics.create(Live2DPhysics.parse(tiltJson({ fps: 120 })),
+    ['PA', 'PX'], [-30, -1], [30, 1], [0, 0]);
+  const stalled = Float64Array.from([30, 0]);
+  t0 = performance.now();
+  capped.evaluate(stalled, 5); // 600 steps wanted, budget is 64
+  elapsed = performance.now() - t0;
+  assert.ok(elapsed < 50, 'stalled frame took ' + elapsed + 'ms');
+  assert.ok(Number.isFinite(stalled[1]), 'truncated output stays finite');
+});

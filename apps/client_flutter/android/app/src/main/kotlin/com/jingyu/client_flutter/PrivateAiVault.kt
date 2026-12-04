@@ -93,6 +93,11 @@ internal class PrivateAiVault(context: Context) {
                 output.fd.sync()
             }
             Os.rename(pending.path, file.path)
+            // Persist the rename itself (audit A-04): after a power loss a
+            // committed index must not survive while an earlier chunk rename
+            // in the same directory is lost. fsync on the directory flushes
+            // all prior renames in it, keeping the commit point durable.
+            syncDirectory()
         } finally {
             removeIfPresent(pending)
         }
@@ -110,6 +115,15 @@ internal class PrivateAiVault(context: Context) {
     }
 
     private fun pendingFor(file: File) = File(directory, "${file.name}.pending")
+
+    private fun syncDirectory() {
+        val descriptor = Os.open(directory.path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(descriptor)
+        } finally {
+            Os.close(descriptor)
+        }
+    }
 
     private fun removeIfPresent(file: File) {
         try {
