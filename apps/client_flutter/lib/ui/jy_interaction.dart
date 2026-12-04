@@ -62,6 +62,10 @@ class _JyPressableState extends State<JyPressable>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduced = JyMotion.reducedOf(context);
+    if (_reduced && _scale.isAnimating) {
+      _scale.stop();
+      _scale.value = 1;
+    }
   }
 
   bool get _visualOnly => widget.onTap == null && widget.onLongPress == null;
@@ -390,6 +394,10 @@ class _JyEntranceState extends State<JyEntrance>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_decided) {
+      if (JyMotion.reducedOf(context) && _controller != null) {
+        _controller!.dispose();
+        _controller = null;
+      }
       return;
     }
     _decided = true;
@@ -521,6 +529,11 @@ class _JySwitcherBodyState extends State<_JySwitcherBody>
               JySwitcherStyle.sharedAxisX => JyDurations.emphasized,
             };
       _controller.forward(from: 0);
+    } else if (widget.reduced &&
+        !oldWidget.reduced &&
+        _controller.isAnimating) {
+      _controller.duration = JyDurations.reduced;
+      _controller.forward();
     }
   }
 

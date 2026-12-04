@@ -334,7 +334,9 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: FittedBox(
+                              child: JyBusyIndicator(label: '正在保存插件配置'),
+                            ),
                           )
                         : const Icon(Icons.save_outlined),
                     label: Text(_saving ? '正在保存' : '保存配置'),

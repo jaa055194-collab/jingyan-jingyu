@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/plugins/plugin_config_screen.dart';
 import 'package:client_flutter/features/plugins/plugin_details_screen.dart';
+import 'package:client_flutter/ui/jy_presence.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
@@ -83,6 +85,24 @@ Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
   await tester.pump(const Duration(milliseconds: 300));
 }
 
+class _BlockingManagerStore extends InMemoryPluginManagerStore {
+  Completer<void>? _pending;
+
+  void holdNextSave() => _pending = Completer<void>();
+
+  void releaseSave() {
+    _pending?.complete();
+    _pending = null;
+  }
+
+  @override
+  Future<void> save(PluginManagerState state) async {
+    final pending = _pending;
+    if (pending != null) await pending.future;
+    await super.save(state);
+  }
+}
+
 void main() {
   testWidgets(
     'schema form applies defaults, rejects bad values and saves valid config',
@@ -151,6 +171,48 @@ void main() {
       expect(restored.configFor('jingyu.demo.config')['limit'], 2);
     },
   );
+
+  testWidgets('saving shows the shared reduced-motion busy state', (
+    tester,
+  ) async {
+    final store = _BlockingManagerStore();
+    final rig = PluginTestRig(memory: true, managerStore: store);
+    addTearDown(rig.dispose);
+    await rig.initialize();
+    await tester.runAsync(() => rig.install(_configurablePackage()));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: PluginConfigScreen(
+          controller: rig.controller,
+          bundleId: 'jingyu.demo.config',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    store.holdNextSave();
+    await tester.ensureVisible(find.byKey(const Key('plugin-config-enabled')));
+    await tester.tap(find.byKey(const Key('plugin-config-enabled')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('plugin-config-save')));
+    await tester.pump();
+    expect(find.text('正在保存'), findsOneWidget);
+    expect(find.byType(JyBusyIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.hourglass_empty_rounded), findsOneWidget);
+
+    store.releaseSave();
+    await _waitFor(
+      tester,
+      () => store.state?.config['jingyu.demo.config']?['enabled'] == false,
+    );
+    expect(find.text('配置已保存'), findsOneWidget);
+  });
 
   testWidgets('details exposes the generated config form', (tester) async {
     final rig = PluginTestRig(memory: true);
