@@ -279,6 +279,22 @@ void main() {
       expect(find.text('还没有消息'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('opting into reduced motion ends the focal entrance', (
+      tester,
+    ) async {
+      final model = _ChatModel();
+      await _pumpChat(tester, model, settle: false);
+      final focalOpacity = find.ancestor(
+        of: find.byKey(const Key('chat-empty-title')),
+        matching: find.byType(Opacity),
+      );
+      expect(focalOpacity, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 80));
+
+      await _pumpChat(tester, model, reduceMotion: true, settle: false);
+      expect(focalOpacity, findsNothing);
+    });
   });
 
   group('message entrance', () {
@@ -345,6 +361,23 @@ void main() {
       expect(_entranceOpacities(tester, 'r2'), isEmpty);
       expect(tester.binding.transientCallbackCount, 0);
       await tester.pumpAndSettle();
+      expect(_entranceOpacities(tester, 'r2'), isEmpty);
+    });
+
+    testWidgets('opting into reduced motion ends a row entrance', (
+      tester,
+    ) async {
+      final model = _ChatModel(
+        rows: [
+          ShellMessage(id: 'r1', text: '一', sentAt: _minutesAgo(3)),
+          ShellMessage(id: 'r2', text: '二', sentAt: _minutesAgo(2)),
+        ],
+      );
+      await _pumpChat(tester, model, settle: false);
+      expect(_entranceOpacities(tester, 'r2'), isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 40));
+
+      await _pumpChat(tester, model, reduceMotion: true, settle: false);
       expect(_entranceOpacities(tester, 'r2'), isEmpty);
     });
   });

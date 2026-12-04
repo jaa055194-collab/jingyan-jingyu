@@ -5,6 +5,7 @@ import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/plugins/plugin_market_screen.dart';
 import 'package:client_flutter/features/plugins/plugin_inspected_install_sheet.dart';
 import 'package:client_flutter/features/plugins/plugin_remote_market_pane.dart';
+import 'package:client_flutter/ui/jy_interaction.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
@@ -112,6 +113,38 @@ void main() {
       );
     },
   );
+
+  testWidgets('remote disclosure uses the shared expansion motion', (
+    tester,
+  ) async {
+    final rig = PluginTestRig(memory: true);
+    addTearDown(rig.dispose);
+    await rig.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: PluginRemoteMarketPane(controller: rig.controller),
+        ),
+      ),
+    );
+    expect(find.byType(JyExpand), findsOneWidget);
+    expect(tester.widget<JyExpand>(find.byType(JyExpand)).expanded, isFalse);
+
+    await tester.tap(find.byTooltip('展开远程索引'));
+    await tester.pump();
+    expect(tester.widget<JyExpand>(find.byType(JyExpand)).expanded, isTrue);
+    await tester.pump(const Duration(milliseconds: 40));
+    final opacity = tester.widget<Opacity>(
+      find.descendant(
+        of: find.byType(JyExpand),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(opacity.opacity, inExclusiveRange(0, 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('plugin-remote-configure')), findsOneWidget);
+  });
 
   testWidgets('disabling during an in-flight search drops the late result', (
     tester,
