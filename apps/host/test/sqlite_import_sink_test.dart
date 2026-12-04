@@ -157,6 +157,20 @@ void main() {
       expect(row['body']! as String, startsWith('v1:'));
     }
 
+    // 导出包 v1 不含会话类型，统一按 'joined' 隐私语义恢复：owner 可见导入
+    // 历史，未来加入的成员不可见（AC-01）。
+    final conversation = await database.query(
+      'SELECT history_visibility FROM social_conversations WHERE id = ?',
+      ['c1'],
+    );
+    expect(conversation.single['history_visibility'], 'joined');
+    final ownerMembership = await database.query(
+      'SELECT first_visible_seq FROM social_members '
+      'WHERE conversation_id = ? AND account_id = ?',
+      ['c1', 'u1'],
+    );
+    expect(ownerMembership.single['first_visible_seq'], 1);
+
     // 重开数据库后仍可读回。
     await database.close();
     await open();

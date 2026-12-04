@@ -7,6 +7,7 @@ library;
 
 import 'dart:io';
 
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/life/life_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/memory_migrations.dart';
@@ -195,5 +196,75 @@ void main() {
     final store = SqliteDepartureStore(database: database);
     final survey = await store.survey('u1');
     expect(survey.objectCounts['devices'], 1);
+  });
+
+  test('审计行保留：不按 actor 全量删除 audit_log', () async {
+    await seedAccount('admin', admin: true);
+    await seedAccount('u1');
+    await database.execute(
+      '''INSERT INTO audit_log (at, actor_id, action, target_kind, target_id, meta)
+         VALUES ('2026-12-04T00:00:00.000Z', 'u1', 'test.action', 'account', 'u1', '{}')''',
+    );
+    final store = SqliteDepartureStore(database: database);
+    await store.purge('u1', aiDisposition: AiDisposition.delete);
+    // REQ-046 管理员审计留存：审计行保留（表无外键，不阻塞账号删除）。
+    expect(await count('audit_log', 'actor_id = ?', ['u1']), 1);
+    expect(await count('account', 'id = ?', ['u1']), 0);
+  });
+
+  test('AI 没有 profile 时按 AI 键取 profile，不发生下标错配', () async {
+    await seedAccount('admin', admin: true);
+    await seedAccount('u1');
+    // 第一个 AI 没有 ai_profile，第二个有；旧实现用下标会错配。
+    for (final aiId in ['ai-no-profile', 'ai-with-profile']) {
+      await database.execute(
+        '''INSERT INTO account
+           (id, display_name, kind, is_admin, disabled, password_hash,
+            failed_passwords, locked_until)
+           VALUES (?, ?, 'ai', 0, 0, NULL, 0, 0)''',
+        [aiId, 'AI $aiId'],
+      );
+      await database.execute(
+        'INSERT INTO ai_operator (ai_id, operator_id) VALUES (?, ?)',
+        [aiId, 'u1'],
+      );
+    }
+    await database.execute(
+      "INSERT INTO ai_profile (id, account_id) VALUES ('profile-ai-2', 'ai-with-profile')",
+    );
+
+    final store = SqliteDepartureStore(database: database);
+    final purged = await store.purge(
+      'u1',
+      aiDisposition: AiDisposition.delete,
+    );
+    expect(purged.objectCounts['aiAccounts'], 2);
+    expect(
+      await count('account', 'kind = ?', ['ai']),
+      0,
+      reason: '两个 AI 账号都应被删除',
+    );
+    expect(await count('account', 'id = ?', ['ai-no-profile']), 0);
+    expect(await count('account', 'id = ?', ['ai-with-profile']), 0);
+    expect(await count('ai_operator'), 0);
+    expect(await count('ai_profile'), 0);
+  });
+
+  test('管理员带 AI 时 survey 显式拒绝（route 可映射为 409）', () async {
+    await seedAccount('admin', admin: true);
+    await database.execute(
+      '''INSERT INTO account
+         (id, display_name, kind, is_admin, disabled, password_hash,
+          failed_passwords, locked_until)
+         VALUES ('admin-ai', 'AI', 'ai', 0, 0, NULL, 0, 0)''',
+    );
+    await database.execute(
+      "INSERT INTO ai_operator (ai_id, operator_id) VALUES ('admin-ai', 'admin')",
+    );
+    final store = SqliteDepartureStore(database: database);
+    await expectLater(store.survey('admin'), throwsA(isA<DepartureRefused>()));
+    final result = await DepartureService(store: store).survey('admin');
+    expect(result.isErr, isTrue);
+    expect(result.failureOrNull!.code, FailureCode.conflict);
   });
 }

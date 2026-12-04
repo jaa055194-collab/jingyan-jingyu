@@ -23,6 +23,8 @@ library;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
+
 import '../storage/database.dart';
 import 'departure.dart';
 
@@ -227,14 +229,19 @@ class SqliteDepartureStore implements DepartureStore {
     }
 
     final aiProfileIds = <String>[];
+    // 每个 AI 的 profile 列表：ai_profile.account_id 有 UNIQUE，但 AI 也可能
+    // 没有 profile；按键取值避免下标错配（审计复核点 1）。
+    final aiProfiles = <String, List<String>>{};
     for (final aiId in aiIds) {
       final rows = await tx.query(
         'SELECT id FROM ai_profile WHERE account_id = ?',
         [aiId],
       );
-      aiProfileIds.addAll([
+      final profiles = <String>[
         for (final row in rows) row['id']! as String,
-      ]);
+      ];
+      aiProfiles[aiId] = profiles;
+      aiProfileIds.addAll(profiles);
     }
 
     // 先清点（在删除任何行之前），回执计数必须与真实删除一致。
@@ -498,23 +505,38 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     // --- 9) 其它模块的账号引用（表驱动兜底） --------------------------------
     // persona 卡片/不可变历史属于被保留/转交的 AI，不在人类清理阶段删除；
     // delete 处置由 AI 账号删除路径处理，被不可变历史阻塞时显式拒绝。
-    await _sweep(
+    final humanSweep = await _sweep(
       tx,
       accountId: accountId,
       aiProfileIds: aiProfileIds,
       skipTables: const <String>{'persona_cards', 'persona_history'},
     );
+    if (humanSweep.deleted > 0) {
+      counts['otherRecords'] = (counts['otherRecords'] ?? 0) + humanSweep.deleted;
+    }
+    final isDeleteDisposition = disposition == AiDisposition.delete;
+    if (humanSweep.blockers.isNotEmpty && isDeleteDisposition) {
+      final names = humanSweep.blockers.toList()..sort();
+      throw DepartureRefused('不可变数据阻塞删除：${names.join(',')}');
+    }
 
     // --- 10) AI 处置（在人类内容清理之后，避免 ai_profile 外键阻塞） ---------
     if (aiIds.isNotEmpty) {
       if (disposition == AiDisposition.delete) {
-        for (var index = 0; index < aiIds.length; index++) {
-          final aiId = aiIds[index];
-          await _sweep(
+        for (final aiId in aiIds) {
+          final sweep = await _sweep(
             tx,
             accountId: aiId,
-            aiProfileIds: <String>[aiProfileIds[index]],
+            aiProfileIds: aiProfiles[aiId] ?? const <String>[],
           );
+          if (sweep.deleted > 0) {
+            counts['otherRecords'] =
+                (counts['otherRecords'] ?? 0) + sweep.deleted;
+          }
+          if (sweep.blockers.isNotEmpty) {
+            final names = sweep.blockers.toList()..sort();
+            throw DepartureRefused('不可变数据阻塞 AI 删除：${names.join(',')}');
+          }
           await _deleteAccountRow(tx, aiId, disposition: disposition);
           counts['aiAccounts'] = (counts['aiAccounts'] ?? 0) + 1;
         }
@@ -555,6 +577,9 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
   }
 
   /// 记录按类别统计的真实删除数量（在删除前清点）。
+  ///
+  /// 计数是**删除前按类别清点的下界**：显式类别之外的跨模块行由 [_sweep]
+  /// 表驱动兜底删除，其数量计入 `otherRecords`，因此回执不会漏掉兜底删除。
   Future<Map<String, int>> _counts(
     Tx tx,
     String accountId,
@@ -738,6 +763,9 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
   /// 删除账号行；无法物理删除时：
   /// * [AiDisposition.delete]：抛 [DepartureRefused]（整体回滚）；
   /// * transfer/retain：匿名化 + 停用为墓碑（被保留的 AI 人格历史仍需引用）。
+  ///
+  /// 只有外键/约束类失败才被视为"不可变数据阻塞"；其它数据库错误必须原样抛出
+  /// 让事务回滚，不能伪装成墓碑路径（审计复核点 2）。
   Future<bool> _deleteAccountRow(
     Tx tx,
     String accountId, {
@@ -746,13 +774,29 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     try {
       await tx.execute('DELETE FROM account WHERE id = ?', [accountId]);
       return false;
-    } catch (_) {
+    } catch (error) {
+      if (!_isConstraintFailure(error)) rethrow;
       if (disposition == AiDisposition.delete) {
         throw const DepartureRefused('其它模块的不可变/受限数据阻塞账号删除');
       }
       await _anonymizeAccount(tx, accountId);
       return true;
     }
+  }
+
+  /// SQLite 外键/约束失败识别（含触发器 RAISE(ABORT)）。
+  ///
+  /// 扩展码：19 = SQLITE_CONSTRAINT，787 = FOREIGN KEY，1811 = TRIGGER。
+  static bool _isConstraintFailure(Object error) {
+    if (error is SqliteException) {
+      final code = error.extendedResultCode;
+      if (code == 19 || code == 787 || code == 1811) return true;
+      final message = error.message;
+      return message.contains('FOREIGN KEY constraint') ||
+          message.contains('constraint failed') ||
+          message.contains('is immutable');
+    }
+    return false;
   }
 
   Future<void> _anonymizeAccount(Tx tx, String accountId) async {
@@ -773,7 +817,11 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
   /// 通过 `PRAGMA foreign_key_list` 与 `PRAGMA table_info` 发现引用，按"重试
   /// 直到稳定"的顺序处理外键先后；仍无法删除的表（触发器/不可变历史）作为
   /// 阻塞项返回，由调用方 fail-closed。
-  Future<Set<String>> _sweep(
+  ///
+  /// 审计表 `audit_log` 有意排除：FR-49 只要求删除来源用户的记忆条目及关联
+  /// 审计，而全量删除 actor 审计会破坏 REQ-046 的管理员审计留存；该表无外键，
+  /// 不阻塞账号删除。保留行为由单元测试固定。
+  Future<({Set<String> blockers, int deleted})> _sweep(
     Tx tx, {
     required String accountId,
     required List<String> aiProfileIds,
@@ -790,6 +838,7 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     final skipped = <String>{
       'account',
       'ai_operator',
+      'audit_log',
       'schema_migrations',
       ...skipTables,
     };
@@ -820,11 +869,12 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
 
     var pending = tasks;
     final blockers = <String>{};
+    var deleted = 0;
     for (var pass = 0; pass < 3 && pending.isNotEmpty; pass++) {
       final next = <_SweepTask>[];
       for (final task in pending) {
         try {
-          await tx.execute(
+          deleted += await tx.execute(
             'DELETE FROM "${task.table}" WHERE "${task.column}" IN '
             '(${_placeholders(task.values.length)})',
             task.values,
@@ -838,7 +888,7 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     for (final task in pending) {
       blockers.add(task.table);
     }
-    return blockers;
+    return (blockers: blockers, deleted: deleted);
   }
 
   Future<void> _verifySchema(Tx tx) async {
