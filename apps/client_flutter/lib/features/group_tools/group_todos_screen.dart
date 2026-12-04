@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/group_collab_api.dart';
 import '../../ui/ui.dart';
+import 'group_open_list.dart';
 
 /// 宿主返回的待办列表读取；`status` 取 `open`/`done`/`all`。
 typedef TodoListLoader = Future<List<GroupTodo>> Function({required String status});
@@ -451,8 +452,8 @@ class _GroupTodosScreenState extends State<GroupTodosScreen> {
                     JySpace.xl,
                   ),
                   itemCount: _todos.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: JySpace.sm),
+                  separatorBuilder: (context, _) =>
+                      groupOpenDivider(context),
                   itemBuilder: (context, index) {
                     final todo = _todos[index];
                     final creator =
@@ -521,7 +522,7 @@ class _TodoCard extends StatelessWidget {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
     final assignee = todo.assigneeAccountId;
-    return JySlab(
+    return GroupOpenRow(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

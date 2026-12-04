@@ -135,6 +135,13 @@ Future<void> _pump(WidgetTester tester, AiConfigWriter? writer) async {
 }
 
 Future<void> _to(WidgetTester tester, Key key) async {
+  // Sections may now sit above or below the current scroll offset; reset to
+  // the top before revealing the requested field, keeping assertions unchanged.
+  tester
+      .state<ScrollableState>(find.byType(Scrollable).first)
+      .position
+      .jumpTo(0);
+  await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
     find.byKey(key),
     300,
@@ -427,9 +434,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: DeveloperSettingsScreen(model: TestShellModel()),
-        ),
+        home: Scaffold(body: DeveloperSettingsScreen(model: TestShellModel())),
       ),
     );
     await tester.pumpAndSettle();

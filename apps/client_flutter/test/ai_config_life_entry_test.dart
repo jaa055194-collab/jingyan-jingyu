@@ -30,6 +30,12 @@ void main() {
       onOpenLife: (profileId, aiLabel) => opened = (profileId, aiLabel),
     );
     final entry = find.byKey(const Key('open-ai-life'));
+    // The entry may now sit below the initial lazy viewport; reveal it first.
+    await tester.scrollUntilVisible(
+      entry,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(entry, findsOneWidget);
     await tester.ensureVisible(entry);
     await tester.pump();

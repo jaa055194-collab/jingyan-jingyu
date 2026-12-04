@@ -8,10 +8,7 @@ import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
 import '../../net/search_api.dart';
-import '../../ui/jy_motion.dart';
-import '../../ui/jy_palette.dart';
-import '../../ui/jy_tokens.dart';
-import '../../ui/jy_typography.dart';
+import '../../ui/ui.dart';
 
 /// Signature the settings entry binds to [SearchApi.searchMessages].
 typedef MessageSearcher = Future<SearchOutcome> Function(
@@ -209,7 +206,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _Phase.loading => const <Widget>[
         Padding(
           padding: EdgeInsets.symmetric(vertical: JySpace.x3),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: JyBusyIndicator(label: '正在搜索')),
         ),
       ],
       _Phase.denied => const <Widget>[
@@ -260,9 +257,24 @@ class _SearchScreenState extends State<SearchScreen> {
                 fontFeatures: JyTypography.tabularFigures,
               ),
             ),
-            for (final SearchHit hit in _hits) ...<Widget>[
-              const SizedBox(height: JySpace.md),
-              _HitCard(key: Key('search-hit-${hit.messageId}'), hit: hit),
+            for (final (int index, SearchHit hit)
+                in _hits.indexed) ...<Widget>[
+              if (index > 0)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: JySpace.sm),
+                  child: Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: palette.hairline,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: JySpace.md),
+                child: _HitCard(
+                  key: Key('search-hit-${hit.messageId}'),
+                  hit: hit,
+                ),
+              ),
             ],
           ],
         ),
@@ -295,17 +307,16 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
               const SizedBox(height: JySpace.lg),
               if (widget.search == null)
-                const _Banner(
-                  '当前入口未接线宿主连接：消息搜索不可用（需装配 SearchApi）。',
+                const JyBanner(
                   key: Key('search-unbound'),
-                  icon: Icons.link_off,
+                  message: '当前入口未接线宿主连接：消息搜索不可用（需装配 SearchApi）。',
+                  kind: JyBannerKind.info,
                 )
               else if (_sessionInvalidated)
-                const _Banner(
-                  '登录或锁定状态已变化。旧搜索已清除，请返回后重新打开消息搜索。',
+                const JyBanner(
                   key: Key('search-invalidated'),
-                  icon: Icons.lock_outline,
-                  announce: true,
+                  message: '登录或锁定状态已变化。旧搜索已清除，请返回后重新打开消息搜索。',
+                  kind: JyBannerKind.error,
                 )
               else ...<Widget>[
                 _QueryRow(
@@ -406,93 +417,82 @@ class _HitCardState extends State<_HitCard> {
     final TextTheme text = Theme.of(context).textTheme;
     final bool reduced = JyMotion.reducedOf(context);
     final String snippet = _snippet(hit);
-    final TextStyle? snippetStyle = text.titleMedium?.copyWith(
+    final TextStyle? snippetStyle = text.bodyLarge?.copyWith(
       color: palette.text1,
     );
     final TextStyle? meta = text.bodySmall?.copyWith(
-      color: palette.text2,
+      color: palette.text3,
       fontFeatures: JyTypography.tabularFigures,
     );
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          // Measured at the full width: a snippet that folds there also
-          // folds next to the chevron, and one that fits gets no chevron.
-          final bool folds = _folds(
-            context,
-            snippet,
-            snippetStyle,
-            math.max(0.0, constraints.maxWidth - 2 * JySpace.lg),
-          );
-          final Widget content = Padding(
-            padding: const EdgeInsets.all(JySpace.lg),
-            child: Column(
+    // An open row, not a card: the snippet, then the host's own fields.
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // Measured at the full width: a snippet that folds there also
+        // folds next to the chevron, and one that fits gets no chevron.
+        final bool folds = _folds(
+          context,
+          snippet,
+          snippetStyle,
+          math.max(0.0, constraints.maxWidth),
+        );
+        final Widget content = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(
-                      // With reduced motion the snippet changes size at once.
-                      child: AnimatedSize(
-                        duration: reduced
-                            ? Duration.zero
-                            : JyDurations.standard,
-                        curve: JyCurves.enter,
-                        alignment: AlignmentDirectional.topStart,
-                        child: Text(
-                          snippet,
-                          style: snippetStyle,
-                          maxLines: _expanded ? null : _foldedLines,
-                          overflow: _expanded ? null : TextOverflow.ellipsis,
-                        ),
-                      ),
+                Expanded(
+                  // With reduced motion the snippet changes size at once.
+                  child: AnimatedSize(
+                    duration: reduced ? Duration.zero : JyDurations.standard,
+                    curve: JyCurves.enter,
+                    alignment: AlignmentDirectional.topStart,
+                    child: Text(
+                      snippet,
+                      style: snippetStyle,
+                      maxLines: _expanded ? null : _foldedLines,
+                      overflow: _expanded ? null : TextOverflow.ellipsis,
                     ),
-                    if (folds) ...<Widget>[
-                      const SizedBox(width: JySpace.sm),
-                      AnimatedRotation(
-                        turns: _expanded ? 0.5 : 0,
-                        duration: reduced ? Duration.zero : JyDurations.quick,
-                        curve: JyCurves.emphasized,
-                        child: Icon(Icons.expand_more, color: palette.signal),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-                const SizedBox(height: JySpace.sm),
-                Wrap(
-                  spacing: JySpace.lg,
-                  runSpacing: JySpace.xs,
-                  children: <Widget>[
-                    Text('会话：${hit.conversationId}', style: meta),
-                    Text('发送者：${hit.senderId}', style: meta),
-                    Text('类型：${hit.kind.wire}', style: meta),
-                    Text('序号：${hit.seq}', style: meta),
-                    Text(
-                      '时间：${hit.sentAt.toIso8601String()}',
-                      style: meta?.copyWith(color: palette.text3),
-                    ),
-                    Text('命中方式：${_modeLabel(hit.mode)}', style: meta),
-                  ],
-                ),
+                if (folds) ...<Widget>[
+                  const SizedBox(width: JySpace.sm),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: reduced ? Duration.zero : JyDurations.quick,
+                    curve: JyCurves.emphasized,
+                    child: Icon(Icons.expand_more, color: palette.signal),
+                  ),
+                ],
               ],
             ),
-          );
-          if (!folds) return content;
-          return Semantics(
-            container: true,
-            button: true,
-            expanded: _expanded,
-            onTapHint: _expanded ? '收起摘要' : '展开摘要',
-            child: InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: content,
+            const SizedBox(height: JySpace.sm),
+            Wrap(
+              spacing: JySpace.lg,
+              runSpacing: JySpace.xs,
+              children: <Widget>[
+                Text('会话：${hit.conversationId}', style: meta),
+                Text('发送者：${hit.senderId}', style: meta),
+                Text('类型：${hit.kind.wire}', style: meta),
+                Text('序号：${hit.seq}', style: meta),
+                Text('时间：${hit.sentAt.toIso8601String()}', style: meta),
+                Text('命中方式：${_modeLabel(hit.mode)}', style: meta),
+              ],
             ),
-          );
-        },
-      ),
+          ],
+        );
+        if (!folds) return content;
+        return Semantics(
+          container: true,
+          button: true,
+          expanded: _expanded,
+          onTapHint: _expanded ? '收起摘要' : '展开摘要',
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: content,
+          ),
+        );
+      },
     );
   }
 }
@@ -545,8 +545,8 @@ class _QueryRow extends StatelessWidget {
   }
 }
 
-/// What the page does and does not do: text2 on a raised block. [textKey]
-/// goes on the Text itself, where the tests read it.
+/// What the page does and does not do: one open caption line, no box.
+/// [textKey] goes on the Text itself, where the tests read it.
 class _Note extends StatelessWidget {
   const _Note(this.message, {this.textKey});
 
@@ -557,81 +557,19 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: palette.raised,
-        shape: JyShapes.rounded(
-          JyRadius.lg,
-          side: BorderSide(color: palette.hairline),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(Icons.info_outline, size: 20, color: palette.text2),
-            const SizedBox(width: JySpace.md),
-            Expanded(
-              child: Text(
-                message,
-                key: textKey,
-                style: text.bodySmall?.copyWith(color: palette.text2),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// An info notice on signalSoft, announced as a live region when [announce]
-/// is set. Stands in for JyBanner until the lib/ui components land.
-class _Banner extends StatelessWidget {
-  const _Banner(
-    this.message, {
-    super.key,
-    required this.icon,
-    this.announce = false,
-  });
-
-  final String message;
-  final IconData icon;
-  final bool announce;
-
-  @override
-  Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    return Semantics(
-      container: true,
-      liveRegion: announce,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: palette.signalSoft,
-          shape: JyShapes.rounded(JyRadius.md),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: JySpace.lg,
-            vertical: JySpace.md,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(icon, size: 20, color: palette.onSignalSoft),
-              const SizedBox(width: JySpace.md),
-              Expanded(
-                child: Text(
-                  message,
-                  style: text.bodyMedium?.copyWith(color: palette.onSignalSoft),
-                ),
-              ),
-            ],
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(Icons.info_outline, size: 16, color: palette.text3),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            message,
+            key: textKey,
+            style: text.bodySmall?.copyWith(color: palette.text3),
           ),
         ),
-      ),
+      ],
     );
   }
 }

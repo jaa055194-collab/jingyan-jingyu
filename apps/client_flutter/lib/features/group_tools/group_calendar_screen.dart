@@ -10,6 +10,7 @@ import '../../net/companion_api.dart';
 import '../../net/group_calendar_api.dart';
 import '../../net/host_connection.dart';
 import '../../ui/ui.dart';
+import 'group_open_list.dart';
 
 /// 读取一个时间窗内的群日历事件。
 typedef GroupCalendarLoader = Future<List<GroupCalendarEvent>> Function({
@@ -452,13 +453,19 @@ class _GroupCalendarScreenState extends State<GroupCalendarScreen> {
               key: Key('calendar-month-${section.label}'),
               title: section.label,
             ),
-            for (final event in section.events)
+            for (final (int index, GroupCalendarEvent event)
+                in section.events.indexed) ...<Widget>[
+              if (index > 0)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: JySpace.lg,
+                    end: JySpace.lg,
+                  ),
+                  child: groupOpenDivider(context),
+                ),
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  JySpace.lg,
-                  0,
-                  JySpace.lg,
-                  JySpace.sm,
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: JySpace.lg,
                 ),
                 child: _CalendarEventTile(
                   key: Key('calendar-event-${event.id}'),
@@ -468,6 +475,7 @@ class _GroupCalendarScreenState extends State<GroupCalendarScreen> {
                   onDelete: () => _delete(event),
                 ),
               ),
+            ],
           ],
       ],
     );
@@ -519,14 +527,8 @@ class _CalendarEventTile extends StatelessWidget {
       _formatOffset(event.utcOffsetMinutes),
       if (event.sourceCommitmentId != null) '来自约定',
     ].join(' · ');
-    return JySlab(
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        JySpace.md,
-        JySpace.md,
-        JySpace.sm,
-        JySpace.md,
-      ),
-      tone: JyTone.raised,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[

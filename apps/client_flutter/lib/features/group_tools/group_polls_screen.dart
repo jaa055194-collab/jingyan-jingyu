@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/group_collab_api.dart';
 import '../../ui/ui.dart';
+import 'group_open_list.dart';
 
 /// 宿主返回的投票列表读取（页面不直接依赖 `ClientRuntime`）。
 typedef PollListLoader = Future<List<PollSummary>> Function();
@@ -333,7 +334,7 @@ class _GroupPollsScreenState extends State<GroupPollsScreen> {
               JySpace.xl,
             ),
             itemCount: _polls.length,
-            separatorBuilder: (_, _) => const SizedBox(height: JySpace.sm),
+            separatorBuilder: (context, _) => groupOpenDivider(context),
             itemBuilder: (context, index) {
               final poll = _polls[index];
               return _PollCard(
@@ -380,8 +381,8 @@ class _PollCard extends StatelessWidget {
         .map((index) => poll.options[index])
         .where((option) => option.isNotEmpty)
         .join('、');
-    return JySlab(
-      onTap: onOpen,
+    return GroupOpenRow(
+      onOpen: onOpen,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

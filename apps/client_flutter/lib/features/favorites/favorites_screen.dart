@@ -162,16 +162,26 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         ? outcome.favorites
         : <FavoriteSummary>[];
     return ListView.builder(
-      padding: const EdgeInsets.all(JySpace.lg),
+      padding: const EdgeInsets.fromLTRB(
+        JySpace.lg,
+        JySpace.md,
+        JySpace.lg,
+        JySpace.x5,
+      ),
       itemCount: favorites.length + 1,
       itemBuilder: (context, index) => index == 0
           ? _header(context, outcome, favorites)
-          : Padding(
-              padding: const EdgeInsets.only(bottom: JySpace.sm),
-              child: JyEntrance(
-                index: index - 1,
-                child: _FavoriteTile(favorites[index - 1]),
-              ),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Telegram-style open list: a hairline between favorites.
+                if (index > 1)
+                  Divider(height: 1, thickness: 1, color: JyPalette.of(context).hairline),
+                JyEntrance(
+                  index: index - 1,
+                  child: _FavoriteTile(favorites[index - 1]),
+                ),
+              ],
             ),
     );
   }
@@ -240,20 +250,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: JySpace.md),
-      child: JySlab(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '只读显示宿主返回的当前可见收藏，不打开消息、链接或文件。',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: palette.text2),
-            ),
-            const SizedBox(height: JySpace.md),
-            JySwitcher(child: state),
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '只读显示宿主返回的当前可见收藏，不打开消息、链接或文件。',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text3),
+          ),
+          const SizedBox(height: JySpace.md),
+          JySwitcher(child: state),
+        ],
       ),
     );
   }
@@ -303,8 +311,8 @@ class _FavoriteTileState extends State<_FavoriteTile> {
       _ => null,
     };
     final expandable = preview != null;
-    final body = JySlab(
-      padding: const EdgeInsets.all(JySpace.lg),
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.lg),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -324,7 +332,7 @@ class _FavoriteTileState extends State<_FavoriteTile> {
                 const SizedBox(height: JySpace.xs),
                 Text(
                   item.title == null ? '$time UTC' : '$label · $time UTC',
-                  style: text.labelSmall?.copyWith(
+                  style: text.bodySmall?.copyWith(
                     color: palette.text3,
                     fontFeatures: JyTypography.tabularFigures,
                   ),
@@ -359,7 +367,7 @@ class _FavoriteTileState extends State<_FavoriteTile> {
       return body;
     }
     return JyPressable(
-      borderRadius: BorderRadius.circular(JyRadius.lg),
+      borderRadius: BorderRadius.circular(JyRadius.md),
       onTap: () => setState(() => _expanded = !_expanded),
       child: body,
     );

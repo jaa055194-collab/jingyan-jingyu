@@ -951,6 +951,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(model.appLockEnabled, isTrue);
     final hideBody = find.text('隐藏通知正文');
+    // 通知 is its own group after 隐私与安全; reset the page scroll first so
+    // the previous PIN dialog position cannot make this lookup fail.
+    tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      hideBody,
+      160,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.ensureVisible(hideBody);
     await tester.pumpAndSettle();
     await tester.tap(hideBody);
