@@ -183,6 +183,7 @@ import 'src/voice/call_media.dart';
 import 'src/voice/sqlite_calls.dart';
 import 'src/voice/sqlite_voice_profiles.dart';
 import 'src/voice/vision_understanding.dart';
+import 'src/voice/voice_access_revocation.dart';
 import 'src/voice/voice_gateway.dart';
 import 'src/voice/voice_migrations.dart';
 import 'src/voice/voice_module.dart';
@@ -425,6 +426,9 @@ List<HostModule> defaultModules(
     clock: clock,
     attachments: attachments,
   );
+  // A-03：成员移除/账号停用提交后立即撤销语音房连接。voiceRooms 在下方
+  // 语音装配段创建；这里的回调只在运行期触发（账号/成员变更），不在装配期。
+  late final VoiceRoomService voiceRooms;
   final conversations = ConversationService(
     database: storage.database,
     clock: clock,
@@ -434,6 +438,10 @@ List<HostModule> defaultModules(
       'SELECT id FROM account WHERE id = ? AND disabled = 0',
       [id],
     )).isNotEmpty,
+    onMemberRemoved: (conversationId, accountId) => voiceRooms.revokeMember(
+      conversationId: conversationId,
+      accountId: accountId,
+    ),
   );
   final direct = PrivateConversations(db: storage.database, clock: clock);
   final membership = CombinedMembership(
@@ -495,7 +503,11 @@ List<HostModule> defaultModules(
     ),
   );
   final accounts = AccountsDomain(
-    store: SqlAccountsStore(storage.database),
+    // A-03：纯委托装饰器；admin disable / removeOwnAi 提交后撤语音连接。
+    store: VoiceAccessRevocationStore(
+      SqlAccountsStore(storage.database),
+      onAccountRevoked: (accountId) => voiceRooms.revokeAccount(accountId),
+    ),
     clock: clock,
     hasher: PasswordHasher(),
   );
@@ -1003,7 +1015,7 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     return value is String ? value : null;
   }
 
-  final voiceRooms = VoiceRoomService(
+  voiceRooms = VoiceRoomService(
     database: storage.database,
     clock: clock,
     cipher: storage.cipher,

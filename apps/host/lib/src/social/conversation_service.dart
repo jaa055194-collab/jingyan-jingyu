@@ -60,11 +60,14 @@ class ConversationService implements HistoryMembershipCheck {
     required Future<bool> Function(Tx, String) accountExists,
     ColumnCipher? cipher,
     String Function()? newId,
+    Future<void> Function(String conversationId, String accountId)?
+    onMemberRemoved,
   }) : _database = database,
        _headSeq = headSeq,
        _accountExists = accountExists,
        _cipher = cipher,
-       _newId = newId ?? _randomId;
+       _newId = newId ?? _randomId,
+       _onMemberRemoved = onMemberRemoved;
 
   final Database _database;
   final Clock clock;
@@ -73,6 +76,25 @@ class ConversationService implements HistoryMembershipCheck {
   final Future<bool> Function(Tx, String) _accountExists;
   final ColumnCipher? _cipher;
   final String Function() _newId;
+
+  /// A-03：成员移除/退群/AI 撤出**提交后**的通知（默认装配接语音房撤权）。
+  /// 回调在事务外执行；失败不影响已提交的移除，语音房帧级复验兜底。
+  final Future<void> Function(String conversationId, String accountId)?
+  _onMemberRemoved;
+
+  Future<void> _notifyMemberRemoved(
+    String conversationId,
+    String accountId,
+  ) async {
+    final hook = _onMemberRemoved;
+    if (hook == null) return;
+    try {
+      await hook(conversationId, accountId);
+    } catch (_) {
+      // 撤权通知失败不回滚已提交的移除。
+    }
+  }
+
   static final Random _random = Random.secure();
   static String _randomId() => base64Url
       .encode(List.generate(18, (_) => _random.nextInt(256)))
@@ -252,7 +274,7 @@ class ConversationService implements HistoryMembershipCheck {
     required String conversationId,
   }) async {
     if (!_validId(actorId) || !_validId(conversationId)) return _invalid();
-    return _database.transaction((tx) async {
+    final result = await _database.transaction((tx) async {
       final conversation = await tx.query(
         'SELECT owner_account_id FROM social_conversations WHERE id = ?',
         [conversationId],
@@ -271,6 +293,8 @@ class ConversationService implements HistoryMembershipCheck {
       );
       return const Ok(null);
     });
+    if (result.isOk) await _notifyMemberRemoved(conversationId, actorId);
+    return result;
   }
 
   Future<Result<void>> removeMember({
@@ -283,7 +307,7 @@ class ConversationService implements HistoryMembershipCheck {
         !_validId(targetId)) {
       return _invalid();
     }
-    return _database.transaction((tx) async {
+    final result = await _database.transaction((tx) async {
       final conversation = await tx.query(
         'SELECT owner_account_id FROM social_conversations WHERE id = ?',
         [conversationId],
@@ -304,6 +328,8 @@ class ConversationService implements HistoryMembershipCheck {
       );
       return const Ok(null);
     });
+    if (result.isOk) await _notifyMemberRemoved(conversationId, targetId);
+    return result;
   }
 
   Future<Result<void>> withdrawAi({
@@ -316,7 +342,7 @@ class ConversationService implements HistoryMembershipCheck {
         !_validId(aiAccountId)) {
       return _invalid();
     }
-    return _database.transaction((tx) async {
+    final result = await _database.transaction((tx) async {
       final authorized = await tx.query(
         '''
 SELECT 1 FROM account operator
@@ -345,6 +371,8 @@ WHERE operator.id = ? AND operator.kind = 'human' AND operator.disabled = 0
       );
       return const Ok(null);
     });
+    if (result.isOk) await _notifyMemberRemoved(conversationId, aiAccountId);
+    return result;
   }
 
   /// 群主设置群公告（空/null 清空）。正文加密落库（AAD 绑定会话 id）。
