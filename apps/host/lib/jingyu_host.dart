@@ -183,6 +183,7 @@ import 'src/voice/call_media.dart';
 import 'src/voice/sqlite_calls.dart';
 import 'src/voice/sqlite_voice_profiles.dart';
 import 'src/voice/vision_understanding.dart';
+import 'src/voice/voice_access_revocation.dart';
 import 'src/voice/voice_gateway.dart';
 import 'src/voice/voice_migrations.dart';
 import 'src/voice/voice_module.dart';
@@ -199,11 +200,13 @@ import 'src/lifecycle/chat_history_export_source.dart';
 import 'src/lifecycle/cleanup.dart';
 import 'src/lifecycle/departure.dart';
 import 'src/lifecycle/export.dart';
+import 'src/lifecycle/import.dart';
 import 'src/lifecycle/lifecycle_migrations.dart';
 import 'src/lifecycle/lifecycle_module.dart';
 import 'src/lifecycle/quota_service.dart';
 import 'src/lifecycle/sqlite_cleanup_store.dart';
 import 'src/lifecycle/sqlite_departure_store.dart';
+import 'src/lifecycle/sqlite_import_sink.dart';
 import 'src/lifecycle/sqlite_quota_store.dart';
 import 'src/system/system_module.dart';
 
@@ -425,6 +428,9 @@ List<HostModule> defaultModules(
     clock: clock,
     attachments: attachments,
   );
+  // A-03：成员移除/账号停用提交后立即撤销语音房连接。voiceRooms 在下方
+  // 语音装配段创建；这里的回调只在运行期触发（账号/成员变更），不在装配期。
+  late final VoiceRoomService voiceRooms;
   final conversations = ConversationService(
     database: storage.database,
     clock: clock,
@@ -434,6 +440,10 @@ List<HostModule> defaultModules(
       'SELECT id FROM account WHERE id = ? AND disabled = 0',
       [id],
     )).isNotEmpty,
+    onMemberRemoved: (conversationId, accountId) => voiceRooms.revokeMember(
+      conversationId: conversationId,
+      accountId: accountId,
+    ),
   );
   final direct = PrivateConversations(db: storage.database, clock: clock);
   final membership = CombinedMembership(
@@ -495,7 +505,11 @@ List<HostModule> defaultModules(
     ),
   );
   final accounts = AccountsDomain(
-    store: SqlAccountsStore(storage.database),
+    // A-03：纯委托装饰器；admin disable / removeOwnAi 提交后撤语音连接。
+    store: VoiceAccessRevocationStore(
+      SqlAccountsStore(storage.database),
+      onAccountRevoked: (accountId) => voiceRooms.revokeAccount(accountId),
+    ),
     clock: clock,
     hasher: PasswordHasher(),
   );
@@ -1003,7 +1017,7 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
     return value is String ? value : null;
   }
 
-  final voiceRooms = VoiceRoomService(
+  voiceRooms = VoiceRoomService(
     database: storage.database,
     clock: clock,
     cipher: storage.cipher,
@@ -1220,13 +1234,31 @@ AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
         clock: clock,
         audit: storage.auditLog,
       ),
+      importService: ImportService(newId: _randomImportId),
+      importSink: SqliteImportSink(
+        database: storage.database,
+        cipher: storage.cipher,
+        clock: clock,
+      ),
       departure: DepartureService(
-        store: SqliteDepartureStore(database: storage.database),
+        store: SqliteDepartureStore(
+          database: storage.database,
+          // 独占附件 blob 在事务提交后从真实媒体目录删除。
+          mediaDir: '${config.dataDir}/media',
+        ),
         clock: clock,
         audit: storage.auditLog,
       ),
     ),
   ];
+}
+
+/// 审计 A-02：导入冲突时生成的新 id 用安全随机值，避免进程内计数器在重启后
+/// 重复导致主键冲突。
+String _randomImportId(String kind) {
+  final random = Random.secure();
+  final bytes = List<int>.generate(12, (_) => random.nextInt(256));
+  return '$kind-${base64UrlEncode(bytes).replaceAll('=', '')}';
 }
 
 /// 装配并启动宿主（不监听端口）。

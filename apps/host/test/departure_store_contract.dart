@@ -26,7 +26,10 @@ void departureStoreContract(
     });
 
     test('purge 返回计数并清空数据', () async {
-      final purged = await store.purge('u1');
+      final purged = await store.purge(
+        'u1',
+        aiDisposition: AiDisposition.delete,
+      );
       expect(purged.objectCounts['conversations'], 2);
       expect(purged.momentsToAnonymize, 3);
       final after = await store.survey('u1');

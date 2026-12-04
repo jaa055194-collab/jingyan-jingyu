@@ -1,12 +1,56 @@
 // `java.io.File` written out in full fails here: in a Kotlin build script `java` resolves to
 // the project's `java` extension, so import the class instead.
 import java.io.File
+import java.util.Properties
+import org.gradle.internal.os.OperatingSystem
 
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// --- Audit A-05: protected release signing --------------------------------
+// The release build type must be signed with an independent, protected
+// keystore — never the debug key. Configuration is read from (first wins):
+//   1. Environment variables JINGYU_RELEASE_KEYSTORE_FILE,
+//      JINGYU_RELEASE_KEYSTORE_PASSWORD, JINGYU_RELEASE_KEY_ALIAS,
+//      JINGYU_RELEASE_KEY_PASSWORD (preferred for CI secrets).
+//   2. android/key.properties (gitignored): storeFile, storePassword,
+//      keyAlias, keyPassword. storeFile may be absolute or relative to the
+//      android/ directory.
+// When the configuration is missing or the keystore file does not exist,
+// release builds FAIL via verifyReleaseSigning (wired into preReleaseBuild)
+// and release.signingConfig stays null — never debug. Debug builds do not
+// need any of this. See android/RELEASE_SIGNING.md.
+class ReleaseSigning(
+    val store: File,
+    val storePassword: String,
+    val alias: String,
+    val keyPassword: String,
+)
+
+fun resolveReleaseSigning(): ReleaseSigning? {
+    val properties = Properties()
+    val propertiesFile = rootProject.file("key.properties")
+    if (propertiesFile.isFile) {
+        propertiesFile.inputStream().use { properties.load(it) }
+    }
+    fun value(property: String, env: String): String? =
+        (System.getenv(env) ?: properties.getProperty(property))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    val path = value("storeFile", "JINGYU_RELEASE_KEYSTORE_FILE") ?: return null
+    val storePassword =
+        value("storePassword", "JINGYU_RELEASE_KEYSTORE_PASSWORD") ?: return null
+    val alias = value("keyAlias", "JINGYU_RELEASE_KEY_ALIAS") ?: return null
+    val keyPassword = value("keyPassword", "JINGYU_RELEASE_KEY_PASSWORD") ?: return null
+    val store = rootProject.file(path)
+    if (!store.isFile) return null
+    return ReleaseSigning(store, storePassword, alias, keyPassword)
+}
+
+val releaseSigning = resolveReleaseSigning()
 
 android {
     namespace = "com.jingyu.client_flutter"
@@ -33,11 +77,42 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        releaseSigning?.let { signing ->
+            create("releaseProtected") {
+                storeFile = signing.store
+                storePassword = signing.storePassword
+                keyAlias = signing.alias
+                keyPassword = signing.keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Audit A-05: never sign release with the debug key. Without the
+            // protected keystore, signingConfig stays null and
+            // verifyReleaseSigning fails the build before any release
+            // artifact is produced. See android/RELEASE_SIGNING.md.
+            signingConfig = releaseSigning?.let {
+                signingConfigs.getByName("releaseProtected")
+            }
+        }
+        // Convenience variant for LOCAL release-mode runs only: release-mode
+        // AOT, debug-signed, never publish. `flutter run --release` requires
+        // the protected keystore; use `gradlew :app:assembleLocalRelease` for
+        // a debug-signed convenience APK instead.
+        create("localRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks.clear()
+            matchingFallbacks.addAll(listOf("release"))
+            // Flutter's PluginHandler.copyAppBuildTypesToPlugin initWith-copies
+            // every app build type into library plugin projects, and AGP
+            // forbids the resource shrinker in libraries. Keep it off here so
+            // the convenience variant cannot break plugin configuration.
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
         }
     }
 }
@@ -45,6 +120,212 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+// Audit A-05 CI gate: cheap configuration-level assertions for the debug-only
+// CI pipeline. Runs without any keystore and without building an APK:
+//   gradlew :app:verifyDebugSigning
+tasks.register("verifyDebugSigning") {
+    val buildTypes = android.buildTypes
+    doLast {
+        val debug = buildTypes.getByName("debug")
+        val release = buildTypes.getByName("release")
+        if (!debug.isDebuggable) {
+            throw GradleException("debug build type must stay debuggable")
+        }
+        if (debug.signingConfig?.name != "debug") {
+            throw GradleException("debug build type must use the debug signing config")
+        }
+        if (release.isDebuggable) {
+            throw GradleException("release build type must not be debuggable")
+        }
+        if (release.signingConfig?.name == "debug") {
+            throw GradleException(
+                "audit A-05: release is signed with the debug key; configure the " +
+                    "protected release keystore (see android/RELEASE_SIGNING.md)",
+            )
+        }
+    }
+}
+
+// --- Audit A-05: release gate + artifact provenance ------------------------
+val isWindowsHost: Boolean = OperatingSystem.current().isWindows
+val exeSuffix: String = if (isWindowsHost) ".exe" else ""
+
+val keytoolTool = File(System.getProperty("java.home"), "bin/keytool$exeSuffix")
+
+val apkSignerTool: File? = run {
+    val buildTools = File(android.sdkDirectory, "build-tools")
+    val newest = buildTools.listFiles()
+        ?.filter { it.isDirectory }
+        ?.maxByOrNull { it.name }
+    newest
+        ?.let { File(it, if (isWindowsHost) "apksigner.bat" else "apksigner") }
+        ?.takeIf { it.isFile }
+}
+
+fun runSigningTool(command: List<String>, env: Map<String, String> = emptyMap()): String {
+    val effective =
+        if (command.first().endsWith(".bat") || command.first().endsWith(".cmd")) {
+            listOf("cmd", "/c") + command
+        } else {
+            command
+        }
+    val process = ProcessBuilder(effective).redirectErrorStream(true)
+    if (env.isNotEmpty()) {
+        process.environment().putAll(env)
+    }
+    val running = process.start()
+    val output = running.inputStream.bufferedReader().readText()
+    val code = running.waitFor()
+    if (code != 0) {
+        // Tool output never contains the passwords passed via the child env.
+        throw GradleException(
+            "signing verification tool failed (exit $code): ${command.first()}\n$output",
+        )
+    }
+    return output
+}
+
+fun findBuiltApk(buildType: String): File {
+    val candidates = listOf(
+        layout.buildDirectory.file("outputs/flutter-apk/app-$buildType.apk"),
+        layout.buildDirectory.file("outputs/apk/$buildType/app-$buildType.apk"),
+    )
+    for (candidate in candidates) {
+        val file = candidate.get().asFile
+        if (file.isFile) return file
+    }
+    val unsigned = layout.buildDirectory
+        .file("outputs/apk/$buildType/app-$buildType-unsigned.apk")
+        .get().asFile
+    if (unsigned.isFile) {
+        throw GradleException("artifact is unsigned: ${unsigned.path}")
+    }
+    throw GradleException(
+        "no $buildType APK found under ${layout.buildDirectory.get().asFile.path}; " +
+            "run the assemble task first",
+    )
+}
+
+// Release gate: runs automatically before any release build (preReleaseBuild)
+// and can be invoked directly by CI. Fails closed without the protected
+// keystore, proves the store opens with the configured password/alias, and
+// asserts the release build type is bound to it and not debuggable.
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    val signing = releaseSigning
+    val buildTypes = android.buildTypes
+    val keytool = keytoolTool
+    doLast {
+        val config = signing ?: throw GradleException(
+            "Release signing is not configured (audit A-05). Provide " +
+                "JINGYU_RELEASE_KEYSTORE_FILE, JINGYU_RELEASE_KEYSTORE_PASSWORD, " +
+                "JINGYU_RELEASE_KEY_ALIAS and JINGYU_RELEASE_KEY_PASSWORD " +
+                "(or android/key.properties). See android/RELEASE_SIGNING.md. " +
+                "For local convenience runs use :app:assembleLocalRelease.",
+        )
+        val release = buildTypes.getByName("release")
+        if (release.isDebuggable) {
+            throw GradleException("release build type must not be debuggable")
+        }
+        if (release.signingConfig?.name != "releaseProtected") {
+            throw GradleException("release must use the releaseProtected signing config")
+        }
+        runSigningTool(
+            listOf(
+                keytool.path, "-list",
+                "-keystore", config.store.path,
+                "-alias", config.alias,
+                // The store password travels via the child environment,
+                // never argv. JDK 9+ keytool reads -storepass:env. -list
+                // does not accept or need -keypass; the signing build itself
+                // receives both passwords through AGP's signing config.
+                "-storepass:env", "JINGYU_RELEASE_KEYSTORE_PASSWORD",
+            ),
+            env = mapOf(
+                "JINGYU_RELEASE_KEYSTORE_PASSWORD" to config.storePassword,
+                "JINGYU_RELEASE_KEY_PASSWORD" to config.keyPassword,
+            ),
+        )
+    }
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        dependsOn(verifyReleaseSigning)
+    }
+}
+
+// Artifact provenance for the debug-only CI: after `flutter build apk --debug`,
+// assert the actual APK signer is the Android debug certificate. No keystore
+// configuration is required.
+tasks.register("verifyDebugApkProvenance") {
+    val apksigner = apkSignerTool
+    doLast {
+        val tool = apksigner ?: throw GradleException(
+            "apksigner not found under ${android.sdkDirectory}/build-tools",
+        )
+        val apk = findBuiltApk("debug")
+        val output = runSigningTool(
+            listOf(tool.path, "verify", "--print-certs", apk.path),
+        )
+        if (!output.contains("CN=Android Debug")) {
+            throw GradleException(
+                "debug APK must carry the Android debug certificate (CN=Android Debug)",
+            )
+        }
+        println("verifyDebugApkProvenance: ${apk.name} is debug-signed as expected")
+    }
+}
+
+// Artifact provenance for release CI: after assembleRelease, assert the APK
+// verifies, is NOT debug-signed, and its signer certificate SHA-256 equals the
+// protected keystore's certificate fingerprint.
+tasks.register("verifyReleaseApkProvenance") {
+    val signing = releaseSigning
+    val apksigner = apkSignerTool
+    val keytool = keytoolTool
+    doLast {
+        val config = signing ?: throw GradleException(
+            "protected release keystore is not configured; see android/RELEASE_SIGNING.md",
+        )
+        val tool = apksigner ?: throw GradleException(
+            "apksigner not found under ${android.sdkDirectory}/build-tools",
+        )
+        val apk = findBuiltApk("release")
+        val output = runSigningTool(
+            listOf(tool.path, "verify", "--print-certs", apk.path),
+        )
+        if (output.contains("CN=Android Debug")) {
+            throw GradleException("release APK is debug-signed (audit A-05)")
+        }
+        val apkDigest = Regex("certificate SHA-256 digest:\\s*([0-9a-fA-F]+)")
+            .find(output)?.groupValues?.get(1)?.lowercase()
+            ?: throw GradleException("could not read the APK signer certificate fingerprint")
+        val storeOutput = runSigningTool(
+            listOf(
+                keytool.path, "-list", "-v",
+                "-keystore", config.store.path,
+                "-alias", config.alias,
+                "-storepass:env", "JINGYU_RELEASE_KEYSTORE_PASSWORD",
+            ),
+            env = mapOf(
+                "JINGYU_RELEASE_KEYSTORE_PASSWORD" to config.storePassword,
+            ),
+        )
+        val storeDigest = Regex("SHA256:\\s*([0-9A-Fa-f:]+)")
+            .find(storeOutput)?.groupValues?.get(1)?.replace(":", "")?.lowercase()
+            ?: throw GradleException("could not read the keystore certificate fingerprint")
+        if (apkDigest != storeDigest) {
+            throw GradleException(
+                "release APK signer does not match the protected release keystore certificate",
+            )
+        }
+        println(
+            "verifyReleaseApkProvenance: ${apk.name} signer matches the protected " +
+                "release keystore ($apkDigest)",
+        )
     }
 }
 
