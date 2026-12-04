@@ -193,6 +193,37 @@ void main() {
       );
     });
 
+    test('后加入成员不可读取导入历史（joined 隐私语义 / AC-01）', () async {
+      final targetDir = await Directory.systemTemp.createTemp('jingyu-import-privacy-');
+      addTearDown(() => targetDir.delete(recursive: true));
+      final target = await buildLifecycleTestHost(targetDir);
+      addTearDown(target.shutdown);
+      final (_, ownerToken) = await bootstrapLifecycleAdmin(target);
+      final (memberId, memberToken) = await createLifecycleHuman(
+        target,
+        ownerToken,
+        '后加入成员',
+      );
+
+      final files = bundleFiles(sourceBundle);
+      expect((await importBundle(target, ownerToken, files)).status, 200);
+
+      // 真实 HTTP：owner 把新成员加入导入会话；'joined' 语义下新成员从
+      // head+1 起可见，不能读取导入的私人历史。
+      final join = await lifecyclePost(
+        target,
+        lifecyclePath(Routes.conversationMembers, {'conversationId': sourceGroupId}),
+        token: ownerToken,
+        body: {'accountId': memberId.value},
+      );
+      expect(join.status, 200, reason: '${join.json}');
+      expect(await syncedTexts(target, memberToken, sourceGroupId), isEmpty);
+
+      // 新消息仍按正常差集可见。
+      await sendLifecycleMessage(target, ownerToken, sourceGroupId, 'new-1', '导入后的新消息');
+      expect(await syncedTexts(target, memberToken, sourceGroupId), ['导入后的新消息']);
+    });
+
     test('写入失败（消息主键重复）整体回滚且不返回成功计数', () async {
       final targetDir = await Directory.systemTemp.createTemp('jingyu-import-rollback-');
       addTearDown(() => targetDir.delete(recursive: true));

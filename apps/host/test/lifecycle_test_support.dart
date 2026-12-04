@@ -6,14 +6,14 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
-
-const String lifecycleTestPassword = 'lifecycle-test-pass-2026';
 
 /// 启动一个真实默认装配宿主（临时 dataDir + 真实 SQLite）。
 Future<Host> buildLifecycleTestHost(
@@ -24,49 +24,110 @@ Future<Host> buildLifecycleTestHost(
   clock: clock ?? FakeClock(DateTime.utc(2026, 12, 4, 9)),
 );
 
-/// bootstrap 唯一管理员并登录；返回 (accountId, accessToken)。
-Future<(AccountId, String)> bootstrapLifecycleAdmin(Host host) async {
-  final admin = (await host.auth.bootstrapAdmin(
-    displayName: 'Lifecycle admin',
-    password: lifecycleTestPassword,
-  )).value;
-  final tokens = (await host.auth.login(
-    admin,
-    lifecycleTestPassword,
-    deviceName: 'admin-device',
-  )).value;
-  return (admin, tokens.accessToken);
+/// 测试夹具账号 id / 设备 id / token 的字符集与生产一致（22 字符 base64url）。
+String _secret22() =>
+    base64Url.encode(List.generate(16, (_) => _random.nextInt(256)))
+        .replaceAll('=', '');
+
+final Random _random = Random.secure();
+final int _neverExpires = DateTime.utc(2100).millisecondsSinceEpoch;
+
+/// 直接播种一个"已完成注册并登录"的账号行 + 设备/refresh token 行。
+///
+/// 生产账号注册/登录使用 600k 轮 PBKDF2；默认宿主端到端测试需要多个账号，
+/// 在共享机器（模拟器/并行任务）上每轮哈希可达数十秒，导致测试超出时限。
+/// 这里绕过密码哈希但保留**真实**账号/设备表格式与会话语义：HTTP 认证中间件
+/// 仍通过 `SqlAccountsStore` 校验 SHA-256 token 摘要与账号状态。
+Future<(AccountId, String)> _seedSessionAccount(
+  Host host, {
+  required String displayName,
+  required bool isAdmin,
+  String? accountId,
+}) async {
+  final database = lifecycleDatabase(host);
+  final id = accountId ?? _secret22();
+  final accessToken = _secret22();
+  final refreshToken = _secret22();
+  final deviceId = _secret22();
+  await database.execute(
+    '''INSERT INTO account
+       (id, display_name, kind, is_admin, disabled, password_hash,
+        failed_passwords, locked_until)
+       VALUES (?, ?, 'human', ?, 0, 'synthetic-seeded-password-hash', 0, 0)''',
+    [id, displayName, isAdmin ? 1 : 0],
+  );
+  await database.execute(
+    '''INSERT INTO device
+       (id, account_id, device_name, access_hash, access_expires, last_used_at)
+       VALUES (?, ?, ?, ?, ?, 0)''',
+    [
+      deviceId,
+      id,
+      'seed-device',
+      sha256.convert(utf8.encode(accessToken)).toString(),
+      _neverExpires,
+    ],
+  );
+  await database.execute(
+    '''INSERT INTO refresh_token (device_id, token_hash, expires_at)
+       VALUES (?, ?, ?)''',
+    [
+      deviceId,
+      sha256.convert(utf8.encode(refreshToken)).toString(),
+      _neverExpires,
+    ],
+  );
+  return (AccountId.parse(id), accessToken);
 }
 
-/// 管理员创建一个人工账号并登录；返回 (accountId, accessToken)。
+/// 播种唯一管理员会话；返回 (accountId, accessToken)。
+Future<(AccountId, String)> bootstrapLifecycleAdmin(Host host) =>
+    _seedSessionAccount(
+      host,
+      displayName: 'Lifecycle admin',
+      isAdmin: true,
+    );
+
+/// 播种一个人工账号及其会话；返回 (accountId, accessToken)。
 Future<(AccountId, String)> createLifecycleHuman(
   Host host,
   String adminToken,
   String displayName,
-) async {
-  final scope = (await host.auth.scope(adminToken)).value;
-  final account = (await scope.accounts.createHuman(
-    displayName: displayName,
-    password: lifecycleTestPassword,
-  )).value;
-  final tokens = (await host.auth.login(
-    account,
-    lifecycleTestPassword,
-    deviceName: 'device-$displayName',
-  )).value;
-  return (account, tokens.accessToken);
-}
+) => _seedSessionAccount(host, displayName: displayName, isAdmin: false);
 
-/// 以该账号身份登录，返回 access token。
+/// 为已有账号再签发一个真实设备 token（重开后读回用）。
 Future<String> loginLifecycleAccount(
   Host host,
   AccountId account,
   String deviceName,
-) async => (await host.auth.login(
-  account,
-  lifecycleTestPassword,
-  deviceName: deviceName,
-)).value.accessToken;
+) async {
+  final database = lifecycleDatabase(host);
+  final accessToken = _secret22();
+  final refreshToken = _secret22();
+  final deviceId = _secret22();
+  await database.execute(
+    '''INSERT INTO device
+       (id, account_id, device_name, access_hash, access_expires, last_used_at)
+       VALUES (?, ?, ?, ?, ?, 0)''',
+    [
+      deviceId,
+      account.value,
+      deviceName,
+      sha256.convert(utf8.encode(accessToken)).toString(),
+      _neverExpires,
+    ],
+  );
+  await database.execute(
+    '''INSERT INTO refresh_token (device_id, token_hash, expires_at)
+       VALUES (?, ?, ?)''',
+    [
+      deviceId,
+      sha256.convert(utf8.encode(refreshToken)).toString(),
+      _neverExpires,
+    ],
+  );
+  return accessToken;
+}
 
 /// 替换路径参数（如 `{conversationId}`）。
 String lifecyclePath(String route, [Map<String, String> params = const {}]) {

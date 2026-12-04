@@ -459,6 +459,15 @@ void main() {
         token: adminToken,
         body: {'displayName': '管理员的 AI'},
       );
+      // survey 也走同一删除计划：管理员带 AI 时必须以干净的 409 拒绝，
+      // 不能 500 或伪造清点结果。
+      final survey = await lifecycleGet(
+        host,
+        Routes.lifecycleDepartureSurvey,
+        token: adminToken,
+      );
+      expect(survey.status, 409);
+      expect((survey.json! as Map)['error'], 'conflict');
       final response = await depart(host, adminToken, 'transfer');
       expect(response.status, 409);
       expect(

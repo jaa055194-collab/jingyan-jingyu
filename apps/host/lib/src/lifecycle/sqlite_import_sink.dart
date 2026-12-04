@@ -140,10 +140,16 @@ class SqliteImportSink implements ImportSink {
     final tx = _active;
     _validateId(conversationId);
     final now = clock.now().toUtc();
+    // 导出包 v1 只携带 conversationId + 消息，**没有**会话类型/名称/参与者
+    // （`ExportConversation` 仅这两项）。因此无法忠实区分私聊与群聊：
+    // * 不把它误写成可被未来成员读取的 'all' 群：导入历史只对 owner 可见；
+    // * 使用 'joined' 语义，之后加入的成员从 head+1 起可见，不会读到导入历史
+    //   （AC-01 跨用户隐私）；owner 的 first_visible_seq=1 保证 owner 可读回；
+    // * 忠实恢复私聊/原群名需要扩展导出包格式（未来工单，已记录为残余项）。
     await tx.execute(
       '''INSERT INTO social_conversations
          (id, owner_account_id, name, history_visibility, created_at)
-         VALUES (?, ?, ?, 'all', ?)''',
+         VALUES (?, ?, ?, 'joined', ?)''',
       [conversationId, ownerAccountId, '导入的历史会话', now.millisecondsSinceEpoch],
     );
     await tx.execute(
