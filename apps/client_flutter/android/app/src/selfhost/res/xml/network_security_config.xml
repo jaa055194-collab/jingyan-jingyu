@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <!-- Only the selfhost flavor ships this config; standard remains
-         HTTPS-only. HTTP/WS are both plaintext and need explicit opt-in. -->
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

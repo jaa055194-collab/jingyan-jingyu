@@ -1,7 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- selfhost flavor: allow plaintext HTTP for a self-hosted server. The
-         standard flavor does not set these, so it stays HTTPS-only. -->
-    <application
-        android:usesCleartextTraffic="true"
-        android:networkSecurityConfig="@xml/network_security_config" />
-</manifest>
