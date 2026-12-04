@@ -113,6 +113,11 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// own animations.
   bool get reduceMotion => false;
   Future<void> setReduceMotion(bool value) async {}
+
+  /// Whether the last login explicitly allowed plaintext HTTP. Remembered for
+  /// the next login; HTTPS remains the default.
+  bool get allowInsecureHttp => false;
+  Future<void> setAllowInsecureHttp(bool value) async {}
   String? get roomPreview;
   String? get connectedAccountId => null;
   Future<void> connectHost(
@@ -122,6 +127,7 @@ abstract class ShellViewModel extends ChangeNotifier {
     String password = '',
     String deviceName = '',
     String accountId = '',
+    bool allowInsecureHttp = false,
   });
 
   /// Enter the existing chat shell without completing world setup.

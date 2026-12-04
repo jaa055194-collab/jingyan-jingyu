@@ -37,7 +37,6 @@ import '../net/flash_photo_api.dart';
 import '../net/friends_api.dart';
 import '../net/host_connection.dart';
 import '../net/group_api.dart';
-import '../net/http_policy.dart';
 import '../net/message_operations_api.dart';
 import '../net/message_reactions_api.dart';
 import '../net/moments_api.dart';
@@ -2254,6 +2253,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   bool get reduceMotion => preferences['reduceMotion'] == true;
 
+  @override
+  bool get allowInsecureHttp => preferences['allowInsecureHttp'] == true;
+  @override
+  Future<void> setAllowInsecureHttp(bool value) =>
+      _applyPreference('allowInsecureHttp', value);
+
   // Local-device profile customisation. The host has no profile/avatar API,
   // so these values are read only from the encrypted device settings and are
   // bounded again here in case a stored copy was hand-edited or outdated.
@@ -3603,6 +3608,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     String password = '',
     String deviceName = '',
     String accountId = '',
+    bool allowInsecureHttp = false,
   }) => _run(() async {
     if (!_controllersReady || locked) throw const FormatException('请先解锁应用');
     final generation = _generation;
@@ -3615,9 +3621,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         password: password,
         deviceName: deviceName,
         accountId: accountId,
-        // Only a selfhost build explicitly opts into plaintext HTTP. The
-        // standard build keeps rejecting non-loopback http:// addresses.
-        allowInsecureHttp: insecureHttpSupported,
+        allowInsecureHttp: allowInsecureHttp,
       );
     } catch (_) {
       final recovered = authenticator.redeemedAccountId;

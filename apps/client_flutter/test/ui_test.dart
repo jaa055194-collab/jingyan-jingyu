@@ -46,6 +46,13 @@ class TestShellModel extends ShellViewModel {
   @override
   bool autoStart = false;
   @override
+  bool allowInsecureHttp = false;
+  @override
+  Future<void> setAllowInsecureHttp(bool value) async {
+    allowInsecureHttp = value;
+  }
+
+  @override
   ThemeMode themeMode = ThemeMode.system;
   @override
   double fontScale = 1;
@@ -55,6 +62,7 @@ class TestShellModel extends ShellViewModel {
   String? connectedAccountId;
   bool failConnect = false;
   int connectCalls = 0;
+  bool? lastAllowInsecureHttp;
   Map<String, String>? suppliedCredentials;
   @override
   Future<void> connectHost(
@@ -64,8 +72,10 @@ class TestShellModel extends ShellViewModel {
     String password = '',
     String deviceName = '',
     String accountId = '',
+    bool allowInsecureHttp = false,
   }) async {
     connectCalls++;
+    lastAllowInsecureHttp = allowInsecureHttp;
     suppliedCredentials = {
       'address': address,
       'invite': invite,
@@ -314,6 +324,30 @@ void main() {
       expect(find.text('选择你的形象'), findsNothing);
     },
   );
+
+  testWidgets('onboarding HTTP switch rewrites scheme and forwards opt-in', (
+    tester,
+  ) async {
+    final model = TestShellModel()..onboarded = false;
+    await tester.pumpWidget(WhaleChatApp(model: model));
+    await enterOnboardingField(tester, 'host-address', 'https://host.example');
+    final switchFinder = find.byKey(const Key('http-scheme-switch'));
+    await tester.ensureVisible(switchFinder);
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('host-address')),
+    );
+    expect(field.controller!.text, 'http://host.example');
+    expect(model.allowInsecureHttp, isTrue);
+
+    await enterOnboardingField(tester, 'host-invite', 'invite');
+    await fillNewAccountCredentials(tester);
+    await submitHostConnection(tester);
+    expect(model.connectCalls, 1);
+    expect(model.lastAllowInsecureHttp, isTrue);
+    expect(find.text('选择你的形象'), findsOneWidget);
+  });
 
   testWidgets('new account credentials are obscured and forwarded on success', (
     tester,
