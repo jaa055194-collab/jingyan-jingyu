@@ -62,6 +62,26 @@
   var MAXIMUM_DELTA_TIME = 5;
   var MOVEMENT_THRESHOLD = 0.001;
 
+  // A-07 resource budget: a hostile or corrupt physics3.json must not be able
+  // to turn one frame into an unbounded fixed-step loop or an enormous strand
+  // graph. Positive Meta.Fps is clamped into [MIN_PHYSICS_FPS, MAX_PHYSICS_FPS];
+  // zero/negative keeps the variable-step (dtS) behaviour. Each evaluate() runs
+  // at most MAX_STEPS_PER_FRAME fixed steps and deterministically discards any
+  // remaining backlog. Settings/input/output/vertices counts are bounded at
+  // parse time (oversized files are rejected, not silently truncated).
+  var MIN_PHYSICS_FPS = 1;
+  var MAX_PHYSICS_FPS = 120;
+  var MAX_STEPS_PER_FRAME = 64;
+  var MAX_PHYSICS_SETTINGS = 32;
+  var MAX_INPUTS_PER_SETTING = 16;
+  var MAX_OUTPUTS_PER_SETTING = 16;
+  var MAX_VERTICES_PER_SETTING = 64;
+
+  function clampFps(value) {
+    if (!isNumber(value) || value <= 0) { return 0; }
+    return Math.min(MAX_PHYSICS_FPS, Math.max(MIN_PHYSICS_FPS, value));
+  }
+
   function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
   }
@@ -162,6 +182,11 @@
         !isRecord(source.Normalization.Angle)) {
       return null;
     }
+    if (source.Input.length > MAX_INPUTS_PER_SETTING ||
+        source.Output.length > MAX_OUTPUTS_PER_SETTING ||
+        source.Vertices.length > MAX_VERTICES_PER_SETTING) {
+      return null;
+    }
     var position = parseRange(source.Normalization.Position);
     var angle = parseRange(source.Normalization.Angle);
     if (position === null || angle === null) { return null; }
@@ -191,7 +216,8 @@
   function parse(json) {
     if (!isRecord(json)) { return null; }
     if (json.Version !== undefined && json.Version !== 3) { return null; }
-    if (!Array.isArray(json.PhysicsSettings) || json.PhysicsSettings.length === 0) {
+    if (!Array.isArray(json.PhysicsSettings) || json.PhysicsSettings.length === 0 ||
+        json.PhysicsSettings.length > MAX_PHYSICS_SETTINGS) {
       return null;
     }
     var meta = json.Meta;
@@ -199,7 +225,7 @@
     var fps = 0;
     if (meta && meta.Fps !== undefined) {
       if (!isNumber(meta.Fps)) { return null; }
-      fps = meta.Fps;
+      fps = clampFps(meta.Fps);
     }
     var gravity = { x: 0, y: -1 };
     var wind = { x: 0, y: 0 };
@@ -567,7 +593,7 @@
     var remain = 0;
     var parameterCache = [];
     var parameterInputCache = [];
-    var fps = rig && isNumber(rig.fps) ? rig.fps : 0;
+    var fps = rig && isNumber(rig.fps) ? clampFps(rig.fps) : 0;
 
     function evaluate(values, dtS) {
       if (typeof dtS !== 'number' || !isFinite(dtS) || dtS <= 0) { return; }
@@ -588,7 +614,8 @@
       }
       var physicsDeltaTime = fps > 0 && isFinite(fps) ? 1 / fps : dtS;
       if (!isFinite(physicsDeltaTime) || physicsDeltaTime <= 0) { return; }
-      while (remain >= physicsDeltaTime) {
+      var steps = 0;
+      while (remain >= physicsDeltaTime && steps < MAX_STEPS_PER_FRAME) {
         var inputWeight = physicsDeltaTime / remain;
         for (var k = 0; k < count; k++) {
           parameterCache[k] = parameterInputCache[k] * (1 - inputWeight) +
@@ -604,7 +631,11 @@
             defaultValues, options, physicsDeltaTime);
         }
         remain -= physicsDeltaTime;
+        steps++;
       }
+      // Deterministic truncation: drop any backlog beyond the per-frame step
+      // budget so a tiny physicsDeltaTime cannot spin the loop unboundedly.
+      if (remain >= physicsDeltaTime) { remain = 0; }
       var alpha = remain / physicsDeltaTime;
       for (var sf = 0; sf < settings.length; sf++) {
         var finalSetting = settings[sf];
