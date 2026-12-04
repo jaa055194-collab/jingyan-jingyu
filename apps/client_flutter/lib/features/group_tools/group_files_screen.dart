@@ -17,6 +17,7 @@ import '../../net/group_media_api.dart';
 import '../../net/host_connection.dart';
 import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
+import 'group_open_list.dart';
 
 /// 读取当前群的群文件条目（宿主投影）。
 typedef GroupFilesLoader = Future<List<GroupFileItem>> Function();
@@ -562,7 +563,7 @@ class _GroupFilesScreenState extends State<GroupFilesScreen> {
       key: const Key('files-list'),
       padding: const EdgeInsets.all(JySpace.lg),
       itemCount: files.length,
-      separatorBuilder: (_, _) => const SizedBox(height: JySpace.sm),
+      separatorBuilder: (context, _) => groupOpenDivider(context),
       itemBuilder: (BuildContext context, int index) {
         final file = files[index];
         return _FileTile(
@@ -604,14 +605,7 @@ class _FileTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
-    return JySlab(
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        JySpace.md,
-        JySpace.sm,
-        JySpace.sm,
-        JySpace.sm,
-      ),
-      tone: JyTone.raised,
+    return GroupOpenRow(
       child: Row(
         children: <Widget>[
           const JyIconTile(icon: Icons.insert_drive_file_outlined),

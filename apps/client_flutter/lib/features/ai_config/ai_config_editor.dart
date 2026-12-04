@@ -92,10 +92,7 @@ class AiConfigEditor extends StatefulWidget {
 
   /// 人格卡 v2 的读取/保存回调（读 `layers.v2`，写 edit diff `{v2: ...}`）。
   final Future<Map<String, Object?>?> Function(String profileId)? personaV2Load;
-  final Future<void> Function(
-    String profileId,
-    Map<String, Object?> v2,
-  )?
+  final Future<void> Function(String profileId, Map<String, Object?> v2)?
   personaV2Save;
 
   /// 打开「她的生活」页；由 Settings 注入并负责导航。null 时入口不出现。
@@ -871,6 +868,31 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     );
   }
 
+  Widget _currentModelSummary() {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final connected = widget.writer != null;
+    final online = _session?.model.online ?? true;
+    return _section('当前模型', [
+      Text(
+        'AI：${_selected ?? '未选择'}',
+        style: text.bodyMedium?.copyWith(color: palette.text1),
+      ),
+      Text(
+        '档案：${_profileId ?? '尚未解析'}',
+        style: text.bodyMedium?.copyWith(color: palette.text2),
+      ),
+      Text(
+        '连接状态：${connected && online ? '已连接' : '未连接'}',
+        style: text.bodyMedium?.copyWith(color: palette.text2),
+      ),
+      Text(
+        '已生效模型与最近更新时间：本页尚未读取；未读取不代表未配置。',
+        style: text.bodyMedium?.copyWith(color: palette.text2),
+      ),
+    ], help: '修改前请先确认下方 Provider 与模型 ID；写入后才会改变实际生效的绑定。');
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_sessionLost) {
@@ -939,16 +961,11 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
               ),
             ),
           if (_status != null && _statusGroup == null) _writeStatusBlock(),
-          const Divider(height: 32),
-          ?_ownerReplyPreferences(profileGeneration),
-          ?_ownerRuleGreeting(profileGeneration),
-          ?_ownerMemoryNotes(profileGeneration),
-          ?_ownerAutoMemory(profileGeneration),
-          ?_ownerModelProactive(profileGeneration),
-          ?_replyPolicySection(profileGeneration),
-          ?_lifeEntry(profileGeneration),
+          _currentModelSummary(),
+          // 5.8：当前模型 → 模型与连接 → 使用位置 → 人格与表达 → 记忆与主动联系 → 用量与预算。
+          ..._advancedSections(profileGeneration).take(2),
           _section(
-            '人格',
+            '人格与表达',
             [
               Wrap(
                 spacing: 8,
@@ -1067,7 +1084,25 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
                 '人格三层：P0 核心（不可自改）、P1 风格（可自主迭代）、P2 情绪；'
                 '初始化需三层全部非空，保存修改需当前版本与原因，历史可回滚。',
           ),
-          ..._advancedSections(profileGeneration),
+          ?_replyPolicySection(profileGeneration),
+          ?_lifeEntry(profileGeneration),
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.lg, bottom: JySpace.sm),
+            child: Semantics(
+              container: true,
+              header: true,
+              child: Text(
+                '记忆与主动联系',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ),
+          ?_ownerReplyPreferences(profileGeneration),
+          ?_ownerRuleGreeting(profileGeneration),
+          ?_ownerMemoryNotes(profileGeneration),
+          ?_ownerAutoMemory(profileGeneration),
+          ?_ownerModelProactive(profileGeneration),
+          ..._advancedSections(profileGeneration).skip(2),
         ],
       ),
     );
@@ -1078,7 +1113,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     final catalogModels = _catalogModels;
     return [
       _section(
-        'Provider',
+        '模型与连接',
         [
           _field('provider-name', _provName, '名称'),
           _field('provider-base-url', _provBaseUrl, 'Base URL'),
@@ -1118,7 +1153,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             '保存后宿主只返回掩码 key_mask（不是密钥），客户端不持有明文。',
       ),
       _section(
-        '聊天绑定',
+        '使用位置（聊天绑定）',
         [
           _field(
             'binding-provider',
@@ -1213,7 +1248,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             '绑定到 chat 能力后该 AI 才能用于对话，未绑定不代表可用。',
       ),
       _section(
-        '预算',
+        '用量与预算',
         [
           Row(
             children: [
@@ -1277,30 +1312,40 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     String? helpKey,
     _WriteGroup? group,
     String? help,
-  }) => Padding(
-    key: group == null ? null : Key('ai-config-group-${group.name}'),
-    padding: const EdgeInsets.only(bottom: JySpace.lg),
-    child: JySlab(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            if (help != null)
-              Padding(
-                key: helpKey == null ? null : Key(helpKey),
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(help, style: Theme.of(context).textTheme.bodySmall),
+  }) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      key: group == null ? null : Key('ai-config-group-${group.name}'),
+      padding: const EdgeInsets.only(bottom: JySpace.xxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Divider(height: 1, thickness: 1, color: palette.hairline),
+          const SizedBox(height: JySpace.lg),
+          Semantics(
+            container: true,
+            header: true,
+            child: Text(
+              title,
+              style: text.titleLarge?.copyWith(color: palette.text1),
+            ),
+          ),
+          if (help != null)
+            Padding(
+              key: helpKey == null ? null : Key(helpKey),
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                help,
+                style: text.bodyMedium?.copyWith(color: palette.text2),
               ),
-            const SizedBox(height: 8),
-            ...children,
-          ],
-        ),
+            ),
+          const SizedBox(height: JySpace.md),
+          ...children,
+        ],
       ),
-    ),
-  );
+    );
+  }
 
   Widget _field(
     String key,

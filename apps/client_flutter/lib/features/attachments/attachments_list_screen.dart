@@ -6,9 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/attachment_api.dart';
 import '../../net/host_connection.dart';
-import '../../ui/jy_palette.dart';
-import '../../ui/jy_tokens.dart';
-import '../../ui/jy_typography.dart';
+import '../../ui/ui.dart';
 
 typedef AttachmentLister = Future<List<AttachmentListItem>> Function({
   String? conversationId,
@@ -133,61 +131,59 @@ class _AttachmentsListScreenState extends State<AttachmentsListScreen> {
     }
   }
 
-  /// One read-only attachment: kind icon, kind, and the metadata lines.
-  /// Nothing on the card is tappable.
+  /// One read-only attachment row: kind icon, kind, and the metadata lines.
+  /// Nothing on the row is tappable; the entry is an open Telegram-style row
+  /// and the list puts a hairline between rows.
   Widget _card(AttachmentListItem item) {
     final JyPalette palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
     final TextStyle? meta = text.bodySmall?.copyWith(
-      color: palette.text2,
+      color: palette.text3,
       fontFeatures: JyTypography.tabularFigures,
     );
-    return Card(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: JySpace.md),
       key: Key('attachment-item-${item.id}'),
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _IconTile(icon: _kindIcon(item.kind)),
-            const SizedBox(width: JySpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(item.kind, style: text.titleMedium),
-                  const SizedBox(height: JySpace.xs),
-                  Wrap(
-                    spacing: JySpace.lg,
-                    runSpacing: JySpace.xs,
-                    children: <Widget>[
-                      Text('MIME：${item.mime}', style: meta),
-                      Text('大小：${_bytes(item.size)}', style: meta),
-                      Text('状态：${_status(item.extractionStatus)}', style: meta),
-                      Text('会话：${item.conversationId ?? '未绑定会话'}', style: meta),
-                      Text(
-                        '创建：${item.createdAt.toUtc().toIso8601String()}',
-                        style: meta,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          JyIconTile(icon: _kindIcon(item.kind)),
+          const SizedBox(width: JySpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(item.kind, style: text.titleMedium),
+                const SizedBox(height: JySpace.xs),
+                Wrap(
+                  spacing: JySpace.lg,
+                  runSpacing: JySpace.xs,
+                  children: <Widget>[
+                    Text('MIME：${item.mime}', style: meta),
+                    Text('大小：${_bytes(item.size)}', style: meta),
+                    Text('状态：${_status(item.extractionStatus)}', style: meta),
+                    Text('会话：${item.conversationId ?? '未绑定会话'}', style: meta),
+                    Text(
+                      '创建：${item.createdAt.toUtc().toIso8601String()}',
+                      style: meta,
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  /// What sits under the filter: a spinner, a status panel or the cards.
+  /// What sits under the filter: a spinner, a status panel or the rows.
   List<Widget> _results() => switch (_phase) {
     _Phase.unbound => const <Widget>[],
     _Phase.loading => const <Widget>[
       Padding(
         padding: EdgeInsets.symmetric(vertical: JySpace.x3),
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(child: JyBusyIndicator(label: '正在读取附件列表')),
       ),
     ],
     _Phase.denied => <Widget>[
@@ -216,7 +212,12 @@ class _AttachmentsListScreenState extends State<AttachmentsListScreen> {
     _Phase.ready => <Widget>[
       for (final (int index, AttachmentListItem item)
           in _items.indexed) ...<Widget>[
-        if (index > 0) const SizedBox(height: JySpace.md),
+        if (index > 0)
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: JyPalette.of(context).hairline,
+          ),
         _card(item),
       ],
       if (_hasMore) ...<Widget>[
@@ -258,7 +259,6 @@ class _AttachmentsListScreenState extends State<AttachmentsListScreen> {
                 const _Banner(
                   '当前入口未接线宿主连接：附件列表不可用（需装配 AttachmentApi）。',
                   key: Key('attachments-unbound'),
-                  icon: Icons.link_off,
                 )
               else ...<Widget>[
                 _QueryRow(
@@ -344,29 +344,7 @@ class _QueryRow extends StatelessWidget {
   }
 }
 
-/// Kind icon on a tinted superellipse at the start of a card.
-class _IconTile extends StatelessWidget {
-  const _IconTile({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: palette.signalSoft,
-        shape: JyShapes.rounded(JyRadius.sm),
-      ),
-      child: SizedBox.square(
-        dimension: 40,
-        child: Icon(icon, size: 22, color: palette.onSignalSoft),
-      ),
-    );
-  }
-}
-
-/// What the page does and does not do: text2 on a raised block.
+/// What the page does and does not do: one open caption line, no box.
 class _Note extends StatelessWidget {
   const _Note(this.message);
 
@@ -376,73 +354,31 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
     final TextTheme text = Theme.of(context).textTheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: palette.raised,
-        shape: JyShapes.rounded(
-          JyRadius.lg,
-          side: BorderSide(color: palette.hairline),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(Icons.info_outline, size: 16, color: palette.text3),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            message,
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(JySpace.lg),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(Icons.info_outline, size: 20, color: palette.text2),
-            const SizedBox(width: JySpace.md),
-            Expanded(
-              child: Text(
-                message,
-                style: text.bodySmall?.copyWith(color: palette.text2),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
 
-/// An info notice on signalSoft. Stands in for JyBanner until the lib/ui
-/// components land.
+/// An honest notice: the shared [JyBanner] keeps this widget's key on the
+/// banner so `attachments-unbound` still resolves.
 class _Banner extends StatelessWidget {
-  const _Banner(this.message, {super.key, required this.icon});
+  const _Banner(this.message, {super.key});
 
   final String message;
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    return Semantics(
-      container: true,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: palette.signalSoft,
-          shape: JyShapes.rounded(JyRadius.md),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: JySpace.lg,
-            vertical: JySpace.md,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(icon, size: 20, color: palette.onSignalSoft),
-              const SizedBox(width: JySpace.md),
-              Expanded(
-                child: Text(
-                  message,
-                  style: text.bodyMedium?.copyWith(color: palette.onSignalSoft),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return JyBanner(message: message, kind: JyBannerKind.info);
   }
 }
