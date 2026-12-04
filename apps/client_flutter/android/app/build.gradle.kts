@@ -40,18 +40,6 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
-
-    // The standard flavor keeps HTTPS-only. The selfhost flavor permits
-    // plaintext HTTP for self-hosted servers (see the AndroidManifest overlay).
-    flavorDimensions += "network"
-    productFlavors {
-        create("standard") { dimension = "network" }
-        create("selfhost") {
-            dimension = "network"
-            applicationIdSuffix = ".selfhost"
-            versionNameSuffix = "-selfhost"
-        }
-    }
 }
 
 kotlin {
