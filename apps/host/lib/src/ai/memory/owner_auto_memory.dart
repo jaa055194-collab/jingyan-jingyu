@@ -8,6 +8,7 @@ import '../../messages/message_store.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import 'memory_collection_gate.dart';
 import 'memory_store.dart';
 import 'owner_memory_authorization.dart';
 
@@ -362,6 +363,11 @@ WHERE m.message_id=? AND m.conversation_id=? AND m.sender_id=? AND m.seq=?
       return null;
     }
     final text = (decoded['text'] as String).trim();
+    // A-08：统一“别记/别外传”禁采闸门，对解密出的可信原文在任何校验、
+    // 计数、加密、落库、索引与日志之前执行；命中即返回，零写入零索引零日志
+    // （需求方口径：禁止采集，不是降级到 T2）。
+    final optedOut = memoryCollectionOptedOut(text);
+    if (optedOut) return null;
     if (text.isEmpty ||
         utf8.encode(text).length > maxEntryBytes ||
         RegExp(_hidden).hasMatch(text)) {
@@ -393,7 +399,9 @@ WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
       body: text,
       overlappingTiers: [tier],
       evidence: EvidenceLevel.userStated,
-      userOptedOut: false,
+      // 由统一禁采闸门计算（命中时上方已直接返回），不再是硬编码 false；
+      // MemoryStore.capture 的 collectionDecision 闸门据此保持可拒绝语义。
+      userOptedOut: optedOut,
     );
   }
 
