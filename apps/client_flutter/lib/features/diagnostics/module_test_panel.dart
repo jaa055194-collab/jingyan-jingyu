@@ -6,9 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/module_catalog.dart';
 import '../../app/perf_probe.dart';
-import '../../ui/jy_palette.dart';
-import '../../ui/jy_tokens.dart';
-import '../../ui/jy_typography.dart';
+import '../../ui/ui.dart';
 
 /// Developer-only shell test harness: lists shell modules and measures live
 /// frame rate / frame time / jank / process memory on the current device.
@@ -447,32 +445,23 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-/// Module icon on a tinted superellipse at the start of a row.
+/// Module icon on the shared tinted tile at the start of a row.
 class _IconTile extends StatelessWidget {
   const _IconTile({required this.icon});
 
-  static const double size = 40;
+  /// The shared tile size; also aligns the hairline between rows.
+  static const double size = JyIconTile.size;
 
   final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: palette.signalSoft,
-        shape: JyShapes.rounded(JyRadius.sm),
-      ),
-      child: SizedBox.square(
-        dimension: size,
-        child: Icon(icon, size: 22, color: palette.onSignalSoft),
-      ),
-    );
+    return JyIconTile(icon: icon);
   }
 }
 
-/// A slab, or with [raised] a block inside one, on the shared superellipse
-/// with a hairline edge. Stands in for JySlab until lib/ui lands.
+/// A slab (or a raised block inside one) on the shared superellipse. Forwards
+/// to [JySlab] so this panel no longer draws its own surfaces.
 class _Slab extends StatelessWidget {
   const _Slab({
     super.key,
@@ -489,16 +478,11 @@ class _Slab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: raised ? palette.raised : palette.slab,
-        shape: JyShapes.rounded(
-          radius,
-          side: BorderSide(color: palette.hairline),
-        ),
-      ),
-      child: Padding(padding: padding, child: child),
+    return JySlab(
+      tone: raised ? JyTone.raised : JyTone.slab,
+      padding: padding,
+      radius: radius,
+      child: child,
     );
   }
 }

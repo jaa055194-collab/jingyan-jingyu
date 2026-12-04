@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/group_collab_api.dart';
 import '../../ui/ui.dart';
+import 'group_open_list.dart';
 
 /// 宿主返回的接龙列表读取（页面不直接依赖 `ClientRuntime`）。
 typedef ChainListLoader = Future<List<ChainSummary>> Function();
@@ -342,7 +343,7 @@ class _GroupChainsScreenState extends State<GroupChainsScreen> {
               JySpace.xl,
             ),
             itemCount: _chains.length,
-            separatorBuilder: (_, _) => const SizedBox(height: JySpace.sm),
+            separatorBuilder: (context, _) => groupOpenDivider(context),
             itemBuilder: (context, index) {
               final chain = _chains[index];
               return _ChainCard(
@@ -387,8 +388,8 @@ class _ChainCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
-    return JySlab(
-      onTap: onOpen,
+    return GroupOpenRow(
+      onOpen: onOpen,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
