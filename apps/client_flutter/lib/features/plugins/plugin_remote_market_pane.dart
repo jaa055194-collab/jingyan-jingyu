@@ -59,109 +59,116 @@ class _PluginRemoteMarketPaneState extends State<PluginRemoteMarketPane> {
           Divider(height: 1, thickness: 1, color: palette.hairline),
           const SizedBox(height: JySpace.md),
           Row(
-              children: [
-                const JyIconTile(icon: Icons.public_outlined),
-                const SizedBox(width: JySpace.md),
-                Expanded(
-                  child: Text(
-                    enabled ? '远程索引（已启用）' : '远程索引（已关闭）',
-                    style: text.titleSmall?.copyWith(color: palette.text1),
-                  ),
+            children: [
+              const JyIconTile(icon: Icons.public_outlined),
+              const SizedBox(width: JySpace.md),
+              Expanded(
+                child: Text(
+                  enabled ? '远程索引（已启用）' : '远程索引（已关闭）',
+                  style: text.titleSmall?.copyWith(color: palette.text1),
                 ),
-                IconButton(
-                  tooltip: _expanded ? '收起远程索引' : '展开远程索引',
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
-                ),
-              ],
-            ),
-            Text(
-              '默认不联网。启用后只读取你填写的索引和选择的插件包；名称、发布者和权限声明不经验证。',
-              style: text.bodySmall?.copyWith(color: palette.text2),
-            ),
-            if (_expanded) ...[
-              const SizedBox(height: JySpace.sm),
-              Wrap(
-                spacing: JySpace.sm,
-                runSpacing: JySpace.sm,
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('plugin-remote-configure'),
-                    onPressed: _busy ? null : _configure,
-                    icon: const Icon(Icons.settings_ethernet),
-                    label: Text(enabled ? '更改索引…' : '配置远程索引…'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const Key('plugin-trust-configure'),
-                    onPressed: _busy ? null : _configureTrust,
-                    icon: const Icon(Icons.key_outlined),
-                    label: const Text('发布者信任设置…'),
-                  ),
-                  if (enabled)
-                    TextButton.icon(
-                      key: const Key('plugin-remote-disable'),
-                      onPressed: _disable,
-                      icon: const Icon(Icons.link_off),
-                      label: const Text('停用并清空结果'),
-                    ),
-                ],
               ),
-              if (enabled) ...[
-                const SizedBox(height: JySpace.md),
-                TextField(
-                  key: const Key('plugin-remote-query'),
-                  controller: _query,
-                  decoration: const InputDecoration(
-                    labelText: '在本机筛选索引（不会上传查询）',
-                  ),
-                  onSubmitted: (_) => _search(),
-                ),
+              IconButton(
+                tooltip: _expanded ? '收起远程索引' : '展开远程索引',
+                onPressed: () => setState(() => _expanded = !_expanded),
+                icon: JyChevron(expanded: _expanded),
+              ),
+            ],
+          ),
+          Text(
+            '默认不联网。启用后只读取你填写的索引和选择的插件包；名称、发布者和权限声明不经验证。',
+            style: text.bodySmall?.copyWith(color: palette.text2),
+          ),
+          JyExpand(
+            expanded: _expanded,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const SizedBox(height: JySpace.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    key: const Key('plugin-remote-search'),
-                    onPressed: _busy ? null : () => _search(refresh: true),
-                    icon: const Icon(Icons.search),
-                    label: const Text('读取并筛选'),
-                  ),
-                ),
-                if (_busy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: JySpace.sm),
-                    child: JyBusyIndicator(label: '正在处理远程索引', linear: true),
-                  ),
-                if (page != null && !page.ok)
-                  Padding(
-                    padding: const EdgeInsets.only(top: JySpace.sm),
-                    child: JyBanner(
-                      kind: JyBannerKind.error,
-                      messageKey: const Key('plugin-remote-error'),
-                      message: page.issue?.message ?? '远程索引不可用',
+                Wrap(
+                  spacing: JySpace.sm,
+                  runSpacing: JySpace.sm,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('plugin-remote-configure'),
+                      onPressed: _busy ? null : _configure,
+                      icon: const Icon(Icons.settings_ethernet),
+                      label: Text(enabled ? '更改索引…' : '配置远程索引…'),
                     ),
-                  ),
-                if (page != null && page.ok) ...[
-                  const SizedBox(height: JySpace.md),
-                  if (page.entries.isEmpty)
-                    const Text('没有匹配的远程插件。')
-                  else
-                    for (final row in page.entries)
-                      _RemoteRow(
-                        row: row,
-                        onInspect: _busy ? null : () => _inspect(row),
+                    OutlinedButton.icon(
+                      key: const Key('plugin-trust-configure'),
+                      onPressed: _busy ? null : _configureTrust,
+                      icon: const Icon(Icons.key_outlined),
+                      label: const Text('发布者信任设置…'),
+                    ),
+                    if (enabled)
+                      TextButton.icon(
+                        key: const Key('plugin-remote-disable'),
+                        onPressed: _disable,
+                        icon: const Icon(Icons.link_off),
+                        label: const Text('停用并清空结果'),
                       ),
-                  if (page.nextOffset != null)
-                    TextButton(
-                      key: const Key('plugin-remote-next'),
-                      onPressed: _busy
-                          ? null
-                          : () => _search(offset: page.nextOffset!),
-                      child: const Text('下一页'),
+                  ],
+                ),
+                if (enabled) ...[
+                  const SizedBox(height: JySpace.md),
+                  TextField(
+                    key: const Key('plugin-remote-query'),
+                    controller: _query,
+                    decoration: const InputDecoration(
+                      labelText: '在本机筛选索引（不会上传查询）',
                     ),
+                    onSubmitted: (_) => _search(),
+                  ),
+                  const SizedBox(height: JySpace.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      key: const Key('plugin-remote-search'),
+                      onPressed: _busy ? null : () => _search(refresh: true),
+                      icon: const Icon(Icons.search),
+                      label: const Text('读取并筛选'),
+                    ),
+                  ),
+                  if (_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: JySpace.sm),
+                      child: JyBusyIndicator(label: '正在处理远程索引', linear: true),
+                    ),
+                  if (page != null && !page.ok)
+                    Padding(
+                      padding: const EdgeInsets.only(top: JySpace.sm),
+                      child: JyBanner(
+                        kind: JyBannerKind.error,
+                        messageKey: const Key('plugin-remote-error'),
+                        message: page.issue?.message ?? '远程索引不可用',
+                      ),
+                    ),
+                  if (page != null && page.ok) ...[
+                    const SizedBox(height: JySpace.md),
+                    if (page.entries.isEmpty)
+                      const Text('没有匹配的远程插件。')
+                    else
+                      for (final row in page.entries)
+                        _RemoteRow(
+                          row: row,
+                          onInspect: _busy ? null : () => _inspect(row),
+                        ),
+                    if (page.nextOffset != null)
+                      TextButton(
+                        key: const Key('plugin-remote-next'),
+                        onPressed: _busy
+                            ? null
+                            : () => _search(offset: page.nextOffset!),
+                        child: const Text('下一页'),
+                      ),
+                  ],
                 ],
               ],
-            ],
-          ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -296,34 +303,34 @@ class _RemoteRow extends StatelessWidget {
         key: Key('plugin-remote-row-${entry.bundleId}'),
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${entry.name} · v${entry.version}',
-              style: Theme.of(context).textTheme.titleSmall
-                  ?.copyWith(color: palette.text1),
+        children: [
+          Text(
+            '${entry.name} · v${entry.version}',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: palette.text1),
+          ),
+          Text(
+            '索引声明的发布者：${entry.publisher ?? '未提供'}（未验证）',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text2),
+          ),
+          Text(
+            '${entry.bundleId} · 权限 ${entry.permissions.length} 项（以包检为准） · 签名待检查',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text3),
+          ),
+          const SizedBox(height: JySpace.sm),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              key: Key('plugin-remote-install-${entry.bundleId}'),
+              onPressed: row.canInstall ? onInspect : null,
+              child: Text(row.canInstall ? action : row.status.name),
             ),
-            Text(
-              '索引声明的发布者：${entry.publisher ?? '未提供'}（未验证）',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: palette.text2),
-            ),
-            Text(
-              '${entry.bundleId} · 权限 ${entry.permissions.length} 项（以包检为准） · 签名待检查',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: palette.text3),
-            ),
-            const SizedBox(height: JySpace.sm),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                key: Key('plugin-remote-install-${entry.bundleId}'),
-                onPressed: row.canInstall ? onInspect : null,
-                child: Text(row.canInstall ? action : row.status.name),
-              ),
-            ),
-            const SizedBox(height: JySpace.sm),
-            Divider(height: 1, thickness: 1, color: palette.hairline),
-          ],
+          ),
+          const SizedBox(height: JySpace.sm),
+          Divider(height: 1, thickness: 1, color: palette.hairline),
+        ],
       ),
     );
   }

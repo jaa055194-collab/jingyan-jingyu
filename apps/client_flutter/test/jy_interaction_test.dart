@@ -144,6 +144,43 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
     });
+
+    testWidgets('opting into reduced motion ends an active spring at once', (
+      WidgetTester tester,
+    ) async {
+      int taps = 0;
+      await tester.pumpWidget(
+        _app(
+          JyPressable(
+            onTap: () => taps++,
+            child: const SizedBox(width: 120, height: 48, child: Text('row')),
+          ),
+        ),
+      );
+      final Finder pressable = find.byType(JyPressable);
+      final TestGesture gesture = await tester.startGesture(
+        tester.getCenter(pressable),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(_scaleIn(tester, pressable), lessThan(1));
+      expect(_scaleIn(tester, pressable), greaterThan(0.97));
+
+      await tester.pumpWidget(
+        _app(
+          JyPressable(
+            onTap: () => taps++,
+            child: const SizedBox(width: 120, height: 48, child: Text('row')),
+          ),
+          reduce: true,
+        ),
+      );
+      expect(_scaleIn(tester, pressable), 1);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(_scaleIn(tester, pressable), 1);
+      expect(taps, 1);
+    });
   });
 
   group('JyExpand', () {
@@ -260,6 +297,28 @@ void main() {
         findsNothing,
       );
     });
+
+    testWidgets('opting into reduced motion removes movement at once', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(const JyEntrance(index: 0, child: Text('item'))),
+      );
+      expect(_opacityIn(tester, find.byType(JyEntrance)), 0);
+      await tester.pump(const Duration(milliseconds: 40));
+
+      await tester.pumpWidget(
+        _app(const JyEntrance(index: 0, child: Text('item')), reduce: true),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(JyEntrance),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      await tester.pumpAndSettle();
+    });
   });
 
   group('JySwitcher', () {
@@ -303,6 +362,29 @@ void main() {
       );
       await tester.pump();
       expect(_opacityIn(tester, find.byType(JySwitcher)), 1);
+    });
+
+    testWidgets('opting into reduced motion caps an active fade', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(const JySwitcher(child: Text('a', key: ValueKey<String>('a')))),
+      );
+      await tester.pumpWidget(
+        _app(const JySwitcher(child: Text('b', key: ValueKey<String>('b')))),
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(_opacityIn(tester, find.byType(JySwitcher)), lessThan(1));
+
+      await tester.pumpWidget(
+        _app(
+          const JySwitcher(child: Text('b', key: ValueKey<String>('b'))),
+          reduce: true,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 101));
+      expect(_opacityIn(tester, find.byType(JySwitcher)), 1);
+      expect(_scaleIn(tester, find.byType(JySwitcher)), 1);
     });
   });
 }

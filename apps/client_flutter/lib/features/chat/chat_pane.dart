@@ -2315,7 +2315,13 @@ class _ChatMessageEntranceState extends State<_ChatMessageEntrance>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_decided) return;
+    if (_decided) {
+      if (JyMotion.reducedOf(context) && _controller != null) {
+        _controller!.dispose();
+        _controller = null;
+      }
+      return;
+    }
     _decided = true;
     if (!widget.animate || JyMotion.reducedOf(context)) return;
     _controller = AnimationController(
@@ -2424,7 +2430,13 @@ class _ChatFocalEmptyState extends State<_ChatFocalEmpty>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_decided) return;
+    if (_decided) {
+      if (JyMotion.reducedOf(context) && _entrance != null) {
+        _entrance!.dispose();
+        _entrance = null;
+      }
+      return;
+    }
     _decided = true;
     // 每页只有焦点拥有较强运动：空会话首次出现时一次 480ms 淡入上浮；
     // 减少动效时直接显示，返回或重建不重播。
