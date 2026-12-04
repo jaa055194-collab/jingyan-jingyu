@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
+import 'insecure_http_consent.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
@@ -76,6 +77,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _setUseHttp(bool value) async {
+    if (value && !await confirmInsecureHttpRisk(context)) return;
     setState(() {
       useHttp = value;
       final current = address.text.trim();
@@ -202,7 +204,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       value: useHttp,
                       onChanged: model.busy ? null : _setUseHttp,
                       title: const Text('使用 HTTP（明文）'),
-                      subtitle: const Text('仅建议自用/可信网络；HTTPS 更安全'),
+                      subtitle: const Text('默认 HTTPS；开启前需确认风险，仅建议自用/可信网络'),
                     ),
                     const SizedBox(height: 16),
                     Wrap(

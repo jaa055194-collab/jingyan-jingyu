@@ -26,6 +26,7 @@ import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
 import '../profile/profile_avatar.dart';
+import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
 import 'owner_rule_greeting_settings_panel.dart';
@@ -507,6 +508,11 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '隐私与安全'),
             JyGroup(
               children: [
+                ConnectionSecurityNotice(
+                  host: model is ClientRuntime
+                      ? (model as ClientRuntime).hostBase
+                      : null,
+                ),
                 SwitchListTile(
                   title: const Text('应用锁'),
                   subtitle: const Text('用 PIN 保护本机聊天'),
