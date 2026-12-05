@@ -1,6 +1,6 @@
 # 在 Windows 上运行宿主并连接客户端
 
-客户端只接受**同一设备的环回 HTTP**或**有受信证书的 HTTPS**。尾网 IP 是私有地址，但 `http://<尾网 IP>:8787` 仍不是可用的客户端地址。把 `http://` 改成 `https://` 也不会让宿主自动提供 TLS。
+客户端**默认引导 HTTPS**：同一设备的环回 HTTP（`http://127.0.0.1:<端口>`）始终可用；跨设备/公网默认使用**有受信证书的 HTTPS**。登录页保留「使用 HTTP（明文）」开关：用户显式开启并二次确认风险后，才允许 `http://<公网 IP 或域名>:<端口>` 直连（明文可被窃听/篡改密码、令牌、消息与附件，仅建议在可信网络/自用场景使用）。把 `http://` 改成 `https://` 不会让宿主自动提供 TLS；宿主本身仍只监听环回，公网 HTTPS 由可选反向代理提供。
 
 ## 1. 在本机启动宿主
 
@@ -48,22 +48,26 @@ dart run bin/server.dart
 
 ## 2. 可选：让 Android 或另一台电脑访问
 
-宿主继续监听环回地址。目标设备需加入同一私有 tailnet 并获准访问宿主，tailnet 管理员需启用 MagicDNS 和 HTTPS 证书。以下以 Tailscale Serve 为例，不使用 Funnel，不开公网端口。
+宿主继续监听环回地址（`127.0.0.1`），不直接对公网开端口。跨设备访问有三条路径，按推荐程度排列：
 
-宿主健康后，先运行 `tailscale serve status`：若已列出其他 HTTPS 前端（包括既有 Serve 或 Funnel 条目），**停在这里**，先与尾网管理员确认要用的前端端口，不要覆盖已有服务。确认空闲后，在另一窗口运行（`8787` 换成实际宿主端口；前端端口与管理员确认的一致，默认示例用 443）：
+1. **推荐：公网域名 + 受信 HTTPS 反向代理。** 在宿主同机用 Caddy/Nginx 把 `https://<你的域名>` 反代到 `127.0.0.1:<宿主端口>`，安全组只放行 22/80/443。客户端填 `https://<你的域名>`（不含路径），证书必须被系统信任。中国大陆公网服务需域名 ICP 备案。完整步骤见 [Linux 部署运维手册](linux-deployment.md) 第 7 节。
+2. **私有尾网 HTTPS（例如 Tailscale Serve）。** 目标设备加入同一私有 tailnet 并获准访问宿主，管理员启用 MagicDNS 和 HTTPS 证书。先运行 `tailscale serve status`：若已列出其他 HTTPS 前端（包括既有 Serve 或 Funnel 条目），**停在这里**，先与尾网管理员确认要用的前端端口，不要覆盖已有服务。确认空闲后运行（`8787` 换成实际宿主端口，前端端口与管理员确认一致，默认示例 443）：
 
-```powershell
-tailscale serve --https=443 8787
-```
+   ```powershell
+   tailscale serve --https=443 8787
+   ```
 
-保留该窗口，把 Serve 输出的 **`https://…ts.net` 域名（含它显示的端口）**填给另一台设备的客户端。不要填尾网 IP、代理路径或宿主后端端口。先在目标设备的浏览器访问该地址加 `/api/v1/health`，确认**无需忽略证书告警**就能看到 `status: ok`。若 Serve 尚未启用，先由管理员完成尾网设置；同机验证不需要等待。也可使用现有的私有 HTTPS 反向代理转发到同一环回宿主：后端保持 `127.0.0.1:<宿主端口>`，不要关闭客户端证书校验。
+   把 Serve 输出的 **`https://…ts.net` 域名（含它显示的端口）**填给另一台设备的客户端，不要填尾网 IP、代理路径或宿主后端端口。先在目标设备浏览器访问该地址加 `/api/v1/health`，确认**无需忽略证书告警**就能看到 `status: ok`。也可用现有私有 HTTPS 反向代理转发到同一环回宿主，后端保持 `127.0.0.1:<宿主端口>`，不要关闭客户端证书校验。
+3. **可选：公网 IP 直连 + 明文 HTTP（用户自担风险）。** 不上反代/尾网时，可在客户端登录页打开「使用 HTTP（明文）」开关并二次确认风险，然后填 `http://<公网 IP>:<宿主端口>`。此时宿主需监听可达地址（例如 `JINGYU_BIND=0.0.0.0`）并在安全组放行该端口。**明文 HTTP 的密码、令牌、消息与附件可被同一网络或中间人读取/篡改，仅建议在可信网络/自用场景临时使用；能用 HTTPS 时请优先 HTTPS。** 未开启开关时，客户端会拒绝非环回的裸 HTTP 地址并提示改用 HTTPS 或开启开关。
+
+无论哪条路径，先在目标设备确认 `/api/v1/health` 返回 `status: ok` 再登录。不要关闭客户端证书校验，也不要把自签证书当作受信 HTTPS。
 
 ## 3. 创建账户、登录与排查
 
 - **新建账户**：使用未用过且未过期的邀请码，填显示名、设备名和账户密码。成功后保存展示的**账号 ID**。
 - **已有账户**：填同一宿主的地址、账号 ID、设备名和账户密码，不再用邀请码。邀请码用完或过期，请让该宿主管理员签发新邀请，不要为此重建旧库。
-- **`Invalid host origin; HTTPS is required`**：客户端没发出认证请求。检查地址是否是同机环回 HTTP 或受信的 HTTPS origin（不含路径、查询、用户名或密码）。
-- **健康检查不通**：先确认宿主已启动、端口相同；跨机再检查尾网权限、证书和代理指向。健康检查通过后，再排查邀请码或账户凭据。
+- **`Invalid host origin; HTTPS is required`**：客户端没发出认证请求。检查地址是否是同机环回 HTTP、受信的 HTTPS origin，或已开启「使用 HTTP（明文）」开关后的公网 HTTP origin（均不含路径、查询、用户名或密码）。未开启开关时非环回裸 HTTP 会被拒绝。
+- **健康检查不通**：先确认宿主已启动、端口相同；跨机再检查反代/尾网权限、证书、安全组放行和代理指向。健康检查通过后，再排查邀请码或账户凭据。
 
 ## 4. 可选：接入本机火山豆包语音（TTS/ASR）
 
@@ -122,7 +126,7 @@ dart run tool/voice_smoke.dart --data-dir $data
 宿主也可以运行在 Linux（Alibaba Cloud Linux 3、Ubuntu 22.04/24.04 等 systemd 发行版）：`apps/host` 用 Dart 运行，数据目录与 Windows 相同，但 KEK 改为 0600 的 POSIX 文件（不再使用 DPAPI），因此**不能只复制 `host.sqlite.kek`**，换平台/换机请用加密迁移包（`tool/host_migrate.dart export/import`）迁移数据与密钥。
 
 - 完整步骤（安装 Dart、systemd 服务、首次初始化、防火墙最小放行、域名/TLS、ICP 备案、备份 timer、迁移与回滚、验收清单、2C2G 资源注意）：见 [Linux 部署运维手册](linux-deployment.md)。
-- 一键安装脚本：`sudo bash tool/install_host_linux.sh [--skip-service] [--prefix ...] [--data-dir ...]`；备份 timer 示例在 `tool/systemd/`。
+- 一键安装脚本：`sudo bash tool/install_host_linux.sh [--skip-service] [--prefix ...] [--data-dir ...]`；默认安装并启用每日加密备份 timer（需先配置 root-only 口令，`--without-backup-timer` 可跳过），健康巡检/告警与月度恢复演练单元在 `tool/systemd/`。
 - Linux 包检查与真实宿主冒烟由 CI 的 `linux-host`（`ubuntu-latest`）执行：`bash tool/check_linux.sh`；本机 Linux 可用 `bash tool/linux_host_smoke.sh` 复核。
-- 客户端的安全规则不变：只接受同机环回 HTTP 或受信证书的 HTTPS；公网 IP 直连（`http://<IP>:8787` 或自签 `https://<IP>`）会被拒绝。
+- 客户端默认引导 HTTPS：同机环回 HTTP 始终可用，跨设备/公网默认受信 HTTPS；登录页「使用 HTTP（明文）」开关经风险二次确认后，才允许公网 IP 直连明文 HTTP（用户自担风险）。自签 `https://<IP>` 不被当作受信证书。
 - Windows 专属的停机恢复工具 `apps/host/tool/age_sqlite_recovery.dart` 在 Linux 不适用；Linux 请使用 `host_migrate.dart`。
