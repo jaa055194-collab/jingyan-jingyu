@@ -9,6 +9,7 @@
 |---|---|
 | [鲸言鲸语-需求规格-v4.2.md](../鲸言鲸语-需求规格-v4.2.md) | **单一事实源**：67 条功能需求 + 12 项创造性功能 + 12 条非功能需求 + 35 条验收判据 |
 | [docs/新手使用指南.md](新手使用指南.md) | **给第一次使用的人**：安装、登录与连接、模型/语音 API 怎么填和去哪买、功能说明、常见问题 |
+| [docs/安卓 HTTP 连接使用指南.md](安卓%20HTTP%20连接使用指南.md) | **安卓小白直连宿主**：阿里云/局域网地址、HTTP 开关与风险确认、登录、改回 HTTPS、常见报错 |
 | [docs/创意功能灵感池.md](创意功能灵感池.md) | 夜间迭代过程：灵感来源、候选功能取舍理由 |
 | [docs/history/鲸窝-需求规格-v3.1.md](history/鲸窝-需求规格-v3.1.md) | 前期调研文档（历史依据，仅供追溯，不再约束实现） |
 | [architecture/01-layering.md](architecture/01-layering.md) | 分层、依赖方向、硬性规则 |
@@ -29,4 +30,4 @@
 
 - 需求规格 v4.2 定案；待确认项已由需求方于 2026-11-13 答复（见 `architecture/02-decisions.md`）；
 - 程序框架已完成：Dart 包 `jingyu_core`、`jingyu_protocol`、`jingyu_host_kit`、`jingyu_client_kit` 与宿主应用 `apps/host`；客户端外壳按 M11 用 Flutter 创建；
-- 宿主部署形态：家里常驻电脑 + Tailscale 私有隧道，不对公网开端口。
+- 宿主部署形态：阿里云 Linux 云服务器，支持 IP 直连 + 用户显式选择明文 HTTP；默认推荐 HTTPS，HTTP 必须主动开启并确认风险。
