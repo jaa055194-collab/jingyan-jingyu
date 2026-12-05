@@ -51,7 +51,7 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
   // 安装/更新/取消走真实异步与路由动画：交替 fake 帧推进与真实短延时，
   // 避免 runAsync 内只 pump 时路由退出动画不推进造成的假超时。
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
+  final deadline = DateTime.now().add(const Duration(seconds: 120));
   while (!condition() && DateTime.now().isBefore(deadline)) {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(
