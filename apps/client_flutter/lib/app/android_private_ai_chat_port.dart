@@ -20,6 +20,14 @@ abstract class AndroidPrivateAiChatPort extends ChangeNotifier {
   String? get notice;
   bool get keyConfigured;
   bool get syncEnabled;
+
+  /// 流式回答：开 = 模型边生成边显示，关 = 等整段生成后一次显示。默认关闭。
+  bool get streamEnabled => false;
+
+  /// The turn currently being generated, shown before it can be persisted.
+  /// Null when no send is in flight; the assistant part grows while streaming.
+  String? get pendingUserText => null;
+  String get pendingAssistantText => '';
   List<PrivateAiExchange> get exchanges;
 
   /// Legacy/fake ports treat every unsynced row as host-pending, which is the
@@ -36,5 +44,8 @@ abstract class AndroidPrivateAiChatPort extends ChangeNotifier {
   });
   Future<bool> send(String text);
   Future<void> setSyncEnabled(bool enabled);
+
+  /// Legacy/fake ports without the setting simply ignore it.
+  Future<void> setStreamEnabled(bool enabled) async {}
   Future<void> sync();
 }
