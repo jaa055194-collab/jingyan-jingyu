@@ -16,17 +16,25 @@ class AccountsState {
     Map<String, Map<String, Object?>>? accounts,
     Map<String, Map<String, Object?>>? devices,
     Map<String, Map<String, Object?>>? invites,
+    Map<String, Map<String, Object?>>? usedRefresh,
   }) : accounts = accounts ?? {},
        devices = devices ?? {},
-       invites = invites ?? {};
+       invites = invites ?? {},
+       usedRefresh = usedRefresh ?? {};
   final Map<String, Map<String, Object?>> accounts;
   final Map<String, Map<String, Object?>> devices;
   final Map<String, Map<String, Object?>> invites;
+
+  /// Rotated refresh-token digests retained per device until the token would
+  /// have expired. Keys are the SHA-256 digest; a replay of any of these
+  /// revokes the device. Raw tokens are never stored.
+  final Map<String, Map<String, Object?>> usedRefresh;
 
   AccountsState copy() => AccountsState(
     accounts: _copy(accounts),
     devices: _copy(devices),
     invites: _copy(invites),
+    usedRefresh: _copy(usedRefresh),
   );
   static Map<String, Map<String, Object?>> _copy(
     Map<String, Map<String, Object?>> rows,
@@ -35,6 +43,7 @@ class AccountsState {
     'accounts': _copy(accounts),
     'devices': _copy(devices),
     'invites': _copy(invites),
+    'usedRefresh': _copy(usedRefresh),
   };
 }
 

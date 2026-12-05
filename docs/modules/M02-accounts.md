@@ -20,7 +20,7 @@ apps/host/lib/src/accounts/
   invite_service.dart      abstract class InviteService
   password_hasher.dart
   db_authenticator.dart    实现 Authenticator 签名，替换 buildHost 里的 auth
-  accounts_migrations.dart 迁移 100–199：account、ai_operator、device、invite、refresh_token
+  accounts_migrations.dart 迁移 100–199：account、ai_operator、device、invite、refresh_token、used_refresh_token
 apps/host/test/accounts_test.dart
 ```
 
@@ -65,6 +65,9 @@ abstract class DeviceService {
 3. 管理员接口只返回元数据（账号名、状态、设备数、用量），**不返回**任何正文、记忆、key（FR-07）。
 4. 管理员只有一个：首次初始化脚本创建，之后不能再创建第二个管理员。
 5. 吊销后下一次请求立即 401（框架已有测试，替换实现后必须仍然通过）。
+6. **refresh 轮换与重放检测（W-8）**：每次成功 refresh 都把上一枚 refresh token 的 sha256 存入 `used_refresh_token`，保留到该 token 本应过期。任何已用 refresh token 再次出现即视为重放：撤销该设备的全部 token 并写 `auth.refresh.replay` 审计（不含 token 明文）；客户端对同一设备的并发 refresh 必须 single-flight，避免合法并发被误判。
+7. **空闲期限（W-8）**：access token 仍为 1 小时；refresh token 绝对有效期 30 天，且设备连续 7 天无任何认证活动后 refresh 被拒绝（需重新登录）。管理员重置密码/禁用账号/撤销设备继续立即删除设备行。
+8. **无效账号等时（W-8）**：登录不存在/不可用账号时执行一次固定 dummy PBKDF2 校验，使调用代价与真实账号校验一致，避免账号是否存在/锁定状态被计时探测。
 
 ## 验收
 
@@ -73,6 +76,7 @@ abstract class DeviceService {
 - [ ] AC-02c 连续 5 次密码错误后锁定；锁定期内正确密码也失败。
 - [ ] AC-02d 第 3 台设备登录后最久未用的设备 token 立即 401。
 - [ ] AC-02e 远程下线设备后其 token 立即 401。
+- [ ] AC-02/W-8 旧 refresh token 重放会撤销该设备全部 token 并产生审计；7 天无活动 refresh 被拒绝；无效账号登录仍执行一次 dummy PBKDF2。
 - [ ] FR-04 AI 账号必须有 operator；非 operator 不能管理该 AI。
 - [ ] FR-07 管理员接口响应里搜不到任何消息正文（注入一条已知正文后断言）。
 - [ ] 库里搜不到明文密码、明文 token、明文邀请码。

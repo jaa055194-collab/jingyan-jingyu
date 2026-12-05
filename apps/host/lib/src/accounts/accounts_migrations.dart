@@ -55,4 +55,16 @@ CREATE TABLE removed_ai_accounts (
   removed_at INTEGER NOT NULL
 );
 '''),
+  // W-8: retain rotated refresh-token digests per device until they would have
+  // expired, so reuse of an old token can be detected as a replay.
+  Migration(102, 'used refresh token replay detection', '''
+CREATE TABLE used_refresh_token (
+  device_id TEXT NOT NULL REFERENCES device(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  rotated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (device_id, token_hash)
+);
+CREATE INDEX used_refresh_token_expiry ON used_refresh_token(expires_at);
+'''),
 ];
