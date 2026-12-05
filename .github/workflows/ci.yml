@@ -1,11 +1,22 @@
 name: Dart CI
 
-# 私有仓库的 GitHub 托管 Actions 当前受账户付款/支出限额限制，
-# 任务会在 runner 启动前失败。默认改用本地等效检查，不自动触发 push/PR 运行。
-# 本地入口：tool/check.ps1、tool/check_linux.sh，以及下方各 Flutter/Node job 的命令。
-# 保留 workflow_dispatch 作为结算恢复后的手动完整验证入口；所有 job 定义保持不变。
+# 仓库已重新公开：托管 Actions 恢复免费额度，恢复自动触发（私有期间的临时停用解除）。
+# 1. 草稿 PR 不跑；转为 ready_for_review 时自动跑完整套件；
+# 2. 纯 Markdown / .gitignore 变更不触发（CI 不读取 .md 内容）；
+# 3. 合并进 main 后的 push 只跑轻量 Linux 验证（linux-host / client-analyze /
+#    client-plugins / client-android-web-assets），完整复核用 workflow_dispatch；
+# 4. PR 与 main push 的同组旧运行可被新运行取代取消。
 on:
-  # 结算恢复后，维护者可显式运行完整套件。
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - '.gitignore'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**/*.md'
+      - '.gitignore'
   workflow_dispatch:
 
 permissions:
