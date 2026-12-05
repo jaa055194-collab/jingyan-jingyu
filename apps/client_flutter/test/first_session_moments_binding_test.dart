@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_app.dart';
-import 'package:flutter/material.dart' show CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:material_ui/material_ui.dart' show CircularProgressIndicator;
 
 import 'runtime_auth_test.dart' show Fixture;
 
