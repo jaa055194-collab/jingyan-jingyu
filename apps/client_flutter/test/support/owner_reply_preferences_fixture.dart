@@ -5,6 +5,8 @@ import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai_config_finders.dart';
+
 const preferencesProfile = 'profile-a';
 const otherPreferencesProfile = 'profile-b';
 const preferencesRegister = '/api/v1/ai-profiles/register';
@@ -252,7 +254,7 @@ Future<void> openPreferencesEditor(
   await tester.pumpAndSettle();
   await tester.tap(open);
   await tester.pumpAndSettle();
-  expect(find.text('档案：profile-a'), findsOneWidget);
+  expectSelectedProfile(tester, 'profile-a');
 }
 
 Future<void> choosePreferencesAi(WidgetTester tester, String ai) async {
