@@ -1,3 +1,4 @@
+import 'package:client_flutter/features/ai_config/ai_config_draft_store.dart';
 import 'package:client_flutter/features/ai_config/ai_config_editor.dart';
 import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/net/ai_config_write_api.dart';
@@ -156,6 +157,8 @@ Future<void> _top(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(AiConfigDraftStore.instance.clearAll);
+
   testWidgets('provider create submits api_key and only shows key_mask', (
     tester,
   ) async {
