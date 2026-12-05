@@ -1,0 +1,42 @@
+name: Android Nightly
+
+# Credential-free Android integration only; no real provider keys or user data.
+on:
+  schedule:
+    - cron: '17 18 * * *' # 02:17 Asia/Shanghai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PUB_CACHE: ${{ github.workspace }}/.pub-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ github.workspace }}/.pub-cache
+          key: pub-${{ hashFiles('**/pubspec.yaml', '**/pubspec.lock') }}
+          restore-keys: pub-
+      - name: Install client dependencies
+        working-directory: apps/client_flutter
+        run: flutter pub get --enforce-lockfile
+      - name: Run credential-free Android integration tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          target: default
+          script: |
+            cd apps/client_flutter
+            flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
