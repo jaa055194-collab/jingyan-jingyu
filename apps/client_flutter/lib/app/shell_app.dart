@@ -34,7 +34,6 @@ import '../features/world/live2d_kept_models.dart';
 import '../features/contacts/contacts_screen.dart';
 import '../net/friends_api.dart';
 import '../features/moments/moments_screen.dart';
-import '../features/inbox/foreground_message_notice.dart';
 import '../features/inbox/inbox_screen.dart';
 import '../features/share/shared_text_panel.dart';
 import 'app_theme.dart';
@@ -669,11 +668,6 @@ class _ShellHomeState extends State<_ShellHome> {
     );
   }
 
-  int? _noticeViewGeneration() =>
-      mounted && !settings && (destination == 2 || destination == 4)
-      ? widget.navigation.generation
-      : null;
-
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -682,13 +676,11 @@ class _ShellHomeState extends State<_ShellHome> {
       final plugins = model is ClientRuntime && model.pluginControllerReady
           ? model.pluginController
           : null;
-      final activity = model.foregroundMessageActivity;
       final showChat = destination == 0 && mobileChat && !settings;
       final chatActive = destination == 0 && !settings;
       final chatVisible = chatActive && (wide || mobileChat);
       // Only the visible conversation gets the low-latency read; a covered or
-      // list-only chat keeps the periodic full refresh, which also owns the
-      // foreground notification banner.
+      // list-only chat keeps the periodic full refresh.
       model.setChatVisible(chatVisible);
       final chatRoot = wide
           // Wide (v3 2.2): open columns. The conversation list and the chat sit
@@ -742,8 +734,7 @@ class _ShellHomeState extends State<_ShellHome> {
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
                     visible: chatVisible,
-                    // 阶段七：Android 真实运行时时才显示通话入口；Windows 客户端
-                    // 继续暂停，不提供入口（宿主仍可作服务器）。
+                    // 通话与语音房入口仅接入 Android 原生运行时。
                     onOpenVoiceCall:
                         model is ClientRuntime &&
                             defaultTargetPlatform == TargetPlatform.android
@@ -858,25 +849,6 @@ class _ShellHomeState extends State<_ShellHome> {
                     child: JyBanner(
                       message: model.error!,
                       onClose: model.clearError,
-                    ),
-                  ),
-                if (activity != null &&
-                    model.authenticated &&
-                    !model.locked &&
-                    _noticeViewGeneration() != null)
-                  Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      wide ? JySpace.pageWide : JySpace.pageNarrow,
-                      JySpace.sm,
-                      wide ? JySpace.pageWide : JySpace.pageNarrow,
-                      0,
-                    ),
-                    child: ForegroundMessageNotice(
-                      key: ValueKey(destination),
-                      model: model,
-                      activity: activity,
-                      navigation: widget.navigation,
-                      activeViewGeneration: _noticeViewGeneration,
                     ),
                   ),
                 Expanded(

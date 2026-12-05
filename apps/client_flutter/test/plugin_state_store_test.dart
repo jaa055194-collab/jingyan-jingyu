@@ -30,7 +30,7 @@ void main() {
     test('save 后 load 往返真实 PluginManagerState', () async {
       final manager = PluginManager(
         store: JsonFilePluginManagerStore(stateFile),
-        platform: 'windows',
+        platform: 'android',
       );
       await manager.restore();
       final built = buildTestPluginPackage();

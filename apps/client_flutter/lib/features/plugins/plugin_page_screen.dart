@@ -78,7 +78,7 @@ class _PluginPageScreenState extends State<PluginPageScreen>
     final gateway = PluginPageGateway(
       bundleId: target.bundle.bundleId,
       pluginId: target.entry.id,
-      platform: Platform.isAndroid ? 'android' : 'windows',
+      platform: 'android',
       onTitle: _setTitle,
       onClose: _close,
       onToast: _toast,
@@ -218,9 +218,7 @@ class _PluginPageScreenState extends State<PluginPageScreen>
             tone: StatusTone.offline,
             title: '当前平台暂不支持运行插件页面',
             titleKey: Key('plugin-page-unsupported'),
-            detail:
-                '插件页面运行适配器目前只在 Android 提供；'
-                'Windows 端将在后续批次接入。',
+            detail: '插件页面需要 Android WebView 适配器；请在 Android 客户端中使用。',
           );
     if (widget.embedded) return body;
     final palette = JyPalette.of(context);

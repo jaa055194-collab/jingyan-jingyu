@@ -23,7 +23,7 @@ plugins/<plugin-id>/
   "version": "0.1.0",
   "apiVersion": 1,
   "capabilities": ["roomScene", "modelInvoke"],
-  "platforms": ["android", "windows"],
+  "platforms": ["android"],
   "hostOnly": false,
   "license": "MIT",
   "assetCredits": []
@@ -36,7 +36,7 @@ plugins/<plugin-id>/
 | `version` | 语义化版本 `x.y.z`。 |
 | `apiVersion` | 必须等于宿主 `pluginApiVersion`（当前 1），否则拒绝加载。 |
 | `capabilities` | 只能从下表选。**没声明的能力运行时一律拿不到**。 |
-| `platforms` | 只允许 `android`、`windows`。 |
+| `platforms` | 运行平台声明；新包必须声明 `android`，当前只交付 Android 客户端。旧平台枚举的解析兼容不构成平台交付或适配承诺。 |
 | `hostOnly` | `true` 表示只在宿主机客户端加载。Live2D 模型导入不得以此限制：用户只操作自己的设备，模型文件必须留在本机。 |
 | `assetCredits` | 每条第三方素材一行署名，CC 素材必填。 |
 
@@ -154,7 +154,7 @@ PluginPackageValidation validatePluginPackage(
 - 计算整包字节的 sha256；若给了 `expectedSha256Hex` 则比对。
 - 用 `PluginManifest.fromJson` 解析清单：**严格**，字段非法时抛 `FormatException`，本函数捕获并转为 `manifestInvalid`（不向外抛出）。
 - 可疑/非法情况一律记 `issues` 并置 `ok=false`，不抛未受控异常。
-- 清单字段的「结构」仍由 `PluginManifest.fromJson` 严格保证（如 `apiVersion` 必为整数、`platforms` 只允许 android/windows、能力必须合法）；此处**不**判定 `apiVersion` 兼容性 / 平台适用性 / `hostOnly` 等运行期语义，这些仍由 `PluginHost.load` 决定（关注点分离）。
+- 清单字段的「结构」仍由 `PluginManifest.fromJson` 严格保证（如 `apiVersion` 必为整数、`platforms` 为受支持平台枚举、能力必须合法）；此处**不**判定 `apiVersion` 兼容性 / 平台适用性 / `hostOnly` 等运行期语义，这些仍由 `PluginHost.load` 决定（关注点分离）。当前新包只交付 Android 平台声明。
 
 ### 7.5 每一项校验与规则
 
@@ -180,5 +180,5 @@ PluginPackageValidation validatePluginPackage(
 
 bundle 的安全解包、运行期加载、安装管理与 WebView/JS 沙箱策略已由纯 Dart 包 `jingyu_plugin_runtime` 承接，API、安全边界、残余风险与验证方式见 [03-plugin-runtime.md](03-plugin-runtime.md)。
 
-本节的 `PluginManifest` / `pluginApiVersion = 1` / `PluginHost.load` 语义不变；bundle 的 `permissions` 是分发层字符串 scope，不并入旧 `PluginCapability` 枚举。安装 UI、设备本地私有市场、Android WebView 页面运行和最小宿主能力已接入；Windows WebView2、宿主 UI slot、HMR、动态生成与真实签名仍未实现。
+本节的 `PluginManifest` / `pluginApiVersion = 1` / `PluginHost.load` 语义不变；bundle 的 `permissions` 是分发层字符串 scope，不并入旧 `PluginCapability` 枚举。安装 UI、设备本地私有市场、Android WebView 页面运行和最小宿主能力已接入；宿主 UI slot、HMR、动态生成与真实签名仍未实现。其他客户端平台不在当前范围内。
 

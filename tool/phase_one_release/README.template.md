@@ -1,20 +1,18 @@
 # 鲸言鲸语 · 第一期（{{SHORT}}）
 
-配套源修订：`{{COMMIT}}`。本包是 Windows release 客户端、Android **debug** APK，以及**同一提交的干净宿主源码快照**；不含宿主数据、密钥或 Git 元数据。仅限本人在本机或受信私有网络使用，不要开公网入口。
+配套源修订：`{{COMMIT}}`。本包是 Android **debug** APK，以及**同一提交的干净宿主源码快照**；不含宿主数据、密钥或 Git 元数据。仅限本人在本机或受信私有网络使用，不要开公网入口。
 
 ## 一、包内文件
 
 | 文件 | 用途 |
 | --- | --- |
-| `windows/client_flutter.exe` | Windows 客户端；必须和相邻 DLL、`data/` 一起保留 |
-| `{{ZIP_NAME}}` | 同一个 Windows 目录的压缩副本，完整解压后运行 |
 | `android/jingyu-debug.apk` | Android 自用调试安装包；无正式发布签名 |
 | `host/` | 提交 `{{COMMIT}}` 的干净源码快照（`git archive` 导出，无 `.git`、无构建产物） |
 | `start-host.ps1` | 启动脚本：默认使用本包 `host/`，可 `-CheckOnly` 只检查配置 |
 | `persona-sample.json` | 合成示例人格；可复制后自行修改 |
 | `VERIFICATION.md` | 本次独立验收的命令、结果与未覆盖项 |
 | `HOST-SOURCE.txt` | `host/` 快照来源说明 |
-| `SHA256SUMS` | 除清单自身外所有文件的 SHA-256（含 `Windows/`、ZIP、`host/`） |
+| `SHA256SUMS` | 除清单自身外所有文件的 SHA-256（含 Android APK、`host/`、启动器与说明文件） |
 
 在包目录校验全部条目（Windows PowerShell）：
 
@@ -30,7 +28,7 @@ foreach ($line in Get-Content -LiteralPath .\SHA256SUMS -Encoding UTF8) {
 
 ## 二、启动宿主
 
-`host/` 是配套提交的源码快照。已有宿主的用户请**先停止旧宿主**，保留并确认原有 `JINGYU_DATA_DIR`，只让一个宿主使用该目录；用本包启动时显式复用同一目录。**不要在已有目录上运行初始化**，不要用候选包替换任何已有数据，也不要从旧源码副本启动本包客户端。
+`host/` 是配套提交的源码快照。已有宿主的用户请**先停止旧宿主**，保留并确认原有 `JINGYU_DATA_DIR`，只让一个宿主使用该目录；用本包启动时显式复用同一目录。**不要在已有目录上运行初始化**，不要用候选包替换任何已有数据，也不要从旧源码副本启动宿主。
 
 需要 Dart SDK（本次使用 Dart 3.14，可随 Flutter 安装）。首次解析宿主依赖需要网络或本地 pub 缓存。
 
@@ -61,11 +59,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-host.ps1
 
 脚本在配套宿主目录运行 `dart run bin/server.dart`；**通常不设** `JINGYU_MODEL_WORKER_EXECUTABLE` 和 `JINGYU_MODEL_WORKER_PATH`，宿主会自动选择当前 Dart SDK 和源码同目录的 `bin/http_worker.dart`。有意覆盖时，应在启动窗口将两项同时设为受信现有文件的绝对路径；不要只设置一项，也不要从消息或第三方脚本复制路径。`Model runtime registered` 证明已装配，不证明真实 Provider 可达或有余额。
 
-## 三、登录客户端
+## 三、登录 Android 客户端
 
-同机 Windows 运行 `client_flutter.exe`，地址填 `http://127.0.0.1:8787`。第一次用未过期、未使用的邀请码创建普通账户并保存账号 ID；之后用该 ID、密码和设备名登录。邀请码不是管理员密码。
+Android 安装 debug APK。第一次用未过期、未使用的邀请码创建普通账户并保存账号 ID；之后用该 ID、密码和设备名登录。邀请码不是管理员密码。
 
-Android 安装 debug APK；该设备的 `127.0.0.1` 指向它自身，不能连接 Windows 宿主。跨设备时填写已有权限的**受信私有 HTTPS origin**（例如配置好的 tailnet HTTPS，见包内 `host/docs/host-setup.md`），不要使用裸 LAN HTTP 或忽略证书警告。APK 构建成功与 Android 真机验收是两件事，见 `VERIFICATION.md`。
+该设备的 `127.0.0.1` 指向它自身，不能连接 Windows 宿主。跨设备时填写已有权限的**受信私有 HTTPS origin**（例如配置好的 tailnet HTTPS，见包内 `host/docs/host-setup.md`），不要使用裸 LAN HTTP 或忽略证书警告。APK 构建成功与 Android 真机验收是两件事，见 `VERIFICATION.md`。
 
 ## 四、配置本人 AI 并发送私聊
 
@@ -110,9 +108,9 @@ b4Maintenance=0                 tts=0
 
 如需备份，请先读配套源码中的 [Windows 停机数据库备份与验证恢复](host/docs/testing/age-sqlite-operator.md)。该命令只备份已停止宿主的 SQLite 与 DPAPI 密钥文件，使用可信 `age` 工具；同一台电脑、同一 Windows 用户才可验证恢复，且只会恢复到一个全新目录。不会备份附件或媒体、不提供自动轮转或跨机恢复。包内不附 `age` 二进制，普通启动无需安装它。聊天明文导出及预览不是加密备份。
 
-### 聊天置顶与 Windows 前台提示
+### 聊天置顶
 
-在会话标题栏点「置顶消息」可查看本机已同步的可见置顶。对可见的未撤回消息，点「⋯ → 管理置顶」并确认可为整个会话置顶或取消；如果结果未确认，请先刷新列表，不要重复提交。Windows 的「联系人」或「收件箱」在前台且已登录、解锁时，收到新的同步消息可出现不含正文的简短提示。这不是系统通知，后台、锁屏和重连补拉不提示。
+在会话标题栏点「置顶消息」可查看本机已同步的可见置顶。对可见的未撤回消息，点「⋯ → 管理置顶」并确认可为整个会话置顶或取消；如果结果未确认，请先刷新列表，不要重复提交。
 
 本包仍不提供系统新消息通知、跨轮记忆、AI 主动联系，也不包含语音通话、Live2D、3D 世界或完整群聊工具。
 
@@ -125,7 +123,7 @@ b4Maintenance=0                 tts=0
 
 ## 八、已知限制
 
-- Windows 客户端在本机 Flutter 3.50 / Dart 3.14 构建；Android 为 debug APK，未在真机或系统安装层面完整验收。
+- Android 为 debug APK，未在真机或系统安装层面完整验收。
 - 模型验证分开记录：① 默认启动装配实际 worker，生产 worker 启动/拒绝环回另测；② 显式测试 fixture worker 走合成回复、持久化和重启读回。② 不等于生产 worker 成功出站；未使用真实密钥，未验证 Azure、其他具体 Provider 或你的模型额度。
 - 客户端消息入口以包内实际版本为准；未在 `VERIFICATION.md` 中列“已验收”的入口不作为本包承诺。
 - 首次运行需解析宿主依赖；离线环境需预先准备 pub 缓存。宿主的模型出站请求会拒绝环回/私有地址，Provider 必须是宿主可访问的 OpenAI 兼容服务。

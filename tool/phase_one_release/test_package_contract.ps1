@@ -1,4 +1,4 @@
-﻿# Hermetic contract test for the phase-one candidate staging tooling.
+# Hermetic contract test for the phase-one candidate staging tooling.
 [CmdletBinding()]
 param([string]$SourceRoot = '')
 
@@ -52,18 +52,6 @@ function New-FixtureRepo {
   if ($LASTEXITCODE -ne 0) { throw 'fixture git commit failed' }
   return @{ Path = $repo; Head = (& git -C $repo rev-parse HEAD) }
 }
-function New-FixtureWindows {
-  $windows = Join-Path $root 'windows-bundle'
-  foreach ($pair in @(
-      @('client_flutter.exe', 'fixture exe'),
-      @('flutter_windows.dll', 'fixture dll'),
-      @('data/app.so', 'fixture aot'),
-      @('data/icudtl.dat', 'fixture icu'),
-      @('data/flutter_assets/AssetManifest.bin', 'fixture manifest'))) {
-    Write-Text (Join-Path $windows $pair[0]) $pair[1]
-  }
-  return $windows
-}
 function New-FixtureHost {
   $hostDir = Join-Path $root 'host-snapshot'
   foreach ($relative in @(
@@ -89,7 +77,6 @@ function Invoke-Builder([hashtable]$arguments) {
 
 try {
   $repo = New-FixtureRepo
-  $windows = New-FixtureWindows
   $hostSource = New-FixtureHost
   $apk = Join-Path $root 'app-debug.apk'
   [IO.File]::WriteAllBytes($apk, [byte[]](1..255))
@@ -102,7 +89,6 @@ try {
   $baseArgs = @{
     SourceRoot = $repo.Path
     Commit = $repo.Head
-    WindowsBundleDir = $windows
     AndroidApk = $apk
     HostSourceDir = $hostSource
     LauncherPath = $launcher
@@ -113,9 +99,11 @@ try {
   # 1. Happy path: self-contained layout, complete checksum coverage.
   $output = Invoke-Builder $baseArgs
   Assert (($output -join "`n") -match 'PACKAGE_STAGED=') 'staging reports PACKAGE_STAGED'
-  foreach ($relative in @('windows/client_flutter.exe', 'windows/data/app.so', 'windows/data/flutter_assets/AssetManifest.bin', 'android/jingyu-debug.apk', 'host/apps/host/bin/server.dart', 'host/tool/init_host.ps1', 'start-host.ps1', 'persona-sample.json', 'README.md', 'VERIFICATION.md', 'HOST-SOURCE.txt', 'SHA256SUMS', "jingyu-windows-phase-one-$stamp.zip")) {
+  foreach ($relative in @('android/jingyu-debug.apk', 'host/apps/host/bin/server.dart', 'host/tool/init_host.ps1', 'start-host.ps1', 'persona-sample.json', 'README.md', 'VERIFICATION.md', 'HOST-SOURCE.txt', 'SHA256SUMS')) {
     Assert (Test-Path -LiteralPath (Join-Path $expectedOut $relative)) "layout contains $relative"
   }
+  Assert (-not (Test-Path -LiteralPath (Join-Path $expectedOut 'windows'))) 'layout contains no Windows client directory'
+  Assert (-not (Test-Path -LiteralPath (Join-Path $expectedOut "jingyu-windows-phase-one-$stamp.zip"))) 'layout contains no Windows ZIP'
   $sourceInfo = Get-Content -LiteralPath (Join-Path $expectedOut 'HOST-SOURCE.txt') -Raw
   Assert ($sourceInfo -match [regex]::Escape($repo.Head) -and $sourceInfo -match 'git archive') 'HOST-SOURCE records commit and archive method'
   $readme = Get-Content -LiteralPath (Join-Path $expectedOut 'README.md') -Raw
@@ -141,12 +129,14 @@ try {
   # 2. Independent verifier accepts the staged package, then detects corruption.
   $verified = Invoke-Child @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $verifier, '-PackageDir', $expectedOut)
   Assert (($verified.ExitCode -eq 0) -and ($verified.StdOut -match 'SHA256SUMS_OK')) 'verify_package accepts staged package'
-  $exePath = Join-Path $expectedOut 'windows/client_flutter.exe'
-  $exeBytes = [IO.File]::ReadAllBytes($exePath)
-  [IO.File]::WriteAllBytes($exePath, [byte[]](1..3))
+  $apkPath = Join-Path $expectedOut 'android/jingyu-debug.apk'
+  $apkBytes = [IO.File]::ReadAllBytes($apkPath)
+  $tamperedApkBytes = [byte[]]$apkBytes.Clone()
+  $tamperedApkBytes[0] = $tamperedApkBytes[0] -bxor 0xff
+  [IO.File]::WriteAllBytes($apkPath, $tamperedApkBytes)
   $tampered = Invoke-Child @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $verifier, '-PackageDir', $expectedOut)
-  Assert (($tampered.ExitCode -ne 0) -and ($tampered.StdOut -notmatch 'SHA256SUMS_OK')) 'verify_package rejects a modified release file'
-  [IO.File]::WriteAllBytes($exePath, $exeBytes)
+  Assert (($tampered.ExitCode -ne 0) -and ($tampered.StdOut -notmatch 'SHA256SUMS_OK')) 'verify_package rejects a tampered Android APK'
+  [IO.File]::WriteAllBytes($apkPath, $apkBytes)
 
   # 3. Package launcher resolves the bundled host and the existing data dir.
   $dataDir = Join-Path $root 'host-data'
@@ -192,15 +182,6 @@ try {
   try { Invoke-Builder $buildStateArgs | Out-Null } catch { $buildState = $_.Exception.Message -match 'local build/dependency state' }
   Assert $buildState 'host snapshot with local dependency state is rejected'
 
-  $badWindows = Join-Path $root 'windows-missing-exe'
-  Copy-Item -LiteralPath $windows -Destination $badWindows -Recurse
-  Remove-Item -LiteralPath (Join-Path $badWindows 'client_flutter.exe')
-  $badWindowsArgs = $baseArgs.Clone()
-  $badWindowsArgs.WindowsBundleDir = $badWindows
-  $badWindowsArgs.OutputDir = Join-Path $staging ('jingyu-phase-one-' + $stamp + '-noexe')
-  $badWindowsRejected = $false
-  try { Invoke-Builder $badWindowsArgs | Out-Null } catch { $badWindowsRejected = $true }
-  Assert $badWindowsRejected 'Windows bundle without executable is rejected'
 } finally {
   if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }

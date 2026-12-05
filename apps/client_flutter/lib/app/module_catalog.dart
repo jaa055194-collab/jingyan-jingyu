@@ -30,8 +30,7 @@ class AppModule {
 
 /// Current shell modules. Mirrors the shell's five destinations plus settings
 /// and the own-AI consent surface. `world` is an independent module (FR-12)
-/// whose 3D street is wired on Android only; avatar models and the Windows
-/// host are not wired yet.
+/// whose 3D street is wired on Android; avatar model integration remains limited.
 const List<AppModule> appModules = <AppModule>[
   AppModule(
     id: 'chat',
@@ -60,7 +59,7 @@ const List<AppModule> appModules = <AppModule>[
   AppModule(
     id: 'world',
     title: '世界与形象',
-    description: '3D 街区与 AI 形象（独立模块；3D 街区只接入了 Android 端，形象模型和 Windows 端尚未接入）',
+    description: '3D 街区与 AI 形象（独立模块；3D 街区已接入 Android，形象模型集成范围以当前验收记录为准）',
     availability: ModuleAvailability.available,
   ),
   AppModule(

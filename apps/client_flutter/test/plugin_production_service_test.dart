@@ -71,7 +71,7 @@ void main() {
       });
       final service = PluginProductionService(
         manager: rig.manager,
-        platform: 'windows',
+        platform: 'android',
         httpTransport: transport,
         packageFiles: rig.packageFiles,
       );
@@ -85,7 +85,7 @@ void main() {
         version: '1.0.0',
         sourceUri: packageUri,
         sha256Hex: built.sha256Hex,
-        platforms: const {'windows'},
+        platforms: const {'android'},
         permissions: const {'not-real'},
       );
 
@@ -107,7 +107,7 @@ void main() {
         version: '2.0.0',
         sourceUri: packageUri,
         sha256Hex: built.sha256Hex,
-        platforms: const {'windows'},
+        platforms: const {'android'},
         permissions: const {},
       );
       final mismatch = await service.inspectRemote(wrong);
@@ -132,7 +132,7 @@ void main() {
       });
       final service = PluginProductionService(
         manager: rig.manager,
-        platform: 'windows',
+        platform: 'android',
         httpTransport: transport,
         packageFiles: rig.packageFiles,
       );
@@ -142,7 +142,7 @@ void main() {
         version: '1.0.0',
         sourceUri: packageUri,
         sha256Hex: built.sha256Hex,
-        platforms: const {'windows'},
+        platforms: const {'android'},
         permissions: const {'storage'},
       );
 
@@ -175,7 +175,7 @@ void main() {
       final transport = FakePluginTransport();
       final service = PluginProductionService(
         manager: rig.manager,
-        platform: 'windows',
+        platform: 'android',
         httpTransport: transport,
       );
       expect(service.remoteEnabled, isFalse);

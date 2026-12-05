@@ -1,4 +1,4 @@
-﻿# 设置页方案（settings）
+# 设置页方案（settings）
 > 规范唯一来源 `../MASTER.md`；组件签名照 MASTER 第 8 节（含 lead 20:15 补充）。范围 `lib/features/settings/**`；解锁页 UnlockScreen 见 `onboarding.md`。
 > 原则：只换外观和动效；业务流程、回调结构、Key、测试依赖的文案和 tooltip 都不动。
 
@@ -9,7 +9,7 @@
 - 状态：加载、空、错误、离线、提交中、失效（换会话、锁定、断开后整块内容换成失效态）。
 
 ## 2 布局
-- SettingsScreen 内只有一个 Scrollable：主 ListView。每个分组是它的独立子项（懒加载；Windows 首屏不能构建「我的 AI」），不把整页包进一个 Column。
+- SettingsScreen 内只有一个 Scrollable：主 ListView。每个分组是它的独立子项，按需懒加载，不把整页包进一个 Column。
 - 顶部新增账户卡「我的账户」：显示名 + 宿主状态「已连接宿主」/「未连接到宿主」，只读 ShellViewModel 已有数据。账号 ID 用普通 Text，不用 SelectableText，也不用「账号 ID：」前缀。卡高 ≤ 88，保证 800×600 下「应用锁」「隐藏通知正文」不滚动就能点到。
 - 分组 = 小标题 + 圆角卡片；行仍是 ListTile / SwitchListTile 原控件；断开、删除类放分组末尾，用 error 色。
 - 外观分区顺序：主题 → 字体大小 → 减少动效（新增）。开发者分区默认展开、可收起，展开状态存在 SettingsScreen 的 State 里（子项懒加载会被回收）。我的 AI 永远在最后。
@@ -62,7 +62,6 @@
 ## 8 必须保留的测试契约
 手写要点（大文件只摘本页相关）：
 - `ui_test.dart`：点「设置」后不滚动直接点「应用锁」「隐藏通知正文」（800×600 首屏）；PIN 弹窗 `new-pin`，「保存」唯一；`scrollUntilVisible('深色')` 取 SettingsScreen 下 Scrollable 的 `.single`；`pageBack()` 要唯一 tooltip `Back`；world 页 SelectableText `账号 ID：$id` 只能有它一个。
-- 安卓「我的 AI」测试：Windows 首屏 `find.text('我的 AI')` findsNothing；`Jo · 未停用` 是一个 Text；`widgetWithText(ListTile, 'Jo')` findsNothing（Windows 行别拆成 ListTile(title: 名)）。
 - 开发者分组测试：Key `open-module-test` `world-status` `voice-profile` `ai-config` `lifecycle-status` `ai-config-write`；pageBack 回设置后开发者分区仍展开。
 - `owner_rule_greeting_settings_panel_test.dart`：换会话 pumpAndSettle 后 confirm / stop 都消失；进页 pump() + pump(400ms) 已发出 GET。
 - `device_sessions_screen_test.dart`：900×1600；提交中有进度条，测试不用 pumpAndSettle；`device-confirm-cancel`。

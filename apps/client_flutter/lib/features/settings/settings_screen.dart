@@ -19,7 +19,6 @@ import '../capsules/time_capsules_screen.dart';
 import '../companion/companion_home_screen.dart';
 import '../creative/creative_screen.dart';
 import '../goals/goals_screen.dart';
-import '../lifecycle/backup_file_preview_panel.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
 import '../plugins/plugin_center_screen.dart';
@@ -58,19 +57,14 @@ class SettingsScreen extends StatelessWidget {
   /// 插件中心控制器；为空时入口仍显示，插件中心显示诚实不可用状态。
   final PluginController? plugins;
 
-  /// Builds the existing lifecycle screen; Settings pins optional local preview
-  /// access when the route opens, not when the shell later rebuilds.
-  static BackupQuotaScreen lifecycleScreenFor(
-    ShellViewModel model, {
-    BackupFilePreviewAccess? filePreview,
-  }) {
+  /// Builds the existing lifecycle screen for the current account session.
+  static BackupQuotaScreen lifecycleScreenFor(ShellViewModel model) {
     final connection = model is ClientRuntime ? model.connection : null;
     return BackupQuotaScreen(
       api: connection == null ? null : LifecycleApi(connection),
       backupFiles: connection == null
           ? null
           : NativeBackupFileStore(NativePlatform()),
-      filePreview: filePreview,
       canWritePlaintext: model.authenticated && !model.locked,
     );
   }

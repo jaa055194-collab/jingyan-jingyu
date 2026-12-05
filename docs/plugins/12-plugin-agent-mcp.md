@@ -22,7 +22,7 @@
 - **HMR 自动重载**：配置/入口变化后的热替换仍走 B4 事务适配器；本批只把“启用/停用/卸载/更新”接到激活与撤销，不宣称运行中热更新。
 - **公网市场**：不部署真实索引/包服务器，不做发布者运营与市场签名元数据背书；远程索引仍默认关闭，只保留既有可选实现。
 - **私钥托管、PKI、x.509、网络吊销、时间戳抗重放**。
-- **Windows 客户端适配与 Android 真机证据**：本批的激活证据来自可复跑的单元/widget 测试与合成 fixture，不是真机、真实 MCP 服务器或真实发布者证明。
+- **Android 真机证据**：本批的激活证据来自可复跑的单元/widget 测试与合成 fixture，不是真机、真实 MCP 服务器或真实发布者证明。
 
 ## 2. 激活生命周期
 
@@ -56,7 +56,7 @@ Bundle 级状态由入口状态聚合：任一入口 `active` → bundle `active
 
 - 安装时用户批准的 scope 保存在 `InstalledPluginBundle.grantedPermissions`；激活时再与宿主 `PluginActivationPolicy.grantedScopes` 取交集。两次都必须覆盖入口声明，否则 `permissionDenied`，且不调用任何工厂、不建立连接。
 - MCP 额外要求 `mcp` scope；stdio 额外要求 `process.spawn` 且启动参数、环境、工作目录与宿主 `allowedProcesses` **精确匹配**；HTTP 要求清单 `network: host-gateway`，并且每次请求先经 `McpHttpGuard`。
-- 生产 HTTP 守卫采用“只允许公网地址”的安全默认：拒绝 loopback、私有网段、链路本地、CGNAT、组播、未指定地址与 IPv6 ULA，DNS 结果为空也拒绝；每次请求固定已解析的地址。**因此本批的 MCP HTTP 只能连接公网 server；局域网或本机 MCP server 尚未开放**（Android 明确不支持 stdio，桌面客户端已暂停），是否允许 LAN 出口属于后续产品与安全决定，不在本批静默放开。
+- 生产 HTTP 守卫采用“只允许公网地址”的安全默认：拒绝 loopback、私有网段、链路本地、CGNAT、组播、未指定地址与 IPv6 ULA，DNS 结果为空也拒绝；每次请求固定已解析的地址。**因此本批的 MCP HTTP 只能连接公网 server；局域网或本机 MCP server 尚未开放**（Android 明确不支持 stdio），是否允许 LAN 出口属于后续产品与安全决定，不在本批静默放开。
 - Host 服务注入（`inject`）只解析宿主显式提供的服务；缺失返回 `missingDependency`。
 - 工具名冲突（MCP 之间、与宿主保留名）在注册阶段拒绝；调用时重新核对 owner 会话是否仍然可见。
 - 诊断只包含 bundle/plugin 标识、操作、名称与稳定问题码，不含参数、提示词正文、工具结果、异常正文或 MCP 配置值。
@@ -91,6 +91,6 @@ Bundle 级状态由入口状态聚合：任一入口 `active` → bundle `active
 
 - `runtime: dart` 在宿主进程内运行，拥有宿主全部能力；激活只做声明与身份复核，不是恶意代码沙箱。
 - 不可信 MCP server 返回的工具说明、schema 与结果只能当数据；模型侧确认界面未实现。
-- 生产 MCP HTTP 守卫只允许公网地址；局域网/本机 MCP server、stdio 进程（Android 不支持）与桌面客户端适配均不在本批可用范围内。
+- 生产 MCP HTTP 守卫只允许公网地址；局域网/本机 MCP server 与 stdio 进程（Android 不支持）均不在本批可用范围内。
 - 远程索引与包服务器仍非可信来源；信任持久化只解决“每次启动重新配置”的可信键管理问题，不改变发布者身份模型。
 - 坏信任文件需要人工恢复（`.bak` 保留）；本批不提供自动修复或迁移 UI。

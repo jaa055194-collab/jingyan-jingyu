@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 
 /// 记忆与陪伴页面的本机只读缓存（Android 上沿用 Keystore 加密的
-/// [ClientPersistence]；Windows 为文件适配器）。
+/// [ClientPersistence]，测试使用文件适配器）。
 ///
 /// 只缓存宿主成功返回的 GET 响应原文；缓存按「接口路径」区分 AI 与子域。
 /// 离线时页面展示上次读取的缓存并明确标注"离线缓存"，写操作仍然只在连上

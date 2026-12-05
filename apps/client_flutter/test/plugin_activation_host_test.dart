@@ -81,9 +81,7 @@ final class _FakeMcpTransport implements McpTransport {
       case 'initialize':
         return <String, Object?>{
           'protocolVersion': mcpProtocolVersion,
-          'capabilities': <String, Object?>{
-            'tools': <String, Object?>{},
-          },
+          'capabilities': <String, Object?>{'tools': <String, Object?>{}},
           'serverInfo': <String, Object?>{
             'name': 'demo-server',
             'version': '1.0.0',
@@ -107,10 +105,7 @@ final class _FakeMcpTransport implements McpTransport {
           ],
         };
     }
-    throw const McpException(
-      McpIssueCode.malformedResponse,
-      '未预期的测试方法',
-    );
+    throw const McpException(McpIssueCode.malformedResponse, '未预期的测试方法');
   }
 
   @override
@@ -157,7 +152,7 @@ _Fixture _dartBundleFixture({
       'version': '1.0.0',
       'apiVersion': 1,
       'type': 'bundle',
-      'platforms': const <String>['android', 'windows'],
+      'platforms': const <String>['android'],
       'plugins': <Object?>[
         <String, Object?>{
           'id': pluginId,
@@ -167,9 +162,7 @@ _Fixture _dartBundleFixture({
         },
       ],
     },
-    files: <String, List<int>>{
-      entry: utf8.encode('// 只作为入口声明，不会被求值或加载\n'),
-    },
+    files: <String, List<int>>{entry: utf8.encode('// 只作为入口声明，不会被求值或加载\n')},
   );
   return _Fixture(built, permissions.toSet());
 }
@@ -200,7 +193,7 @@ _Fixture _mcpBundleFixture({
       'version': '1.0.0',
       'apiVersion': 1,
       'type': 'bundle',
-      'platforms': const <String>['android', 'windows'],
+      'platforms': const <String>['android'],
       'plugins': <Object?>[
         <String, Object?>{
           'id': pluginId,
@@ -225,7 +218,7 @@ _Fixture _mcpBundleFixture({
 Future<PluginManager> _installAll(List<_Fixture> fixtures) async {
   final PluginManager manager = PluginManager(
     store: InMemoryPluginManagerStore(),
-    platform: 'windows',
+    platform: 'android',
   );
   for (final _Fixture fixture in fixtures) {
     final PluginInstallOutcome outcome = await manager.install(
@@ -260,8 +253,9 @@ void main() {
       final _RecordingPackageStore store = _RecordingPackageStore(
         <String, Uint8List>{sha: bytes},
       );
-      final PluginHostPackageBytesReader reader =
-          PluginHostPackageBytesReader(store);
+      final PluginHostPackageBytesReader reader = PluginHostPackageBytesReader(
+        store,
+      );
 
       expect(await reader(sha), equals(bytes));
       expect(await reader(sha), equals(bytes));
@@ -273,8 +267,9 @@ void main() {
       final _RecordingPackageStore store = _RecordingPackageStore(
         <String, Uint8List>{sha: Uint8List(0)},
       );
-      final PluginHostPackageBytesReader reader =
-          PluginHostPackageBytesReader(store);
+      final PluginHostPackageBytesReader reader = PluginHostPackageBytesReader(
+        store,
+      );
 
       expect(await reader('c' * 64), isNull);
       expect(await reader(sha), isNull);
@@ -282,8 +277,9 @@ void main() {
 
     test('非法 sha256 直接拒绝，不拼路径也不读文件', () async {
       final _RecordingPackageStore store = _RecordingPackageStore();
-      final PluginHostPackageBytesReader reader =
-          PluginHostPackageBytesReader(store);
+      final PluginHostPackageBytesReader reader = PluginHostPackageBytesReader(
+        store,
+      );
 
       expect(await reader(''), isNull);
       expect(await reader('A' * 64), isNull);
@@ -300,8 +296,9 @@ void main() {
       final _RecordingPackageStore store = _RecordingPackageStore(
         <String, Uint8List>{sha: garbage},
       );
-      final PluginHostPackageBytesReader reader =
-          PluginHostPackageBytesReader(store);
+      final PluginHostPackageBytesReader reader = PluginHostPackageBytesReader(
+        store,
+      );
 
       expect(await reader(sha), equals(garbage));
     });
@@ -345,9 +342,9 @@ void main() {
       ];
       for (final String address in denied) {
         final McpException error = await _expectDenied(
-          () => _guardFor(<InternetAddress>[
-            InternetAddress(address),
-          ]).authorize(_httpRequest()),
+          () =>
+              _guardFor(<InternetAddress>[InternetAddress(address)])
+                  .authorize(_httpRequest()),
         );
         expect(error.code, McpIssueCode.networkDenied, reason: address);
       }
@@ -364,9 +361,9 @@ void main() {
       ];
       for (final String address in denied) {
         final McpException error = await _expectDenied(
-          () => _guardFor(<InternetAddress>[
-            InternetAddress(address),
-          ]).authorize(_httpRequest()),
+          () =>
+              _guardFor(<InternetAddress>[InternetAddress(address)])
+                  .authorize(_httpRequest()),
         );
         expect(error.code, McpIssueCode.networkDenied, reason: address);
       }
@@ -378,9 +375,9 @@ void main() {
         '::ffff:192.168.1.5',
       ]) {
         final McpException error = await _expectDenied(
-          () => _guardFor(<InternetAddress>[
-            InternetAddress(address),
-          ]).authorize(_httpRequest()),
+          () =>
+              _guardFor(<InternetAddress>[InternetAddress(address)])
+                  .authorize(_httpRequest()),
         );
         expect(error.code, McpIssueCode.networkDenied, reason: address);
       }
@@ -426,9 +423,9 @@ void main() {
         'ftp://plugins.example.test/mcp',
       ]) {
         final McpException error = await _expectDenied(
-          () => _guardFor(<InternetAddress>[
-            InternetAddress(_publicIpv4),
-          ]).authorize(_httpRequest(url)),
+          () =>
+              _guardFor(<InternetAddress>[InternetAddress(_publicIpv4)])
+                  .authorize(_httpRequest(url)),
         );
         expect(error.code, McpIssueCode.networkDenied);
       }
@@ -436,9 +433,9 @@ void main() {
 
     test('拒绝信息无正文：不包含主机名或异常文本', () async {
       final McpException error = await _expectDenied(
-        () => _guardFor(<InternetAddress>[
-          InternetAddress('127.0.0.1'),
-        ]).authorize(_httpRequest()),
+        () =>
+            _guardFor(<InternetAddress>[InternetAddress('127.0.0.1')])
+                .authorize(_httpRequest()),
       );
       expect(error.message.contains('example.test'), isFalse);
       expect(error.message.contains('127.0.0.1'), isFalse);
@@ -478,7 +475,7 @@ void main() {
       final PluginActivationService service = createPluginActivationService(
         manager: manager,
         packages: _packagesFor(fixtures),
-        platform: 'windows',
+        platform: 'android',
         trustedHostExtensions: <String, PluginHostExtension>{
           _hostExtensionKey(
             'jingyu.activation.demo',
@@ -503,10 +500,10 @@ void main() {
       expect(snapshot.failedBundleCount, 0);
       expect(snapshot.activeBundleCount, 2);
       expect(snapshot.toolCount, 2);
-      expect(
-        service.tools.map((tool) => tool.name).toSet(),
-        <String>{'demo_tool', 'mcp__demo__echo'},
-      );
+      expect(service.tools.map((tool) => tool.name).toSet(), <String>{
+        'demo_tool',
+        'mcp__demo__echo',
+      });
       expect(changed, greaterThan(0));
       expect(transport.requests, contains('initialize'));
       expect(transport.requests, contains('tools/list'));
@@ -536,14 +533,15 @@ void main() {
       final PluginActivationService service = createPluginActivationService(
         manager: manager,
         packages: store,
-        platform: 'windows',
+        platform: 'android',
         mcpTransportFactory: (_) async => _FakeMcpTransport(),
       );
       addTearDown(service.dispose);
 
       await service.activateAll();
 
-      final PluginBundleActivationStatus bundle = service.snapshot.bundles.single;
+      final PluginBundleActivationStatus bundle =
+          service.snapshot.bundles.single;
       expect(bundle.state, PluginActivationState.failed);
       expect(bundle.issue?.code, PluginActivationIssueCode.sha256Mismatch);
       expect(service.snapshot.failedBundleCount, 1);
@@ -562,7 +560,7 @@ void main() {
       final PluginActivationService service = createPluginActivationService(
         manager: manager,
         packages: _packagesFor(<_Fixture>[fixture]),
-        platform: 'windows',
+        platform: 'android',
         mcpTransportFactory: (_) async {
           transportCalls++;
           return _FakeMcpTransport();
@@ -572,7 +570,8 @@ void main() {
 
       await service.activateAll();
 
-      final PluginBundleActivationStatus bundle = service.snapshot.bundles.single;
+      final PluginBundleActivationStatus bundle =
+          service.snapshot.bundles.single;
       expect(bundle.state, PluginActivationState.failed);
       expect(
         bundle.issue?.code,

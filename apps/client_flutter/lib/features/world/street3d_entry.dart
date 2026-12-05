@@ -63,7 +63,7 @@ class Street3DEntry extends StatelessWidget {
         const SizedBox(height: JySpace.md),
         Text(
           '在独立页面里查看自己、自己的 AI 和好友的别墅，居民按宿主读到的位置走动。'
-          '目前只有 Android 端接入（WebView + feiyu-room-template 的 Three.js），Windows 端的 WebView2 宿主尚未接入；真机（骁龙888，目标稳定30–60fps）测试单独验收。',
+          'Android 使用 WebView + feiyu-room-template 的 Three.js；真机（骁龙888，目标稳定30–60fps）测试单独验收。',
           style: text.bodyMedium?.copyWith(color: palette.text2),
         ),
         if (button != null) ...<Widget>[

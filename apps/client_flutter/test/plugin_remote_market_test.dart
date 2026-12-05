@@ -39,7 +39,7 @@ void main() {
             'version': '1.0.0',
             'source': packageUri.toString(),
             'sha256': built.sha256Hex,
-            'platforms': ['windows'],
+            'platforms': ['android'],
             'permissions': ['chat.send'],
           },
         ],

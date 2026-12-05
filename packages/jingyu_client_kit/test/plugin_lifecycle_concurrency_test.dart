@@ -49,7 +49,7 @@ void main() {
     sent = [];
     host = PluginHost(
       environment: const PluginEnvironment(
-        platform: 'windows',
+        platform: 'android',
         isHostMachine: false,
       ),
       sendText: (conversation, text) async => sent.add('$conversation:$text'),

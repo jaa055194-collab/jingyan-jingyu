@@ -30,7 +30,7 @@
 ### 1.1 产品约束（硬性）
 
 - 维护者要求：每项 Live2D 改进先查找现有开源代码和公开技术文章，再适配到本应用。本文汇总二期调研，第 5 节是适配计划（尚未实现）。
-- 只针对 **Android 客户端**。Windows 客户端已不再开发，文中的 Windows 内容（`webview_windows`、Windows 插件 symlink 等）只作背景。
+- 只针对 **Android 客户端**。Windows/Linux 仅作宿主；电脑客户端已取消。文中的桌面插件与历史目录内容只作调研背景，相关客户端适配均已 superseded，不再执行。
 - 模型按设备本地导入、本地暂存（每台设备各自一份），**不做跨设备同步**，服务端也不保存参数映射。需求要求可随时热切换（包括通话中），每个模型的参数映射启用前先校验，失败时回退到默认 VRM 形象。
 - 仓库和安装包都**不包含**模型文件，也不包含 Cubism SDK / Cubism Core 文件。PurismCore 运行时同样不入库：`packages/jingyu_live2d_web/tool/fetch_purismcore.ps1` 按固定版本下载、校验 SHA-256 后只复制 `purismcore.js` 与 `LICENSE`（见 `packages/jingyu_live2d_web/README.md`）。
 - 永不打包或再分发用户的模型及其 zip（安装包、日志、测试夹具、文档都不含）；模型只留在导入它的设备上。
@@ -73,7 +73,7 @@
 | 项目 | URL | 许可（SPDX） | 活跃度（版本 / 提交 / 日期） | 能力 | 成熟度 / 风险 | 结论 |
 |---|---|---|---|---|---|---|
 | PurismCore | https://github.com/SakuraMotion/PurismCore | MIT；测试数据 CC0（`LICENSE_TESTDATA`，moc3 来自 RavioliMavioli/archlive2d） | v1.1.0 `1069334965522df5d0b791e97f01e26b19c45456`（2026-08-21）；v1.0.1 `166785bb1d188bcf11c2dbf1b2476dd31f76a24f`（2026-06-06）；v1.1.0 后无新提交；56 star | C99 的 Cubism Core 兼容实现（API/ABI drop-in），默认 v6 ABI（对应 Cubism 5.3 SDK / Core 6.0），可选 v5 ABI（`0x05010000L`）；Emscripten wasm32 Web 构建，全局对象 `PurismCore` | contributors API 只有一人（Ronsor）；">10,000 项内部测试 + ASAN/UBSAN fuzz"为自报；2 个 open issue；v1.1.0 有 dynamic flags 问题（issue #3，见 2.2），修复在未合并的 PR #4 | 采用 |
-| PurismCore PR #4 | https://github.com/SakuraMotion/PurismCore/pull/4 | 随上游 MIT（未单独声明） | head `57b488f3fbb6c12a71a7382bf1ee09c17ef7ab5a`（`970205011:port/downstream-fixes`，基于 v1.1.0 rebase）；5 个提交，+866/−261，16 个文件 | `dc245c3a92a3` reset 不再清除变化位；`50eeaae960c5` dirty skipping；`ae2117f8593a` 只在网格变化时置 `VERTEX_CHANGED`；`b7671dd079ec` 父 part 不透明度；`57b488f3fbb6` glue 双端 dirty 传播（手臂遮罩闪烁）；MinGW gcc13 -O3 下 402 项单元测试通过（自报） | open、未合并、无 review；第 4、5 个提交修的是第 2 个提交引入的回归；唯一评论（TremblingMoeNew，2026-09-03）认为"update 之后 reset"是 Cubism Core/Framework 的 bug | 参考 |
+| PurismCore PR #4 | https://github.com/SakuraMotion/PurismCore/pull/4 | 随上游 MIT（未单独声明） | head `57b488f3fbb6c12a71a7382bf1ee09c17ef7ab5a`（`970205011:port/downstream-fixes`，基于 v1.1.0 rebase）；5 个提交，+866/−261，16 个文件 | `dc245c3a92a3` reset 不再清除变化位；`50eeaae960c5` dirty skipping；`ae2117f8593a` 只在网格变化时置 `VERTEX_CHANGED`；`b7671dd079ec` 父 part 不透明度；`57b488f3fbb6` glue 双向 dirty 传播（手臂遮罩闪烁）；MinGW gcc13 -O3 下 402 项单元测试通过（自报） | open、未合并、无 review；第 4、5 个提交修的是第 2 个提交引入的回归；唯一评论（TremblingMoeNew，2026-09-03）认为"update 之后 reset"是 Cubism Core/Framework 的 bug | 参考 |
 | PurismCore fork | https://github.com/pakholeung37/PurismCore | 笔记未记录 | head `ad5127666ccffb34552d8e660852995858bee437`（2026-09-21），领先上游 5 个提交 | 一致性（conformance）文档、deformer 修复 | 未进入上游 | 参考 |
 | Mochi2D | https://github.com/waifucave/Mochi2D | MIT | head `4378a87535b0b55101615e05892957b311cc2c5a`（2026-11-22）；npm `mochi2d` 0.24.1；仓库 2026-11-15 创建，1 star | TypeScript 运行时 + WebGL2 渲染器：moc3 v1–6、model3/motion3/exp3/physics3/pose3、眨眼/呼吸/注视/口型（含麦克风）/motionsync3、PixiJS v8；一致性 604/604、54/54（RMS 0.057）、104/104（自报，README 注明"not a certification"） | 来源风险：由 AI 代理（Claude）以"clean-room"方式开发，但研究侧读过 Cubism Framework 源码、运行过 Cubism Core；README 称"Copyright may not subsist in every part"，并提及 glue / blend shapes 专利；CLEANROOM.md L29-32 称 inbox 为完整记录，但仓库中没有 `cleanroom/` 目录（API 404）；只支持 WebGL2 | 参考（仅作对比，不复制代码） |
 | ayagami | https://github.com/AyagamiDev/ayagami | MIT OR Apache-2.0（仓库同时附 `LICENSE-MIT` 与 `LICENSE-APACHE`；GitHub 许可 API 只返回其中的 `LICENSE-APACHE`，所以显示 Apache-2.0） | `0d1d7aa3efe57b1b363b72e672e353c52a9c15d6`（2026-09-14）；407 star | Rust 黑盒逆向实现；moc3 到 SDK 5.0，另支持 5.3 blend / offscreen；有物理；表情、pose、motion 未实现；wgpu（WebGL / WebGPU） | API 不稳定、可能 panic；不接受 PR；README 称可免费使用，包括加载用户模型的 expandable 类应用 | 参考 |
@@ -155,7 +155,7 @@
 ### 3.5 本仓库现状（HEAD `913a1072b1df`）
 
 - 构建：minSdk 26；compileSdk / targetSdk 36（Flutter 3.50.0 / Dart 3.14.0）；AGP 9.3.1；Kotlin 2.4.20。`apps/client_flutter/pubspec.yaml`、`jingyu_client_kit`、`jingyu_live2d_web` 都没有 WebView 依赖。
-- `apps/client_flutter/windows/` 仍在（25 个受跟踪文件）。flutter_tools 在项目有 `windows/` 且启用 Windows 时为带 Windows 实现的插件创建 symlink，无 symlink 支持时报错 1314"Building with plugins requires symlink support"。
+- 历史基线的桌面目录与插件链接背景已随客户端范围取消而 superseded；当前仓库只保留 Android 客户端，相关旧目录不再是实现位置或构建入口。
 - `MainActivity.kt`：MethodChannel `jingyu/platform`；`getLive2DPreviewDirectory` → `cacheDir/live2d-preview`；`pickLive2DZip`；声明 INTERNET 权限。`Live2DZipCache.kt`：`MAX_BYTES` 160 MiB，目录 `cacheDir/live2d-preview`，24 小时清理过期内容，带上限的流式复制。
 - 查看器页面以相对路径加载 `runtime/purismcore/purismcore.js`、`live2d_renderer_webgl.js`、`live2d_viewer.js`；`fetch` 用 `no-store`；按 model3 → moc → 纹理（`Live2DRenderer.prepare`）顺序加载；`requestAnimationFrame` 驱动；`setParam` 线性查找参数。
 - 提交 `029aaf95ff0bd139f8cb0684b19c137107e24a91`（2026-11-21）在 README 写入"Android 可用缓存中的 `webview_flutter` 接本地资源服务"；该方案已被本文 3.6 的选型取代，README 需另行更新（本次不改）。

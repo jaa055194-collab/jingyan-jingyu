@@ -148,7 +148,7 @@ apps/client_flutter/evidence/phase-seven/   阶段七 headless Before/After（�
 - 静音：宿主/客户端测试与截图全程未调用真实播放；证据驱动不接原生通道、不触网。
 - 未覆盖：真实视觉模型出站链路（默认 `UnavailableVisionUnderstanding`）；厂商克隆/音色目录/到期保活；
   真机音频输出/AEC/回声；Tailscale 真机端到端；群聊 S2 模型链（点名默认可能 `model_unavailable`）；
-  服务端混音与全双工；Windows 客户端通话/工作台/语音房（继续暂停，仅宿主可作服务器）。
+  服务端混音与全双工。上述客户端能力只交付 Android；Windows/Linux 保留为宿主服务器。
 
 ## 已配置 Android 本机直连通话（2026-12-01）
 

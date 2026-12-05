@@ -7,7 +7,7 @@
 
 ## 1. 背景 / 问题
 
-M11 是 Android + Windows 的 Flutter 外壳。按 M11 规则 1，业务逻辑必须放 `jingyu_client_kit`（纯 Dart、可单测），外壳只做 UI 绑定。当前 `client_kit` 已有独立积木：`Outbox`（离线发件箱）、`SyncCursor`（差集游标）、`LocalMessageCache`（本地缓存），但缺少把它们**按账号编排**的统一入口。外壳若各自拼装，容易出现“收消息游标与缓存不同步、发件箱状态散落、重启后重放被当新消息”等一致性缺陷。
+M11 是 Android 的 Flutter 外壳。按 M11 规则 1，业务逻辑必须放 `jingyu_client_kit`（纯 Dart、可单测），外壳只做 UI 绑定。当前 `client_kit` 已有独立积木：`Outbox`（离线发件箱）、`SyncCursor`（差集游标）、`LocalMessageCache`（本地缓存），但缺少把它们**按账号编排**的统一入口。外壳若各自拼装，容易出现“收消息游标与缓存不同步、发件箱状态散落、重启后重放被当新消息”等一致性缺陷。
 
 ## 2. 决策
 
@@ -34,7 +34,7 @@ M11 是 Android + Windows 的 Flutter 外壳。按 M11 规则 1，业务逻辑�
 
 - 只落在 `jingyu_client_kit`：依赖 `jingyu_core` + `jingyu_protocol` + 既有 `outbox/sync_cursor/local_message_cache`；**不引入 Flutter、不 import `dart:io`**。
 - 不改动既有类与公开接口；仅新增文件与导出。
-- 尚未实现 Flutter UI、平台适配器（托盘/AUMID/前台服务/分享）、onboarding 等——见第 6 节。
+- 尚未实现 Flutter UI、Android 平台适配器（前台服务/分享）、onboarding 等——见第 6 节。
 
 ## 5. 残余风险
 
@@ -44,7 +44,7 @@ M11 是 Android + Windows 的 Flutter 外壳。按 M11 规则 1，业务逻辑�
 
 ## 6. 后续（M11 其余阶段，另行推进）
 
-Flutter 外壳 `apps/client_flutter`（路由/主题/页面）、平台适配器（Windows 托盘/自启/快捷键/AUMID 通知/悬浮宠物；Android 前台服务/分享面板/来电）、onboarding、应用锁等为后续阶段。仓库已有一个未完成的 M11 草稿 PR #8（Flutter 壳 + 原生适配器，基于较早分支），将在 UI 阶段与其对齐/收敛；本 ADR 交付的是其可复用的纯 Dart 编排内核。
+Flutter 外壳 `apps/client_flutter`（路由/主题/页面）、Android 平台适配器（前台服务/分享面板/来电）、onboarding、应用锁等为后续阶段。仓库曾有一个未完成的 M11 草稿 PR #8（基于较早分支）；其已取消的桌面适配部分不再执行。本 ADR 交付的是可复用的纯 Dart 编排内核。
 
 ## 7. 验收
 

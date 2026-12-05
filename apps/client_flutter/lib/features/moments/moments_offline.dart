@@ -38,7 +38,7 @@ final RegExp _offlineIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 /// 离线/在线统一的朋友圈数据源。
 ///
 /// `storage` 是当前账号的 [ClientPersistence]（Android 为 Keystore 加密
-/// vault，Windows 为文件适配器）；`ownerId` 限定缓存/队列只属于这个账号，
+/// vault，测试使用文件适配器）；`ownerId` 限定缓存/队列只属于这个账号，
 /// 解码时也会丢弃其他作者的缓存行（隐私硬约束）。`api` 为 null 表示本进程
 /// 永不在线（例如未连接宿主），此时所有写操作都只能进入本机队列。
 class OfflineMomentsRepository {

@@ -41,7 +41,7 @@ BuiltPluginPackage _package({
           'permissions': permissions,
         },
       ],
-      'platforms': <String>['android', 'windows'],
+      'platforms': <String>['android'],
     },
     files: <String, List<int>>{path: utf8.encode(contents)},
   );

@@ -28,7 +28,7 @@ Map<String, Object?> _validBundle() => {
       'dependencies': [
         {'id': 'jingyu.room', 'version': '^1.2.0'},
       ],
-      'platforms': ['android', 'windows'],
+      'platforms': ['android'],
       'integrity': {'sha256': _rep('a', 64)},
     };
 
@@ -51,7 +51,7 @@ void main() {
       expect(b.locales['zh'], 'locale/zh.json');
       expect(b.dependencies.single.id, 'jingyu.room');
       expect(b.integritySha256, _rep('a', 64));
-      expect(b.platforms, {'android', 'windows'});
+      expect(b.platforms, {'android'});
     });
 
     test('declarative 插件可不带 entry；type 可为 plugin', () {
@@ -67,7 +67,7 @@ void main() {
       });
       expect(b.type, 'plugin');
       expect(b.plugins.single.entry, isNull);
-      expect(b.platforms, {'android', 'windows'}); // 默认
+      expect(b.platforms, {'android'}); // 默认
     });
 
     test('依赖支持字符串 id@range 形式', () {
@@ -161,8 +161,10 @@ void main() {
           throwsFormatException);
     });
 
-    test('platforms 非法 / integrity.sha256 非法', () {
+    test('platforms 只允许 Android / integrity.sha256 非法', () {
       expect(() => PluginBundle.fromJson({...base(), 'platforms': ['ios']}),
+          throwsFormatException);
+      expect(() => PluginBundle.fromJson({...base(), 'platforms': ['windows']}),
           throwsFormatException);
       expect(
           () => PluginBundle.fromJson({

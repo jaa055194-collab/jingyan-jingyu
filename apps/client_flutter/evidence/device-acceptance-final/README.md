@@ -14,7 +14,7 @@
 - **CR-04：PASS**（客户端卡片 + 手选 + 三开关 + 宿主持久化；重启后仍在）；**CR-03：PASS（fixture）**，同时发现**新缺陷 D-NEW-1**（分享图文件名被追加 `.json`）。
 - **CR-12 便利贴：SKIPPED**（无中文输入通道）；**S09 群投票：SKIPPED**（时间原因）；S11/S17 为 PASS/CHECK（只验到首帧/断链恢复）。
 - 静音：全程未播放任何声音；Ringer=SILENT（int/ext）、DND=NO_INTERRUPTIONS、可静音流=Muted+0、`media_session` 0 会话；平台钳制流如实记录；**未验证物理可听性**。
-- 状态：本目录不升级任何 AC/CR；§B 仍通过（限定）2 条（AC-02、AC-31）+ 部分 32 条 + 未实现 1 条（AC-12），§C 12 条全部部分，AC-27 仍部分。真实 API 静音补测（§Q.10）也不升级状态：文字宿主侧 PASS/设备触发 FAIL（D-NEW-2）、豆包 TTS/ASR 宿主静音 PASS，Windows 客户端移出范围。
+- 状态：本目录不升级任何 AC/CR；§B 仍通过（限定）2 条（AC-02、AC-31）+ 部分 32 条 + 未实现 1 条（AC-12），§C 12 条全部部分，AC-27 仍部分。真实 API 静音补测（§Q.10）也不升级状态：文字宿主侧 PASS/设备触发 FAIL（D-NEW-2）、豆包 TTS/ASR 宿主静音 PASS，桌面客户端已移出范围。
 
 ## 1. 修订与构建身份
 
@@ -131,13 +131,13 @@
 
 ## 8. 限制与未覆盖（诚实边界）
 
-1. 本目录仅 **Android 单设备（HUAWEI LIO-AN00 / Android 12）**，不等于双端/Windows/多设备/真实 tailnet（`adb reverse` 环回，非 Tailscale）。
+1. 本目录仅 **Android 单设备（HUAWEI LIO-AN00 / Android 12）**，不等于多设备/真实 tailnet（`adb reverse` 环回，非 Tailscale）。
 2. **音频类**（AC-11/AC-13/AC-21、真实 TTS/ASR/朗读/播放/通话/语音房/AEC）未验证，且全程静音禁止触发。
 3. **真实模型/Provider**（AC-10/AC-33/AC-35、CR-05 Narrator）未配置、未验证；S14 仅只读显示未绑定/未初始化人格。
 4. **CR-03 按期生成/真实活动生产者**未验证（fixture 已披露）；**CR-04 情绪推断/AI 天气生成/关怀生产**未实现，AI 天气「未记录」是正确行为；**CR-12 便利贴**因无中文输入通道 SKIPPED，模型抽取/通知未验。
 5. **D2 自动滚动**在最终构建**仍复现失败**（§4.1）；**D-NEW-1** 分享图文件名缺陷（§4.2）；两者均未修复。
 6. **S09 群投票**时间原因 SKIPPED；**S11** 只验 WebView 首帧/可返回，未验 30fps/寻路/宿主权威移动/拜访，别墅本机保存未完成。
-7. **AC-16 通知/托盘/自启/保活、原生分享 Intent、系统通知正文隐藏**未验证；应用锁只验证 PIN 主路径，锁屏通知正文隐藏无消费者。
+7. **AC-16 Android 通知/保活、原生分享 Intent、系统通知正文隐藏**未验证；应用锁只验证 PIN 主路径，锁屏通知正文隐藏无消费者。
 8. **备份/导出/加密恢复演练、图片/文件/相册上传、闪照、语音消息播放、Live2D/VRM 真机渲染、插件 WebView 运行、本机模型下载/推理**均未验证。
 9. **未验证物理可听性**；平台钳制的流（VOICE_CALL/BT SCO/TTS/ULTRASOUND）未 0。
 10. 首次脚本尝试（S01/S03/S10）因测试脚本 IME/返回键问题失败并已修正重试；**不影响**产品结论，过程记录保留在 ticket 本地（`logs/*-retry.log` 中的已提交部分）。
@@ -179,7 +179,7 @@
 - 文字真实 provider（`https://api.hcnsec.cn/v1`，model `auto`）：**宿主侧 PASS**（`completed`、`source=s2`、136 tokens），该回复在真机 canonical 聊天 seq3 可见（`device-text-before-send.png`）；设备触发的两次 S2 发送均 FAIL（上游 channel 抖动 + 用量对账保护），记录为 **D-NEW-2（未修复产品风险）**；上游曾返回 HTTP 500 `No available channel for model sensenova-6.8-flash-lite under group auto`。
 - 豆包 TTS/ASR：**宿主侧静音 PASS**（TTS 96,516 B WAV / 3,013 ms / SHA-256 `75c4076e…`；ASR 转写匹配）；未播放、未验真机音频输出/AEC；客户端音色工作台仅截图（`device-voice-settings.png`），未点朗读/试听。
 - 全程未播放声音；密钥仅环境变量注入，证据无 key。设备侧失败/超时证据：`device-text-reply.png`（红色 `TimeoutException after 0:00:15`）、`device-text-s2-reply.png`。
-- Windows 客户端已由需求方删除、不再纳入验收范围（Windows 仅作为宿主）；D-NEW-2 只记录、未修改产品代码。
+- 桌面客户端已由需求方删除、不再纳入验收范围（服务器仍可运行在 Windows）；D-NEW-2 只记录、未修改产品代码。
 
 ## 12. 诚实声明
 

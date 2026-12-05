@@ -16,7 +16,7 @@ v3 方案把可分发的插件单位定为 **bundle（zip 包）**：一个 `plu
 新增纯 Dart 的 bundle 模型 `PluginBundle`，并用 OSS **`pub_semver`**（BSD-3-Clause，<https://github.com/dart-lang/tools/tree/main/pkgs/pub_semver>）解析版本与依赖版本区间：
 
 - `PluginBundle.fromJson(Map) -> PluginBundle`：严格解析，失败抛 `FormatException`，不做宽松兜底。
-  - 顶层：`id`（反向域名）、`name`、`version`（`pub_semver.Version`）、`apiVersion`（int）、`type`（`bundle`/`plugin`，默认 `bundle`）、`icon`、`locales`、`plugins`（非空）、`dependencies`、`platforms`（⊆ {android,windows}）、`integrity.sha256`（可选，64 位小写十六进制）。
+  - 顶层：`id`（反向域名）、`name`、`version`（`pub_semver.Version`）、`apiVersion`（int）、`type`（`bundle`/`plugin`，默认 `bundle`）、`icon`、`locales`、`plugins`（非空）、`dependencies`、`platforms`（运行平台声明；当前新包只交付 `android`，旧枚举仅作解析兼容）、`integrity.sha256`（可选，64 位小写十六进制）。
   - `PluginBundleEntry`：`runtime`（三档枚举）、可选 `id`（bundle 内唯一）、`entry`（webview/dart 必填）、`slots`、`permissions`、`configSchema`、`network`（`deny` 默认 / `host-gateway`）。
   - `PluginDependency`：`id` + `pub_semver.VersionConstraint`；支持 `"id@range"` 字符串或 `{id, version|constraint}` 对象。
 - `PluginBundle.isApiCompatible(int hostApiVersion)`：与 `PluginHost.load` 一致，判定 `apiVersion` 相等。

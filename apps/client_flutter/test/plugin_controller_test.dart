@@ -39,7 +39,7 @@ void main() {
         );
         final firstManager = PluginManager(
           store: JsonFilePluginManagerStore(stateFile),
-          platform: 'windows',
+          platform: 'android',
         );
         await firstManager.restore();
         final installedPackage = buildTestPluginPackage();
@@ -57,7 +57,7 @@ void main() {
         );
         final firstMarket = PrivatePluginMarket(
           store: marketRepo,
-          platform: 'windows',
+          platform: 'android',
         );
         await firstMarket.restore();
         final marketPackage = buildTestPluginPackage(
@@ -73,14 +73,14 @@ void main() {
         final controller = PluginController(
           manager: PluginManager(
             store: JsonFilePluginManagerStore(stateFile),
-            platform: 'windows',
+            platform: 'android',
           ),
-          market: PrivatePluginMarket(store: marketRepo, platform: 'windows'),
+          market: PrivatePluginMarket(store: marketRepo, platform: 'android'),
           packages: marketRepo,
           packageFiles: PluginPackageFileStore(
             Directory('${temp.path}${Platform.pathSeparator}packages'),
           ),
-          platform: 'windows',
+          platform: 'android',
         );
         await controller.initialize();
         expect(controller.ready, isTrue);
@@ -106,6 +106,26 @@ void main() {
       expect(await rig.packageFiles.hasPackage(built.sha256Hex), isTrue);
       expect(await rig.packageFiles.readPackage(built.sha256Hex), built.bytes);
       expect(await rig.controller.hasPackageFile(built.sha256Hex), isTrue);
+    });
+
+    test('包含旧 Windows 平台的清单即使同时声明 Android 也拒绝安装', () async {
+      final built = buildTestPluginPackage(
+        extraManifest: const <String, Object?>{
+          'platforms': <String>['android', 'windows'],
+        },
+      );
+
+      final outcome = await rig.controller.installPackage(
+        built.bytes,
+        source: PluginInstallSource.imported,
+        grantedPermissions: const {'storage'},
+        expectedSha256Hex: built.sha256Hex,
+      );
+
+      expect(outcome.ok, isFalse);
+      expect(outcome.issue?.code, PluginManagerIssueCode.loadFailed);
+      expect(rig.controller.installed, isEmpty);
+      expect(await rig.packageFiles.hasPackage(built.sha256Hex), isFalse);
     });
 
     test('更新包走 manager.update 且版本递增、旧包文件删除', () async {

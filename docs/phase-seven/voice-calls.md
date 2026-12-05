@@ -13,7 +13,7 @@
 | 需求 | 本切片交付 | 未交付/限制 |
 |---|---|---|
 | FR-31 音色工作台 | 宿主写路由（绑定已有 `voice_id`、参数 revision stage/apply、回滚、历史、同意记录、样本质检元数据、当前/待生效 A/B 试听、删除保留同意）；Android 工作台 UI；参数白名单与严格校验 | 厂商“上传录音→克隆音色”接口未接入（UI 如实 `vendor_voice_clone_unavailable`）；厂商音色目录不可用时如实 `vendor_list_unavailable`；到期/保活策略未知，只展示诚实标签 |
-| FR-32 1v1 音视频通话 | WebSocket 实时会话（Bearer + 通话归属）；VAD 分句 WAV → ASR → 人格化 LLM → 固定音色 TTS → 客户端播放；打断（取消 LLM/清 TTS/停播 + `中途被打断`）；实时字幕仅本端内存、不落历史；结束 `kind=card` 摘要卡（时长/话题/画面证据等级/音色 revision）；`call_id` 幂等与 30s 未接沿用既有状态机；AI 以语义口型参数回传，不服务端合成视频轨 | 音频为“分句上传”而非全双工流式 ASR；无 AEC 真机验证；无 Tailscale 真机端到端；Windows 客户端继续暂停 |
+| FR-32 1v1 音视频通话 | WebSocket 实时会话（Bearer + 通话归属）；VAD 分句 WAV → ASR → 人格化 LLM → 固定音色 TTS → 客户端播放；打断（取消 LLM/清 TTS/停播 + `中途被打断`）；实时字幕仅本端内存、不落历史；结束 `kind=card` 摘要卡（时长/话题/画面证据等级/音色 revision）；`call_id` 幂等与 30s 未接沿用既有状态机；AI 以语义口型参数回传，不服务端合成视频轨 | 音频为“分句上传”而非全双工流式 ASR；无 AEC 真机验证；无 Tailscale 真机端到端；客户端只交付 Android |
 | FR-33 视觉理解与画面隐私 | 客户端按需（用户点“让她看”）单帧：Camera2 → 人脸检测外扩像素化 → 重编码去元数据 → 1280 长边/≤1MiB → 出站；宿主 `VisionFrameGuard` 二次校验（magic/大小/长边/空帧熵）；画面描述只作本轮临时上下文、不落历史/记忆；关闭视觉后纯语音可用；视觉模型未配置时诚实降级 | 宿主默认未配置视觉模型出站链路，`VisionUnderstanding` 为可注入端口；默认装配返回 `unavailable`（不伪造“已理解”） |
 | FR-34 群语音房 | 每群常驻房间（内存 presence + 进出广播）；推送式 VAD 分句语音转发（宿主内存 relay、不落盘/不写消息）；AI 旁听 → ASR → `voice_room_candidates`（AES-GCM、默认 pending、群主可读/裁决）；点名 AI 参与（房间级 10s 限流、防刷屏）；无人 5 分钟挂起 | 半双工推送式语音（无服务端混音/无 AEC）；默认宿主缺群聊 S2 模型链，AI 点名在未注入 `CallBrain` 时诚实 `model_unavailable`；候选确认不自动注入记忆 |
 
@@ -111,5 +111,5 @@ flutter build apk --debug --no-pub
 3. 视觉理解默认不可用：宿主当前没有 vision 能力出站装配；帧脱敏→临时上下文→不落历史链路用注入 Fake 验证。
 4. 音色工作台不接入厂商克隆/目录接口（本机豆包配置只提供固定音色）；到期/保活未知。
 5. 群语音房无服务端混音、无 AEC、无断线重连；AI 点名默认宿主可能 `model_unavailable`（缺群聊 S2 链路）。
-6. Windows 客户端继续暂停：通话/工作台/语音房只在 Android 客户端交付；宿主仍可跑 Windows 作为服务器。
+6. 通话/工作台/语音房只在 Android 客户端交付；Windows/Linux 仅作为宿主服务器。
 7. 音频/相机原生代码只做过编译与静音级验证，未做真机音频路由/回声/相机权限全场景验收。

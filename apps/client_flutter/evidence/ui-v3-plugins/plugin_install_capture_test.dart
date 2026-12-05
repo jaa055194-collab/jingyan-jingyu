@@ -252,7 +252,7 @@ BuiltPluginPackage _configurablePackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': 1,
     'type': 'bundle',
-    'platforms': const ['android', 'windows'],
+    'platforms': const ['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.config.main',
@@ -513,7 +513,7 @@ Future<void> _openSlotLoading(WidgetTester tester, CaptureModel model) async {
     manager: rig.manager,
     market: rig.market,
     packages: rig.packages,
-    platform: 'windows',
+    platform: 'android',
     packageFiles: rig.packageFiles,
     runtime: runtime,
   );

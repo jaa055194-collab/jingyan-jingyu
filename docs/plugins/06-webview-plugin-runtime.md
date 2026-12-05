@@ -1,7 +1,7 @@
 # 06 · Android WebView 页面插件运行说明（B1）
 
 > 适用版本：插件 API v1、bundle 方案 v3、Android 外壳。  
-> 状态：页面级 WebView 插件已接入；B2 的六个宿主 slot、配置表单和本地 SDK 见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。Dart 运行行、Agent 扩展、Windows WebView2 尚未接入。差距和后续批次见 [05-dsh-parity.md](05-dsh-parity.md)。
+> 状态：页面级 WebView 插件已接入；B2 的六个宿主 slot、配置表单和本地 SDK 见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。Dart 运行动态加载与 Agent 扩展仍按各自批次验收。差距和后续批次见 [05-dsh-parity.md](05-dsh-parity.md)。
 
 ## 1. 能做什么
 

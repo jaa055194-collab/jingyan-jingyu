@@ -1,6 +1,6 @@
 # 鲸言鲸语
 
-自托管、Android + Windows 双端的 AI 聊天软件，自用与朋友小圈子。需求见 [鲸言鲸语-需求规格-v4.2.md](鲸言鲸语-需求规格-v4.2.md)。
+自托管的 AI 聊天软件，提供 Android 客户端与可运行在 Windows/Linux 的跨平台宿主，自用与朋友小圈子。需求见 [鲸言鲸语-需求规格-v4.2.md](鲸言鲸语-需求规格-v4.2.md)。
 
 ## 当前状态
 
@@ -24,7 +24,7 @@ tool/check.ps1              全仓分析与测试
 
 需要 Dart 3.9 及以上（本机 Flutter 3.50 自带 Dart 3.14）。
 
-首次部署、同机登录和跨设备访问见[Windows 宿主启动与连接](docs/host-setup.md)。第一期包的范围及验证入口见[第一期候选包](docs/phase-one/README.md)。开发检查：
+首次部署、同机登录和跨设备访问见[宿主启动与连接](docs/host-setup.md)。第一期包的范围及验证入口见[第一期候选包](docs/phase-one/README.md)。开发检查：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tool/check.ps1 # pub get + analyze + test

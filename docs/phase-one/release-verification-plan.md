@@ -2,6 +2,8 @@
 
 本文件由 release（独立验收/构建）维护，记录**基线提交**上的缺陷复现、工具链/构建演练，以及最终集成验收要执行的命令与判定口径。所有命令都在 release 自己的工作树执行，不改业务代码；不读写用户真实数据目录（`%LOCALAPPDATA%\Jingyu`），不使用真实 Provider 密钥。
 
+> **现行范围（2026-12-05）**：候选包只包含 Android APK 与同提交的宿主源码及启动/校验文件，不包含桌面客户端目录或 ZIP。早期桌面构建与相关打包参数已 superseded，不再执行，也不计为缺口；Windows/Linux 宿主与 Windows PowerShell 测试环境保留。
+
 - 基线：`38cd86c8f3a5c5e8b29a6d997bd02a2790400e96`（远端 main 合并树 `3478ae317ae296f252ac44e7aade2aa0ca96fc93`；worktree 分支 `agent/release/phase-one-e06b2209e759`）
 - 环境：Windows 11 25H2（10.0.26200）、Flutter 3.50.0 / Dart 3.14.0、VS2022 BuildTools 17.14.39 + Windows SDK 10.0.26100.0、Android SDK 36 / JDK 21
 - 工具：`tool/phase_one_release/`（独立复现脚本、包契约测试）、`tool/build_phase_one_package.ps1`（候选装配）
@@ -93,24 +95,9 @@ APK=...\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk BYTES=15
 
 首次运行包含 Gradle 依赖下载（约 8.6 分钟），成功；APK 为 debug、未签名发布。
 
-### B.3 Windows release（长路径问题与修复）
+### B.3 历史桌面构建记录（已废止）
 
-- 第一次（`wt-release` 原始长路径）：`flutter build windows --release` 退出 1（31.6s），`CMake Error at CMakeLists.txt:3: No CMAKE_CXX_COMPILER could be found`。证据 `build/windows/x64/CMakeFiles/CMakeConfigureLog.yaml`：cl 已编译，link 前 MSBuild 报 `MSB6003`/`DirectoryNotFoundException`，完整 `CompilerIdCXX.tlog` 路径超过 260 字符（VS2022 BuildTools、MSVC、CMake 均已安装；`flutter doctor -v` 的 Visual Studio 项为 ✓）。
-- 在 `R:` 短盘符重试时，因为 `build/windows` 里残留上一次失败配置的 `CMakeCache.txt`，`cmake_install.cmake` 仍硬编码安装前缀 `C:/Program Files/client_flutter`，install 阶段 MSB3073 失败（编译本身成功）。
-- 修复动作：通过 `R:` 映射用 `rd /s /q` 删除整个 `build/`（长路径本身会让 `Remove-Item` 失败），再在同一短路径下重跑：
-
-```text
-BUILD_REMOVED=True
-Building Windows application... 359.6s
-√ Built build\windows\x64\runner\Release\client_flutter.exe
-WINDOWS_BUILD_SHORT2_EXIT=0 SECONDS=369.2
-WINDOWS_EXE_BYTES=190464 SHA256=F6E661D3E40912419D438F32D033F29B29A733728122DF4C34CBBECAF94A52FF
-```
-
-产物：`client_flutter.exe`、`flutter_windows.dll`、`data/app.so`、`data/icudtl.dat`、`data/flutter_assets/*`。完整命令日志：[windows-build-short.txt](release/windows-build-short.txt)。
-
-- 结论/约束：最终候选包**必须从干净的真实短路径工作树构建**（如 `C:\jyr2`），不要复用带长路径/旧 cache 的 `build/windows`；`R:` 映射只是本次演练手段。
-- `flutter doctor -v`：Visual Studio（VS2022 BuildTools 17.14.39 + Windows SDK 10.0.26100.0）✓、Android toolchain ✓、Windows 桌面设备 ✓；Chrome 缺失与本票无关；`maven.google.com` 探测超时属于网络抖动（APK 构建仍成功）。
+原桌面客户端构建演练与长路径处理记录已随客户端范围取消而废止，不再执行，也不作为当前发布证据、缺口或后续待办；对应旧日志已从发布目录移除。
 
 ### B.4 基线全量 Dart 检查
 
@@ -123,11 +110,11 @@ WINDOWS_EXE_BYTES=190464 SHA256=F6E661D3E40912419D438F32D033F29B29A733728122DF4C
 只装配**已构建产物**，不构建、不启动宿主、不接触任何用户数据或旧交付目录；输出目录必须是现有 staging 父目录下的新 `jingyu-phase-one-<shortsha>`，已存在则拒绝覆盖。输入全部显式：
 
 - `-SourceRoot`/`-Commit`：必须与 `git rev-parse HEAD` 完全一致（40 位）；
-- `-WindowsBundleDir`：含 `client_flutter.exe`、`flutter_windows.dll`、`data/app.so`、`data/icudtl.dat`、`data/flutter_assets/AssetManifest.bin`；遇到链接/敏感文件名（如 `.env`、`*.sqlite`、`*.key`）拒绝；
+- `-AndroidApk`：已构建的 Android debug APK；只复制为包内 `android/jingyu-debug.apk`，不接受链接；
 - `-HostSourceDir`：**干净宿主源码快照**（由 `git archive` 解包）：必须含 host 入口/根 `tool/init_host.ps1`/docs/各 package pubspec；拒绝 `.git`、`.dart_tool`、`build`、`dist`、`node_modules` 及敏感文件；
 - `-LauncherPath`：候选包启动脚本（默认使用包内 `start-host.ps1`）；
 - `-VerificationNotePath`：最终 `VERIFICATION.md`（同时嵌入 README）；
-- staging 前校验输出路径不在用户数据目录、不经过 reparse point；先写临时目录、生成 `SHA256SUMS`（覆盖除清单自身外所有文件，含 Windows 树、ZIP 与 `host/`）后再原子 `Move` 为正式目录。
+- staging 前校验输出路径不在用户数据目录、不经过 reparse point；先写临时目录、生成 `SHA256SUMS`（覆盖除清单自身外所有文件，含 Android APK、`host/`、启动脚本与说明文件）后再原子 `Move` 为正式目录。
 
 ### C.2 `tool/phase_one_release/start-host.ps1`（包内启动脚本）
 
@@ -141,28 +128,28 @@ WINDOWS_EXE_BYTES=190464 SHA256=F6E661D3E40912419D438F32D033F29B29A733728122DF4C
 
 ### C.3 `tool/phase_one_release/verify_package.ps1`（只读包校验）
 
-用 `SHA256SUMS` 覆盖性校验（清单外文件也报错）+ 流式打开 Windows ZIP 逐条与 `windows/` 文件比对 SHA-256（不落地解压），并检查必需布局项；用于交付前/交付后独立校验。
+用 `SHA256SUMS` 覆盖性校验（清单外文件也报错），并检查 Android APK、宿主入口、启动脚本、人格示例、说明与验证记录等必需布局项；用于交付前/交付后独立校验。
 
 ### C.4 `tool/phase_one_release/README.template.md`
 
-从用户视角写实际动作与边界：包内文件、校验命令、**用包内 `host/` 首次初始化或沿用既有数据目录启动**（不修改/不依赖旧 `C:\jy8rc-e18`）、Windows/Android 登录、人格导入的**实际按钮名**（导入人格文件/粘贴人格 JSON/初始化人格/保存人格修改）、Provider/聊天绑定/预算的**实际字段与约束**（分层与能力两组都必须填齐，各自合计不得超过每日上限；示例 10000 日额度、B1=2000/B2=8000/chatFast=2000/chat=8000）、授权私聊步骤、安全隐私禁止项、已知限制；功能范围与实测结果由最终 `VERIFICATION.md` 嵌入（未列为“已验收”的能力一律不作为本包承诺）。
+从用户视角写实际动作与边界：包内文件、校验命令、**用包内 `host/` 首次初始化或沿用既有数据目录启动**（不修改/不依赖旧 `C:\jy8rc-e18`）、Android 登录、人格导入的**实际按钮名**（导入人格文件/粘贴人格 JSON/初始化人格/保存人格修改）、Provider/聊天绑定/预算的**实际字段与约束**（分层与能力两组都必须填齐，各自合计不得超过每日上限；示例 10000 日额度、B1=2000/B2=8000/chatFast=2000/chat=8000）、授权私聊步骤、安全隐私禁止项、已知限制；功能范围与实测结果由最终 `VERIFICATION.md` 嵌入（未列为“已验收”的能力一律不作为本包承诺）。
 
 ### C.5 `tool/phase_one_release/test_package_contract.ps1`（装配契约测试）
 
-全隔离（临时目录 + 合成产物 + fixture git 仓库）验证：布局/清单覆盖、README 占位符与验证内容、ZIP 内容与目录一致、`start-host.ps1 -CheckOnly` 的绑定/数据目录/错误路径、拒绝覆盖、HEAD 不一致、含 `.git` 或 `.dart_tool` 的快照、缺执行文件等。运行命令：
+全隔离（临时目录 + 合成产物 + fixture git 仓库）验证：Android APK/宿主源码布局、不得出现桌面客户端目录或 ZIP、README 占位符与验证内容、清单覆盖、`start-host.ps1 -CheckOnly` 的绑定/数据目录/错误路径、拒绝覆盖、HEAD 不一致、含 `.git` 或 `.dart_tool` 的快照等。运行命令：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/phase_one_release/test_package_contract.ps1
 ```
 
-（结果见 [package-contract.txt](release/package-contract.txt)：**PACKAGE_CONTRACT_PASSED（日志记录 34 项检查通过）**；最终状态在 `docs/phase-one/final-verification.md` 汇总。）
+（2026-12-05 在当前工具上复跑，结果见 [package-contract.txt](release/package-contract.txt)：**PACKAGE_CONTRACT_PASSED（31 项检查通过）**；最终状态在 `docs/phase-one/final-verification.md` 汇总。）
 
 ## D. 集成后最终验收步骤（Phase 2，待 Lead 提供集成 commit/工作树）
 
 1. 在干净的真实短路径工作树（如 `C:\jyr2`，detached 到集成 commit）重新 `dart pub get`/`flutter pub get`；
 2. 从该树运行 `tool/check.ps1` 至 `ALL CHECKS PASSED`，记录 5 包 analyze/test 输出；
 3. `flutter analyze` + 全量 `flutter test`（记录通过/跳过数）；
-4. 从干净树构建 Windows release 与 Android debug APK（记录命令、耗时、产物大小/SHA-256）；
+4. 从干净树构建 Android debug APK（记录命令、耗时、产物大小/SHA-256）；不构建或验收其他客户端平台；
 5. 用同一 `verify_autoreply.dart` 在集成树重跑：默认装配（无 worker 环境变量）的启动事实证据 + 显式 worker 的合成回环 E2E（SYNTHETIC fixture；不含真实外部调用），并记录 `owner-reply`/sync/usage/重启读回；
 6. 用 `git archive <integration-sha>` 生成 `host/` 快照，`tool/build_phase_one_package.ps1` 装配候选包 → `verify_package.ps1`；SHA256SUMS 全量核验；
 7. 按其他 area 的 `docs/phase-one/*.md` 可行性复跑记忆/主动/备份恢复演练（不可运行项如实记“未验证/受限”）；
@@ -173,5 +160,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/phase_one_release/t
 
 - 生产 `UrlGuard` 拒绝环回/私有 Provider，本地合成 OpenAI 服务只能经测试专用 fixture worker 参与验收；真实外部 Provider 调用**不在**本票自动化验收范围，需用户自备。
 - 首轮 Android Gradle 下载耗时约 8.6 分钟；离线环境需预置 Gradle/pub 缓存。
-- Windows 构建对所在路径长度敏感（VS BuildTools 的 `MSBuild`/`cmake` 中间文件）；最终必须短路径干净构建。
+- Android debug APK 构建成功不等于真机或正式发布验收；Windows/Linux 宿主各自按部署文档验收。
 - 邀请收件箱和聊天导出保留现有能力；系统新消息通知、记忆、主动联系和生产加密备份恢复未实现。

@@ -74,4 +74,4 @@ dart bin/plugin_sdk.dart pack <插件目录> <输出.jingyu-plugin> android
 - SDK：Node 行为测试覆盖请求成功/错误、通知、订阅取消、slot 包装和超时/关闭。
 - UI Before/After 使用同一 fixture、视口、主题的真实 Flutter widget 捕获；证据见 `apps/client_flutter/evidence/plugin-b2/`。
 
-仍未实现：Windows WebView2、跨启动 storage、远程安装源、HMR、动态生成、Agent/Host 深层扩展、MCP 与签名。表单和 SDK 的自动化测试不等同于真机端到端验收。
+仍未实现：跨启动 storage、远程安装源、HMR、动态生成、Agent/Host 深层扩展、MCP 与签名。平台运行范围仅 Android；表单和 SDK 的自动化测试不等同于真机端到端验收。

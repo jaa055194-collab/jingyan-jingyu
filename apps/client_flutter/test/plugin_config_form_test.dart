@@ -19,7 +19,7 @@ BuiltPluginPackage _configurablePackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': 1,
     'type': 'bundle',
-    'platforms': const ['android', 'windows'],
+    'platforms': const ['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.config.main',
@@ -166,7 +166,7 @@ void main() {
         'enabled': true,
       });
 
-      final restored = PluginManager(store: store, platform: 'windows');
+      final restored = PluginManager(store: store, platform: 'android');
       await restored.restore();
       expect(restored.configFor('jingyu.demo.config')['limit'], 2);
     },

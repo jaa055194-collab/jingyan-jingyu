@@ -13,7 +13,9 @@ import '../test/plugin_test_support.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Android WebView registers and cleans up a host slot', (tester) async {
+  testWidgets('Android WebView registers and cleans up a host slot', (
+    tester,
+  ) async {
     final rig = PluginTestRig(memory: true, runtimeSupported: true);
     addTearDown(rig.dispose);
     await rig.initialize();
@@ -24,7 +26,7 @@ void main() {
         'version': '1.0.0',
         'apiVersion': 1,
         'type': 'bundle',
-        'platforms': const <String>['android', 'windows'],
+        'platforms': const <String>['android'],
         'plugins': <Object?>[
           <String, Object?>{
             'id': 'jingyu.smoke.slot.main',
@@ -68,7 +70,9 @@ void main() {
     for (var attempt = 0; attempt < 600; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await tester.pump();
-      if (rig.controller.slots.contributionsFor('settings.section').isNotEmpty) {
+      if (rig.controller.slots
+          .contributionsFor('settings.section')
+          .isNotEmpty) {
         registered = true;
         break;
       }

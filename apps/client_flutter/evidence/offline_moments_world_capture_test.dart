@@ -71,9 +71,8 @@ class _SyntheticHost {
   static Future<_SyntheticHost> create() async {
     final fixture = _SyntheticHost(await Fixture.create());
     final h = fixture.host;
-    await File(
-      '${h.root.path}/settings.json',
-    ).writeAsString('{"preferences":{"theme":"light","fontScale":1}}');
+    await File('${h.root.path}/settings.json')
+        .writeAsString('{"preferences":{"theme":"light","fontScale":1}}');
     h.secure = jsonEncode(h.session());
     h.serve = fixture._serve;
     return fixture;
@@ -219,11 +218,7 @@ class _SyntheticHost {
       'style': 'forest',
       'mainColor': '#3f6b4f',
       'rooms': [
-        {
-          'roomId': 'friend-room-1',
-          'name': '好友的客厅',
-          'furniture': <Object?>[],
-        },
+        {'roomId': 'friend-room-1', 'name': '好友的客厅', 'furniture': <Object?>[]},
       ],
       'updatedAt': _layoutUpdatedAt,
     },
@@ -298,7 +293,11 @@ class _SyntheticHost {
     if (path == Routes.conversations) {
       return _reply(request, {
         'conversations': [
-          {'id': _groupConversation, 'name': 'Synthetic group', 'ownerAccountId': _selfId},
+          {
+            'id': _groupConversation,
+            'name': 'Synthetic group',
+            'ownerAccountId': _selfId,
+          },
         ],
       });
     }
@@ -321,9 +320,7 @@ class _SyntheticHost {
       return _reply(request, _ownAis);
     }
 
-    final sync = RegExp(
-      r'^/api/v1/conversations/(.+)/sync$',
-    ).firstMatch(path);
+    final sync = RegExp(r'^/api/v1/conversations/(.+)/sync$').firstMatch(path);
     if (sync != null) {
       final conversationId = Uri.decodeComponent(sync.group(1)!);
       final after =
@@ -338,9 +335,8 @@ class _SyntheticHost {
       });
     }
 
-    final layout = RegExp(
-      r'^/api/v1/world/spaces/([^/]+)/layout$',
-    ).firstMatch(path);
+    final layout = RegExp(r'^/api/v1/world/spaces/([^/]+)/layout$')
+        .firstMatch(path);
     if (layout != null) {
       layoutGets += 1;
       final spaceId = Uri.decodeComponent(layout.group(1)!);
@@ -349,9 +345,8 @@ class _SyntheticHost {
       return _reply(request, body);
     }
 
-    final presence = RegExp(
-      r'^/api/v1/world/spaces/([^/]+)/presence$',
-    ).firstMatch(path);
+    final presence = RegExp(r'^/api/v1/world/spaces/([^/]+)/presence$')
+        .firstMatch(path);
     if (presence != null) {
       presenceGets += 1;
       final spaceId = Uri.decodeComponent(presence.group(1)!);
@@ -416,10 +411,7 @@ Future<Map<String, Object?>> _capture(
       image.dispose();
     }
   });
-  final bytes = png!.buffer.asUint8List(
-    png.offsetInBytes,
-    png.lengthInBytes,
-  );
+  final bytes = png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
   final file = File('$directory/$mode-$name.png')..writeAsBytesSync(bytes);
   _pngCount += 1;
   return {
@@ -573,10 +565,7 @@ void main() {
         return 0; // The texture id.
       }
       if (call.method == 'resize' && arguments is Map) {
-        return {
-          'width': arguments['width'],
-          'height': arguments['height'],
-        };
+        return {'width': arguments['width'], 'height': arguments['height']};
       }
       return null;
     });
@@ -713,7 +702,7 @@ void main() {
 
           // The shell reads the repository's offline/pending props at build
           // time. A real app rebuilds the shell on the next runtime
-          // notification (the 15 s reconnect retry, a foreground notice, …);
+          // notification (the 15 s reconnect retry, an explicit refresh, …);
           // a public no-op notification reproduces that rebuild deterministically
           // so the captured state matches what a user sees on a live device
           // within one retry interval. If it still does not show the banner,
@@ -832,8 +821,9 @@ void main() {
       } finally {
         await tester.runAsync(fixture.close);
         notes['pngWritten'] = _pngCount;
-        File('$directory/capture-notes-$mode-moments.json')
-            .writeAsStringSync(const JsonEncoder.withIndent('  ').convert(notes));
+        File(
+          '$directory/capture-notes-$mode-moments.json',
+        ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(notes));
       }
     },
   );
@@ -862,7 +852,11 @@ void main() {
         // their villas (baseline compiles and behaves the same: in-memory only).
         await tester.runAsync(online.loadOwnAi);
         notes['onlineOwnAiCount'] = online.ownAiAccounts.length;
-        expect(online.ownAiAccounts, isNotEmpty, reason: 'own AI directory read');
+        expect(
+          online.ownAiAccounts,
+          isNotEmpty,
+          reason: 'own AI directory read',
+        );
         try {
           await tester.pumpWidget(
             RepaintBoundary(
@@ -943,8 +937,11 @@ void main() {
                 tester.any(find.byKey(const Key('street3d-loading'))) ||
                 tester.any(find.byKey(const Key('street3d-banner'))),
           );
-          await _waitFor(tester, () => fixture.pageViewIds.isNotEmpty,
-              cycles: 40);
+          await _waitFor(
+            tester,
+            () => fixture.pageViewIds.isNotEmpty,
+            cycles: 40,
+          );
           await _speakPage(tester, fixture);
           await tester.pump(const Duration(milliseconds: 300));
           await tester.pump(const Duration(milliseconds: 300));
@@ -974,7 +971,9 @@ void main() {
             await tester.pumpAndSettle(const Duration(milliseconds: 100));
             offline.clearError();
             await tester.pump(const Duration(milliseconds: 300));
-            await tester.ensureVisible(find.byKey(const Key('world-villa-card')));
+            await tester.ensureVisible(
+              find.byKey(const Key('world-villa-card')),
+            );
             await tester.pump(const Duration(milliseconds: 300));
             notes['worldAfterStreet'] = _probe(tester);
             notes['capture-world-warm'] = await _capture(
@@ -992,11 +991,11 @@ void main() {
               find.byKey(const Key('world-villa-style-forest')),
             );
             await tester.pump(const Duration(milliseconds: 200));
-            await tester.tap(
-              find.byKey(const Key('world-villa-style-forest')),
-            );
+            await tester.tap(find.byKey(const Key('world-villa-style-forest')));
             await tester.pump(const Duration(milliseconds: 200));
-            await tester.ensureVisible(find.byKey(const Key('world-villa-save')));
+            await tester.ensureVisible(
+              find.byKey(const Key('world-villa-save')),
+            );
             await tester.pump(const Duration(milliseconds: 200));
             await tester.tap(find.byKey(const Key('world-villa-save')));
             await _waitFor(
@@ -1060,13 +1059,15 @@ void main() {
             expect(
               streetState['street3dProblem'],
               isFalse,
-              reason: 'After: cached street should not be a problem: $streetState',
+              reason:
+                  'After: cached street should not be a problem: $streetState',
             );
           } else {
             expect(
               streetState['street3dProblem'],
               isTrue,
-              reason: 'Before: offline street must be an honest problem: $streetState',
+              reason:
+                  'Before: offline street must be an honest problem: $streetState',
             );
           }
         } finally {
@@ -1078,8 +1079,9 @@ void main() {
       } finally {
         await tester.runAsync(fixture.close);
         notes['pngWritten'] = _pngCount;
-        File('$directory/capture-notes-$mode-world.json')
-            .writeAsStringSync(const JsonEncoder.withIndent('  ').convert(notes));
+        File(
+          '$directory/capture-notes-$mode-world.json',
+        ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(notes));
       }
     },
   );

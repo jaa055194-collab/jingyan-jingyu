@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 /// 一份合法的 `plugin.json`（能力/平台/版本均满足插件清单契约）。
 const _validManifest =
     '{"id":"jingyu.demo.pkg","name":"示例插件","version":"0.1.0","apiVersion":1,'
-    '"capabilities":["slashCommands"],"platforms":["android","windows"]}';
+    '"capabilities":["slashCommands"],"platforms":["android"]}';
 
 Uint8List _zip(List<ArchiveFile> files) {
   final archive = Archive();

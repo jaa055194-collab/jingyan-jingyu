@@ -25,7 +25,7 @@ Map<String, Object?> _manifest() => <String, Object?>{
       'network': 'deny',
     },
   ],
-  'platforms': <String>['windows', 'android'],
+  'platforms': <String>['android'],
 };
 
 Map<String, List<int>> _packageFiles() => <String, List<int>>{
@@ -357,7 +357,7 @@ void main() {
         );
 
         expect(result.ok, isTrue, reason: '${result.issue}');
-        final loaded = loadPluginBundle(result.bytes!, platform: 'windows');
+        final loaded = loadPluginBundle(result.bytes!, platform: 'android');
         expect(loaded.ok, isTrue, reason: '${loaded.issues}');
         expect(loaded.bundle?.bundle.id, 'com.example.io');
       },
@@ -410,7 +410,7 @@ void main() {
         );
 
         expect(result.ok, isTrue, reason: '${result.issue}');
-        final loaded = loadPluginBundle(result.bytes!, platform: 'windows');
+        final loaded = loadPluginBundle(result.bytes!, platform: 'android');
         expect(loaded.ok, isTrue, reason: '${loaded.issues}');
       },
     );
@@ -433,7 +433,7 @@ void main() {
       );
 
       expect(result.ok, isTrue, reason: '${result.issue}');
-      final loaded = loadPluginBundle(result.bytes!, platform: 'windows');
+      final loaded = loadPluginBundle(result.bytes!, platform: 'android');
       expect(loaded.ok, isTrue, reason: '${loaded.issues}');
     });
 
@@ -814,7 +814,7 @@ void main() {
 
         expect(result.ok, isTrue, reason: '${result.issue}');
         expect(result.resolvedCommit, commit);
-        final loaded = loadPluginBundle(result.bytes!, platform: 'windows');
+        final loaded = loadPluginBundle(result.bytes!, platform: 'android');
         expect(loaded.ok, isTrue, reason: '${loaded.issues}');
       },
       skip: !_gitAvailable(),

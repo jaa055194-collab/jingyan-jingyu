@@ -134,7 +134,7 @@ ContextualChat内部组合已将当前加密人格卡→固定system上下文→
 
 M03/M04仍缺群管理员角色、AI好友预授权/群自动发言接线、朋友圈图片/语音动态与 FR-28/29 分享、「那年今天」、实时WebSocket、客户端读位点同步/跨端未读；消息撤回/编辑/定时仅完成服务端能力，无客户端入口与定时“未发出”通知。阶段六已补：群投票/接龙/待办/群相册/群文件/群日历（含 FR-53 约定引用）、闪照（FR-20/C-6）、语音消息 WAV 录制/发送/播放与逐条转写（非 AAC-LC 格式）、群工具 Hub 与客户端入口。仍未完成：真实二进制正文抽取（PDF/DOCX）、附件与消息发送/UI 接线（阶段六已补群相册/群文件/语音消息路径）、8MiB 流式上传适配、客户端本地索引接入 M11 外壳、真机验证。
 
-M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关于我/日记/约定/时间线/重生成/提议收件箱）、M07快慢脑其余（用户梗库/提议收件箱/预算观/群S2/S1计费）、M08语音通话、M09创造性功能、M10世界、M12其余与M13全量验收尚未交付。阶段一已默认装配本人私聊的S1/S2衬垫/节奏/梗+S2领域卡，以及60s规则生活心跳/P2联动/只读生活面（REQ-069/070），但不构成 M07/M06 全量或完整AI聊天产品。M11由独立PR #8推进，不能把该草案视为已通过Android/Windows验收。
+M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关于我/日记/约定/时间线/重生成/提议收件箱）、M07快慢脑其余（用户梗库/提议收件箱/预算观/群S2/S1计费）、M08语音通话、M09创造性功能、M10世界、M12其余与M13全量验收尚未交付。阶段一已默认装配本人私聊的S1/S2衬垫/节奏/梗+S2领域卡，以及60s规则生活心跳/P2联动/只读生活面（REQ-069/070），但不构成 M07/M06 全量或完整AI聊天产品。M11按 Android 客户端范围验收；Windows/Linux 保留为宿主，电脑客户端已取消，不设相应验收项。
 
 ## 阶段七：语音与通话完整化（2026-11-30，ticket `phase-voice-calls-6817d096ad94`）
 
@@ -147,11 +147,11 @@ M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关
 - **FR-34 群语音房**：`voice_rooms.dart` 内存房间 presence/进出广播/断线自动 leave/同账号重复 join 幂等；`room.speak` 原样转发给房内其他成员且不落盘、不写消息；AI 旁听 ASR → `voice_room_candidates`（AES-GCM 密文列、默认 pending、群主可列/裁决）；点名 AI 每房 10s 限流、无 brain/TTS 时 `model_unavailable`；无人 5 分钟惰性挂起。客户端 `voice_room_screen.dart`/`voice_room_stream.dart`/`voice_room_api.dart`。
 - **表**：Migration 720 `voice_rooms`、721 `voice_room_candidates`（候选正文密文，AAD 绑定 candidateId）；不新增音频/blob 表。
 - **验证与证据**：命令/数字/exit code 与 AC-11/13/21 的「部分（子集）」判定见 [`docs/acceptance.md` §L](acceptance.md)。本机实测（修复前快照）：host analyze 0 issue、定向 94/94 通过、全量 **2025 passed / 17 skipped / 2 failed**（2 项为默认装配断言清单未同步——Lead 已更新迁移清单补 720/721、模块清单补 `voice_sessions`，最终以 PR CI 为准）；protocol analyze 0 issue、**65/65 通过**；client analyze 0 issue、全量 **2008 passed / 3 skipped / 24 failed**（其中 20 项在同一基线 worktree 同样失败=本机既有环境问题，3 项旧「语音音色」入口测试已由 Lead 更新，1 项并发 flake 隔离复跑通过）。Before/After（headless widget render，390×844/DPR1/浅色，Before = 本地快照 `3232a28` / GitHub main `043c5e0`）见 [`apps/client_flutter/evidence/phase-seven/`](../apps/client_flutter/evidence/phase-seven/README.md)。
-- **明确未完成**：真实视觉模型出站链路（默认不可用）；厂商音色克隆/目录/到期保活；真机音频输出、AEC/回声消除、Tailscale 真机端到端；群聊 S2 模型链（点名默认可能 `model_unavailable`）；服务端混音/全双工；候选确认自动注入群记忆；Windows 客户端通话/工作台/语音房（继续暂停，仅宿主可作服务器）。不据此声明 AC-11/13/21 全量验收。
+- **明确未完成**：真实视觉模型出站链路（默认不可用）；厂商音色克隆/目录/到期保活；真机音频输出、AEC/回声消除、Tailscale 真机端到端；群聊 S2 模型链（点名默认可能 `model_unavailable`）；服务端混音/全双工；候选确认自动注入群记忆。不据此声明 AC-11/13/21 全量验收。
 
 ## 阶段九：CR-12 便利贴（2026-12-01，ticket `phase-remaining-gaps-0f846251d53f`）
 
-基线为 PR #206 合并后的 main `5e34d72`（本分支内容相同）。本切片交付 CR-12 的宿主 + Android 纵向主路径；Windows 客户端继续暂停，开发/测试静音，无模型调用与付费服务。
+基线为 PR #206 合并后的 main `5e34d72`（本分支内容相同）。本切片交付 CR-12 的宿主 + Android 纵向主路径；开发/测试静音，无模型调用与付费服务。
 
 - **宿主**：Migration 812（`sticky_notes`/`sticky_note_boards`/`sticky_note_operations`）；`StickyNoteService` + `StickyNoteObserver` 只从 `owner_ai_direct_sources` 证明的 owner↔本人 AI canonical 私聊识别显式待办/承诺/链接/想法候选；正文/quote AES-GCM 加密，审计无正文；六个认证路由覆盖 list/decision/due/clear/upgrade/reminders/ack；一键清空 board CAS + clientOperationId 幂等；升级只创建 FR-53 candidate。`ProposalInboxService` 通过本地 `StickyInboxPort` 聚合/同事务裁决 `sticky_candidate`，依赖方向为 M09→M06。
 - **Android**：`StickyApi` 严格解析与共享 Routes（limit 100）；`OfflineStickyRepository` 按 account+AI 加密分区，只缓存本人 AI confirmed 行，离线清空持久队列、CAS/operation 幂等、409 拉取最新、损坏 fail-closed、写后 `applyNote` 更新缓存；目标板/收件箱/聊天顶部 banner 接线；canonical direct 成员对只持久化 owner+一个 enabled own AI，离线重启仍可显示缓存 banner；「记忆与陪伴」离线使用 runtime 恢复的 own-AI 目录；锁屏由 `JySessionDismiss` + `sessionActive` pop 目标板 route 并清正文。
