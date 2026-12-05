@@ -111,6 +111,13 @@ FROM invite
 ''')) {
       state.invites[row['id'] as String] = row;
     }
+    for (final row in await tx.query('''
+SELECT device_id AS deviceId, token_hash AS tokenHash,
+       rotated_at AS rotatedAt, expires_at AS expiresAt
+FROM used_refresh_token
+''')) {
+      state.usedRefresh[row['tokenHash'] as String] = row;
+    }
     return state;
   }
 
@@ -154,6 +161,17 @@ FROM invite
         throw ArgumentError('Device requires an account');
       }
     }
+    for (final entry in state.usedRefresh.entries) {
+      final row = entry.value;
+      if (entry.key != row['tokenHash'] ||
+          !digest.hasMatch(entry.key) ||
+          row['deviceId'] is! String ||
+          row['rotatedAt'] is! int ||
+          row['expiresAt'] is! int ||
+          state.devices[row['deviceId']] == null) {
+        throw ArgumentError('Used refresh token row is invalid');
+      }
+    }
   }
 
   Future<void> _persist(
@@ -175,6 +193,13 @@ FROM invite
       if (!after.devices.containsKey(id)) {
         await tx.execute('DELETE FROM refresh_token WHERE device_id = ?', [id]);
         await tx.execute('DELETE FROM device WHERE id = ?', [id]);
+      }
+    }
+    for (final hash in before.usedRefresh.keys) {
+      if (!after.usedRefresh.containsKey(hash)) {
+        await tx.execute('DELETE FROM used_refresh_token WHERE token_hash = ?', [
+          hash,
+        ]);
       }
     }
     for (final id in before.accounts.keys) {
@@ -280,6 +305,19 @@ used_count=excluded.used_count, revoked_at=excluded.revoked_at
           r['usedCount'],
           r['revokedAt'],
         ],
+      );
+    }
+    for (final entry in after.usedRefresh.entries) {
+      if (_same(before.usedRefresh[entry.key], entry.value)) continue;
+      final r = entry.value;
+      await tx.execute(
+        '''
+INSERT INTO used_refresh_token (device_id, token_hash, rotated_at, expires_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(token_hash) DO UPDATE SET device_id=excluded.device_id,
+rotated_at=excluded.rotated_at, expires_at=excluded.expires_at
+''',
+        [r['deviceId'], r['tokenHash'], r['rotatedAt'], r['expiresAt']],
       );
     }
   }

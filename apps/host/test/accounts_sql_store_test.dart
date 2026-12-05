@@ -200,6 +200,7 @@ void main() {
         'accounts': {},
         'devices': {},
         'invites': {},
+        'usedRefresh': {},
       });
     },
   );

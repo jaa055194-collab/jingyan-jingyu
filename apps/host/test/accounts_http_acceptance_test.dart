@@ -287,13 +287,15 @@ void main() {
           )).status,
           401,
         );
+        // W-8: replay of the rotated token revokes every token of the device,
+        // including the token issued by the successful rotation.
         expect(
           (await request(
             'GET',
             Routes.authDevices,
             bearer: rotated['accessToken'] as String,
           )).status,
-          200,
+          401,
         );
         expect(
           (await request(
@@ -301,7 +303,7 @@ void main() {
             Routes.adminAccounts,
             bearer: rotated['accessToken'] as String,
           )).status,
-          403,
+          401,
         );
       },
     );

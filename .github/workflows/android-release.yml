@@ -1,0 +1,186 @@
+name: android-release
+
+# Android-only protected release pipeline (security/ops ticket W-3).
+# Runs only for v* tags pushed to the protected repository and for manual
+# dispatches. Production signing secrets live in the protected `production`
+# environment, so pull-request CI never receives them.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    env:
+      JINGYU_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.JINGYU_RELEASE_KEYSTORE_PASSWORD }}
+      JINGYU_RELEASE_KEY_ALIAS: ${{ secrets.JINGYU_RELEASE_KEY_ALIAS }}
+      JINGYU_RELEASE_KEY_PASSWORD: ${{ secrets.JINGYU_RELEASE_KEY_PASSWORD }}
+    steps:
+      # Pin note: every `uses:` below is a full 40-character commit SHA. The
+      # checkout, Flutter, and upload-artifact pins are the audited pins already
+      # used in .github/workflows/ci.yml and android-nightly.yml.
+      # `runner.temp` is only valid in step-level env, never in jobs.<job>.env.
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      # Pin note: actions/setup-java v4.7.1, release commit.
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Pin note: the same Flutter action pin used by ci.yml/android-nightly.yml.
+      - name: Set up Flutter 3.50.0
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+
+      - name: Materialize protected keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.JINGYU_RELEASE_KEYSTORE_BASE64 }}
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: |
+          set -euo pipefail
+          for name in \
+            JINGYU_RELEASE_KEYSTORE_PASSWORD \
+            JINGYU_RELEASE_KEY_ALIAS \
+            JINGYU_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::required production signing secret is missing or empty: $name"
+              exit 1
+            fi
+          done
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::JINGYU_RELEASE_KEYSTORE_BASE64 is empty; refusing to build"
+            exit 1
+          fi
+          umask 077
+          if ! printf '%s' "$KEYSTORE_B64" | base64 -d > "$JINGYU_RELEASE_KEYSTORE_FILE"; then
+            echo "::error::JINGYU_RELEASE_KEYSTORE_BASE64 is not valid base64"
+            exit 1
+          fi
+          if [ ! -s "$JINGYU_RELEASE_KEYSTORE_FILE" ]; then
+            echo "::error::materialized keystore is empty"
+            exit 1
+          fi
+          chmod 600 "$JINGYU_RELEASE_KEYSTORE_FILE"
+          echo "keystore materialized (contents are not printed)"
+
+      - name: Resolve locked Flutter dependencies
+        working-directory: apps/client_flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Verify signing configuration
+        working-directory: apps/client_flutter/android
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: ./gradlew :app:verifyReleaseSigning
+
+      - name: Build universal APK
+        working-directory: apps/client_flutter
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: flutter build apk --release
+
+      - name: Verify universal APK with existing Gradle gate
+        working-directory: apps/client_flutter/android
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: ./gradlew :app:verifyReleaseApkProvenance
+
+      - name: Build ABI-split APKs
+        working-directory: apps/client_flutter
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: flutter build apk --release --split-per-abi
+
+      - name: Verify every ABI APK and record provenance
+        env:
+          OUT_DIR: apps/client_flutter/build/app/outputs/flutter-apk
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::ANDROID_HOME/ANDROID_SDK_ROOT is not set"
+            exit 1
+          fi
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$JAVA_HOME/bin/keytool" -list -v \
+            -keystore "$JINGYU_RELEASE_KEYSTORE_FILE" \
+            -alias "$JINGYU_RELEASE_KEY_ALIAS" \
+            -storepass:env JINGYU_RELEASE_KEYSTORE_PASSWORD \
+            > "$RUNNER_TEMP/keystore-public.txt"
+          EXPECTED="$(sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' \
+            "$RUNNER_TEMP/keystore-public.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          test "${#EXPECTED}" -eq 64
+          FOUND=0
+          : > "$RUNNER_TEMP/APK-PROVENANCE.txt"
+          UNIVERSAL_SHA="$(sha256sum "$OUT_DIR/app-release.apk" | cut -d' ' -f1)"
+          printf 'verifyReleaseApkProvenance  %s  app-release.apk\n' \
+            "$UNIVERSAL_SHA" >> "$RUNNER_TEMP/APK-PROVENANCE.txt"
+          for APK in "$OUT_DIR"/app-*-release.apk; do
+            test -f "$APK" || continue
+            case "$APK" in
+              *arm64-v8a*|*armeabi-v7a*|*x86_64*) ;;
+              *) continue ;;
+            esac
+            REPORT="$RUNNER_TEMP/$(basename "$APK").signer.txt"
+            "$APKSIGNER" verify --print-certs "$APK" > "$REPORT"
+            if grep -q 'CN=Android Debug' "$REPORT"; then
+              echo "::error::debug signer rejected: $APK"
+              exit 1
+            fi
+            ACTUAL="$(sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' \
+              "$REPORT" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+            test "$ACTUAL" = "$EXPECTED"
+            printf '%s  %s  %s\n' "$ACTUAL" "$(sha256sum "$APK" | cut -d' ' -f1)" \
+              "$(basename "$APK")" >> "$RUNNER_TEMP/APK-PROVENANCE.txt"
+            FOUND=$((FOUND + 1))
+          done
+          test "$FOUND" -ge 1
+          cp "$RUNNER_TEMP/APK-PROVENANCE.txt" "$OUT_DIR/APK-PROVENANCE.txt"
+          printf 'commit=%s\n' "${{ github.sha }}" >> "$OUT_DIR/APK-PROVENANCE.txt"
+          (cd "$OUT_DIR" && sha256sum app-release.apk app-*-release.apk APK-PROVENANCE.txt > SHA256SUMS)
+
+      # Runbook W-10: no model bytes / official Cubism Core may ship, and the
+      # third-party licence texts that are packaged must be present.
+      - name: Check APK model and licence boundary
+        run: |
+          set -euo pipefail
+          python3 tool/check_release_apk_licenses.py \
+            apps/client_flutter/build/app/outputs/flutter-apk \
+            --report "$RUNNER_TEMP/apk-licenses.json"
+
+      # Pin note: the same upload-artifact pin used by ci.yml.
+      - name: Upload Android artifacts only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-release-${{ github.sha }}
+          path: |
+            apps/client_flutter/build/app/outputs/flutter-apk/app-release.apk
+            apps/client_flutter/build/app/outputs/flutter-apk/app-*-release.apk
+            apps/client_flutter/build/app/outputs/flutter-apk/SHA256SUMS
+            apps/client_flutter/build/app/outputs/flutter-apk/APK-PROVENANCE.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove local keystore material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/jingyu-release.jks" "$RUNNER_TEMP/keystore-public.txt"

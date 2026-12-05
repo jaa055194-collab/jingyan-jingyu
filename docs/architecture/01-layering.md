@@ -11,7 +11,8 @@ packages/
   jingyu_protocol/    线协议：帧、路由常量、错误码、严格编解码。依赖 core。
   jingyu_host_kit/    宿主模块框架：HostModule、Registry、Router、Pipeline。依赖 core + protocol。
   jingyu_client_kit/  客户端内核：插件契约与 PluginHost、Outbox、SyncCursor。依赖 core + protocol。
-  jingyu_plugin_runtime/ 插件运行时内核：bundle 加载、安装管理器、沙箱策略与能力桥。依赖 core + protocol + client_kit；纯 Dart、无 Flutter 与 dart:io。
+  jingyu_net_guard/   网络防护：URL/DNS 校验与固定 IP 连接。依赖 core；作为网络适配包允许 dart:io。
+  jingyu_plugin_runtime/ 插件运行时内核：bundle 加载、安装管理器、沙箱策略与能力桥。依赖 core + protocol + client_kit；纯内核无 Flutter 与 dart:io，仅 plugin_ecosystem_io.dart 的 IO 适配层使用 net_guard。
 apps/
   host/               宿主服务（家中常驻 Windows/Linux 电脑或服务器）。按模块装配。
   client_flutter/     Android 外壳（M11 创建），只做 UI 绑定，逻辑放 client_kit。
@@ -26,6 +27,8 @@ docs/
 ```text
 core  ←  protocol  ←  host_kit  ←  apps/host
                    ←  client_kit ←  apps/client_flutter
+core  ←  net_guard ←  apps/host
+                  ←  jingyu_plugin_runtime（仅 IO 适配层）
 ```
 
 - `core` 不得 import 任何其他包，也不得 import `dart:io`。
@@ -62,7 +65,7 @@ apps/host/test/<module>_store_contract.dart   存储契约测试，内存与 SQL
 | 管理员路由用 `Access.admin`，且不得返回他人正文、记忆正文、明文 key | `Pipeline` 鉴权 | FR-07、AC-01 |
 | 错误响应只带错误码，不带内部信息 | `HostResponse.failure` | NFR-06/10 |
 | 审计不记正文、音频、key | `AuditEntry` 构造时拒绝 | NFR-07/10 |
-| 一切按 URL 的出站请求先过 `UrlGuard.check`，每跳重定向重查 | `security/url_guard.dart` | NFR-05、AC-10 |
+| 一切按 URL 的出站请求先过 `UrlGuard.check`/`checkPinned`，每跳重定向重查并固定已校验 IP | `packages/jingyu_net_guard` | NFR-05、AC-10 |
 | "不存在"与"无权看"对外一律 404 | 各模块遵守 | 防探测 |
 | 私有数据带 `owner_id`，仓储层强制注入过滤 | 各 Store 接口签名必须带调用者 | FR-67、NFR-09 |
 

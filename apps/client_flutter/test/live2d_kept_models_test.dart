@@ -57,6 +57,14 @@ Future<void> _transition(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
 }
 
+/// W-10: acknowledge the licence / local-only confirmation before keeping.
+Future<void> _ackUsage(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('live2d-usage-ack')));
+  await _transition(tester);
+  await tester.tap(find.byKey(const Key('live2d-usage-continue')));
+  await _transition(tester);
+}
+
 Future<FakeLive2DPlatformViews> _pumpPanel(
   WidgetTester tester,
   FakeLive2DFileStore store, {
@@ -153,6 +161,8 @@ void main() {
     expect(store.calls, isEmpty);
 
     await tester.tap(find.byKey(_keep));
+    await _transition(tester);
+    await _ackUsage(tester);
     await _settle(tester);
     final id = store.models.single.id;
     expect(Live2DProfile.isValidModelId(id), isTrue);
@@ -330,6 +340,8 @@ void main() {
     await temporary.ready();
     await _settle(tester);
     await tester.tap(find.byKey(_keep));
+    await _transition(tester);
+    await _ackUsage(tester);
     await _settle(tester);
     final id = store.models.single.id;
     expect(find.textContaining('模型已保留'), findsOneWidget);

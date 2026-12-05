@@ -63,6 +63,11 @@ void main() {
       addTearDown(rig.dispose);
       await rig.initialize();
       final built = buildTestPluginPackage(bundleId: 'jingyu.demo.remote');
+      final signed = await signTestPackage(
+        built.bytes,
+        'jingyu.demo.remote',
+        '1.0.0',
+      );
       final packageUri = Uri.parse(
         'https://market.example/remote.jingyu-plugin',
       );
@@ -75,6 +80,7 @@ void main() {
         httpTransport: transport,
         packageFiles: rig.packageFiles,
       );
+      service.configureTrust(trustedKeys: [signed.key]);
       service.configureRemoteIndex(
         Uri.parse('https://market.example/index.json'),
         true,
@@ -87,6 +93,7 @@ void main() {
         sha256Hex: built.sha256Hex,
         platforms: const {'android'},
         permissions: const {'not-real'},
+        signatureEnvelope: signed.envelope,
       );
 
       final prepared = await service.inspectRemote(entry);
@@ -109,6 +116,7 @@ void main() {
         sha256Hex: built.sha256Hex,
         platforms: const {'android'},
         permissions: const {},
+        signatureEnvelope: signed.envelope,
       );
       final mismatch = await service.inspectRemote(wrong);
       expect(mismatch.ok, isFalse);
@@ -124,6 +132,11 @@ void main() {
       addTearDown(rig.dispose);
       await rig.initialize();
       final built = buildTestPluginPackage(bundleId: 'jingyu.demo.remote');
+      final signed = await signTestPackage(
+        built.bytes,
+        'jingyu.demo.remote',
+        '1.0.0',
+      );
       final packageUri = Uri.parse(
         'https://market.example/remote.jingyu-plugin',
       );
@@ -136,6 +149,7 @@ void main() {
         httpTransport: transport,
         packageFiles: rig.packageFiles,
       );
+      service.configureTrust(trustedKeys: [signed.key]);
       final entry = PluginMarketIndexEntry(
         bundleId: 'jingyu.demo.remote',
         name: '远程插件',
@@ -144,6 +158,7 @@ void main() {
         sha256Hex: built.sha256Hex,
         platforms: const {'android'},
         permissions: const {'storage'},
+        signatureEnvelope: signed.envelope,
       );
 
       final blocked = await service.inspectRemote(entry);
@@ -210,4 +225,51 @@ void main() {
       expect(service.remoteEnabled, isFalse);
     },
   );
+
+  test('remote unsigned package is rejected by the default required policy', () async {
+    final rig = PluginTestRig(memory: true);
+    addTearDown(rig.dispose);
+    await rig.initialize();
+    final built = buildTestPluginPackage(bundleId: 'jingyu.demo.remote');
+    final packageUri = Uri.parse('https://market.example/remote.jingyu-plugin');
+    final transport = FakePluginTransport({
+      packageUri.toString(): built.bytes,
+    });
+    final service = PluginProductionService(
+      manager: rig.manager,
+      platform: 'android',
+      httpTransport: transport,
+      packageFiles: rig.packageFiles,
+    );
+    service.configureRemoteIndex(
+      Uri.parse('https://market.example/index.json'),
+      true,
+    );
+    final entry = PluginMarketIndexEntry(
+      bundleId: 'jingyu.demo.remote',
+      name: '未签名远程插件',
+      version: '1.0.0',
+      sourceUri: packageUri,
+      sha256Hex: built.sha256Hex,
+      platforms: const {'android'},
+      permissions: const {},
+    );
+
+    final prepared = await service.inspectRemote(entry);
+    expect(prepared.ok, isFalse);
+    expect(
+      prepared.inspection.signature?.status,
+      PluginSignatureStatus.signatureRequired,
+    );
+    expect((await prepared.apply(userApproved: true)).ok, isFalse);
+    expect(rig.manager.installed, isEmpty);
+
+    // The local import path keeps its explicit unsigned downgrade.
+    final local = await service.inspectLocal(built.bytes);
+    expect(local.ok, isTrue);
+    expect(
+      local.inspection.signature?.status,
+      PluginSignatureStatus.unsignedAllowed,
+    );
+  });
 }

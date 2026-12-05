@@ -2,7 +2,8 @@
 # 鲸言鲸语宿主 Linux 安装脚本（幂等）。
 #
 # 适用于带 systemd 的发行版：Alibaba Cloud Linux 3（dnf）、Ubuntu 22.04/24.04（apt）等。
-# 只做宿主端部署：程序目录、系统用户、数据目录、环境文件、systemd 服务与可选备份 timer。
+# 只做宿主端部署：程序目录、系统用户、数据目录、环境文件、systemd 服务与默认启用的
+# 备份/巡检/月度恢复演练 timer。
 # 不修改防火墙/安全组，不覆盖已有数据目录内容，不把密钥写进仓库或命令行。
 #
 # 用法（root）：
@@ -21,7 +22,9 @@
 #   --source <dir>        从哪个仓库目录安装，默认本脚本所在仓库根目录
 #   --skip-service        只安装文件与配置，不 enable/start systemd 服务
 #   --skip-pub-get        跳过 dart pub get（例如已离线准备好 .dart_tool）
-#   --with-backup-timer   安装并启用 jingyu-host-backup.timer（需先配置 root-only 口令）
+#   --without-backup-timer
+#                         显式关闭默认启用的备份 timer 与月度 drill（不推荐）
+#   --with-backup-timer   兼容旧参数；备份 timer 现已默认启用
 #   -h, --help            显示帮助
 #
 # 首次部署建议：先用 --skip-service 安装，按 docs/linux-deployment.md「首次初始化」
@@ -44,10 +47,13 @@ HOST_PORT=8787
 DART_BIN=""
 SKIP_SERVICE=0
 SKIP_PUB_GET=0
-WITH_BACKUP_TIMER=0
+WITH_BACKUP_TIMER=1
 ENV_DIR=/etc/jingyu
 ENV_FILE="$ENV_DIR/host.env"
 BACKUP_ENV_FILE="$ENV_DIR/host-backup.env"
+ALERT_ENV_FILE="$ENV_DIR/host-alert.env"
+ALERT_STATE_DIR=/var/lib/jingyu-host-alert-state
+DRILL_STATE_DIR=/var/lib/jingyu-host-drill
 SYSTEMD_DIR=/etc/systemd/system
 STEP="初始化"
 
@@ -75,8 +81,14 @@ usage() {
   --source <dir>        仓库目录，默认本脚本所在仓库根目录
   --skip-service        只安装文件与配置，不 enable/start 服务
   --skip-pub-get        跳过 dart pub get
-  --with-backup-timer   启用 jingyu-host-backup.timer（需先配置 root-only 口令）
+  --without-backup-timer
+                        显式关闭默认启用的备份 timer 与月度 drill（不推荐）
+  --with-backup-timer   兼容旧参数；备份 timer 现已默认启用
   -h, --help            显示本帮助
+
+默认启用每日加密备份、每 5 分钟巡检与每月恢复演练。备份 timer 要求先配置
+/etc/jingyu/host-backup.env（0600）中的口令，否则安装失败；确实不启用时请显式
+传 --without-backup-timer。
 
 首次部署与数据迁移请同时阅读 docs/linux-deployment.md。
 USAGE
@@ -95,7 +107,13 @@ on_error() {
 回滚（按需执行，不要误删真实数据）：
   systemctl disable --now jingyu-host.service 2>/dev/null || true
   systemctl disable --now jingyu-host-backup.timer 2>/dev/null || true
-  rm -f "$SYSTEMD_DIR/jingyu-host.service" "$SYSTEMD_DIR/jingyu-host-backup.service" "$SYSTEMD_DIR/jingyu-host-backup.timer"
+  systemctl disable --now jingyu-host-health.timer 2>/dev/null || true
+  systemctl disable --now jingyu-host-drill.timer 2>/dev/null || true
+  rm -f "$SYSTEMD_DIR/jingyu-host.service" \
+    "$SYSTEMD_DIR/jingyu-host-backup.service" "$SYSTEMD_DIR/jingyu-host-backup.timer" \
+    "$SYSTEMD_DIR/jingyu-host-health.service" "$SYSTEMD_DIR/jingyu-host-health.timer" \
+    "$SYSTEMD_DIR/jingyu-host-alert.service" \
+    "$SYSTEMD_DIR/jingyu-host-drill.service" "$SYSTEMD_DIR/jingyu-host-drill.timer"
   systemctl daemon-reload
   # 程序目录 $PREFIX、缓存目录 $CACHE_DIR、数据目录 $DATA_DIR、用户 $SERVICE_USER 按需保留或删除。
   # 数据目录可能已有真实数据，删除前必须先备份（见 docs/linux-deployment.md）。
@@ -165,7 +183,12 @@ while [ "$#" -gt 0 ]; do
     shift
     ;;
   --with-backup-timer)
+    # 兼容旧参数：备份 timer 已默认启用。
     WITH_BACKUP_TIMER=1
+    shift
+    ;;
+  --without-backup-timer)
+    WITH_BACKUP_TIMER=0
     shift
     ;;
   -h | --help)
@@ -225,6 +248,61 @@ fi
   fail "未找到宿主源码：$SOURCE_DIR/apps/host/bin/server.dart（用 --source 指定仓库目录）"
 [ -f "$SOURCE_DIR/tool/systemd/jingyu-host.service" ] ||
   fail "未找到 systemd 模板：$SOURCE_DIR/tool/systemd/"
+
+# ---- 备份口令校验 ----
+# 备份 timer 默认启用。缺口令时必须在改动系统之前失败，而不是装完才发现没有备份。
+strip_env_quotes() {
+  local value="$1"
+  case "$value" in
+  \"*\") value="${value#\"}"; value="${value%\"}" ;;
+  \'*\') value="${value#\'}"; value="${value%\'}" ;;
+  esac
+  printf '%s' "$value"
+}
+backup_env_value() {
+  local key="$1" value
+  value="$(sed -n "s/^[[:space:]]*${key}=//p" "$BACKUP_ENV_FILE" | tail -n 1 | tr -d '\r')"
+  strip_env_quotes "$value"
+}
+backup_passphrase_configured() {
+  local value pass_file trimmed
+  [ -f "$BACKUP_ENV_FILE" ] || return 1
+  value="$(backup_env_value JINGYU_MIGRATION_PASSPHRASE)"
+  trimmed="${value//[[:space:]]/}"
+  [ -n "$trimmed" ] && return 0
+  pass_file="$(backup_env_value JINGYU_BACKUP_PASSPHRASE_FILE)"
+  trimmed="${pass_file//[[:space:]]/}"
+  [ -n "$trimmed" ] || return 1
+  [ -r "$pass_file" ] && [ -s "$pass_file" ]
+}
+if [ "$WITH_BACKUP_TIMER" -eq 1 ]; then
+  STEP="校验备份口令"
+  if [ ! -f "$BACKUP_ENV_FILE" ]; then
+    fail "备份 timer 默认启用，但缺少 $BACKUP_ENV_FILE。
+  请先创建 root-only 口令文件（0600），例如：
+    sudo install -d -m 0750 -o root -g root $ENV_DIR
+    sudo install -m 600 /dev/null $BACKUP_ENV_FILE
+    sudo sh -c 'printf \"JINGYU_MIGRATION_PASSPHRASE=%s\\nJINGYU_BACKUP_KEEP_DAYS=14\\n\" \"\$(head -c 32 /dev/urandom | base64)\" > $BACKUP_ENV_FILE'
+    sudo chmod 600 $BACKUP_ENV_FILE
+  并把口令另存到密码管理器。确实不启用备份时，请显式传 --without-backup-timer。"
+  fi
+  if ! backup_passphrase_configured; then
+    fail "备份 timer 默认启用，但 $BACKUP_ENV_FILE 没有可用的 JINGYU_MIGRATION_PASSPHRASE，
+  且 JINGYU_BACKUP_PASSPHRASE_FILE（若配置）不可读或为空。
+  请按 docs/linux-deployment.md「备份」配置口令；不要用空口令或把口令写进仓库。
+  确实不启用备份时，请显式传 --without-backup-timer。"
+  fi
+  BACKUP_ENV_MODE="$(stat -c '%a' "$BACKUP_ENV_FILE" 2>/dev/null || printf 'unknown')"
+  chown root:root "$BACKUP_ENV_FILE" 2>/dev/null || true
+  case "$BACKUP_ENV_MODE" in
+  600 | 400) ;;
+  *)
+    chmod 0600 "$BACKUP_ENV_FILE" || fail "无法把 $BACKUP_ENV_FILE 权限收紧到 0600"
+    log "已将 $BACKUP_ENV_FILE 权限从 $BACKUP_ENV_MODE 收紧到 0600"
+    ;;
+  esac
+  log "已确认备份口令文件可读（内容不打印）"
+fi
 
 # ---- dart ----
 STEP="检查 dart"
@@ -329,6 +407,8 @@ install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$DATA_DIR"
 install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$CACHE_DIR"
 install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$CACHE_DIR/pub"
 install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$BACKUP_DIR"
+install -d -m 0700 -o root -g root "$ALERT_STATE_DIR"
+install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$DRILL_STATE_DIR"
 install -d -m 0750 -o root -g root "$ENV_DIR"
 
 STEP="校验运行用户可执行 dart"
@@ -386,21 +466,29 @@ chmod -R go-w "$PREFIX"
 chmod -R a+rX "$PREFIX"
 install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-backup.sh" \
   "$PREFIX/bin/jingyu-host-backup"
+install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-health.sh" \
+  "$PREFIX/bin/jingyu-host-health"
+install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-alert.sh" \
+  "$PREFIX/bin/jingyu-host-alert"
+install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-drill.sh" \
+  "$PREFIX/bin/jingyu-host-drill"
 
 # ---- dart pub get ----
 # pub get 以 root 执行：apps/host 程序目录 root 所有（运行用户不应改写自己的代码），
 # 但 pub 缓存放在运行用户可读的 $CACHE_DIR/pub，package_config.json 指向的路径运行时可读。
 install -d -m 0755 -o root -g root "$PREFIX/apps/host/.dart_tool"
+[ -f "$PREFIX/apps/host/pubspec.lock" ] ||
+  fail "缺少 $PREFIX/apps/host/pubspec.lock：生产安装必须使用仓库中已审查的锁文件，不能在服务器上临时解析依赖"
 if [ "$SKIP_PUB_GET" -eq 1 ]; then
   log "跳过 dart pub get（--skip-pub-get）"
 else
   STEP="dart pub get"
-  log "解析依赖（PUB_CACHE=$CACHE_DIR/pub）"
+  log "解析依赖（--enforce-lockfile，PUB_CACHE=$CACHE_DIR/pub）"
   (
     cd "$PREFIX/apps/host"
     # 以 root 执行：程序目录 root 所有；HOME 用 root 家目录，避免把 Dart 遥测配置写进运行用户缓存。
-    HOME=/root PUB_CACHE="$CACHE_DIR/pub" "$DART_BIN" pub get
-  ) || fail "dart pub get 失败（检查网络/pub.dev 访问，或先 --skip-pub-get 后手动执行）"
+    HOME=/root PUB_CACHE="$CACHE_DIR/pub" "$DART_BIN" pub get --enforce-lockfile
+  ) || fail "dart pub get --enforce-lockfile 失败（锁文件缺失/过期或网络不可用；不要在生产机重新解析依赖，先修好仓库锁文件，或离线准备后用 --skip-pub-get）"
   chown -R "$SERVICE_USER:$SERVICE_GROUP" "$PREFIX/apps/host/.dart_tool"
   chmod -R u+rwX "$PREFIX/apps/host/.dart_tool"
   if [ -f "$PREFIX/apps/host/pubspec.lock" ]; then
@@ -435,7 +523,37 @@ EOF
   log "已写入 $ENV_FILE（0600）"
 fi
 if [ ! -f "$BACKUP_ENV_FILE" ]; then
-  log "备份口令文件尚不存在：$BACKUP_ENV_FILE（启用备份 timer 前必须创建，见 docs/linux-deployment.md）"
+  log "备份口令文件不存在：$BACKUP_ENV_FILE（已显式 --without-backup-timer；启用备份前必须创建，见 docs/linux-deployment.md）"
+fi
+if [ ! -f "$ALERT_ENV_FILE" ]; then
+  (
+    umask 077
+    cat >"$ALERT_ENV_FILE" <<'EOF'
+# 由 tool/install_host_linux.sh 生成的巡检告警配置（0600，root-only）。
+# 修改后无需重装：sudo systemctl start jingyu-host-alert.service 可手动测试。
+#
+# JINGYU_ALERT_METHOD:
+#   none  不发送，仅在 journal 记录告警（默认，不会 crash-loop）
+#   curl  使用 root-only curl 配置文件发送 JSON webhook
+#   msmtp 通过本机 msmtp 配置发送邮件
+JINGYU_ALERT_METHOD=none
+JINGYU_ALERT_COOLDOWN_SEC=3600
+# curl 示例（密钥只放在该 0600 配置文件中，不放进本文件、argv 或 URL）：
+# JINGYU_ALERT_CURL_CONFIG=/etc/jingyu/host-alert-curl.conf
+# msmtp 示例：
+# JINGYU_ALERT_METHOD=msmtp
+# JINGYU_ALERT_MSMTP=/usr/bin/msmtp
+# JINGYU_ALERT_MSMTP_CONFIG=/etc/msmtprc
+# JINGYU_ALERT_EMAIL=ops@example.invalid
+EOF
+  )
+  chown root:root "$ALERT_ENV_FILE"
+  chmod 0600 "$ALERT_ENV_FILE"
+  log "已写入告警配置 $ALERT_ENV_FILE（0600，默认 METHOD=none，需按文档配置接收端）"
+else
+  chown root:root "$ALERT_ENV_FILE" 2>/dev/null || true
+  chmod 0600 "$ALERT_ENV_FILE" 2>/dev/null || true
+  log "保留已有 $ALERT_ENV_FILE（0600）"
 fi
 
 # ---- systemd 单元 ----
@@ -454,6 +572,10 @@ render_unit() {
     -e "s#@DART@#$DART_BIN#g" \
     -e "s#@ENV_FILE@#$ENV_FILE#g" \
     -e "s#@BACKUP_ENV_FILE@#$BACKUP_ENV_FILE#g" \
+    -e "s#@HOST_PORT@#$HOST_PORT#g" \
+    -e "s#@HOST_ALERT_ENV_FILE@#$ALERT_ENV_FILE#g" \
+    -e "s#@ALERT_STATE_DIR@#$ALERT_STATE_DIR#g" \
+    -e "s#@DRILL_STATE_DIR@#$DRILL_STATE_DIR#g" \
     "$src" >"$tmp"
   if grep -q '@[A-Z_][A-Z_]*@' "$tmp"; then
     rm -f "$tmp"
@@ -470,10 +592,20 @@ render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-backup.service" \
   "$SYSTEMD_DIR/jingyu-host-backup.service"
 render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-backup.timer" \
   "$SYSTEMD_DIR/jingyu-host-backup.timer"
+render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-health.service" \
+  "$SYSTEMD_DIR/jingyu-host-health.service"
+render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-health.timer" \
+  "$SYSTEMD_DIR/jingyu-host-health.timer"
+render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-alert.service" \
+  "$SYSTEMD_DIR/jingyu-host-alert.service"
+render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-drill.service" \
+  "$SYSTEMD_DIR/jingyu-host-drill.service"
+render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-drill.timer" \
+  "$SYSTEMD_DIR/jingyu-host-drill.timer"
 systemctl daemon-reload || fail "systemctl daemon-reload 失败"
 
 if [ "$SKIP_SERVICE" -eq 1 ]; then
-  log "已跳过服务启用（--skip-service）"
+  log "已跳过服务启用（--skip-service）；timer/alert 单元已安装但未 enable"
   cat <<EOF
 
 下一步（首次初始化或迁移旧数据前，请保持服务未启动）：
@@ -485,7 +617,23 @@ if [ "$SKIP_SERVICE" -eq 1 ]; then
        unset ADMIN_PASSWORD
   2) 迁移旧数据：见 docs/linux-deployment.md「从 Windows 迁移」。
   3) 启动并设为开机自启：sudo systemctl enable --now jingyu-host.service
-  4) 健康检查：curl -fsS http://127.0.0.1:$HOST_PORT/api/v1/health
+  4) 启用巡检：sudo systemctl enable --now jingyu-host-health.timer
+EOF
+  if [ "$WITH_BACKUP_TIMER" -eq 1 ]; then
+    cat <<EOF
+  5) 启用每日备份与每月演练：
+       sudo systemctl enable --now jingyu-host-backup.timer
+       sudo systemctl enable --now jingyu-host-drill.timer
+       sudo systemctl start jingyu-host-backup.service   # 先产生并 verify 首包
+EOF
+  else
+    cat <<EOF
+  5) 已显式关闭备份与月度演练（--without-backup-timer）；强烈建议尽快配置后重新安装。
+EOF
+  fi
+  cat <<EOF
+  6) 健康检查：curl -fsS http://127.0.0.1:$HOST_PORT/api/v1/health
+  7) 配置告警接收端：编辑 $ALERT_ENV_FILE（0600），见 docs/linux-deployment.md。
 EOF
   exit 0
 fi
@@ -540,16 +688,27 @@ else
   log "警告：未安装 curl，跳过健康检查；可手动访问 http://127.0.0.1:$HOST_PORT/api/v1/health"
 fi
 
-STEP="可选备份 timer"
+STEP="启用巡检 timer"
+systemctl enable --now jingyu-host-health.timer || fail "启用 jingyu-host-health.timer 失败"
+systemctl is-active --quiet jingyu-host-health.timer ||
+  fail "jingyu-host-health.timer 未处于 active 状态"
+log "已启用 jingyu-host-health.timer（每 5 分钟；失败触发 jingyu-host-alert.service）"
+
+STEP="备份与恢复演练 timer"
 if [ "$WITH_BACKUP_TIMER" -eq 1 ]; then
-  if [ -f "$BACKUP_ENV_FILE" ] &&
-    grep -Eq '^(JINGYU_MIGRATION_PASSPHRASE|JINGYU_BACKUP_PASSPHRASE_FILE)=' "$BACKUP_ENV_FILE"; then
-    systemctl enable --now jingyu-host-backup.timer || fail "启用备份 timer 失败"
-    log "已启用 jingyu-host-backup.timer（每天 03:30，默认保留 14 天）"
-  else
-    log "跳过备份 timer：$BACKUP_ENV_FILE 不存在或未配置口令。
-  配置后执行：sudo systemctl enable --now jingyu-host-backup.timer"
-  fi
+  systemctl enable --now jingyu-host-backup.timer || fail "启用备份 timer 失败"
+  systemctl is-active --quiet jingyu-host-backup.timer ||
+    fail "jingyu-host-backup.timer 未处于 active 状态"
+  systemctl enable --now jingyu-host-drill.timer || fail "启用月度恢复演练 timer 失败"
+  systemctl is-active --quiet jingyu-host-drill.timer ||
+    fail "jingyu-host-drill.timer 未处于 active 状态"
+  log "已启用 jingyu-host-backup.timer（每天 03:30，默认保留 14 天）"
+  log "已启用 jingyu-host-drill.timer（每月 1 日 05:30，UTC 命名的独立演练目录）"
+  log "首次安装请立即执行：sudo systemctl start jingyu-host-backup.service，再核对 /var/backups/jingyu"
+else
+  systemctl disable --now jingyu-host-backup.timer 2>/dev/null || true
+  systemctl disable --now jingyu-host-drill.timer 2>/dev/null || true
+  log "已按 --without-backup-timer 关闭每日备份与月度恢复演练（不推荐）"
 fi
 
 # ---- 汇总 ----
@@ -560,8 +719,11 @@ cat <<EOF
   数据目录     : $DATA_DIR（0700，$SERVICE_USER）
   缓存目录     : $CACHE_DIR
   环境文件     : $ENV_FILE（0600，JINGYU_DATA_DIR/JINGYU_BIND/JINGYU_PORT）
-  备份目录     : $BACKUP_DIR（0700，默认不启用 timer）
-  systemd 单元 : $SYSTEMD_DIR/jingyu-host.service
+  备份目录     : $BACKUP_DIR（0700）
+  备份 timer   : $([ "$WITH_BACKUP_TIMER" -eq 1 ] && printf '已启用（每日 03:30，RPO <= 26h）' || printf '已显式关闭')
+  巡检 timer   : 已启用（每 5 分钟；失败告警 <= 10 分钟）
+  恢复演练     : $([ "$WITH_BACKUP_TIMER" -eq 1 ] && printf '已启用（每月 1 日 05:30）' || printf '已显式关闭')
+  告警配置     : $ALERT_ENV_FILE（0600；默认 METHOD=none，需配置接收端）
   运行用户     : $SERVICE_USER
 
 常用命令：
@@ -569,6 +731,9 @@ cat <<EOF
   journalctl -u jingyu-host -f
   curl -fsS http://127.0.0.1:$HOST_PORT/api/v1/health
   sudo systemctl restart jingyu-host
+  systemctl list-timers 'jingyu-host-*'
+  sudo systemctl start jingyu-host-health.service   # 手动巡检一次
+  sudo journalctl -u jingyu-host-health -u jingyu-host-alert -n 50 --no-pager
 
 防火墙/安全组不会自动修改：只放行 SSH；宿主应保持 127.0.0.1，并经由同机受信 HTTPS 反代
 （Caddy）或 tailnet 暴露。默认数据目录为空时还没有管理员账号，首次初始化见

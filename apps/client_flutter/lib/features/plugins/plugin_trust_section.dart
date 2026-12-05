@@ -93,9 +93,16 @@ class PluginTrustSection extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    trust.requireSignatures ? '要求签名：已开启' : '要求签名：未开启（允许明确未签名包）',
+                    '远程市场：始终要求发布者签名',
                     key: const Key('plugin-trust-require-signatures-state'),
                     style: text.titleSmall?.copyWith(color: palette.text1),
+                  ),
+                  Text(
+                    trust.requireSignatures
+                        ? '本地导入：也要求签名'
+                        : '本地导入：允许明确未签名包（需逐次确认）',
+                    key: const Key('plugin-trust-local-signatures-state'),
+                    style: text.titleSmall?.copyWith(color: palette.text2),
                   ),
                 ],
               ),
@@ -110,7 +117,8 @@ class PluginTrustSection extends StatelessWidget {
               if (loadError == null && trust.isEmpty) ...[
                 const SizedBox(height: JySpace.sm),
                 Text(
-                  '尚未配置可信发布者公钥；未签名的本地包仍按默认可选策略处理。',
+                  '尚未配置可信发布者公钥：远程市场包将全部拒绝安装；'
+                  '请先添加发布者公钥，或改用经逐次确认的本地导入。',
                   key: const Key('plugin-trust-empty'),
                   style: text.bodySmall?.copyWith(color: palette.text2),
                 ),
@@ -250,8 +258,10 @@ class _PluginTrustDialogState extends State<_PluginTrustDialog> {
               controlAffinity: ListTileControlAffinity.leading,
               onChanged: (value) =>
                   setState(() => _requireSignatures = value ?? false),
-              title: const Text('要求后续安装均有有效签名'),
-              subtitle: const Text('默认允许明确未签名包；签名验证失败不会降级。'),
+              title: const Text('本地导入包也要求有效签名（更严格）'),
+              subtitle: const Text(
+                '远程市场始终要求发布者签名；不勾选时，本地旧包需逐次确认未验证发布者。',
+              ),
             ),
             if (error != null)
               Padding(

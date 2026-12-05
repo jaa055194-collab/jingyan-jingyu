@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux 宿主检查入口（GitHub Actions ubuntu-latest 或任意 Linux 开发机）。
 #
-# 对宿主相关的四个 Dart 包依次执行 `dart pub get`、`dart analyze --fatal-infos`、
+# 对宿主相关的 Dart 包依次执行 `dart pub get`、`dart analyze --fatal-infos`、
 # `dart test`；全部通过后再运行 tool/linux_host_smoke.sh（临时数据目录启动真实宿主）。
 # 任一包失败仍会继续跑其余包，最后汇总并以非 0 退出。
 #
@@ -31,6 +31,7 @@ PACKAGES=(
   packages/jingyu_core
   packages/jingyu_protocol
   packages/jingyu_host_kit
+  packages/jingyu_net_guard
   apps/host
 )
 

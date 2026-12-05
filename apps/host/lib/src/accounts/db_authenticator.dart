@@ -26,6 +26,21 @@ class AccountsDomain {
   final Clock clock;
   final PasswordHasher hasher;
   final Random _random = Random.secure();
+
+  /// Access tokens stay valid for one hour; refresh tokens live at most 30 days
+  /// and are rejected after 7 idle days (W-8).
+  static const _accessTtl = Duration(hours: 1);
+  static const _refreshTtl = Duration(days: 30);
+  static const _refreshIdleTtl = Duration(days: 7);
+
+  /// A fixed credential used only to give invalid-account logins the same
+  /// PBKDF2 verification cost as a real account (W-8 side-channel hardening).
+  static const _dummyCredential = 'jingyu-invalid-account-dummy-credential';
+  late final Future<String> _dummyHash = hasher.hashAsync(_dummyCredential);
+
+  /// Precomputes the dummy hash so the first invalid login is not slower.
+  Future<void> warmUp() => _dummyHash;
+
   String _secret() => base64Url
       .encode(List.generate(16, (_) => _random.nextInt(256)))
       .replaceAll('=', '');
@@ -39,6 +54,7 @@ class AccountsDomain {
   Result<T> _unauth<T>() =>
       err(FailureCode.unauthenticated, 'Invalid credentials');
   bool _active(_Row? row) => row != null && row['disabled'] == false;
+  bool _tokenShaped(String token) => token.length == 22;
 
   Result<AccountId> _create(
     AccountsState s,
@@ -101,7 +117,12 @@ class AccountsDomain {
       }
       return a['passwordHash'] as String;
     });
-    if (hash == null) return _unauth();
+    if (hash == null) {
+      // W-8: give absent/disabled/locked accounts the same PBKDF2 work as a
+      // real verification so response timing does not reveal account state.
+      await hasher.verifyAsync(password, await _dummyHash);
+      return _unauth();
+    }
     final verified = await hasher.verifyAsync(password, hash);
     return store.transaction((s) {
       final a = s.accounts[id.value];
@@ -148,8 +169,8 @@ class AccountsDomain {
     final refresh = _secret();
     d['accessHash'] = _hash(access);
     d['refreshHash'] = _hash(refresh);
-    d['accessExpires'] = _now + const Duration(hours: 1).inMilliseconds;
-    d['refreshExpires'] = _now + const Duration(days: 30).inMilliseconds;
+    d['accessExpires'] = _now + _accessTtl.inMilliseconds;
+    d['refreshExpires'] = _now + _refreshTtl.inMilliseconds;
     d['lastUsedAt'] = _now;
     return DeviceTokens(
       deviceId: DeviceId.parse(d['id'] as String),
@@ -158,13 +179,53 @@ class AccountsDomain {
     );
   }
 
+  /// Rotates the refresh token and retains the previous digest so a second use
+  /// of the old token is detectable as a replay (W-8).
+  DeviceTokens _rotate(AccountsState s, _Row d) {
+    final previousHash = d['refreshHash'] as String?;
+    final previousExpiry = d['refreshExpires'] as int?;
+    final tokens = _tokens(d);
+    if (previousHash != null && previousExpiry != null) {
+      s.usedRefresh[previousHash] = {
+        'deviceId': d['id'] as String,
+        'tokenHash': previousHash,
+        'rotatedAt': _now,
+        'expiresAt': previousExpiry,
+      };
+    }
+    return tokens;
+  }
+
+  void _pruneUsedRefresh(AccountsState s) {
+    s.usedRefresh.removeWhere(
+      (_, row) => (row['expiresAt'] as int? ?? 0) <= _now,
+    );
+  }
+
+  /// Removes a device together with its retained rotation digests so the
+  /// storage contract never references a missing device.
+  void _removeDevice(AccountsState s, String id) {
+    s.devices.remove(id);
+    s.usedRefresh.removeWhere((_, row) => row['deviceId'] == id);
+  }
+
+  void _removeDevicesOf(AccountsState s, String account) {
+    final ids = s.devices.values
+        .where((device) => device['account'] == account)
+        .map((device) => device['id'] as String)
+        .toList();
+    for (final id in ids) {
+      _removeDevice(s, id);
+    }
+  }
+
   DeviceTokens _register(AccountsState s, AccountId id, String name) {
     final devices =
         s.devices.values.where((d) => d['account'] == id.value).toList()..sort(
           (a, b) => (a['lastUsedAt'] as int).compareTo(b['lastUsedAt'] as int),
         );
     while (devices.length >= 2) {
-      s.devices.remove(devices.removeAt(0)['id']);
+      _removeDevice(s, devices.removeAt(0)['id'] as String);
     }
     final deviceId = _secret();
     final d = <String, Object?>{
@@ -181,21 +242,69 @@ class AccountsDomain {
     String refresh, [
     String? account,
   ]) {
-    if (refresh.length != 22) return _unauth();
+    _pruneUsedRefresh(s);
+    if (!_tokenShaped(refresh)) return _unauth();
     final hash = _hash(refresh);
     for (final d in s.devices.values) {
       if (d['refreshHash'] == hash &&
           (account == null || d['account'] == account) &&
           _active(s.accounts[d['account']]) &&
           (d['refreshExpires'] as int) > _now) {
-        return Ok(_tokens(d));
+        // W-8 idle expiry: any authenticated activity refreshes lastUsedAt, so
+        // a device unused for 7 days must log in again.
+        final lastUsed = d['lastUsedAt'] as int? ?? 0;
+        if (_now - lastUsed > _refreshIdleTtl.inMilliseconds) {
+          return _unauth();
+        }
+        return Ok(_rotate(s, d));
       }
+    }
+    // W-8 replay detection: a rotated token may not be used again. Revoke every
+    // token of that device instead of merely rejecting the request.
+    final used = s.usedRefresh[hash];
+    if (used != null &&
+        (used['expiresAt'] as int? ?? 0) > _now &&
+        (account == null ||
+            s.devices[used['deviceId']]?['account'] == account)) {
+      final deviceId = used['deviceId'] as String;
+      _removeDevice(s, deviceId);
     }
     return _unauth();
   }
 
+  List<AuditEntry> _refreshAudit(AccountsState before, AccountsState after) {
+    final entries = <AuditEntry>[];
+    for (final device in before.devices.values) {
+      final id = device['id'] as String?;
+      if (id == null || after.devices.containsKey(id)) continue;
+      entries.add(
+        AuditEntry(
+          at: clock.now().toUtc(),
+          actorId: device['account'] as String? ?? 'unknown',
+          action: 'auth.refresh.replay',
+          targetKind: 'device',
+          targetId: id,
+          meta: const <String, Object?>{'reason': 'refresh_token_reuse'},
+        ),
+      );
+    }
+    return entries;
+  }
+
   Future<Result<DeviceTokens>> refresh(String token) =>
-      store.transaction((s) => _refresh(s, token));
+      store.transactionWithAudit(
+        (s) => _refresh(s, token),
+        audit: _refreshAudit,
+      );
+
+  Future<Result<DeviceTokens>> refreshDeviceSession(
+    AccountSession session,
+    String token,
+  ) => store.transactionWithAudit((s) {
+    final device = _bearer(s, session._bearer);
+    if (device == null) return _unauth();
+    return _refresh(s, token, device['account'] as String);
+  }, audit: _refreshAudit);
   Future<Result<AccountSession>> scope(String bearer) => store.transaction(
     (s) => _bearer(s, bearer) == null
         ? _unauth()
@@ -430,7 +539,7 @@ class _Accounts implements AccountService {
       return err(FailureCode.conflict, 'Administrator must remain enabled');
     }
     target['disabled'] = true;
-    s.devices.removeWhere((_, device) => device['account'] == id.value);
+    d._removeDevicesOf(s, id.value);
     return const Ok(null);
   });
   @override
@@ -452,7 +561,7 @@ class _Accounts implements AccountService {
       target['passwordHash'] = hash;
       target['failedPasswords'] = 0;
       target['lockedUntil'] = 0;
-      s.devices.removeWhere((_, device) => device['account'] == id.value);
+      d._removeDevicesOf(s, id.value);
       return const Ok(null);
     });
   }
@@ -487,7 +596,7 @@ class _Devices implements DeviceService {
   });
   @override
   Future<Result<DeviceTokens>> refresh(String refreshToken) =>
-      session._run((s, a) => d._refresh(s, refreshToken, a['id'] as String));
+      d.refreshDeviceSession(session, refreshToken);
   @override
   Future<List<DeviceInfo>> list(AccountId account) async {
     final result = await session._run((s, a) {
@@ -518,7 +627,7 @@ class _Devices implements DeviceService {
             s.devices[device.value]?['account'] != account.value) {
           return d._missing();
         }
-        s.devices.remove(device.value);
+        d._removeDevice(s, device.value);
         return const Ok(null);
       });
 }

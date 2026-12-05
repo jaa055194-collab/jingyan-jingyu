@@ -53,7 +53,7 @@ Future<void> _show(
 }
 
 void main() {
-  testWidgets('unsigned inspection is explicit and can be approved', (
+  testWidgets('unsigned inspection is explicit and needs separate confirmation', (
     tester,
   ) async {
     final rig = PluginTestRig(memory: true);
@@ -68,6 +68,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('确认安装未签名插件'), findsOneWidget);
+    final buttonBefore = tester.widget<FilledButton>(
+      find.byKey(const Key('plugin-confirm-install')),
+    );
+    expect(buttonBefore.onPressed, isNull);
+
+    await tester.ensureVisible(find.byKey(const Key('plugin-unsigned-ack')));
+    await tester.tap(find.byKey(const Key('plugin-unsigned-ack')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('plugin-confirm-install')));
     await tester.tap(find.byKey(const Key('plugin-confirm-install')));
     await _waitFor(tester, () => rig.manager.installed.length == 1);
@@ -139,6 +147,9 @@ void main() {
       update: true,
     );
     await _show(tester, rig, prepared);
+    await tester.ensureVisible(find.byKey(const Key('plugin-unsigned-ack')));
+    await tester.tap(find.byKey(const Key('plugin-unsigned-ack')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('plugin-confirm-update')));
     await tester.tap(find.byKey(const Key('plugin-confirm-update')));
     await _waitFor(

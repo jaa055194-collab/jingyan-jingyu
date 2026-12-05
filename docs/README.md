@@ -29,4 +29,4 @@
 
 - 需求规格 v4.2 定案；待确认项已由需求方于 2026-11-13 答复（见 `architecture/02-decisions.md`）；
 - 程序框架已完成：Dart 包 `jingyu_core`、`jingyu_protocol`、`jingyu_host_kit`、`jingyu_client_kit` 与宿主应用 `apps/host`；客户端外壳按 M11 用 Flutter 创建；
-- 宿主部署形态：家里常驻电脑 + Tailscale 私有隧道，不对公网开端口。
+- 宿主部署形态：家里常驻电脑或 Linux 服务器，宿主只监听环回；跨设备/公网默认推荐受信 HTTPS（反向代理或私有尾网），登录页保留经风险确认的「使用 HTTP（明文）」开关供用户自选公网 IP 直连（自担风险）。详见 [host-setup.md](host-setup.md) 与 [linux-deployment.md](linux-deployment.md)。

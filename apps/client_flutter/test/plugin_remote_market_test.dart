@@ -47,6 +47,8 @@ void main() {
       final rig = PluginTestRig(memory: true, httpTransport: transport);
       addTearDown(rig.dispose);
       await rig.initialize();
+      // W-7: this fixture exercises the unsigned remote flow deliberately.
+      rig.controller.configureTrust(trustedKeys: [], requireSignatures: false);
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -93,6 +95,9 @@ void main() {
       expect(find.textContaining('插件私有存储'), findsOneWidget);
       expect(rig.manager.installed, isEmpty);
 
+      await tester.ensureVisible(find.byKey(const Key('plugin-unsigned-ack')));
+      await tester.tap(find.byKey(const Key('plugin-unsigned-ack')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('plugin-confirm-install')),
       );

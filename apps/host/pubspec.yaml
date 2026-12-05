@@ -11,6 +11,8 @@ dependencies:
   sqlite3: ^2.9.4
   jingyu_core:
     path: ../../packages/jingyu_core
+  jingyu_net_guard:
+    path: ../../packages/jingyu_net_guard
   jingyu_protocol:
     path: ../../packages/jingyu_protocol
   jingyu_host_kit:

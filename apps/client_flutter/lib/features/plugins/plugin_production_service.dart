@@ -165,14 +165,17 @@ final class PluginProductionService {
     PluginSignatureVerifier? signatureVerifier,
   }) : _sourceReader = sourceReader,
        _httpTransport = httpTransport,
-       _signatureVerifier = signatureVerifier;
+       _localVerifier = signatureVerifier,
+       _remoteVerifier = signatureVerifier;
 
   final PluginManager manager;
   final String platform;
   final PluginPackageStore? packageFiles;
   final PluginSourceReader? _sourceReader;
   final PluginHttpTransport? _httpTransport;
-  PluginSignatureVerifier? _signatureVerifier;
+  PluginHttpTransport? _guardedHttpTransport;
+  PluginSignatureVerifier? _localVerifier;
+  PluginSignatureVerifier? _remoteVerifier;
   PluginMarketIndex? _index;
   PluginOperationCancellation? _remoteCancellation;
   var _remoteGeneration = 0;
@@ -181,34 +184,62 @@ final class PluginProductionService {
   bool get remoteEnabled => _remoteEnabled;
   Uri? get remoteIndexUri => _remoteUri;
   Uri? _remoteUri;
-  PluginSignatureVerifier get signatureVerifier => _verifier;
+  PluginSignatureVerifier get signatureVerifier => _remoteOrDefault;
+
+  /// One guarded transport for both remote index reads and package downloads.
+  PluginHttpTransport get _transport =>
+      _httpTransport ?? (_guardedHttpTransport ??= IoPluginHttpTransport());
 
   set signatureVerifier(PluginSignatureVerifier value) {
-    _signatureVerifier = value;
+    _localVerifier = value;
+    _remoteVerifier = value;
   }
 
+  /// W-7: remote market packages require a trusted signature by default; local
+  /// imports keep the explicit, visible unsigned downgrade path unless the user
+  /// opts into the stricter local policy.
   void configureTrust({
     required Iterable<TrustedPublisherKey> trustedKeys,
     Set<String> revokedKeyIds = const <String>{},
-    bool requireSignatures = false,
+    bool requireSignatures = true,
+    bool requireLocalSignatures = false,
   }) {
-    _signatureVerifier = PluginSignatureVerifier(
-      trustStore: PluginSignatureTrustStore(
-        trustedKeys: trustedKeys,
-        revokedKeyIds: revokedKeyIds,
-      ),
+    final trustStore = PluginSignatureTrustStore(
+      trustedKeys: trustedKeys,
+      revokedKeyIds: revokedKeyIds,
+    );
+    _localVerifier = PluginSignatureVerifier(
+      trustStore: trustStore,
+      policy: requireLocalSignatures
+          ? PluginSignaturePolicy.required
+          : PluginSignaturePolicy.optional,
+    );
+    _remoteVerifier = PluginSignatureVerifier(
+      trustStore: trustStore,
       policy: requireSignatures
           ? PluginSignaturePolicy.required
           : PluginSignaturePolicy.optional,
     );
   }
 
-  PluginSignatureVerifier get _verifier =>
-      _signatureVerifier ??
+  PluginSignatureVerifier get _localOrDefault =>
+      _localVerifier ??
       PluginSignatureVerifier(
         trustStore: PluginSignatureTrustStore(trustedKeys: const []),
         policy: PluginSignaturePolicy.optional,
       );
+
+  PluginSignatureVerifier get _remoteOrDefault =>
+      _remoteVerifier ??
+      PluginSignatureVerifier(
+        trustStore: PluginSignatureTrustStore(trustedKeys: const []),
+        policy: PluginSignaturePolicy.required,
+      );
+
+  PluginSignatureVerifier _verifierFor(PluginInstallSource source) =>
+      source == PluginInstallSource.market
+      ? _remoteOrDefault
+      : _localOrDefault;
 
   PluginInstaller _installer(
     PluginSourceReader reader,
@@ -218,7 +249,7 @@ final class PluginProductionService {
     reader: reader,
     platform: platform,
     installSource: source,
-    signatureVerifier: _verifier,
+    signatureVerifier: _verifierFor(source),
   );
 
   Future<PluginPreparedInstallation> inspectLocal(
@@ -256,10 +287,7 @@ final class PluginProductionService {
         (_remoteEnabled ? _remoteCancellation : null) ??
         (PluginOperationCancellation()..cancel());
     final reader = _CapturingSourceReader(
-      _sourceReader ??
-          IoPluginSourceReader(
-            httpTransport: _httpTransport ?? IoPluginHttpTransport(),
-          ),
+      _sourceReader ?? IoPluginSourceReader(httpTransport: _transport),
     );
     final installer = _installer(reader, PluginInstallSource.market);
     final inspection = await installer.inspect(
@@ -309,7 +337,7 @@ final class PluginProductionService {
     _remoteCancellation = PluginOperationCancellation();
     _index = PluginMarketIndex(
       uri: uri,
-      transport: _httpTransport ?? IoPluginHttpTransport(),
+      transport: _transport,
       remoteEnabled: true,
       platform: platform,
     );

@@ -137,7 +137,24 @@ class AccountAuthenticator {
   }
 
   /// Rotates tokens on the existing device without changing snapshot identity.
-  Future<ClientCredentials> refresh(ClientCredentials current) async {
+  ///
+  /// W-8: concurrent callers share one in-flight refresh. Two legitimate
+  /// requests racing with the same old refresh token would otherwise look like
+  /// a replay to the host and could revoke the device.
+  Future<ClientCredentials> refresh(ClientCredentials current) {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    late final Future<ClientCredentials> future;
+    future = _refreshOnce(current).whenComplete(() {
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
+    });
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<ClientCredentials>? _refreshInFlight;
+
+  Future<ClientCredentials> _refreshOnce(ClientCredentials current) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {

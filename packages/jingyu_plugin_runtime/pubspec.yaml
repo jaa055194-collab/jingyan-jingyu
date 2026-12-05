@@ -16,6 +16,8 @@ dependencies:
     path: ../jingyu_protocol
   jingyu_client_kit:
     path: ../jingyu_client_kit
+  jingyu_net_guard:
+    path: ../jingyu_net_guard
 
 dev_dependencies:
   lints: ^6.0.0

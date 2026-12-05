@@ -1,5 +1,7 @@
 # 第三方软件声明（THIRD_PARTY_NOTICES）
 
+> 本项目自身许可见根目录 [LICENSE](LICENSE)（MIT）。以下组件保留各自许可，本文件仅作登记与归属说明，不改变第三方版权。
+
 本文件登记本项目（鲸言鲸语）引入的第三方开源组件及其许可证：
 
 - Dart 包依赖：通过 `pubspec.yaml` 声明、由 pub 解析后落于本地 pub 缓存，本仓库不内嵌其源码。
@@ -152,6 +154,6 @@
 
 ## VRM 兜底资源（D5b）
 
-- **three.js** `0.180.0`：MIT，Copyright 2010-2025 three.js authors；来源 <https://github.com/mrdoob/three.js/tree/r180>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three.module.js` 与其 `GLTFLoader`/`BufferGeometryUtils`，仅由本地 VRM 兜底页面加载，不发网络请求。
-- **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。
+- **three.js** `0.180.0`：MIT，Copyright 2010-2025 three.js authors；来源 <https://github.com/mrdoob/three.js/tree/r180>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three.module.js` 与其 `GLTFLoader`/`BufferGeometryUtils`，仅由本地 VRM 兜底页面加载，不发网络请求。MIT 全文见同目录 `LICENSE-three.txt`。
+- **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。MIT 全文见同目录 `LICENSE-three-vrm.txt`。
 - **默认 VRM 合成资产**：`packages/jingyu_live2d_web/web/vrm/default.glb` 由仓库自造的 `tool/vrm-preview/synthetic-fixture.mjs` 生成，CC0-1.0 贡献；它是兜底占位，不是生产形象，也不含任何外部模型、照片、纹理或 SDK 资产。

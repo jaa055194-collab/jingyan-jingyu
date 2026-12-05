@@ -3,10 +3,19 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_net_guard/jingyu_net_guard.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem_io.dart';
 import 'package:test/test.dart';
+
+Future<Result<CheckedUrl>> _allowLoopback(String raw) async => Ok(
+  CheckedUrl(
+    uri: Uri.parse(raw),
+    addresses: <InternetAddress>[InternetAddress.loopbackIPv4],
+  ),
+);
 
 void main() {
   test(
@@ -64,7 +73,7 @@ void main() {
       });
 
       try {
-        final transport = IoPluginHttpTransport();
+        final transport = IoPluginHttpTransport(checker: _allowLoopback);
         final market = PluginMarketIndex(
           uri: Uri.parse('$base/catalog/index.json'),
           transport: transport,

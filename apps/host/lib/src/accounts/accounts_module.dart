@@ -37,6 +37,9 @@ class AccountsModule extends HostModule {
   Future<void> start() async {
     // Initialize module-owned migrations before the host accepts requests.
     await domain.store.snapshot();
+    // Precompute the invalid-account dummy hash so timing equalization does not
+    // add a one-off PBKDF2 derivation to the first failed login.
+    await domain.warmUp();
   }
 
   @override

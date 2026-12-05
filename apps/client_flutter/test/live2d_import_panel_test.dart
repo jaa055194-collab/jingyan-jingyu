@@ -170,4 +170,26 @@ void main() {
       );
     });
   });
+
+  testWidgets('model usage consent requires explicit acknowledgement', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: Live2DModelUsageDialog())),
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('live2d-usage-continue')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('live2d-usage-ack')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('live2d-usage-continue')))
+          .onPressed,
+      isNotNull,
+    );
+  });
 }

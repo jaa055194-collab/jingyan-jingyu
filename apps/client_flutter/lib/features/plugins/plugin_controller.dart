@@ -195,7 +195,10 @@ class PluginController extends ChangeNotifier
           TrustedPublisherKey(publicKeyBytes: List<int>.unmodifiable(key)),
       ],
       revokedKeyIds: Set<String>.from(state.revokedKeyIds),
-      requireSignatures: state.requireSignatures,
+      // W-7: the remote market always requires a trusted signature; the stored
+      // preference only makes the local import path stricter.
+      requireSignatures: true,
+      requireLocalSignatures: state.requireSignatures,
     );
   }
 
@@ -495,12 +498,14 @@ class PluginController extends ChangeNotifier
   void configureTrust({
     required Iterable<TrustedPublisherKey> trustedKeys,
     Set<String> revokedKeyIds = const <String>{},
-    bool requireSignatures = false,
+    bool requireSignatures = true,
+    bool requireLocalSignatures = false,
   }) {
     production.configureTrust(
       trustedKeys: trustedKeys,
       revokedKeyIds: revokedKeyIds,
       requireSignatures: requireSignatures,
+      requireLocalSignatures: requireLocalSignatures,
     );
     _notify();
   }
