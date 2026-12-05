@@ -27,16 +27,6 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
   await tester.tap(finder);
   final description = finder.toString();
-  // W-7：未签名本地包安装/更新需先勾选「发布者未验证」确认，
-  // 否则确认按钮保持禁用，等待弹窗关闭会超时。
-  if (description.contains('plugin-confirm-')) {
-    final ack = find.byKey(const Key('plugin-unsigned-ack'));
-    if (ack.evaluate().isNotEmpty) {
-      await tester.ensureVisible(ack);
-      await tester.tap(ack);
-      await tester.pumpAndSettle();
-    }
-  }
   final sheet = find.byType(InspectedPluginInstallSheet);
   if (description.contains('plugin-import')) {
     await _waitFor(tester, () => sheet.evaluate().isNotEmpty);
@@ -51,7 +41,7 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
 Future<void> _waitFor(WidgetTester tester, bool Function() condition) async {
   // 安装/更新/取消走真实异步与路由动画：交替 fake 帧推进与真实短延时，
   // 避免 runAsync 内只 pump 时路由退出动画不推进造成的假超时。
-  final deadline = DateTime.now().add(const Duration(seconds: 120));
+  final deadline = DateTime.now().add(const Duration(seconds: 30));
   while (!condition() && DateTime.now().isBefore(deadline)) {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.runAsync(
