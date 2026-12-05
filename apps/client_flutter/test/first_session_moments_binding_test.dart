@@ -103,6 +103,27 @@ Future<void> _pumpFor(
   }
 }
 
+/// Waits for a real-event-loop HTTP effect without assuming a fixed frame
+/// budget; shard load can otherwise make the refresh request miss `_pumpFor`.
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int maxRounds = 100,
+  Duration step = const Duration(milliseconds: 10),
+}) async {
+  for (var i = 0; i < maxRounds; i++) {
+    if (condition()) break;
+    await tester.runAsync(() => Future<void>.delayed(step));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // Let the response/finally path settle so the request timeout timer is
+  // cancelled before the widget tree is disposed.
+  for (var i = 0; i < 10; i++) {
+    await tester.runAsync(() => Future<void>.delayed(step));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
@@ -190,7 +211,7 @@ void main() {
 
       // The page is still wired to the host after the pass, not merely shown.
       await tester.tap(find.byKey(const Key('moments-refresh')));
-      await _pumpFor(tester);
+      await _pumpUntil(tester, () => host.momentReads.length >= 2);
       expect(host.momentReads, hasLength(2));
     },
   );

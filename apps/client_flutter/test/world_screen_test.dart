@@ -34,7 +34,7 @@ class _Model extends ChangeNotifier implements ShellViewModel {
 
 void main() {
   testWidgets(
-    'world module is honest about pending 3D and offers setup/perf entries',
+    'world module is honest about 3D scope and offers setup/perf entries',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1000, 2200);
@@ -50,7 +50,7 @@ void main() {
         ),
       );
       expect(find.text('世界与形象'), findsOneWidget);
-      expect(find.textContaining('尚未接入'), findsOneWidget); // honest 3D-pending
+      expect(find.textContaining('Android 使用 WebView'), findsOneWidget);
       expect(find.textContaining('各端本地'), findsOneWidget); // per-device model
       expect(find.byKey(const Key('world-open-perf')), findsOneWidget);
       // Without an injected villa callback the new card stays hidden.

@@ -41,10 +41,11 @@ void main() {
     expect(chat, isNotNull);
     expect(chat!.availability, ModuleAvailability.available);
     expect(world, isNotNull);
-    // The 3D street works on Android; the description names what is missing.
+    // The 3D street works on Android; the description bounds avatar integration.
     expect(world!.availability, ModuleAvailability.available);
     expect(world.availabilityLabel, '已实现');
-    expect(world.description, contains('只接入了 Android 端'));
+    expect(world.description, contains('3D 街区已接入 Android'));
+    expect(world.description, contains('形象模型集成范围'));
     expect(findModule('unknown-module'), isNull);
     expect(appModules.map((m) => m.id).toSet().length, appModules.length);
   });
