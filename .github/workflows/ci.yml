@@ -165,3 +165,28 @@ jobs:
           node-version: '22'
       - name: Test Android web assets and plugin SDK
         run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
+
+  host-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: '3.14.0'
+      - name: Generate host machine report and coverage
+        working-directory: apps/host
+        run: |
+          dart pub get --enforce-lockfile
+          mkdir -p reports coverage
+          dart test --file-reporter json:reports/host.json --coverage=coverage/raw
+          dart run coverage:format_coverage --lcov --in=coverage/raw --out=coverage/lcov.info --report-on=lib
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: host-report
+          path: |
+            apps/host/reports/**
+            apps/host/coverage/**
+          if-no-files-found: error
+          retention-days: 7

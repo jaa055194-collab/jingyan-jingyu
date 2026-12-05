@@ -53,7 +53,7 @@ void main() {
       await _pumpWorld(tester, _Model(), onOpenStreet: () => opened++);
       expect(find.byType(Street3DEntry), findsOneWidget);
       expect(find.text('3D 街区'), findsOneWidget);
-      expect(find.textContaining('只有 Android 端接入'), findsOneWidget);
+      expect(find.textContaining('Android 使用 WebView'), findsOneWidget);
       expect(find.textContaining('渲染尚未接入'), findsNothing);
       await tester.tap(find.byKey(const Key('world-open-street3d')));
       expect(opened, 1);
@@ -65,7 +65,7 @@ void main() {
     (tester) async {
       await _pumpWorld(tester, _Model());
       expect(find.text('3D 街区'), findsOneWidget);
-      expect(find.textContaining('只有 Android 端接入'), findsOneWidget);
+      expect(find.textContaining('Android 使用 WebView'), findsOneWidget);
       expect(find.byKey(const Key('world-open-street3d')), findsNothing);
     },
   );
