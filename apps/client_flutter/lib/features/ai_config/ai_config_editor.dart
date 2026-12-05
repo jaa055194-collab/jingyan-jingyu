@@ -1195,7 +1195,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     final catalogModels = _catalogModels;
     return [
       _section(
-        '① 连接 API',
+        '模型与连接',
         [
           _field(
             'provider-base-url',
@@ -1262,7 +1262,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
               key: const Key('provider-next-step'),
               padding: const EdgeInsets.only(top: JySpace.sm),
               child: Text(
-                '下一步：在下方“② 绑定聊天模型”填写模型 ID，然后保存聊天绑定。',
+                '下一步：在下方“使用位置（聊天绑定）”填写模型 ID，然后保存聊天绑定。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -1274,7 +1274,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             '能力默认 chat，通常不用改。密钥只提交给宿主，保存后只显示掩码 key_mask。',
       ),
       _section(
-        '② 绑定聊天模型',
+        '使用位置（聊天绑定）',
         [
           _field(
             'binding-provider',
@@ -1301,9 +1301,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
                   ? null
                   : () => _loadCatalog(catalogGeneration),
               icon: const Icon(Icons.list_alt_outlined),
-              label: Text(
-                _catalogLoading ? '读取模型目录中…' : '读取已保存 Provider 模型',
-              ),
+              label: Text(_catalogLoading ? '读取模型目录中…' : '读取已保存 Provider 模型'),
             ),
           ),
           if (_catalogNotice != null)
