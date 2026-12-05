@@ -1,0 +1,27 @@
+# 鲸言鲸语宿主巡检告警 systemd 服务单元（模板）。
+#
+# 由 jingyu-host-health.service 的 OnFailure= 触发，不作为 timer 常驻。
+# 接收端配置在 /etc/jingyu/host-alert.env（0600，root-only）；URL 凭据只能放在
+# /etc/jingyu/host-alert-curl.conf（0600）或 msmtp 自身配置中，不能出现在 argv/日志。
+# METHOD=none 时只记录 WARN 并正常退出，避免未配置接收端造成 crash-loop。
+[Unit]
+Description=Jingyu host health alert dispatcher
+After=jingyu-host-health.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=-@HOST_ALERT_ENV_FILE@
+Environment=JINGYU_ALERT_STATE_DIR=@ALERT_STATE_DIR@
+Environment=JINGYU_ALERT_HEALTH_CMD=@PREFIX@/bin/jingyu-host-health
+ExecStart=@PREFIX@/bin/jingyu-host-alert
+TimeoutStartSec=60
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=@ALERT_STATE_DIR@
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

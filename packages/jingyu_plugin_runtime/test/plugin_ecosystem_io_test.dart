@@ -5,11 +5,23 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_net_guard/jingyu_net_guard.dart';
 import 'package:jingyu_plugin_runtime/plugin_ecosystem_io.dart';
 import 'package:jingyu_plugin_runtime/src/plugin_loader.dart';
 import 'package:test/test.dart';
 
 const _commit = '0123456789abcdef0123456789abcdef01234567';
+
+Future<Result<CheckedUrl>> _allowLoopback(String raw) async => Ok(
+  CheckedUrl(
+    uri: Uri.parse(raw),
+    addresses: <InternetAddress>[InternetAddress.loopbackIPv4],
+  ),
+);
+
+IoPluginHttpTransport _loopbackTransport({int maxRedirects = 3}) =>
+    IoPluginHttpTransport(maxRedirects: maxRedirects, checker: _allowLoopback);
 
 Map<String, Object?> _manifest() => <String, Object?>{
   'id': 'com.example.io',
@@ -514,7 +526,7 @@ void main() {
 
   group('Git source', () {
     test(
-      'resolves and verifies commit then reads only that Git tree',
+      'local file Git resolves and verifies commit then reads only that tree',
       () async {
         final archive = _tar(_packageFiles());
         final runner = _FakeProcessRunner()
@@ -527,7 +539,7 @@ void main() {
 
         final result = await reader.read(
           PluginInstallationSource.git(
-            Uri.parse('https://example.invalid/repository.git'),
+            Directory('${temp.path}/repository').uri,
             ref: 'refs/heads/main',
             expectedCommit: _commit,
           ),
@@ -596,7 +608,7 @@ void main() {
 
         final result = await reader.read(
           PluginInstallationSource.git(
-            Uri.parse('https://example.invalid/repository.git'),
+            Directory('${temp.path}/repository').uri,
             ref: 'refs/heads/release',
             expectedCommit: _commit,
           ),
@@ -617,7 +629,7 @@ void main() {
     );
 
     test(
-      'SSH Git source is rejected before spawning or using private keys',
+      'remote HTTP(S) and SSH Git sources are unsupported before spawning',
       () async {
         final runner = _FakeProcessRunner();
         final reader = IoPluginSourceReader(
@@ -625,14 +637,25 @@ void main() {
           platformName: 'windows',
         );
 
-        final result = await reader.read(
-          PluginInstallationSource.git(
-            Uri.parse('ssh://git@example.invalid/repository.git'),
-          ),
-        );
+        for (final source in <String>[
+          'https://example.invalid/repository.git',
+          'http://example.invalid/repository.git',
+          'ssh://git@example.invalid/repository.git',
+          'git://example.invalid/repository.git',
+        ]) {
+          final result = await reader.read(
+            PluginInstallationSource.git(Uri.parse(source)),
+          );
 
-        expect(result.ok, isFalse);
-        expect(result.issue?.code, PluginInstallationIssueCode.invalidSource);
+          expect(result.ok, isFalse, reason: source);
+          expect(
+            result.issue?.code,
+            PluginInstallationIssueCode.gitUnsupported,
+            reason: source,
+          );
+          expect(result.issue?.message, contains('Remote Git'), reason: source);
+          expect(result.issue?.message, isNot(contains('example.invalid')));
+        }
         expect(runner.calls, isEmpty);
       },
     );
@@ -652,7 +675,7 @@ void main() {
 
       final result = await reader.read(
         PluginInstallationSource.git(
-          Uri.parse('https://example.invalid/repository.git'),
+          Directory('${temp.path}/repository').uri,
           ref: 'refs/heads/release',
           expectedCommit: _commit,
         ),
@@ -679,7 +702,7 @@ void main() {
 
       final result = await reader.read(
         PluginInstallationSource.git(
-          Uri.parse('https://example.invalid/repository.git'),
+          Directory('${temp.path}/repository').uri,
           expectedCommit: _commit,
         ),
       );
@@ -736,7 +759,7 @@ void main() {
 
         final result = await reader.read(
           PluginInstallationSource.git(
-            Uri.parse('https://example.invalid/repository.git'),
+            Directory('${temp.path}/repository').uri,
           ),
         );
 
@@ -760,9 +783,7 @@ void main() {
       );
 
       final result = await reader.read(
-        PluginInstallationSource.git(
-          Uri.parse('https://example.invalid/repository.git'),
-        ),
+        PluginInstallationSource.git(Directory('${temp.path}/repository').uri),
         cancellation: cancellation,
       );
 
@@ -982,7 +1003,7 @@ void main() {
         await request.response.close();
       });
       try {
-        final transport = IoPluginHttpTransport(maxRedirects: 1);
+        final transport = _loopbackTransport(maxRedirects: 1);
         final response = await transport.get(
           Uri.parse('http://127.0.0.1:${server.port}/start'),
           maxBytes: 3,
@@ -1003,7 +1024,7 @@ void main() {
         await request.response.close();
       });
       try {
-        final transport = IoPluginHttpTransport(maxRedirects: 0);
+        final transport = _loopbackTransport(maxRedirects: 0);
         await expectLater(
           transport.get(
             Uri.parse('http://127.0.0.1:${server.port}/start'),
@@ -1042,7 +1063,7 @@ void main() {
           await request.response.close();
         });
         try {
-          final transport = IoPluginHttpTransport();
+          final transport = _loopbackTransport();
           await expectLater(
             transport.get(
               Uri.parse('http://127.0.0.1:${server.port}/start'),
@@ -1079,7 +1100,7 @@ void main() {
         if (!requestSeen.isCompleted) requestSeen.complete();
       });
       final cancellation = PluginOperationCancellation();
-      final transport = IoPluginHttpTransport();
+      final transport = _loopbackTransport();
       try {
         final pending = transport.get(
           Uri.parse('http://127.0.0.1:${server.port}/suspended'),
@@ -1123,7 +1144,7 @@ void main() {
           await request.response.close();
         });
         try {
-          final transport = IoPluginHttpTransport();
+          final transport = _loopbackTransport();
           await expectLater(
             transport.get(
               Uri.parse('http://127.0.0.1:${server.port}/start'),
@@ -1159,7 +1180,7 @@ void main() {
         await request.response.close();
       });
       try {
-        final transport = IoPluginHttpTransport();
+        final transport = _loopbackTransport();
         await expectLater(
           transport.get(
             Uri.parse('http://127.0.0.1:${server.port}/large'),

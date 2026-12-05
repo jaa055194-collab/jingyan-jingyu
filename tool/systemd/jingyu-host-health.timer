@@ -1,0 +1,14 @@
+# 鲸言鲸语宿主巡检定时器（模板）。
+# 由 tool/install_host_linux.sh 渲染安装；默认启用。
+# 每 5 分钟检查一次；Persistent=true 使停机错过的检查在下次启动后补跑。
+[Unit]
+Description=Every-five-minutes Jingyu host health check
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+Persistent=true
+Unit=jingyu-host-health.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,32 @@
+# 鲸言鲸语宿主月度恢复演练 systemd 服务单元（模板）。
+#
+# 以 jingyu 用户运行，只读取 /var/backups/jingyu 中最新的加密包，把内容解到
+# StateDirectory 下按 UTC 命名的独立目录，并用 sqlite3 执行 PRAGMA integrity_check。
+# 绝不接触 /var/lib/jingyu-host 正式数据目录；口令通过 0600 EnvironmentFile 注入，
+# 不进入 argv。
+[Unit]
+Description=Jingyu host monthly restore drill
+After=jingyu-host.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@PREFIX@/apps/host
+EnvironmentFile=@BACKUP_ENV_FILE@
+Environment=HOME=@CACHE_DIR@
+Environment=JINGYU_DART=@DART@
+Environment=JINGYU_APP_DIR=@PREFIX@/apps/host
+Environment=JINGYU_BACKUP_DIR=@BACKUP_DIR@
+Environment=JINGYU_DRILL_ROOT=@DRILL_STATE_DIR@
+StateDirectory=jingyu-host-drill
+StateDirectoryMode=0700
+ExecStart=@PREFIX@/bin/jingyu-host-drill
+TimeoutStartSec=3600
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=@DRILL_STATE_DIR@ -@CACHE_DIR@

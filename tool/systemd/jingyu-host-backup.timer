@@ -1,7 +1,7 @@
 # 鲸言鲸语宿主加密备份定时器（模板）。
-# 由 tool/install_host_linux.sh 渲染安装，默认不启用。
-# 启用前先配置 root-only 口令文件 /etc/jingyu/host-backup.env 并手动跑一次
-# `sudo systemctl start jingyu-host-backup.service` 验证。
+# 由 tool/install_host_linux.sh 渲染安装；备份 timer 默认启用。
+# 安装前先配置 root-only 口令文件 /etc/jingyu/host-backup.env，安装后手动跑一次
+# `sudo systemctl start jingyu-host-backup.service` 验证首包。
 [Unit]
 Description=Nightly encrypted backup timer for Jingyu host
 

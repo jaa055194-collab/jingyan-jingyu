@@ -1,0 +1,14 @@
+# 鲸言鲸语宿主月度恢复演练定时器（模板）。
+# 由 tool/install_host_linux.sh 渲染安装；默认启用。
+# 每月 1 日 05:30（服务器本地时间）执行；Persistent=true 补跑停机期间错过的月份。
+[Unit]
+Description=Monthly Jingyu host restore drill
+
+[Timer]
+OnCalendar=*-*-01 05:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=jingyu-host-drill.service
+
+[Install]
+WantedBy=timers.target

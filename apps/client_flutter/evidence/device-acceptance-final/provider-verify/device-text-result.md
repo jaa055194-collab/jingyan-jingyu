@@ -1,7 +1,7 @@
 # device-text-result.md — 真机文本 API（S2 真实模型回复）验证记录
 
 - 时间：2026-12-02 19:27–19:42（Asia/Shanghai）
-- 设备：HUAWEI LIO-AN00 / Android 12，App 前台在线（`已连接`），全程静音（未播放任何声音、未改音量/DND）
+- 设备：HUAWEI <redacted-device> / Android 12，App 前台在线（`已连接`），全程静音（未播放任何声音、未改音量/DND）
 - 宿主：`http://127.0.0.1:18981` health ok；验收期间宿主于 19:26:59 重启（`logs/host-server.log`：`Voice runtime registered (provider: doubao)`）；`adb reverse tcp:18981` 在 19:27 发现丢失，已恢复（`UsbFfs tcp:18981 tcp:18981`）
 - 账号/会话：FinalQA ↔ AhJing canonical 1:1（`私聊`，已连接）；**未卸载/未重置 App**；验收前 canonical 会话已有 3 条消息（seq1 owner 测试句、seq2 AI `嗯……`、seq3 AI `你好，我是AhJing…` = 宿主侧 S2 测试的 136-token 回复）
 
