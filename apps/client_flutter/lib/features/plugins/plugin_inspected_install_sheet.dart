@@ -51,6 +51,7 @@ class InspectedPluginInstallSheet extends StatefulWidget {
 class _InspectedPluginInstallSheetState
     extends State<InspectedPluginInstallSheet> {
   var _saving = false;
+  var _unsignedAcknowledged = false;
   String? _error;
   bool _technicalOpen = false;
   late PluginPreparedInstallation _prepared = widget.prepared;
@@ -72,8 +73,12 @@ class _InspectedPluginInstallSheetState
         installed != null &&
         version != null &&
         comparePluginVersions(version, installed.version) <= 0;
-    final canConfirm = prepared.ok && !versionNotNewer && !_saving;
     final unsigned = signature?.status == PluginSignatureStatus.unsignedAllowed;
+    final canConfirm =
+        prepared.ok &&
+        !versionNotNewer &&
+        !_saving &&
+        (!unsigned || _unsignedAcknowledged);
     final action = isUpdate ? '更新' : '安装';
     final newPermissions = installed == null
         ? inspection.permissions
@@ -238,6 +243,22 @@ class _InspectedPluginInstallSheetState
                       ),
                   ],
                 ),
+              if (unsigned)
+                CheckboxListTile(
+                  key: const Key('plugin-unsigned-ack'),
+                  value: _unsignedAcknowledged,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(
+                          () => _unsignedAcknowledged = value ?? false,
+                        ),
+                  title: const Text('我已知晓发布者未验证，仍要安装'),
+                  subtitle: const Text(
+                    'sha256 只证明字节一致，不证明发布者身份；仅在你信任该来源时继续。',
+                  ),
+                ),
               if (_error != null)
                 PluginInstallFailure(
                   message: _error!,
@@ -331,7 +352,7 @@ class _SignatureEvidence extends StatelessWidget {
         ? '未签名：无法验证发布者'
         : '签名未通过，已阻止安装';
     final detail = verified
-        ? '可信 keyId ${_short(signature.keyId)} 已绑定插件 id、版本与整包 sha256。'
+        ? '可信 keyId ${signature.keyId ?? '未知'} 已绑定插件 id、版本与整包 sha256。'
         : unsigned
         ? 'sha256 仅证明字节一致性，不证明发布者身份。'
         : '状态：${pluginSignatureStatusLabel(signature.status)}。不会降级为未签名安装。';
@@ -367,9 +388,6 @@ class _SignatureEvidence extends StatelessWidget {
       ),
     );
   }
-
-  static String _short(String? value) =>
-      value == null ? '未知' : '${value.substring(0, 12)}…';
 }
 
 // ---------------------------------------------------------------------------

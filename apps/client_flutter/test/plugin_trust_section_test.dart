@@ -85,7 +85,7 @@ void main() {
     expect(find.byKey(const Key('plugin-trust-error')), findsNothing);
   });
 
-  testWidgets('显示可信公钥数、撤销数与要求签名状态', (tester) async {
+  testWidgets('显示可信公钥数、撤销数与远程/本地签名策略', (tester) async {
     final view = _FakeTrustView(
       trust: PluginTrustState(
         trustedPublicKeys: <List<int>>[
@@ -100,11 +100,12 @@ void main() {
 
     expect(find.textContaining('可信公钥 2 个'), findsOneWidget);
     expect(find.textContaining('撤销 keyId 1 个'), findsOneWidget);
-    expect(find.textContaining('要求签名：已开启'), findsOneWidget);
+    expect(find.textContaining('远程市场：始终要求发布者签名'), findsOneWidget);
+    expect(find.textContaining('本地导入：也要求签名'), findsOneWidget);
     expect(find.textContaining('尚未配置'), findsNothing);
   });
 
-  testWidgets('未强制签名时显示可选策略说明', (tester) async {
+  testWidgets('本地未强制签名时显示可选策略说明', (tester) async {
     final view = _FakeTrustView(
       trust: PluginTrustState(
         trustedPublicKeys: <List<int>>[_keyBytes('a' * 64)],
@@ -112,7 +113,7 @@ void main() {
     );
     await _pumpSection(tester, view);
 
-    expect(find.textContaining('要求签名：未开启'), findsOneWidget);
+    expect(find.textContaining('本地导入：允许明确未签名包'), findsOneWidget);
   });
 
   testWidgets('读取失败显示错误横幅并说明 .bak 恢复', (tester) async {

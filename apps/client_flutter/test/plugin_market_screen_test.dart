@@ -95,6 +95,9 @@ void main() {
     setUp(() async {
       rig = PluginTestRig(memory: true);
       await rig.initialize();
+      // W-7: these UI-flow fixtures use unsigned packages; explicitly opt out
+      // of remote signature enforcement for this test rig only.
+      rig.controller.configureTrust(trustedKeys: [], requireSignatures: false);
     });
 
     tearDown(() => rig.dispose());
@@ -151,6 +154,10 @@ void main() {
       );
       expect(find.text('安装插件'), findsOneWidget);
       expect(find.byKey(const Key('plugin-confirm-install')), findsOneWidget);
+      final unsignedAck = find.byKey(const Key('plugin-unsigned-ack'));
+      if (unsignedAck.evaluate().isNotEmpty) {
+        await _tapAndSettle(tester, unsignedAck);
+      }
       await _tapAndSettle(
         tester,
         find.byKey(const Key('plugin-confirm-install')),
