@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:material_ui/material_ui.dart' show CircularProgressIndicator;
 
 import 'runtime_auth_test.dart' show Fixture;
 
@@ -103,6 +104,27 @@ Future<void> _pumpFor(
   }
 }
 
+/// Waits for a real-event-loop HTTP effect without assuming a fixed frame
+/// budget; shard load can otherwise make the refresh request miss `_pumpFor`.
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int maxRounds = 100,
+  Duration step = const Duration(milliseconds: 10),
+}) async {
+  for (var i = 0; i < maxRounds; i++) {
+    if (condition()) break;
+    await tester.runAsync(() => Future<void>.delayed(step));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  // Let the response/finally path settle so the request timeout timer is
+  // cancelled before the widget tree is disposed.
+  for (var i = 0; i < 10; i++) {
+    await tester.runAsync(() => Future<void>.delayed(step));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
@@ -189,8 +211,20 @@ void main() {
       expect(find.byKey(const Key('moments-open-compose')), findsOneWidget);
 
       // The page is still wired to the host after the pass, not merely shown.
+      // The initial read may still be settling; a disabled refresh button would
+      // silently swallow the tap, so wait for the enabled state first.
+      await _pumpUntil(
+        tester,
+        () => find
+            .descendant(
+              of: find.byKey(const Key('moments-refresh')),
+              matching: find.byType(CircularProgressIndicator),
+            )
+            .evaluate()
+            .isEmpty,
+      );
       await tester.tap(find.byKey(const Key('moments-refresh')));
-      await _pumpFor(tester);
+      await _pumpUntil(tester, () => host.momentReads.length >= 2);
       expect(host.momentReads, hasLength(2));
     },
   );
