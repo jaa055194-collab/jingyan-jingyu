@@ -1,27 +1,11 @@
 name: Dart CI
 
-# 私有仓库（Free 计划）每月仅 2000 Actions 分钟，Windows runner 按 2 倍计费，
-# 因此精简触发以控制分钟消耗（不减少非草稿 PR 的完整验证）：
-# 1. 草稿 PR 不跑；转为 ready_for_review 时自动跑完整套件；
-# 2. 纯 Markdown / .gitignore 变更不触发（CI 不读取 .md 内容）；
-# 3. 合并进 main 后的 push 只跑轻量 Linux 验证（linux-host / client-analyze /
-#    client-plugins / client-android-web-assets），不再重复 Windows check、
-#    client-test 与 host-report：PR 的 merge ref 已跑过完整套件；需要对 main
-#    做完整复核时用 workflow_dispatch 手动触发；
-# 4. PR 与 main push 的同组旧运行可被新运行取代取消，避免重复计费。
+# 私有仓库的 GitHub 托管 Actions 当前受账户付款/支出限额限制，
+# 任务会在 runner 启动前失败。默认改用本地等效检查，不自动触发 push/PR 运行。
+# 本地入口：tool/check.ps1、tool/check_linux.sh，以及下方各 Flutter/Node job 的命令。
+# 保留 workflow_dispatch 作为结算恢复后的手动完整验证入口；所有 job 定义保持不变。
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - '.gitignore'
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - '**/*.md'
-      - '.gitignore'
-  # 允许维护者手动重跑（例如 GitHub Actions 事件中断后补跑）。
-  # 手动触发始终运行完整套件，可用于对 main 做完整验证。
+  # 结算恢复后，维护者可显式运行完整套件。
   workflow_dispatch:
 
 permissions:
