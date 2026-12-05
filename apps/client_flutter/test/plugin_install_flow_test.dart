@@ -22,6 +22,14 @@ Future<void> _pumpCenter(WidgetTester tester, PluginTestRig rig) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _ackUnsignedPackage(WidgetTester tester) async {
+  // W-7：本地未签名包必须先勾选「发布者未验证」，安装/更新按钮才可用。
+  final ack = find.byKey(const Key('plugin-unsigned-ack'));
+  await tester.ensureVisible(ack);
+  await tester.tap(ack);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -82,6 +90,7 @@ void main() {
       expect(find.text('低风险 · storage'), findsOneWidget);
       expect(find.byKey(const Key('plugin-confirm-install')), findsOneWidget);
 
+      await _ackUnsignedPackage(tester);
       await _tapAndSettle(
         tester,
         find.byKey(const Key('plugin-confirm-install')),
@@ -136,6 +145,7 @@ void main() {
       expect(find.text('发送消息'), findsOneWidget);
       expect(find.byKey(const Key('plugin-confirm-update')), findsOneWidget);
 
+      await _ackUnsignedPackage(tester);
       await _tapAndSettle(
         tester,
         find.byKey(const Key('plugin-confirm-update')),
@@ -156,6 +166,7 @@ void main() {
       rig.nextPick = pickedPackage(buildTestPluginPackage(version: '1.0.0'));
       await _pumpCenter(tester, rig);
       await _tapAndSettle(tester, find.byKey(const Key('plugin-import')));
+      await _ackUnsignedPackage(tester);
       expect(find.byKey(const Key('plugin-confirm-update')), findsOneWidget);
       expect(
         tester
@@ -218,6 +229,7 @@ void main() {
         buildTestPluginPackage(version: '1.0.0+build2'),
       );
       await _tapAndSettle(tester, find.byKey(const Key('plugin-import')));
+      await _ackUnsignedPackage(tester);
       expect(find.byKey(const Key('plugin-confirm-update')), findsOneWidget);
       final confirm = tester.widget<FilledButton>(
         find.byKey(const Key('plugin-confirm-update')),
