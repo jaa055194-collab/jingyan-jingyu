@@ -27,6 +27,16 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
   await tester.tap(finder);
   final description = finder.toString();
+  // W-7：未签名本地包安装/更新需先勾选「发布者未验证」确认，
+  // 否则确认按钮保持禁用，等待弹窗关闭会超时。
+  if (description.contains('plugin-confirm-')) {
+    final ack = find.byKey(const Key('plugin-unsigned-ack'));
+    if (ack.evaluate().isNotEmpty) {
+      await tester.ensureVisible(ack);
+      await tester.tap(ack);
+      await tester.pumpAndSettle();
+    }
+  }
   final sheet = find.byType(InspectedPluginInstallSheet);
   if (description.contains('plugin-import')) {
     await _waitFor(tester, () => sheet.evaluate().isNotEmpty);
