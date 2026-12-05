@@ -6,7 +6,7 @@ invite_source=host-data\invite.txt len=22 sha8=6d318bcc
 host_health={"status":"ok"}
 adb_devices=List of devices attached | <REDACTED-SERIAL>	device | 
 adb_reverse=UsbFfs tcp:18981 tcp:18981 | 
-model=LIO-AN00
+model=<redacted-device>
 android=12
 sdk=31
 abi=arm64-v8a

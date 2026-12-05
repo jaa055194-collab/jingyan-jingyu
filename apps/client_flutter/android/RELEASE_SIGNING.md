@@ -77,6 +77,48 @@ A release CI job therefore looks like:
 gradlew :app:verifyReleaseSigning :app:assembleRelease :app:verifyReleaseApkProvenance
 ```
 
-Wiring these invocations into `.github/workflows/ci.yml` is intentionally left
-to the CI owner (outside the A-05 code scope); the debug job only needs
-`verifyDebugSigning` added next to its existing `flutter build apk --debug`.
+## Protected Android release workflow
+
+`.github/workflows/android-release.yml` is the only release pipeline. It runs
+only on a pushed `v*` tag or an explicit `workflow_dispatch`, uses the GitHub
+**`production` environment** (configure required reviewers there before the
+first release), and has read-only repository permissions. No release secret is
+injected into pull-request CI; the debug job only needs `verifyDebugSigning`.
+
+Configure all four secrets in the `production` environment, never as repository
+secrets available to forks:
+
+| Secret | Purpose |
+| --- | --- |
+| `JINGYU_RELEASE_KEYSTORE_BASE64` | Base64 transport of the `.jks`, decoded by the workflow into `$RUNNER_TEMP/jingyu-release.jks` (mode 0600) |
+| `JINGYU_RELEASE_KEYSTORE_PASSWORD` | Keystore password |
+| `JINGYU_RELEASE_KEY_ALIAS` | Signing key alias |
+| `JINGYU_RELEASE_KEY_PASSWORD` | Signing key password |
+
+Base64 is only a transport encoding, not encryption. The workflow never prints
+the keystore or secret values, removes the temporary keystore and
+`keystore-public.txt` in an `if: always()` step, and fails before any build if a
+secret is empty or the base64 cannot be decoded.
+
+The release job runs, in order:
+
+1. `flutter pub get --enforce-lockfile`
+2. `:app:verifyReleaseSigning` (fails before an APK exists if configured signing
+   material is missing, cannot be opened, or release is not bound to
+   `releaseProtected`);
+3. `flutter build apk --release` and the existing
+   `:app:verifyReleaseApkProvenance` gate for the universal `app-release.apk`;
+4. `flutter build apk --release --split-per-abi`, then `apksigner verify
+   --print-certs` for every supported ABI APK. The workflow rejects
+   `CN=Android Debug`, compares each signer certificate's SHA-256 with the
+   protected keystore certificate, and writes `APK-PROVENANCE.txt` plus
+   `SHA256SUMS`;
+5. upload of Android APKs, `SHA256SUMS`, and `APK-PROVENANCE.txt` only
+   (30-day retention). No keystore, `key.properties`, Windows build, or signing
+   material is uploaded.
+
+Local dry runs still require the four build environment variables (`keytool`
+and Gradle read them). Do not use a production keystore on a developer machine
+without the same protected-environment controls. The workflow has only been
+validated statically in this workspace; the first real execution is on a tag or
+manual dispatch, followed by the manual fingerprint check in the runbook.

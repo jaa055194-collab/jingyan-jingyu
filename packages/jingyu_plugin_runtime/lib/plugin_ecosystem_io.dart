@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+import 'package:jingyu_net_guard/jingyu_net_guard.dart';
 
 import 'src/plugin_ecosystem_common.dart';
 import 'src/plugin_installation.dart';
@@ -303,14 +304,37 @@ final class IoPluginProcessRunner implements PluginProcessRunner {
   }
 }
 
-/// Bounded HTTP transport with manual, same-origin redirect handling.
+/// Bounded HTTP transport with SSRF validation, address pinning and manual,
+/// same-origin redirect handling. Every redirect hop is validated and resolved
+/// again before the next connection, so DNS rebinding cannot cross hops.
 ///
 /// Automatic decompression is disabled so SHA-256 pins apply to the exact
 /// downloaded representation. Each call owns and closes its [HttpClient].
 final class IoPluginHttpTransport implements PluginHttpTransport {
-  const IoPluginHttpTransport({this.maxRedirects = 3});
+  IoPluginHttpTransport({
+    this.maxRedirects = 3,
+    UrlChecker? checker,
+    PinnedConnector connector = const SocketPinnedConnector(),
+  }) : _checker = checker ?? UrlGuard().checkPinned,
+       _connector = connector;
 
   final int maxRedirects;
+  final UrlChecker _checker;
+  final PinnedConnector _connector;
+
+  Future<CheckedUrl> _check(String raw) async {
+    final checked = await _checker(raw);
+    final value = checked.valueOrNull;
+    if (checked.isErr || value == null || value.addresses.isEmpty) {
+      throw const PluginIoException(
+        PluginInstallationIssue(
+          PluginInstallationIssueCode.invalidSource,
+          'Remote URL failed network safety validation',
+        ),
+      );
+    }
+    return value;
+  }
 
   @override
   Future<PluginHttpResponse> get(
@@ -326,16 +350,51 @@ final class IoPluginHttpTransport implements PluginHttpTransport {
         ),
       );
     }
+    _throwIfCancelled(cancellation);
     _validateHttpUri(uri);
-    final client = HttpClient()..autoUncompress = false;
-    var current = uri;
+    final initial = await _check(uri.toString());
+    var current = initial.uri;
+    var pinned = initial.addresses.first;
+    _throwIfCancelled(cancellation);
+    final client = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..autoUncompress = false;
     var redirects = 0;
     var clientClosed = false;
+    ConnectionTask<Socket>? connection;
     void closeClient() {
       if (clientClosed) return;
       clientClosed = true;
       client.close(force: true);
     }
+
+    client.connectionFactory = (target, proxyHost, proxyPort) async {
+      if (clientClosed ||
+          target.host.toLowerCase() != current.host.toLowerCase() ||
+          target.port != current.port ||
+          target.scheme != current.scheme ||
+          proxyHost != null ||
+          proxyPort != null) {
+        throw const _PluginRequestRejected();
+      }
+      final task = await _connector.startConnect(
+        pinned,
+        current.port,
+        secureHost: current.scheme == 'https' ? current.host : null,
+      );
+      connection = task;
+      if (clientClosed) {
+        task.cancel();
+        unawaited(
+          task.socket.then<void>(
+            (socket) => socket.destroy(),
+            onError: (Object _, StackTrace _) {},
+          ),
+        );
+        throw const _PluginRequestRejected();
+      }
+      return task;
+    };
 
     final cancellationWatcher = Timer.periodic(
       const Duration(milliseconds: 10),
@@ -399,10 +458,16 @@ final class IoPluginHttpTransport implements PluginHttpTransport {
               ),
             );
           }
+          // Re-resolve and re-pin before every hop. The factory closure reads
+          // these updated values, so a hostname that changes DNS after the
+          // first response can never be connected.
+          final nextChecked = await _check(next.toString());
+          _throwIfCancelled(cancellation);
           redirects++;
           final subscription = response.listen(null);
           await subscription.cancel();
-          current = next;
+          current = nextChecked.uri;
+          pinned = nextChecked.addresses.first;
           continue;
         }
 
@@ -439,9 +504,14 @@ final class IoPluginHttpTransport implements PluginHttpTransport {
     } finally {
       clientClosed = true;
       cancellationWatcher.cancel();
+      connection?.cancel();
       client.close(force: true);
     }
   }
+}
+
+final class _PluginRequestRejected implements Exception {
+  const _PluginRequestRejected();
 }
 
 /// Filesystem, HTTP and Git implementation of [PluginSourceReader].
@@ -675,6 +745,14 @@ final class IoPluginSourceReader implements PluginSourceReader {
         ),
       );
     }
+    if (source.uri.scheme != 'file') {
+      throw const PluginIoException(
+        PluginInstallationIssue(
+          PluginInstallationIssueCode.gitUnsupported,
+          'Remote Git sources are unsupported; only local file Git is allowed',
+        ),
+      );
+    }
     _validateGitUri(source.uri);
     final expected = source.expectedCommit?.trim().toLowerCase();
     if (expected != null && !_commitPattern.hasMatch(expected)) {
@@ -709,8 +787,8 @@ final class IoPluginSourceReader implements PluginSourceReader {
 
     final temp = await Directory.systemTemp.createTemp('jingyu_plugin_git_');
     try {
-      // Shallow clone fetches the remote HEAD only. An explicit ref or a fixed
-      // expected commit is fetched into FETCH_HEAD; otherwise HEAD is used.
+      // Shallow clone reads the local repository HEAD only. An explicit ref or a
+      // fixed expected commit is fetched into FETCH_HEAD; otherwise HEAD is used.
       // A failed fetch is a clear Git failure; we never inspect unrelated HEAD.
       final revision = ref ?? expected ?? 'HEAD';
       final checkout = '${temp.path}${Platform.pathSeparator}repository';
@@ -942,12 +1020,11 @@ void _validateHttpUri(Uri uri) {
 }
 
 void _validateGitUri(Uri uri) {
-  const schemes = <String>{'http', 'https', 'file'};
-  if (!schemes.contains(uri.scheme) || uri.hasQuery || uri.hasFragment) {
+  if (uri.scheme != 'file' || uri.hasQuery || uri.hasFragment) {
     throw const PluginIoException(
       PluginInstallationIssue(
         PluginInstallationIssueCode.invalidSource,
-        'Git source must be an http(s) or file URI without query/fragment',
+        'Git source must be a local file URI without query/fragment',
       ),
     );
   }

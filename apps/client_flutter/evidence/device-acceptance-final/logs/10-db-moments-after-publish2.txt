@@ -1,5 +1,5 @@
-﻿DB=host.sqlite section=moments
+DB=host.sqlite section=moments
 -- moments (1)
-{"id":"q4XvR1f0nEPrW5lIk51ayOY7uN_Oc1MV","author_account_id":"Gyj8tMXy0n5KfKTZoHXjVw","visibility":"friends","body_len":71,"seq":1,"created_at":1796204859953}
+{"id":"<test-moment-1>","author_account_id":"<test-owner-account>","visibility":"friends","body_len":71,"seq":1,"created_at":1796204859953}
 -- moment_seq (1)
 {"id":"moment","next_seq":2}

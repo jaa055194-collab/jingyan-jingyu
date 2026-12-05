@@ -179,6 +179,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  jingyu_net_guard:
+    dependency: transitive
+    description:
+      path: "../../packages/jingyu_net_guard"
+      relative: true
+    source: path
+    version: "0.1.0"
   jingyu_plugin_runtime:
     dependency: "direct main"
     description:

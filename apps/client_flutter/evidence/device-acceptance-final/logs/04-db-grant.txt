@@ -1,7 +1,7 @@
-﻿DB=host.sqlite section=grants
+DB=host.sqlite section=grants
 -- owner_ai_direct_grants (1)
-{"owner_account_id":"Gyj8tMXy0n5KfKTZoHXjVw","ai_profile_id":"ai_1c5e2f3e4b949b29f3e363be1d92b07cd6546a43e77cabb5","ai_account_id":"bfrcg28pq8dH6YQdpgBX3Q","conversation_id":"N23greivn-Zgr2aXHjPVtkAs","enabled":1,"revision":1,"updated_at":1796203609763}
+{"owner_account_id":"<test-owner-account>","ai_profile_id":"<test-ai-profile>","ai_account_id":"<test-ai-account>","conversation_id":"<test-direct-conversation>","enabled":1,"revision":1,"updated_at":1796203609763}
 -- direct_conversations (1)
-{"id":"N23greivn-Zgr2aXHjPVtkAs","account_low":"Gyj8tMXy0n5KfKTZoHXjVw","account_high":"bfrcg28pq8dH6YQdpgBX3Q","created_at":1796203609763}
+{"id":"<test-direct-conversation>","account_low":"<test-owner-account>","account_high":"<test-ai-account>","created_at":1796203609763}
 -- social_conversations (0)
 -- social_members (0)

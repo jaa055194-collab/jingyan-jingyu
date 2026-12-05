@@ -1,0 +1,29 @@
+# 鲸言鲸语宿主巡检 systemd 服务单元（模板）。
+#
+# 由 tool/install_host_linux.sh 渲染安装，由 jingyu-host-health.timer 每 5 分钟调用。
+# 失败时 systemd 的 OnFailure 触发 jingyu-host-alert.service。
+# 脚本只读检查 host、健康接口、备份年龄与磁盘；不输出数据库内容或口令。
+[Unit]
+Description=Jingyu host health check
+After=jingyu-host.service
+OnFailure=jingyu-host-alert.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=JINGYU_HOST_UNIT=jingyu-host.service
+Environment=JINGYU_HEALTH_URL=http://127.0.0.1:@HOST_PORT@/api/v1/health
+Environment=JINGYU_BACKUP_DIR=@BACKUP_DIR@
+Environment=JINGYU_DATA_DIR=@DATA_DIR@
+Environment=JINGYU_BACKUP_MAX_AGE_SEC=93600
+Environment=JINGYU_DISK_MAX_PERCENT=90
+ExecStart=@PREFIX@/bin/jingyu-host-health
+TimeoutStartSec=30
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

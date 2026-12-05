@@ -57,7 +57,7 @@
 ## 6. 可选：音色/朗读页面截图（未点试听/朗读）
 
 - 路径：`device-voice-settings.png` / `.xml`
-- 页面：设置 → 音色工作台；显示本人 AI「AhJing · 账户 bfrcg28pq8dH6YQdpgBX3Q · 打开音色工作台」。
+- 页面：设置 → 音色工作台；显示本人 AI「AhJing · 账户 <test-ai-account> · 打开音色工作台」。
 - 本次截图层面**未见 豆包/Doubao 或"已配置"标记**（页面说明：按宿主实际能力显示，不把未配置说成可用；未进入 per-AI 工作台以免误触 A/B 试听/朗读）。宿主侧 `host-server.log` 显示 `Voice runtime registered (provider: doubao)`（host 级注册），客户端 per-AI voice 绑定状态未验证。
 - 全程未播放任何声音、未点「朗读」「试听」。
 

@@ -50,7 +50,7 @@
 | 设备 | `emulator-5554`（Android SDK emulator，`sdk_gphone64_x86_64`，`emu64xa`，transport_id 1） |
 | Android 版本 | Android 16（`ro.build.version.release=16`，SDK 36） |
 | 屏幕 | `Physical size: 1080x2400`，`Physical density: 420`（DPR 2.625，逻辑约 411×914） |
-| 真机 `2KE0220227003042`（LIO-AN00） | Phase A/证据阶段 `adb devices -l` 均不可见（`adb kill-server/start-server` 后多次复查），见 §7 |
+| 真机 `<redacted-serial>`（LIO-AN00） | Phase A/证据阶段 `adb devices -l` 均不可见（`adb kill-server/start-server` 后多次复查），见 §7 |
 | 基线 APK | `baseline-main\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk`，162,341,943 B，SHA-256 `9A7A723262B88E3AC26C943EA2741057A4F9D93EECF87B9F7F013C335C2613CB`（构建 348.9 s，`flutter build apk --debug --no-pub`） |
 | 候选 APK（最终，478a4ac-rebase `7f066cc`） | `repo\apps\client_flutter\build\app\outputs\flutter-apk\app-debug.apk`，**163,167,843 B，SHA-256 `AA7424F72A8F9688F6D6EA9FBFD573F2BD14227800115BEEB5234829D376D886`**（`flutter build apk --debug --no-pub`，Gradle assembleDebug 324.8 s）；已安装到模拟器并截图。历史：`043c5e0`-rebase `1c0aac8` 为 162,918,163 B / `B581C70C…`；pre-rebase `ded2284` 为 162,679,091 B / `181AA905…`。 |
 | 安装/启动命令 | `adb uninstall com.jingyu.client_flutter` → `adb install -t <apk>` → `adb shell am start -n com.jingyu.client_flutter/.MainActivity` |
@@ -148,7 +148,7 @@ after-only 驱动 `+1: All tests passed!`（41 s，16 张 PNG）。
 
 1. **Headless widget 渲染，不是真机/模拟器截图**。本目录的 390×844 PNG 全部来自 Flutter widget harness；
    不能当作真机验收，也不代表真实 Android 渲染逐像素一致（字体/合成器差异）。
-2. 真机 `2KE0220227003042`（LIO-AN00）在 Phase A 与证据捕获期间**未连接**（仅 `emulator-5554`）；
+2. 真机 `<redacted-serial>`（LIO-AN00）在 Phase A 与证据捕获期间**未连接**（仅 `emulator-5554`）；
    真机证据缺失，只有模拟器基线截图。若之后重连会补真机安装/启动截图。
 3. **候选 APK 模拟器冒烟只完成到「登录并进入群聊」**（rebase 后重跑同样如此）：登录后 App 显示「离线」
    （同步消息为空），群工具入口可点但诚实显示「宿主未连接，群工具需要在线使用。」；群工具六页/闪照打开/转写

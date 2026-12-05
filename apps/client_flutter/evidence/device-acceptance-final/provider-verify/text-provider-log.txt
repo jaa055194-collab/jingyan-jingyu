@@ -1,4 +1,4 @@
-owner=Gyj8tMXy0n5KfKTZoHXjVw ai=bfrcg28pq8dH6YQdpgBX3Q profile_ok=True conv_ok=True
+owner=<test-owner-account> ai=<test-ai-account> profile_ok=True conv_ok=True
 owner_login=200
 provider_create=200 id_present=True
 binding_chat=200
@@ -6,5 +6,5 @@ budget=200
 persona_initialize=200
 social_level=200
 send=200 messageAccepted=True
-owner_reply={"status": "completed", "sourceMessageId": "oLOrtpjLfOZx-BlqYPs7Dms7ndZnEAZT", "replyMessageId": "wNAvDRU6LruqvKULmrzNPIUwgU2HIhR_"}
+owner_reply={"status": "completed", "sourceMessageId": "<redacted-id>", "replyMessageId": "<redacted-id>"}
 SUMMARY {"provider_created": true, "binding_chat": "ok", "owner_reply_status": "completed", "failure_code": null, "reply_text": "你好，我是AhJing，一个温柔安静的AI助手，很高兴在这里陪你聊聊天。", "reply_source": "s2", "sync_message_count": 3, "recorded_tokens": "136"}

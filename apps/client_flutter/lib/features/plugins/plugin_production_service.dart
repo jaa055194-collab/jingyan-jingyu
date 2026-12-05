@@ -172,6 +172,7 @@ final class PluginProductionService {
   final PluginPackageStore? packageFiles;
   final PluginSourceReader? _sourceReader;
   final PluginHttpTransport? _httpTransport;
+  PluginHttpTransport? _guardedHttpTransport;
   PluginSignatureVerifier? _signatureVerifier;
   PluginMarketIndex? _index;
   PluginOperationCancellation? _remoteCancellation;
@@ -182,6 +183,10 @@ final class PluginProductionService {
   Uri? get remoteIndexUri => _remoteUri;
   Uri? _remoteUri;
   PluginSignatureVerifier get signatureVerifier => _verifier;
+
+  /// One guarded transport for both remote index reads and package downloads.
+  PluginHttpTransport get _transport =>
+      _httpTransport ?? (_guardedHttpTransport ??= IoPluginHttpTransport());
 
   set signatureVerifier(PluginSignatureVerifier value) {
     _signatureVerifier = value;
@@ -256,10 +261,7 @@ final class PluginProductionService {
         (_remoteEnabled ? _remoteCancellation : null) ??
         (PluginOperationCancellation()..cancel());
     final reader = _CapturingSourceReader(
-      _sourceReader ??
-          IoPluginSourceReader(
-            httpTransport: _httpTransport ?? IoPluginHttpTransport(),
-          ),
+      _sourceReader ?? IoPluginSourceReader(httpTransport: _transport),
     );
     final installer = _installer(reader, PluginInstallSource.market);
     final inspection = await installer.inspect(
@@ -309,7 +311,7 @@ final class PluginProductionService {
     _remoteCancellation = PluginOperationCancellation();
     _index = PluginMarketIndex(
       uri: uri,
-      transport: _httpTransport ?? IoPluginHttpTransport(),
+      transport: _transport,
       remoteEnabled: true,
       platform: platform,
     );
