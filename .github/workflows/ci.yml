@@ -10,15 +10,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
         with:
-          sdk: stable
+          sdk: '3.14.0'
       - name: Run package checks
         shell: pwsh
         run: pwsh -ExecutionPolicy Bypass -File tool/check.ps1
@@ -30,10 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
         with:
-          sdk: stable
+          sdk: '3.14.0'
       # apps/host 通过 sqlite3 Dart 包加载系统 libsqlite3；冒烟测试优先用 sqlite3 CLI 断言。
       - name: Ensure SQLite runtime
         shell: bash
@@ -51,3 +55,113 @@ jobs:
       - name: Run Linux package checks and host smoke test
         shell: bash
         run: bash tool/check_linux.sh
+
+  client-analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUB_CACHE: ${{ github.workspace }}/.pub-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ github.workspace }}/.pub-cache
+          key: pub-${{ hashFiles('**/pubspec.yaml', '**/pubspec.lock') }}
+          restore-keys: pub-
+      - name: Install client dependencies
+        working-directory: apps/client_flutter
+        run: flutter pub get --enforce-lockfile
+      - name: Analyze client
+        working-directory: apps/client_flutter
+        run: flutter analyze --no-pub
+
+  client-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PUB_CACHE: ${{ github.workspace }}/.pub-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ github.workspace }}/.pub-cache
+          key: pub-${{ hashFiles('**/pubspec.yaml', '**/pubspec.lock') }}
+          restore-keys: pub-
+      - name: Install client dependencies
+        working-directory: apps/client_flutter
+        run: flutter pub get --enforce-lockfile
+      - name: Flutter widget/API tests shard ${{ matrix.shard }}
+        working-directory: apps/client_flutter
+        run: |
+          mkdir -p reports coverage
+          flutter test --no-pub --total-shards=4 --shard-index=${{ matrix.shard }} --concurrency=2 --timeout=180s --reporter compact --file-reporter json:reports/shard-${{ matrix.shard }}.json --coverage --coverage-path=coverage/shard-${{ matrix.shard }}/lcov.info
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: client-shard-${{ matrix.shard }}-report
+          path: |
+            apps/client_flutter/reports/**
+            apps/client_flutter/coverage/**
+          if-no-files-found: error
+          retention-days: 7
+
+  client-plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [jingyu_llama_android, jingyu_street3d_android]
+    env:
+      PUB_CACHE: ${{ github.workspace }}/.pub-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ github.workspace }}/.pub-cache
+          key: pub-${{ hashFiles('**/pubspec.yaml', '**/pubspec.lock') }}
+          restore-keys: pub-
+      - name: Install plugin dependencies
+        working-directory: packages/${{ matrix.package }}
+        run: flutter pub get
+      - name: Analyze plugin
+        working-directory: packages/${{ matrix.package }}
+        run: flutter analyze --no-pub
+      - name: Test plugin
+        working-directory: packages/${{ matrix.package }}
+        run: |
+          mkdir -p reports
+          flutter test --no-pub --file-reporter json:reports/tests.json
+
+  client-android-web-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Test Android web assets and plugin SDK
+        run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs

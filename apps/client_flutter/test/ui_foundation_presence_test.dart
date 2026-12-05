@@ -204,7 +204,7 @@ void main() {
       });
 
       testWidgets('JyAvatar draws an initial, two discs for a group and the '
-          'orb for the AI', (WidgetTester tester) async {
+          'AI glyph for the companion', (WidgetTester tester) async {
         await tester.pumpWidget(
           _app(
             brightness,
@@ -227,9 +227,16 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const Key('ai')),
-            matching: find.byType(JyPresenceOrb),
+            matching: find.byIcon(Icons.smart_toy_outlined),
           ),
           findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('ai')),
+            matching: find.byType(JyPresenceOrb),
+          ),
+          findsNothing,
         );
         for (final String key in <String>['person', 'group', 'ai']) {
           expect(tester.getSize(find.byKey(Key(key))), const Size(44, 44));

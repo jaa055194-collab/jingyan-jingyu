@@ -5,6 +5,8 @@ import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai_config_finders.dart';
+
 const preferencesProfile = 'profile-a';
 const otherPreferencesProfile = 'profile-b';
 const preferencesRegister = '/api/v1/ai-profiles/register';
@@ -209,6 +211,16 @@ Future<void> tapPreference(
   bool settle = true,
 }) async {
   final finder = preferenceKey(key);
+  if (finder.evaluate().isEmpty) {
+    // The card sits below the fold in the current AI config layout. Scroll it
+    // into the lazy list before asserting, the way a user reaches it.
+    await tester.scrollUntilVisible(
+      finder,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
   expect(finder, findsOneWidget);
   await tester.ensureVisible(finder);
   await tester.pump();
@@ -252,7 +264,16 @@ Future<void> openPreferencesEditor(
   await tester.pumpAndSettle();
   await tester.tap(open);
   await tester.pumpAndSettle();
-  expect(find.text('档案：profile-a'), findsOneWidget);
+  expectSelectedProfile(tester, 'profile-a');
+}
+
+Future<void> revealPreferencesCard(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    preferenceKey('owner-reply-preferences-read'),
+    180,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
 }
 
 Future<void> choosePreferencesAi(WidgetTester tester, String ai) async {
