@@ -20,6 +20,7 @@ import '../../net/persona_history_api.dart';
 import '../../net/reply_policy_api.dart';
 import '../../net/skipped_messages_api.dart';
 import '../../ui/ui.dart';
+import 'ai_config_draft_store.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
 import 'owner_memory_notes_section.dart';
@@ -68,6 +69,7 @@ class AiConfigEditor extends StatefulWidget {
     this.androidDetails,
     this.session,
     this.ownedAiAccountIds = const <String>[],
+    this.drafts,
   });
 
   final AiConfigWriter? writer;
@@ -120,6 +122,10 @@ class AiConfigEditor extends StatefulWidget {
   final ({ShellViewModel model, bool Function() isCurrent})? session;
   final List<String> ownedAiAccountIds;
 
+  /// In-memory API-form drafts shared across route openings. Tests inject a
+  /// fresh store; production uses [AiConfigDraftStore.instance].
+  final AiConfigDraftStore? drafts;
+
   @override
   State<AiConfigEditor> createState() => _AiConfigEditorState();
 }
@@ -135,6 +141,10 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
   late final _pinnedAndroidDetails = widget.androidDetails;
   bool get _isAndroidDetails => _pinnedAndroidDetails != null;
   bool get _androidCanContactHost => _session?.model.online ?? true;
+  AiConfigDraftStore get _drafts =>
+      widget.drafts ?? AiConfigDraftStore.instance;
+  bool _connectionDirty = false;
+  bool _showExistingProvider = false;
 
   String? _selected;
   String? _profileId;
@@ -195,6 +205,56 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     _budgetCaps,
   ];
 
+  /// Only the connection fields participate in the cross-route draft. Persona
+  /// and budget forms stay route-local; binding fields keep their existing
+  /// reset rules because a copied model may belong to another provider.
+  Iterable<TextEditingController> get _connectionControllers => [
+    _provName,
+    _provBaseUrl,
+    _provApiKey,
+    _provCaps,
+    _provId,
+  ];
+
+  void _onConnectionChanged() {
+    _connectionDirty = true;
+    _saveConnectionDraft();
+  }
+
+  void _saveConnectionDraft() {
+    final account = _selected;
+    if (account == null || _sessionLost || !_connectionDirty) return;
+    _drafts.save(
+      account,
+      AiConfigConnectionDraft(
+        name: _provName.text,
+        baseUrl: _provBaseUrl.text,
+        apiKey: _provApiKey.text,
+        capabilities: _provCaps.text,
+        providerId: _provId.text,
+      ),
+    );
+  }
+
+  /// Restore this AI's unsaved connection fields, or the simple defaults when
+  /// it has no draft. Called for the initial AI and every explicit AI switch.
+  void _restoreConnectionDraft() {
+    final account = _selected;
+    final draft = account == null ? null : _drafts.read(account);
+    _provName.text = draft?.name ?? '';
+    _provBaseUrl.text = draft?.baseUrl ?? '';
+    _provApiKey.text = draft?.apiKey ?? '';
+    // Most people only need chat. Keeping the default visible means they can
+    // leave the capability field untouched instead of learning its syntax.
+    _provCaps.text = draft?.capabilities ?? 'chat';
+    _provId.text = draft?.providerId ?? '';
+    if (_bindProvider.text.isEmpty && _provId.text.isNotEmpty) {
+      // A previously created provider is the likely target of the next step.
+      _bindProvider.text = _provId.text;
+    }
+    _connectionDirty = false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -206,8 +266,12 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     }
     if (!_sessionMatches) {
       _invalidateSession();
-    } else if (!_isAndroidDetails && _selected != null) {
-      _resolve();
+    } else {
+      if (_selected != null) _restoreConnectionDraft();
+      for (final controller in _connectionControllers) {
+        controller.addListener(_onConnectionChanged);
+      }
+      if (!_isAndroidDetails && _selected != null) _resolve();
     }
   }
 
@@ -219,7 +283,11 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
 
   @override
   void dispose() {
+    _saveConnectionDraft();
     _session?.model.removeListener(_onSessionChanged);
+    for (final controller in _connectionControllers) {
+      controller.removeListener(_onConnectionChanged);
+    }
     for (final controller in _controllers) {
       controller.dispose();
     }
@@ -252,6 +320,10 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     _importError = null;
     _importing = false;
     _importGeneration++;
+    _connectionDirty = false;
+    // A lock, logout or account change must not leave another session's typed
+    // API address or key reachable from the next editor.
+    _drafts.clearAll();
     _resetCatalog();
     if (_isAndroidDetails) _clearAndroidDetails();
     for (final controller in _controllers) {
@@ -483,6 +555,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     if (!_checkSession() || _busy || account == null || account == _selected) {
       return;
     }
+    _saveConnectionDraft();
     setState(() {
       _selected = account;
       _status = null;
@@ -498,6 +571,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       _importError = null;
       _importGeneration++;
     });
+    // The API form belongs to one AI too: restore this AI's own unsaved values
+    // instead of carrying the previous account's address or key across.
+    _restoreConnectionDraft();
     _resolve();
   }
 
@@ -922,9 +998,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            '编辑入口会写入宿主配置：人格、Provider、聊天绑定与预算。'
-            'api_key 使用遮蔽输入，绝不回显或记录；Provider 结果只显示宿主掩码 key_mask。'
-            '未知/失败不会自动重试。',
+            '按两步填入每个 AI 的 API：① 填 API 地址与密钥，② 填模型 ID。'
+            '名称可留空，能力默认 chat。'
+            '未保存的填写会留在本机内存，切屏回来仍在；密钥不回显、不写日志。',
           ),
           const SizedBox(height: 12),
           if (widget.ownedAiAccountIds.isEmpty)
@@ -1119,58 +1195,98 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     final catalogModels = _catalogModels;
     return [
       _section(
-        '模型与连接',
+        '① 连接 API',
         [
-          _field('provider-name', _provName, '名称'),
-          _field('provider-base-url', _provBaseUrl, 'Base URL'),
+          _field(
+            'provider-base-url',
+            _provBaseUrl,
+            'API 地址（Base URL）',
+            hint: '例如 https://api.openai.com/v1',
+          ),
           _field(
             'provider-api-key',
             _provApiKey,
-            'API Key（遮蔽输入，仅提交给宿主）',
+            'API Key（遮蔽输入，只提交给宿主）',
             obscure: true,
           ),
-          _field('provider-capabilities', _provCaps, '能力（逗号分隔，如 chat）'),
-          _field('provider-id', _provId, '已有 Provider ID（更新时填）'),
+          _field('provider-name', _provName, '名称（可留空，默认使用域名）'),
+          _field(
+            'provider-capabilities',
+            _provCaps,
+            '能力（默认 chat，通常不用改）',
+            hint: '多个能力用英文逗号分隔，例如 chat,vision',
+          ),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              FilledButton(
+              FilledButton.icon(
                 key: const Key('provider-create'),
                 onPressed: !_ready
                     ? null
                     : () => _createProvider(profileGeneration),
-                child: const Text('新建 Provider'),
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('保存 API 设置'),
               ),
-              OutlinedButton(
-                key: const Key('provider-update'),
-                onPressed: !_ready
+              TextButton(
+                key: const Key('provider-existing-toggle'),
+                onPressed: _busy
                     ? null
-                    : () => _updateProvider(profileGeneration),
-                child: const Text('更新 Provider'),
+                    : () => setState(
+                        () => _showExistingProvider = !_showExistingProvider,
+                      ),
+                child: Text(_showExistingProvider ? '收起已有 API' : '已有 API？更新它'),
               ),
             ],
           ),
+          if (_showExistingProvider) ...[
+            const SizedBox(height: JySpace.sm),
+            _field(
+              'provider-id',
+              _provId,
+              '已有 Provider ID',
+              hint: '保存 API 设置后会自动填入',
+            ),
+            OutlinedButton(
+              key: const Key('provider-update'),
+              onPressed: !_ready
+                  ? null
+                  : () => _updateProvider(profileGeneration),
+              child: const Text('更新已有 API'),
+            ),
+          ],
           ?_groupStatus(_WriteGroup.provider),
+          if (_provId.text.trim().isNotEmpty)
+            Padding(
+              key: const Key('provider-next-step'),
+              padding: const EdgeInsets.only(top: JySpace.sm),
+              child: Text(
+                '下一步：在下方“② 绑定聊天模型”填写模型 ID，然后保存聊天绑定。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
         ],
         helpKey: 'help-provider',
         group: _WriteGroup.provider,
         help:
-            'api_key 只经遮蔽字段提交给宿主，绝不回显、不记录；'
-            '保存后宿主只返回掩码 key_mask（不是密钥），客户端不持有明文。',
+            '先填 API 地址和密钥；名称可留空，系统会用域名代替。'
+            '能力默认 chat，通常不用改。密钥只提交给宿主，保存后只显示掩码 key_mask。',
       ),
       _section(
-        '使用位置（聊天绑定）',
+        '② 绑定聊天模型',
         [
           _field(
             'binding-provider',
             _bindProvider,
-            'Provider ID',
+            'Provider ID（保存 API 设置后自动填入）',
             onChanged: _changeBindingProvider,
           ),
           _field(
             'binding-model',
             _bindModel,
             '模型 ID',
+            hint: '例如 gpt-4o-mini；可先读取已保存的模型目录',
             onChanged: _changeBindingModel,
           ),
           Align(
@@ -1185,7 +1301,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
                   ? null
                   : () => _loadCatalog(catalogGeneration),
               icon: const Icon(Icons.list_alt_outlined),
-              label: Text(_catalogLoading ? '读取模型目录中…' : '读取已保存 Provider 模型'),
+              label: Text(
+                _catalogLoading ? '读取模型目录中…' : '读取已保存 Provider 模型',
+              ),
             ),
           ),
           if (_catalogNotice != null)
@@ -1250,8 +1368,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
         helpKey: 'help-binding',
         group: _WriteGroup.binding,
         help:
-            '聊天绑定需要 Provider ID 与模型 ID同时提供；'
-            '绑定到 chat 能力后该 AI 才能用于对话，未绑定不代表可用。',
+            'Provider ID 会在保存 API 设置后自动填入，再填模型 ID 即可。'
+            '聊天绑定需要 Provider ID 与模型 ID 同时提供；绑定到 chat 能力后该 AI 才能用于对话，'
+            '未绑定不代表可用。',
       ),
       _section(
         '用量与预算',
@@ -1359,6 +1478,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     String label, {
     bool obscure = false,
     int lines = 1,
+    String? hint,
     ValueChanged<String>? onChanged,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
@@ -1368,24 +1488,46 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       obscureText: obscure,
       minLines: 1,
       maxLines: obscure ? 1 : lines,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: onChanged,
     ),
   );
 
+  String _providerName() {
+    final typed = _provName.text.trim();
+    if (typed.isNotEmpty) return typed;
+    final host = Uri.tryParse(_provBaseUrl.text.trim())?.host ?? '';
+    return host.isEmpty ? '我的 AI 服务' : host;
+  }
+
+  /// `chat` is the common path. Treat an untouched capability field as the
+  /// default instead of making users learn the channel names first.
+  Set<String> _capabilitiesForCreate() {
+    final caps = _caps(_provCaps.text);
+    return caps.isEmpty ? const <String>{'chat'} : caps;
+  }
+
   Future<void> _createProvider(int profileGeneration) => _run(
     group: _WriteGroup.provider,
     (writer) => writer.createProvider(
-      name: _provName.text.trim(),
+      name: _providerName(),
       baseUrl: _provBaseUrl.text.trim(),
       apiKey: _provApiKey.text,
-      capabilities: _caps(_provCaps.text),
+      capabilities: _capabilitiesForCreate(),
     ),
     'Provider 已保存',
     profileGeneration: profileGeneration,
     onSuccess: (result) {
-      _status = 'Provider 已保存：${result.name} · 掩码 ${result.keyMask}（不是密钥）';
+      _status =
+          'Provider 已保存：${result.name} · ID ${result.id} · '
+          '掩码 ${result.keyMask}（不是密钥）';
+      // The next step only needs the model id; carrying the provider id over
+      // removes the copy/paste step that made this form error-prone.
+      _provId.text = result.id;
+      _bindProvider.text = result.id;
       _provApiKey.clear();
+      _connectionDirty = true;
+      _saveConnectionDraft();
     },
   );
 
@@ -1405,7 +1547,11 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     'Provider 已更新（只显示掩码，不回显密钥）',
     profileGeneration: profileGeneration,
     modelMetadataMayChange: true,
-    onSuccess: (_) => _provApiKey.clear(),
+    onSuccess: (_) {
+      _provApiKey.clear();
+      _connectionDirty = true;
+      _saveConnectionDraft();
+    },
   );
 
   Future<void> _saveBudget(int profileGeneration) => _run(
