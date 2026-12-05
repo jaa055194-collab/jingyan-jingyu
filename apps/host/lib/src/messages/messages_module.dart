@@ -12,6 +12,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
+import '../runtime/single_flight_tick.dart';
 import 'attachments.dart';
 import 'accepted_message_observer.dart';
 import 'blind_index.dart';
@@ -98,6 +99,9 @@ class MessagesModule extends HostModule {
   final Clock clock;
   late HostServices _services;
   Timer? _deliveryTimer;
+  final SingleFlightTick _deliveryTick = SingleFlightTick(
+    'messages.deliverDue',
+  );
 
   /// 同步翻页上限：闪照被整页隐藏时最多继续向后取这么多页，避免一次请求
   /// 长时间占用；超过时如实返回 `hasMore:false`，绝不返回空页 + hasMore。
@@ -116,12 +120,8 @@ class MessagesModule extends HostModule {
   Future<void> start() async {
     final scheduled = _scheduled;
     if (scheduled == null) return;
-    _deliveryTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
-      try {
-        await scheduled.deliverDue();
-      } catch (_) {
-        // Delivery failures are retried on the next tick.
-      }
+    _deliveryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(_deliveryTick.run(scheduled.deliverDue));
     });
   }
 

@@ -14,6 +14,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../runtime/single_flight_tick.dart';
 import 'reports_models.dart';
 import 'reports_service.dart';
 
@@ -28,6 +29,9 @@ class ReportsModule extends HostModule {
   final Duration tickInterval;
   final bool enableTimer;
   Timer? _timer;
+  final SingleFlightTick _generationTick = SingleFlightTick(
+    'creative_reports.tick',
+  );
 
   @override
   String get name => 'creative_reports';
@@ -46,12 +50,8 @@ class ReportsModule extends HostModule {
   @override
   Future<void> start() async {
     if (!enableTimer) return;
-    _timer = Timer.periodic(tickInterval, (_) async {
-      try {
-        await service.tick();
-      } catch (_) {
-        // 单次 tick 失败在下一轮重试；不得让调度崩溃。
-      }
+    _timer = Timer.periodic(tickInterval, (_) {
+      unawaited(_generationTick.run(service.tick));
     });
   }
 
