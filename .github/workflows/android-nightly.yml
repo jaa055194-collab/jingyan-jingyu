@@ -1,9 +1,9 @@
 name: Android Nightly
 
 # Credential-free Android integration only; no real provider keys or user data.
-# GitHub 托管 Actions 当前受账户付款/支出限额限制，任务会在 runner 启动前失败。
-# 默认使用本地 Android 模拟器执行相同集成测试；保留结算恢复后的手动入口。
 on:
+  schedule:
+    - cron: '17 18 * * *' # 02:17 Asia/Shanghai
   workflow_dispatch:
 
 permissions:
