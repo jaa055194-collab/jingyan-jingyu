@@ -54,8 +54,8 @@ void main() {
     (t) async {
       await openGreetingSettings(t, runtime);
       await openGreetingEditor(t);
-      expect(greetingKey(read), findsOneWidget);
       await revealGreetingCard(t);
+      expect(greetingKey(read), findsOneWidget);
       expect(host.calls, [('POST', greetingRegister)]);
       await tapGreeting(t, read);
       expect(find.text('未授权规则问候'), findsOneWidget);

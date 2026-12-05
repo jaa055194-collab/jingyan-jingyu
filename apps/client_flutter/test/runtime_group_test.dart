@@ -55,7 +55,14 @@ void main() {
         return f.reply(r, {});
       }
       if (r.uri.path.endsWith('/sync')) {
-        return f.reply(r, {'messages': messages, 'hasMore': false});
+        final cursor =
+            int.tryParse(r.uri.queryParameters['afterSeq'] ?? '') ?? 0;
+        return f.reply(r, {
+          'messages': messages
+              .where((message) => (message['seq'] as int) > cursor)
+              .toList(),
+          'hasMore': false,
+        });
       }
       return f.reply(r, {
         'conversations': r.uri.path == Routes.conversations ? groups : [],

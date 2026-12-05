@@ -1,6 +1,7 @@
 .dart_tool/
 build/
 pubspec.lock
+!apps/**/pubspec.lock
 /data/
 *.db
 *.db-wal
