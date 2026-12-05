@@ -30,6 +30,10 @@ tool/check.ps1              全仓分析与测试
 powershell -ExecutionPolicy Bypass -File tool/check.ps1 # pub get + analyze + test
 ```
 
+## 许可
+
+本项目源码以 [MIT License](LICENSE) 授权（版权主体与许可选择由项目所有者确认；如需改用 Apache-2.0 等其它许可，请在合并前提出）。第三方组件保留各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；MIT 全文不替代第三方声明。
+
 ## 给实现模型
 
 先读 [docs/modules/README.md](docs/modules/README.md)，再读你领到的模块文件。不要改 `packages/*` 的框架接口。
