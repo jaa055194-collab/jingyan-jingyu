@@ -44,7 +44,7 @@
 
 ## 未完成 / 待真机验证
 
-- Android 外壳接入了导入后的临时预览与本机保存/映射/启用：`apps/client_flutter` 的原生平台视图用 `WebViewAssetLoader` 在 `https://appassets.androidplatform.net` 下提供本包的查看器文件与暂存/本机模型，查看器文件在构建时由 Gradle 复制进安装包。构建前没有运行 `tool/fetch_purismcore.ps1` 时，构建只告警，安装包里没有运行时，预览会报错。启用的形象暂不显示在聊天或世界场景中；查看器已支持 preload/swap/pause/resume 协议，但 Dart 侧切换协调器、句末门控与应用接线（D3c/D3d）尚未实现；VRM 回退未实现；Windows 客户端不再开发。
+- Android 外壳接入了导入后的临时预览与本机保存/映射/启用：`apps/client_flutter` 的原生平台视图用 `WebViewAssetLoader` 在 `https://appassets.androidplatform.net` 下提供本包的查看器文件与暂存/本机模型，查看器文件在构建时由 Gradle 复制进安装包。构建前没有运行 `tool/fetch_purismcore.ps1` 时，构建只告警，安装包里没有运行时，预览会报错。启用的形象暂不显示在聊天或世界场景中；查看器已支持 preload/swap/pause/resume 协议，但 Dart 侧切换协调器、句末门控与应用接线（D3c/D3d）尚未实现；VRM 回退未实现。
 - 动作、表情、物理与姿态的求值已接入查看器，但尚未用真实模型在真机上核对与 Cubism 参考实现的数值和视觉一致性；物理参数（重力/风力）使用运行默认值，不读取 model3 的提示值。
 - WebGL 适配器已提供骨架与基本绘制路径，但尚未做真实设备上的视觉、掩码/混合正确性、显存与帧率验证。
 - 纹理预算的 256 MiB 默认值、4/3 mipmap 估算与各设备 `MAX_TEXTURE_SIZE` 的实际取值都还没有在我们的 Android 设备上测量；缩小后的画质（直通 Alpha 缩放时的透明边缘）与逐张解码的加载时间也待真机检查。纹理与 model3/moc3 一样用 `fetch` 读取，必须来自同一个可 `fetch` 的来源（Chromium 的 `fetch` 不支持 `file://`）。

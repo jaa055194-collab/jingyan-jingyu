@@ -21,7 +21,7 @@
 final installer = PluginInstaller(
   manager: manager,
   reader: reader,
-  platform: 'windows',
+  platform: 'android',
 );
 
 final inspection = await installer.inspect(
@@ -88,7 +88,7 @@ final page = await market.search(
       "version": "1.2.0",
       "source": "packages/demo-1.2.0.jingyu-plugin",
       "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "platforms": ["android", "windows"],
+      "platforms": ["android"],
       "engines": {"jingyu": ">=0.1.0 <0.2.0"},
       "signature": {
         "schemaVersion": 1,

@@ -353,8 +353,7 @@ class _PluginDetailsScreenState extends State<PluginDetailsScreen> {
             Text(
               '说明：Android 已接入 WebView 页面插件运行；启用后可在本页运行页面。'
               '已声明的配置可在此生成表单并保存；启用后本页显示 Agent/MCP 激活状态。'
-              'Dart 运行行只支持宿主编译期预注册的受信任工厂，模型适配器暂不调用插件工具；'
-              'Windows 页面适配仍未接入。',
+              'Dart 运行行只支持宿主编译期预注册的受信任工厂，模型适配器暂不调用插件工具。',
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
           ],

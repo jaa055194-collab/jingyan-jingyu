@@ -42,7 +42,7 @@ void main() {
           'version': '1.2.0',
           'apiVersion': 1,
           'type': 'bundle',
-          'platforms': const ['android', 'windows'],
+          'platforms': const ['android'],
           'plugins': <Object?>[
             <String, Object?>{
               'id': 'jingyu.demo.config.main',

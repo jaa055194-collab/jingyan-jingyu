@@ -42,7 +42,7 @@ v3 插件方案把插件改为以 **bundle（zip 包）** 分发与安装：一�
 - **纯函数**：不读文件系统、不做网络、不抛给调用方以外的副作用；只对内存字节做校验。
 - 返回 `PluginPackageValidation { ok, manifest?, sha256Hex, issues }`；`issues` 逐条给出 `PluginPackageIssue { code, message, path? }`。
 - 非法/可疑情况只记 `PluginPackageIssue`（`ok = false`），不抛出未受控异常；清单解析失败也转为 `manifestInvalid` 类问题。
-- **不**在此处判定 `apiVersion` 兼容性 / 平台适用性 / `hostOnly`：这些是加载期语义，仍留给 `PluginHost.load`（关注点分离）。清单字段的「结构」仍由 `PluginManifest.fromJson` 严格保证（`apiVersion` 必为整数、`platforms` ⊆ {android,windows}、能力合法等）。
+- **不**在此处判定 `apiVersion` 兼容性 / 平台适用性 / `hostOnly`：这些是加载期语义，仍留给 `PluginHost.load`（关注点分离）。清单字段的「结构」仍由 `PluginManifest.fromJson` 严格保证（`apiVersion` 必为整数、`platforms` 为受支持平台枚举、能力合法等）。当前新包只交付 Android 平台声明；旧枚举的解析兼容不构成客户端交付承诺。
 
 这样：安装路径拿到 `ok == true` 且 `manifest` 后，再交给既有 `PluginHost.load` 完成加载期校验，既有接口零改动。
 

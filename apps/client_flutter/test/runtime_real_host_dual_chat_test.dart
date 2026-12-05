@@ -263,7 +263,7 @@ class _LocalClient {
         .setMockMethodCallHandler(NativePlatform.channel, (call) async {
           switch (call.method) {
             case 'initialize':
-              return {'platform': 'windows'};
+              return {'platform': 'test'};
             case 'getDataDirectory':
               return root;
             case 'readSession':

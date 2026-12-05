@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Android + Windows; no new dependency, snapshot schema, wire contract or visual change. Android device acceptance is handled separately.
+- Android client only; no new dependency, snapshot schema, wire contract or visual change. Android device acceptance is handled separately.
 - Preserve existing outbox IDs, FIFO, per-account/conversation isolation and ordinary enqueue/mention/plug-in behavior. Do not deduplicate by text.
 
 ## Review Focus

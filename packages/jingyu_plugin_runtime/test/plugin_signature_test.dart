@@ -196,7 +196,7 @@ void main() {
         final fixture = await _fixture();
         final failedLoad = loadPluginBundle(
           Uint8List.fromList(<int>[1, 2, 3]),
-          platform: 'windows',
+          platform: 'android',
         );
         final result =
             await _verifier(
@@ -471,12 +471,12 @@ Future<_Fixture> _fixture({
       'plugins': <Object?>[
         <String, Object?>{'runtime': 'declarative'},
       ],
-      'platforms': <Object?>['windows'],
+      'platforms': <Object?>['android'],
     },
     files: const <String, List<int>>{},
   );
   final packageBytes = Uint8List.fromList(built.bytes);
-  final loadResult = loadPluginBundle(packageBytes, platform: 'windows');
+  final loadResult = loadPluginBundle(packageBytes, platform: 'android');
   expect(loadResult.ok, isTrue, reason: loadResult.issues.join(', '));
   final signingKey = await Ed25519().newKeyPair();
   final trustedKey = await _trustedKey(signingKey);

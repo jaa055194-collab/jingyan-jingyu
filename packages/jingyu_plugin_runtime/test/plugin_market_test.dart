@@ -21,10 +21,11 @@ DateTime _fixedClock() => DateTime.utc(2026, 1, 2, 3, 4, 5);
 PrivatePluginMarket _newMarket({
   PrivatePluginMarketStore? store,
   DateTime Function()? clock,
+  String platform = 'android',
 }) {
   return PrivatePluginMarket(
     store: store ?? InMemoryPrivatePluginMarketStore(),
-    platform: 'windows',
+    platform: platform,
     clock: clock ?? _fixedClock,
   );
 }
@@ -56,7 +57,7 @@ BuiltPluginPackage _buildPackage({
   List<Object?> dependencies = const <Object?>[],
   Map<String, List<int>>? files,
   int apiVersion = 1,
-  List<String> platforms = const <String>['android', 'windows'],
+  List<String> platforms = const <String>['android'],
 }) {
   final entries =
       plugins ?? <Map<String, Object?>>[_entry(id: '$bundleId.plugin')];
@@ -94,7 +95,7 @@ PrivatePluginMarketEntry _sampleEntry({
     description: '用于演示',
     publisher: '鲸言鲸语',
     permissions: const <String>{'chat.send', 'storage'},
-    platforms: const <String>{'android', 'windows'},
+    platforms: const <String>{'android'},
   );
 }
 
@@ -148,7 +149,7 @@ void main() {
       expect(restored.description, entry.description);
       expect(restored.publisher, entry.publisher);
       expect(restored.permissions, <String>{'chat.send', 'storage'});
-      expect(restored.platforms, <String>{'android', 'windows'});
+      expect(restored.platforms, <String>{'android'});
       expect(restored.packageFileName, '${entry.sha256Hex}.jingyu-plugin');
     });
 
@@ -215,6 +216,16 @@ void main() {
 
     test('fromJson 拒绝坏版本号', () {
       final json = _jsonRoundtrip(_sampleEntry().toJson())..['version'] = '1.0';
+      expect(
+        () => PrivatePluginMarketEntry.fromJson(json),
+        throwsFormatException,
+      );
+    });
+
+    test('fromJson 拒绝 Windows 客户端平台', () {
+      final json = _jsonRoundtrip(_sampleEntry().toJson())
+        ..['platforms'] = <String>['android', 'windows'];
+
       expect(
         () => PrivatePluginMarketEntry.fromJson(json),
         throwsFormatException,
@@ -382,7 +393,7 @@ void main() {
       expect(preview.sha256Hex, package.sha256Hex);
       expect(preview.issues, isEmpty);
       expect(preview.permissions, <String>{'chat.send', 'storage'});
-      expect(preview.platforms, <String>{'android', 'windows'});
+      expect(preview.platforms, <String>{'android'});
       expect(market.entries, isEmpty);
     });
 
@@ -410,7 +421,7 @@ void main() {
       expect(preview.issues, hasLength(1));
       expect(preview.issues.single.code, PluginLoadIssueCode.dependencyUnmet);
       expect(preview.permissions, <String>{'model.invoke'});
-      expect(preview.platforms, <String>{'android', 'windows'});
+      expect(preview.platforms, <String>{'android'});
       expect(market.entries, isEmpty);
     });
 
@@ -431,7 +442,7 @@ void main() {
     });
 
     test('previewPackage 对平台不支持的包返回 ok=false', () {
-      final market = _newMarket();
+      final market = _newMarket(platform: 'windows');
       final package = _buildPackage(
         bundleId: _alpha,
         platforms: <String>['android'],
@@ -482,7 +493,7 @@ void main() {
       expect(entry.description, '第一个插件');
       expect(entry.publisher, '鲸言鲸语');
       expect(entry.permissions, <String>{'chat.send', 'storage'});
-      expect(entry.platforms, <String>{'android', 'windows'});
+      expect(entry.platforms, <String>{'android'});
       expect(entry.packageFileName, '${package.sha256Hex}.jingyu-plugin');
 
       expect(market.entries, hasLength(1));
@@ -518,16 +529,17 @@ void main() {
     });
 
     test('addPackage 拒绝平台不支持 / API 不匹配的包', () async {
-      final market = _newMarket();
+      final windowsMarket = _newMarket(platform: 'windows');
       final wrongPlatform = _buildPackage(
         bundleId: _alpha,
         platforms: <String>['android'],
       );
       expect(
-        (await market.addPackage(wrongPlatform.bytes)).issue!.code,
+        (await windowsMarket.addPackage(wrongPlatform.bytes)).issue!.code,
         PrivateMarketIssueCode.packageInvalid,
       );
 
+      final market = _newMarket();
       final wrongApi = _buildPackage(bundleId: _alpha, apiVersion: 2);
       expect(
         (await market.addPackage(wrongApi.bytes)).issue!.code,

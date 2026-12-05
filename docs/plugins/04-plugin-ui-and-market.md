@@ -16,7 +16,7 @@
 
 - **WebView 页面运行已接入（Android B1）**：插件详情页可在启用后运行 WebView 页面；宿主能力目前仅 `host` / `ui.chrome` / `storage`，且 storage 只在会话内有效。见 [06-webview-plugin-runtime.md](06-webview-plugin-runtime.md)。
 - **宿主 UI slot 与配置（Android B2）**：`ui.registerSlot` 已接入受限注册表与宿主锚点；配置 schema 会实际校验并生成原生表单，配置写入沿用管理器原子持久化。详见 [07-plugin-sdk-and-slots.md](07-plugin-sdk-and-slots.md)。
-- **仍未实现**：Windows WebView2 适配、Dart 运行行、Agent/Host 扩展、私有 Git/局域网市场、HMR、动态生成插件、真实签名。
+- **仍未实现**：Dart 运行动态加载、私有 Git/局域网市场、HMR、动态生成插件、真实签名。平台运行范围仅 Android。
 - **真机实测**：按本 ticket 明确跳过，由需求方最后统一提供真机；仓库内只保留模拟器/真机可复跑的集成测试。
 
 ## 2. 界面

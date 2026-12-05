@@ -62,9 +62,7 @@ final class _FakeMcpTransport implements McpTransport {
       case 'initialize':
         return <String, Object?>{
           'protocolVersion': mcpProtocolVersion,
-          'capabilities': <String, Object?>{
-            'tools': <String, Object?>{},
-          },
+          'capabilities': <String, Object?>{'tools': <String, Object?>{}},
           'serverInfo': <String, Object?>{'name': 'local', 'version': '1.0.0'},
         };
       case 'tools/list':
@@ -110,7 +108,7 @@ BuiltPluginPackage _dartAgentPackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': pluginApiVersion,
     'type': 'bundle',
-    'platforms': const <String>['android', 'windows'],
+    'platforms': const <String>['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.agent.main',
@@ -120,9 +118,7 @@ BuiltPluginPackage _dartAgentPackage() => buildPluginPackage(
       },
     ],
   },
-  files: <String, List<int>>{
-    'main.dart': utf8.encode('// 只作为入口声明，不会被求值或加载\n'),
-  },
+  files: <String, List<int>>{'main.dart': utf8.encode('// 只作为入口声明，不会被求值或加载\n')},
 );
 
 BuiltPluginPackage _mcpPackage() => buildPluginPackage(
@@ -132,7 +128,7 @@ BuiltPluginPackage _mcpPackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': pluginApiVersion,
     'type': 'bundle',
-    'platforms': const <String>['android', 'windows'],
+    'platforms': const <String>['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.mcp.server',
@@ -168,7 +164,7 @@ PluginHostExtension _agentExtension() => PluginHostExtension(
 );
 
 Set<String> _declaredPermissions(BuiltPluginPackage built) {
-  final loaded = loadPluginBundle(built.bytes, platform: 'windows');
+  final loaded = loadPluginBundle(built.bytes, platform: 'android');
   return <String>{
     for (final entry in loaded.bundle!.entries) ...entry.permissions,
   };
@@ -229,11 +225,11 @@ void main() {
       // 的边界（MCP 传输、信任存储、包字节与市场包仓储）换成内存实现。
       final manager = PluginManager(
         store: InMemoryPluginManagerStore(),
-        platform: 'windows',
+        platform: 'android',
       );
       final market = PrivatePluginMarket(
         store: InMemoryPrivatePluginMarketStore(),
-        platform: 'windows',
+        platform: 'android',
       );
       final marketRepository = InMemoryMarketPackageRepository();
       final packageFiles = InMemoryPluginPackageStore();
@@ -245,11 +241,11 @@ void main() {
         market: market,
         packages: marketRepository,
         packageFiles: packageFiles,
-        platform: 'windows',
+        platform: 'android',
         trustStore: trustStore,
         activationFactory: (onChanged) => PluginActivationService(
           manager: manager,
-          platform: 'windows',
+          platform: 'android',
           readPackage: packageFiles.readPackage,
           hostExtensionResolver: PluginHostExtensionCatalog(
             <String, PluginHostExtension>{
@@ -331,10 +327,10 @@ void main() {
       expect(mcpStatus, isNotNull);
       expect(mcpStatus!.state, PluginActivationState.active);
       expect(mcpStatus.toolCount, 1);
-      expect(
-        controller.agentTools.map((tool) => tool.name).toSet(),
-        <String>{'agent.echo', 'mcp__local__echo'},
-      );
+      expect(controller.agentTools.map((tool) => tool.name).toSet(), <String>{
+        'agent.echo',
+        'mcp__local__echo',
+      });
       expect(
         controller.installedBundle('jingyu.demo.weather')?.enabled,
         isFalse,

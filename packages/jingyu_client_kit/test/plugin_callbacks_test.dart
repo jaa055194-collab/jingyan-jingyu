@@ -28,7 +28,7 @@ void main() {
       final calls = <String>[];
       final host = PluginHost(
         environment: const PluginEnvironment(
-          platform: 'windows',
+          platform: 'android',
           isHostMachine: false,
         ),
         sendText: (_, _) async {},
@@ -74,7 +74,7 @@ void main() {
   test('missing host callbacks fail closed with unavailable result', () async {
     final host = PluginHost(
       environment: const PluginEnvironment(
-        platform: 'windows',
+        platform: 'android',
         isHostMachine: false,
       ),
       sendText: (_, _) async {},

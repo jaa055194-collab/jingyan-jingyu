@@ -13,8 +13,8 @@ packages/
   jingyu_client_kit/  客户端内核：插件契约与 PluginHost、Outbox、SyncCursor。依赖 core + protocol。
   jingyu_plugin_runtime/ 插件运行时内核：bundle 加载、安装管理器、沙箱策略与能力桥。依赖 core + protocol + client_kit；纯 Dart、无 Flutter 与 dart:io。
 apps/
-  host/               宿主服务（家中常驻 Windows 电脑）。按模块装配。
-  client_flutter/     Android + Windows 外壳（M11 创建），只做 UI 绑定，逻辑放 client_kit。
+  host/               宿主服务（家中常驻 Windows/Linux 电脑或服务器）。按模块装配。
+  client_flutter/     Android 外壳（M11 创建），只做 UI 绑定，逻辑放 client_kit。
 docs/
   architecture/       本目录：分层、数据、安全、需求口径。
   modules/            逐模块编写指令（M01…）。实现模型按这些文件干活。
@@ -29,7 +29,7 @@ core  ←  protocol  ←  host_kit  ←  apps/host
 ```
 
 - `core` 不得 import 任何其他包，也不得 import `dart:io`。
-- `protocol` 不得 import `dart:io`，保证双端可用。
+- `protocol` 不得 import `dart:io`，保证客户端与宿主均可复用。
 - `host_kit` 不得 import `dart:io`：模块路由必须能在纯单元测试里调用。`dart:io` 只出现在 `apps/host/lib/src/http_server.dart` 与具体存储/网络适配器里。
 - `client_kit` 不得 import Flutter。凡是能脱离 UI 测试的逻辑都放这里。
 - `apps/host` 内的模块之间**不得互相 import 实现文件**。跨模块调用只能通过 `HostServices` 登记的抽象接口。

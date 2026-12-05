@@ -17,7 +17,7 @@
 
 ### 1.2 明确未实现（不得当作完整插件系统或 M11 验收）
 
-- **Windows WebView2 平台适配器**：Android 页面宿主已接入；Windows 端仍缺窗口宿主与同等的导航/下载/文件访问/设备权限拦截。
+- **平台边界**：页面运行只交付 Android 适配器；其他客户端平台不属于当前范围或待办。
 - **全量 DSH 槽位与消息卡片**：B2 实现 07 文档列出的六个宿主锚点；本批另接 host-only 动态消息卡片，未实现 WebView 正文桥或全量 DSH 槽位。
 - **远程市场、安装源扩展、HMR 与动态生成插件**：本批接入 HTTP 索引和真实安装链；私有 Git/tarball 的可见 UI、HMR 和“生成 → 确认 → 运行 → 回滚”仍未实现。
 - **公开 npm SDK**：已提供仓库内零依赖 JS SDK / 类型 / 示例与本地 check/pack；不发布 npm、不访问 registry。
@@ -26,9 +26,9 @@
 
 ### 1.3 残余风险（如实记录）
 
-- **WebView 引擎 0day**：CSP、origin 隔离、禁网与导航约束只能降低风险，无法防御 WebView 内核漏洞；Android 适配器已按 §5.1 加固，Windows 尚未接入。
+- **WebView 引擎 0day**：CSP、origin 隔离、禁网与导航约束只能降低风险，无法防御 WebView 内核漏洞；Android 适配器已按 §5.1 加固。
 - **宿主 Dart 插件 = 信任其代码**：`runtime: dart` 在宿主进程内运行，拥有全能力；本切片只做声明级校验，不能把“通过加载检查”当作安全背书。
-- **策略与执行分离**：Android 平台视图已落实当前开关，但 Windows 仍未落实；跨端“插件已安全隔离”的对外表述仍不成立。
+- **策略与执行分离**：Android 平台视图已落实当前开关；单元/widget 测试仍不能替代 Android 真机上的隔离验证。
 - **`network: host-gateway` 不等于直连**：它表示出站仍须经宿主网关（如 `UrlGuard`），本切片不实现网关，也不扩大任何网络访问范围。
 - **持久化由外层负责**：`PluginManagerStore` 只定义接口；落盘加密、备份、损坏恢复与多进程并发由平台外壳实现。
 - **包完整性不等于来源可信**：sha256 可被篡改者连同包一起替换；可选签名的验证留待后续。
@@ -206,8 +206,8 @@ import 'dart:typed_data';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
 Future<void> runPlugin(Uint8List packageBytes) async {
-  // 1) 加载：字节 → 运行期描述（平台由外壳传入，这里以 windows 为例）。
-  final loaded = loadPluginBundle(packageBytes, platform: 'windows');
+  // 1) 加载：字节 → 运行期描述（当前交付 Android）。
+  final loaded = loadPluginBundle(packageBytes, platform: 'android');
   if (!loaded.ok) {
     for (final issue in loaded.issues) {
       // ignore: avoid_print
@@ -219,7 +219,7 @@ Future<void> runPlugin(Uint8List packageBytes) async {
   // 2) 管理器：安装（权限必须预先由用户确认）。
   final manager = PluginManager(
     store: InMemoryPluginManagerStore(),
-    platform: 'windows',
+    platform: 'android',
   );
   await manager.restore();
   final installed = await manager.install(
@@ -293,7 +293,7 @@ dart analyze --fatal-infos
 dart test
 ```
 
-本切片的测试是**纯 Dart 单元测试**：使用 fake channel / fake gateway / 内存存储，不证明真实 WebView、真实文件 IO、真实签名或双端平台行为。
+本切片的测试是**纯 Dart 单元测试**：使用 fake channel / fake gateway / 内存存储，不证明真实 WebView、真实文件 IO、真实签名或 Android 真机行为。
 
 ## 8. 与 v3 方案阶段 1 的对应关系
 
@@ -306,10 +306,10 @@ dart test
 | SDK 类型 / `@jingyu/plugin-sdk` | 未实现；当前只有 Dart 侧方法目录常量。 |
 | 单测 | 见 §7。 |
 
-阶段 1 之外，管理器状态机（阶段 4/6 前置）与沙箱策略/能力桥（阶段 3 前置）已提前实现；本切片还接入了 Android 页面宿主，但真实 Slot 渲染（阶段 2）、Windows WebView2（阶段 3）、HMR（阶段 4）、私有 Git/局域网市场（阶段 5）、动态生成（阶段 6）仍未开始。页面宿主沿用既有沙箱会话，但不等于完整 M11 验收或 v3 全部阶段完成。
+阶段 1 之外，管理器状态机（阶段 4/6 前置）与沙箱策略/能力桥（阶段 3 前置）已提前实现；本切片还接入了 Android 页面宿主，但真实 Slot 渲染（阶段 2）、HMR（阶段 4）、私有 Git/局域网市场（阶段 5）、动态生成（阶段 6）仍需按各自批次验收。页面宿主沿用既有沙箱会话，但不等于完整 M11 验收或 v3 全部阶段完成。
 
 ## 9. 验证口径与残余缺口
 
 - 验证命令：各包 `dart pub get && dart analyze --fatal-infos && dart test`；仓库级检查由 `tool/check.ps1` 统一执行（Lead 集成时复核）。
-- 通过单元测试只能证明纯 Dart 逻辑与策略数据正确；Android 页面适配器必须另跑 `integration_test/plugin_page_android_test.dart` 才能证明真实 WebView 加载和桥往返。Windows 隔离、签名、完整 slot 渲染和插件生态仍未验证。
-- Windows 接入时必须逐项落实 §5.1 的平台约束；Android 已有页面级证据，但“所有插件能力已安全隔离”的表述仍不成立。
+- 通过单元测试只能证明纯 Dart 逻辑与策略数据正确；Android 页面适配器必须另跑 `integration_test/plugin_page_android_test.dart` 才能证明真实 WebView 加载和桥往返。签名、完整 slot 渲染和插件生态仍需逐项验收。
+- Android 适配器必须逐项落实 §5.1 的平台约束；已有页面级证据不等于“所有插件能力已安全隔离”。

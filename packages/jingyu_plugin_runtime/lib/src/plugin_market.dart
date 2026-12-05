@@ -75,6 +75,8 @@ class PrivatePluginMarketEntry {
   final String? description;
   final String? publisher;
   final Set<String> permissions;
+
+  /// 客户端目标平台；只允许 `android`（空集合用于旧的可选快照字段）。
   final Set<String> platforms;
 
   /// 市场包文件名：`<sha256Hex>.jingyu-plugin`。
@@ -144,6 +146,9 @@ class PrivatePluginMarketEntry {
     final publisher = _optionalString(json, 'publisher');
     final permissions = _stringSet(json['permissions'], 'permissions');
     final platforms = _stringSet(json['platforms'], 'platforms');
+    if (platforms.any((platform) => platform != 'android')) {
+      throw const FormatException('platforms 只允许 android');
+    }
 
     return PrivatePluginMarketEntry(
       bundleId: bundleId,

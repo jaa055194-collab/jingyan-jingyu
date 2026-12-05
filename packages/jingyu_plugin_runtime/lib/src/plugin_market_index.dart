@@ -702,7 +702,7 @@ final class PluginMarketIndex {
       '$basePath.platforms',
       pageUri,
       maximum: _limits.maxPlatforms,
-      allowed: const <String>{'android', 'windows'},
+      allowed: const <String>{'android'},
       required: true,
     );
     final permissions = _stringSet(

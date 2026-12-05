@@ -22,7 +22,7 @@ Future<void> main(List<String> args) async {
     final platform = args[0] == 'check'
         ? (args.length == 3 ? args[2] : 'android')
         : (args.length == 4 ? args[3] : 'android');
-    if (platform != 'android' && platform != 'windows') {
+    if (platform != 'android') {
       throw FormatException('未知平台：$platform');
     }
     final output = args[0] == 'pack' ? File(args[2]).absolute : null;

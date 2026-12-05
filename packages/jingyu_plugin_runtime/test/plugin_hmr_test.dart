@@ -46,7 +46,7 @@ BuiltPluginPackage _package({
       'type': 'bundle',
       'plugins': <Object?>[entry],
       'dependencies': dependencies,
-      'platforms': <String>['android', 'windows'],
+      'platforms': <String>['android'],
     },
     files: <String, List<int>>{
       path: utf8.encode(contents),

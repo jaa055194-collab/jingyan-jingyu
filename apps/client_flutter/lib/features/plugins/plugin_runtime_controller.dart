@@ -88,7 +88,7 @@ class PluginRuntimeController {
     _operationLock = lock;
   }
 
-  /// 当前平台是否具备页面运行适配器（Android 已接入；Windows 待接）。
+  /// 当前运行环境是否具备 Android 页面适配器。
   final bool supported;
 
   PluginLaunchResult _failure(PluginLaunchProblem code, String message) =>

@@ -97,9 +97,9 @@ dart run tool/voice_smoke.dart --data-dir $data
 
 成功时输出 JSON：`tts.audioBytes`/`tts.wav=true`/`tts.sha256` 与 `asr.transcript`（对同一段 WAV 回读文本），且 `"silent": true`。退出码 0 成功、2 未配置、1 厂商调用失败。该命令会消耗极少量厂商额度，只发送固定测试句。
 
-4. 启动宿主后应打印 `Voice runtime registered (provider: doubao)`（未配置时为 `TTS unavailable until configured`）。登录客户端后，`GET /api/v1/voice/vendor-status` 返回 `{provider:"doubao", ttsConfigured:true, asrConfigured:true, defaultSpeakerConfigured:true}`；本人 AI 私聊里 AI 的文字消息会出现“朗读”按钮（仅 Android 客户端；Windows 暂不播放音频）。
+4. 启动宿主后应打印 `Voice runtime registered (provider: doubao)`（未配置时为 `TTS unavailable until configured`）。登录客户端后，`GET /api/v1/voice/vendor-status` 返回 `{provider:"doubao", ttsConfigured:true, asrConfigured:true, defaultSpeakerConfigured:true}`；本人 AI 私聊里 AI 的文字消息在 Android 客户端会出现“朗读”按钮。
 
-**边界（本切片未做，不应当作已验收）**：通话音视频管线（VAD/流式 ASR/视觉/打断/TTS 队列）、群语音房、音色创建工作台与上传试听、到期保活、转写接口的账号级配额/限流、Windows 朗读播放与真机音频输出。转写路由只要求登录 + 单次 ≤2 MiB/≤60s，无账号级配额，请勿对公网暴露宿主（本就应仅环回/tailnet）。
+**边界（本切片未做，不应当作已验收）**：通话音视频管线（VAD/流式 ASR/视觉/打断/TTS 队列）、群语音房、音色创建工作台与上传试听、到期保活、转写接口的账号级配额/限流与 Android 真机音频输出。转写路由只要求登录 + 单次 ≤2 MiB/≤60s，无账号级配额，请勿对公网暴露宿主（本就应仅环回/tailnet）。
 
 ## 5. 可选：本机小模型（预判后端）
 

@@ -20,6 +20,7 @@ PluginManifest _m(
   Set<PluginCapability> caps = const {},
   int api = pluginApiVersion,
   bool hostOnly = false,
+  Set<String>? platforms,
 }) => PluginManifest(
   id: id,
   name: id,
@@ -27,6 +28,7 @@ PluginManifest _m(
   apiVersion: api,
   capabilities: caps,
   hostOnly: hostOnly,
+  platforms: platforms ?? const {'android'},
 );
 
 void main() {
@@ -38,7 +40,7 @@ void main() {
         'version': '0.1.0',
         'apiVersion': 1,
         'capabilities': ['roomScene', 'modelInvoke'],
-        'platforms': ['windows'],
+        'platforms': ['android'],
         'license': 'MIT',
         'assetCredits': ['dsh-pet CC BY-NC-SA 4.0'],
       });
@@ -46,7 +48,38 @@ void main() {
         PluginCapability.roomScene,
         PluginCapability.modelInvoke,
       });
-      expect(m.platforms, {'windows'});
+      expect(m.platforms, {'android'});
+    });
+
+    test('未声明 platforms 时默认只支持 Android', () {
+      const constructed = PluginManifest(
+        id: 'a.b',
+        name: 'x',
+        version: '1.0.0',
+        apiVersion: 1,
+      );
+      final parsed = PluginManifest.fromJson({
+        'id': 'a.b',
+        'name': 'x',
+        'version': '1.0.0',
+        'apiVersion': 1,
+      });
+
+      expect(constructed.platforms, {'android'});
+      expect(parsed.platforms, {'android'});
+    });
+
+    test('显式 windows 客户端平台被拒绝', () {
+      expect(
+        () => PluginManifest.fromJson({
+          'id': 'a.b',
+          'name': 'x',
+          'version': '1.0.0',
+          'apiVersion': 1,
+          'platforms': ['windows'],
+        }),
+        throwsFormatException,
+      );
     });
 
     test('拒绝非法 id、版本、能力与平台', () {
@@ -139,6 +172,18 @@ void main() {
         isFalse,
       );
       expect(host.errors.map((e) => e.pluginId), ['x.old', 'x.live2d']);
+    });
+
+    test('直接构造的 manifest 也不能声明 Windows 客户端目标', () async {
+      final ok = await host.load(
+        _Plugin(
+          _m('x.windows', platforms: {'android', 'windows'}),
+          (_) {},
+        ),
+      );
+
+      expect(ok, isFalse);
+      expect(host.activeIds, isEmpty);
     });
 
     test('斜杠指令按绑定能力显示并可执行', () async {
