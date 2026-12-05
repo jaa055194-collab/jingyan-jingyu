@@ -32,7 +32,12 @@ Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
     await _waitFor(tester, () => sheet.evaluate().isNotEmpty);
   } else if (description.contains('plugin-confirm-') ||
       description.contains('plugin-cancel-install')) {
-    await _waitFor(tester, () => sheet.evaluate().isEmpty);
+    // 以实际安装成功提示或弹窗关闭作为完成信号，避免 CI 上仅等待弹窗退出动画。
+    await _waitFor(
+      tester,
+      () => sheet.evaluate().isEmpty ||
+          find.textContaining('已保存插件').evaluate().isNotEmpty,
+    );
   } else {
     await tester.pumpAndSettle();
   }
