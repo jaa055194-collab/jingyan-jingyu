@@ -129,7 +129,7 @@ Android 不支持本批 stdio 进程适配器时明确返回不支持。stdio �
 - 没有修改旧 `PluginManager`、安装器、沙箱或 Flutter controller；生产装配需要显式使用本批锁与生命周期适配器。
 - MCP 配置的语义检查在激活边界执行；既有安装/CLI 若不调用本模块，不会提前理解 `mcp.json`。
 - 不含 OAuth、旧版 HTTP+SSE fallback、GET listener/resumability、resources/prompts、服务器主动 sampling/elicitation/roots。
-- 不含动态 Dart 执行、动态包更新回滚、插件签名、Windows WebView2、公网 MCP 互操作或 Android 全离线设备验收。
+- 不含动态 Dart 执行、动态包更新回滚、插件签名、公网 MCP 互操作或 Android 全离线设备验收；平台运行范围仅 Android。
 
 ## 7. 验证
 

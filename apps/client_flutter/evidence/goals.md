@@ -54,7 +54,7 @@ Before 仅 `CAPTURE_MODE=before CAPTURE_STAGE=settings`；After 依次跑 `setti
 
 ## 诚实局限
 
-- 这是 Flutter widget harness + fixture `HostConnection` 的渲染，不是真实宿主机/Android/Windows 设备验收，也不是无障碍或视觉签收。
+- 这是 Flutter widget harness + fixture `HostConnection` 的渲染，不是真实宿主机/Android 设备验收，也不是无障碍或视觉签收。
 - fixture 返回的是固定合成数据（checkDay `2026-11-29`、两条目标），打卡的「宿主回执」由 fixture 伪造；真实 SQLite+AES 与真实认证路由的正反边界由宿主测试覆盖（`apps/host/test/goals_service_test.dart`、`goals_routes_test.dart`），但本证据没有跑真实宿主机 E2E。
 - 创建 sheet 截图中的 `UTC+08:00` 来自运行机器当前本地偏移；宿主只接受显式偏移，跨时区旅行不重算，这是本片记录的产品缺口。
 - 本片无 AI 教练提醒、模型周复盘、目标拆解到日程、系统通知、weekly/custom 目标；UI 与文档都按缺口如实标注，截图中不可见的部分不代表已实现。

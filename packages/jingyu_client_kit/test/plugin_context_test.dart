@@ -24,7 +24,7 @@ void main() {
   setUp(() {
     host = PluginHost(
       environment: const PluginEnvironment(
-        platform: 'windows',
+        platform: 'android',
         isHostMachine: false,
       ),
       sendText: (_, _) async {},

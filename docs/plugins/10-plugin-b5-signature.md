@@ -106,7 +106,7 @@ if (!inspection.ok || inspection.signature?.isPublisherVerified != true) {
 - envelope 没有 timestamps/nonces，因此不提供 freshness 抗重放；freshness 属于调用方分发策略。
 - 不宣称签名包在所有运行路径都可信：Dart Host 工厂、MCP 进程等既有能力边界不变。
 - 没有实现动态包生成流水线或 HMR；没有 Android 真机验收。
-- 用户于 2026-12-01 明确“没有 Windows 端了，Windows 只承担服务器”，因此本批不实现 Windows 客户端 WebView2/插件页适配，也不把 Windows 客户端列为待交付缺口。
+- 插件运行与验收平台仅 Android；Windows/Linux 只承担宿主服务器，不再设置桌面插件页适配项。
 
 ## 6. 验证
 

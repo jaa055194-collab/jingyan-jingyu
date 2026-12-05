@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../features/inbox/foreground_message_activity.dart';
 import '../features/profile/profile_preferences.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
@@ -28,12 +27,9 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get online;
   String? get error;
 
-  /// Optional live UI signal, never notification history or an OS capability.
-  ForegroundMessageActivity? get foregroundMessageActivity => null;
-
   /// Tells the runtime whether the chat surface is actually on screen. The
   /// foreground low-latency read runs only for a visible chat; otherwise the
-  /// periodic full refresh owns delivery and foreground notifications.
+  /// periodic full refresh owns delivery.
   void setChatVisible(bool visible) {}
 
   // Defaults keep older read-only view-model doubles source-compatible. The

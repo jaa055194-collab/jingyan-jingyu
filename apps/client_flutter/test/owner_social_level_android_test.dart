@@ -415,15 +415,6 @@ void main() {
     expect(fixture.invalidations, 0);
     expect(tester.widget<TextButton>(_key('read')).onPressed, isNotNull);
   });
-
-  testWidgets('Windows does not expose the Android owner controls', (
-    tester,
-  ) async {
-    final fixture = _SectionFixture();
-    await fixture.pump(tester);
-    expect(find.byKey(const Key('owner-social-level')), findsNothing);
-    expect(fixture.host.calls, isEmpty);
-  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 }
 
 Finder _key(String suffix) => find.byKey(Key('owner-social-level-$suffix'));

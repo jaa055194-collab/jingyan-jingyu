@@ -114,7 +114,7 @@ widget 测试覆盖（见下）。
 
 ## Limitations
 
-- **无头 Flutter 渲染，不是真机**：没有在 Android/Windows 真机或模拟器上运行，
+- **无头 Flutter 渲染，不是真机**：没有在 Android 真机或模拟器上运行，
   没有连接真实宿主；截图是 headless `flutter_test` 的 390×844 DPR1 浅色帧。
 - fixture 的 `ShellViewModel` 与 `HostConnection` 都是合成的（会话/消息/天气都是
   固定值）；真实 HTTP/WebSocket 行为不在截图证据范围内，由 `mood_api_test.dart`

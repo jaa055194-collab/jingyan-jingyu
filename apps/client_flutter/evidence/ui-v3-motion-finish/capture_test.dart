@@ -49,7 +49,7 @@ BuiltPluginPackage _configPackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': 1,
     'type': 'bundle',
-    'platforms': const ['android', 'windows'],
+    'platforms': const ['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.motion.main',

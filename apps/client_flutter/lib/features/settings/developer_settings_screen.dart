@@ -12,15 +12,12 @@ import '../../net/owner_ai_readiness_api.dart';
 import '../../net/search_api.dart';
 import '../../net/voice_call_api.dart';
 import '../../net/world_api.dart';
-import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import '../ai_config/ai_config_panel.dart';
 import '../ai_config/model_diagnostics_screen.dart';
 import '../attachments/attachments_list_screen.dart';
 import '../attachments/attachments_screen.dart';
 import '../diagnostics/module_test_panel.dart';
-import '../lifecycle/backup_file_preview.dart';
-import '../lifecycle/backup_file_preview_panel.dart';
 import '../model_center/android_local_model_controller.dart';
 import '../model_center/android_local_model_screen.dart';
 import '../model_center/local_model_settings_screen.dart';
@@ -41,51 +38,6 @@ class DeveloperSettingsScreen extends StatelessWidget {
 
   final ShellViewModel model;
 
-  /// Local plaintext preview is pinned when this route opens, not when the
-  /// shell later rebuilds.
-  static BackupFilePreviewAccess? _captureFilePreview(ShellViewModel model) {
-    if (!Platform.isWindows ||
-        model is! ClientRuntime ||
-        !model.authenticated ||
-        model.locked) {
-      return null;
-    }
-    final runtime = model;
-    final owner = runtime.connectedAccountId;
-    final connection = runtime.connection;
-    final epoch = runtime.ownAiSessionContext;
-    final lockEnabled = runtime.appLockEnabled;
-    final lockEpoch = runtime.ownAiDirectContext;
-    if (owner == null ||
-        connection == null ||
-        epoch == null ||
-        lockEpoch == null) {
-      return null;
-    }
-    final platform = NativePlatform();
-    return (
-      session: runtime,
-      isCurrent: () {
-        final interaction = runtime.ownAiDirectContext;
-        // Inactive can advance this epoch even with the PIN disabled. A real
-        // lock still invalidates the route, including before its first frame.
-        return runtime.authenticated &&
-            !runtime.locked &&
-            runtime.appLockEnabled == lockEnabled &&
-            runtime.connectedAccountId == owner &&
-            runtime.ownAiSessionContext == epoch &&
-            interaction != null &&
-            (!lockEnabled || identical(interaction, lockEpoch)) &&
-            identical(runtime.connection, connection);
-      },
-      pick: (isCurrent) => pickBackupFilePreview(
-        platform: platform,
-        expectedOwnerAccountId: owner,
-        isCurrent: isCurrent,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('开发者')),
@@ -102,9 +54,8 @@ class DeveloperSettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: JySpace.xs),
             child: Text(
               '以下入口沿用原有功能与行为；只读检查不代表可用、已授权或已清理。',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: JyPalette.of(context).text3,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: JyPalette.of(context).text3),
             ),
           ),
           const JySectionHeader(title: '只读检查'),
@@ -329,17 +280,12 @@ class DeveloperSettingsScreen extends StatelessWidget {
                 title: '配额与生命周期状态',
                 subtitle: '只读查看当前账号配额与生命周期对象清点；不代表可用或已授权',
                 onTap: () {
-                  final filePreview = _captureFilePreview(model);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      // Keep the existing export/import gates live. Local preview
-                      // callbacks stay on the original session for this route.
                       builder: (_) => ListenableBuilder(
                         listenable: model,
-                        builder: (_, _) => SettingsScreen.lifecycleScreenFor(
-                          model,
-                          filePreview: filePreview,
-                        ),
+                        builder: (_, _) =>
+                            SettingsScreen.lifecycleScreenFor(model),
                       ),
                     ),
                   );

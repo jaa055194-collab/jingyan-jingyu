@@ -22,7 +22,7 @@ Map<String, Object?> _entry({
   String version = '1.2.0',
   String source = '../packages/demo.jingyu-plugin',
   String sha256 = _shaA,
-  List<String> platforms = const <String>['android', 'windows'],
+  List<String> platforms = const <String>['android'],
   Object? engines,
   List<String>? permissions,
   String? description,
@@ -189,7 +189,7 @@ void main() {
         Uri.parse('https://market.example/packages/demo.jingyu-plugin'),
       );
       expect(entry.sha256Hex, _shaA);
-      expect(entry.platforms, <String>{'android', 'windows'});
+      expect(entry.platforms, <String>{'android'});
       expect(entry.hostVersionConstraintRaw, '>=0.1.0 <0.2.0');
       expect(entry.permissions, <String>{'host', 'storage'});
       expect(entry.signatureEnvelope?['keyId'], _shaA);
@@ -454,6 +454,9 @@ void main() {
             _entry(platforms: <String>['ios']),
           ]),
           _page(<Map<String, Object?>>[
+            _entry(platforms: <String>['windows']),
+          ]),
+          _page(<Map<String, Object?>>[
             _entry(source: 'https://user:password@market.example/demo.zip'),
           ]),
         ];
@@ -712,10 +715,6 @@ void main() {
             bundleId: 'com.example.incompatible',
             engines: <String, Object?>{'jingyu': '>=0.2.0'},
           ),
-          _entry(
-            bundleId: 'com.example.unsupported',
-            platforms: <String>['windows'],
-          ),
         ];
         final transport = _FakeTransport()..addJson(_indexUri, _page(entries));
         final installed = <InstalledPluginBundle>[
@@ -729,7 +728,7 @@ void main() {
         ).search(installed: installed, limit: 10);
 
         expect(page.ok, isTrue, reason: page.issue?.message);
-        expect(page.total, 6);
+        expect(page.total, 5);
         final rows = <String, PluginMarketIndexListing>{
           for (final row in page.entries) row.entry.bundleId: row,
         };
@@ -753,16 +752,11 @@ void main() {
           rows['com.example.incompatible']?.status,
           PluginMarketIndexStatus.incompatible,
         );
-        expect(
-          rows['com.example.unsupported']?.status,
-          PluginMarketIndexStatus.unsupportedPlatform,
-        );
         expect(rows['com.example.available']?.canInstall, isTrue);
         expect(rows['com.example.update']?.canInstall, isTrue);
         expect(rows['com.example.installed']?.canInstall, isFalse);
         expect(rows['com.example.newer']?.canInstall, isFalse);
         expect(rows['com.example.incompatible']?.canInstall, isFalse);
-        expect(rows['com.example.unsupported']?.canInstall, isFalse);
         expect(rows['com.example.installed']?.installed, same(installed[0]));
         expect(
           rows['com.example.incompatible']?.compatibility.allowed,
@@ -771,10 +765,6 @@ void main() {
         expect(
           rows['com.example.incompatible']?.diagnostics.join('\n'),
           contains('>=0.2.0'),
-        );
-        expect(
-          rows['com.example.unsupported']?.diagnostics.join('\n'),
-          contains('平台'),
         );
         expect(
           () => rows['com.example.available']!.diagnostics.add('bad'),

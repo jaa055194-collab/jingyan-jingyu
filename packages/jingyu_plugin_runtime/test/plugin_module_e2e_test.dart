@@ -35,7 +35,7 @@ Map<String, Object?> _bundleManifest({
         'slots': <String>['room.furniture'],
       },
     ],
-    'platforms': <String>['android', 'windows'],
+    'platforms': <String>['android'],
   };
 }
 
@@ -89,7 +89,7 @@ void main() {
     // 1. 加载：真实 zip 字节 → 运行期描述。
     final loaded = loadPluginBundle(
       built.bytes,
-      platform: 'windows',
+      platform: 'android',
       expectedSha256Hex: built.sha256Hex,
     );
     expect(loaded.ok, isTrue, reason: loaded.issues.join('; '));
@@ -100,7 +100,7 @@ void main() {
 
     // 2. 管理器：安装（审批硬要求）并持久化。
     final store = InMemoryPluginManagerStore();
-    final manager = PluginManager(store: store, platform: 'windows');
+    final manager = PluginManager(store: store, platform: 'android');
     await manager.restore();
     final notApproved = await manager.install(
       built.bytes,
@@ -174,7 +174,7 @@ void main() {
     expect(session.auditLog.last.allowed, isFalse);
 
     // 4. 持久化恢复：新管理器从同一 store 读回安装记录。
-    final restored = PluginManager(store: store, platform: 'windows');
+    final restored = PluginManager(store: store, platform: 'android');
     await restored.restore();
     expect(restored.installed, hasLength(1));
     expect(restored.installed.single.bundleId, 'com.example.hello');
@@ -231,7 +231,7 @@ void main() {
   test('加载失败不会进入管理器状态', () async {
     final built = _buildPackage(permissions: const <String>['model.invoke']);
     final store = InMemoryPluginManagerStore();
-    final manager = PluginManager(store: store, platform: 'windows');
+    final manager = PluginManager(store: store, platform: 'android');
     await manager.restore();
 
     final outcome = await manager.install(

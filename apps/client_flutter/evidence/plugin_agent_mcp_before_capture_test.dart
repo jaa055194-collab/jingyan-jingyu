@@ -49,7 +49,7 @@ BuiltPluginPackage _dartAgentPackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': pluginApiVersion,
     'type': 'bundle',
-    'platforms': const <String>['android', 'windows'],
+    'platforms': const <String>['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.agent.main',
@@ -59,9 +59,7 @@ BuiltPluginPackage _dartAgentPackage() => buildPluginPackage(
       },
     ],
   },
-  files: <String, List<int>>{
-    'main.dart': utf8.encode('// 只作为入口声明，不会被求值或加载\n'),
-  },
+  files: <String, List<int>>{'main.dart': utf8.encode('// 只作为入口声明，不会被求值或加载\n')},
 );
 
 BuiltPluginPackage _mcpPackage() => buildPluginPackage(
@@ -71,7 +69,7 @@ BuiltPluginPackage _mcpPackage() => buildPluginPackage(
     'version': '1.0.0',
     'apiVersion': pluginApiVersion,
     'type': 'bundle',
-    'platforms': const <String>['android', 'windows'],
+    'platforms': const <String>['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': 'jingyu.demo.mcp.server',

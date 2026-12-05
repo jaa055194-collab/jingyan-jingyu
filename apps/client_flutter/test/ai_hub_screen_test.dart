@@ -112,10 +112,8 @@ Future<void> _pump(
         child: Scaffold(
           body: ListenableBuilder(
             listenable: model,
-            builder: (_, _) => AiHubScreen(
-              model: model,
-              onOpenOwnAiChat: (_, _) async {},
-            ),
+            builder: (_, _) =>
+                AiHubScreen(model: model, onOpenOwnAiChat: (_, _) async {}),
           ),
         ),
       ),
@@ -341,20 +339,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('结果未确认'), findsOneWidget);
     expect(toggle, findsNothing);
-  });
-
-  testWidgets('Windows shows an honest preview fallback and no Android route', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final model = _HubModel();
-    await _pump(tester, model);
-    expect(_key('ai-hub-preview-unavailable'), findsOneWidget);
-    expect(find.textContaining('形象预览在 Android 客户端可用'), findsOneWidget);
-    expect(find.byType(Live2DAvatarCard), findsNothing);
-    expect(_key('android-ai-open-chat-ai-a'), findsNothing);
-    expect(_key('android-ai-open-config-ai-a'), findsOneWidget);
   });
 
   testWidgets('Android shows the real Live2D preview and private chat row', (

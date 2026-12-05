@@ -62,6 +62,6 @@ powershell -ExecutionPolicy Bypass -File tool/check.ps1
 | M08 | voice：音色工作台、语音消息、通话、语音房 | M05 M06 | 待写 |
 | M09 | creative：CR-01～CR-12 | M06 M07 | 待写 |
 | M10 | world：3D 街区、房间、形象、Live2D | M04 M06 | 待写 |
-| M11 | client_flutter：Android/Windows 外壳 | client_kit | 待写 |
+| M11 | client_flutter：Android 外壳 | client_kit | 待写 |
 | M12 | lifecycle：配额、清理、备份、导出导入、离开 | M01 M03 | 待写 |
 | M13 | hardening：审计全覆盖、串数据回归、全量 AC | 全部 | 待写 |

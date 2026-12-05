@@ -82,7 +82,7 @@ BuiltPluginPackage _dartAgentPackage({
     'version': version,
     'apiVersion': pluginApiVersion,
     'type': 'bundle',
-    'platforms': const <String>['android', 'windows'],
+    'platforms': const <String>['android'],
     'plugins': <Object?>[
       <String, Object?>{
         'id': '$bundleId.main',
@@ -105,7 +105,7 @@ BuiltPluginPackage _mcpPackage({String bundleId = 'jingyu.test.mcp'}) =>
         'version': '1.0.0',
         'apiVersion': pluginApiVersion,
         'type': 'bundle',
-        'platforms': const <String>['android', 'windows'],
+        'platforms': const <String>['android'],
         'plugins': <Object?>[
           <String, Object?>{
             'id': '$bundleId.main',
@@ -150,11 +150,11 @@ final class _Harness {
     List<McpTransport> mcpTransports = const <McpTransport>[],
   }) : manager = PluginManager(
          store: InMemoryPluginManagerStore(),
-         platform: 'windows',
+         platform: 'android',
        ),
        market = PrivatePluginMarket(
          store: InMemoryPrivatePluginMarketStore(),
-         platform: 'windows',
+         platform: 'android',
        ) {
     this.trustStore = trustStore;
     packageFiles = InMemoryPluginPackageStore();
@@ -164,13 +164,13 @@ final class _Harness {
       market: market,
       packages: marketRepository,
       packageFiles: packageFiles,
-      platform: 'windows',
+      platform: 'android',
       trustStore: trustStore,
       activationFactory: (onChanged) {
         var index = 0;
         return PluginActivationService(
           manager: manager,
-          platform: 'windows',
+          platform: 'android',
           readPackage: (sha256Hex) => packageFiles.readPackage(sha256Hex),
           hostExtensionResolver: PluginHostExtensionCatalog(factories).resolve,
           mcpTransportFactory: (config) async {
@@ -178,10 +178,7 @@ final class _Harness {
             return _FakeMcpTransport();
           },
           policy: const PluginActivationPolicy(
-            grantedScopes: <String>{
-              PluginHostExtensionPermission.tool,
-              'mcp',
-            },
+            grantedScopes: <String>{PluginHostExtensionPermission.tool, 'mcp'},
           ),
           onChanged: (_) => onChanged(),
         );
@@ -199,7 +196,7 @@ final class _Harness {
   Future<void> initialize() => controller.initialize();
 
   Future<void> install(BuiltPluginPackage built) async {
-    final loaded = loadPluginBundle(built.bytes, platform: 'windows');
+    final loaded = loadPluginBundle(built.bytes, platform: 'android');
     final permissions = <String>{
       for (final entry in loaded.bundle!.entries) ...entry.permissions,
     };
@@ -215,7 +212,7 @@ final class _Harness {
   }
 
   Future<void> preinstall(BuiltPluginPackage built) async {
-    final loaded = loadPluginBundle(built.bytes, platform: 'windows');
+    final loaded = loadPluginBundle(built.bytes, platform: 'android');
     final permissions = <String>{
       for (final entry in loaded.bundle!.entries) ...entry.permissions,
     };
@@ -238,8 +235,7 @@ void main() {
   test('初始化后激活已启用插件并暴露 Agent 工具', () async {
     final harness = _Harness(
       factories: <String, PluginHostExtension>{
-        'jingyu.test.agent/jingyu.test.agent.main/main.dart':
-            _agentExtension(),
+        'jingyu.test.agent/jingyu.test.agent.main/main.dart': _agentExtension(),
       },
     );
     addTearDown(harness.controller.dispose);
@@ -250,10 +246,9 @@ void main() {
     expect(status, isNotNull);
     expect(status!.state, PluginActivationState.active);
     expect(status.toolCount, 1);
-    expect(
-      harness.controller.agentTools.map((tool) => tool.name),
-      <String>['agent.echo'],
-    );
+    expect(harness.controller.agentTools.map((tool) => tool.name), <String>[
+      'agent.echo',
+    ]);
     final call = await harness.controller.callAgentTool(
       'agent.echo',
       <String, Object?>{'text': '你好'},
@@ -265,8 +260,7 @@ void main() {
   test('停用插件撤销激活与工具', () async {
     final harness = _Harness(
       factories: <String, PluginHostExtension>{
-        'jingyu.test.agent/jingyu.test.agent.main/main.dart':
-            _agentExtension(),
+        'jingyu.test.agent/jingyu.test.agent.main/main.dart': _agentExtension(),
       },
     );
     addTearDown(harness.controller.dispose);
@@ -289,8 +283,7 @@ void main() {
   test('卸载插件撤销激活', () async {
     final harness = _Harness(
       factories: <String, PluginHostExtension>{
-        'jingyu.test.agent/jingyu.test.agent.main/main.dart':
-            _agentExtension(),
+        'jingyu.test.agent/jingyu.test.agent.main/main.dart': _agentExtension(),
       },
     );
     addTearDown(harness.controller.dispose);
@@ -306,8 +299,7 @@ void main() {
   test('安装后按管理器状态自动激活', () async {
     final harness = _Harness(
       factories: <String, PluginHostExtension>{
-        'jingyu.test.agent/jingyu.test.agent.main/main.dart':
-            _agentExtension(),
+        'jingyu.test.agent/jingyu.test.agent.main/main.dart': _agentExtension(),
       },
     );
     addTearDown(harness.controller.dispose);
@@ -318,10 +310,9 @@ void main() {
 
     final status = harness.controller.activation.forBundle('jingyu.test.agent');
     expect(status!.state, PluginActivationState.active);
-    expect(
-      harness.controller.agentTools.map((tool) => tool.name),
-      <String>['agent.echo'],
-    );
+    expect(harness.controller.agentTools.map((tool) => tool.name), <String>[
+      'agent.echo',
+    ]);
   });
 
   test('没有受信任工厂的 Dart 行以 factoryNotFound 失败', () async {
@@ -339,8 +330,7 @@ void main() {
   test('包文件缺失时激活失败但不影响管理器结果', () async {
     final harness = _Harness(
       factories: <String, PluginHostExtension>{
-        'jingyu.test.agent/jingyu.test.agent.main/main.dart':
-            _agentExtension(),
+        'jingyu.test.agent/jingyu.test.agent.main/main.dart': _agentExtension(),
       },
     );
     addTearDown(harness.controller.dispose);

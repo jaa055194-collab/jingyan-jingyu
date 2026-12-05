@@ -20,7 +20,6 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
-import '../features/inbox/foreground_message_activity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -61,11 +60,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
               : null);
 
   @override
-  final foregroundMessageActivity = Platform.isWindows
-      ? ForegroundMessageActivity()
-      : null;
-
-  @override
   void setChatVisible(bool visible) {
     if (_chatVisible == visible) return;
     _chatVisible = visible;
@@ -77,8 +71,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _dataRootReady = false;
 
   /// Android stores device-local account/guest/settings state in the existing
-  /// Keystore-backed vault. Other platforms keep the file adapter for the
-  /// Windows client and the Flutter test harness.
+  /// Keystore-backed vault. The Flutter test harness uses the file adapter.
   final VaultRecordStore? _localVault;
   late ClientPersistence _settingsStorage;
   Future<void>? _refreshWork;
@@ -132,8 +125,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void>? _visibleSyncWork;
 
   /// Whether the chat surface is on screen; set by the shell each build. The
-  /// low-latency read is only useful (and only safe for foreground notices)
-  /// while the user can actually see the conversation.
+  /// low-latency read is only useful while the user can see the conversation.
   bool _chatVisible = false;
 
   Map<String, Object?> preferences = {};
@@ -205,7 +197,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   PluginController get pluginController {
     final existing = _pluginController;
     if (existing != null) return existing;
-    final platform = Platform.isWindows ? 'windows' : 'android';
+    final platform = 'android';
     final pluginsRoot = Directory(
       '${_dataRoot.path}${Platform.pathSeparator}plugins',
     );
@@ -2280,9 +2272,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _voiceFlutterResumed =
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
-    foregroundMessageActivity?.setForeground(
-      lifecycle == AppLifecycleState.resumed,
-    );
     WidgetsBinding.instance.addObserver(this);
     _registerNativeHandler();
     try {
@@ -3147,7 +3136,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
     _voiceFlutterResumed = state == AppLifecycleState.resumed;
-    foregroundMessageActivity?.setForeground(_voiceFlutterResumed);
     final voiceStopped = !_voiceFlutterResumed && _discardVoice();
     if (_controllersReady && shouldLockForLifecycle(state)) {
       appLock.lock();
@@ -3257,10 +3245,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ClientShellController sessionShell,
     SyncRequestFrame frame,
     int generation,
-    int epoch, {
-    ForegroundMessageRefresh? activity,
-  }) async {
-    var incoming = false;
+    int epoch,
+  ) async {
     var floor = 1;
     void checkActive() {
       if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
@@ -3270,16 +3256,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await transport.sync(
         frame,
         (message, {int? nextAfterSeq}) async {
-          final outcome = await sessionShell.acceptMessage(
+          await sessionShell.acceptMessage(
             message,
             checkActive: checkActive,
             nextAfterSeq: nextAfterSeq,
           );
-          if (!incoming &&
-              outcome == MergeOutcome.applied &&
-              activity?.isIncoming(message) == true) {
-            incoming = true;
-          }
         },
         applyHistoryFloor: (firstVisibleSeq) {
           if (firstVisibleSeq > floor) floor = firstVisibleSeq;
@@ -3292,7 +3273,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         checkActive: checkActive,
       );
       checkActive();
-      activity?.observe(frame.conversationId, floor, incoming: incoming);
       return true;
     } on _SyncInterrupted {
       return false;
@@ -3305,15 +3285,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     int generation,
     int epoch,
   ) async {
-    final activity = foregroundMessageActivity;
-    final self = connectedAccountId;
-    final notice = self == null
-        ? null
-        : activity?.begin(
-            session: (generation, epoch),
-            self: self,
-            wasOnline: _online,
-          );
     try {
       // `/host` is administrator-only on the current host and absent on older
       // same-protocol hosts. A friend client legitimately receives 403; an old
@@ -3333,7 +3304,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (!_canSync(generation, epoch)) return;
       plugins ??= PluginHost(
         environment: PluginEnvironment(
-          platform: Platform.isWindows ? 'windows' : 'android',
+          platform: 'android',
           isHostMachine: isHostMachine,
         ),
         sendText: (id, text) async {
@@ -3396,7 +3367,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           ),
           generation,
           epoch,
-          activity: notice,
         );
         if (!completed) return;
       }
@@ -3464,19 +3434,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // the shell needs a rebuild as soon as the replay finishes.
       if (_current(generation)) notifyListeners();
 
-      if (notice != null &&
-          _canSync(generation, epoch) &&
-          authenticated &&
-          identical(connection, sessionConnection) &&
-          identical(shell, sessionShell)) {
-        activity?.complete(notice);
-      }
       // One bounded own-AI directory read per session. The street cache only
       // keeps self + own-AI villas, so a first login must know its own AI
       // accounts before a later offline launch; this also feeds the read-aloud
-      // ownership gate. Android is the offline platform and restores the list
-      // from its Keystore vault; the desktop shell keeps its existing
-      // directory-on-demand behavior. A 403/offline/failed read returns false
+      // ownership gate. Android restores the list from its Keystore vault;
+      // the Flutter test harness keeps directory-on-demand behavior. A
+      // 403/offline/failed read returns false
       // and simply retries on a later refresh without blocking the shell.
       if (_canSync(generation, epoch) &&
           Platform.isAndroid &&
@@ -5418,7 +5381,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     reconnect?.cancel();
     _visibleSync?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    foregroundMessageActivity?.dispose();
     _pluginController?.dispose();
     NativePlatform.channel.setMethodCallHandler(null);
     unawaited(connection?.close());

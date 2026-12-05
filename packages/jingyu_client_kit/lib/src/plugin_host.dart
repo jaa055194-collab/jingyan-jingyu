@@ -26,7 +26,7 @@ class PluginEnvironment {
     required this.isHostMachine,
   });
 
-  /// `android` 或 `windows`。
+  /// 客户端目标平台，当前只允许 `android`；不等同于宿主进程的操作系统。
   final String platform;
 
   /// 是否运行在宿主机上（决定通用 hostOnly 插件能否加载）。
@@ -229,6 +229,8 @@ class PluginHost {
     String? reject;
     if (m.apiVersion != pluginApiVersion) {
       reject = '插件 API 版本 ${m.apiVersion} 与宿主 $pluginApiVersion 不兼容';
+    } else if (m.platforms.any((platform) => platform != 'android')) {
+      reject = '插件客户端平台只允许 android';
     } else if (!m.platforms.contains(environment.platform)) {
       reject = '不支持平台 ${environment.platform}';
     } else if (m.hostOnly && !environment.isHostMachine) {

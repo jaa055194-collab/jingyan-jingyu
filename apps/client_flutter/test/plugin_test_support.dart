@@ -35,7 +35,6 @@ BuiltPluginPackage buildTestPluginPackage({
       'apiVersion': 1,
       'type': 'bundle',
       'description': description,
-      'platforms': const ['android', 'windows'],
       'plugins': [
         {
           'id': '$bundleId.main',
@@ -121,7 +120,7 @@ class PluginTestRig {
   }) : temp = Directory.systemTemp.createTempSync('plugin_ui_test_') {
     manager = PluginManager(
       store: managerStore ?? InMemoryPluginManagerStore(),
-      platform: 'windows',
+      platform: 'android',
     );
     final marketRepository = memory
         ? InMemoryMarketPackageRepository()
@@ -134,7 +133,7 @@ class PluginTestRig {
           (memory
               ? InMemoryPrivatePluginMarketStore()
               : marketRepository as PrivatePluginMarketStore),
-      platform: 'windows',
+      platform: 'android',
     );
     this.marketRepository = marketRepository;
     this.packages = packages ?? marketRepository;
@@ -161,15 +160,14 @@ class PluginTestRig {
       market: market,
       packages: this.packages,
       packageFiles: this.packageFiles,
-      platform: 'windows',
+      platform: 'android',
       packagePicker: allowPicker ? () async => nextPick : null,
       runtime: runtime,
-      production:
-          httpTransport == null && signatureVerifier == null
+      production: httpTransport == null && signatureVerifier == null
           ? null
           : PluginProductionService(
               manager: manager,
-              platform: 'windows',
+              platform: 'android',
               packageFiles: this.packageFiles,
               httpTransport: httpTransport,
               signatureVerifier: signatureVerifier,

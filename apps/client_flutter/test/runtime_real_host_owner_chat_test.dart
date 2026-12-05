@@ -57,7 +57,7 @@ Future<void> _verifyOwnerChat() async {
   messenger.setMockMethodCallHandler(NativePlatform.channel, (call) async {
     switch (call.method) {
       case 'initialize':
-        return {'platform': 'windows'};
+        return {'platform': 'test'};
       case 'getDataDirectory':
         return '${scratch.path}/client';
       case 'readSession':
@@ -91,7 +91,7 @@ Future<void> _verifyOwnerChat() async {
     '',
     accountId: owner,
     password: password,
-    deviceName: 'Synthetic desktop client',
+    deviceName: 'Synthetic test client',
   );
   expect(first.error, isNull, reason: 'password login against the listener');
   expect(first.connectedAccountId, owner);

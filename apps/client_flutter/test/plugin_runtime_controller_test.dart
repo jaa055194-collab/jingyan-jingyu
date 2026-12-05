@@ -78,7 +78,7 @@ void main() {
         ],
       ),
     );
-    final manager = PluginManager(store: store, platform: 'windows');
+    final manager = PluginManager(store: store, platform: 'android');
     await manager.restore();
     final controller = PluginRuntimeController(
       manager: manager,
@@ -135,7 +135,7 @@ void main() {
         'version': '1.0.0',
         'apiVersion': 1,
         'type': 'bundle',
-        'platforms': const <String>['android', 'windows'],
+        'platforms': const <String>['android'],
         'plugins': <Object?>[
           <String, Object?>{
             'id': 'jingyu.demo.declarative.main',

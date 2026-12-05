@@ -14,11 +14,11 @@
 - `flutter analyze --no-pub`：无问题。
 - `flutter test --no-pub test/message_operations_api_test.dart test/runtime_message_operations_test.dart test/message_actions_ui_test.dart test/chat_favorites_route_test.dart test/message_image_preview_ui_test.dart test/runtime_attachment_send_test.dart test/search_screen_test.dart`：53 项通过。覆盖真实回环 HTTP、精确回执、本地重启恢复、拒绝/未知结果、错误会话不提示、锁定中隐藏编辑框、精确剪贴板字段与旧操作失效；收藏、搜索、图片预览、附件发送相关回归通过。
 - 客户端内核：`dart analyze --fatal-infos` 无问题；`dart test` 293 项通过，包含同序号替换、不改游标/已读、终态墓碑、检查点失败不发布。
-- 既有宿主：`dart test test/message_edit_test.dart test/message_recall_test.dart` 10 项通过，使用原有真实 SQLite 测试（包含恰好 24h、超时、拒绝非本人、审计）。Flutter 捕获与客户端测试的回环服务是合成夹具，不是部署或双端互通验收。
+- 既有宿主：`dart test test/message_edit_test.dart test/message_recall_test.dart` 10 项通过，使用原有真实 SQLite 测试（包含恰好 24h、超时、拒绝非本人、审计）。Flutter 捕获与客户端测试的回环服务是合成夹具，不是部署或多设备互通验收。
 - [同场景 Flutter 前后对照与复现命令](../../apps/client_flutter/evidence/message-operations.md)。
 
 ## 未覆盖 / 边界
 
 - 「已编辑」是本设备确认的本地标记，不补标来自旧版本或其他设备的编辑。本切片不设计跨设备冲突合并、重放或推送：宿主编辑/撤回原行不增序号，已缓存该行的其他客户端未必收到更新。新拉取到墓碑的客户端可以显示占位。
 - 撤回不清除他人既有缓存、历史备份、已复制文字或系统剪贴板，不承诺本地快照备份的安全擦除。客户端在 24 小时之外主动禁用撤回入口（本机时钟只做提示，宿主复核）。
-- 置顶、表情回应、定时消息、联系人「打开私聊」未纳入本切片；未做发布、打包或真实 Windows/Android 设备输入验证。
+- 置顶、表情回应、定时消息、联系人「打开私聊」未纳入本切片；未做发布、打包或真实 Android 设备输入验证。Windows 仅记录测试环境，不表示电脑客户端验收。

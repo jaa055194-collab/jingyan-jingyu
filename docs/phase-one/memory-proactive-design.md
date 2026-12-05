@@ -175,4 +175,4 @@ CREATE TABLE owner_model_proactive_delivery (
 
 ## 验收口径
 
-两条功能都要求：默认关闭无行、非 owner 404、匿名 401、严格字段 400、CAS 409、加密落库（无明文）、无正文审计、来源失效不复活、重启不重放/不补发、模型失败静默、去重。宿主 `tool/check.ps1` 全绿；随后做隔离宿主实测（合成账号、合成 worker），再按 `tool/build_phase_one_package.ps1` 打包 Windows release + Android debug + 干净宿主源码快照。
+两条功能都要求：默认关闭无行、非 owner 404、匿名 401、严格字段 400、CAS 409、加密落库（无明文）、无正文审计、来源失效不复活、重启不重放/不补发、模型失败静默、去重。宿主 `tool/check.ps1` 全绿；随后做隔离宿主实测（合成账号、合成 worker），再按 `tool/build_phase_one_package.ps1` 打包 Android debug APK + 干净宿主源码快照。

@@ -1,6 +1,6 @@
 # 工具页面方案（pages/tools.md）
 
-范围：`lib/features/` 下 search、favorites、attachments、lifecycle、diagnostics 五个目录里的 7 个界面。组件按 MASTER §8 和已定签名（`showJyDialog<T>`/`showJySheet<T>` 只收 builder、`JyBusyIndicator({required label, linear, value})`、`JyExpand.maintainState`、`JySwitcher` 换 key 旧子树当帧移除、`JyPressable` 回调为空只做视觉反馈）。与 TEAM.md 冲突时以 TEAM.md 为准。
+范围：`lib/features/` 下 search、favorites、attachments、lifecycle、diagnostics 五个目录里的 6 个界面。组件按 MASTER §8 和已定签名（`showJyDialog<T>`/`showJySheet<T>` 只收 builder、`JyBusyIndicator({required label, linear, value})`、`JyExpand.maintainState`、`JySwitcher` 换 key 旧子树当帧移除、`JyPressable` 回调为空只做视觉反馈）。与 TEAM.md 冲突时以 TEAM.md 为准。
 
 | 界面 | 文件 | 入口（不归本组） |
 |---|---|---|
@@ -9,10 +9,9 @@
 | 附件元数据 `AttachmentsScreen` | attachments/attachments_screen.dart | 设置 `open-attachment-viewer`（settings_screen.dart:630） |
 | 附件列表 `AttachmentsListScreen` | attachments/attachments_list_screen.dart | 设置 `open-attachments-list`（settings_screen.dart:593） |
 | 配额与生命周期状态 `BackupQuotaScreen` | lifecycle/backup_quota_screen.dart | 设置·开发者 `open-lifecycle-status`（settings_screen.dart:797；页面在 :68 构造） |
-| 备份文件预览 `BackupFilePreviewPanel` | lifecycle/backup_file_preview_panel.dart | 嵌在上一页（backup_quota_screen.dart:449） |
 | 模块测试面板 `ModuleTestPanel` | diagnostics/module_test_panel.dart | settings_screen.dart:560、world_screen.dart:64 的 Scaffold body |
 
-lifecycle 下的 backup_files.dart、backup_file_preview.dart 没有界面，不动（test/backup_file_preview_test.dart 和 backup_quota_actions_test 对它们的引用因此不受影响）。
+lifecycle 下的 backup_files.dart 没有独立界面；文件保存仍由配额页显式触发。
 
 ## 0. 通用做法（各节默认遵守，只写例外）
 
@@ -166,7 +165,7 @@ lifecycle 下的 backup_files.dart、backup_file_preview.dart 没有界面，不
 
 风险：卡片变高后，默认 800×600 里 att-2 可能被挤出视口（测试不滚动就断言）。卡高控制在约 140 以内；仍出视口就把该断言改成先 ensureVisible（候选，先报 lead）。
 
-## 5. 配额与生命周期状态（backup_quota_screen.dart、backup_file_preview_panel.dart）
+## 5. 配额与生命周期状态（backup_quota_screen.dart）
 
 布局（子项顺序和划分不变）
 - 读取中：`JyBusyIndicator(label: '正在读取用量')`，原位置、原条件。
@@ -178,33 +177,27 @@ lifecycle 下的 backup_files.dart、backup_file_preview.dart 没有界面，不
 
 导入确认弹窗：`showDialog` → `showJyDialog<LifecycleImportMode>`，参数原样；builder 仍返回 StatefulBuilder → AlertDialog，content 的 SingleChildScrollView、两个模式选项、「取消」TextButton、`import-confirm` FilledButton 都不变。overlay 色、xl 圆角、缩放进场由 showJyDialog 和主题给。
 
-备份文件预览面板
-- `preview-backup-file` 仍是 OutlinedButton；忙碌时按钮文字「正在选择或预检…」不变，不另加 JyBusyIndicator。
-- `backup-file-preview-notice` → JyBanner(info)；`backup-file-preview-summary` → raised 子块，行文字原样；两者用 JyExpand 出现。
-- 不显示文件路径和 owner 原值。
-
 五类动效
 - 触摸：各按钮；弹窗里的两个模式选项（主题的选中反馈）。
-- 展开：预览摘要、预览提示、动作结果、写入锁提示用 JyExpand。
+- 展开：动作结果和写入锁提示用 JyExpand。
 - 缩放：导入确认弹窗（0.94→1 淡入，退场 <300ms）。
 - 堆叠：清理预览的运行日组首次出现时 JyEntrance；用量行不动。
 - 过渡：推入走主题；用量块「读取中 ↔ 未知 ↔ 数据」和清理块各用 JySwitcher。
 
 浅色/深色、减少动效：通用；弹窗遮罩用 scrim。
 
-测试契约（backup_quota_screen_test 4 例、backup_quota_actions_test 16 例、lifecycle_backup_preview_route_test 6 例、evidence/backup_file_preview_capture_test 1 例、settings_developer_groups_test）
-- Key：`export-lifecycle`、`save-lifecycle`（FilledButton）、`import-lifecycle`（FilledButton，ensureVisible）、`import-confirm`、`import-mode-personaOnly`、`import-mode-personaAndConversations`（tap）、`lifecycle-unknown`、`lifecycle-write-locked`、`lifecycle-action-notice`、`cleanup-preview-refresh`、`cleanup-preview-unknown`、`cleanup-execution-gap`；`cleanup-lifecycle` 必须不存在；`preview-backup-file`（OutlinedButton，element、tap）、`backup-file-preview-summary`、`backup-file-preview-notice`。
+测试契约（backup_quota_screen_test 4 例、backup_quota_actions_test 16 例、settings_developer_groups_test）
+- Key：`export-lifecycle`、`save-lifecycle`（FilledButton）、`import-lifecycle`（FilledButton，ensureVisible）、`import-confirm`、`import-mode-personaOnly`、`import-mode-personaAndConversations`（tap）、`lifecycle-unknown`、`lifecycle-write-locked`、`lifecycle-action-notice`、`cleanup-preview-refresh`、`cleanup-preview-unknown`、`cleanup-execution-gap`；`cleanup-lifecycle` 必须不存在。
 - byType：`TextField` 不存在（本页不加输入框）；`Scrollable.first` 是主列表；`BackupQuotaScreen` 唯一，pageBack 回设置。
 - 文字（除注明外都是 textContaining、findsOneWidget；新增文字不能再含这些子串）：
   - 标题：AppBar「配额与生命周期状态」（find.text，只一次；取证截图也找它）。
   - 用量：「已用：5.0 MiB」「配额：20.0 GiB」「conversations：2」「对象合计：5」「状态未知」「不会自动重试」；「不代表可用」findsWidgets。
   - 导出导入：「已导出到内存」「导入完成」「会话 1」「当前仅导出有权读取的聊天记录」「不包含人格、记忆和附件内容」「不是完整账号备份」「已保存导出文件：jingyu-export.json」「文件含聊天明文」「12 B」「已取消保存」「导出文件保存失败或结果未确认」「未接线本机文件保存」「已清除内存中的导出内容」「导出失败或结果未确认」「未接线宿主连接」；「重启后不会保留」findsWidgets；弹窗「取消」（find.text，只一个，测试点它）。
   - 清理预览：「运行日：2026-03-01」「运行日：2026-03-02」「视频：1」「视频：2」「视频：3」「语音：1」「语音：4」「执行尚未提供」「不会删除任何数据」「清理预览读取失败」「宿主未提供清理 HTTP 接口」；「语音：2」「视频：0」findsWidgets。
-  - 备份文件预览：「已取消选择」「清单计数：会话 1，消息 1」「不属于当前账号」；「正在选择或预检…」（find.text）选择中在，pump 后 findsNothing：保持现有异步时序。
   - 必须不出现：secret-detail-xyz、secret-persona-text、manifest.json、private、secret-xyz、secret-cleanup-xyz、fixture-other-owner。
   - label「正在读取用量」「正在读取清理预览」已核对，不含以上子串。
-- 交互顺序：导出 → 保存 / 取消保存 / 保存失败 / 未接线；导入 → 弹窗 → 选模式 → 确认或取消（取消后不导入）；清理预览刷新；预览：选文件 → 摘要或提示，第二次选择取消。
-- 视口：默认 800×600；预览测试有一例 768×900。
+- 交互顺序：导出 → 保存 / 取消保存 / 保存失败 / 未接线；导入 → 弹窗 → 选模式 → 确认或取消（取消后不导入）；清理预览刷新。
+- 视口：默认 800×600，并覆盖长内容滚动。
 
 风险
 - 本页最长。分区变高后，backup_quota_screen_test 里不滚动就断言的按钮可能出视口：板内边距不再加大，按钮行紧凑；仍不行就在该测试里先 ensureVisible（候选）。

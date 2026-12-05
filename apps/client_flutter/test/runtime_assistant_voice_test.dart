@@ -552,7 +552,7 @@ void main() {
   });
 
   test('non-Android platforms stay honestly unsupported', () async {
-    final f = await _Fixture.open(platform: 'windows');
+    final f = await _Fixture.open(platform: 'test');
     expect(f.runtime.supportsVoicePlayback, isFalse);
     expect(f.runtime.supportsAssistantVoice, isFalse);
     expect(f.runtime.assistantVoiceNotice, isNull);

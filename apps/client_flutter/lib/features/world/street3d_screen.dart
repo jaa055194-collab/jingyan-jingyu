@@ -70,7 +70,7 @@ class Street3DScreen extends StatefulWidget {
   /// Null when there is no host connection.
   final Street3DDataSource? source;
 
-  /// Null on platforms that have no 3D host view yet (Windows).
+  /// Null when the current test or host environment has no 3D surface.
   final Street3DSurfaceBuilder? surfaceBuilder;
 
   /// Optional cache-only own-home entry. Supplying this enables the street ↔
@@ -99,9 +99,9 @@ class _Problem {
   final bool canRetry;
 
   static const unsupported = _Problem(
-    Icons.desktop_windows_outlined,
+    Icons.view_in_ar_outlined,
     '这个平台还不能显示 3D 街区',
-    '目前只有 Android 端接入了 3D 街区；Windows 端的 WebView2 宿主还没有接入。',
+    '3D 街区需要 Android WebView 宿主；当前运行环境未提供该适配器。',
     tone: StatusTone.empty,
     canRetry: false,
   );

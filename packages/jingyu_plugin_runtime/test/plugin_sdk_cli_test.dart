@@ -12,7 +12,11 @@ Future<ProcessResult> _run(List<String> args) => Process.run(
   stderrEncoding: utf8,
 );
 
-void _writePlugin(Directory root, {String slots = '["settings.section"]'}) {
+void _writePlugin(
+  Directory root, {
+  String slots = '["settings.section"]',
+  List<String> platforms = const ['android'],
+}) {
   root.createSync(recursive: true);
   File('${root.path}/plugin.json').writeAsStringSync(
     jsonEncode(<String, Object?>{
@@ -21,7 +25,7 @@ void _writePlugin(Directory root, {String slots = '["settings.section"]'}) {
       'version': '1.0.0',
       'apiVersion': 1,
       'type': 'bundle',
-      'platforms': const ['android', 'windows'],
+      'platforms': platforms,
       'plugins': <Object?>[
         <String, Object?>{
           'id': 'jingyu.sample.cli.main',
@@ -61,10 +65,23 @@ void main() {
     expect(pack.exitCode, 0, reason: '${pack.stderr}');
     final loaded = loadPluginBundle(
       File(output).readAsBytesSync(),
-      platform: 'windows',
+      platform: 'android',
     );
     expect(loaded.ok, isTrue, reason: '${loaded.issues}');
     expect(loaded.bundle!.entries.single.configSchemaJson, isNotNull);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('check rejects an explicit Windows client target', () async {
+    final temp = Directory.systemTemp.createTempSync('plugin_sdk_cli_windows_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final root = Directory('${temp.path}/plugin');
+    _writePlugin(root, platforms: const ['android', 'windows']);
+
+    final check = await _run(['check', root.path, 'windows']);
+
+    expect(check.exitCode, isNot(0));
+    expect(check.stderr, contains('未知平台：windows'));
+    expect(check.stdout, isNot(contains('CHECK_OK')));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('check rejects a slot that B2 cannot render', () async {

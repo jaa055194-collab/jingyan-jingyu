@@ -212,7 +212,7 @@ void main() {
     expect(stage, anyOf('direct', 'group', 'settings'));
     expect(directory, isNotEmpty);
 
-    // Android 是通话/语音房入口唯一接线的平台（Windows 客户端暂停）；测试里
+    // Android 是通话/语音房入口唯一接线的平台；测试里
     // 显式覆盖目标平台，避免宿主平台不同导致入口条件差异。
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
