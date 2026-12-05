@@ -317,7 +317,7 @@ class _InspectedPluginInstallSheetState
   }
 
   Future<void> _confirm() async {
-    debugPrint('INSTALL CONFIRM begin unsigned=$unsigned ack=$_unsignedAcknowledged');
+    debugPrint('INSTALL CONFIRM begin ack=$_unsignedAcknowledged');
     setState(() {
       _saving = true;
       _error = null;
