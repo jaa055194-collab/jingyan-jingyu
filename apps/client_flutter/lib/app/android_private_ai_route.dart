@@ -80,6 +80,15 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
         text: text,
         history: history,
       ),
+      generateStream: (endpoint, model, key, persona, text, history) =>
+          _model.replyStream(
+            endpoint: endpoint,
+            model: model,
+            apiKey: key,
+            persona: persona,
+            text: text,
+            history: history,
+          ),
       closeModel: _model.close,
       list: (profile, after) {
         final connection = runtime.connection;
