@@ -52,6 +52,7 @@ void main() {
     (t) async {
       await openPreferencesEditor(t, runtime);
       expect(host.calls, [('POST', preferencesRegister)]);
+      await revealPreferencesCard(t);
       expect(preferenceKey(_read), findsOneWidget);
       await tapPreference(t, _read);
       expect(t.widget<Text>(preferenceKey(_state)).data, '未授权自动使用');

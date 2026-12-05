@@ -267,6 +267,15 @@ Future<void> openPreferencesEditor(
   expectSelectedProfile(tester, 'profile-a');
 }
 
+Future<void> revealPreferencesCard(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    preferenceKey('owner-reply-preferences-read'),
+    180,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> choosePreferencesAi(WidgetTester tester, String ai) async {
   tester
       .state<ScrollableState>(find.byType(Scrollable).first)
