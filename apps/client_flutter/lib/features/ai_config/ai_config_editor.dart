@@ -945,12 +945,15 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
               ),
             ),
           const SizedBox(height: 8),
-          Text(
-            _resolving
-                ? '正在解析 AI 档案…'
-                : _profileId == null
-                ? '尚未解析到 AI 档案；无法写入配置'
-                : '档案：$_profileId',
+          KeyedSubtree(
+            key: const Key('ai-config-selected-profile-region'),
+            child: Text(
+              _resolving
+                  ? '正在解析 AI 档案…'
+                  : _profileId == null
+                  ? '尚未解析到 AI 档案；无法写入配置'
+                  : '档案：$_profileId',
+            ),
           ),
           if (!canUse)
             const Padding(
@@ -961,7 +964,10 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
               ),
             ),
           if (_status != null && _statusGroup == null) _writeStatusBlock(),
-          _currentModelSummary(),
+          KeyedSubtree(
+            key: const Key('ai-config-current-model-summary'),
+            child: _currentModelSummary(),
+          ),
           // 5.8：当前模型 → 模型与连接 → 使用位置 → 人格与表达 → 记忆与主动联系 → 用量与预算。
           ..._advancedSections(profileGeneration).take(2),
           _section(

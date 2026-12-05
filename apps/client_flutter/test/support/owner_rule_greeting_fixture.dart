@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai_config_finders.dart';
+
 const greetingAiA = 'ai-a';
 const greetingAiB = 'ai-b';
 const greetingProfileA = 'profile-a';
@@ -245,6 +247,16 @@ Future<void> tapGreeting(
   bool settle = true,
 }) async {
   final finder = greetingKey(id);
+  if (finder.evaluate().isEmpty) {
+    // The card sits below the fold in the current AI config layout. Scroll it
+    // into the lazy list before asserting, the way a user reaches it.
+    await t.scrollUntilVisible(
+      finder,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+  }
   expect(finder, findsOneWidget);
   await t.ensureVisible(finder);
   await t.pump();
@@ -296,7 +308,7 @@ Future<void> openGreetingEditor(WidgetTester t) async {
     scrollable: find.byType(Scrollable).first,
   );
   await tapGreeting(t, 'open-ai-config-write');
-  expect(find.text('档案：profile-a'), findsOneWidget);
+  expectSelectedProfile(t, 'profile-a');
 }
 
 Future<void> openGreetingGlobal(WidgetTester t) async {

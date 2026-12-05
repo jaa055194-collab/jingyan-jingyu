@@ -4,6 +4,7 @@ import 'package:client_flutter/features/ai_config/ai_config_problem_line.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/ai_config_finders.dart';
 import 'support/owner_rule_greeting_fixture.dart';
 
 void _expectProblemIcon(Finder text) {
@@ -54,8 +55,8 @@ void main() {
     (t) async {
       await openGreetingSettings(t, runtime);
       await openGreetingEditor(t);
-      expect(greetingKey(read), findsOneWidget);
       await revealGreetingCard(t);
+      expect(greetingKey(read), findsOneWidget);
       expect(host.calls, [('POST', greetingRegister)]);
       await tapGreeting(t, read);
       expect(find.text('未授权规则问候'), findsOneWidget);
@@ -211,7 +212,7 @@ void main() {
     change(greetingAiB);
     old();
     await t.pumpAndSettle();
-    expect(find.text('档案：profile-b'), findsOneWidget);
+    expectSelectedProfile(t, 'profile-b');
     await revealGreetingCard(t);
     await tapGreeting(t, read);
     expect(t.widget<FilledButton>(greetingKey(review)).onPressed, isNull);

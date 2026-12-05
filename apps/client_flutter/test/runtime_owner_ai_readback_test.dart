@@ -125,7 +125,7 @@ void main() {
       expect(first.messages.map((m) => (m.id, m.text)), [
         ('owner-message', prompt),
       ]);
-      expect(syncCursors, ['0', '0']);
+      expect(syncCursors, ['0', '0', '1']);
       first.dispose();
       firstDisposed = true;
 
@@ -140,10 +140,10 @@ void main() {
         ('owner-message', prompt),
         ('ai-reply', reply),
       ]);
-      expect(syncCursors, ['0', '0', '1']);
+      expect(syncCursors, ['0', '0', '1', '1']);
       await restored.refreshConversations();
       expect(restored.online, isTrue, reason: 'the follow-up sync succeeded');
-      expect(syncCursors, ['0', '0', '1', '2']);
+      expect(syncCursors, ['0', '0', '1', '1', '2']);
       expect(restored.messages.map((m) => m.id), ['owner-message', 'ai-reply']);
       expect(restored.queuedCount, 0);
       expect(posts, hasLength(1));

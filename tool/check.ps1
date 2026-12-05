@@ -27,7 +27,9 @@ foreach ($p in $packages) {
   Write-Host "=== $p ==="
   Push-Location $dir
   try {
-    & $dart pub get | Out-Null
+    $pubArgs = @('pub', 'get')
+    if (Test-Path (Join-Path $dir 'pubspec.lock')) { $pubArgs += '--enforce-lockfile' }
+    & $dart @pubArgs | Out-Null
     if ($LASTEXITCODE -ne 0) { $failed += "$p (pub get)"; continue }
     & $dart analyze --fatal-infos
     if ($LASTEXITCODE -ne 0) { $failed += "$p (analyze)"; continue }

@@ -44,7 +44,11 @@ for package in "${PACKAGES[@]}"; do
   log "=== $package ==="
   if (
     cd "$package_dir"
-    "$DART" pub get
+    if [ -f pubspec.lock ]; then
+      "$DART" pub get --enforce-lockfile
+    else
+      "$DART" pub get
+    fi
     "$DART" analyze --fatal-infos
     "$DART" test
   ); then

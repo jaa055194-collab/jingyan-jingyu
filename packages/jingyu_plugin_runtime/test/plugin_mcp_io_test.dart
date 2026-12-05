@@ -267,23 +267,77 @@ final class _ControlledProcess implements Process {
   }
 }
 
+/// Windows can keep a temp directory handle open for a short tail after the
+/// child process exits. Retry deletion with a bounded budget instead of
+/// swallowing the failure or leaving the directory behind silently.
+Future<void> _deleteTempWithRetry(Directory dir) async {
+  const delays = <Duration>[
+    Duration(milliseconds: 50),
+    Duration(milliseconds: 100),
+    Duration(milliseconds: 200),
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+  ];
+  for (final delay in delays) {
+    try {
+      if (await dir.exists()) await dir.delete(recursive: true);
+      return;
+    } on PathAccessException {
+      if (!Platform.isWindows) rethrow;
+      await Future<void>.delayed(delay);
+    }
+  }
+  if (await dir.exists()) {
+    throw StateError('temp retained after bounded cleanup: ${dir.path}');
+  }
+}
+
 void main() {
   group('real stdio transport', () {
     late Directory temp;
     late String script;
+    final children = <Process>[];
 
     setUp(() async {
+      children.clear();
       temp = await Directory.systemTemp.createTemp('plugin_mcp_io_test_');
       script = await _writeServer(temp);
     });
 
     tearDown(() async {
-      if (await temp.exists()) await temp.delete(recursive: true);
+      // Production close() is intentionally bounded and may return before the
+      // OS reports child exit. Wait for the real process here so the temp
+      // directory is no longer held when tearDown deletes it.
+      for (final child in children) {
+        await child.exitCode.timeout(const Duration(seconds: 2));
+      }
+      await _deleteTempWithRetry(temp);
     });
 
     McpTransportFactory withCleanup(IoMcpTransportFactory adapter) {
+      final McpProcessFactory baseFactory =
+          adapter.processFactory ??
+          (config) => Process.start(
+            config.executable,
+            config.arguments,
+            workingDirectory: config.workingDirectory,
+            environment: config.environment,
+            includeParentEnvironment: false,
+            runInShell: false,
+          );
+      final tracking = IoMcpTransportFactory(
+        httpGuard: adapter.httpGuard,
+        limits: adapter.limits,
+        platformName: adapter.platformName,
+        processFactory: (config) async {
+          final process = await baseFactory(config);
+          children.add(process);
+          return process;
+        },
+      );
       return (config) async {
-        final transport = await adapter.call(config);
+        final transport = await tracking.call(config);
         addTearDown(transport.close);
         return transport;
       };
