@@ -95,7 +95,7 @@ void main() {
         expect(hashParts[3], '600000');
         expect(base64Url.decode(base64Url.normalize(hashParts[4])).length, 16);
         expect(base64Url.decode(base64Url.normalize(hashParts[5])).length, 32);
-        expect(await database.schemaVersion(), 101);
+        expect(await database.schemaVersion(), 102);
         expect(File('${databaseFile.path}-wal').existsSync(), isTrue);
         expect(File('${databaseFile.path}-shm').existsSync(), isTrue);
         _expectNoPlaintext(directory, secrets);
@@ -111,7 +111,7 @@ void main() {
           clock: clock,
           hasher: PasswordHasher(),
         );
-        expect(await database.schemaVersion(), 101);
+        expect(await database.schemaVersion(), 102);
         expect(
           (await store.snapshot()).accounts[admin.value]!['passwordHash'] ==
               hash,
@@ -135,11 +135,13 @@ void main() {
           afterRestart.accessToken,
         )).value;
         expect((await restartedSession.inviteMetadata()).value.length, 1);
+        // W-8: replaying the old refresh token already revoked that device;
+        // an explicit revoke of the same device is now a no-op failure.
         expect(
           (await restartedSession.devices.revoke(
             admin,
             refreshed.deviceId,
-          )).isOk,
+          )).isErr,
           isTrue,
         );
         expect(await domain.authenticate(refreshed.accessToken), isNull);
