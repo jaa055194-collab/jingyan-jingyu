@@ -519,8 +519,7 @@ class AndroidPrivateModelApi {
     final last = dispatch();
     if (last != null) yield last;
     if (call.failure != null) throw call.failure!;
-    final answer = decoder.finish();
-    if (answer != null) yield answer;
+    decoder.finish();
   }
 
   /// Aborts local transport; a provider may already have processed a POST.
@@ -623,14 +622,13 @@ class _SseDecoder {
     return content;
   }
 
-  /// Validates the completed answer. Returns nothing: every delta was already
-  /// emitted, so this only enforces termination and non-blank text.
-  String? finish() {
+  /// Validates the completed answer: every delta was already emitted, so this
+  /// only enforces a real provider termination and non-blank text.
+  void finish() {
     _finished = true;
     if (!_terminated) throw AndroidPrivateModelApi._invalidResponse;
     if (_answer.toString().trim().isEmpty) {
       throw AndroidPrivateModelApi._invalidResponse;
     }
-    return null;
   }
 }
