@@ -317,11 +317,14 @@ class _InspectedPluginInstallSheetState
   }
 
   Future<void> _confirm() async {
+    debugPrint('INSTALL CONFIRM begin unsigned=$unsigned ack=$_unsignedAcknowledged');
     setState(() {
       _saving = true;
       _error = null;
     });
+    debugPrint('INSTALL CONFIRM calling applyPrepared');
     final result = await widget.controller.applyPrepared(_prepared);
+    debugPrint('INSTALL CONFIRM result ok=${result.ok} issue=${result.issue?.code} mgr=${result.managerOutcome?.issue?.code}');
     if (!mounted) return;
     if (result.ok) {
       Navigator.of(context).pop(true);
