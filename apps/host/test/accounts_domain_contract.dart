@@ -193,13 +193,20 @@ void accountsDomainContract(
           (await user.devices.register(id, deviceName: 'stale')).isErr,
           isTrue,
         );
-        final current = (await domain.scope(rotated.accessToken)).value;
+        // W-8: replaying the rotated token revokes every token of the device,
+        // including the pair issued by the successful rotation.
+        final current = (await domain.scope(rotated.accessToken)).isErr;
+        expect(current, isTrue);
+        expect((await domain.refresh(rotated.refreshToken)).isErr, isTrue);
+        // Explicit revoke still invalidates a fresh session immediately.
+        final fresh = await login(id, 'two');
+        final freshSession = (await domain.scope(fresh.accessToken)).value;
         expect(
-          (await current.devices.revoke(id, rotated.deviceId)).isOk,
+          (await freshSession.devices.revoke(id, fresh.deviceId)).isOk,
           isTrue,
         );
-        expect(await auth(rotated.accessToken), isNull);
-        expect((await domain.refresh(rotated.refreshToken)).isErr, isTrue);
+        expect(await auth(fresh.accessToken), isNull);
+        expect((await domain.refresh(fresh.refreshToken)).isErr, isTrue);
       },
     );
     test(
