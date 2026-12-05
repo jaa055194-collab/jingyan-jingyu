@@ -159,6 +159,15 @@ jobs:
           printf 'commit=%s\n' "${{ github.sha }}" >> "$OUT_DIR/APK-PROVENANCE.txt"
           (cd "$OUT_DIR" && sha256sum app-release.apk app-*-release.apk APK-PROVENANCE.txt > SHA256SUMS)
 
+      # Runbook W-10: no model bytes / official Cubism Core may ship, and the
+      # third-party licence texts that are packaged must be present.
+      - name: Check APK model and licence boundary
+        run: |
+          set -euo pipefail
+          python3 tool/check_release_apk_licenses.py \
+            apps/client_flutter/build/app/outputs/flutter-apk \
+            --report "$RUNNER_TEMP/apk-licenses.json"
+
       # Pin note: the same upload-artifact pin used by ci.yml.
       - name: Upload Android artifacts only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

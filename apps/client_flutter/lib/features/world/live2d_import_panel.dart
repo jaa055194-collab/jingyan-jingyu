@@ -213,6 +213,10 @@ class _Live2DImportPanelState extends State<Live2DImportPanel>
         !widget.enabled) {
       return;
     }
+    // W-10: persisting a user model requires an explicit licence and
+    // local-only acknowledgement; nothing is written before this.
+    if (!await _confirmModelUsage()) return;
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -271,6 +275,17 @@ class _Live2DImportPanelState extends State<Live2DImportPanel>
         _error = '模型已保留，但临时文件未能清理，请点“清理临时文件”重试。';
       }
     });
+  }
+
+  /// W-10 usage confirmation: the user must confirm they hold the model's
+  /// licence and understand that the bytes stay on this device only.
+  Future<bool> _confirmModelUsage() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => const Live2DModelUsageDialog(),
+    );
+    return confirmed == true;
   }
 
   /// Shows the preview of the kept model [id], replacing any other.
@@ -673,5 +688,62 @@ class _Live2DImportPanelState extends State<Live2DImportPanel>
         else
           const Text('预览就绪后即可设置映射。', key: Key('live2d-wizard-waiting')),
     ];
+  }
+}
+
+/// Required acknowledgement before a user-imported Live2D model is stored.
+class Live2DModelUsageDialog extends StatefulWidget {
+  const Live2DModelUsageDialog({super.key});
+
+  @override
+  State<Live2DModelUsageDialog> createState() =>
+      Live2DModelUsageDialogState();
+}
+
+class Live2DModelUsageDialogState extends State<Live2DModelUsageDialog> {
+  var _acknowledged = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('live2d-usage-dialog'),
+      title: const Text('确认模型来源与许可'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '导入前请确认模型来源（作者/发布页）、作者署名与本机使用许可；'
+            '不确认来源的“网上下载即可用”素材不要导入。',
+          ),
+          const SizedBox(height: 12),
+          CheckboxListTile(
+            key: const Key('live2d-usage-ack'),
+            value: _acknowledged,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            onChanged: (value) => setState(() => _acknowledged = value ?? false),
+            title: const Text('我拥有该模型的使用许可，并同意仅在本人设备本机使用'),
+            subtitle: const Text(
+              '模型文件只保存在本机，不上传宿主、不进入共享备份、导出或日志。',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('live2d-usage-cancel'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('live2d-usage-continue'),
+          onPressed: _acknowledged
+              ? () => Navigator.of(context).pop(true)
+              : null,
+          child: const Text('继续导入'),
+        ),
+      ],
+    );
   }
 }
