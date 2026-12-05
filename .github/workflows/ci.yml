@@ -1,10 +1,27 @@
 name: Dart CI
 
+# 私有仓库（Free 计划）每月仅 2000 Actions 分钟，Windows runner 按 2 倍计费，
+# 因此精简触发以控制分钟消耗（不减少非草稿 PR 的完整验证）：
+# 1. 草稿 PR 不跑；转为 ready_for_review 时自动跑完整套件；
+# 2. 纯 Markdown / .gitignore 变更不触发（CI 不读取 .md 内容）；
+# 3. 合并进 main 后的 push 只跑轻量 Linux 验证（linux-host / client-analyze /
+#    client-plugins / client-android-web-assets），不再重复 Windows check、
+#    client-test 与 host-report：PR 的 merge ref 已跑过完整套件；需要对 main
+#    做完整复核时用 workflow_dispatch 手动触发；
+# 4. PR 与 main push 的同组旧运行可被新运行取代取消，避免重复计费。
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - '.gitignore'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '**/*.md'
+      - '.gitignore'
   # 允许维护者手动重跑（例如 GitHub Actions 事件中断后补跑）。
+  # 手动触发始终运行完整套件，可用于对 main 做完整验证。
   workflow_dispatch:
 
 permissions:
@@ -12,10 +29,13 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # push 验证的是累计后的 main，最新一次运行覆盖旧运行，可安全取消旧的。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   check:
+    # main push 不重复跑（PR merge ref 已验证；Windows 按 2 倍计费）；草稿 PR 不跑。
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -30,7 +50,9 @@ jobs:
   # Linux 宿主覆盖：与 windows 的 check job 并列，不替代它。
   # 运行宿主相关四个包的 pub get / analyze --fatal-infos / test，
   # 再用临时数据目录启动真实宿主做冒烟测试（健康检查、KEK 权限、重启一致性）。
+  # main push 保留本 job 作为合并后的轻量验证；草稿 PR 不跑。
   linux-host:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,6 +79,8 @@ jobs:
         run: bash tool/check_linux.sh
 
   client-analyze:
+    # 草稿 PR 不跑；main push 保留。
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -82,6 +106,8 @@ jobs:
         run: flutter analyze --no-pub
 
   client-test:
+    # main push 不重复跑（PR merge ref 已验证）；草稿 PR 不跑。
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -122,6 +148,8 @@ jobs:
           retention-days: 7
 
   client-plugins:
+    # 草稿 PR 不跑；main push 保留。
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -156,6 +184,8 @@ jobs:
           flutter test --no-pub --file-reporter json:reports/tests.json
 
   client-android-web-assets:
+    # 草稿 PR 不跑；main push 保留。
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -167,6 +197,8 @@ jobs:
         run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
 
   host-report:
+    # main push 不重复跑（PR merge ref 已验证）；草稿 PR 不跑。
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
