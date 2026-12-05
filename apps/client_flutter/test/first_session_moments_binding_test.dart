@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_app.dart';
+import 'package:flutter/material.dart' show CircularProgressIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,6 +211,18 @@ void main() {
       expect(find.byKey(const Key('moments-open-compose')), findsOneWidget);
 
       // The page is still wired to the host after the pass, not merely shown.
+      // The initial read may still be settling; a disabled refresh button would
+      // silently swallow the tap, so wait for the enabled state first.
+      await _pumpUntil(
+        tester,
+        () => find
+            .descendant(
+              of: find.byKey(const Key('moments-refresh')),
+              matching: find.byType(CircularProgressIndicator),
+            )
+            .evaluate()
+            .isEmpty,
+      );
       await tester.tap(find.byKey(const Key('moments-refresh')));
       await _pumpUntil(tester, () => host.momentReads.length >= 2);
       expect(host.momentReads, hasLength(2));
