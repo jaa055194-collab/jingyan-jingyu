@@ -56,7 +56,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
   );
 }
 
-enum _ChatMenu { welcome, model, persona, sync }
+enum _ChatMenu { welcome, model, streaming, persona, sync }
 
 class _PrivateAiSession extends StatefulWidget {
   const _PrivateAiSession({
@@ -115,7 +115,21 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
       _invalidated = true;
       _draft.clear();
     }
+    // Follow a growing streamed answer only while the reader is already at the
+    // newest edge; scrolling back to read history is never yanked away.
+    final position = _history.hasClients ? _history.position : null;
+    final follow =
+        _chat.pendingUserText != null &&
+        position != null &&
+        position.maxScrollExtent - position.pixels < 160;
     setState(() {});
+    if (follow) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_current && _history.hasClients) {
+          _history.jumpTo(_history.position.maxScrollExtent);
+        }
+      });
+    }
   }
 
   @override
@@ -204,7 +218,9 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }
-    if ((item == _ChatMenu.model || item == _ChatMenu.sync) &&
+    if ((item == _ChatMenu.model ||
+            item == _ChatMenu.streaming ||
+            item == _ChatMenu.sync) &&
         (!_chat.initialized || _working)) {
       return;
     }
@@ -231,6 +247,10 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
           return switch (item) {
             _ChatMenu.welcome => _welcomeDialog(context),
             _ChatMenu.model => _ModelSettings(
+              chat: _chat,
+              isCurrent: () => _current,
+            ),
+            _ChatMenu.streaming => _StreamingSettings(
               chat: _chat,
               isCurrent: () => _current,
             ),
@@ -356,6 +376,12 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                 value: _ChatMenu.model,
                 enabled: _chat.initialized && !_working,
                 child: const Text('模型设置'),
+              ),
+              PopupMenuItem(
+                key: const Key('private-ai-streaming-settings'),
+                value: _ChatMenu.streaming,
+                enabled: _chat.initialized && !_working,
+                child: const Text('流式回答'),
               ),
               const PopupMenuItem(
                 key: Key('private-ai-persona'),
@@ -508,6 +534,13 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               aiName: name,
                               turn: exchanges[index],
                               localOnly: _chat.localOnlyAt(index),
+                            ),
+                          if (_chat.pendingUserText case final String pending)
+                            _PendingExchangeView(
+                              aiName: name,
+                              user: pending,
+                              assistant: _chat.pendingAssistantText,
+                              streaming: _chat.streamEnabled,
                             ),
                         ],
                       ),
@@ -696,9 +729,9 @@ class _ExchangeView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _bubble(context, '你', turn.user, sent: true),
+          _messageBubble(context, '你', turn.user, sent: true),
           const SizedBox(height: 8),
-          _bubble(context, aiName, turn.assistant, sent: false),
+          _messageBubble(context, aiName, turn.assistant, sent: false),
           const SizedBox(height: 4),
           Text(
             turn.seq != null
@@ -715,50 +748,171 @@ class _ExchangeView extends StatelessWidget {
     );
   }
 
-  Widget _bubble(
-    BuildContext context,
-    String speaker,
-    String text, {
-    required bool sent,
-  }) {
+}
+
+Widget _messageBubble(
+  BuildContext context,
+  String speaker,
+  String text, {
+  required bool sent,
+}) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  return Align(
+    alignment: sent
+        ? AlignmentDirectional.centerEnd
+        : AlignmentDirectional.centerStart,
+    child: Container(
+      margin: EdgeInsetsDirectional.only(
+        start: sent ? 32 : 0,
+        end: sent ? 0 : 32,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: sent ? colors.primaryContainer : colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            speaker,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: sent
+                  ? colors.onPrimaryContainer
+                  : colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            text,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: sent ? colors.onPrimaryContainer : colors.onSurface,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The in-flight turn: the user's text appears immediately and the assistant
+/// bubble fills in as deltas arrive. Nothing here is a persisted exchange yet,
+/// so it deliberately has no "待同步" receipt line.
+class _PendingExchangeView extends StatelessWidget {
+  const _PendingExchangeView({
+    required this.aiName,
+    required this.user,
+    required this.assistant,
+    required this.streaming,
+  });
+
+  final String aiName;
+  final String user;
+  final String assistant;
+  final bool streaming;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Align(
-      alignment: sent
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
-      child: Container(
-        margin: EdgeInsetsDirectional.only(
-          start: sent ? 32 : 0,
-          end: sent ? 0 : 32,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: sent ? colors.primaryContainer : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(8),
-        ),
+    final waiting = streaming ? '正在生成回答…' : '正在等待模型回复…';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _messageBubble(context, '你', user, sent: true),
+          const SizedBox(height: 8),
+          _messageBubble(
+            context,
+            aiName,
+            assistant.isEmpty ? waiting : assistant,
+            sent: false,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            streaming ? '流式回答中，完成后才保存到本机' : '等待完整回答后才保存到本机',
+            key: const Key('private-ai-pending-hint'),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 流式回答开关：只影响这台手机直连模型的显示方式，不改变发送内容、
+/// 密钥或同步授权。默认关闭，保持原来的整段返回行为。
+class _StreamingSettings extends StatefulWidget {
+  const _StreamingSettings({required this.chat, required this.isCurrent});
+
+  final AndroidPrivateAiChatPort chat;
+  final bool Function() isCurrent;
+
+  @override
+  State<_StreamingSettings> createState() => _StreamingSettingsState();
+}
+
+class _StreamingSettingsState extends State<_StreamingSettings> {
+  var _working = false;
+
+  Future<void> _set(bool enabled) async {
+    if (_working || !widget.isCurrent() || widget.chat.busy) return;
+    setState(() => _working = true);
+    try {
+      await widget.chat.setStreamEnabled(enabled);
+    } catch (_) {
+      // The port keeps the previous value and exposes a sanitized notice.
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = widget.chat;
+    final enabled = widget.isCurrent() && !chat.busy && !_working;
+    return AlertDialog(
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      title: const Text('流式回答'),
+      content: SizedBox(
+        width: 440,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Text('打开后，AI 回答会边生成边显示，第一句通常更早出现；关闭则等整段生成完成后一次显示。'),
+            const SizedBox(height: 8),
+            const Text('两种方式发送的内容完全相同，答案完整生成并通过校验后才保存到本机；网络或模型异常时仍按原样提示，不会留下半截回答。'),
+            const SizedBox(height: 8),
             Text(
-              speaker,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: sent
-                    ? colors.onPrimaryContainer
-                    : colors.onSurfaceVariant,
-              ),
+              chat.localConfigured ? '当前是手机本机模型，回答会在生成后一次显示。' : '默认关闭。只影响这台手机上的私聊显示方式，不影响模型、密钥或会话同步。',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 4),
-            Text(
-              text,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: sent ? colors.onPrimaryContainer : colors.onSurface,
-              ),
+            SwitchListTile(
+              key: const Key('private-ai-streaming-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('AI 流式回答'),
+              subtitle: Text(chat.streamEnabled ? '已开启：边生成边显示' : '已关闭：整段返回'),
+              value: chat.streamEnabled,
+              onChanged: enabled ? _set : null,
             ),
+            if (chat.notice case final String notice) ...[
+              const SizedBox(height: 8),
+              _Notice(notice),
+            ],
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }

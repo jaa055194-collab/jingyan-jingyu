@@ -50,6 +50,15 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       List<({String user, String assistant})> history,
     )
     generate,
+    Stream<String> Function(
+      String endpoint,
+      String model,
+      String key,
+      String persona,
+      String text,
+      List<({String user, String assistant})> history,
+    )?
+    generateStream,
     required VoidCallback closeModel,
     required Future<({List<PrivateAiSyncExchange> items, bool hasMore})>
     Function(String profile, int after)
@@ -72,6 +81,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
        _loadBehavior = loadBehavior,
        _parseEndpoint = parseEndpoint,
        _generate = generate,
+       _generateStream = generateStream,
        _closeModel = closeModel,
        _list = list,
        _push = push {
@@ -95,6 +105,15 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     List<({String user, String assistant})>,
   )
   _generate;
+  final Stream<String> Function(
+    String,
+    String,
+    String,
+    String,
+    String,
+    List<({String user, String assistant})>,
+  )?
+  _generateStream;
   final VoidCallback _closeModel;
   final Future<({List<PrivateAiSyncExchange> items, bool hasMore})> Function(
     String,
@@ -111,6 +130,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   bool _busy = false, _initialized = false, _invalid = false, _disposed = false;
   late bool _wasOnline;
   String? _notice;
+  String? _pendingUser;
+  String _pendingAssistant = '';
   var _saved = const _PrivateAiRecord();
 
   @override
@@ -145,6 +166,16 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   @override
   bool get syncEnabled => isCurrent && _saved.syncEnabled;
   @override
+  bool get streamEnabled => isCurrent && _saved.streamEnabled;
+
+  /// The turn being generated right now. It is shown immediately instead of
+  /// waiting for the provider, and it is only persisted once the answer passed
+  /// validation; a failed or interrupted turn keeps it out of the record.
+  @override
+  String? get pendingUserText => isCurrent ? _pendingUser : null;
+  @override
+  String get pendingAssistantText => isCurrent ? _pendingAssistant : '';
+  @override
   List<PrivateAiExchange> get exchanges => isCurrent
       ? List.unmodifiable([
           for (final item in _saved.exchanges)
@@ -175,6 +206,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     if (!_current()) {
       _invalid = true;
       _saved = const _PrivateAiRecord();
+      _pendingUser = null;
+      _pendingAssistant = '';
       _closeModel();
       notifyListeners();
       return;
@@ -285,6 +318,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         after: _saved.after,
         exchanges: _saved.exchanges,
         syncEnabled: _saved.syncEnabled,
+        streamEnabled: _saved.streamEnabled,
         localOnlyIds: _saved.localOnlyIds,
       ),
     );
@@ -347,22 +381,57 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       final history = [
         for (final turn in tail) (user: turn.user, assistant: turn.assistant),
       ];
+      // Show the outgoing turn before any model wait: the previous behavior
+      // left the screen unchanged until the whole answer had arrived.
+      _pendingUser = text;
+      _pendingAssistant = '';
+      notifyListeners();
       final String answer;
-      if (_deviceLocal.isSelected) {
-        final local = await _deviceLocal.replyIfLocal(
-          persona: persona,
-          text: text,
-          history: history,
-        );
-        if (local == null) {
-          return _reject('本机模型选择已变化，请重新确认；未发送到远程服务。');
+      try {
+        if (_deviceLocal.isSelected) {
+          final local = await _deviceLocal.replyIfLocal(
+            persona: persona,
+            text: text,
+            history: history,
+          );
+          if (local == null) {
+            return _reject('本机模型选择已变化，请重新确认；未发送到远程服务。');
+          }
+          answer = local;
+        } else {
+          if (url == null || model == null || key == null) {
+            return _reject('请先读取人格并设置手机的模型和 API 密钥。');
+          }
+          final stream = _generateStream;
+          if (record.streamEnabled && stream != null) {
+            final streamed = StringBuffer();
+            var lastPaint = DateTime.fromMillisecondsSinceEpoch(0);
+            await for (final delta in stream(
+              url,
+              model,
+              key,
+              persona,
+              text,
+              history,
+            )) {
+              if (!isCurrent) return false;
+              streamed.write(delta);
+              _pendingAssistant = streamed.toString();
+              // Repaint on a small cadence, not once per network chunk.
+              final now = DateTime.now();
+              if (now.difference(lastPaint) >= const Duration(milliseconds: 40)) {
+                lastPaint = now;
+                notifyListeners();
+              }
+            }
+            answer = streamed.toString();
+          } else {
+            answer = await _generate(url, model, key, persona, text, history);
+          }
         }
-        answer = local;
-      } else {
-        if (url == null || model == null || key == null) {
-          return _reject('请先读取人格并设置手机的模型和 API 密钥。');
-        }
-        answer = await _generate(url, model, key, persona, text, history);
+      } finally {
+        _pendingUser = null;
+        _pendingAssistant = '';
       }
       if (!isCurrent) return false;
       if (!_text(answer, _assistantBytes) ||
@@ -402,6 +471,16 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       }
       return _save(_saved.withSync(enabled));
     }, failure: '无法保存同步设置。');
+  }
+
+  @override
+  Future<void> setStreamEnabled(bool enabled) async {
+    // A local display/transport choice, not an authorization: no host round
+    // trip is needed, and the choice stays in this AI's encrypted vault scope.
+    await _action(
+      () async => _save(_saved.withStream(enabled)),
+      failure: '无法保存流式回答设置。',
+    );
   }
 
   @override
@@ -497,6 +576,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     _disposed = true;
     _session.removeListener(_sessionChanged);
     _saved = const _PrivateAiRecord();
+    _pendingUser = null;
+    _pendingAssistant = '';
     _closeModel();
     super.dispose();
   }
@@ -513,6 +594,7 @@ class _PrivateAiRecord {
     this.endpoint,
     this.key,
     this.syncEnabled = false,
+    this.streamEnabled = false,
     this.after = 0,
     this.exchanges = const [],
     this.localOnlyIds = const <String>{},
@@ -527,6 +609,7 @@ class _PrivateAiRecord {
       key;
   final int? personaVersion;
   final bool syncEnabled;
+  final bool streamEnabled;
   final int after;
   final List<_Exchange> exchanges;
 
@@ -547,6 +630,7 @@ class _PrivateAiRecord {
         after: after,
         exchanges: exchanges,
         syncEnabled: syncEnabled,
+      streamEnabled: streamEnabled,
         localOnlyIds: localOnlyIds,
       );
 
@@ -565,6 +649,22 @@ class _PrivateAiRecord {
     // Enabling sync is the explicit opt-in for previously local-only rows.
     // Disabling it never reclassifies or drops rows already awaiting the host.
     localOnlyIds: enabled ? const <String>{} : localOnlyIds,
+  );
+
+  _PrivateAiRecord withStream(bool enabled) => _PrivateAiRecord(
+    profileId: profileId,
+    personaName: personaName,
+    personaText: personaText,
+    personaVersion: personaVersion,
+    behaviorSnapshot: behaviorSnapshot,
+    model: model,
+    endpoint: endpoint,
+    key: key,
+    after: after,
+    exchanges: exchanges,
+    syncEnabled: syncEnabled,
+    streamEnabled: enabled,
+    localOnlyIds: localOnlyIds,
   );
 
   _PrivateAiRecord withHistory(
@@ -616,6 +716,7 @@ class _PrivateAiRecord {
         ...retainedUnsynced,
       ],
       syncEnabled: syncEnabled,
+      streamEnabled: streamEnabled,
       localOnlyIds: keptLocalIds,
     );
   }
@@ -632,6 +733,7 @@ class _PrivateAiRecord {
     'key': key,
     'after': after,
     'syncEnabled': syncEnabled,
+    'streamEnabled': streamEnabled,
     'localOnlyIds': localOnlyIds.toList()..sort(),
     'exchanges': [
       for (final item in exchanges)
@@ -662,6 +764,12 @@ class _PrivateAiRecord {
         data['syncEnabled'] is! bool ||
         raw is! List ||
         raw.length > AndroidPrivateAiChatController._limit) {
+      throw const FormatException();
+    }
+    final streamEnabled = data['streamEnabled'];
+    // Older snapshots have no streaming choice; a non-boolean value is corrupt
+    // rather than a silent preference change.
+    if (streamEnabled != null && streamEnabled is! bool) {
       throw const FormatException();
     }
     final ids = <String>{};
@@ -700,6 +808,7 @@ class _PrivateAiRecord {
       key: data['key'] as String?,
       after: after,
       syncEnabled: data['syncEnabled'] as bool,
+      streamEnabled: streamEnabled as bool? ?? false,
       exchanges: rows,
       localOnlyIds: localIds,
     );
