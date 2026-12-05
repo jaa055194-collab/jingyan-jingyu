@@ -31,7 +31,7 @@ void main() {
     test('市场状态经目录保存后可被新实例恢复', () async {
       final market = PrivatePluginMarket(
         store: repository,
-        platform: 'windows',
+        platform: 'android',
       );
       await market.restore();
       final built = buildTestPluginPackage();
@@ -51,7 +51,7 @@ void main() {
       expect(state.entries.single.description, '本地包');
       expect(state.entries.single.publisher, '测试发布者');
       expect(state.entries.single.permissions, {'storage'});
-      expect(state.entries.single.platforms, {'android', 'windows'});
+      expect(state.entries.single.platforms, {'android'});
       expect(await reopened.readPackage(built.sha256Hex), built.bytes);
     });
 

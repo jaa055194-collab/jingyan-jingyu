@@ -223,7 +223,7 @@ class PluginBundle {
   /// 依赖声明。
   final List<PluginDependency> dependencies;
 
-  /// 适用平台。
+  /// 适用的客户端平台；当前只允许 `android`，不表示宿主进程的操作系统。
   final Set<String> platforms;
 
   /// 期望的整包 sha256（可选，用于完整性比对；与签名不同）。
@@ -311,10 +311,9 @@ class PluginBundle {
       for (final raw in rawDeps) PluginDependency.fromJson(raw),
     ];
 
-    final rawPlatforms = json['platforms'] ?? const ['android', 'windows'];
-    if (rawPlatforms is! List ||
-        rawPlatforms.any((p) => p != 'android' && p != 'windows')) {
-      throw const FormatException('platforms 只允许 android / windows');
+    final rawPlatforms = json['platforms'] ?? const ['android'];
+    if (rawPlatforms is! List || rawPlatforms.any((p) => p != 'android')) {
+      throw const FormatException('platforms 只允许 android');
     }
 
     String? integritySha256;

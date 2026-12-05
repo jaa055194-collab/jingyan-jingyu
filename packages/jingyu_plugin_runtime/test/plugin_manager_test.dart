@@ -31,7 +31,7 @@ PluginManager _newManager({
 }) {
   return PluginManager(
     store: store ?? InMemoryPluginManagerStore(),
-    platform: 'windows',
+    platform: 'android',
     clock: clock ?? _fixedClock,
   );
 }
@@ -65,7 +65,7 @@ BuiltPluginPackage _buildPackage({
   List<Object?> dependencies = const <Object?>[],
   Map<String, List<int>>? files,
   int apiVersion = 1,
-  List<String> platforms = const <String>['android', 'windows'],
+  List<String> platforms = const <String>['android'],
 }) {
   final entries =
       plugins ?? <Map<String, Object?>>[_entry(id: '$bundleId.plugin')];

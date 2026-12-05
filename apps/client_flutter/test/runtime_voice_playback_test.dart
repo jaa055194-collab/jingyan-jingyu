@@ -226,8 +226,8 @@ void main() {
     expect(f.nativeCalls, isEmpty);
   });
 
-  test('Windows cannot fetch or call the Android player', () async {
-    final f = await _Fixture.open(platform: 'windows');
+  test('non-Android runtime cannot fetch or call the Android player', () async {
+    final f = await _Fixture.open(platform: 'test');
     expect(f.runtime.supportsVoicePlayback, isFalse);
     await f.play();
     expect(f.mediaRequests, isEmpty);
@@ -442,25 +442,33 @@ void main() {
     },
   );
 
-  test('offline host voice messages stay offline without a media request', () async {
-    final f = await _Fixture.open();
-    await f.host.server.close(force: true);
-    await f.runtime.refreshConversations();
-    expect(f.runtime.online, isFalse);
-    expect(f.runtime.connection, isNotNull);
-    expect(f.runtime.messages.where((row) => row.voiceAttachment), isNotEmpty);
-    expect(f.runtime.selectedConversationId, 'group');
-    expect(f.runtime.conversations.map((row) => row.id), contains('group'));
-    expect(
-      f.runtime.shell.messagesFor('group').where((row) => row.messageId == 'voice-one'),
-      isNotEmpty,
-    );
+  test(
+    'offline host voice messages stay offline without a media request',
+    () async {
+      final f = await _Fixture.open();
+      await f.host.server.close(force: true);
+      await f.runtime.refreshConversations();
+      expect(f.runtime.online, isFalse);
+      expect(f.runtime.connection, isNotNull);
+      expect(
+        f.runtime.messages.where((row) => row.voiceAttachment),
+        isNotEmpty,
+      );
+      expect(f.runtime.selectedConversationId, 'group');
+      expect(f.runtime.conversations.map((row) => row.id), contains('group'));
+      expect(
+        f.runtime.shell
+            .messagesFor('group')
+            .where((row) => row.messageId == 'voice-one'),
+        isNotEmpty,
+      );
 
-    await f.play();
+      await f.play();
 
-    expect(f.mediaRequests, isEmpty);
-    expect(f.nativeCalls, isEmpty);
-  });
+      expect(f.mediaRequests, isEmpty);
+      expect(f.nativeCalls, isEmpty);
+    },
+  );
 
   test('host history floor removes eligibility and stops playing', () async {
     final f = await _Fixture.open();

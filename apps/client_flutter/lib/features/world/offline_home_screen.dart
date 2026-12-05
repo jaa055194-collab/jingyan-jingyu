@@ -230,7 +230,7 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
       );
     } else if (widget.surfaceBuilder == null) {
       body = const StatusPanel(
-        icon: Icons.desktop_windows_outlined,
+        icon: Icons.view_in_ar_outlined,
         title: '这个平台还不能显示 3D 住宅',
         detail: '请在已接入 three.js WebView 的 Android 端打开。',
         fill: true,

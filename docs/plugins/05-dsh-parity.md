@@ -2,8 +2,8 @@
 
 > 对照基线：本机只读安装的 DeepSeek Harness `0.2.1-rc.3`（2026-12-01 读取）。
 > 项目基线：本仓库插件规范 v1、bundle 方案 v3 切片与 ADR-0001/0002/0003/0005。
-> 本文件是差距清单和分批路线，不是完整安全审计，也不把“已合并代码”当作“已验证运行”。
-
+> 当前范围补充（2026-12-05）：客户端只交付 Android，Windows/Linux 仅作宿主。本文件早期记录中的桌面适配差距、对应优先级与批次均已 superseded，不再执行，也不计为产品缺口。
+>
 ## 1. 结论
 
 鲸言鲸语已经具备 DSH 的部分**包管理与策略**能力：zip 包严格校验、bundle 强类型模型、安装/更新/启停/卸载状态机、权限审批、设备本地私有市场和插件管理 UI。  
@@ -45,7 +45,7 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 | 管理 UI | 插件中心、安装预览、权限风险、详情、启停/卸载、坏快照禁用写操作 | `apps/client_flutter/lib/features/plugins/` |
 | 私有市场 | 设备本地目录、包文件 sha256 命名、加入/移除/安装、不联网 | `plugin_market.dart`、`04-plugin-ui-and-market.md` |
 | 编译期插件契约 | `PluginManifest`、`PluginHost.load`、4 个扩展点（斜杠/设置/卡片/房间） | `plugin.dart`、`plugin_host.dart` |
-| 实际运行 | **未接线**：没有 Android WebView / Windows WebView2 宿主，没有 slot 渲染，没有真实能力网关；`PluginHost` 也未在 shell 启动时加载内置插件 | `03-plugin-runtime.md` §1.2、`plugin_controller.dart`、`runtime.dart` |
+| 实际运行 | Android WebView 页面宿主与最小能力网关已接入；完整 slot 与更多能力仍按各批次验收 | `03-plugin-runtime.md`、`06-webview-plugin-runtime.md` |
 
 这意味着当前“插件中心”本质上是**安全包管理器和元数据预览器**，而不是可扩展应用平台。这个判断必须继续出现在 UI 文案和验收口径里，直到运行链路真正通过真机证据。
 
@@ -72,7 +72,7 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 | PAR-15 | Host 级扩展 API | 工具、系统提示、会话投影、事件 waterfall、服务注入、MCP | 内置插件契约只有 4 个 UI 扩展点 | 插件无法改变 Agent 行为 | P2 | B4 |
 | PAR-16 | MCP | 配置型 bundle 挂 MCP server（stdio/streamable-http），`mcp__*` 工具 | 未实现 | 无法复用开放 MCP 生态 | P2 | B4 |
 | PAR-17 | 签名/发布者可信 | DSH 以 npm 包和版本边界为主，本身不做真实签名 | 只有 sha256 完整性 | 只能发现损坏，不能证明发布者 | P3 | B5 |
-| PAR-18 | Windows 运行适配 | DSH Web 端统一浏览器运行 | Android 外壳存在，Windows WebView2 未接 | 跨端插件体验不一致 | P3 | B5 |
+| PAR-18 | 其他客户端平台适配 | — | 不适用：当前仅交付 Android 客户端 | 不产生当前平台缺口 | 不适用 | — |
 | PAR-19 | Android 离线独立运行（本项目硬要求） | DSH 是桌面/Web Harness，没有等价移动端约束 | 目标已写入规格，但运行链路未接 | 断网/无宿主电脑时插件不可用 | P0 | B1 起持续验证 |
 | PAR-20 | 开发/管理工具 | 模板、inspect、dump-config、inventory、CLI 管理 | 有 ADR/规范/包构建器；无运行 inspect/开发模板 | 第三方开发门槛高 | P2 | B2/B5 |
 
@@ -129,10 +129,10 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 - 动态插件：模型生成 → 包校验 → 用户确认 → 沙箱运行 → 崩溃/超时回滚，审批与手势授权不可由 Agent 自行完成。
 - MCP：配置型 bundle 连接开放 MCP server；工具命名、权限和网络出口沿用现有边界。
 
-### B5 · 独立加固与跨端（P3）
+### B5 · 独立加固（P3）
 
 - 可选发布者签名/信任链（DSH 本身主要依赖 npm 与版本边界，签名是鲸言鲸语的增强，不应反过来阻塞 B1/B2）。
-- Windows WebView2 适配与跨端一致的 slot/能力行为。
+- 平台适配仅覆盖 Android，不设其他桌面客户端适配待办。
 - 端到端可观测性、崩溃上报（本地、无敏感正文）和插件 inventory。
 
 ### B6 · Agent/MCP 生产激活与信任持久化（本批已落地）
@@ -140,7 +140,7 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 - `PluginActivationService` 把已安装且启用的 bundle 真正激活：`runtime: dart` 只解析宿主编译期预注册的受信任工厂，`runtime: declarative` 的 MCP 配置经宿主策略与出口守卫连接并发布 `mcp__*` 工具；统一工具箱暴露 `tools` / `callTool`。
 - 客户端插件中心与详情页显示可解释的激活状态、工具数量与无正文诊断；停用、卸载、更新与应用退出都会撤销 Host 贡献并关闭 MCP 会话。
 - 发布者信任（原始 Ed25519 公钥、撤销 keyId、要求签名）持久化到 `<appData>/plugins/trust.json`，启动时恢复；坏文件不静默当空。
-- 仍未包含：模型适配器工具调用（现有适配器不支持 `tools` / `tool_choice`）、公网市场运营、动态 Dart 执行、HMR 自动重载与 Windows 页面适配。详见 [12-plugin-agent-mcp.md](12-plugin-agent-mcp.md)。
+- 仍未包含：模型适配器工具调用（现有适配器不支持 `tools` / `tool_choice`）、公网市场运营、动态 Dart 执行与 HMR 自动重载；平台运行范围仅 Android。详见 [12-plugin-agent-mcp.md](12-plugin-agent-mcp.md)。
 
 ## 6. Android 独立运行的硬约束
 
@@ -161,7 +161,7 @@ B1 起每批都必须满足：
 4. Android 模拟器（`-no-audio`，软件渲染）实际安装 bundle、打开 WebView 页面，页面经 `JingyuPluginBridge` 调用 `ui.setTitle`，Flutter AppBar 收到“Android 插件已运行”；`integration_test/plugin_page_android_test.dart` 通过。
 5. 视觉 Before/After 证据见 `apps/client_flutter/evidence/plugin-ui-runtime/`：同一 fixture、视口、主题，基线 main `5e34d728c15f46c8e1112c6ee70a430afc4eac29` 对比本分支。
 
-B1 未覆盖：全量 slot 渲染、`runtime: dart` 执行、Agent/Host 扩展、Windows WebView2、签名、HMR、远程安装源、页面 storage 跨启动持久化。安装成功仍不等于所有能力可用；只有上列页面级链路是实测通过的。
+B1 未覆盖：全量 slot 渲染、`runtime: dart` 执行、Agent/Host 扩展、签名、HMR、远程安装源、页面 storage 跨启动持久化。安装成功仍不等于所有能力可用；只有上列 Android 页面级链路是实测通过的，非 Android 客户端不在验收范围。
 
 ## 8. 参考与边界
 

@@ -25,7 +25,7 @@ Map<String, Object?> _manifest({
   'apiVersion': pluginApiVersion,
   'type': 'bundle',
   'plugins': plugins,
-  'platforms': <String>['windows', 'android'],
+  'platforms': <String>['android'],
 };
 
 Map<String, Object?> _dartPlugin({
@@ -112,7 +112,7 @@ List<int> _stdioMcpConfig(String serverName) => utf8.encode(
 Future<PluginManager> _newManager([PluginManagerState? initial]) async {
   final manager = PluginManager(
     store: InMemoryPluginManagerStore(initial),
-    platform: 'windows',
+    platform: 'android',
   );
   await manager.restore();
   return manager;
@@ -124,7 +124,7 @@ Future<PluginManager> _install(
   Set<String>? grantedPermissions,
   bool enabled = true,
 }) async {
-  final loaded = loadPluginBundle(built.bytes, platform: 'windows');
+  final loaded = loadPluginBundle(built.bytes, platform: 'android');
   expect(loaded.ok, isTrue, reason: loaded.issues.join('; '));
   final requested = <String>{
     for (final entry in loaded.bundle!.entries) ...entry.permissions,
@@ -168,7 +168,7 @@ PluginActivationService _service({
   void Function(PluginHostExtensionDiagnostic diagnostic)? onDiagnostic,
 }) => PluginActivationService(
   manager: manager,
-  platform: 'windows',
+  platform: 'android',
   readPackage: (sha256Hex) async => bytes[sha256Hex],
   hostExtensionResolver: resolver ?? _noExtension,
   mcpTransportFactory: transportFactory ?? _defaultTransport,
@@ -284,7 +284,7 @@ final class _FakeTransport implements McpTransport {
 
 final class _UnreadableManager extends PluginManager {
   _UnreadableManager()
-    : super(store: InMemoryPluginManagerStore(), platform: 'windows');
+    : super(store: InMemoryPluginManagerStore(), platform: 'android');
 
   @override
   List<InstalledPluginBundle> get installed =>

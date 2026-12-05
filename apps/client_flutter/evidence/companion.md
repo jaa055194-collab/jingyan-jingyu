@@ -60,7 +60,7 @@ flutter test --no-pub evidence/companion_capture_test.dart `
 
 ## 证据边界（诚实限制）
 
-- 这是 Flutter widget harness + fixture `HostConnection` 的渲染截图，不是真实 Android/Windows 设备验收，也不是真实宿主端到端；真机仍待补。
+- 这是 Flutter widget harness + fixture `HostConnection` 的渲染截图，不是真实 Android 设备验收，也不是真实宿主端到端；真机仍待补。
 - fixture 返回固定合成数据；真实 SQLite+AES、真实认证 HTTP、跨用户隔离、过期与状态机由宿主测试覆盖（`apps/host/test/companion_routes_test.dart`、`companion_diary_test.dart`），但本证据没有跑真实宿主联调。
 - About/日记/日程/收件箱页面中的「离线缓存」回退与写操作禁用由 `test/companion_api_test.dart` 与页面测试覆盖；Android Keystore 加密由既有 #197 测试覆盖。
 - 截图是入口与四个页面的代表性状态；未覆盖编辑历史面板、创建约定 sheet 的截图（功能有 widget 测试）。

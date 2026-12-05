@@ -34,7 +34,7 @@ Map<String, Object?> _validBundle() => {
       'slots': ['conversation.message.card.music'],
     },
   ],
-  'platforms': ['android', 'windows'],
+  'platforms': ['android'],
 };
 
 Map<String, List<int>> _validFiles() => {
@@ -129,7 +129,7 @@ void main() {
         ),
         files: {'data/seed.json': utf8.encode('{}')},
       );
-      final r = loadPluginBundle(built.bytes, platform: 'windows');
+      final r = loadPluginBundle(built.bytes, platform: 'android');
       expect(r.ok, isTrue, reason: r.issues.join(', '));
       expect(r.bundle!.entries.single.entry, 'data/seed.json');
     });
@@ -230,18 +230,29 @@ void main() {
       expect(_has(r, PluginLoadIssueCode.apiVersionMismatch), isTrue);
     });
 
-    test('platform 不在声明列表 => platformUnsupported', () {
-      final bundle = _validBundle()..['platforms'] = ['windows'];
-      final built = _build(bundle: bundle);
-      final r = loadPluginBundle(built.bytes, platform: 'android');
+    test('显式 windows 客户端目标 => platformUnsupported', () {
+      final built = _build();
+      final r = loadPluginBundle(built.bytes, platform: 'windows');
       expect(r.ok, isFalse);
       expect(_has(r, PluginLoadIssueCode.platformUnsupported), isTrue);
     });
 
-    test('platform 命中 => 通过', () {
+    test('bundle 显式声明 windows 平台 => packageInvalid', () {
       final bundle = _validBundle()..['platforms'] = ['windows'];
       final built = _build(bundle: bundle);
       final r = loadPluginBundle(built.bytes, platform: 'windows');
+      expect(r.ok, isFalse);
+      // 安全解包先按 PluginManifest 校验，因此不会进入 bundle 语义解析。
+      expect(
+        _has(r, PluginLoadIssueCode.packageInvalid),
+        isTrue,
+        reason: r.issues.join(', '),
+      );
+    });
+
+    test('Android platform 命中 => 通过', () {
+      final built = _build();
+      final r = loadPluginBundle(built.bytes, platform: 'android');
       expect(r.ok, isTrue, reason: r.issues.join(', '));
     });
   });

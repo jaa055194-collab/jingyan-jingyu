@@ -165,26 +165,25 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 void main() {
-  testWidgets(
-    'the AI page leads to the selected AI without a host write',
-    (tester) async {
-      final host = _Connection();
-      await _open(tester, _Runtime(host), TargetPlatform.android);
-      expect(find.text('我的 AI'), findsOneWidget);
-      final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
-      await tester.ensureVisible(entry);
-      await tester.tap(entry);
-      await tester.pumpAndSettle();
+  testWidgets('the AI page leads to the selected AI without a host write', (
+    tester,
+  ) async {
+    final host = _Connection();
+    await _open(tester, _Runtime(host), TargetPlatform.android);
+    expect(find.text('我的 AI'), findsOneWidget);
+    final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
 
-      final editor = tester.widget<AiConfigEditor>(find.byType(AiConfigEditor));
-      expect(editor.ownedAiAccountIds, ['ai-b']);
-      expect(editor.androidDetails?.aiLabel, 'Jo');
-      expect(editor.socialLevel, isNotNull);
-      expect(host.requests, isEmpty);
-      expect(find.text('读取配置'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    final editor = tester.widget<AiConfigEditor>(find.byType(AiConfigEditor));
+    expect(editor.ownedAiAccountIds, ['ai-b']);
+    expect(editor.androidDetails?.aiLabel, 'Jo');
+    expect(editor.socialLevel, isNotNull);
+    expect(host.requests, isEmpty);
+    expect(find.text('读取配置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Android social level remains editable after a shell rebuild', (
     tester,
@@ -242,20 +241,4 @@ void main() {
       expect(host.requests, isEmpty);
     },
   );
-
-  testWidgets('Windows lists owned AIs without Android-only chat rows', (
-    tester,
-  ) async {
-    final host = _Connection();
-    await _open(tester, _Runtime(host), TargetPlatform.windows);
-    expect(find.text('我的 AI'), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'Jo'), findsOneWidget);
-    expect(find.byKey(const Key('android-ai-open-chat-ai-b')), findsNothing);
-    expect(
-      find.byKey(const Key('android-ai-open-config-ai-b')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('android-ai-remove-ai-b')), findsOneWidget);
-    expect(host.requests, isEmpty);
-  });
 }

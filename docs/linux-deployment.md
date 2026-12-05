@@ -221,8 +221,8 @@ ls -l /var/lib/jingyu-host/host.sqlite.kek   # 应为 -rw------- jingyu jingyu
 
 客户端的安全规则（`apps/client_flutter/lib/net/account_auth.dart`）：**非环回地址必须用受信证书的 HTTPS**，`http://<公网 IP>:8787`、`https://<IP>`（自签/不受信证书）都会被客户端拒绝并报 `Invalid host origin; HTTPS is required`。因此：
 
-- 同机使用：`http://127.0.0.1:8787` 可用，但服务器一般没有桌面客户端。
-- 手机/另一台电脑：需要 **受信 HTTPS 域名**（Caddy/Nginx + Let's Encrypt）或 **tailnet HTTPS**（见 [host-setup.md](host-setup.md) 第 2 节的 Tailscale Serve 思路）。
+- 同机健康检查：`http://127.0.0.1:8787` 可用；Linux 服务器只运行宿主，不提供桌面客户端。
+- Android 手机：需要 **受信 HTTPS 域名**（Caddy/Nginx + Let's Encrypt）或 **tailnet HTTPS**（见 [host-setup.md](host-setup.md) 第 2 节的 Tailscale Serve 思路）。
 - 不要把宿主直接绑 `0.0.0.0` 暴露到公网；健康检查的 `curl` 能通不代表客户端会接受。
 
 ### 7.1 可选：域名 + Caddy（Ubuntu 示例）
@@ -329,7 +329,7 @@ curl -fsS http://127.0.0.1:8787/api/v1/health
 # 6. 备份：手动跑一次，verify 通过，再 drill 到临时目录
 sudo systemctl start jingyu-host-backup.service && sudo journalctl -u jingyu-host-backup.service -n 20 --no-pager
 
-# 7. 客户端：手机/另一台电脑用受信 HTTPS 地址登录，能读历史消息、发一条消息并收到回复
+# 7. 客户端：Android 手机用受信 HTTPS 地址登录，能读历史消息、发一条消息并收到回复
 
 # 8. 资源：观察一天
 free -h && df -h /var && du -sh /var/lib/jingyu-host /var/backups/jingyu

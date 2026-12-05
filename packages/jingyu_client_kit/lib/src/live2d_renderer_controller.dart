@@ -30,7 +30,7 @@ final class Live2DPreviewException implements Exception {
 /// The shell-owned WebView (or a test double) behind a preview.
 ///
 /// Commands are plain maps so the same controller can drive an Android
-/// WebView, a Windows WebView2 host or a fake in tests. Implementations must
+/// WebView or a fake in tests. Implementations must
 /// not add model bytes: model files stay behind the local asset server.
 ///
 /// Errors on [events] are host failures, such as a page that failed to load

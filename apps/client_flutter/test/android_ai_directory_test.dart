@@ -241,12 +241,4 @@ void main() {
       expect(runtime.removed, isEmpty);
     },
   );
-
-  testWidgets('desktop Settings has no Android directory entry', (
-    tester,
-  ) async {
-    await _open(tester, _Runtime(_Connection()), TargetPlatform.windows);
-    expect(find.byKey(const Key('open-android-ai-directory')), findsNothing);
-    expect(find.text('Nora · 未停用'), findsNothing);
-  });
 }

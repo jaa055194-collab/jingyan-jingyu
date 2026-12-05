@@ -145,27 +145,6 @@ void main() {
       expect(find.byKey(const Key('live2d-preview-failed')), findsNothing);
     }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
-    testWidgets('is not shown where there is no Android preview host', (
-      tester,
-    ) async {
-      var closed = 0;
-      final platformViews = await pumpPrepared(tester, () async {
-        closed++;
-      });
-      expect(tester.takeException(), isNull);
-      expect(find.byKey(preview), findsNothing);
-      expect(find.byType(Live2DPreviewView), findsNothing);
-      expect(platformViews.views, isEmpty);
-      expect(find.byKey(prepared), findsOneWidget);
-      expect(find.textContaining('未显示或启用形象'), findsOneWidget);
-
-      await tester.tap(find.byKey(release));
-      await settle(tester);
-      expect(closed, 1);
-      expect(find.byKey(prepared), findsNothing);
-      expect(tester.takeException(), isNull);
-    }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
-
     testWidgets('is removed while its files are cleaned', (tester) async {
       final cleaning = Completer<void>();
       var closed = 0;

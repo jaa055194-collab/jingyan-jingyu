@@ -31,7 +31,7 @@ BuiltPluginPackage _package({
           'network': 'deny',
         },
       ],
-      'platforms': <String>['windows', 'android'],
+      'platforms': <String>['android'],
     },
     files: <String, List<int>>{'index.html': utf8.encode('<html>demo</html>')},
   );
@@ -72,7 +72,7 @@ PluginInstaller _installer(
   return PluginInstaller(
     manager: manager,
     reader: reader,
-    platform: 'windows',
+    platform: 'android',
     installSource: installSource,
     clock: () => DateTime.utc(2026, 12, 1),
     onLog: logSink?.add,
@@ -82,7 +82,7 @@ PluginInstaller _installer(
 PluginManager _manager(InMemoryPluginManagerStore store) {
   return PluginManager(
     store: store,
-    platform: 'windows',
+    platform: 'android',
     clock: () => DateTime.utc(2026, 12, 1),
   );
 }
@@ -188,7 +188,7 @@ void main() {
       final installer = PluginInstaller(
         manager: _manager(InMemoryPluginManagerStore()),
         reader: reader,
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: PluginSignatureVerifier(
           trustStore: PluginSignatureTrustStore(
             trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
@@ -280,7 +280,7 @@ void main() {
         final installer = PluginInstaller(
           manager: manager,
           reader: reader,
-          platform: 'windows',
+          platform: 'android',
           signatureVerifier: PluginSignatureVerifier(
             trustStore: PluginSignatureTrustStore(
               trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
@@ -559,7 +559,7 @@ void main() {
         final requiredInstaller = PluginInstaller(
           manager: manager,
           reader: reader,
-          platform: 'windows',
+          platform: 'android',
           signatureVerifier: PluginSignatureVerifier(
             trustStore: PluginSignatureTrustStore(
               trustedKeys: const <TrustedPublisherKey>[],
@@ -594,7 +594,7 @@ void main() {
       final inspectingInstaller = PluginInstaller(
         manager: manager,
         reader: reader,
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: PluginSignatureVerifier(
           trustStore: PluginSignatureTrustStore(
             trustedKeys: <TrustedPublisherKey>[identity.trustedKey],
@@ -612,7 +612,7 @@ void main() {
       final applyingInstaller = PluginInstaller(
         manager: manager,
         reader: reader,
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: PluginSignatureVerifier(
           trustStore: PluginSignatureTrustStore(
             trustedKeys: <TrustedPublisherKey>[otherIdentity.trustedKey],
@@ -652,7 +652,7 @@ void main() {
         final requiredInstaller = PluginInstaller(
           manager: manager,
           reader: reader,
-          platform: 'windows',
+          platform: 'android',
           signatureVerifier: PluginSignatureVerifier(
             trustStore: PluginSignatureTrustStore(
               trustedKeys: const <TrustedPublisherKey>[],
@@ -691,7 +691,7 @@ void main() {
       final inspectingInstaller = PluginInstaller(
         manager: manager,
         reader: _FakeReader(<PluginSourceReadResult>[]),
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: verifier,
       );
       final installInspection = await PluginInstaller(
@@ -699,7 +699,7 @@ void main() {
         reader: _FakeReader(<PluginSourceReadResult>[
           PluginSourceReadResult.success(first.bytes),
         ]),
-        platform: 'windows',
+        platform: 'android',
       ).inspect(_local());
       expect(
         (await inspectingInstaller.install(
@@ -714,7 +714,7 @@ void main() {
       final signedInstaller = PluginInstaller(
         manager: manager,
         reader: reader,
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: verifier,
       );
       final updateInspection = await signedInstaller.inspect(
@@ -728,7 +728,7 @@ void main() {
       final applyingInstaller = PluginInstaller(
         manager: manager,
         reader: reader,
-        platform: 'windows',
+        platform: 'android',
         signatureVerifier: PluginSignatureVerifier(
           trustStore: PluginSignatureTrustStore(
             trustedKeys: <TrustedPublisherKey>[otherIdentity.trustedKey],
@@ -992,7 +992,7 @@ void main() {
 
 final class _RecordingManager extends PluginManager {
   _RecordingManager(InMemoryPluginManagerStore store)
-    : super(store: store, platform: 'windows');
+    : super(store: store, platform: 'android');
 
   String? installExpectedSha256;
   String? updateExpectedSha256;

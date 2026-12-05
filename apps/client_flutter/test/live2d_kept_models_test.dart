@@ -366,20 +366,6 @@ void main() {
     expect(opened, 2);
   });
 
-  testWidgets('only Android keeps models', (tester) async {
-    var opened = 0;
-    await _pumpPanel(
-      tester,
-      FakeLive2DFileStore(),
-      openStore: () async {
-        opened++;
-        return FakeLive2DFileStore();
-      },
-    );
-    expect(opened, 0);
-    expect(find.text('本机保存的模型'), findsNothing);
-  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
-
   group('helpers', () {
     test('a new model ID is valid and differs from the kept ones, ignoring '
         'case', () {

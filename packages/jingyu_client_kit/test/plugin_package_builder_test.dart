@@ -10,7 +10,7 @@ const Map<String, Object> _manifest = {
   'version': '0.1.0',
   'apiVersion': 1,
   'capabilities': ['slashCommands', 'sendMessage'],
-  'platforms': ['android', 'windows'],
+  'platforms': ['android'],
 };
 
 void main() {

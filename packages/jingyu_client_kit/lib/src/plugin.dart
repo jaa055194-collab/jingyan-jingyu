@@ -67,7 +67,7 @@ class PluginManifest {
     required this.version,
     required this.apiVersion,
     this.capabilities = const <PluginCapability>{},
-    this.platforms = const {'android', 'windows'},
+    this.platforms = const {'android'},
     this.hostOnly = false,
     this.license,
     this.assetCredits = const <String>[],
@@ -85,7 +85,7 @@ class PluginManifest {
 
   final Set<PluginCapability> capabilities;
 
-  /// 适用平台。
+  /// 适用的客户端平台；当前只允许 `android`，不表示宿主进程的操作系统。
   final Set<String> platforms;
 
   /// 仅宿主机客户端可用；设备本地模型导入不受此通用限制。
@@ -128,10 +128,9 @@ class PluginManifest {
       caps.add(match.first);
     }
 
-    final rawPlatforms = json['platforms'] ?? const ['android', 'windows'];
-    if (rawPlatforms is! List ||
-        rawPlatforms.any((p) => p != 'android' && p != 'windows')) {
-      throw const FormatException('platforms 只允许 android / windows');
+    final rawPlatforms = json['platforms'] ?? const ['android'];
+    if (rawPlatforms is! List || rawPlatforms.any((p) => p != 'android')) {
+      throw const FormatException('platforms 只允许 android');
     }
 
     final credits = json['assetCredits'] ?? const <Object?>[];

@@ -4,20 +4,20 @@
 
 ## 1 盘点（现状：shell_app.dart 584 行，shared_text_panel.dart 306 行）
 - 根 WhaleChatApp：MaterialApp「鲸言鲸语」，builder 把系统字号乘以 model.fontScale（2036f56 的字体大小靠它）；home 依次是：未就绪→居中转圈；已锁→UnlockScreen；未完成引导→OnboardingScreen；否则进外壳 _ShellHome。
-- 外壳状态：destination 0–4（聊天/联系人/动态/收件箱/世界）、settings、mobileChat、_chatOpenRevision；_NavigationIntentObserver 在路由变化（push、pop、remove、replace、返回手势）时给导航代数 +1，分享面板和前台提醒靠它判断失效。
+- 外壳状态：destination 0–4（聊天/联系人/动态/收件箱/世界）、settings、mobileChat、_chatOpenRevision；_NavigationIntentObserver 在路由变化（push、pop、remove、replace、返回手势）时给导航代数 +1，分享面板靠它判断失效。
 - 头部 AppBar：标题是当前目的地名，设置里是「鲸言鲸语」；右侧「在线」/「离线」文字和设置 IconButton（tooltip「设置」，再点一次关闭）。
 - 宽屏（maxWidth ≥ 720）：NavigationRail（labelType all）+ 竖分隔线；聊天页 = 会话列表（宽 280）+ 分隔线 + ChatPane。窄屏：底部 NavigationBar；聊天页在会话列表和 ChatPane（mobileChat）之间切换；打开聊天或设置时隐藏底栏。
-- 内容区上方依次：分享面板（已登录、未锁定、有分享时）→ 忙碌进度条（出现时内容下跳）→ 错误条（errorContainer，liveRegion，关闭键 tooltip「关闭提示」）→ 前台消息提醒 ForegroundMessageNotice（social 的组件，key 为 ValueKey(destination)，只在现有条件下出现）。
+- 内容区上方依次：分享面板（已登录、未锁定、有分享时）→ 忙碌进度条（出现时内容下跳）→ 错误条（errorContainer，liveRegion，关闭键 tooltip「关闭提示」）。
 - 其他：模块未开放的空页（文案 + module-status-<id> 胶囊）；openOwnAiChat 的 4 条 SnackBar；openWorldSetup 推入 route-world-setup 或 route-login。
 - 分享：面板（预览 3 行、提示、「选择会话」「丢弃分享」，忙碌时禁用）→「选择接收会话」对话框（单选列表、草稿状态提示、「取消」「加入草稿」；提交中转圈、不可返回；状态失效时换成「分享状态已变化」）。
-- 状态：启动中、锁定、引导、在线/离线、忙碌、错误、有分享、有前台提醒、设置打开、窄屏聊天打开。
+- 状态：启动中、锁定、引导、在线/离线、忙碌、错误、有分享、设置打开、窄屏聊天打开。
 - 缺陷：外壳没有返回处理（lib 里 PopScope 只在各弹窗和面板里）；窄屏聊天和设置都只是 setState 状态，按系统返回直接退出应用。
 
 ## 2 布局
 **窄屏（< 720；测试常用 390×844、375×812、360×640）**
 - 底色铺满，头部不再是色带。头部仍用 AppBar，高 56 不变：左边大标题（headlineSmall，文字同现在），右边状态胶囊（JyStatusDot +「在线」/「离线」，不只靠颜色）和设置键（IconButton，tooltip「设置」；设置打开时 isSelected，换实心图标）。
 - 忙碌进度线叠在头部下沿（AppBar.flexibleSpace 底部对齐），不另占高度，忙碌开关时布局不跳。
-- 头部下方依次（顺序同现在）：分享面板 → 错误横幅 → 前台提醒 → 内容；前三者左右内缩 JySpace.lg，彼此隔 JySpace.sm。
+- 头部下方依次（顺序同现在）：分享面板 → 错误横幅 → 内容；前两者左右内缩 JySpace.lg，彼此隔 JySpace.sm。
 - 底部悬浮 dock：JyDock（overlay 色、pill，离底 12 加安全区），放在 Scaffold.bottomNavigationBar，不用 extendBody，内容不钻到 dock 下面。显示条件同现在（不在聊天、不在设置）。
 - 图标：未选中沿用现有 outline 图标（联系人必须仍是 Icons.people_outline），选中用实心版；文字一直显示。
 
@@ -25,7 +25,7 @@
 - 头部同窄屏，横跨全宽。头部下面是一排板，板之间露出底色：左边导航竖板（JySlab 里放 NavigationRail，背景透明，指示器 signalSoft + JyShapes.pill，labelType 仍是 all）；聊天页分成会话板和聊天板；其他目的地和设置各占一块板。
 - 板间缝和左右外缝都是 JySpace.md（12）。窗口高 < 720 时上下不留缝（保住 800×600 下设置首屏的高度，见风险 1）；≥ 720 时底边留 12。
 - 会话板宽：窗口 ≥ 1024 用 320（第 9 节），否则保持 280，免得 800 宽时聊天板太窄。
-- 错误横幅、分享面板、前台提醒放在导航竖板右边那一列的顶部，宽度同内容区。
+- 错误横幅、分享面板放在导航竖板右边那一列的顶部，宽度同内容区。
 
 ## 3 用到的 lib/ui 组件
 | 用途 | 组件 | 用法 |
@@ -43,7 +43,7 @@
 | 启动中 | `JyPresenceOrb` + `JyBusyIndicator(label: '正在启动')` | 替换居中转圈；光核静态，循环只在指示器里 |
 | 模块空页 | `StatusPanel(fill: true)` | foundation 负责；module-status-<id> 胶囊保留 |
 | 减少动效 | `JyMotionScope` | 放在 MaterialApp.builder，见第 6 节 |
-- 不用 JyStackDeck：外壳没有同类卡片，前台提醒一次一条（MASTER 第 7 节）。Key、tooltip、语义都留在 Material 控件本身。
+- 不用 JyStackDeck：外壳没有同类卡片。Key、tooltip、语义都留在 Material 控件本身。
 
 ## 4 五类动效落点
 | 类 | 落点 | 做法 |
@@ -83,7 +83,6 @@
 - 宽屏聊天页 ConversationList 和 ChatPane 同时在树上；窄屏 ChatPane 带 onBack（显示「返回会话列表」）。
 逐文件（反引号里的每一项都已在该测试文件里 grep 到原文）：
 - **owner_chat_entry_test**：类型 `NavigationRail` `SettingsScreen`；tooltip `设置`；文案 `此私聊在当前会话列表中不可见。` `宿主的私聊授权已变化，未打开会话。` `正在更新会话，请稍后再试。` `暂时无法核对私聊，请检查连接或登录状态后再试。`（openOwnAiChat 的 SnackBar，原样保留）
-- **foreground_message_notice_test**（1280×720）：tooltip `设置` `关闭新消息提示`；文案 `聊天` `动态` `收件箱`
 - **shell_contacts_wiring_test**：文案 `联系人`；联系人未选中图标 Icons.people_outline（按图标点按）
 - **contact_friend_request_route_test**：文案 `聊天` `联系人`
 - **shell_creative_wiring_test**：文案 `动态`

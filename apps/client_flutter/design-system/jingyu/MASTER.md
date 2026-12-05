@@ -48,7 +48,7 @@
 - Cormorant + Montserrat：奢侈时装气质，没有中文字形，还要联网加载。
 - Scroll-Triggered Storytelling：营销落地页的叙事结构，不适合聊天应用。
 - AI 紫配粉、聊天蓝配绿（color 推荐）：同质化，表达不了陪伴。
-- 字体：不打包字体，也不联网加载。中文用系统字体（Android 的 Noto Sans CJK、Windows 的微软雅黑 UI），靠字号、字重、行高和字距建立层级。
+- 字体：不打包字体，也不联网加载。中文使用 Android 的 Noto Sans CJK 系统字体，靠字号、字重、行高和字距建立层级。
 
 ## 4. 颜色（`JyPalette`）
 
