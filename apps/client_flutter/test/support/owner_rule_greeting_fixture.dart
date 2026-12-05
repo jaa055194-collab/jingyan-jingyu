@@ -247,6 +247,16 @@ Future<void> tapGreeting(
   bool settle = true,
 }) async {
   final finder = greetingKey(id);
+  if (finder.evaluate().isEmpty) {
+    // The card sits below the fold in the current AI config layout. Scroll it
+    // into the lazy list before asserting, the way a user reaches it.
+    await t.scrollUntilVisible(
+      finder,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+  }
   expect(finder, findsOneWidget);
   await t.ensureVisible(finder);
   await t.pump();

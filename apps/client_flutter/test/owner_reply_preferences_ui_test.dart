@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/ai_config_finders.dart';
 import 'support/owner_reply_preferences_fixture.dart';
 
 const _read = 'owner-reply-preferences-read';
@@ -270,7 +271,7 @@ void main() {
         preferenceReply(revision: 3, enabled: true, length: 'brief'),
       );
       await t.pumpAndSettle();
-      expect(find.text('档案：profile-b'), findsOneWidget);
+      expectSelectedProfile(t, 'profile-b');
       expect(preferenceKey(_state), findsNothing);
       await tapPreference(t, _read);
       expect(t.widget<Text>(preferenceKey(_state)).data, '未授权自动使用');
