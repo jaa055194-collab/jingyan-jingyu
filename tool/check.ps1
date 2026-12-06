@@ -57,6 +57,20 @@ if (-not $node) {
   }
 }
 
+Write-Host '=== tool/perf (Android performance and APK size contract tests) ==='
+$python = Get-Command python -ErrorAction SilentlyContinue
+if (-not $python) {
+  $failed += 'python (performance tool contract tests)'
+} else {
+  Push-Location $root
+  try {
+    & $python.Source -m unittest discover -s tool/perf -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool/perf (python contract tests)' }
+  } finally {
+    Pop-Location
+  }
+}
+
 if ($failed.Count -gt 0) {
   Write-Host "FAILED: $($failed -join ', ')" -ForegroundColor Red
   exit 1
