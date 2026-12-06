@@ -6,8 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import posixpath
+import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 
@@ -164,6 +166,20 @@ def _read_string(text: str, index: int, *, raw: bool = False) -> tuple[str, int]
     raise PolicyError(f"unterminated import string at line {text.count(chr(10), 0, index) + 1}")
 
 
+def _decode_import_uri(uri: str) -> str:
+    if re.search(r"%(?![0-9A-Fa-f]{2})", uri):
+        raise PolicyError(f"invalid percent escape in import URI: {uri}")
+    try:
+        decoded = urllib.parse.unquote(uri, encoding="utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise PolicyError(f"invalid UTF-8 percent encoding in import URI: {uri}") from error
+    if any(ord(character) < 0x20 for character in decoded) or any(
+        character in "\\?#" for character in decoded
+    ):
+        raise PolicyError(f"unsupported character in import URI: {uri}")
+    return decoded
+
+
 def _import_uris(text: str) -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     cursor = 0
@@ -245,6 +261,7 @@ def scan_edges(repo_root: Path, lib_root: str, shared: list[str]) -> list[tuple[
             continue
         text = source.read_text(encoding="utf-8")
         for uri, line in _import_uris(text):
+            uri = _decode_import_uri(uri)
             if uri.startswith("dart:") or uri.startswith("package:"):
                 if not uri.startswith("package:jingyu_host/"):
                     continue

@@ -48,6 +48,10 @@ def fixture(root: Path):
         "import '../b' 'ar/b.dart';\n",
     )
     write(
+        root / "apps/host/lib/src/foo/percent.dart",
+        "import '..%2fbar%2fb.dart';\n",
+    )
+    write(
         root / "apps/host/lib/src/bar/conditional.dart",
         "const conditional = true;\n",
     )
@@ -141,11 +145,12 @@ class CheckImportsTest(unittest.TestCase):
             result = run(root, "--fail-on-new")
 
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("4 new cross-module edges", result.stdout)
+            self.assertIn("5 new cross-module edges", result.stdout)
             self.assertIn("foo/a.dart", result.stdout)
             self.assertIn("foo/c.dart", result.stdout)
             self.assertIn("foo/conditional.dart", result.stdout)
             self.assertIn("foo/adjacent.dart", result.stdout)
+            self.assertIn("foo/percent.dart", result.stdout)
             self.assertNotIn("security", result.stdout)
             self.assertNotIn("jingyu_host.dart", result.stdout)
             self.assertNotIn("no_external", result.stdout)
@@ -161,7 +166,7 @@ class CheckImportsTest(unittest.TestCase):
             self.assertNotIn(b"\r\n", (root / "baseline.json").read_bytes())
             baseline = json.loads((root / "baseline.json").read_text(encoding="utf-8"))
             self.assertEqual(baseline["schemaVersion"], 1)
-            self.assertEqual(len(baseline["edges"]), 4)
+            self.assertEqual(len(baseline["edges"]), 5)
 
             clean = run(root, "--fail-on-new")
             self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
@@ -260,6 +265,20 @@ class CheckImportsTest(unittest.TestCase):
 
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("escaped", result.stderr.lower())
+
+    def test_invalid_percent_escape_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture(root)
+            write(
+                root / "apps/host/lib/src/foo/bad_percent.dart",
+                "import '../bar/%ZZ.dart';\n",
+            )
+
+            result = run(root, "--fail-on-new")
+
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("percent", result.stderr.lower())
 
     def test_repository_baseline_has_no_new_edges(self):
         result = subprocess.run(
