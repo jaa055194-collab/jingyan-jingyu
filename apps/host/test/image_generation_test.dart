@@ -498,6 +498,127 @@ void main() {
   );
 
   test(
+    'post-reservation attachment exceptions fail and release the cap slot',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true, dailyCap: 1);
+      final real = attachmentStore(attachments);
+      final throwingStore = (
+        initiateUpload: real.initiateUpload,
+        uploadChunk:
+            ({
+              required String ownerAccountId,
+              required String uploadId,
+              required int index,
+              required List<int> bytes,
+            }) => Future<Result<Map<String, Object?>>>.error(
+              StateError('synthetic storage fault'),
+            ),
+        completeUpload: real.completeUpload,
+        abortUpload: real.abortUpload,
+        deleteAttachment: real.deleteAttachment,
+      );
+      final faultyService = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: throwingStore,
+        adapter: adapter,
+      );
+      final failed = await faultyService.generate(
+        ai,
+        requestId: 'storage-exception',
+        prompt: 'safe blue whale',
+      );
+      expect(failed.failureOrNull?.code, FailureCode.modelUnavailable);
+      expect(
+        (await db.query(
+          "SELECT status FROM image_generations WHERE request_id='storage-exception'",
+        )).single['status'],
+        'failed',
+      );
+      final next = await service.generate(
+        ai,
+        requestId: 'after-storage-exception',
+        prompt: 'safe blue whale',
+      );
+      expect(next.isOk, isTrue, reason: '${next.failureOrNull}');
+    },
+  );
+
+  test('completed replay requires current AI ownership', () async {
+    await bind();
+    await service.updateSettings(ai, imageEnabled: true);
+    final first = await service.generate(
+      ai,
+      requestId: 'revoked-replay',
+      prompt: 'safe blue whale',
+    );
+    expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+    await db.execute('UPDATE account SET disabled=1 WHERE id=?', [aiAccount]);
+
+    final replay = await service.generate(
+      ai,
+      requestId: 'revoked-replay',
+      prompt: 'different prompt',
+    );
+    expect(replay.failureOrNull?.code, FailureCode.notFound);
+    expect(
+      (await service.getGeneration(ai, first.value.id)).failureOrNull?.code,
+      FailureCode.notFound,
+    );
+    expect(calls, 1);
+  });
+
+  test(
+    'AI revocation during provider flight prevents attachment delivery',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true);
+      final blocker = Completer<GuardedResponse>();
+      final gated = OpenAiCompatibleImageAdapter.withRequest((
+        method,
+        uri, {
+        headers = const {},
+        body,
+      }) async {
+        calls++;
+        await blocker.future;
+        return Ok(response());
+      });
+      final gatedService = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachmentStore(attachments),
+        adapter: gated,
+      );
+      final inFlight = gatedService.generate(
+        ai,
+        requestId: 'revoke-midflight',
+        prompt: 'safe blue whale',
+      );
+      await Future<void>.delayed(Duration.zero);
+      await db.execute('UPDATE account SET disabled=1 WHERE id=?', [aiAccount]);
+      blocker.complete(response());
+      final result = await inFlight;
+      expect(result.failureOrNull?.code, FailureCode.notFound);
+      expect(
+        (await db.query(
+          "SELECT status,attachment_id FROM image_generations "
+          "WHERE request_id='revoke-midflight'",
+        )).single,
+        {'status': 'failed', 'attachment_id': null},
+      );
+      expect((await attachments.listOwn(ownerAccountId: owner)).value, isEmpty);
+    },
+  );
+
+  test(
     'foreign AI and missing adapter fail closed without provider calls',
     () async {
       await db.execute(

@@ -37,7 +37,13 @@ void mountImageGenerationRoutes(
             : (tx, entry) => SqliteAuditLog.recordInTransaction(tx, entry),
       );
 
-  AiId ai(HostRequest request) => AiId.parse(request.pathParams['aiId']!);
+  AiId? ai(HostRequest request) {
+    try {
+      return AiId.parse(request.pathParams['aiId']!);
+    } on FormatException {
+      return null;
+    }
+  }
 
   bool malformedRead(HostRequest request) =>
       request.query.isNotEmpty ||
@@ -62,14 +68,18 @@ void mountImageGenerationRoutes(
   }
 
   router.get(Routes.aiImageGenerationSettings, (request) async {
+    final profile = ai(request);
+    if (profile == null) return bad();
     if (malformedRead(request)) return bad();
     return HostResponse.fromResult(
-      await service(request).settings(ai(request)),
+      await service(request).settings(profile),
       (view) => view.toJson(),
     );
   });
 
   router.put(Routes.aiImageGenerationSettings, (request) async {
+    final profile = ai(request);
+    if (profile == null) return bad();
     final body = request.jsonObject();
     if (body case Err<Map<String, Object?>>()) return bad();
     const fields = {
@@ -94,7 +104,7 @@ void mountImageGenerationRoutes(
       }
     }
     final result = await service(request).updateSettings(
-      ai(request),
+      profile,
       imageEnabled: json['image_enabled'] as bool?,
       onUserRequest: json['on_user_request'] as bool?,
       chatUnprompted: json['chat_unprompted'] as bool?,
@@ -111,13 +121,15 @@ void mountImageGenerationRoutes(
         request,
         clock,
         action: 'image_generation.settings',
-        targetId: ai(request).value,
+        targetId: profile.value,
       );
     }
     return HostResponse.fromResult(result, (view) => view.toJson());
   });
 
   router.post(Routes.aiImageGenerations, (request) async {
+    final profile = ai(request);
+    if (profile == null) return bad();
     final body = request.jsonObject();
     if (body case Err<Map<String, Object?>>()) return bad();
     const fields = {
@@ -140,7 +152,7 @@ void mountImageGenerationRoutes(
       return bad();
     }
     final result = await service(request).generate(
-      ai(request),
+      profile,
       requestId: json['requestId'] as String,
       prompt: json['prompt'] as String,
       negativePrompt: json['negative_prompt'] as String?,
@@ -154,10 +166,12 @@ void mountImageGenerationRoutes(
   });
 
   router.get(Routes.aiImageGeneration, (request) async {
+    final profile = ai(request);
+    if (profile == null) return bad();
     if (malformedRead(request)) return bad();
     final result = await service(
       request,
-    ).getGeneration(ai(request), request.pathParams['generationId']!);
+    ).getGeneration(profile, request.pathParams['generationId']!);
     return HostResponse.fromResult(result, (record) => record.toJson());
   });
 }
