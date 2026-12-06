@@ -69,12 +69,24 @@ no password.
 - `gradlew :app:verifyReleaseApkProvenance` — after a release build: the APK
   verifies with `apksigner`, is **not** debug-signed, and its signer certificate
   SHA-256 fingerprint equals the protected keystore's certificate fingerprint.
+- `gradlew :app:verifyReleaseBundleProvenance` — after `flutter build appbundle
+  --release`: verifies the AAB's JAR signature with `jarsigner`, reads every
+  signable entry through `JarFile` verification to reject unsigned content,
+  requires exactly one signer, rejects a debug signer, and compares the `keytool
+  -printcert -jarfile` certificate fingerprint with the protected keystore.
+  Plain `jarsigner -verify` accepts unsigned archives, while `-strict` rejects
+  the normal self-signed Android certificate chain, so full entry coverage is
+  checked explicitly instead of relying on either exit code alone. AABs do not
+  use the APK v2/v3 signature scheme, so running `apksigner` on them would not
+  validate their publication signature.
 
 A release CI job therefore looks like:
 
 ```
 # secrets injected as JINGYU_RELEASE_* environment variables
 gradlew :app:verifyReleaseSigning :app:assembleRelease :app:verifyReleaseApkProvenance
+flutter build appbundle --release
+gradlew :app:verifyReleaseBundleProvenance
 ```
 
 ## Protected Android release workflow
@@ -108,15 +120,18 @@ The release job runs, in order:
 2. `:app:verifyReleaseSigning` (fails before an APK exists if configured signing
    material is missing, cannot be opened, or release is not bound to
    `releaseProtected`);
-3. `flutter build apk --release` and the existing
+3. `flutter build appbundle --release` and
+   `:app:verifyReleaseBundleProvenance` for `app-release.aab`; the AAB and its
+   `AAB-PROVENANCE.txt` are staged with the APKs for upload;
+4. `flutter build apk --release` and the existing
    `:app:verifyReleaseApkProvenance` gate for the universal `app-release.apk`;
-4. `flutter build apk --release --split-per-abi`, then `apksigner verify
+5. `flutter build apk --release --split-per-abi`, then `apksigner verify
    --print-certs` for every supported ABI APK. The workflow rejects
    `CN=Android Debug`, compares each signer certificate's SHA-256 with the
    protected keystore certificate, and writes `APK-PROVENANCE.txt`;
-5. the APK model/licence gate writes `apk-licenses.json`, then the workflow
-   covers the APKs, provenance and licence report with `SHA256SUMS`;
-6. upload of Android APKs, `SHA256SUMS`, `APK-PROVENANCE.txt`, and the
+6. the APK model/licence gate writes `apk-licenses.json`, then the workflow
+   covers the APKs, AAB, provenance and licence report with `SHA256SUMS`;
+7. upload of Android APKs, the AAB, `SHA256SUMS`, both provenance files, and the
    non-secret `apk-licenses.json` only (30-day retention). No keystore,
    `key.properties`, Windows build, or signing material is uploaded.
 

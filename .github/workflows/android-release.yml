@@ -99,6 +99,37 @@ jobs:
           JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
         run: ./gradlew :app:verifyReleaseSigning
 
+      - name: Build Play app bundle
+        working-directory: apps/client_flutter
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: flutter build appbundle --release
+
+      - name: Verify AAB signer against protected keystore
+        working-directory: apps/client_flutter/android
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: ./gradlew :app:verifyReleaseBundleProvenance
+
+      - name: Record verified AAB provenance
+        env:
+          AAB_FILE: apps/client_flutter/build/app/outputs/bundle/release/app-release.aab
+          OUT_DIR: apps/client_flutter/build/app/outputs/flutter-apk
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          cp "$AAB_FILE" "$OUT_DIR/app-release.aab"
+          AAB_SHA="$(sha256sum "$OUT_DIR/app-release.aab" | cut -d' ' -f1)"
+          AAB_CERT_SHA="$("$JAVA_HOME/bin/keytool" -printcert -jarfile \
+            "$OUT_DIR/app-release.aab" | sed -n \
+            's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          test "${#AAB_CERT_SHA}" -eq 64
+          {
+            printf 'verifyReleaseBundleProvenance  %s  app-release.aab\n' "$AAB_SHA"
+            printf 'signer-certificate-sha256=%s\n' "$AAB_CERT_SHA"
+            printf 'commit=%s\n' "${{ github.sha }}"
+          } > "$OUT_DIR/AAB-PROVENANCE.txt"
+
       - name: Build universal APK
         working-directory: apps/client_flutter
         env:
@@ -178,7 +209,7 @@ jobs:
           python3 tool/check_release_apk_licenses.py \
             "$OUT_DIR" \
             --report "$OUT_DIR/apk-licenses.json"
-          (cd "$OUT_DIR" && sha256sum app-release.apk app-*-release.apk APK-PROVENANCE.txt apk-licenses.json > SHA256SUMS)
+          (cd "$OUT_DIR" && sha256sum app-release.apk app-release.aab app-*-release.apk APK-PROVENANCE.txt AAB-PROVENANCE.txt apk-licenses.json > SHA256SUMS)
 
       # Pin note: the same upload-artifact pin used by ci.yml.
       - name: Upload Android artifacts only
@@ -187,9 +218,11 @@ jobs:
           name: android-release-${{ github.sha }}
           path: |
             apps/client_flutter/build/app/outputs/flutter-apk/app-release.apk
+            apps/client_flutter/build/app/outputs/flutter-apk/app-release.aab
             apps/client_flutter/build/app/outputs/flutter-apk/app-*-release.apk
             apps/client_flutter/build/app/outputs/flutter-apk/SHA256SUMS
             apps/client_flutter/build/app/outputs/flutter-apk/APK-PROVENANCE.txt
+            apps/client_flutter/build/app/outputs/flutter-apk/AAB-PROVENANCE.txt
             apps/client_flutter/build/app/outputs/flutter-apk/apk-licenses.json
           if-no-files-found: error
           retention-days: 30

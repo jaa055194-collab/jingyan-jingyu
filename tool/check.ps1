@@ -68,6 +68,8 @@ if (-not $python) {
     if ($LASTEXITCODE -ne 0) { $failed += 'tool/perf (python contract tests)' }
     & $python.Source -m unittest discover -s tool -p 'test_check_release_apk_licenses.py'
     if ($LASTEXITCODE -ne 0) { $failed += 'tool (release APK license tests)' }
+    & $python.Source -m unittest discover -s tool -p 'test_android_release_pipeline.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool (Android release pipeline tests)' }
   } finally {
     Pop-Location
   }
