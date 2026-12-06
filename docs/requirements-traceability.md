@@ -1,6 +1,6 @@
 # 需求追踪与验收
 
-基线：需求v4.2及2026-11-13原始答复；代码主干`b4ab568`（M01 PR #6、M02 PR #9及后端增量PR #7已合并）。本记录仅覆盖已调查要求，不宣称完整需求矩阵或全产品验收。**当前验收增量基线为最终代码修订 `147a26d`（2026-12-04，含审计 P0 修复 A-01/02/03/04/05/07/08，PR #243）；主表历史基线 `b4ab568` 保留。最新非真机复核见 [`docs/acceptance.md` §R](acceptance.md#r-全矩阵非真机复核fresh2026-12-04ticket-matrix-closeout-f680c8cb2bcc)（同修订 CI run `47313072240` + 本机 C/analyze/AC-31/APK）；此前 §P（`db78893`）与 §Q（`d2585e5` 真机 + §Q.10 静音补测）为历史证据。真机复验推迟至次日上午；平台范围自 2026-12-05 起为 Android 客户端 + Windows/Linux 跨平台宿主，电脑客户端彻底取消，历史桌面构建与缺口均为 superseded，不再执行或计入产品阻断项，A-06 随该客户端取消；服务器拓扑为阿里云 IP 直连 + 显式 opt-in 明文 HTTP（#238/#242/#239），不再以 Tailscale 为目标。** 本文件历史段落存在同名 REQ 编号复用（Live2D/插件段），引用时以段落上下文为准。
+基线：需求v4.2及2026-11-13原始答复；代码主干`b4ab568`（M01 PR #6、M02 PR #9及后端增量PR #7已合并）。本记录仅覆盖已调查要求，不宣称完整需求矩阵或全产品验收。**当前验收增量基线为代码修订 `f3738928`（2026-12-07，main 当前基线）；最新非真机收尾见 [`docs/acceptance.md` §S](acceptance.md#s-剩余-ac-非真机收尾fresh2026-12-07)（同树 CI run `47685578354`，11/11 jobs SUCCESS；AC-22 升为非真机书面判据通过）。** §R（`147a26d`）、§P（`db78893`）与 §Q（`d2585e5` 真机）按当时修订保留为历史证据。真机、真实付费厂商、生产签名/发布与真实部署运维验收仍未关闭；平台范围自 2026-12-05 起为 Android 客户端 + Windows/Linux 跨平台宿主，电脑客户端彻底取消，历史桌面构建与缺口均为 superseded，不再执行或计入产品阻断项，A-06 随该客户端取消；服务器拓扑为阿里云 IP 直连 + 显式 opt-in 明文 HTTP（#238/#242/#239），不再以 Tailscale 为目标。 本文件历史段落存在同名 REQ 编号复用（Live2D/插件段），引用时以段落上下文为准。
 
 | ID | 来源/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态与缺口 |
 |---|---|---|---|---|---|---|---|
@@ -118,7 +118,7 @@
 
 | ID | 来源/版本/章节 | 原始要求摘要 | 审批状态 | 验收条件 | 实现位置 | 检查/证据 | 状态/缺口 |
 |---|---|---|---|---|---|---|---|
-| REQ-055 | v4.2 §14 CR-03 / M09 | 周报/年报只统计本人授权范围，授权可撤回 | 已授权局部 | 初始无授权；只有当前AI operator可设置scope；撤权后读取不返数据；匿名401/跨owner404/未知scope400；读取同时核验owner与授权scope；原始聊天正文不进入活动表 | `creative_authorizations` Migration803；`SqliteCreativeAuthorizationStore`；`CreativeAuthorizationModule`; `SqliteCreativeActivitySource` | 授权路由、授权store、writer、adapter scope/revocation与默认装配定向检查通过；最新完整host analyze clean。2026-11-17 当前修订完整 host 套件1203 passed/12 skipped（10m57s），四共享库20/22/10/165项通过且各包分析clean；独立复审无本次只读/配置装配范围的Critical/Important。测试数不是产品需求验收比例；§Q 真机：分享图/水印以 fixture 行经真实 GET 在设备渲染并保存为 PNG（§Q.4.2） | scope授权存储与report读取/配置装配已实现；M06/M07无已批准producer。默认宿主同时关闭timer和所有手动/定时生成入口；逐用户时区、真实预算、生成后最终授权校验接通前不得启用，不计CR-03按期生成验收；分享图链路只在 fixture 下真机验证、保存文件名缺陷 D-NEW-1 未修复，真实生成侧未验 |
+| REQ-055 | v4.2 §14 CR-03 / M09 | 周报/年报只统计本人授权范围，授权可撤回 | 已授权局部 | 初始无授权；只有当前AI operator可设置scope；撤权后读取不返数据；匿名401/跨owner404/未知scope400；读取同时核验owner与授权scope；原始聊天正文不进入活动表 | `creative_authorizations` Migration803；`SqliteCreativeAuthorizationStore`；`CreativeAuthorizationModule`; `SqliteCreativeActivitySource` | 授权路由、授权store、writer、adapter scope/revocation与默认装配定向检查通过；最新完整host analyze clean。2026-11-17 当前修订完整 host 套件1203 passed/12 skipped（10m57s），四共享库20/22/10/165项通过且各包分析clean；独立复审无本次只读/配置装配范围的Critical/Important。测试数不是产品需求验收比例；§Q 真机：分享图/水印以 fixture 行经真实 GET 在设备渲染并保存为 PNG（§Q.4.2） | scope授权存储与report读取/配置装配已实现；M06/M07无已批准producer。默认宿主同时关闭timer和所有手动/定时生成入口；逐用户时区、真实预算、生成后最终授权校验接通前不得启用，不计CR-03按期生成验收；分享图链路只在 fixture 下真机验证；D-NEW-1 保存文件名已由 #226 修复并有 Kotlin/JUnit + Dart 自动化，修复后的真机复验待设备接入；真实生成侧未验 |
 | REQ-056 | v4.2 §14 CR-07 / M09 | 23:00本地深夜电台、个人自行选择是否启用、音色一致 | 已授权局部 | radio opt-in默认false；owner单独授权/撤回；无voice profile不进入目标；跨owner404；TTS缺真实厂商时不得宣称音频验收 | `creative_radio_authorizations` Migration803；`SqliteRadioTargetProvider`; `CreativeAuthorizationModule`; `RadioModule`默认组装且timer关闭 | `creative_adapters_test` radio default-off/grant/voice tests；authorization route grant/revoke tests；analyze clean | opt-in持久化和目标过滤已实现；默认宿主生成总闸关闭且TTS明确不可用，不把文本缓存当音频。真实TTS、逐用户时区、预算生产配置及生成后最终授权校验未接，不计CR-07验收 |
 | REQ-057 | M09/M06/M07 结构化活动生产者前置 | 仅用已授权、脱敏、owner-scoped结构化事件喂周报；不复制正文 | 未实现（生产者接口缺失） | writer只接owner/profile/scope/kind/day/≤64字符label/非负value；同事务校验当前owner、AI有效及精确scope grant；未授权、owner错配、撤权或身份失效零写入 | `CreativeActivityWriter` service + `SqliteCreativeActivityWriter`; HostServices registration | writer tests覆盖default deny、grant write、stale owner grant、invalid day/label；适配器source tests覆盖授权范围与撤权 | 写端供可信模块注入；短标签仍由生产者负责脱敏，长度限制不证明脱敏。当前为append-only，无事件幂等键，接重试生产者前须增加来源事件键；没有获批M06/M07生产者，不从topic/message正文抽取，活动采集生产闭环缺失 |
 
@@ -218,7 +218,7 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 | REQ-P1-03 | FR-15 / AC-19 子集 | 复制可见文本；本人文本编辑保留其余字段；本人允许撤回的消息经确认后显示墓碑；未知回执不重放或误报成功；游标/ACK 不变 | [客户端及宿主回归](phase-one/msgops.md)、[同场景 Flutter 前后对照](../apps/client_flutter/evidence/message-operations.md) | 本机可用切片；不声称已缓存的其他端收到变更，不含完整 FR-15 |
 | REQ-P1-04 | FR-09/11、AC-16/30 子集 | 当前账号可读待处理邀请、确认处理并刷新；已拉取会话显示未读数 | [通知证据与缺口](phase-one/notify-gap.md) | 基线定向回归通过；系统通知、消息点击定位和锁屏通知正文隐私未实现 |
 | REQ-P1-05 | FR-42–44/49/50、AC-04/05/09 | 记忆需独立确认后方可注入；撤权停止；主动联系需独立许可、静默时段与预算 | [原始审计](phase-one/memory-proactive-gap.md)、[独立偏好授权与范围](phase-one/owner-reply-preferences.md) | 基础授权保持不变；仅在受控的本人私聊中实现明确保存的回复长短及排版，聊天历史记忆、第三方来源和主动联系未实现 |
-| REQ-P1-06 | FR-64/65、AC-15/29 | 聊天明文导出只取本人可读取数据；生产加密备份另需轮转和干净宿主恢复验证 | [导出与恢复审计](phase-one/backup-restore.md) | 仅导出及预览定向回归；历史恢复演练非生产备份，完整恢复、轮转未实现 |
+| REQ-P1-06 | FR-64/65、AC-15/29 | 聊天明文导出只取本人可读取数据；生产加密备份另需轮转和干净宿主恢复验证 | [导出与恢复审计](phase-one/backup-restore.md)；后续 #227 `host_migrate` 与 #254 W-9 | 早期仅导出及预览定向回归；后续已有密文包（含媒体）、`--online`、隔离恢复与可配置保留脚本，当前见 REQ-123/验收 §S。**仍缺**真实 30 天配置/执行与 timer/告警/月度 drill、生产/异机恢复（按适用范围）及删除账号后的轮转快照清除，不能沿用「完整恢复、轮转均未实现」的旧结论 |
 
 ## 第一期续做：主干 #175 后的验收增量
 
@@ -404,7 +404,7 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 |---|---|---|---|---|---|---|---|
 | REQ-116 | v4.2 AC-01、NFR-07/09/10；当前续做 | 扩展跨用户私密动态/日记隔离和默认宿主审计证据 | 已授权局部 | self-only 动态与私密日记有 owner 正向对照，其他账号在分享前后均不可读；全 GET 扫描不含 sentinel；预算/绑定/好友/私聊/等级/群管理审计含正确 actor/target/meta | `apps/host/test/regression/cross_user_test.dart`、`audit_coverage_test.dart` | fresh 合计 25 passed / 2 skipped；目标 analyze clean；详见 §O | **验证通过（扩展宿主子集）**；通用 memories 与 Flutter 展示层两个 skip 保留，不计 AC-01 全量通过 |
 | REQ-117 | v4.2 AC-02、AC-31；当前续做 | 刷新账号安全判据与从零宿主初始化证据 | 已授权局部 | AC-02a～e 在 HTTP、内存/SQLite 契约和持久化层通过；全新空目录完成迁移、管理员、邀请码、健康检查与配置，临时宿主停止 | 既有账号实现与 `tool/init_host.ps1`，无生产代码改动 | AC-02 32 passed；AC-31 init EXIT 0 且监听清理；详见 §O | **验证通过（各自限定范围）**；AC-02 不外推客户端，AC-31 不含 tailnet/生产组合 |
-| REQ-118 | v4.2 §14 CR-03/CR-07；设计规范 `creative.md`；当前续做 | 只读创作页的确定性创意/交互细节 | 已授权局部 | 年报除关键词/里程碑/最热闹一天外显示最高频话题（最大计数，并列保留宿主顺序，空则省略）；电台行只陈述宿主离线标记并明确本端无音频下载/缓存/播放；重试/刷新按压态、详情分段入场、减少动效零时长、2× 字号和 375/1280 宽无溢出 | `apps/client_flutter/lib/features/creative/{creative_screen,creative_report_detail}.dart`；`test/creative_closeout_interaction_test.dart`；`design-system/jingyu/pages/creative.md` | 受影响 Flutter **63 passed**、目标 analyze clean、捕获驱动 3/3；真实 production headless Before/After 390×844/DPR1/浅色，基线 `78a1d77`，哈希/限制见 `evidence/creative-closeout/README.md` 与 §O；§Q 真机：报告详情“生成分享图”→系统保存器落盘带水印 PNG（fixture 报告行，§Q.4.2） | **验证通过（widget/无头渲染子集）**；未接真实音频下载/缓存/播放、系统分享 Intent/朋友圈上传、真实生成与实体机其它路径；PNG 分享仅 fixture 子项成立且保存文件名缺陷 D-NEW-1 未修复（§Q.4.2）；不改变 AC-27 仍为部分 |
+| REQ-118 | v4.2 §14 CR-03/CR-07；设计规范 `creative.md`；当前续做 | 只读创作页的确定性创意/交互细节 | 已授权局部 | 年报除关键词/里程碑/最热闹一天外显示最高频话题（最大计数，并列保留宿主顺序，空则省略）；电台行只陈述宿主离线标记并明确本端无音频下载/缓存/播放；重试/刷新按压态、详情分段入场、减少动效零时长、2× 字号和 375/1280 宽无溢出 | `apps/client_flutter/lib/features/creative/{creative_screen,creative_report_detail}.dart`；`test/creative_closeout_interaction_test.dart`；`design-system/jingyu/pages/creative.md` | 受影响 Flutter **63 passed**、目标 analyze clean、捕获驱动 3/3；真实 production headless Before/After 390×844/DPR1/浅色，基线 `78a1d77`，哈希/限制见 `evidence/creative-closeout/README.md` 与 §O；§Q 真机：报告详情“生成分享图”→系统保存器落盘带水印 PNG（fixture 报告行，§Q.4.2） | **验证通过（widget/无头渲染子集）**；未接真实音频下载/缓存/播放、系统分享 Intent/朋友圈上传、真实生成与实体机其它路径；PNG 分享仅 fixture 子项成立；D-NEW-1 保存文件名已由 #226 修复并有自动化，真机复验待设备接入；不改变 AC-27 仍为部分 |
 
 ## 阶段十三：全矩阵非真机复核（2026-12-02，ticket `ac-closeout-174c53fdcfd3`）
 
@@ -430,3 +430,17 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 | ID | 来源/版本/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态/缺口 |
 |---|---|---|---|---|---|---|---|
 | REQ-122 | v4.2 FR-35/36/37；FR-42 局部；AC-22/23 局部；用户「继续 Runbook」 | AI 生活推进可映射到街区 stroll；好友小院拜访从自家经院门/街道连续移动；到达时由宿主复核好友/拉黑/邀请/容量 | 已授权局部（本切片） | 客户端导出有界 waypoint graph（≤96 节点/≤384 边）后不再提供位置或时间；宿主 A* 计算并以 250ms 推进 presence，无 VisitSession 前不许出现拜访；到达调用既有 `requestVisit`，拒绝沿原路回家并留事件；`street` 空间与别墅局部门位在同一几何点切换；生活心跳的 neighborhood 状态可触发确定性 AI stroll 且不改变社交默认权限 | 宿主 `apps/host/lib/src/world/journey.dart`、`world_module.dart`、presence 与 `ai/life/life_presence.dart`、`jingyu_host.dart` 装配；协议 `Routes.worldJourneys/worldJourneyCurrent`；客户端 `features/world/street3d_{source,screen}.dart` 与 `net/world_api.dart`；3D 页 `packages/jingyu_street3d_web` | TDD RED 后 host 相关回归 **99/99**、扩展 Flutter world/runtime/life 套件 **111/111**；`dart analyze` clean；Three.js `node --test` **104/104**；真实 headless Edge Before/After 见 `apps/client_flutter/evidence/world-closure/`，同 390×844/浅色/demo 场景，After 仅额外标注的合成 street walker | **已实现并自动化验证（宿主/客户端/渲染本地）**；行程状态为内存态，宿主重启不续行；无室内邀请 UI、AI 自主好友拜访、LLM 决策、推送同步、SQLite 并发重规划、宿主离线恢复续走与真机帧率证据；AC-22/23 仍为局部 |
+
+后续对账见 REQ-123：REQ-122 的连续移动/到访实现与既有 `world_test`、`world_sqlite_test`、presence 2–5Hz 契约及 street3d 插值证据合并后，AC-22 升为非真机书面判据通过；AC-23 仍因室内邀请产品路径、接待持久开关与真实双设备联机保持部分。
+
+## 阶段十六：剩余 AC 非真机收尾（2026-12-07，ticket `acceptance-final-09d5eaeab755`）
+
+CI 日志采集于 2026-12-06（UTC）；`f3738928` 合并与本次对账按 2026-12-07（Asia/Shanghai）记录。
+
+授权边界：只做最新 main 的非真机验收对账与文档收尾，不改业务逻辑；真机与真实外部环境待设备/凭据接入。
+基线为 `f3738928`（main），文件树为 `14849aa45b3743349c49a530dab9afde04007cfd`；两份验收文档相对上一版 main `d69dd321` 的 blob 未变。
+逐项证据、状态变化和未关闭项集中在 [`docs/acceptance.md` §S](acceptance.md#s-剩余-ac-非真机收尾fresh2026-12-07)。
+
+| ID | 来源/版本/章节 | 要求摘要 | 审批 | 可观察验收 | 实现 | 检查/证据 | 状态/缺口 |
+|---|---|---|---|---|---|---|---|---|
+| REQ-123 | v4.2 §19 AC-01～35 / §14 CR-01～12；用户要求剩余 AC 非真机收尾 | 在当前 main 重述非真机证据，修正已落地子项的旧缺口，不虚报真机/厂商/未实现功能 | 已授权局部（文档与验证；不改业务逻辑） | 证据绑定当前修订/文件树；书面 AC 只有所有子项均有当前证据才可升级；skip、路径过滤、真实设备与生产运维分别披露 | 仅 `docs/acceptance.md`、`docs/requirements-traceability.md`；产品实现沿用 #226/#243/#244/#248/#254/#256/#257/#261/#263/#264 | 同树 CI run `47685578354` **11/11 jobs SUCCESS**：Windows host **2390 passed / 19 skipped**，Linux host **2382 passed / 27 skipped** + smoke PASSED，客户端四分片 **2698 passed / 3 skipped**，plugin_runtime **494/1 skipped**，live2d Node **137/137**，import baseline/current **101/101**；`world_journey_test` 覆盖宿主 A*、到达/拒绝/超时，`world_test`/`world_sqlite_test` 覆盖 2–5Hz/门锁/容量；本机复跑 street3d Node **104/104**（含插值/外推），同 CI job 的 plugin SDK 另 **4/4**，合计 Web/工具 Node **108**；性能 **15**、APK 许可 **6**、release pipeline **3**、架构 **10** | **完成非真机对账**：AC-22 升为通过（非真机书面判据），AC-02/31 保持限定通过；当前 **3 通过 / 31 部分 / 1 未实现（AC-12）**，CR 全部部分。AC-15 当前默认保留 **14 天≠30 天**，AC-23 接待持久开关与双设备联机、真实 systemd/告警、生产签名/AAB、真机性能及付费 provider 均未关闭 |
