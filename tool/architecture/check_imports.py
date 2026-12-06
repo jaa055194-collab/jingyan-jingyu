@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import posixpath
-import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,20 +61,169 @@ def _shared(path: str, shared: list[str]) -> bool:
     return any(path == prefix or path.startswith(prefix + "/") for prefix in shared)
 
 
+def _is_identifier_start(value: str) -> bool:
+    return value == "_" or value == "$" or value.isalpha()
+
+
+def _is_identifier_part(value: str) -> bool:
+    return value in {"_", "$"} or value.isalnum()
+
+
+def _skip_line_comment(text: str, index: int) -> int:
+    newline = text.find("\n", index + 2)
+    return len(text) if newline < 0 else newline + 1
+
+
+def _skip_block_comment(text: str, index: int) -> int:
+    depth = 1
+    cursor = index + 2
+    while cursor < len(text):
+        if text.startswith("/*", cursor):
+            depth += 1
+            cursor += 2
+        elif text.startswith("*/", cursor):
+            depth -= 1
+            cursor += 2
+            if depth == 0:
+                return cursor
+        else:
+            cursor += 1
+    raise PolicyError(f"unterminated block comment at line {text.count(chr(10), 0, index) + 1}")
+
+
+def _skip_interpolation(text: str, index: int) -> int:
+    depth = 1
+    cursor = index
+    while cursor < len(text):
+        if text.startswith("//", cursor):
+            cursor = _skip_line_comment(text, cursor)
+        elif text.startswith("/*", cursor):
+            cursor = _skip_block_comment(text, cursor)
+        elif text[cursor] in "rR" and cursor + 1 < len(text) and text[cursor + 1] in "'\"":
+            cursor = _skip_string(text, cursor + 1, raw=True)
+        elif text[cursor] in "'\"":
+            cursor = _skip_string(text, cursor)
+        elif text[cursor] == "{":
+            depth += 1
+            cursor += 1
+        elif text[cursor] == "}":
+            depth -= 1
+            cursor += 1
+            if depth == 0:
+                return cursor
+        else:
+            cursor += 1
+    raise PolicyError("unterminated string interpolation")
+
+
+def _skip_string(text: str, index: int, *, raw: bool = False) -> int:
+    quote = text[index]
+    triple = text.startswith(quote * 3, index)
+    delimiter = quote * 3 if triple else quote
+    cursor = index + len(delimiter)
+    while cursor < len(text):
+        if text.startswith(delimiter, cursor):
+            return cursor + len(delimiter)
+        char = text[cursor]
+        if not triple and char == "\n":
+            raise PolicyError(f"unterminated string at line {text.count(chr(10), 0, index) + 1}")
+        if not raw and char == "\\":
+            cursor += 2
+        elif not raw and char == "$" and cursor + 1 < len(text) and text[cursor + 1] == "{":
+            cursor = _skip_interpolation(text, cursor + 2)
+        elif not raw and char == "$" and cursor + 1 < len(text) and _is_identifier_start(text[cursor + 1]):
+            cursor += 2
+            while cursor < len(text) and _is_identifier_part(text[cursor]):
+                cursor += 1
+        else:
+            cursor += 1
+    raise PolicyError(f"unterminated string at line {text.count(chr(10), 0, index) + 1}")
+
+
+def _read_string(text: str, index: int, *, raw: bool = False) -> tuple[str, int]:
+    quote = text[index]
+    triple = text.startswith(quote * 3, index)
+    delimiter = quote * 3 if triple else quote
+    cursor = index + len(delimiter)
+    value: list[str] = []
+    while cursor < len(text):
+        if text.startswith(delimiter, cursor):
+            return "".join(value), cursor + len(delimiter)
+        char = text[cursor]
+        if not triple and char == "\n":
+            raise PolicyError(f"unterminated import string at line {text.count(chr(10), 0, index) + 1}")
+        if not raw and char == "\\":
+            if cursor + 1 >= len(text):
+                break
+            # Import URIs do not need escape expansion; preserving the escaped
+            # character is safer than inventing a different path.
+            value.append(text[cursor + 1])
+            cursor += 2
+        elif not raw and char == "$":
+            raise PolicyError("interpolated strings are not valid import URIs")
+        else:
+            value.append(char)
+            cursor += 1
+    raise PolicyError(f"unterminated import string at line {text.count(chr(10), 0, index) + 1}")
+
+
+def _import_uris(text: str) -> list[tuple[str, int]]:
+    found: list[tuple[str, int]] = []
+    cursor = 0
+    while cursor < len(text):
+        if text.startswith("//", cursor):
+            cursor = _skip_line_comment(text, cursor)
+        elif text.startswith("/*", cursor):
+            cursor = _skip_block_comment(text, cursor)
+        elif text[cursor] in "rR" and cursor + 1 < len(text) and text[cursor + 1] in "'\"":
+            cursor = _skip_string(text, cursor + 1, raw=True)
+        elif text[cursor] in "'\"":
+            cursor = _skip_string(text, cursor)
+        elif _is_identifier_start(text[cursor]):
+            end = cursor + 1
+            while end < len(text) and _is_identifier_part(text[end]):
+                end += 1
+            if text[cursor:end] != "import":
+                cursor = end
+                continue
+            directive_cursor = end
+            while directive_cursor < len(text):
+                if text.startswith("//", directive_cursor):
+                    directive_cursor = _skip_line_comment(text, directive_cursor)
+                elif text.startswith("/*", directive_cursor):
+                    directive_cursor = _skip_block_comment(text, directive_cursor)
+                elif text[directive_cursor] in "rR" and directive_cursor + 1 < len(text) and text[directive_cursor + 1] in "'\"":
+                    start = directive_cursor + 1
+                    uri, directive_cursor = _read_string(text, start, raw=True)
+                    found.append((uri, text.count("\n", 0, start) + 1))
+                elif text[directive_cursor] in "'\"":
+                    start = directive_cursor
+                    uri, directive_cursor = _read_string(text, start)
+                    found.append((uri, text.count("\n", 0, start) + 1))
+                elif text[directive_cursor] == ";":
+                    cursor = directive_cursor + 1
+                    break
+                else:
+                    directive_cursor += 1
+            else:
+                raise PolicyError(f"unterminated import directive at line {text.count(chr(10), 0, cursor) + 1}")
+        else:
+            cursor += 1
+    return found
+
+
 def scan_edges(repo_root: Path, lib_root: str, shared: list[str]) -> list[tuple[str, str, int]]:
     edges: set[tuple[str, str, int]] = set()
     lib = repo_root / lib_root
     if not lib.is_dir():
         raise PolicyError(f"host library directory is missing: {lib_root}")
-    pattern = re.compile(r"^\s*import\s+['\"]([^'\"]+)['\"]", re.MULTILINE)
     for source in sorted(lib.rglob("*.dart")):
         source_path = (lib_root + "/" + source.relative_to(lib).as_posix())
         source_module = _module(source_path, lib_root)
         if source_module is None:
             continue
         text = source.read_text(encoding="utf-8")
-        for match in pattern.finditer(text):
-            uri = match.group(1)
+        for uri, line in _import_uris(text):
             if uri.startswith("dart:") or uri.startswith("package:"):
                 if not uri.startswith("package:jingyu_host/"):
                     continue
@@ -88,7 +237,6 @@ def scan_edges(repo_root: Path, lib_root: str, shared: list[str]) -> list[tuple[
             target_module = _module(target, lib_root)
             if target_module is None or target_module == source_module:
                 continue
-            line = text.count("\n", 0, match.start()) + 1
             edges.add((source_path, target, line))
     return sorted(edges)
 
@@ -103,17 +251,55 @@ def _print_additions(new_edges: list[tuple[str, str, int]]) -> None:
         print(f"  {source}:{line} -> {target}")
 
 
+def _baseline_data(args: argparse.Namespace, repo_root: Path) -> dict:
+    if args.baseline_git_ref is None:
+        return _load_json(args.baseline, "baseline")
+    ref = args.baseline_git_ref
+    if not all(character in "0123456789abcdefABCDEF" for character in ref) or len(ref) < 7:
+        raise PolicyError("--baseline-git-ref must be a full or abbreviated commit SHA")
+    try:
+        relative = args.baseline.resolve().relative_to(repo_root).as_posix()
+    except ValueError as error:
+        raise PolicyError("baseline path must be inside repo-root") from error
+    try:
+        shown = subprocess.run(
+            ["git", "-C", str(repo_root), "show", f"{ref}:{relative}"],
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise PolicyError(f"cannot read protected baseline from git: {error}") from error
+    if shown.returncode != 0:
+        if args.allow_missing_baseline_ref:
+            return _load_json(args.baseline, "bootstrap baseline")
+        raise PolicyError(f"baseline {relative} is missing at protected ref {ref}")
+    try:
+        data = json.loads(shown.stdout)
+    except json.JSONDecodeError as error:
+        raise PolicyError(f"protected baseline at {ref} is not valid JSON: {error}") from error
+    if not isinstance(data, dict) or data.get("schemaVersion") != 1:
+        raise PolicyError("protected baseline must be an object with schemaVersion=1")
+    return data
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", default=".", type=Path)
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--baseline", required=True, type=Path)
+    parser.add_argument("--baseline-git-ref")
+    parser.add_argument("--allow-missing-baseline-ref", action="store_true")
     parser.add_argument("--fail-on-new", action="store_true")
     parser.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args(argv)
+    if args.write_baseline and args.baseline_git_ref:
+        parser.error("--write-baseline cannot be combined with --baseline-git-ref")
     try:
+        repo_root = args.repo_root.resolve()
         lib_root, shared = _load_policy(args.policy)
-        current = scan_edges(args.repo_root.resolve(), lib_root, shared)
+        current = scan_edges(repo_root, lib_root, shared)
         current_keys = {_edge_key(edge) for edge in current}
         if args.write_baseline:
             payload = {"schemaVersion": 1, "edges": sorted(current_keys)}
@@ -123,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote baseline with {len(current_keys)} edges to {args.baseline}")
             return 0
 
-        baseline_data = _load_json(args.baseline, "baseline")
+        baseline_data = _baseline_data(args, repo_root)
         raw_baseline = baseline_data.get("edges")
         if not isinstance(raw_baseline, list) or not all(isinstance(item, str) for item in raw_baseline):
             raise PolicyError("baseline edges must be a list of strings")

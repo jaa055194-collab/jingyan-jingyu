@@ -30,7 +30,22 @@ def fixture(root: Path):
         "import 'dart:io';\n"
         "import 'package:other/x.dart';\n"
         "import '../security/guard.dart';\n"
-        "import './helper.dart';\n",
+        "import './helper.dart';\n"
+        "/*\n"
+        "import '../bar/not_real.dart';\n"
+        "*/\n"
+        "const embedded = '''\n"
+        "import '../bar/also_not_real.dart';\n"
+        "''';\n",
+    )
+    write(
+        root / "apps/host/lib/src/foo/conditional.dart",
+        "import 'helper.dart'\n"
+        "  if (dart.library.io) '../bar/conditional.dart';\n",
+    )
+    write(
+        root / "apps/host/lib/src/bar/conditional.dart",
+        "const conditional = true;\n",
     )
     write(
         root / "apps/host/lib/src/foo/helper.dart",
@@ -78,6 +93,41 @@ def run(root: Path, *extra):
     )
 
 
+def git(root: Path, *args):
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+
+
+def commit_baseline(root: Path):
+    def require(result):
+        if result.returncode != 0:
+            raise AssertionError(result.stderr)
+
+    require(git(root, "init", "-q"))
+    require(git(root, "add", "."))
+    require(
+        git(
+            root,
+            "-c",
+            "user.name=Architecture Test",
+            "-c",
+            "user.email=architecture@test.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "baseline",
+        )
+    )
+    head = git(root, "rev-parse", "HEAD")
+    require(head)
+    return head.stdout.strip()
+
+
 class CheckImportsTest(unittest.TestCase):
     def test_new_cross_module_edges_fail_but_shared_and_same_module_do_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,12 +137,14 @@ class CheckImportsTest(unittest.TestCase):
             result = run(root, "--fail-on-new")
 
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("2 new cross-module edges", result.stdout)
+            self.assertIn("3 new cross-module edges", result.stdout)
             self.assertIn("foo/a.dart", result.stdout)
             self.assertIn("foo/c.dart", result.stdout)
+            self.assertIn("foo/conditional.dart", result.stdout)
             self.assertNotIn("security", result.stdout)
             self.assertNotIn("jingyu_host.dart", result.stdout)
             self.assertNotIn("no_external", result.stdout)
+            self.assertNotIn("not_real", result.stdout)
 
     def test_write_baseline_then_allow_freezes_edges_and_detects_additions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -104,7 +156,7 @@ class CheckImportsTest(unittest.TestCase):
             self.assertNotIn(b"\r\n", (root / "baseline.json").read_bytes())
             baseline = json.loads((root / "baseline.json").read_text(encoding="utf-8"))
             self.assertEqual(baseline["schemaVersion"], 1)
-            self.assertEqual(len(baseline["edges"]), 2)
+            self.assertEqual(len(baseline["edges"]), 3)
 
             clean = run(root, "--fail-on-new")
             self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
@@ -142,6 +194,53 @@ class CheckImportsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("policy", result.stderr.lower())
             self.assertNotIn("Traceback", result.stderr)
+
+    def test_protected_base_baseline_blocks_same_pr_baseline_rewrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture(root)
+            freezes = run(root, "--write-baseline")
+            self.assertEqual(freezes.returncode, 0, freezes.stderr)
+            base = commit_baseline(root)
+            write(
+                root / "apps/host/lib/src/foo/new_edge.dart",
+                "import 'package:jingyu_host/src/bar/b.dart';\n",
+            )
+            rewrite = run(root, "--write-baseline")
+            self.assertEqual(rewrite.returncode, 0, rewrite.stderr)
+
+            result = run(
+                root,
+                "--baseline-git-ref",
+                base,
+                "--fail-on-new",
+            )
+
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("1 new cross-module edges", result.stdout)
+            self.assertIn("new_edge.dart", result.stdout)
+
+    def test_missing_protected_baseline_requires_explicit_bootstrap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture(root)
+            (root / "baseline.json").unlink()
+            base = commit_baseline(root)
+            frozen = run(root, "--write-baseline")
+            self.assertEqual(frozen.returncode, 0, frozen.stderr)
+
+            refused = run(root, "--baseline-git-ref", base, "--fail-on-new")
+            self.assertEqual(refused.returncode, 2)
+            self.assertIn("baseline", refused.stderr.lower())
+
+            bootstrap = run(
+                root,
+                "--baseline-git-ref",
+                base,
+                "--allow-missing-baseline-ref",
+                "--fail-on-new",
+            )
+            self.assertEqual(bootstrap.returncode, 0, bootstrap.stdout + bootstrap.stderr)
 
     def test_repository_baseline_has_no_new_edges(self):
         result = subprocess.run(
