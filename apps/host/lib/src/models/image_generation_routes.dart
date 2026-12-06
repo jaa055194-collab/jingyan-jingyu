@@ -6,7 +6,6 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
-import '../messages/attachments.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -20,7 +19,7 @@ void mountImageGenerationRoutes(
   required ColumnCipher cipher,
   required UrlGuard urlGuard,
   required Clock clock,
-  required AttachmentService attachments,
+  required ImageAttachmentStore attachments,
   OpenAiCompatibleImageAdapter? adapter,
   AuditLog? audit,
 }) {

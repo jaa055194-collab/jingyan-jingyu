@@ -13,12 +13,48 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../audit/audit_log.dart';
-import '../messages/attachments.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'openai_image_adapter.dart';
 import 'provider_registry.dart';
+
+/// Function-only attachment port supplied by the host composer. The models
+/// module never imports the messages implementation: this structural port keeps
+/// the M05 -> M03 dependency out of the architecture graph while allowing real
+/// AttachmentService method tear-offs to be injected unchanged.
+typedef ImageAttachmentStore = ({
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String mime,
+    required int size,
+    required String kind,
+  })
+  initiateUpload,
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+    required int index,
+    required List<int> bytes,
+  })
+  uploadChunk,
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+    String? expectedSha256,
+  })
+  completeUpload,
+  Future<Result<void>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+  })
+  abortUpload,
+  Future<Result<void>> Function({
+    required String ownerAccountId,
+    required String attachmentId,
+  })
+  deleteAttachment,
+});
 
 /// 生成结果持久化视图。prompt 只可加密落库，任何视图都不回显。
 final class GeneratedImageRecord {
@@ -270,7 +306,7 @@ final class ImageGenerationService {
     required ColumnCipher cipher,
     required UrlGuard urlGuard,
     required Clock clock,
-    required AttachmentService attachments,
+    required ImageAttachmentStore attachments,
     this.adapter,
     this.policy = const RuleBasedImagePromptPolicy(),
     String Function()? newId,
@@ -289,7 +325,7 @@ final class ImageGenerationService {
   final ColumnCipher _cipher;
   final UrlGuard _guard;
   final Clock _clock;
-  final AttachmentService _attachments;
+  final ImageAttachmentStore _attachments;
   final OpenAiCompatibleImageAdapter? adapter;
   final ImagePromptPolicy policy;
   final String Function() _newId;

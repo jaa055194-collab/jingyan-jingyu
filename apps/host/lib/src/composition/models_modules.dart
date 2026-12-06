@@ -1,7 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
-import '../messages/attachments.dart';
 import '../models/budget_gate.dart';
+import '../models/image_generation.dart';
 import '../models/model_runtime.dart';
 import '../models/models_module.dart';
 import '../models/openai_chat_adapter.dart';
@@ -20,7 +20,7 @@ typedef ModelsInputs = ({
   ColumnCipher cipher,
   Clock clock,
   UrlGuard urlGuard,
-  AttachmentService? attachments,
+  ImageAttachmentStore? imageAttachments,
 });
 
 typedef ModelsComposition = ({
@@ -83,7 +83,7 @@ ModelsComposition composeModels(ModelsInputs inputs) {
       cipher: inputs.cipher,
       urlGuard: inputs.urlGuard,
       clock: inputs.clock,
-      attachments: inputs.attachments,
+      attachments: inputs.imageAttachments,
       imageAdapter: imageAdapter,
     ),
   );

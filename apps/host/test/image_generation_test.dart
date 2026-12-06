@@ -26,6 +26,14 @@ import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
 
+ImageAttachmentStore attachmentStore(AttachmentService service) => (
+  initiateUpload: service.initiateUpload,
+  uploadChunk: service.uploadChunk,
+  completeUpload: service.completeUpload,
+  abortUpload: service.abortUpload,
+  deleteAttachment: service.deleteAttachment,
+);
+
 void main() {
   late Directory directory;
   late SqliteDatabase db;
@@ -128,7 +136,7 @@ void main() {
       cipher: cipher,
       urlGuard: guard,
       clock: clock,
-      attachments: attachments,
+      attachments: attachmentStore(attachments),
       adapter: adapter,
     );
   });
@@ -309,7 +317,7 @@ void main() {
         cipher: cipher,
         urlGuard: guard,
         clock: clock,
-        attachments: attachments,
+        attachments: attachmentStore(attachments),
         adapter: gated,
       );
       final inFlight = gatedService.generate(
@@ -343,7 +351,7 @@ void main() {
         cipher: cipher,
         urlGuard: guard,
         clock: clock,
-        attachments: attachments,
+        attachments: attachmentStore(attachments),
         adapter: failing,
       );
       blocker.complete(response());
@@ -436,7 +444,7 @@ void main() {
         cipher: cipher,
         urlGuard: guard,
         clock: clock,
-        attachments: attachments,
+        attachments: attachmentStore(attachments),
         adapter: adapter,
       ).settings(ai);
       expect(reopened.value.toJson()['image_enabled'], isTrue);
@@ -465,7 +473,7 @@ void main() {
         cipher: cipher,
         urlGuard: guard,
         clock: clock,
-        attachments: attachments,
+        attachments: attachmentStore(attachments),
         adapter: gated,
       );
       final inFlight = gatedService.generate(
@@ -512,7 +520,7 @@ void main() {
         cipher: cipher,
         urlGuard: guard,
         clock: clock,
-        attachments: attachments,
+        attachments: attachmentStore(attachments),
       );
       await bind();
       await service.updateSettings(ai, imageEnabled: true);

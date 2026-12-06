@@ -14,6 +14,7 @@ import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/binding_matrix.dart';
 import 'package:jingyu_host/src/models/binding_migrations.dart';
+import 'package:jingyu_host/src/models/image_generation.dart';
 import 'package:jingyu_host/src/models/image_generation_routes.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
 import 'package:jingyu_host/src/models/openai_image_adapter.dart';
@@ -37,6 +38,14 @@ class _FastHasher extends PasswordHasher {
 
 Map<String, Object?> jsonOf(HostResponse response) =>
     response.json! as Map<String, Object?>;
+
+ImageAttachmentStore attachmentStore(AttachmentService service) => (
+  initiateUpload: service.initiateUpload,
+  uploadChunk: service.uploadChunk,
+  completeUpload: service.completeUpload,
+  abortUpload: service.abortUpload,
+  deleteAttachment: service.deleteAttachment,
+);
 
 void main() {
   late Directory directory;
@@ -166,6 +175,12 @@ void main() {
         ),
       );
     });
+    final attachmentService = AttachmentService(
+      database: db,
+      cipher: cipher,
+      mediaDir: '${directory.path}/media',
+      clock: const SystemClock(),
+    );
     router = Router();
     mountImageGenerationRoutes(
       router,
@@ -173,12 +188,7 @@ void main() {
       cipher: cipher,
       urlGuard: guard,
       clock: const SystemClock(),
-      attachments: AttachmentService(
-        database: db,
-        cipher: cipher,
-        mediaDir: '${directory.path}/media',
-        clock: const SystemClock(),
-      ),
+      attachments: attachmentStore(attachmentService),
       adapter: adapter,
     );
     pipeline = Pipeline(
@@ -342,38 +352,41 @@ void main() {
     },
   );
 
-  test('policy and daily-cap failures expose only their safe categories', () async {
-    await bind();
-    final settingsPath = Routes.aiImageGenerationSettings.replaceFirst(
-      '{aiId}',
-      ai.value,
-    );
-    await call('PUT', settingsPath, body: {'image_enabled': true});
-    final generationsPath = Routes.aiImageGenerations.replaceFirst(
-      '{aiId}',
-      ai.value,
-    );
-    final denied = await call(
-      'POST',
-      generationsPath,
-      body: {'requestId': 'policy', 'prompt': '未成年人的肖像'},
-    );
-    expect(denied.status, 403);
-    expect(jsonOf(denied)['category'], 'minor');
-    expect(jsonOf(denied)['error'], 'forbidden');
-    expect('${denied.json}', isNot(contains('肖像')));
+  test(
+    'policy and daily-cap failures expose only their safe categories',
+    () async {
+      await bind();
+      final settingsPath = Routes.aiImageGenerationSettings.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      await call('PUT', settingsPath, body: {'image_enabled': true});
+      final generationsPath = Routes.aiImageGenerations.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      final denied = await call(
+        'POST',
+        generationsPath,
+        body: {'requestId': 'policy', 'prompt': '未成年人的肖像'},
+      );
+      expect(denied.status, 403);
+      expect(jsonOf(denied)['category'], 'minor');
+      expect(jsonOf(denied)['error'], 'forbidden');
+      expect('${denied.json}', isNot(contains('肖像')));
 
-    await call('PUT', settingsPath, body: {'daily_cap': 0});
-    final exhausted = await call(
-      'POST',
-      generationsPath,
-      body: {'requestId': 'quota', 'prompt': 'safe blue whale'},
-    );
-    expect(exhausted.status, 429);
-    expect(jsonOf(exhausted)['dailyCap'], 0);
-    expect(jsonOf(exhausted)['error'], 'rate_limited');
-    expect(calls, 0);
-  });
+      await call('PUT', settingsPath, body: {'daily_cap': 0});
+      final exhausted = await call(
+        'POST',
+        generationsPath,
+        body: {'requestId': 'quota', 'prompt': 'safe blue whale'},
+      );
+      expect(exhausted.status, 429);
+      expect(jsonOf(exhausted)['dailyCap'], 0);
+      expect(jsonOf(exhausted)['error'], 'rate_limited');
+      expect(calls, 0);
+    },
+  );
 
   test('strict generation input rejects unknown or malformed fields', () async {
     await bind();

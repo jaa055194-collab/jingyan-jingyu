@@ -4,12 +4,12 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
 import '../accounts/db_authenticator.dart';
-import '../messages/attachments.dart';
 import 'ai_routes.dart';
 import 'config_routes.dart';
 import 'budget_routes.dart';
 import 'usage_routes.dart';
 import 'usage_trend_routes.dart';
+import 'image_generation.dart';
 import 'image_generation_routes.dart';
 import 'model_runtime.dart';
 import 'openai_chat_adapter.dart';
@@ -41,7 +41,7 @@ class ModelsModule extends HostModule {
   final Clock clock;
   final ModelRuntime? runtime;
   final GuardedChatRequest? providerDiscoveryRequest;
-  final AttachmentService? attachments;
+  final ImageAttachmentStore? attachments;
   final OpenAiCompatibleImageAdapter? imageAdapter;
   late AuditLog _audit;
   AccountsDomain? _accounts;
