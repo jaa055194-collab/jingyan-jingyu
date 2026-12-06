@@ -471,7 +471,10 @@ WHERE b.owner_id=? AND b.ai_profile_id=? AND b.capability='imageGen' ''',
         selfieShare: selfieShare,
         proactiveToOwner: proactiveToOwner,
         dailyCap: dailyCap,
-        generateImageVisible: requestedEnabled && bound.isOk,
+        generateImageVisible:
+            requestedEnabled &&
+            bound.isOk &&
+            (onUserRequest ?? current.onUserRequest),
       );
       await tx.execute(
         '''
@@ -695,15 +698,11 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
   Future<Result<GeneratedImageRecord>> getGenerationByRequestId(
     AiId ai,
     String requestId,
-  ) => _db.transaction((tx) async {
-    try {
-      if (requestId.isEmpty ||
-          requestId.length > 64 ||
-          requestId.trim() != requestId ||
-          RegExp(r'[\x00-\x1f\x7f]').hasMatch(requestId)) {
-        return err(FailureCode.invalidArgument, 'Invalid image request');
-      }
-    } on FormatException {
+  ) => _withAi(ai, (tx, _) async {
+    if (requestId.isEmpty ||
+        requestId.length > 64 ||
+        requestId.trim() != requestId ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(requestId)) {
       return err(FailureCode.invalidArgument, 'Invalid image request');
     }
     final rows = await tx.query(
@@ -722,139 +721,170 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
     ImageGenerationRequest request,
     _Reservation reservation,
   ) async {
-    final imageAdapter = adapter;
-    if (imageAdapter == null) {
-      return _markFailedAndReturn(reservation, 'Image adapter unavailable');
-    }
-    final providers = ProviderRegistry.forOwner(
-      ownerId: _ownerId,
-      db: _db,
-      cipher: _cipher,
-      urlGuard: _guard,
-      clock: _clock,
-    );
-    final credential = await providers.credentialForGateway(
-      reservation.providerId,
-    );
-    if (credential case Err<ProviderGatewayConfig>(:final failure)) {
-      return _markFailedAndReturn(reservation, failure.message);
-    }
-    final recipient = credential.value;
-    if (recipient.kind != ProviderKind.cloud) {
-      // A separate narrow local-image exception is not authorized by this
-      // slice; fail closed rather than widening the loopback allowlist.
-      return _markFailedAndReturn(reservation, 'Local images unavailable');
-    }
-    final endpoint = await _guard.check(recipient.baseUrl);
-    if (endpoint case Err<Uri>(:final failure)) {
-      return _markFailedAndReturn(reservation, failure.message);
-    }
-    final response = await imageAdapter.generate(
-      baseUrl: endpoint.value,
-      apiKey: recipient.apiKey,
-      model: reservation.model,
-      prompt: request.prompt,
-      negativePrompt: request.negativePrompt,
-      style: request.style,
-      aspectRatio: request.aspectRatio,
-      seed: request.seed,
-    );
-    if (response case Err<GeneratedImage>(:final failure)) {
-      return _markFailedAndReturn(reservation, failure.message);
-    }
-    final image = response.value;
-    if (image.bytes.isEmpty ||
-        image.bytes.length > 8 * 1024 * 1024 ||
-        !_isAllowedImage(image.mime, image.bytes)) {
-      return _markFailedAndReturn(reservation, 'Generated image invalid');
-    }
-    final uploadId = (await _attachments.initiateUpload(
-      ownerAccountId: _ownerId,
-      mime: image.mime,
-      size: image.bytes.length,
-      kind: 'image',
-    ));
-    if (uploadId case Err<Map<String, Object?>>()) {
-      return _markFailedAndReturn(
-        reservation,
-        'Generated image storage failed',
+    String? pendingUploadId;
+    String? createdAttachmentId;
+    var committed = false;
+    try {
+      final imageAdapter = adapter;
+      if (imageAdapter == null) {
+        return await _markFailedAndReturn(reservation, 'Image adapter unavailable');
+      }
+      final providers = ProviderRegistry.forOwner(
+        ownerId: _ownerId,
+        db: _db,
+        cipher: _cipher,
+        urlGuard: _guard,
+        clock: _clock,
       );
-    }
-    final id = uploadId.value['uploadId']! as String;
-    final uploaded = await _attachments.uploadChunk(
-      ownerAccountId: _ownerId,
-      uploadId: id,
-      index: 0,
-      bytes: image.bytes,
-    );
-    if (uploaded.isErr) {
-      await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
-      return _markFailedAndReturn(
-        reservation,
-        'Generated image storage failed',
+      final credential = await providers.credentialForGateway(
+        reservation.providerId,
       );
-    }
-    final digest = sha256.convert(image.bytes).toString();
-    final completed = await _attachments.completeUpload(
-      ownerAccountId: _ownerId,
-      uploadId: id,
-      expectedSha256: digest,
-    );
-    if (completed.isErr) {
-      await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
-      return _markFailedAndReturn(
-        reservation,
-        'Generated image storage failed',
+      if (credential case Err<ProviderGatewayConfig>(:final failure)) {
+        return await _markFailedAndReturn(reservation, failure.message);
+      }
+      final recipient = credential.value;
+      if (recipient.kind != ProviderKind.cloud) {
+        // A separate narrow local-image exception is not authorized by this
+        // slice; fail closed rather than widening the loopback allowlist.
+        return await _markFailedAndReturn(reservation, 'Local images unavailable');
+      }
+      final endpoint = await _guard.check(recipient.baseUrl);
+      if (endpoint case Err<Uri>(:final failure)) {
+        return await _markFailedAndReturn(reservation, failure.message);
+      }
+      final response = await imageAdapter.generate(
+        baseUrl: endpoint.value,
+        apiKey: recipient.apiKey,
+        model: reservation.model,
+        prompt: request.prompt,
+        negativePrompt: request.negativePrompt,
+        style: request.style,
+        aspectRatio: request.aspectRatio,
+        seed: request.seed,
       );
-    }
-    final attachmentId = completed.value['id']! as String;
-    final finish = await _db.transaction((tx) async {
-      final current = await tx.query(
-        '''
+      if (response case Err<GeneratedImage>(:final failure)) {
+        return await _markFailedAndReturn(reservation, failure.message);
+      }
+      final image = response.value;
+      if (image.bytes.isEmpty ||
+          image.bytes.length > 8 * 1024 * 1024 ||
+          !_isAllowedImage(image.mime, image.bytes)) {
+        return await _markFailedAndReturn(reservation, 'Generated image invalid');
+      }
+      final uploadId = (await _attachments.initiateUpload(
+        ownerAccountId: _ownerId,
+        mime: image.mime,
+        size: image.bytes.length,
+        kind: 'image',
+      ));
+      if (uploadId case Err<Map<String, Object?>>()) {
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final id = pendingUploadId = uploadId.value['uploadId']! as String;
+      final uploaded = await _attachments.uploadChunk(
+        ownerAccountId: _ownerId,
+        uploadId: id,
+        index: 0,
+        bytes: image.bytes,
+      );
+      if (uploaded.isErr) {
+        await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final digest = sha256.convert(image.bytes).toString();
+      final completed = await _attachments.completeUpload(
+        ownerAccountId: _ownerId,
+        uploadId: id,
+        expectedSha256: digest,
+      );
+      if (completed.isErr) {
+        await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final attachmentId = createdAttachmentId =
+          completed.value['id']! as String;
+      final finish = await _withAi(ai, (tx, _) async {
+        final current = await tx.query(
+          '''
 SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
-        [reservation.id],
-      );
-      if (current.isEmpty) {
-        return err<void>(FailureCode.conflict, 'Image generation changed');
-      }
-      final settings = await _settingsInTx(tx, ai);
-      final binding = await _bindingInTx(tx, ai);
-      if (!settings.imageEnabled ||
-          !settings.onUserRequest ||
-          binding.isErr ||
-          binding.value.providerId != reservation.providerId ||
-          binding.value.model != reservation.model) {
-        return err<void>(FailureCode.conflict, 'Image generation disabled');
-      }
-      final now = _clock.now().toUtc().toIso8601String();
-      await tx.execute(
-        '''
+          [reservation.id],
+        );
+        if (current.isEmpty) {
+          return err<void>(FailureCode.conflict, 'Image generation changed');
+        }
+        final settings = await _settingsInTx(tx, ai);
+        final binding = await _bindingInTx(tx, ai);
+        if (!settings.imageEnabled ||
+            !settings.onUserRequest ||
+            binding.isErr ||
+            binding.value.providerId != reservation.providerId ||
+            binding.value.model != reservation.model) {
+          return err<void>(FailureCode.conflict, 'Image generation disabled');
+        }
+        final now = _clock.now().toUtc().toIso8601String();
+        await tx.execute(
+          '''
 UPDATE image_generations SET status='completed',attachment_id=?,completed_at=?
 WHERE id=? AND status='generating' ''',
-        [attachmentId, now, reservation.id],
-      );
-      await _audit(
-        tx,
-        actorId: _ownerId,
-        action: 'image_generation.completed',
-        targetId: reservation.id,
-        meta: {'attachmentId': attachmentId},
-      );
-      return const Ok(null);
-    });
-    if (finish.isErr) {
-      await _attachments.deleteAttachment(
-        ownerAccountId: _ownerId,
-        attachmentId: attachmentId,
-      );
+          [attachmentId, now, reservation.id],
+        );
+        await _audit(
+          tx,
+          actorId: _ownerId,
+          action: 'image_generation.completed',
+          targetId: reservation.id,
+          meta: {'attachmentId': attachmentId},
+        );
+        return const Ok(null);
+      });
+      if (finish.isErr) {
+        await _attachments.deleteAttachment(
+          ownerAccountId: _ownerId,
+          attachmentId: attachmentId,
+        );
+        await _markFailed(reservation.id);
+        return Err(finish.failureOrNull!);
+      }
+      committed = true;
+      final stored = await getGeneration(ai, reservation.id);
+      if (stored.isErr) {
+        return err(FailureCode.internal, 'Completed image cannot be read');
+      }
+      return stored;
+    } catch (_) {
+      if (committed) {
+        return err(FailureCode.internal, 'Completed image cannot be read');
+      }
+      final uploadId = pendingUploadId;
+      final attachmentId = createdAttachmentId;
+      if (uploadId != null) {
+        try {
+          await _attachments.abortUpload(
+            ownerAccountId: _ownerId,
+            uploadId: uploadId,
+          );
+        } catch (_) {}
+      }
+      if (attachmentId != null) {
+        try {
+          await _attachments.deleteAttachment(
+            ownerAccountId: _ownerId,
+            attachmentId: attachmentId,
+          );
+        } catch (_) {}
+      }
       await _markFailed(reservation.id);
-      return err(FailureCode.conflict, 'Image generation disabled');
+      return err(FailureCode.modelUnavailable, 'Image generation failed');
     }
-    final stored = await getGeneration(ai, reservation.id);
-    if (stored.isErr) {
-      return err(FailureCode.internal, 'Completed image cannot be read');
-    }
-    return stored;
   }
 
   Future<Result<GeneratedImageRecord>> _markFailedAndReturn(

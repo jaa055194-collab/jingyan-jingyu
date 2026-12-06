@@ -250,6 +250,16 @@ void main() {
       )).status,
       404,
     );
+    for (final invalid in ['%20', 'bad%2Fid']) {
+      expect(
+        (await call(
+          'GET',
+          Routes.aiImageGenerationSettings.replaceFirst('{aiId}', invalid),
+        )).status,
+        400,
+        reason: invalid,
+      );
+    }
   });
 
   test(
@@ -277,6 +287,36 @@ void main() {
       expect(enabled.status, 200);
       expect(jsonOf(enabled)['generate_image_visible'], isTrue);
       expect(jsonOf(await call('GET', settingsPath))['image_enabled'], isTrue);
+    },
+  );
+
+  test(
+    'turning off on-user-request immediately hides the returned tool',
+    () async {
+      await bind();
+      final settingsPath = Routes.aiImageGenerationSettings.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      await call('PUT', settingsPath, body: {'image_enabled': true});
+      final disabled = await call(
+        'PUT',
+        settingsPath,
+        body: {'on_user_request': false},
+      );
+      expect(disabled.status, 200);
+      expect(jsonOf(disabled)['generate_image_visible'], isFalse);
+      expect(
+        jsonOf(await call('GET', settingsPath))['generate_image_visible'],
+        isFalse,
+      );
+      final denied = await call(
+        'POST',
+        Routes.aiImageGenerations.replaceFirst('{aiId}', ai.value),
+        body: {'requestId': 'off', 'prompt': 'safe blue whale'},
+      );
+      expect(denied.status, 404);
+      expect(calls, 0);
     },
   );
 
