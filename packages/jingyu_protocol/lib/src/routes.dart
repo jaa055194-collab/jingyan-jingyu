@@ -311,6 +311,14 @@ abstract final class Routes {
   static const String aiBinding =
       '$prefix/ai-profiles/{aiId}/bindings/{capability}';
   static const String aiBudget = '$prefix/ai-profiles/{aiId}/budget';
+
+  /// FR-59 first-slice settings/visibility and idempotent generation ledger.
+  static const String aiImageGenerationSettings =
+      '$prefix/ai-profiles/{aiId}/image-generation';
+  static const String aiImageGenerations =
+      '$prefix/ai-profiles/{aiId}/image-generations';
+  static const String aiImageGeneration =
+      '$prefix/ai-profiles/{aiId}/image-generations/{generationId}';
   static const String aiUsage = '$prefix/ai-profiles/{aiId}/usage';
   static const String aiUsageTrend = '$prefix/ai-profiles/{aiId}/usage/trend';
 

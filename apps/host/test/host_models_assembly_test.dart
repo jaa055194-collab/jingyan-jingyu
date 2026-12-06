@@ -111,6 +111,7 @@ void main() {
           503,
           504,
           505,
+          506,
           600,
           601,
           602,
@@ -213,6 +214,14 @@ void main() {
           (route) => route.contains(Routes.modelProvider),
         ),
         isTrue,
+      );
+      expect(
+        host.registry.router.describe(),
+        anyElement(startsWith('GET ${Routes.aiImageGenerationSettings}')),
+      );
+      expect(
+        host.registry.router.describe(),
+        anyElement(startsWith('POST ${Routes.aiImageGenerations}')),
       );
     },
   );

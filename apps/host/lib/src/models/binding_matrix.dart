@@ -30,7 +30,10 @@ final class BindingView {
   };
 
   /// Binding plus explicit request parameters (used by the binding PUT route).
-  Map<String, Object?> toDetailedJson() => {...toJson(), 'params': params.toJson()};
+  Map<String, Object?> toDetailedJson() => {
+    ...toJson(),
+    'params': params.toJson(),
+  };
 }
 
 /// Gateway routing input only; credentials must be obtained separately through
@@ -100,7 +103,9 @@ WHERE p.id = ? AND o.operator_id = ?
       BindingView(
         ownerId: row['owner_id'] as String,
         aiProfileId: AiId.parse(row['ai_profile_id'] as String),
-        capability: ProviderCapability.values.byName(row['capability'] as String),
+        capability: ProviderCapability.values.byName(
+          row['capability'] as String,
+        ),
         providerId: row['provider_id'] as String,
         model: row['model'] as String,
         params: params,
@@ -281,6 +286,19 @@ DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model
       'DELETE FROM model_bindings WHERE owner_id = ? AND ai_profile_id = ? AND capability = ?',
       [_ownerId, ai.value, capability.name],
     );
+    if (capability == ProviderCapability.imageGen &&
+        (await tx.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='image_generation_settings'",
+        )).isNotEmpty) {
+      // Clearing the binding cannot leave a master switch armed for a future
+      // accidental rebind. Partial legacy databases without the table retain
+      // their old behavior; full M05 assemblies always include it.
+      await tx.execute(
+        'UPDATE image_generation_settings SET image_enabled=0 '
+        'WHERE owner_id=? AND ai_profile_id=?',
+        [_ownerId, ai.value],
+      );
+    }
     return const Ok(null);
   });
 

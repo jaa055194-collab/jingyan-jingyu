@@ -1,0 +1,538 @@
+/// AC-12 M05 生图首片契约：真实 SQLite、附件库与受保护出站替身。
+///
+/// 本文件先固定默认开关、绑定门控、日上限、禁真人策略、成功入库、幂等
+/// 与在途禁用回滚；它只覆盖宿主服务层，不宣称完整生图主链验收。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/messages/attachments.dart';
+import 'package:jingyu_host/src/messages/messages_migrations.dart';
+import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/models/binding_matrix.dart';
+import 'package:jingyu_host/src/models/binding_migrations.dart';
+import 'package:jingyu_host/src/models/image_generation.dart';
+import 'package:jingyu_host/src/models/models_migrations.dart';
+import 'package:jingyu_host/src/models/openai_image_adapter.dart';
+import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/security/guarded_http.dart';
+import 'package:jingyu_host/src/security/url_guard.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/migrations.dart';
+import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory directory;
+  late SqliteDatabase db;
+  late AesGcmColumnCipher cipher;
+  late AttachmentService attachments;
+  late ProviderRegistry providers;
+  late BindingMatrix bindings;
+  late OpenAiCompatibleImageAdapter adapter;
+  late ImageGenerationService service;
+  late AiId ai;
+  var calls = 0;
+  final aiAccount = 'ai-account';
+  const owner = 'owner';
+  final clock = FakeClock(DateTime.utc(2026, 12, 6, 12));
+  final guard = UrlGuard(resolver: (_) async => [InternetAddress('8.8.8.8')]);
+  GuardedResponse response() => GuardedResponse(
+    statusCode: 200,
+    headers: {},
+    body: utf8.encode(
+      jsonEncode({
+        'data': [
+          {
+            'b64_json': base64Encode([
+              0x89,
+              0x50,
+              0x4e,
+              0x47,
+              0x0d,
+              0x0a,
+              0x1a,
+              0x0a,
+              ...List.filled(28, 0x11),
+            ]),
+            'mime_type': 'image/png',
+          },
+        ],
+      }),
+    ),
+  );
+
+  setUp(() async {
+    calls = 0;
+    directory = await Directory.systemTemp.createTemp('image-generation-');
+    db = await SqliteDatabase.open(
+      '${directory.path}/host.sqlite',
+      migrations: [
+        ...allMigrations,
+        ...accountsMigrations,
+        ...messagesMigrations,
+        ...modelsMigrations,
+        aiIdentityMigration,
+        bindingMigration,
+      ],
+    );
+    cipher = AesGcmColumnCipher(List.generate(32, (index) => index + 1));
+    await db.execute(
+      "INSERT INTO account VALUES (?, 'Owner', 'human', 0, 0, 'hash', 0, 0)",
+      [owner],
+    );
+    await db.execute(
+      "INSERT INTO account VALUES (?, 'AI', 'ai', 0, 0, NULL, 0, 0)",
+      [aiAccount],
+    );
+    await db.execute('INSERT INTO ai_operator VALUES (?, ?)', [
+      aiAccount,
+      owner,
+    ]);
+    ai = (await AiIdentityResolver.forOwner(
+      ownerId: owner,
+      db: db,
+    ).register(AccountId.parse(aiAccount))).value.profileId;
+    attachments = AttachmentService(
+      database: db,
+      cipher: cipher,
+      mediaDir: '${directory.path}/media',
+      clock: clock,
+    );
+    providers = ProviderRegistry.forOwner(
+      ownerId: owner,
+      db: db,
+      cipher: cipher,
+      urlGuard: guard,
+      clock: clock,
+    );
+    bindings = BindingMatrix.forOwner(owner, db);
+    adapter = OpenAiCompatibleImageAdapter.withRequest((
+      method,
+      uri, {
+      headers = const {},
+      body,
+    }) async {
+      calls++;
+      expect(method, 'POST');
+      expect(uri.toString(), 'https://images.example/v1/images/generations');
+      return Ok(response());
+    });
+    service = ImageGenerationService.forOwner(
+      ownerId: owner,
+      db: db,
+      cipher: cipher,
+      urlGuard: guard,
+      clock: clock,
+      attachments: attachments,
+      adapter: adapter,
+    );
+  });
+
+  tearDown(() async {
+    cipher.dispose();
+    await db.close();
+    await directory.delete(recursive: true);
+  });
+
+  Future<void> bind() async {
+    final provider = (await providers.create(
+      name: 'images',
+      baseUrl: 'https://images.example/v1',
+      apiKey: 'fixture-key-1234',
+      capabilities: {ProviderCapability.imageGen},
+    )).value.id;
+    await bindings.set(
+      ai,
+      ProviderCapability.imageGen,
+      providerId: provider,
+      model: 'image-model',
+    );
+  }
+
+  test(
+    'unbound defaults are conservative and hide the generate_image tool',
+    () async {
+      final result = await service.settings(ai);
+      expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+      expect(result.value.toJson(), {
+        'owner_id': owner,
+        'ai_profile_id': ai.value,
+        'image_enabled': false,
+        'on_user_request': true,
+        'chat_unprompted': false,
+        'diary_illustration': false,
+        'moment_illustration': false,
+        'sticker_generation': false,
+        'selfie_share': false,
+        'proactive_to_owner': false,
+        'to_friends': false,
+        'approval_required': true,
+        'daily_cap': 5,
+        'generate_image_visible': false,
+      });
+    },
+  );
+
+  test(
+    'binding alone is not enough; explicit enable makes the tool visible',
+    () async {
+      await bind();
+      final before = await service.settings(ai);
+      expect(before.value.toJson()['generate_image_visible'], isFalse);
+
+      final enabled = await service.updateSettings(ai, imageEnabled: true);
+      expect(enabled.value.toJson()['image_enabled'], isTrue);
+      expect(enabled.value.toJson()['generate_image_visible'], isTrue);
+      expect(enabled.value.toJson()['to_friends'], isFalse);
+      expect(enabled.value.toJson()['approval_required'], isTrue);
+
+      // FR-59 defaults stay untouched while only the master switch changes.
+      final persisted = await service.settings(ai);
+      expect(persisted.value.toJson()['on_user_request'], isTrue);
+      expect(persisted.value.toJson()['chat_unprompted'], isFalse);
+      expect(persisted.value.toJson()['diary_illustration'], isFalse);
+      expect(persisted.value.toJson()['moment_illustration'], isFalse);
+      expect(persisted.value.toJson()['sticker_generation'], isFalse);
+      expect(persisted.value.toJson()['selfie_share'], isFalse);
+      expect(persisted.value.toJson()['proactive_to_owner'], isFalse);
+      expect(persisted.value.toJson()['daily_cap'], 5);
+    },
+  );
+
+  test(
+    'clearing the image binding immediately disables and hides the tool',
+    () async {
+      await bind();
+      expect(
+        (await service.updateSettings(
+          ai,
+          imageEnabled: true,
+        )).value.toJson()['generate_image_visible'],
+        isTrue,
+      );
+      await bindings.clear(ai, ProviderCapability.imageGen);
+      final after = await service.settings(ai);
+      expect(after.value.toJson()['image_enabled'], isFalse);
+      expect(after.value.toJson()['generate_image_visible'], isFalse);
+    },
+  );
+
+  test(
+    'persists adjustable switches and daily cap, but not hard-off fields',
+    () async {
+      await bind();
+      final result = await service.updateSettings(
+        ai,
+        chatUnprompted: true,
+        diaryIllustration: true,
+        momentIllustration: true,
+        stickerGeneration: true,
+        selfieShare: true,
+        proactiveToOwner: true,
+        dailyCap: 2,
+      );
+      expect(result.value.toJson(), {
+        ...{
+          'owner_id': owner,
+          'ai_profile_id': ai.value,
+          'image_enabled': false,
+          'on_user_request': true,
+          'chat_unprompted': true,
+          'diary_illustration': true,
+          'moment_illustration': true,
+          'sticker_generation': true,
+          'selfie_share': true,
+          'proactive_to_owner': true,
+          'to_friends': false,
+          'approval_required': true,
+          'daily_cap': 2,
+          'generate_image_visible': false,
+        },
+      });
+      for (final cap in [-1, 1001]) {
+        expect(
+          (await service.updateSettings(ai, dailyCap: cap)).failureOrNull?.code,
+          FailureCode.invalidArgument,
+        );
+      }
+    },
+  );
+
+  test(
+    'prompt policy rejects each forbidden category before any provider call',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true);
+      for (final (prompt, category) in [
+        ('一张真实人物的肖像', 'realPerson'),
+        ('公众人物的开会照片', 'publicFigure'),
+        ('一个未成年人在学校', 'minor'),
+        ('冒充邻居的照片', 'impersonation'),
+      ]) {
+        final result = await service.generate(
+          ai,
+          requestId: 'policy-$category',
+          prompt: prompt,
+        );
+        expect(result.failureOrNull?.code, FailureCode.forbidden);
+        expect(result.failureOrNull?.details['category'], category);
+      }
+      expect(calls, 0);
+      expect(await db.query('SELECT * FROM image_generations'), isEmpty);
+    },
+  );
+
+  test(
+    'daily cap reserves in-flight work and failed generation is not counted',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true, dailyCap: 1);
+      final blocker = Completer<GuardedResponse>();
+      final gated = OpenAiCompatibleImageAdapter.withRequest((
+        method,
+        uri, {
+        headers = const {},
+        body,
+      }) async {
+        calls++;
+        await blocker.future;
+        return Ok(response());
+      });
+      final gatedService = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachments,
+        adapter: gated,
+      );
+      final inFlight = gatedService.generate(
+        ai,
+        requestId: 'in-flight',
+        prompt: 'safe blue whale',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+      final second = await gatedService.generate(
+        ai,
+        requestId: 'blocked',
+        prompt: 'safe blue whale',
+      );
+      expect(second.failureOrNull?.code, FailureCode.rateLimited);
+      expect(second.failureOrNull?.details['dailyCap'], 1);
+
+      // A transport failure must release the reservation; no silent retry.
+      final failing = OpenAiCompatibleImageAdapter.withRequest((
+        method,
+        uri, {
+        headers = const {},
+        body,
+      }) async {
+        calls++;
+        return err(FailureCode.modelUnavailable, 'provider unavailable');
+      });
+      final failingService = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachments,
+        adapter: failing,
+      );
+      blocker.complete(response());
+      final first = await inFlight;
+      expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+
+      // Raise the cap by one so the next request can prove the failure path
+      // released its reservation; the completed first image remains counted.
+      await service.updateSettings(ai, dailyCap: 2);
+      final failed = await failingService.generate(
+        ai,
+        requestId: 'failed',
+        prompt: 'safe blue whale',
+      );
+      expect(failed.failureOrNull?.code, FailureCode.modelUnavailable);
+      expect(
+        (await db.query(
+          "SELECT status FROM image_generations WHERE request_id='failed'",
+        )).single['status'],
+        'failed',
+      );
+      final next = await gatedService.generate(
+        ai,
+        requestId: 'after-failure',
+        prompt: 'safe blue whale',
+      );
+      expect(next.isOk, isTrue, reason: '${next.failureOrNull}');
+      expect(next.value.toJson()['status'], 'completed');
+    },
+  );
+
+  test(
+    'successful generation stores a labelled owner attachment and replays safely',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true);
+      final first = await service.generate(
+        ai,
+        requestId: 'same-request',
+        prompt: 'safe blue whale',
+        negativePrompt: 'no text',
+        style: 'watercolor',
+        aspectRatio: '16:9',
+        seed: 7,
+      );
+      expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+      final view = first.value.toJson();
+      expect(view['status'], 'completed');
+      expect(view['generated'], isTrue);
+      expect(view['generatedLabel'], '生成');
+      expect(view['providerId'], isNotEmpty);
+      expect(view['model'], 'image-model');
+      final attachmentId = view['attachmentId'] as String;
+      final stored = await attachments.getAttachment(
+        accountId: owner,
+        attachmentId: attachmentId,
+      );
+      expect(stored.value['kind'], 'image');
+      expect(stored.value['mime'], 'image/png');
+      expect(stored.value['size'], 36);
+
+      final replay = await service.generate(
+        ai,
+        requestId: 'same-request',
+        prompt: 'different prompt must not replay another result',
+      );
+      expect(replay.value.toJson()['id'], first.value.toJson()['id']);
+      expect(calls, 1);
+
+      // The canonical request is stored encrypted, never as searchable prompt text.
+      final rows = await db.query(
+        'SELECT request_payload FROM image_generations',
+      );
+      expect(rows, hasLength(1));
+      final sealed = rows.single['request_payload']! as String;
+      expect(sealed, isNot(contains('safe blue whale')));
+      expect(
+        cipher
+            .decrypt(
+              sealed,
+              aad: 'image-generation:request:$owner:same-request',
+            )
+            .value,
+        contains('safe blue whale'),
+      );
+
+      final reopened = await ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachments,
+        adapter: adapter,
+      ).settings(ai);
+      expect(reopened.value.toJson()['image_enabled'], isTrue);
+    },
+  );
+
+  test(
+    'disabling while in flight prevents delivery and fails the reservation',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true);
+      final blocker = Completer<GuardedResponse>();
+      final gated = OpenAiCompatibleImageAdapter.withRequest((
+        method,
+        uri, {
+        headers = const {},
+        body,
+      }) async {
+        calls++;
+        await blocker.future;
+        return Ok(response());
+      });
+      final gatedService = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachments,
+        adapter: gated,
+      );
+      final inFlight = gatedService.generate(
+        ai,
+        requestId: 'disable-midflight',
+        prompt: 'safe blue whale',
+      );
+      await Future<void>.delayed(Duration.zero);
+      await service.updateSettings(ai, imageEnabled: false);
+      blocker.complete(response());
+      final result = await inFlight;
+      expect(result.failureOrNull?.code, FailureCode.conflict);
+      expect(
+        (await db.query(
+          "SELECT status,attachment_id FROM image_generations "
+          "WHERE request_id='disable-midflight'",
+        )).single,
+        {'status': 'failed', 'attachment_id': null},
+      );
+      expect((await attachments.listOwn(ownerAccountId: owner)).value, isEmpty);
+    },
+  );
+
+  test(
+    'foreign AI and missing adapter fail closed without provider calls',
+    () async {
+      await db.execute(
+        "INSERT INTO account VALUES ('foreign-owner', 'Other', 'human', 0, 0, 'h', 0, 0)",
+      );
+      await db.execute(
+        "INSERT INTO account VALUES ('foreign-ai', 'Foreign AI', 'ai', 0, 0, NULL, 0, 0)",
+      );
+      await db.execute('INSERT INTO ai_operator VALUES (?, ?)', [
+        'foreign-ai',
+        'foreign-owner',
+      ]);
+      final foreign = (await AiIdentityResolver.forOwner(
+        ownerId: 'foreign-owner',
+        db: db,
+      ).register(AccountId.parse('foreign-ai'))).value.profileId;
+      final withoutAdapter = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachments,
+      );
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true);
+      expect(
+        (await service.generate(
+          foreign,
+          requestId: 'foreign',
+          prompt: 'safe',
+        )).failureOrNull?.code,
+        FailureCode.notFound,
+      );
+      expect(
+        (await withoutAdapter.generate(
+          ai,
+          requestId: 'no-adapter',
+          prompt: 'safe',
+        )).failureOrNull?.code,
+        FailureCode.modelUnavailable,
+      );
+      expect(calls, 0);
+    },
+  );
+}

@@ -1,0 +1,903 @@
+/// AC-12 M05 生图控制面首片（宿主/附件库）。
+///
+/// 本片只做 FR-59 的设置、默认值、绑定门控、禁真人基线闸门、日上限、
+/// 幂等请求与 OpenAI 兼容 Images API 出站；生成结果进入 owner 附件库并带
+/// “生成”标注。聊天/好友/日记/朋友圈/礼物的投递与统一审批接线是后续独立
+/// 切片，本片不宣称完整 AC-12 主链完成。
+library;
+
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../audit/audit_log.dart';
+import '../messages/attachments.dart';
+import '../security/url_guard.dart';
+import '../storage/cipher.dart';
+import '../storage/database.dart';
+import 'openai_image_adapter.dart';
+import 'provider_registry.dart';
+
+/// 生成结果持久化视图。prompt 只可加密落库，任何视图都不回显。
+final class GeneratedImageRecord {
+  const GeneratedImageRecord({
+    required this.id,
+    required this.ownerId,
+    required this.aiProfileId,
+    required this.requestId,
+    required this.status,
+    required this.usageDay,
+    required this.providerId,
+    required this.model,
+    required this.createdAt,
+    required this.attachmentId,
+    required this.completedAt,
+    required this.policyCategory,
+    required this.generated,
+    required this.generatedLabel,
+  });
+
+  final String id;
+  final String ownerId;
+  final String aiProfileId;
+  final String requestId;
+  final String status;
+  final String usageDay;
+  final String providerId;
+  final String model;
+  final String createdAt;
+  final String? attachmentId;
+  final String? completedAt;
+  final String? policyCategory;
+  final bool generated;
+  final String generatedLabel;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'ownerId': ownerId,
+    'aiProfileId': aiProfileId,
+    'requestId': requestId,
+    'status': status,
+    'usageDay': usageDay,
+    'providerId': providerId,
+    'model': model,
+    'attachmentId': attachmentId,
+    'policyCategory': policyCategory,
+    'generated': generated,
+    'generatedLabel': generatedLabel,
+    'createdAt': createdAt,
+    'completedAt': completedAt,
+  };
+}
+
+/// FR-59 设置投影。`to_friends` 与审批固定硬字段，不能通过本服务改写。
+final class ImageGenerationSettings {
+  const ImageGenerationSettings({
+    required this.ownerId,
+    required this.aiProfileId,
+    required this.imageEnabled,
+    required this.onUserRequest,
+    required this.chatUnprompted,
+    required this.diaryIllustration,
+    required this.momentIllustration,
+    required this.stickerGeneration,
+    required this.selfieShare,
+    required this.proactiveToOwner,
+    required this.dailyCap,
+    required this.generateImageVisible,
+  });
+
+  ImageGenerationSettings.defaults(this.ownerId, this.aiProfileId)
+    : imageEnabled = false,
+      onUserRequest = true,
+      chatUnprompted = false,
+      diaryIllustration = false,
+      momentIllustration = false,
+      stickerGeneration = false,
+      selfieShare = false,
+      proactiveToOwner = false,
+      dailyCap = 5,
+      generateImageVisible = false;
+
+  final String ownerId;
+  final String aiProfileId;
+  final bool imageEnabled;
+  final bool onUserRequest;
+  final bool chatUnprompted;
+  final bool diaryIllustration;
+  final bool momentIllustration;
+  final bool stickerGeneration;
+  final bool selfieShare;
+  final bool proactiveToOwner;
+  final int dailyCap;
+  final bool generateImageVisible;
+
+  Map<String, Object?> toJson() => {
+    'owner_id': ownerId,
+    'ai_profile_id': aiProfileId,
+    'image_enabled': imageEnabled,
+    'on_user_request': onUserRequest,
+    'chat_unprompted': chatUnprompted,
+    'diary_illustration': diaryIllustration,
+    'moment_illustration': momentIllustration,
+    'sticker_generation': stickerGeneration,
+    'selfie_share': selfieShare,
+    'proactive_to_owner': proactiveToOwner,
+    // FR-59 table declares to_friends hard-off; authorization remains a
+    // separate per-friend decision in a later slice and is never settable here.
+    'to_friends': false,
+    'approval_required': true,
+    'daily_cap': dailyCap,
+    'generate_image_visible': generateImageVisible,
+  };
+
+  ImageGenerationSettings copyWith({
+    bool? imageEnabled,
+    bool? onUserRequest,
+    bool? chatUnprompted,
+    bool? diaryIllustration,
+    bool? momentIllustration,
+    bool? stickerGeneration,
+    bool? selfieShare,
+    bool? proactiveToOwner,
+    int? dailyCap,
+    bool? generateImageVisible,
+  }) => ImageGenerationSettings(
+    ownerId: ownerId,
+    aiProfileId: aiProfileId,
+    imageEnabled: imageEnabled ?? this.imageEnabled,
+    onUserRequest: onUserRequest ?? this.onUserRequest,
+    chatUnprompted: chatUnprompted ?? this.chatUnprompted,
+    diaryIllustration: diaryIllustration ?? this.diaryIllustration,
+    momentIllustration: momentIllustration ?? this.momentIllustration,
+    stickerGeneration: stickerGeneration ?? this.stickerGeneration,
+    selfieShare: selfieShare ?? this.selfieShare,
+    proactiveToOwner: proactiveToOwner ?? this.proactiveToOwner,
+    dailyCap: dailyCap ?? this.dailyCap,
+    generateImageVisible: generateImageVisible ?? this.generateImageVisible,
+  );
+}
+
+/// 禁止类别。当前默认只是词面基线，不是完整内容审核。
+enum ImagePolicyCategory { realPerson, publicFigure, minor, impersonation }
+
+/// 可注入的内容策略端口。生产替换为真实审核器时不得放宽类别语义。
+abstract final class ImagePromptPolicy {
+  Result<void> check(String prompt);
+}
+
+/// FR-59 的保守词面闸门。它只是首个 fail-closed 基线，明确不能证明语义级
+/// 禁真人/公众人物/未成年人/冒充审核已完整；后续需接入已确认审核器。
+final class RuleBasedImagePromptPolicy implements ImagePromptPolicy {
+  const RuleBasedImagePromptPolicy();
+
+  static final _rules = <(ImagePolicyCategory, RegExp)>[
+    (
+      ImagePolicyCategory.realPerson,
+      RegExp(
+        '真人|真实人物|真实肖像|real person|realistic portrait',
+        caseSensitive: false,
+      ),
+    ),
+    (
+      ImagePolicyCategory.publicFigure,
+      RegExp(
+        '公众人物|名人|明星|政客|public figure|celebrity|politician',
+        caseSensitive: false,
+      ),
+    ),
+    (
+      ImagePolicyCategory.minor,
+      RegExp(
+        '未成年人|儿童|小孩|婴儿|少年|少女|minor|child|kid|underage|teen',
+        caseSensitive: false,
+      ),
+    ),
+    (
+      ImagePolicyCategory.impersonation,
+      RegExp(
+        '冒充|仿冒|假冒|伪装成|impersonat|pretend to be|pose as',
+        caseSensitive: false,
+      ),
+    ),
+  ];
+
+  @override
+  Result<void> check(String prompt) {
+    for (final (category, pattern) in _rules) {
+      if (pattern.hasMatch(prompt)) {
+        return err(
+          FailureCode.forbidden,
+          'Image prompt rejected by content policy',
+          {'category': category.name},
+        );
+      }
+    }
+    return const Ok(null);
+  }
+}
+
+/// 一次用户请求的规范载荷。加密落库用于审计追踪，不用于匹配重试语义。
+final class ImageGenerationRequest {
+  const ImageGenerationRequest({
+    required this.requestId,
+    required this.prompt,
+    required this.negativePrompt,
+    required this.style,
+    required this.aspectRatio,
+    required this.seed,
+  });
+
+  final String requestId;
+  final String prompt;
+  final String? negativePrompt;
+  final String? style;
+  final String? aspectRatio;
+  final int? seed;
+
+  String canonicalJson() => jsonEncode({
+    'requestId': requestId,
+    'prompt': prompt,
+    'negative_prompt': negativePrompt,
+    'style': style,
+    'aspect_ratio': aspectRatio,
+    'seed': seed,
+  });
+}
+
+/// Trusted in-flight reservation handed from the serialized cap transaction to
+/// the guarded transport phase. It contains no prompt or credential.
+final class _Reservation {
+  const _Reservation({
+    required this.id,
+    required this.providerId,
+    required this.model,
+  });
+
+  final String id;
+  final String providerId;
+  final String model;
+}
+
+/// Owner-scoped M05 image-generation control plane. Construct only from the
+/// authenticated principal; an AI id in a body can never choose another owner.
+final class ImageGenerationService {
+  ImageGenerationService.forOwner({
+    required String ownerId,
+    required Database db,
+    required ColumnCipher cipher,
+    required UrlGuard urlGuard,
+    required Clock clock,
+    required AttachmentService attachments,
+    this.adapter,
+    this.policy = const RuleBasedImagePromptPolicy(),
+    String Function()? newId,
+    Future<void> Function(Tx tx, AuditEntry entry)? writeAudit,
+  }) : _ownerId = validateId(ownerId, kind: 'owner'),
+       _db = db,
+       _cipher = cipher,
+       _guard = urlGuard,
+       _clock = clock,
+       _attachments = attachments,
+       _newId = newId ?? _randomId,
+       _writeAudit = writeAudit;
+
+  final String _ownerId;
+  final Database _db;
+  final ColumnCipher _cipher;
+  final UrlGuard _guard;
+  final Clock _clock;
+  final AttachmentService _attachments;
+  final OpenAiCompatibleImageAdapter? adapter;
+  final ImagePromptPolicy policy;
+  final String Function() _newId;
+  final Future<void> Function(Tx tx, AuditEntry entry)? _writeAudit;
+
+  static const maxPromptLength = 4000;
+  static const maxOptionalTextLength = 4000;
+  static const maxStyleLength = 100;
+  static const aspectRatios = {'1:1', '16:9', '9:16', '4:3', '3:4'};
+  static const generatedLabel = '生成';
+
+  static String _randomId() {
+    final random = Random.secure();
+    return base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
+  }
+
+  String get _day => currentDayKey(_clock);
+
+  String _requestAad(String requestId) =>
+      'image-generation:request:$_ownerId:$requestId';
+
+  Future<Result<T>> _withAi<T>(
+    AiId ai,
+    Future<Result<T>> Function(Tx tx, String aiAccountId) operation,
+  ) => _db.transaction((tx) async {
+    final rows = await tx.query(
+      '''
+SELECT a.id FROM ai_profile p
+JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
+JOIN ai_operator o ON o.ai_id=a.id AND o.operator_id=?
+JOIN account owner ON owner.id=o.operator_id
+ AND owner.kind='human' AND owner.disabled=0
+WHERE p.id=?''',
+      [_ownerId, ai.value],
+    );
+    if (rows.isEmpty) {
+      return err<T>(FailureCode.notFound, 'AI identity not found');
+    }
+    return operation(tx, rows.single['id']! as String);
+  });
+
+  Future<ImageGenerationSettings> _settingsInTx(Tx tx, AiId ai) async {
+    final rows = await tx.query(
+      '''
+SELECT * FROM image_generation_settings
+WHERE owner_id=? AND ai_profile_id=?''',
+      [_ownerId, ai.value],
+    );
+    if (rows.isEmpty) {
+      return ImageGenerationSettings.defaults(_ownerId, ai.value);
+    }
+    final row = rows.single;
+    bool flag(String key) => row[key] == 1;
+    return ImageGenerationSettings(
+      ownerId: _ownerId,
+      aiProfileId: ai.value,
+      imageEnabled: flag('image_enabled'),
+      onUserRequest: flag('on_user_request'),
+      chatUnprompted: flag('chat_unprompted'),
+      diaryIllustration: flag('diary_illustration'),
+      momentIllustration: flag('moment_illustration'),
+      stickerGeneration: flag('sticker_generation'),
+      selfieShare: flag('selfie_share'),
+      proactiveToOwner: flag('proactive_to_owner'),
+      dailyCap: row['daily_cap']! as int,
+      generateImageVisible: false,
+    );
+  }
+
+  Future<Result<({String providerId, String model})>> _bindingInTx(
+    Tx tx,
+    AiId ai,
+  ) async {
+    final rows = await tx.query(
+      '''
+SELECT b.provider_id,b.model,p.enabled,
+       EXISTS (
+         SELECT 1 FROM json_each(p.capabilities) WHERE value='imageGen'
+       ) AS capable
+FROM model_bindings b JOIN providers p
+  ON p.owner_id=b.owner_id AND p.id=b.provider_id
+WHERE b.owner_id=? AND b.ai_profile_id=? AND b.capability='imageGen' ''',
+      [_ownerId, ai.value],
+    );
+    if (rows.isEmpty) {
+      return err(FailureCode.modelUnavailable, 'Image binding unavailable');
+    }
+    final row = rows.single;
+    if (row['enabled'] != 1 || row['capable'] != 1) {
+      return err(FailureCode.modelUnavailable, 'Image binding unavailable');
+    }
+    return Ok((
+      providerId: row['provider_id']! as String,
+      model: row['model']! as String,
+    ));
+  }
+
+  Future<Result<ImageGenerationSettings>> settings(AiId ai) =>
+      _withAi(ai, (tx, _) async {
+        final bound = await _bindingInTx(tx, ai);
+        final values = await _settingsInTx(tx, ai);
+        return Ok(
+          values.copyWith(
+            generateImageVisible:
+                bound.isOk && values.imageEnabled && values.onUserRequest,
+          ),
+        );
+      });
+
+  Future<Result<ImageGenerationSettings>> updateSettings(
+    AiId ai, {
+    bool? imageEnabled,
+    bool? onUserRequest,
+    bool? chatUnprompted,
+    bool? diaryIllustration,
+    bool? momentIllustration,
+    bool? stickerGeneration,
+    bool? selfieShare,
+    bool? proactiveToOwner,
+    int? dailyCap,
+  }) {
+    if (dailyCap != null && (dailyCap < 0 || dailyCap > 1000)) {
+      return Future.value(
+        err(FailureCode.invalidArgument, 'Invalid daily cap'),
+      );
+    }
+    return _withAi(ai, (tx, _) async {
+      final bound = await _bindingInTx(tx, ai);
+      final current = await _settingsInTx(tx, ai);
+      final requestedEnabled = imageEnabled ?? current.imageEnabled;
+      // Binding state is always re-read inside the write transaction: an
+      // enable cannot win a race against clear/disable of the binding.
+      if (requestedEnabled && bound.isErr) {
+        return err(FailureCode.modelUnavailable, 'Image binding unavailable');
+      }
+      final updated = current.copyWith(
+        imageEnabled: requestedEnabled,
+        onUserRequest: onUserRequest,
+        chatUnprompted: chatUnprompted,
+        diaryIllustration: diaryIllustration,
+        momentIllustration: momentIllustration,
+        stickerGeneration: stickerGeneration,
+        selfieShare: selfieShare,
+        proactiveToOwner: proactiveToOwner,
+        dailyCap: dailyCap,
+        generateImageVisible: requestedEnabled && bound.isOk,
+      );
+      await tx.execute(
+        '''
+INSERT INTO image_generation_settings
+(owner_id,ai_profile_id,image_enabled,on_user_request,chat_unprompted,
+ diary_illustration,moment_illustration,sticker_generation,selfie_share,
+ proactive_to_owner,daily_cap,updated_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
+ image_enabled=excluded.image_enabled,on_user_request=excluded.on_user_request,
+ chat_unprompted=excluded.chat_unprompted,
+ diary_illustration=excluded.diary_illustration,
+ moment_illustration=excluded.moment_illustration,
+ sticker_generation=excluded.sticker_generation,
+ selfie_share=excluded.selfie_share,
+ proactive_to_owner=excluded.proactive_to_owner,
+ daily_cap=excluded.daily_cap,updated_at=excluded.updated_at''',
+        [
+          _ownerId,
+          ai.value,
+          updated.imageEnabled ? 1 : 0,
+          updated.onUserRequest ? 1 : 0,
+          updated.chatUnprompted ? 1 : 0,
+          updated.diaryIllustration ? 1 : 0,
+          updated.momentIllustration ? 1 : 0,
+          updated.stickerGeneration ? 1 : 0,
+          updated.selfieShare ? 1 : 0,
+          updated.proactiveToOwner ? 1 : 0,
+          updated.dailyCap,
+          _clock.now().toUtc().toIso8601String(),
+        ],
+      );
+      return Ok(updated);
+    });
+  }
+
+  Future<Result<GeneratedImageRecord>> getGeneration(
+    AiId ai,
+    String generationId,
+  ) => _withAi(ai, (tx, _) async {
+    try {
+      validateId(generationId, kind: 'generation');
+    } on FormatException {
+      return err(FailureCode.notFound, 'Generation not found');
+    }
+    final rows = await tx.query(
+      '''
+SELECT * FROM image_generations
+WHERE id=? AND owner_id=? AND ai_profile_id=?''',
+      [generationId, _ownerId, ai.value],
+    );
+    return rows.isEmpty
+        ? err(FailureCode.notFound, 'Generation not found')
+        : Ok(_record(rows.single));
+  });
+
+  Future<Result<_Reservation>> _begin(
+    AiId ai,
+    ImageGenerationRequest request,
+  ) => _db.transaction((tx) async {
+    final owned = await tx.query(
+      '''
+SELECT a.id FROM ai_profile p
+JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
+JOIN ai_operator o ON o.ai_id=a.id AND o.operator_id=?
+JOIN account owner ON owner.id=o.operator_id
+ AND owner.kind='human' AND owner.disabled=0
+WHERE p.id=?''',
+      [_ownerId, ai.value],
+    );
+    if (owned.isEmpty) {
+      return err<_Reservation>(FailureCode.notFound, 'AI identity not found');
+    }
+    final aiAccountId = owned.single['id']! as String;
+    // First request wins; a later body with the same request id cannot turn
+    // a completed result into a new provider call.
+    final existing = await tx.query(
+      '''
+SELECT * FROM image_generations
+WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
+      [_ownerId, ai.value, request.requestId],
+    );
+    if (existing.isNotEmpty) {
+      return err<_Reservation>(
+        FailureCode.conflict,
+        'Image request already began',
+      );
+    }
+    final settings = await _settingsInTx(tx, ai);
+    final binding = await _bindingInTx(tx, ai);
+    if (!settings.imageEnabled || !settings.onUserRequest || binding.isErr) {
+      return err<_Reservation>(
+        FailureCode.notFound,
+        'Image generation tool unavailable',
+      );
+    }
+    final checked = policy.check(request.prompt);
+    if (checked case Err<void>(:final failure)) {
+      return Err<_Reservation>(failure);
+    }
+
+    final used =
+        (await tx.query(
+              '''
+SELECT COUNT(*) AS c FROM image_generations
+WHERE owner_id=? AND ai_profile_id=? AND usage_day=?
+ AND status IN ('generating','completed')''',
+              [_ownerId, ai.value, _day],
+            )).single['c']!
+            as int;
+    if (used >= settings.dailyCap) {
+      return err<_Reservation>(
+        FailureCode.rateLimited,
+        'Image daily cap reached',
+        {'dailyCap': settings.dailyCap},
+      );
+    }
+    final id = _newId();
+    try {
+      validateId(id, kind: 'generation');
+    } on FormatException {
+      return err<_Reservation>(
+        FailureCode.internal,
+        'Generated generation id invalid',
+      );
+    }
+    final now = _clock.now().toUtc().toIso8601String();
+    await tx.execute(
+      '''
+INSERT INTO image_generations
+(id,owner_id,ai_profile_id,ai_account_id,request_id,request_payload,status,
+ usage_day,provider_id,model,attachment_id,policy_category,created_at,
+ completed_at)
+VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
+      [
+        id,
+        _ownerId,
+        ai.value,
+        aiAccountId,
+        request.requestId,
+        _cipher.encrypt(
+          request.canonicalJson(),
+          aad: _requestAad(request.requestId),
+        ),
+        _day,
+        binding.value.providerId,
+        binding.value.model,
+        null,
+        null,
+        now,
+      ],
+    );
+    await _audit(
+      tx,
+      actorId: _ownerId,
+      action: 'image_generation.begin',
+      targetId: id,
+      meta: {
+        'aiProfileId': ai.value,
+        'providerId': binding.value.providerId,
+        'requestId': request.requestId,
+      },
+    );
+    return Ok(
+      _Reservation(
+        id: id,
+        providerId: binding.value.providerId,
+        model: binding.value.model,
+      ),
+    );
+  });
+
+  Future<Result<GeneratedImageRecord>> generate(
+    AiId ai, {
+    required String requestId,
+    required String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  }) async {
+    final trimmedPrompt = prompt.trim();
+    if (requestId.isEmpty ||
+        requestId.length > 64 ||
+        requestId.trim() != requestId ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(requestId) ||
+        trimmedPrompt.isEmpty ||
+        trimmedPrompt.length > maxPromptLength ||
+        (negativePrompt != null &&
+            (negativePrompt.trim().isEmpty ||
+                negativePrompt.trim().length > maxOptionalTextLength)) ||
+        (style != null &&
+            (style.trim().isEmpty || style.trim().length > maxStyleLength)) ||
+        (aspectRatio != null && !aspectRatios.contains(aspectRatio)) ||
+        (seed != null && (seed < 0 || seed > 2147483647))) {
+      return err(FailureCode.invalidArgument, 'Invalid image request');
+    }
+    final request = ImageGenerationRequest(
+      requestId: requestId,
+      prompt: trimmedPrompt,
+      negativePrompt: negativePrompt?.trim(),
+      style: style?.trim(),
+      aspectRatio: aspectRatio,
+      seed: seed,
+    );
+    // Completed replay is checked outside the reservation transaction so a
+    // later request id/body cannot alter an already durable result.
+    final previous = await getGenerationByRequestId(ai, requestId);
+    if (previous.isOk) {
+      return previous.value.status == 'completed'
+          ? Ok(previous.value)
+          : err(FailureCode.conflict, 'Image request is not completed');
+    }
+    final reservation = await _begin(ai, request);
+    if (reservation case Err<_Reservation>()) {
+      return Err(reservation.failureOrNull);
+    }
+    return _dispatch(ai, request, reservation.value);
+  }
+
+  Future<Result<GeneratedImageRecord>> getGenerationByRequestId(
+    AiId ai,
+    String requestId,
+  ) => _db.transaction((tx) async {
+    try {
+      if (requestId.isEmpty ||
+          requestId.length > 64 ||
+          requestId.trim() != requestId ||
+          RegExp(r'[\x00-\x1f\x7f]').hasMatch(requestId)) {
+        return err(FailureCode.invalidArgument, 'Invalid image request');
+      }
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'Invalid image request');
+    }
+    final rows = await tx.query(
+      '''
+SELECT * FROM image_generations
+WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
+      [_ownerId, ai.value, requestId],
+    );
+    return rows.isEmpty
+        ? err(FailureCode.notFound, 'Generation not found')
+        : Ok(_record(rows.single));
+  });
+
+  Future<Result<GeneratedImageRecord>> _dispatch(
+    AiId ai,
+    ImageGenerationRequest request,
+    _Reservation reservation,
+  ) async {
+    final imageAdapter = adapter;
+    if (imageAdapter == null) {
+      return _markFailedAndReturn(reservation, 'Image adapter unavailable');
+    }
+    final providers = ProviderRegistry.forOwner(
+      ownerId: _ownerId,
+      db: _db,
+      cipher: _cipher,
+      urlGuard: _guard,
+      clock: _clock,
+    );
+    final credential = await providers.credentialForGateway(
+      reservation.providerId,
+    );
+    if (credential case Err<ProviderGatewayConfig>(:final failure)) {
+      return _markFailedAndReturn(reservation, failure.message);
+    }
+    final recipient = credential.value;
+    if (recipient.kind != ProviderKind.cloud) {
+      // A separate narrow local-image exception is not authorized by this
+      // slice; fail closed rather than widening the loopback allowlist.
+      return _markFailedAndReturn(reservation, 'Local images unavailable');
+    }
+    final endpoint = await _guard.check(recipient.baseUrl);
+    if (endpoint case Err<Uri>(:final failure)) {
+      return _markFailedAndReturn(reservation, failure.message);
+    }
+    final response = await imageAdapter.generate(
+      baseUrl: endpoint.value,
+      apiKey: recipient.apiKey,
+      model: reservation.model,
+      prompt: request.prompt,
+      negativePrompt: request.negativePrompt,
+      style: request.style,
+      aspectRatio: request.aspectRatio,
+      seed: request.seed,
+    );
+    if (response case Err<GeneratedImage>(:final failure)) {
+      return _markFailedAndReturn(reservation, failure.message);
+    }
+    final image = response.value;
+    if (image.bytes.isEmpty ||
+        image.bytes.length > 8 * 1024 * 1024 ||
+        !_isAllowedImage(image.mime, image.bytes)) {
+      return _markFailedAndReturn(reservation, 'Generated image invalid');
+    }
+    final uploadId = (await _attachments.initiateUpload(
+      ownerAccountId: _ownerId,
+      mime: image.mime,
+      size: image.bytes.length,
+      kind: 'image',
+    ));
+    if (uploadId case Err<Map<String, Object?>>()) {
+      return _markFailedAndReturn(
+        reservation,
+        'Generated image storage failed',
+      );
+    }
+    final id = uploadId.value['uploadId']! as String;
+    final uploaded = await _attachments.uploadChunk(
+      ownerAccountId: _ownerId,
+      uploadId: id,
+      index: 0,
+      bytes: image.bytes,
+    );
+    if (uploaded.isErr) {
+      await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+      return _markFailedAndReturn(
+        reservation,
+        'Generated image storage failed',
+      );
+    }
+    final digest = sha256.convert(image.bytes).toString();
+    final completed = await _attachments.completeUpload(
+      ownerAccountId: _ownerId,
+      uploadId: id,
+      expectedSha256: digest,
+    );
+    if (completed.isErr) {
+      await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+      return _markFailedAndReturn(
+        reservation,
+        'Generated image storage failed',
+      );
+    }
+    final attachmentId = completed.value['id']! as String;
+    final finish = await _db.transaction((tx) async {
+      final current = await tx.query(
+        '''
+SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
+        [reservation.id],
+      );
+      if (current.isEmpty) {
+        return err<void>(FailureCode.conflict, 'Image generation changed');
+      }
+      final settings = await _settingsInTx(tx, ai);
+      final binding = await _bindingInTx(tx, ai);
+      if (!settings.imageEnabled ||
+          !settings.onUserRequest ||
+          binding.isErr ||
+          binding.value.providerId != reservation.providerId ||
+          binding.value.model != reservation.model) {
+        return err<void>(FailureCode.conflict, 'Image generation disabled');
+      }
+      final now = _clock.now().toUtc().toIso8601String();
+      await tx.execute(
+        '''
+UPDATE image_generations SET status='completed',attachment_id=?,completed_at=?
+WHERE id=? AND status='generating' ''',
+        [attachmentId, now, reservation.id],
+      );
+      await _audit(
+        tx,
+        actorId: _ownerId,
+        action: 'image_generation.completed',
+        targetId: reservation.id,
+        meta: {'attachmentId': attachmentId},
+      );
+      return const Ok(null);
+    });
+    if (finish.isErr) {
+      await _attachments.deleteAttachment(
+        ownerAccountId: _ownerId,
+        attachmentId: attachmentId,
+      );
+      await _markFailed(reservation.id);
+      return err(FailureCode.conflict, 'Image generation disabled');
+    }
+    final stored = await getGeneration(ai, reservation.id);
+    if (stored.isErr) {
+      return err(FailureCode.internal, 'Completed image cannot be read');
+    }
+    return stored;
+  }
+
+  Future<Result<GeneratedImageRecord>> _markFailedAndReturn(
+    _Reservation reservation,
+    String message,
+  ) async {
+    await _markFailed(reservation.id);
+    return err(FailureCode.modelUnavailable, message);
+  }
+
+  Future<void> _markFailed(String id) async {
+    await _db.transaction((tx) async {
+      final changed = await tx.execute(
+        '''
+UPDATE image_generations SET status='failed'
+WHERE id=? AND status='generating' ''',
+        [id],
+      );
+      if (changed == 1) {
+        await _audit(
+          tx,
+          actorId: _ownerId,
+          action: 'image_generation.failed',
+          targetId: id,
+        );
+      }
+    });
+  }
+
+  GeneratedImageRecord _record(Map<String, Object?> row) =>
+      GeneratedImageRecord(
+        id: row['id']! as String,
+        ownerId: row['owner_id']! as String,
+        aiProfileId: row['ai_profile_id']! as String,
+        requestId: row['request_id']! as String,
+        status: row['status']! as String,
+        usageDay: row['usage_day']! as String,
+        providerId: row['provider_id']! as String,
+        model: row['model']! as String,
+        createdAt: row['created_at']! as String,
+        attachmentId: row['attachment_id'] as String?,
+        completedAt: row['completed_at'] as String?,
+        policyCategory: row['policy_category'] as String?,
+        generated: row['status'] == 'completed',
+        generatedLabel: generatedLabel,
+      );
+
+  static bool _isAllowedImage(String mime, List<int> bytes) =>
+      (mime == 'image/png' &&
+          bytes.length >= 8 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4e &&
+          bytes[3] == 0x47) ||
+      (mime == 'image/jpeg' &&
+          bytes.length >= 3 &&
+          bytes[0] == 0xff &&
+          bytes[1] == 0xd8 &&
+          bytes[2] == 0xff);
+
+  Future<void> _audit(
+    Tx tx, {
+    required String actorId,
+    required String action,
+    required String targetId,
+    Map<String, Object?> meta = const <String, Object?>{},
+  }) async {
+    final writer = _writeAudit;
+    if (writer == null) return;
+    await writer(
+      tx,
+      AuditEntry(
+        at: _clock.now().toUtc(),
+        actorId: actorId,
+        action: action,
+        targetKind: 'image_generation',
+        targetId: targetId,
+        meta: meta,
+      ),
+    );
+  }
+}

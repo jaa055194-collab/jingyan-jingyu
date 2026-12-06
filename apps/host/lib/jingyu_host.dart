@@ -138,6 +138,7 @@ List<HostModule> defaultModules(
     cipher: platform.storage.cipher,
     clock: clock,
     urlGuard: platform.urlGuard,
+    attachments: conversation.attachments,
   ));
   final identity = composeIdentity((
     storage: platform.storage,
