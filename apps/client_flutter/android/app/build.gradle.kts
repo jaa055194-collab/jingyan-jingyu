@@ -2,6 +2,7 @@
 // the project's `java` extension, so import the class instead.
 import java.io.File
 import java.util.Properties
+import java.util.jar.JarFile
 import org.gradle.internal.os.OperatingSystem
 
 plugins {
@@ -347,6 +348,44 @@ tasks.register("verifyReleaseBundleProvenance") {
             throw GradleException("no release AAB found at ${aab.path}; run bundleRelease first")
         }
         runSigningTool(listOf(jarsigner.path, "-verify", aab.path))
+        // Plain jarsigner accepts unsigned jars, while -strict also rejects the
+        // normal self-signed Android certificate chain. Read every signable
+        // entry with verification enabled so digest errors and unsigned content
+        // fail closed without rejecting a legitimate self-signed release key.
+        fun isSignatureMetadata(name: String): Boolean {
+            val upper = name.uppercase()
+            if (upper == "META-INF/MANIFEST.MF") return true
+            if (!upper.startsWith("META-INF/")) return false
+            val base = upper.removePrefix("META-INF/")
+            if (base.contains('/')) return false
+            return base.startsWith("SIG-") || listOf(".SF", ".RSA", ".DSA", ".EC")
+                .any(base::endsWith)
+        }
+        JarFile(aab, true).use { jar ->
+            val signatureFiles = jar.entries().asSequence()
+                .filter {
+                    !it.isDirectory && isSignatureMetadata(it.name) &&
+                        it.name.endsWith(".SF", ignoreCase = true)
+                }
+                .toList()
+            if (signatureFiles.size != 1) {
+                throw GradleException(
+                    "release AAB must have exactly one signer; found ${signatureFiles.size}",
+                )
+            }
+            val buffer = ByteArray(64 * 1024)
+            for (entry in jar.entries().asSequence()) {
+                if (entry.isDirectory || isSignatureMetadata(entry.name)) continue
+                jar.getInputStream(entry).use { input ->
+                    while (input.read(buffer) != -1) {
+                        // Reading the entire entry makes JarFile verify its digest.
+                    }
+                }
+                if (entry.certificates.isNullOrEmpty()) {
+                    throw GradleException("unsigned AAB entry: ${entry.name}")
+                }
+            }
+        }
         val output = runSigningTool(
             listOf(keytool.path, "-printcert", "-jarfile", aab.path),
         )

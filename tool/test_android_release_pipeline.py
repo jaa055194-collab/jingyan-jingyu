@@ -34,6 +34,15 @@ class AndroidReleasePipelineTest(unittest.TestCase):
         self.assertIn('"-verify", aab.path', gradle)
         self.assertIn('"-printcert", "-jarfile"', gradle)
         self.assertIn("if (bundleDigest != storeDigest)", gradle)
+        self.assertIn("CN=Android Debug", gradle)
+
+    def test_bundle_gate_rejects_unsigned_entries_and_additional_signers(self):
+        """Requires every signable entry and exactly one AAB signer."""
+        gradle = GRADLE.read_text(encoding="utf-8")
+        self.assertIn("JarFile(aab, true)", gradle)
+        self.assertIn("if (signatureFiles.size != 1)", gradle)
+        self.assertIn("entry.certificates.isNullOrEmpty()", gradle)
+        self.assertIn("read(buffer)", gradle)
 
 
 if __name__ == "__main__":

@@ -70,10 +70,15 @@ no password.
   verifies with `apksigner`, is **not** debug-signed, and its signer certificate
   SHA-256 fingerprint equals the protected keystore's certificate fingerprint.
 - `gradlew :app:verifyReleaseBundleProvenance` — after `flutter build appbundle
-  --release`: verifies the AAB's JAR signature with `jarsigner`, rejects a debug
-  signer, and compares the `keytool -printcert -jarfile` certificate fingerprint
-  with the protected keystore. AABs do not use the APK v2/v3 signature scheme,
-  so running `apksigner` on them would not validate their publication signature.
+  --release`: verifies the AAB's JAR signature with `jarsigner`, reads every
+  signable entry through `JarFile` verification to reject unsigned content,
+  requires exactly one signer, rejects a debug signer, and compares the `keytool
+  -printcert -jarfile` certificate fingerprint with the protected keystore.
+  Plain `jarsigner -verify` accepts unsigned archives, while `-strict` rejects
+  the normal self-signed Android certificate chain, so full entry coverage is
+  checked explicitly instead of relying on either exit code alone. AABs do not
+  use the APK v2/v3 signature scheme, so running `apksigner` on them would not
+  validate their publication signature.
 
 A release CI job therefore looks like:
 
