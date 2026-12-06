@@ -4,13 +4,15 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'database.dart';
+import 'database_observer.dart';
 import 'migrations.dart';
 
 /// Owns one serialized connection. Use the supplied Tx inside callbacks;
 /// calling the outer Database there is rejected rather than deadlocking.
 class SqliteDatabase implements Database {
-  SqliteDatabase._(this._db);
+  SqliteDatabase._(this._db, [this._observer]);
   final sqlite.Database _db;
+  final DatabaseObserver? _observer;
   final Object _transactionZone = Object();
   Future<void> _tail = Future.value();
   bool _closing = false;
@@ -19,6 +21,7 @@ class SqliteDatabase implements Database {
   static Future<SqliteDatabase> open(
     String path, {
     List<Migration> migrations = allMigrations,
+    DatabaseObserver? observer,
   }) async {
     final ordered = [...migrations]
       ..sort((a, b) => a.version.compareTo(b.version));
@@ -59,23 +62,66 @@ class SqliteDatabase implements Database {
           rethrow;
         }
       }
-      return SqliteDatabase._(raw);
+      return SqliteDatabase._(raw, observer);
     } catch (_) {
       raw.dispose();
       rethrow;
     }
   }
 
-  Future<T> _serial<T>(FutureOr<T> Function() body) {
+  Future<T> _serial<T>(String op, FutureOr<T> Function() body) {
     if (Zone.current[_transactionZone] == true) {
       return Future.error(
         StateError('Use the supplied Tx inside a transaction'),
       );
     }
     if (_closing) return Future.error(StateError('Database is closed'));
-    final result = _tail.then((_) => body());
+    final observer = _observer;
+    final submitted = observer == null ? null : (Stopwatch()..start());
+    final result = observer == null
+        ? _tail.then((_) => body())
+        : _tail.then((_) => _observed<T>(op, observer, submitted!, body));
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
+  }
+
+  /// Runs [body] once it owns the connection and reports exactly one event,
+  /// including when the body throws. A throwing observer cannot break the
+  /// operation: observation is diagnostics only and its errors are ignored.
+  Future<T> _observed<T>(
+    String op,
+    DatabaseObserver observer,
+    Stopwatch submitted,
+    FutureOr<T> Function() body,
+  ) async {
+    final queueWait = submitted.elapsed;
+    final running = Stopwatch()..start();
+    Object? failure;
+    try {
+      return await body();
+    } catch (error) {
+      failure = error;
+      rethrow;
+    } finally {
+      final event = DatabaseOpEvent(
+        op: op,
+        queueWait: queueWait,
+        duration: running.elapsed,
+        busy: _isSqliteBusy(failure),
+      );
+      try {
+        observer(event);
+      } catch (_) {
+        // Observation must never change the database result.
+      }
+    }
+  }
+
+  static bool _isSqliteBusy(Object? error) {
+    if (error is! sqlite.SqliteException) return false;
+    // SQLITE_BUSY == 5; some builds only surface the lock message.
+    return error.resultCode == 5 ||
+        error.message.contains('database is locked');
   }
 
   Future<void> close() {
@@ -88,32 +134,33 @@ class SqliteDatabase implements Database {
   }
 
   @override
-  Future<T> transaction<T>(Future<T> Function(Tx tx) body) => _serial(() async {
-    _db.execute('BEGIN IMMEDIATE');
-    final tx = _SqliteTx(_db);
-    try {
-      final value = await runZoned(
-        () => body(tx),
-        zoneValues: {_transactionZone: true},
-      );
-      tx.active = false;
-      _db.execute('COMMIT');
-      return value;
-    } catch (_) {
-      tx.active = false;
-      _db.execute('ROLLBACK');
-      rethrow;
-    }
-  });
+  Future<T> transaction<T>(Future<T> Function(Tx tx) body) =>
+      _serial('transaction', () async {
+        _db.execute('BEGIN IMMEDIATE');
+        final tx = _SqliteTx(_db);
+        try {
+          final value = await runZoned(
+            () => body(tx),
+            zoneValues: {_transactionZone: true},
+          );
+          tx.active = false;
+          _db.execute('COMMIT');
+          return value;
+        } catch (_) {
+          tx.active = false;
+          _db.execute('ROLLBACK');
+          rethrow;
+        }
+      });
 
   @override
   Future<List<Map<String, Object?>>> query(
     String sql, [
     List<Object?> args = const [],
-  ]) => _serial(() => _query(_db, sql, args));
+  ]) => _serial('query', () => _query(_db, sql, args));
   @override
   Future<int> execute(String sql, [List<Object?> args = const []]) =>
-      _serial(() => _execute(_db, sql, args));
+      _serial('execute', () => _execute(_db, sql, args));
   @override
   Future<int> schemaVersion() async =>
       (await query(
