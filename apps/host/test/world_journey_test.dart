@@ -157,7 +157,7 @@ void main() {
 
       await ticks(4);
       record = (await presence.record('me')).value;
-      expect(record.position.x, closeTo(5, 1e-9));
+      expect(record.position.x, closeTo(4, 1e-9));
       expect(record.spaceId, 'street');
       expect(await presence.activeVisits(_friend), isEmpty);
 
@@ -207,7 +207,7 @@ void main() {
       await ticks(1);
       record = (await presence.record('me')).value;
       expect(record.spaceId, 'street');
-      expect(record.position.x, closeTo(5, 1e-9));
+      expect(record.position.x, closeTo(4, 1e-9));
 
       await ticks(5);
       record = (await presence.record('me')).value;
@@ -272,6 +272,51 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'rejects routes that enter host home or door before a yard arrival',
+    () async {
+      for (final intermediate in ['home', 'door']) {
+        final response = await call(
+          'POST',
+          Routes.worldJourneys,
+          principal: _me,
+          body: {
+            'hostOwnerId': _friend,
+            'location': 'yard',
+            'graph': {
+              'nodes': [
+                {'id': 'home:me', 'spaceId': 'me', 'x': 0, 'y': 0, 'z': 0},
+                {
+                  'id': '$intermediate:friend',
+                  'spaceId': _friend,
+                  'x': 1,
+                  'y': 0,
+                  'z': 0,
+                },
+                {
+                  'id': 'yard:friend',
+                  'spaceId': _friend,
+                  'x': 2,
+                  'y': 0,
+                  'z': 0,
+                },
+              ],
+              'edges': [
+                {'from': 'home:me', 'to': '$intermediate:friend'},
+                {'from': '$intermediate:friend', 'to': 'yard:friend'},
+              ],
+            },
+          },
+        );
+        expect(
+          response.status,
+          400,
+          reason: '$intermediate must not be an intermediate host region',
+        );
+      }
+    },
+  );
 
   test(
     'rejects malformed, oversized, non-finite and foreign-node graphs',
@@ -355,6 +400,69 @@ void main() {
     },
   );
 
+  test('stroll gate handoff has no mixed-frame excursion or dwell', () async {
+    await journeys.startStroll(residentId: 'me', homeSpaceId: 'me');
+
+    await ticks(7);
+    var record = (await presence.record('me')).value;
+    expect(record.spaceId, 'me');
+    expect(record.position.z, closeTo(-6.5, 1e-9));
+    expect(record.motion, PresenceMotion.walk);
+
+    // The next tick crosses the zero-cost shared gate and advances 0.5 m on
+    // the public street. There is no 12 m mixed-frame pause.
+    await ticks(1);
+    record = (await presence.record('me')).value;
+    expect(record.spaceId, 'street');
+    expect(record.position.x, closeTo(0.5, 1e-9));
+    expect(record.position.z, closeTo(5, 1e-9));
+
+    await ticks(6);
+    record = (await presence.record('me')).value;
+    expect(record.position.x, closeTo(6, 1e-9));
+    expect(journeys.current('me')!.status, JourneyStatus.returning);
+
+    await ticks(14);
+    record = (await presence.record('me')).value;
+    expect(record.spaceId, 'me');
+    expect(record.position.z, closeTo(0.5, 1e-9));
+    expect(record.motion, PresenceMotion.idle);
+    expect(journeys.current('me')!.status, JourneyStatus.completed);
+  });
+
+  test('only a matching named gate receives zero handoff cost', () async {
+    // gate:me is a different physical point from street-gate:other. It keeps
+    // legacy timing and must not jump to the other resident's street gate.
+    await startJourney(
+      graph: {
+        'nodes': [
+          {'id': 'home:me', 'spaceId': 'me', 'x': 0, 'y': 0, 'z': 0},
+          {'id': 'gate:me', 'spaceId': 'me', 'x': 2, 'y': 0, 'z': 0},
+          {
+            'id': 'street-gate:other',
+            'spaceId': 'street',
+            'x': 3,
+            'y': 0,
+            'z': 0,
+          },
+          {'id': 'yard:friend', 'spaceId': _friend, 'x': 4, 'y': 0, 'z': 0},
+        ],
+        'edges': [
+          {'from': 'home:me', 'to': 'gate:me'},
+          {'from': 'gate:me', 'to': 'street-gate:other'},
+          {'from': 'street-gate:other', 'to': 'yard:friend'},
+        ],
+      },
+    );
+
+    await ticks(3);
+    final record = (await presence.record('me')).value;
+    expect(record.spaceId, 'street');
+    expect(record.position.x, closeTo(3, 1e-9));
+    expect(journeys.current('me')!.status, JourneyStatus.enRoute);
+    expect(await presence.activeVisits(_friend), isEmpty);
+  });
+
   test(
     'offline freezes the route and resume advances one tick without catch-up',
     () async {
@@ -377,6 +485,37 @@ void main() {
       expect(await presence.activeVisits(_friend), isEmpty);
     },
   );
+
+  test('pre-arrival timeout logs an event and returns home', () async {
+    await startJourney(
+      graph: {
+        'nodes': [
+          {'id': 'home:me', 'spaceId': 'me', 'x': 0, 'y': 0, 'z': 0},
+          {'id': 'yard:friend', 'spaceId': _friend, 'x': 1000, 'y': 0, 'z': 0},
+        ],
+        'edges': [
+          {'from': 'home:me', 'to': 'yard:friend'},
+        ],
+      },
+    );
+
+    await ticks(481);
+    expect(journeys.current('me')!.status, JourneyStatus.timedOut);
+    expect(await presence.activeVisits(_friend), isEmpty);
+    final events = await presence.events(hostOwnerId: _friend);
+    final timeout = events.where(
+      (event) => event.action == PresenceEventAction.visitTimeoutHome,
+    );
+    expect(timeout, hasLength(1));
+    expect(timeout.single.visitId, isNull);
+
+    await ticks(480);
+    final record = (await presence.record('me')).value;
+    expect(record.spaceId, 'me');
+    expect(record.position.x, closeTo(0, 1e-9));
+    expect(record.motion, PresenceMotion.idle);
+    expect(journeys.hasActive('me'), isFalse);
+  });
 }
 
 Map<String, Object?> _graphJson({

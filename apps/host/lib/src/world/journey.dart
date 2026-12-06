@@ -154,6 +154,12 @@ final class WorldJourneyService implements AiLifeJourneyService {
     if (path == null) {
       return err(FailureCode.invalidArgument, 'invalid journey path');
     }
+    if (!_validJourneyPath(path, residentId, hostOwnerId, location)) {
+      return err(
+        FailureCode.invalidArgument,
+        'journey crosses private region before admission',
+      );
+    }
     final now = clock.now().toUtc();
     final state = _JourneyState(
       journeyId: _newId(),
@@ -282,6 +288,15 @@ final class WorldJourneyService implements AiLifeJourneyService {
       for (final state in active) {
         state.activeTime += tickInterval;
         if (state.direction == 1 && state.activeTime > _activeDeadline) {
+          try {
+            await presence.recordJourneyTimeout(
+              residentId: state.residentId,
+              hostOwnerId: state.hostOwnerId,
+            );
+          } catch (_) {
+            // Do not move home silently: retry the required event next tick.
+            continue;
+          }
           state.direction = -1;
           state.status = state.kind == _JourneyKind.stroll
               ? JourneyStatus.returning
@@ -505,6 +520,40 @@ bool _expectedNodeSpace(
   return spaceId == hostOwnerId;
 }
 
+/// Presence may cross the host's gate before admission. The yard is allowed for
+/// a yard arrival or as the approach to an invited door, but home/door may only
+/// be the final destination of their authorized journey type. A self-ID start
+/// remains valid long enough for the ordinary policy to reject a self-visit.
+bool _validJourneyPath(
+  List<Waypoint> path,
+  String residentId,
+  String hostOwnerId,
+  VisitLocation location,
+) {
+  for (var i = 0; i < path.length; i++) {
+    final waypoint = path[i];
+    if (waypoint.spaceId != hostOwnerId) continue;
+    if (i == 0 &&
+        residentId == hostOwnerId &&
+        waypoint.id == 'home:$residentId') {
+      continue;
+    }
+    if (waypoint.id == 'gate:$hostOwnerId') continue;
+    final isDestination = i == path.length - 1;
+    if (waypoint.id == 'yard:$hostOwnerId' &&
+        (location == VisitLocation.indoor || isDestination)) {
+      continue;
+    }
+    if (waypoint.id == 'door:$hostOwnerId' &&
+        location == VisitLocation.indoor &&
+        isDestination) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 List<Waypoint>? _waypoints(WaypointGraph graph, List<String> ids) {
   final result = <Waypoint>[];
   for (final id in ids) {
@@ -515,10 +564,35 @@ List<Waypoint>? _waypoints(WaypointGraph graph, List<String> ids) {
   return List<Waypoint>.unmodifiable(result);
 }
 
+bool _isGateHandoff(Waypoint from, Waypoint to) {
+  if (from.spaceId == to.spaceId) return false;
+  final gate = from.id.startsWith('gate:') ? from : null;
+  final streetGate = to.id.startsWith('street-gate:') ? to : null;
+  if (gate == null || streetGate == null) {
+    final reverseGate = to.id.startsWith('gate:') ? to : null;
+    final reverseStreetGate = from.id.startsWith('street-gate:') ? from : null;
+    if (reverseGate == null || reverseStreetGate == null) return false;
+    return _matchingGates(reverseGate, reverseStreetGate);
+  }
+  return _matchingGates(gate, streetGate);
+}
+
+bool _matchingGates(Waypoint gate, Waypoint streetGate) =>
+    gate.id == 'gate:${gate.spaceId}' &&
+    streetGate.spaceId == 'street' &&
+    streetGate.id == 'street-gate:${gate.spaceId}';
+
+double _segmentLength(Waypoint from, Waypoint to) {
+  // Matching gate names denote the same physical point in two frames. Other
+  // legacy cross-space edges keep their timing, but _sample never mixes them.
+  if (_isGateHandoff(from, to)) return 0;
+  return from.distanceTo(to);
+}
+
 double _pathDistance(List<Waypoint> path) {
   var total = 0.0;
   for (var i = 1; i < path.length; i++) {
-    total += path[i - 1].distanceTo(path[i]);
+    total += _segmentLength(path[i - 1], path[i]);
   }
   return total;
 }
@@ -535,12 +609,19 @@ double _pathDistance(List<Waypoint> path) {
   for (var i = 1; i < path.length; i++) {
     final from = path[i - 1];
     final to = path[i];
-    final length = from.distanceTo(to);
+    final length = _segmentLength(from, to);
     if (length == 0) continue;
     if (distance <= traversed + length + 1e-9) {
       final fraction = ((distance - traversed) / length).clamp(0.0, 1.0);
+      final point = fraction >= 1 ? to : from;
+      if (from.spaceId != to.spaceId) {
+        // A gate handoff is one physical point expressed in two frames. Never
+        // numerically interpolate those coordinates; the renderer converts
+        // each endpoint to the common street frame and sees no excursion.
+        return (waypoint: point, x: point.x, y: point.y, z: point.z);
+      }
       return (
-        waypoint: fraction >= 1 ? to : from,
+        waypoint: point,
         x: from.x + (to.x - from.x) * fraction,
         y: from.y + (to.y - from.y) * fraction,
         z: from.z + (to.z - from.z) * fraction,

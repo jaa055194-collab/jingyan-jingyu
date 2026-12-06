@@ -146,6 +146,17 @@ class Street3DStreet {
     return {'nodes': nodes, 'edges': edges};
   }
 
+  /// Interior snapshots stay in the owner's plot-local frame. Global street
+  /// conversion belongs only to the exterior presence protocol.
+  Street3DResident interiorResident(WorldPresenceRecord record) {
+    final person = people[record.residentId];
+    return Street3DResident(
+      record: record,
+      label: street3dResidentLabel(record, fallback: person?.label),
+      role: person?.role ?? Street3DRole.other,
+    );
+  }
+
   Street3DResident resident(WorldPresenceRecord record) {
     final person = people[record.residentId];
     return Street3DResident(

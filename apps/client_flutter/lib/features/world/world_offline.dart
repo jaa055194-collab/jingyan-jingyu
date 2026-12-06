@@ -16,7 +16,7 @@ import 'street3d_source.dart';
 /// Only the signed-in account and its own AIs are ever cached. Friends and
 /// visitors may be shown while online but are never written to disk. The cache
 /// lives in a [ClientPersistence] section (on Android the Keystore vault).
-class OfflineWorldDataSource implements Street3DDataSource {
+class OfflineWorldDataSource implements Street3DVisitSource {
   OfflineWorldDataSource({
     required ClientPersistence storage,
     required String selfId,
@@ -76,6 +76,34 @@ class OfflineWorldDataSource implements Street3DDataSource {
 
   /// Whether the most recent [loadStreet] came from the local cache.
   bool get offline => _offline;
+
+  @override
+  bool get visitAvailable => _onlineApi() != null;
+
+  @override
+  Future<WorldJourney> startVisit({
+    required String hostOwnerId,
+    required Map<String, Object?> graph,
+  }) async {
+    final api = _onlineApi();
+    if (api == null) {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, 'host offline'),
+      );
+    }
+    return api.startJourney(
+      hostOwnerId: hostOwnerId,
+      location: 'yard',
+      graph: graph,
+    );
+  }
+
+  @override
+  Future<WorldJourney?> currentVisit() async {
+    final api = _onlineApi();
+    if (api == null) return null;
+    return api.currentJourney();
+  }
 
   /// When the shown cache was written (UTC); null without cache data.
   DateTime? get cachedAt => _cachedAt;
@@ -516,8 +544,9 @@ class OfflineWorldDataSource implements Street3DDataSource {
     final api = _onlineApi();
     if (api != null) {
       try {
+        final requested = <String>{...spaceIds, 'street'}.toList();
         final lists = await Future.wait([
-          for (final id in spaceIds) _positions(api, id),
+          for (final id in requested) _positions(api, id),
         ]);
         final next = cache.copy();
         for (var i = 0; i < spaceIds.length; i++) {

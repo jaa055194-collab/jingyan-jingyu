@@ -285,6 +285,12 @@ abstract interface class PresenceService {
 
   /// 日志，可按主人过滤。
   Future<List<PresenceEvent>> events({String? hostOwnerId});
+
+  /// Records a pre-arrival navigation timeout; no VisitSession is required.
+  Future<void> recordJourneyTimeout({
+    required String residentId,
+    required String hostOwnerId,
+  });
 }
 
 /// 内存实现。
@@ -621,6 +627,14 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     }
     _log(action, visit.visitorId, visit.hostOwnerId, visit.visitId);
     return Ok(ended);
+  }
+
+  @override
+  Future<void> recordJourneyTimeout({
+    required String residentId,
+    required String hostOwnerId,
+  }) async {
+    _log(PresenceEventAction.visitTimeoutHome, residentId, hostOwnerId, null);
   }
 
   @override
