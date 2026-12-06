@@ -77,6 +77,60 @@ void main() {
     }
   }
 
+  test('accepts the Flutter two-villa endpoint graph', () async {
+    final response = await call(
+      'POST',
+      Routes.worldJourneys,
+      principal: _me,
+      body: {
+        'hostOwnerId': _friend,
+        'location': 'yard',
+        'graph': {
+          'nodes': [
+            {'id': 'home:me', 'spaceId': 'me', 'x': 0, 'y': 0, 'z': 0.5},
+            {'id': 'gate:me', 'spaceId': 'me', 'x': 0, 'y': 0, 'z': -7},
+            {
+              'id': 'street-gate:me',
+              'spaceId': 'street',
+              'x': 0,
+              'y': 0,
+              'z': 5,
+            },
+            {
+              'id': 'street-cross:0',
+              'spaceId': 'street',
+              'x': 0,
+              'y': 0,
+              'z': 0,
+            },
+            {
+              'id': 'street-gate:friend',
+              'spaceId': 'street',
+              'x': 0,
+              'y': 0,
+              'z': -5,
+            },
+            {'id': 'gate:friend', 'spaceId': _friend, 'x': 0, 'y': 0, 'z': -7},
+            {'id': 'home:friend', 'spaceId': _friend, 'x': 0, 'y': 0, 'z': 0.5},
+            {'id': 'yard:friend', 'spaceId': _friend, 'x': 0, 'y': 0, 'z': -3},
+            {'id': 'door:friend', 'spaceId': _friend, 'x': 0, 'y': 0, 'z': 0.5},
+          ],
+          'edges': [
+            {'from': 'home:me', 'to': 'gate:me'},
+            {'from': 'gate:me', 'to': 'street-gate:me'},
+            {'from': 'street-gate:me', 'to': 'street-cross:0'},
+            {'from': 'street-gate:friend', 'to': 'street-cross:0'},
+            {'from': 'gate:friend', 'to': 'street-gate:friend'},
+            {'from': 'home:friend', 'to': 'yard:friend'},
+            {'from': 'yard:friend', 'to': 'door:friend'},
+            {'from': 'yard:friend', 'to': 'gate:friend'},
+          ],
+        },
+      },
+    );
+    expect(response.status, 200, reason: response.encodeBody());
+  });
+
   test(
     'host advances continuous A* positions and creates one visit only at arrival',
     () async {

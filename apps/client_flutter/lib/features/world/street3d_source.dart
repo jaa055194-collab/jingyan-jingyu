@@ -106,12 +106,17 @@ class Street3DStreet {
       columns.add(column);
       if (id == residentId || id == hostOwnerId) {
         node('home:$id', id, 0.0, 0.5);
-        node('door:$id', id, 0.0, 0.5);
-        node('yard:$id', id, 0.0, -3.0);
         node('gate:$id', id, 0.0, -7.0);
-        edge('home:$id', 'yard:$id');
-        edge('yard:$id', 'door:$id');
-        edge('yard:$id', 'gate:$id');
+        if (id == residentId) {
+          edge('home:$id', 'gate:$id');
+        }
+        if (id == hostOwnerId) {
+          node('door:$id', id, 0.0, 0.5);
+          node('yard:$id', id, 0.0, -3.0);
+          edge('home:$id', 'yard:$id');
+          edge('yard:$id', 'door:$id');
+          edge('yard:$id', 'gate:$id');
+        }
         edge('gate:$id', 'street-gate:$id');
       }
       node('street-gate:$id', 'street', 16.0 * column, 5.0 * side);

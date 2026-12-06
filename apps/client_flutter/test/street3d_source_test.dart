@@ -273,7 +273,9 @@ void main() {
       'y': 0.0,
       'z': -3.0,
     });
-    expect(edges, hasLength(10));
+    expect(nodes, isNot(contains('yard:alice')));
+    expect(nodes, isNot(contains('door:alice')));
+    expect(edges, hasLength(8));
     expect(
       edges.cast<Map<String, Object?>>().any(
         (edge) =>
