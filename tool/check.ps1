@@ -66,6 +66,8 @@ if (-not $python) {
   try {
     & $python.Source -m unittest discover -s tool/perf -p 'test_*.py'
     if ($LASTEXITCODE -ne 0) { $failed += 'tool/perf (python contract tests)' }
+    & $python.Source -m unittest discover -s tool -p 'test_check_release_apk_licenses.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool (release APK license tests)' }
   } finally {
     Pop-Location
   }

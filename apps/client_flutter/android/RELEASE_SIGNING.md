@@ -102,7 +102,9 @@ secret is empty or the base64 cannot be decoded.
 
 The release job runs, in order:
 
-1. `flutter pub get --enforce-lockfile`
+1. `flutter pub get --enforce-lockfile`, then `flutter build apk --release
+   --config-only` to inject the gitignored Gradle wrapper without executing a
+   build task or producing an APK;
 2. `:app:verifyReleaseSigning` (fails before an APK exists if configured signing
    material is missing, cannot be opened, or release is not bound to
    `releaseProtected`);
@@ -111,11 +113,12 @@ The release job runs, in order:
 4. `flutter build apk --release --split-per-abi`, then `apksigner verify
    --print-certs` for every supported ABI APK. The workflow rejects
    `CN=Android Debug`, compares each signer certificate's SHA-256 with the
-   protected keystore certificate, and writes `APK-PROVENANCE.txt` plus
-   `SHA256SUMS`;
-5. upload of Android APKs, `SHA256SUMS`, and `APK-PROVENANCE.txt` only
-   (30-day retention). No keystore, `key.properties`, Windows build, or signing
-   material is uploaded.
+   protected keystore certificate, and writes `APK-PROVENANCE.txt`;
+5. the APK model/licence gate writes `apk-licenses.json`, then the workflow
+   covers the APKs, provenance and licence report with `SHA256SUMS`;
+6. upload of Android APKs, `SHA256SUMS`, `APK-PROVENANCE.txt`, and the
+   non-secret `apk-licenses.json` only (30-day retention). No keystore,
+   `key.properties`, Windows build, or signing material is uploaded.
 
 Local dry runs still require the four build environment variables (`keytool`
 and Gradle read them). Do not use a production keystore on a developer machine
