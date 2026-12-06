@@ -192,6 +192,10 @@ jobs:
         run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
       - name: Test Android performance and APK size tools
         run: python -m unittest discover -s tool/perf -p 'test_*.py'
+      - name: Enforce host module import policy
+        run: python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new
+      - name: Test host module import policy
+        run: python -m unittest discover -s tool/architecture -p 'test_*.py'
 
   host-report:
     # main push 不重复跑（PR merge ref 已验证）；草稿 PR 不跑。

@@ -71,6 +71,21 @@ if (-not $python) {
   }
 }
 
+Write-Host '=== tool/architecture (host module import policy) ==='
+if (-not $python) {
+  $failed += 'python (architecture import policy)'
+} else {
+  Push-Location $root
+  try {
+    & $python.Source tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool/architecture (new cross-module imports)' }
+    & $python.Source -m unittest discover -s tool/architecture -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool/architecture (import policy tests)' }
+  } finally {
+    Pop-Location
+  }
+}
+
 if ($failed.Count -gt 0) {
   Write-Host "FAILED: $($failed -join ', ')" -ForegroundColor Red
   exit 1
