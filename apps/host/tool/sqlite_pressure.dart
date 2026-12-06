@@ -38,6 +38,9 @@ dart run tool/sqlite_pressure.dart --out=report.json [options]
   --export-interval=S   chat history export seconds, 0=off (default 15)
   --usage-interval=S    admin usage summary seconds, 0=off (default 15)
   --backup-interval=S   online backup seconds, 0=off (default 45)
+  --pause-ms=MS         per-iteration pause for continuous workers (default 0)
+                        (0 still yields via a timer so the isolate never
+                        starves its own event loop)
   --out=path            JSON output file (required)
   --label=string        report label [A-Za-z0-9._-]{1,64} (default baseline)
 ''';
@@ -64,6 +67,7 @@ class SqlitePressureConfig {
     this.exportIntervalSeconds = 15,
     this.usageIntervalSeconds = 15,
     this.backupIntervalSeconds = 45,
+    this.pauseMs = 0,
     required this.out,
     this.label = 'baseline',
   });
@@ -77,6 +81,13 @@ class SqlitePressureConfig {
   final int exportIntervalSeconds;
   final int usageIntervalSeconds;
   final int backupIntervalSeconds;
+
+  /// Pause between continuous worker iterations. `0` still yields to the
+  /// event loop through a zero-duration timer: the SQLite FFI calls are
+  /// synchronous, so a pure `await`-chain would otherwise starve timers and
+  /// freeze the whole isolate (deadline, test timeouts and logs included).
+  final int pauseMs;
+
   final String out;
   final String label;
 
@@ -93,6 +104,7 @@ class SqlitePressureConfig {
       exportIntervalSeconds,
       usageIntervalSeconds,
       backupIntervalSeconds,
+      pauseMs,
     ]) {
       if (value < 0) {
         throw ArgumentError('Worker counts and intervals must be >= 0');
@@ -115,6 +127,7 @@ class SqlitePressureConfig {
     'exportIntervalSeconds': exportIntervalSeconds,
     'usageIntervalSeconds': usageIntervalSeconds,
     'backupIntervalSeconds': backupIntervalSeconds,
+    'pauseMs': pauseMs,
   };
 }
 
@@ -154,6 +167,8 @@ SqlitePressureConfig parseSqlitePressureArgs(List<String> args) {
         config['usageIntervalSeconds'] = _intOption(value, name);
       case '--backup-interval':
         config['backupIntervalSeconds'] = _intOption(value, name);
+      case '--pause-ms':
+        config['pauseMs'] = _intOption(value, name);
       case '--out':
         if (value == null || value.isEmpty) {
           throw ArgumentError('--out requires a file path');
@@ -179,6 +194,7 @@ SqlitePressureConfig parseSqlitePressureArgs(List<String> args) {
     exportIntervalSeconds: config['exportIntervalSeconds'] ?? 15,
     usageIntervalSeconds: config['usageIntervalSeconds'] ?? 15,
     backupIntervalSeconds: config['backupIntervalSeconds'] ?? 45,
+    pauseMs: config['pauseMs'] ?? 0,
     out: out,
     label: label,
   );
@@ -567,6 +583,10 @@ class _PressureRun {
   Future<void> _writer(int worker) async {
     while (!_stopped) {
       await _measure(stats['append']!, () => _appendOnce(worker));
+      // Every iteration must cross a real timer (macrotask) boundary; the
+      // synchronous FFI calls make the await chain pure microtasks, which
+      // would starve the deadline, timers and all other isolates' events.
+      if (!_stopped) await _delay(Duration(milliseconds: config.pauseMs));
     }
   }
 
@@ -602,6 +622,7 @@ class _PressureRun {
             : 0;
         return null;
       });
+      if (!_stopped) await _delay(Duration(milliseconds: config.pauseMs));
     }
   }
 
@@ -617,6 +638,7 @@ class _PressureRun {
         );
         return result.failureOrNull;
       });
+      if (!_stopped) await _delay(Duration(milliseconds: config.pauseMs));
     }
   }
 

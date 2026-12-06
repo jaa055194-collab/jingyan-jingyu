@@ -41,6 +41,7 @@ dart run tool/sqlite_pressure.dart --out=write.json --label=writers-only \
 | `--export-interval=S` | 15 | 全量聊天记录导出周期，0 关闭 |
 | `--usage-interval=S` | 15 | 管理端用量汇总周期，0 关闭 |
 | `--backup-interval=S` | 45 | 在线备份周期，0 关闭 |
+| `--pause-ms=MS` | 0 | 连续 worker（写/同步/搜索）每轮之间的暂停毫秒数 |
 | `--out=path` | 必填 | JSON 报告输出位置 |
 | `--label=string` | baseline | 报告标签，仅允许 `[A-Za-z0-9._-]{1,64}` |
 
@@ -48,6 +49,11 @@ dart run tool/sqlite_pressure.dart --out=write.json --label=writers-only \
 因此短时长运行也能覆盖这些负载。到点后停止派发新操作，等待在途操作结束，
 随后关闭数据库并写出报告。种子吞吐（msg/s）会打印在 stdout，也写入
 `seed.messagesPerSecond`。
+
+连续 worker 的每轮之间都用**零时长定时器**（`Future.delayed`）让出事件循环，
+`--pause-ms` 只是在这个让出上再增加暂停。`package:sqlite3` 的调用是同步
+FFI，若不加这个定时器让出，纯 `await` 链只会产生微任务，测试进程会饿死
+自己的定时器与日志（截止时间、测试超时都无法触发），表现为整个套件静默挂起。
 
 ## 指标定义
 
