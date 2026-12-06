@@ -269,6 +269,25 @@ class ParseAndroidPerfTest(unittest.TestCase):
             summary = (root / "summary.md").read_text(encoding="utf-8")
             self.assertIn("fps-only", summary)
 
+    def test_top_level_legacy_fps_snapshot_stays_descriptive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_capture(root)
+            (root / "web_stats.json").write_text(
+                json.dumps({"fps": 60.0, "mode": "running"}), encoding="utf-8"
+            )
+
+            result = run_parser(root)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads((root / "result.json").read_text(encoding="utf-8"))
+            self.assertIsNone(data["web"]["fps"])
+            self.assertEqual(data["web"]["legacyWindows"], 1)
+            self.assertEqual(data["targets"]["3d30fps"]["status"], "CHECK")
+            self.assertTrue(
+                any("fps-only" in warning for warning in data["warnings"])
+            )
+
     def test_missing_required_log_fails_without_inventing_a_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

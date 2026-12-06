@@ -160,6 +160,11 @@ def _web_metrics(path: Path, capture_duration_seconds: float) -> dict | None:
     except json.JSONDecodeError as error:
         raise CaptureError("web_stats.json is not valid JSON") from error
     samples = raw.get("samples") if isinstance(raw, dict) else None
+    if samples is None and isinstance(raw, dict) and "fps" in raw:
+        fps = raw["fps"]
+        if not isinstance(fps, (int, float)) or not math.isfinite(fps):
+            raise CaptureError("legacy top-level fps must be a finite number")
+        return {"windows": 0, "legacyWindows": 1, "frames": None, "durationMs": None, "fps": None, "maxShown": None}
     if not isinstance(samples, list):
         raise CaptureError("web_stats.json requires a samples array")
 
