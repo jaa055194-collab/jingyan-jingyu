@@ -21,7 +21,7 @@
 | 契约测试 | `test/<module>_store_contract.dart`，内存与 SQLite 都调用它。 |
 | 模块测试 | 覆盖模块文件"验收"里的每一条，一条验收至少一个 `test(...)`，测试名写验收编号。 |
 | 串数据测试 | 凡是有私有数据的模块，必须有"A 查不到 B"的测试（FR-67、AC-01）。 |
-| 装配 | 在 `apps/host/lib/jingyu_host.dart` 的 `defaultModules` 追加一行。 |
+| 装配 | 在所属 `apps/host/lib/src/composition/*_modules.dart` composer 构造服务，并在 `jingyu_host.dart` 的 `defaultModules` 按既有顺序追加真实模块实例。 |
 
 ## 3. 写代码的规则
 

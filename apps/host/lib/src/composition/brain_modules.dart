@@ -1,0 +1,184 @@
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
+
+import '../ai/memory/owner_auto_memory.dart';
+import '../ai/memory/owner_memory_notes.dart';
+import '../ai/memory/owner_reply_preferences.dart';
+import '../ai/persona/reply_prompt_templates.dart';
+import '../ai/prediction/reply_decision.dart';
+import '../ai/social_level/sqlite_social_level_store.dart';
+import '../brain/brain_liveness_settings.dart';
+import '../brain/brain_module.dart';
+import '../brain/group_rules_module.dart';
+import '../brain/owner_ai_direct_reply_observer.dart';
+import '../brain/owner_ai_reply_status_module.dart';
+import '../brain/owner_direct_admission.dart';
+import '../brain/owner_reply_liveness.dart';
+import '../brain/owner_s1_dispatch.dart';
+import '../creative/sticky/sticky_observer.dart';
+import '../messages/accepted_message_fanout.dart';
+import '../messages/blind_index.dart';
+import '../messages/sqlite_message_store.dart';
+import '../models/binding_matrix.dart';
+import '../models/budget_gate.dart';
+import '../models/model_runtime.dart';
+import '../models/provider_registry.dart';
+import '../models/stateless_owner_chat.dart';
+import '../models/usage_meter.dart';
+import '../social/group_ai_policy.dart';
+import 'composition_inputs.dart';
+
+typedef BrainInputs = ({
+  StoragePorts storage,
+  Clock clock,
+  ModelRuntime? runtime,
+  BudgetGate budgetGate,
+  StatelessOwnerChat? statelessChat,
+  SqliteMessageStore messages,
+  BlindIndexService blindIndex,
+  SqliteSocialLevelStore levels,
+  OwnerReplyPreferences preferences,
+  OwnerMemoryNotes memoryNotes,
+  OwnerAutoMemory autoMemory,
+  StickyNoteObserver stickyObserver,
+});
+
+typedef BrainComposition = ({
+  GroupRulesModule groupRulesModule,
+  OwnerAiReplyStatusModule ownerAiReplyStatusModule,
+  BrainLivenessModule brainLivenessModule,
+});
+
+/// Reply policy and S1 dispatch are composed only after their model,
+/// conversation, identity and companion predecessors exist. The fanout is still
+/// deferred by GroupRulesModule until registry.boot().
+BrainComposition composeBrain(BrainInputs inputs) {
+  final storage = inputs.storage;
+  final clock = inputs.clock;
+  final admission = OwnerDirectAdmission(
+    database: storage.database,
+    socialLevel: ({required owner, required ai}) async {
+      final result = await inputs.levels.get(owner: owner, ai: ai);
+      return result.valueOrNull?.level?.wire;
+    },
+  );
+  final budgetGate = inputs.budgetGate;
+  final budget = budgetGate.inspect;
+  final brainSettings = BrainLivenessSettings(
+    database: storage.database,
+    clock: clock,
+  );
+  final brainLiveness = OwnerReplyLiveness(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    settings: brainSettings,
+  );
+  final replyDecision = OwnerReplyDecisionService.forHost(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    runtime: inputs.runtime,
+  );
+  final ownerReplies = OwnerAiDirectReplyObserver(
+    database: storage.database,
+    cipher: storage.cipher,
+    messages: inputs.messages,
+    system: defaultReplyEngineRules,
+    maxTokens: 512,
+    admitS1: (grant) async =>
+        await budget((
+          owner: grant.ownerAccountId,
+          profile: AiId.parse(grant.aiProfileId),
+        )) !=
+        null,
+    resolveBinding: (grant) => BindingMatrix.forOwner(
+      grant.ownerAccountId,
+      storage.database,
+    ).resolve(AiId.parse(grant.aiProfileId), ProviderCapability.chat),
+    preferences: inputs.preferences,
+    memoryNotes: inputs.memoryNotes,
+    autoMemory: inputs.autoMemory,
+    liveness: brainLiveness,
+    replyDecision: replyDecision,
+    chat: inputs.statelessChat,
+  );
+  final s1Dispatch = OwnerS1Dispatch((
+    resolve: admission.resolve,
+    budget: budgetGate.inspect,
+    tryConsumePost:
+        ({
+          required conversationId,
+          required roundId,
+          required actorAccountId,
+          required day,
+        }) async {
+          final gate =
+              await GroupAiPolicy(
+                actorId: AccountId.parse(actorAccountId),
+                database: storage.database,
+                clock: clock,
+                budgetDay: (_) => day as BudgetDay,
+              ).tryConsumePost(
+                ConversationId.parse(conversationId),
+                roundId: roundId,
+                mentioned: true,
+              );
+          return gate.isOk;
+        },
+    append:
+        ({
+          required conversationId,
+          required senderId,
+          required clientMsgId,
+          required body,
+        }) async {
+          final result = await inputs.messages.append(
+            conversationId: conversationId,
+            senderId: senderId,
+            clientMsgId: clientMsgId,
+            kind: MessageKind.text,
+            body: body,
+          );
+          if (result.isErr) {
+            return (ok: false, duplicate: false, messageId: null, body: null);
+          }
+          return (
+            ok: true,
+            duplicate: result.value.duplicate,
+            messageId: result.value.message.messageId,
+            body: result.value.message.body,
+          );
+        },
+    indexMessage: inputs.blindIndex.indexMessage,
+  ));
+  return (
+    groupRulesModule: GroupRulesModule(
+      composeObserver: (rules) => AcceptedMessageFanout([
+        rules,
+        ownerReplies,
+        inputs.autoMemory,
+        inputs.stickyObserver,
+      ]),
+      dispatch: (incoming, target, reply) => s1Dispatch.dispatch(
+        (
+          messageId: incoming.messageId,
+          conversationId: incoming.conversationId,
+          senderId: incoming.senderId,
+          seq: incoming.seq,
+        ),
+        target,
+        reply,
+      ),
+    ),
+    ownerAiReplyStatusModule: OwnerAiReplyStatusModule(
+      database: storage.database,
+    ),
+    brainLivenessModule: BrainLivenessModule(
+      database: storage.database,
+      clock: clock,
+      settings: brainSettings,
+      liveness: brainLiveness,
+    ),
+  );
+}

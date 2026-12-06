@@ -71,7 +71,7 @@ apps/host/test/<module>_store_contract.dart   存储契约测试，内存与 SQL
 
 ## 5. 新增功能的路径（不大改软件）
 
-1. **宿主侧新能力** → 新建一个 `HostModule`，在 `apps/host/lib/jingyu_host.dart` 的 `defaultModules` 追加一行。
+1. **宿主侧新能力** → 新建一个 `HostModule`，在所属 `apps/host/lib/src/composition/*_modules.dart` composer 构造服务，并在 `jingyu_host.dart` 的 `defaultModules` 按既有顺序追加真实模块实例；不要新增聚合模块或借拆分改变启动顺序。
 2. **替换已有实现**（例如内存存储换 SQLite）→ 实现同一接口、通过同一契约测试，在装配处换掉，调用方零改动。
 3. **客户端新功能**（指令、卡片、设置页、房间生成）→ 写一个 `ClientPlugin`，见 `docs/plugins/01-plugin-spec.md`。
 4. **新协议帧** → 只在 `jingyu_protocol` 加 `FrameType` 与解码分支，并补往返测试；破坏性变更抬 `protocolVersion`。
