@@ -153,12 +153,9 @@ def _read_string(text: str, index: int, *, raw: bool = False) -> tuple[str, int]
         if not triple and char == "\n":
             raise PolicyError(f"unterminated import string at line {text.count(chr(10), 0, index) + 1}")
         if not raw and char == "\\":
-            if cursor + 1 >= len(text):
-                break
-            # Import URIs do not need escape expansion; preserving the escaped
-            # character is safer than inventing a different path.
-            value.append(text[cursor + 1])
-            cursor += 2
+            raise PolicyError(
+                f"escaped characters in import URIs are not supported; use literal paths (line {text.count(chr(10), 0, index) + 1})"
+            )
         elif not raw and char == "$":
             raise PolicyError("interpolated strings are not valid import URIs")
         else:

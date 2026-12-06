@@ -32,7 +32,7 @@ python tool/architecture/check_imports.py `
 
 ## 边的定义
 
-- 扫描 `apps/host/lib/**/*.dart` 的实际 `import` 指令（含条件 import 的每个 URI，跳过行/块注释和多行字符串）；同时处理 `package:jingyu_host/...` 和相对路径，目标统一为仓库内 POSIX 路径。
+- 扫描 `apps/host/lib/**/*.dart` 的实际 `import` 指令（含条件 import 的每个 URI，跳过行/块注释和多行字符串；非 raw URI 含反斜杠转义时直接 fail closed，避免用 `\x2f` 等隐藏真实目标）；同时处理 `package:jingyu_host/...` 和相对路径，目标统一为仓库内 POSIX 路径。
 - `apps/host/lib/jingyu_host.dart` 等组合根入口、同顶层模块内部 import、`dart:`/第三方包、白名单共享内核不计为跨模块边。
 - 只比较不同 `src/<top-module>` 之间的边。稳定的基线 key 是 `源文件 -> 目标文件`，不包含行号；行号只用于新增边诊断。
 - 当前基线在 #256 合并后的 main（`08e44f80f3027e9622bfbc96c8b3608995c59ef0`）生成，共 **101 条**。它包含现有模块耦合以及 #255 新增的 `src/runtime` tick guard 边，冻结不代表认可这些边。
@@ -72,4 +72,4 @@ python tool/architecture/check_imports.py `
 python -m unittest discover -s tool/architecture -p 'test_*.py' -v
 ```
 
-测试覆盖相对/package import 归一、条件 import 的多个 URI、注释/多行字符串排除、共享内核与同模块忽略、组合根忽略、基线写入、基线外新增边失败、存量边减少、受保护 base 基线阻止同 PR 改写，以及配置错误；另在当前真实仓库执行 `--fail-on-new`，防止基线失效。
+测试覆盖相对/package import 归一、条件 import 的多个 URI、注释/多行字符串排除、共享内核与同模块忽略、组合根忽略、转义 URI fail closed、基线写入、基线外新增边失败、存量边减少、受保护 base 基线阻止同 PR 改写，以及配置错误；另在当前真实仓库执行 `--fail-on-new`，防止基线失效。

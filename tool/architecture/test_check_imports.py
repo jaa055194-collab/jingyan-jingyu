@@ -242,6 +242,20 @@ class CheckImportsTest(unittest.TestCase):
             )
             self.assertEqual(bootstrap.returncode, 0, bootstrap.stdout + bootstrap.stderr)
 
+    def test_escaped_import_uri_fails_closed_instead_of_hiding_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture(root)
+            write(
+                root / "apps/host/lib/src/foo/escaped.dart",
+                r"import '..\x2fbar\x2fb.dart';" + "\n",
+            )
+
+            result = run(root, "--fail-on-new")
+
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("escaped", result.stderr.lower())
+
     def test_repository_baseline_has_no_new_edges(self):
         result = subprocess.run(
             [
