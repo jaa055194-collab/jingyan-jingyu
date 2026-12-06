@@ -280,6 +280,37 @@ class CheckImportsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("percent", result.stderr.lower())
 
+    def test_composition_root_outbound_is_allowed_but_reverse_dependency_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture(root)
+            frozen = run(root, "--write-baseline")
+            self.assertEqual(frozen.returncode, 0, frozen.stderr)
+            write(
+                root / "apps/host/lib/src/composition/models_modules.dart",
+                "import '../models/budget_gate.dart';\n",
+            )
+            write(
+                root / "apps/host/lib/src/models/budget_gate.dart",
+                "class BudgetGate {}\n",
+            )
+            write(
+                root / "apps/host/lib/src/composition/host_dependencies.dart",
+                "class HostDependencies {}\n",
+            )
+            allowed = run(root, "--fail-on-new")
+            self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
+            self.assertIn("0 new cross-module edges", allowed.stdout)
+
+            write(
+                root / "apps/host/lib/src/models/bad.dart",
+                "import '../composition/host_dependencies.dart';\n",
+            )
+            rejected = run(root, "--fail-on-new")
+            self.assertEqual(rejected.returncode, 1)
+            self.assertIn("1 new cross-module edges", rejected.stdout)
+            self.assertIn("bad.dart", rejected.stdout)
+
     def test_repository_baseline_has_no_new_edges(self):
         result = subprocess.run(
             [

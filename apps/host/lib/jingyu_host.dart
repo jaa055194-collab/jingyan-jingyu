@@ -21,10 +21,11 @@ import 'src/brain/owner_direct_admission.dart';
 import 'src/brain/owner_s1_dispatch.dart';
 import 'src/brain/owner_reply_attempts_migration.dart';
 import 'src/brain/owner_reply_liveness.dart';
+import 'src/composition/host_dependencies.dart';
+import 'src/composition/models_modules.dart';
 import 'src/messages/accepted_message_fanout.dart';
 import 'src/models/binding_matrix.dart';
 import 'src/models/stateless_owner_chat.dart';
-import 'src/models/budget_gate.dart';
 import 'src/models/provider_registry.dart';
 import 'src/models/usage_meter.dart';
 import 'src/social/group_ai_policy.dart';
@@ -90,10 +91,8 @@ import 'src/models/ai_identity.dart';
 import 'src/models/binding_migrations.dart';
 import 'src/models/usage_migrations.dart';
 import 'src/models/budget_timezone_migration.dart';
-import 'src/models/model_runtime.dart';
 import 'src/models/models_module.dart';
 import 'src/security/url_guard.dart';
-import 'src/security/process_http.dart';
 import 'src/messages/sqlite_message_store.dart';
 import 'src/social/combined_membership.dart';
 import 'src/social/conversation_service.dart';
@@ -512,21 +511,14 @@ List<HostModule> defaultModules(
     hasher: PasswordHasher(),
   );
   final urlGuard = UrlGuard();
-  final executable = config.modelWorkerExecutable;
-  final workerPath = config.modelWorkerPath;
-  if ((executable == null) != (workerPath == null)) {
-    throw ArgumentError('Both model worker executable and path are required');
-  }
-  final runtime = executable == null
-      ? null
-      : ModelRuntime.withProcess(
-          db: storage.database,
-          cipher: storage.cipher,
-          urlGuard: urlGuard,
-          clock: clock,
-          executable: executable,
-          workerPath: workerPath!,
-        );
+  final dependencies = HostDependencies(
+    config: config,
+    clock: clock,
+    storage: storage,
+    urlGuard: urlGuard,
+  );
+  final models = composeModels(dependencies);
+  final runtime = models.runtime;
   final levels = SqliteSocialLevelStore(
     database: storage.database,
     clock: clock,
@@ -540,7 +532,7 @@ List<HostModule> defaultModules(
       return result.valueOrNull?.level?.wire;
     },
   );
-  final budgetGate = BudgetGate(database: storage.database, clock: clock);
+  final budgetGate = models.budgetGate;
   final budget = budgetGate.inspect;
 
   final ownerReplyPreferences = OwnerReplyPreferences(
@@ -717,12 +709,7 @@ List<HostModule> defaultModules(
       reply,
     ),
   );
-  final providerDiscoveryRequest = executable == null
-      ? null
-      : ProcessHttpTransport(
-          executable: executable,
-          workerPath: workerPath!,
-        ).request;
+  final providerDiscoveryRequest = models.providerDiscoveryRequest;
   final creativeAuthorization = SqliteCreativeAuthorizationStore(
     database: storage.database,
     clock: clock,
