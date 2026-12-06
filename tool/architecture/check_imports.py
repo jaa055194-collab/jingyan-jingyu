@@ -59,6 +59,14 @@ def _module(path: str, lib_root: str) -> str | None:
     return parts[0] if len(parts) >= 2 else None
 
 
+def _source_module(path: str, lib_root: str) -> str | None:
+    # Composition-root files may construct domain services, but domain modules
+    # must not depend back on composition. Targets keep the normal module rule.
+    if path.startswith(lib_root + "/src/composition/"):
+        return None
+    return _module(path, lib_root)
+
+
 def _shared(path: str, shared: list[str]) -> bool:
     return any(path == prefix or path.startswith(prefix + "/") for prefix in shared)
 
@@ -256,7 +264,7 @@ def scan_edges(repo_root: Path, lib_root: str, shared: list[str]) -> list[tuple[
         raise PolicyError(f"host library directory is missing: {lib_root}")
     for source in sorted(lib.rglob("*.dart")):
         source_path = (lib_root + "/" + source.relative_to(lib).as_posix())
-        source_module = _module(source_path, lib_root)
+        source_module = _source_module(source_path, lib_root)
         if source_module is None:
             continue
         text = source.read_text(encoding="utf-8")

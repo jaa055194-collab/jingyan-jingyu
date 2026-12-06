@@ -85,6 +85,14 @@ jobs:
         working-directory: apps/client_flutter
         run: flutter pub get --enforce-lockfile
 
+      # The wrapper is intentionally gitignored. Flutter injects it during
+      # configuration and returns before any Gradle build task or APK output.
+      - name: Generate Gradle wrapper without building APK
+        working-directory: apps/client_flutter
+        env:
+          JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
+        run: flutter build apk --release --config-only
+
       - name: Verify signing configuration
         working-directory: apps/client_flutter/android
         env:
@@ -157,16 +165,20 @@ jobs:
           test "$FOUND" -ge 1
           cp "$RUNNER_TEMP/APK-PROVENANCE.txt" "$OUT_DIR/APK-PROVENANCE.txt"
           printf 'commit=%s\n' "${{ github.sha }}" >> "$OUT_DIR/APK-PROVENANCE.txt"
-          (cd "$OUT_DIR" && sha256sum app-release.apk app-*-release.apk APK-PROVENANCE.txt > SHA256SUMS)
 
       # Runbook W-10: no model bytes / official Cubism Core may ship, and the
-      # third-party licence texts that are packaged must be present.
+      # third-party licence texts that are packaged must be present. Keep the
+      # machine-readable report with the approved artifacts and cover it with
+      # the same checksum manifest as the APKs and provenance.
       - name: Check APK model and licence boundary
+        env:
+          OUT_DIR: apps/client_flutter/build/app/outputs/flutter-apk
         run: |
           set -euo pipefail
           python3 tool/check_release_apk_licenses.py \
-            apps/client_flutter/build/app/outputs/flutter-apk \
-            --report "$RUNNER_TEMP/apk-licenses.json"
+            "$OUT_DIR" \
+            --report "$OUT_DIR/apk-licenses.json"
+          (cd "$OUT_DIR" && sha256sum app-release.apk app-*-release.apk APK-PROVENANCE.txt apk-licenses.json > SHA256SUMS)
 
       # Pin note: the same upload-artifact pin used by ci.yml.
       - name: Upload Android artifacts only
@@ -178,6 +190,7 @@ jobs:
             apps/client_flutter/build/app/outputs/flutter-apk/app-*-release.apk
             apps/client_flutter/build/app/outputs/flutter-apk/SHA256SUMS
             apps/client_flutter/build/app/outputs/flutter-apk/APK-PROVENANCE.txt
+            apps/client_flutter/build/app/outputs/flutter-apk/apk-licenses.json
           if-no-files-found: error
           retention-days: 30
 

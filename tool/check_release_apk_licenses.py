@@ -27,18 +27,22 @@ FORBIDDEN_NAME_PARTS = (
     "live2dcubismcore",
 )
 # Licence texts that are packaged into the Android app today.
-REQUIRED_ENTRIES = (
+FLUTTER_ASSET_ENTRIES = (
     "assets/licenses/llama_runtime.txt",
     "assets/licenses/qwen2.5.txt",
 )
+REQUIRED_ENTRIES = (
+    *FLUTTER_ASSET_ENTRIES,
+    "assets/live2d/viewer/vrm/vendor/LICENSE-three.txt",
+    "assets/live2d/viewer/vrm/vendor/LICENSE-three-vrm.txt",
+)
 REPORT_ENTRIES = (
     "LICENSE",
-    "assets/licenses/three.txt",
-    "assets/licenses/three-vrm.txt",
-    "runtime/purismcore/LICENSE",
-    "assets/packages/jingyu_live2d_web/web/vrm/vendor/LICENSE-three.txt",
-    "assets/packages/jingyu_live2d_web/web/vrm/vendor/LICENSE-three-vrm.txt",
+    "assets/live2d/viewer/vrm/vendor/LICENSE-three.txt",
+    "assets/live2d/viewer/vrm/vendor/LICENSE-three-vrm.txt",
+    "assets/live2d/viewer/runtime/purismcore/LICENSE",
 )
+FLUTTER_ASSET_PREFIX = "assets/flutter_assets/"
 
 
 def apk_paths(args: list[str]) -> list[str]:
@@ -68,12 +72,16 @@ def check_apk(path: str) -> dict:
         result["error"] = f"cannot read APK: {error.__class__.__name__}"
         return result
     result["entryCount"] = len(names)
-    lowered = [name.lower() for name in names]
-    for name, low in zip(names, lowered):
+    lowered = {name.lower() for name in names}
+    for name in names:
+        low = name.lower()
         if any(part in low for part in FORBIDDEN_NAME_PARTS):
             result["forbidden"].append(name)
     for required in REQUIRED_ENTRIES:
-        if required.lower() not in lowered:
+        accepted = {required.lower()}
+        if required in FLUTTER_ASSET_ENTRIES:
+            accepted.add(FLUTTER_ASSET_PREFIX + required.lower())
+        if lowered.isdisjoint(accepted):
             result["missingRequired"].append(required)
     for entry in REPORT_ENTRIES:
         if entry.lower() in lowered:

@@ -404,6 +404,8 @@ abstract class SyncLive2DViewerAssets : DefaultTask() {
             "vrm/vendor/three.module.js",
             "vrm/vendor/three.core.js",
             "vrm/vendor/three-vrm.module.js",
+            "vrm/vendor/LICENSE-three.txt",
+            "vrm/vendor/LICENSE-three-vrm.txt",
             "vrm/vendor/loaders/GLTFLoader.js",
             "vrm/vendor/utils/BufferGeometryUtils.js",
         )) {
