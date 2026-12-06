@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "hostLibRoot": "apps/host/lib",
+  "sharedPaths": [
+    "apps/host/lib/src/storage",
+    "apps/host/lib/src/audit",
+    "apps/host/lib/src/security",
+    "apps/host/lib/src/config.dart",
+    "apps/host/lib/src/auth"
+  ]
+}

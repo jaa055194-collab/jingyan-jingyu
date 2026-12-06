@@ -185,6 +185,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -192,6 +194,15 @@ jobs:
         run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
       - name: Test Android performance and APK size tools
         run: python -m unittest discover -s tool/perf -p 'test_*.py'
+      - name: Enforce host module import policy against PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --baseline-git-ref "$BASE_SHA" --allow-missing-baseline-ref --fail-on-new
+      - name: Enforce host module import policy
+        run: python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new
+      - name: Test host module import policy
+        run: python -m unittest discover -s tool/architecture -p 'test_*.py'
 
   host-report:
     # main push 不重复跑（PR merge ref 已验证）；草稿 PR 不跑。
