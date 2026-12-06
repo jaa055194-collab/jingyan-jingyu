@@ -6,8 +6,6 @@ library;
 
 import 'dart:convert';
 import 'dart:math';
-
-import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
@@ -20,6 +18,7 @@ import 'src/brain/owner_ai_direct_reply_observer.dart';
 import 'src/brain/owner_ai_direct_source_migration.dart';
 import 'src/brain/owner_ai_reply_status_module.dart';
 import 'src/brain/owner_direct_admission.dart';
+import 'src/brain/owner_s1_dispatch.dart';
 import 'src/brain/owner_reply_attempts_migration.dart';
 import 'src/brain/owner_reply_liveness.dart';
 import 'src/messages/accepted_message_fanout.dart';
@@ -27,8 +26,8 @@ import 'src/models/binding_matrix.dart';
 import 'src/models/stateless_owner_chat.dart';
 import 'src/models/budget_gate.dart';
 import 'src/models/provider_registry.dart';
+import 'src/models/usage_meter.dart';
 import 'src/social/group_ai_policy.dart';
-import 'src/messages/message_store.dart';
 
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
@@ -542,18 +541,6 @@ List<HostModule> defaultModules(
     },
   );
   final budgetGate = BudgetGate(database: storage.database, clock: clock);
-  Future<({String owner, AiId profile})?> resolve(
-    StoredMessage incoming,
-    String target,
-  ) => admission.resolve(
-    (
-      messageId: incoming.messageId,
-      conversationId: incoming.conversationId,
-      senderId: incoming.senderId,
-      seq: incoming.seq,
-    ),
-    target,
-  );
   final budget = budgetGate.inspect;
 
   final ownerReplyPreferences = OwnerReplyPreferences(
@@ -676,6 +663,42 @@ List<HostModule> defaultModules(
   // Assigned after the companion/sticky services below; GroupRulesModule
   // composes the fanout during registry.boot(), after defaultModules returns.
   late final StickyNoteObserver stickyObserver;
+  final s1Dispatch = OwnerS1Dispatch((
+    resolve: admission.resolve,
+    budget: budgetGate.inspect,
+    tryConsumePost: ({required conversationId, required roundId, required actorAccountId, required day}) async {
+      final gate = await GroupAiPolicy(
+        actorId: AccountId.parse(actorAccountId),
+        database: storage.database,
+        clock: clock,
+        budgetDay: (_) => day as BudgetDay,
+      ).tryConsumePost(
+        ConversationId.parse(conversationId),
+        roundId: roundId,
+        mentioned: true,
+      );
+      return gate.isOk;
+    },
+    append: ({required conversationId, required senderId, required clientMsgId, required body}) async {
+      final result = await messages.append(
+        conversationId: conversationId,
+        senderId: senderId,
+        clientMsgId: clientMsgId,
+        kind: MessageKind.text,
+        body: body,
+      );
+      if (result.isErr) {
+        return (ok: false, duplicate: false, messageId: null, body: null);
+      }
+      return (
+        ok: true,
+        duplicate: result.value.duplicate,
+        messageId: result.value.message.messageId,
+        body: result.value.message.body,
+      );
+    },
+    indexMessage: blindIndex.indexMessage,
+  ));
   final groupRules = GroupRulesModule(
     composeObserver: (rules) => AcceptedMessageFanout([
       rules,
@@ -683,44 +706,16 @@ List<HostModule> defaultModules(
       ownerAutoMemory,
       stickyObserver,
     ]),
-    dispatch: (incoming, target, reply) async {
-      final first = await resolve(incoming, target);
-      if (first == null || await budget(first) == null) return;
-      final current = await resolve(incoming, target);
-      if (current == null || current != first) return;
-      final day = await budget(current);
-      if (day == null) return;
-      final gate =
-          await GroupAiPolicy(
-            actorId: AccountId.parse(target),
-            database: storage.database,
-            clock: clock,
-            budgetDay: (_) => day,
-          ).tryConsumePost(
-            ConversationId.parse(incoming.conversationId),
-            roundId: incoming.messageId,
-            mentioned: true,
-          );
-      if (gate.isErr) return;
-      final id =
-          's1_${sha256.convert(utf8.encode('${incoming.messageId}:$target')).toString().substring(0, 48)}';
-      final sent = await messages.append(
+    dispatch: (incoming, target, reply) => s1Dispatch.dispatch(
+      (
+        messageId: incoming.messageId,
         conversationId: incoming.conversationId,
-        senderId: target,
-        clientMsgId: id,
-        kind: MessageKind.text,
-        body: {'text': reply.text, 'source': 's1', 'activityRefs': <String>[]},
-      );
-      if (sent.isOk && !sent.value.duplicate) {
-        try {
-          await blindIndex.indexMessage(
-            messageId: sent.value.message.messageId,
-            conversationId: incoming.conversationId,
-            body: sent.value.message.body,
-          );
-        } catch (_) {}
-      }
-    },
+        senderId: incoming.senderId,
+        seq: incoming.seq,
+      ),
+      target,
+      reply,
+    ),
   );
   final providerDiscoveryRequest = executable == null
       ? null
