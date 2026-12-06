@@ -266,6 +266,72 @@ class WorldPresenceRecord {
   }
 }
 
+/// One host-authoritative movement journey and its arrival/visit state.
+class WorldJourney {
+  const WorldJourney({
+    required this.journeyId,
+    required this.residentId,
+    required this.hostOwnerId,
+    required this.location,
+    required this.status,
+    required this.updatedAt,
+    this.visitId,
+  });
+
+  final String journeyId;
+  final String residentId;
+  final String hostOwnerId;
+  final String location;
+  final String status;
+  final DateTime updatedAt;
+  final String? visitId;
+
+  static const Set<String> _locations = {'yard', 'indoor'};
+  static const Set<String> _statuses = {
+    'en_route',
+    'strolling',
+    'returning',
+    'arrived',
+    'denied',
+    'timed_out',
+    'completed',
+  };
+
+  factory WorldJourney.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid journey');
+    final journeyId = value['journeyId'];
+    final residentId = value['residentId'];
+    final hostOwnerId = value['hostOwnerId'];
+    final location = value['location'];
+    final status = value['status'];
+    final updatedAt = value['updatedAt'];
+    final visitId = value['visitId'];
+    final updated = updatedAt is String ? DateTime.tryParse(updatedAt) : null;
+    bool id(Object? raw) => raw is String && raw.isNotEmpty && raw.length <= 64;
+    if (!id(journeyId) ||
+        !id(residentId) ||
+        !id(hostOwnerId) ||
+        location is! String ||
+        !_locations.contains(location) ||
+        status is! String ||
+        !_statuses.contains(status) ||
+        updated == null ||
+        !updated.isUtc ||
+        (visitId != null && !id(visitId))) {
+      throw const FormatException('Invalid journey');
+    }
+    return WorldJourney(
+      journeyId: journeyId as String,
+      residentId: residentId as String,
+      hostOwnerId: hostOwnerId as String,
+      location: location,
+      status: status,
+      updatedAt: updated,
+      visitId: visitId as String?,
+    );
+  }
+}
+
 /// A registered avatar reference (no model bytes or paths).
 class WorldAvatarProfile {
   const WorldAvatarProfile({
@@ -544,6 +610,58 @@ class WorldApi {
       );
     } on FormatException {
       throw const FormatException('世界位置响应无效');
+    }
+  }
+
+  /// Starts a host-owned A* journey from the authenticated resident's home.
+  /// The graph contains geometry only: the server owns progress and admission.
+  Future<WorldJourney> startJourney({
+    required String hostOwnerId,
+    required String location,
+    required Map<String, Object?> graph,
+    String? invitationToken,
+  }) async {
+    final host = _spaceId(hostOwnerId);
+    if (location != 'yard' && location != 'indoor') {
+      throw const FormatException('拜访区域非法');
+    }
+    final nodes = graph['nodes'];
+    final edges = graph['edges'];
+    if (graph.length != 2 ||
+        nodes is! List ||
+        nodes.isEmpty ||
+        nodes.length > 96 ||
+        edges is! List ||
+        edges.length > 384) {
+      throw const FormatException('街区 waypoint graph 非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldJourneys,
+        body: {
+          'hostOwnerId': host,
+          'location': location,
+          'invitationToken': ?invitationToken,
+          'graph': graph,
+        },
+        retryAuthentication: false,
+      );
+      return WorldJourney.fromJson(json);
+    } on FormatException {
+      throw const FormatException('行程创建响应无效');
+    }
+  }
+
+  /// Current/latest journey for the authenticated resident, if one exists.
+  Future<WorldJourney?> currentJourney() async {
+    try {
+      final json = await connection.request('GET', Routes.worldJourneyCurrent);
+      final journey = json['journey'];
+      if (journey == null) return null;
+      return WorldJourney.fromJson(journey);
+    } on FormatException {
+      throw const FormatException('当前行程响应无效');
     }
   }
 

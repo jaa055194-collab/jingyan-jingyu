@@ -84,6 +84,21 @@ describe('lots.js: plots (PROTOCOL.md section 6)', () => {
     }
   });
 
+  test('residentWorldPosition keeps public-street coordinates and only clamps plot-local ones', () => {
+    assert.deepEqual(
+      L.residentWorldPosition({ spaceId: 'street', x: 3, y: 0, z: 1 }, null),
+      { x: 3, y: 0, z: 1 },
+    );
+    assert.deepEqual(
+      L.residentWorldPosition({ spaceId: 'villa', x: 9, y: 0, z: -8 }, 0),
+      { x: 7, y: 0, z: 5 },
+    );
+    assert.deepEqual(
+      L.residentWorldPosition({ spaceId: 'villa', x: 0, y: 0, z: -7 }, 1),
+      { x: 0, y: 0, z: -5 },
+    );
+  });
+
   test('clampToPlot pulls positions back into [-7, 7] and says so', () => {
     assert.deepEqual(L.clampToPlot(1, -2), { x: 1, z: -2, clamped: false });
     assert.deepEqual(L.clampToPlot(7, -7), { x: 7, z: -7, clamped: false });
@@ -182,6 +197,14 @@ describe('lots.js: on-screen resident limit (PROTOCOL.md section 7)', () => {
     assert.deepEqual(L.selectResidents([r('a'), r('b'), r('c', { spaceId: 'v' })], { maxResidents: 1, focusSpaceId: 'v' }),
       { shown: ['c'], culled: ['a', 'b'], unplaced: [] });
     assert.deepEqual(L.selectResidents([]), { shown: [], culled: [], unplaced: [] });
+  });
+
+  test('the reserved public street is placed even without a villa layout', () => {
+    const out = L.selectResidents(
+      [r('walker', { spaceId: 'street' }), r('lost', { spaceId: 'gone' })],
+      { isPlaced: () => false },
+    );
+    assert.deepEqual(out, { shown: ['walker'], culled: [], unplaced: ['lost'] });
   });
 
   test('the default limit is maxResidents 8', () => {

@@ -218,6 +218,17 @@ abstract interface class AiLifePresenceWriter {
   });
 }
 
+/// Life-facing stroll contract kept at the existing presence module boundary,
+/// so the life engine does not depend on the journey implementation file.
+abstract interface class AiLifeJourneyService {
+  bool hasActive(String residentId);
+
+  Future<Result<Object?>> startStroll({
+    required String residentId,
+    required String homeSpaceId,
+  });
+}
+
 /// Presence 服务契约：位置权威 + 拜访/门锁权威都在宿主。
 abstract interface class PresenceService {
   /// 位置快照下发间隔，必须落在 2–5Hz（200–500ms，NFR-04）。

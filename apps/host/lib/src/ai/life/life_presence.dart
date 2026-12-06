@@ -64,11 +64,13 @@ final class LifePresenceBridge {
     required this.database,
     required this.presence,
     required this.clock,
+    this.journeys,
   });
 
   final Database database;
   final PresenceService presence;
   final Clock clock;
+  final AiLifeJourneyService? journeys;
 
   static LifePlace placeFor(LifeLocation location, String owner) =>
       switch (location) {
@@ -131,6 +133,21 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
     } catch (_) {
       return;
     }
+    final journeyService = journeys;
+    // A heartbeat may refresh persisted life metadata, but must never overwrite
+    // an in-flight manual visit or stroll with its location projection.
+    if (journeyService?.hasActive(aiAccountId) ?? false) return;
+    final startsStroll =
+        journeyService != null &&
+        state.location == LifeLocation.neighborhood &&
+        state.presence != LifePresence.offline &&
+        state.presence != LifePresence.away;
+    final presencePlace = startsStroll
+        ? placeFor(LifeLocation.home, owner)
+        : place;
+    final presencePosition = startsStroll
+        ? const Position(0, 0, 0.5)
+        : _position(aiAccountId);
     try {
       final writer = presence is AiLifePresenceWriter
           ? presence as AiLifePresenceWriter
@@ -140,8 +157,8 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
         await writer.upsertAiPresence(
           aiAccountId: aiAccountId,
           homeSpaceId: owner,
-          spaceId: place.spaceId,
-          position: _position(aiAccountId),
+          spaceId: presencePlace.spaceId,
+          position: presencePosition,
           motion: _motion(state),
           label: label,
           status: _wireStatus(state.presence),
@@ -153,9 +170,15 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
         );
         await presence.move(
           residentId: aiAccountId,
-          spaceId: place.spaceId,
-          position: _position(aiAccountId),
+          spaceId: presencePlace.spaceId,
+          position: presencePosition,
           motion: _motion(state),
+        );
+      }
+      if (startsStroll) {
+        await journeyService.startStroll(
+          residentId: aiAccountId,
+          homeSpaceId: owner,
         );
       }
     } catch (_) {

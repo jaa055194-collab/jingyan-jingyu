@@ -5,11 +5,14 @@
 /// `request.principal` 判定，绝不信任请求 JSON 里的 owner。
 library;
 
+import 'dart:async';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'avatars.dart';
+import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 
@@ -19,14 +22,21 @@ class WorldModule extends HostModule {
     SpaceLayoutStore? layouts,
     PresenceService? presence,
     AvatarRegistry? avatars,
+    WorldJourneyService? journeys,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
        _presence = presence ?? InMemoryPresenceService(clock: clock),
-       _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock);
+       _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock) {
+    _journeys =
+        journeys ?? WorldJourneyService(presence: _presence, clock: clock);
+  }
 
   final SpaceLayoutStore _layouts;
   final PresenceService _presence;
   final AvatarRegistry _avatars;
+  late final WorldJourneyService _journeys;
+  Timer? _journeyTimer;
+  Future<void>? _journeyTick;
 
   /// 供测试与装配注入；内存实现默认用它派生时间戳。
   final Clock clock;
@@ -42,6 +52,26 @@ class WorldModule extends HostModule {
     services.provide<SpaceLayoutStore>(_layouts, owner: name);
     services.provide<PresenceService>(_presence, owner: name);
     services.provide<AvatarRegistry>(_avatars, owner: name);
+    services.provide<WorldJourneyService>(_journeys, owner: name);
+  }
+
+  @override
+  Future<void> start() async {
+    await _presence.setOnline(true);
+    await _journeys.setOnline(true);
+    _journeyTimer = Timer.periodic(WorldJourneyService.tickInterval, (_) {
+      if (_journeyTick != null) return;
+      _journeyTick = _journeys.tick().whenComplete(() => _journeyTick = null);
+    });
+  }
+
+  @override
+  Future<void> stop() async {
+    _journeyTimer?.cancel();
+    _journeyTimer = null;
+    await _journeyTick;
+    await _journeys.setOnline(false);
+    await _presence.setOnline(false);
   }
 
   @override
@@ -49,6 +79,8 @@ class WorldModule extends HostModule {
     router.get(Routes.worldSpaceLayout, _getLayout);
     router.put(Routes.worldSpaceLayout, _putLayout);
     router.get(Routes.worldSpacePresence, _getPresence);
+    router.post(Routes.worldJourneys, _createJourney);
+    router.get(Routes.worldJourneyCurrent, _currentJourney);
     router.post(Routes.worldVisits, _createVisit);
     router.post(Routes.worldVisitEnd, _endVisit);
     router.post(Routes.worldVisitTimeout, _timeoutVisit);
@@ -171,6 +203,63 @@ class WorldModule extends HostModule {
         'positions': [for (final record in records) record.toJson()],
       },
     );
+  }
+
+  // ---- journeys -------------------------------------------------------------
+
+  Future<HostResponse> _createJourney(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {
+      'hostOwnerId',
+      'location',
+      'invitationToken',
+      'graph',
+    }).isNotEmpty) {
+      return _bad();
+    }
+    final hostOwnerId = json['hostOwnerId'];
+    final locationRaw = json['location'];
+    final token = json['invitationToken'];
+    if (hostOwnerId is! String ||
+        locationRaw is! String ||
+        (token != null && token is! String)) {
+      return _bad();
+    }
+    final VisitLocation? location = switch (locationRaw) {
+      'indoor' => VisitLocation.indoor,
+      'yard' => VisitLocation.yard,
+      _ => null,
+    };
+    if (location == null) return _bad();
+    final graph = decodeJourneyGraph(
+      json['graph'],
+      residentId: principal.accountId,
+      hostOwnerId: hostOwnerId,
+      location: location,
+    );
+    if (graph.isErr) return HostResponse.failure(graph.failureOrNull!);
+    final result = await _journeys.start(
+      residentId: principal.accountId,
+      hostOwnerId: hostOwnerId,
+      location: location,
+      invitationToken: token as String?,
+      graph: graph.value,
+    );
+    return HostResponse.fromResult(result, (journey) => journey.toJson());
+  }
+
+  Future<HostResponse> _currentJourney(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    return HostResponse.ok({
+      'journey': _journeys.current(principal.accountId)?.toJson(),
+    });
   }
 
   // ---- visits ---------------------------------------------------------------

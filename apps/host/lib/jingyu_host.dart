@@ -189,6 +189,7 @@ import 'src/voice/voice_ownership.dart';
 import 'src/voice/voice_rooms.dart';
 import 'src/voice/voice_sessions_module.dart';
 import 'src/voice/voice_stream.dart';
+import 'src/world/journey.dart';
 import 'src/world/world_migrations.dart';
 import 'src/world/world_module.dart';
 import 'src/world/sqlite_avatar_registry.dart';
@@ -633,10 +634,15 @@ List<HostModule> defaultModules(
     database: storage.database,
     clock: clock,
   );
+  final worldJourneys = WorldJourneyService(
+    presence: presenceService,
+    clock: clock,
+  );
   final lifePresence = LifePresenceBridge(
     database: storage.database,
     presence: presenceService,
     clock: clock,
+    journeys: worldJourneys,
   );
   final lifeService = LifeService(
     database: storage.database,
@@ -1032,6 +1038,7 @@ List<HostModule> defaultModules(
     WorldModule(
       layouts: SqliteSpaceLayoutStore(database: storage.database, clock: clock),
       presence: presenceService,
+      journeys: worldJourneys,
       avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
       clock: clock,
     ),

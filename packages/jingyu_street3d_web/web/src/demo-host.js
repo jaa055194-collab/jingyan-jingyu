@@ -53,25 +53,33 @@ export function pathAt(path, ms) {
 const round3 = (v) => Math.round(v * 1000) / 1000;
 
 // ms: time since the demo started; t: the host's monotonic counter for this message.
-export function presencePayload(ms, t, startWallMs) {
+export function presencePayload(ms, t, startWallMs, includeStreet = false) {
   return {
     t,
-    residents: DEMO_RESIDENTS.map((r, i) => {
-      const p = pathAt(r.path, ms);
-      return {
-        residentId: r.residentId, spaceId: r.spaceId,
-        x: round3(p.x), y: 0, z: round3(p.z), motion: p.motion,
-        updatedAt: new Date(startWallMs - i * 60000).toISOString(),
-        label: r.label, role: r.role,
-      };
-    }),
+    residents: [
+      ...DEMO_RESIDENTS.map((r, i) => {
+        const p = pathAt(r.path, ms);
+        return {
+          residentId: r.residentId, spaceId: r.spaceId,
+          x: round3(p.x), y: 0, z: round3(p.z), motion: p.motion,
+          updatedAt: new Date(startWallMs - i * 60000).toISOString(),
+          label: r.label, role: r.role,
+        };
+      }),
+      ...(includeStreet ? [{
+        residentId: 'demo-street-walker', spaceId: 'street',
+        x: 24, y: 0, z: 0, motion: 'walk',
+        updatedAt: new Date(startWallMs).toISOString(),
+        label: '散步的小鲸', role: 'own_ai',
+      }] : []),
+    ],
   };
 }
 
 // The returned object stands in for Street3DBridge. host.received keeps the last 200 page
 // messages (the smoke test reads it); host.send / pause / resume let tests act as the host.
 export function createDemoHost({
-  hz = DEMO_HZ, config = {}, home = false, now = () => performance.now(), wallNow = () => Date.now(),
+  hz = DEMO_HZ, config = {}, home = false, street = false, now = () => performance.now(), wallNow = () => Date.now(),
   every = (fn, ms) => setInterval(fn, ms), cancel = (id) => clearInterval(id),
   deliver = (fn) => queueMicrotask(fn),
 } = {}) {
@@ -106,7 +114,7 @@ export function createDemoHost({
   }
   function presence() {
     const t = hostT();
-    emit('presence', presencePayload(t - DEMO_T0, t, startWall));
+    emit('presence', presencePayload(t - DEMO_T0, t, startWall, street));
   }
   function stop() {
     if (timer !== null) { cancel(timer); timer = null; }

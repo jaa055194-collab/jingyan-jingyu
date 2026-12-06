@@ -29,6 +29,7 @@ Street3DStreet _street({
   String? syncNotice,
   int version = 1,
   bool furnished = false,
+  bool includeFriend = false,
 }) => Street3DStreet(
   spaces: [
     if (!empty)
@@ -62,8 +63,25 @@ Street3DStreet _street({
         label: '我的别墅',
         relation: Street3DRelation.self,
       ),
+    if (includeFriend)
+      Street3DSpace(
+        layout: WorldSpaceLayout(
+          spaceId: 'bob',
+          version: 1,
+          style: 'forest',
+          mainColor: null,
+          rooms: const [],
+          updatedAt: _now,
+        ),
+        slot: 1,
+        label: '阿青',
+        relation: Street3DRelation.friend,
+      ),
   ],
-  people: const {'alice': Street3DPerson('我', Street3DRole.self)},
+  people: {
+    'alice': const Street3DPerson('我', Street3DRole.self),
+    if (includeFriend) 'bob': const Street3DPerson('阿青', Street3DRole.friend),
+  },
   offline: offline,
   cachedAt: cachedAt,
   pendingVillaSync: pendingVillaSync,
@@ -108,6 +126,37 @@ class _Source implements Street3DDataSource {
     if (error != null) throw error;
     return records;
   }
+}
+
+class _VisitSource extends _Source implements Street3DVisitSource {
+  _VisitSource(super.street);
+
+  String? hostOwnerId;
+  Map<String, Object?>? graph;
+  WorldJourney journey = WorldJourney(
+    journeyId: 'j1',
+    residentId: 'alice',
+    hostOwnerId: 'bob',
+    location: 'yard',
+    status: 'en_route',
+    updatedAt: _now,
+  );
+
+  @override
+  bool get visitAvailable => true;
+
+  @override
+  Future<WorldJourney> startVisit({
+    required String hostOwnerId,
+    required Map<String, Object?> graph,
+  }) async {
+    this.hostOwnerId = hostOwnerId;
+    this.graph = graph;
+    return journey;
+  }
+
+  @override
+  Future<WorldJourney?> currentVisit() async => journey;
 }
 
 /// Stands in for the WebView: records what the screen sends and lets a test
@@ -303,6 +352,44 @@ void main() {
     expect(page.payloads('focus'), [
       {'kind': 'resident', 'id': 'bob'},
     ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tapping a friend villa offers a yard visit', (tester) async {
+    final page = await _Harness(_Source(_street(includeFriend: true)))
+        .connect(tester);
+
+    page.say('tap', {'kind': 'villa', 'id': 'bob'});
+    await tester.pump();
+
+    expect(find.text('拜访 阿青'), findsOneWidget);
+    expect(find.byKey(const Key('street3d-start-visit')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('yard visit exports the street graph and starts on the host', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    final source = _VisitSource(_street(includeFriend: true));
+    final page = await _Harness(source).connect(tester);
+    page.say('tap', {'kind': 'villa', 'id': 'bob'});
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    final start = tester
+        .widget<FilledButton>(find.byKey(const Key('street3d-start-visit')))
+        .onPressed;
+    expect(start, isNotNull);
+    start!.call();
+    await tester.pump();
+
+    expect(source.hostOwnerId, 'bob');
+    expect(source.graph?['nodes'], isA<List<Object?>>());
+    expect(source.graph?['edges'], isA<List<Object?>>());
+    expect(find.textContaining('正在前往 阿青'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
