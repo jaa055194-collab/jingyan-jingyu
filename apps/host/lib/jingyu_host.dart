@@ -19,14 +19,13 @@ import 'src/brain/owner_ai_direct_incoming.dart';
 import 'src/brain/owner_ai_direct_reply_observer.dart';
 import 'src/brain/owner_ai_direct_source_migration.dart';
 import 'src/brain/owner_ai_reply_status_module.dart';
+import 'src/brain/owner_direct_admission.dart';
 import 'src/brain/owner_reply_attempts_migration.dart';
 import 'src/brain/owner_reply_liveness.dart';
 import 'src/messages/accepted_message_fanout.dart';
 import 'src/models/binding_matrix.dart';
 import 'src/models/stateless_owner_chat.dart';
-import 'src/ai/social_level/social_level_service.dart';
-import 'src/models/budget_configuration.dart';
-import 'src/models/usage_meter.dart';
+import 'src/models/budget_gate.dart';
 import 'src/models/provider_registry.dart';
 import 'src/social/group_ai_policy.dart';
 import 'src/messages/message_store.dart';
@@ -533,67 +532,29 @@ List<HostModule> defaultModules(
     database: storage.database,
     clock: clock,
   );
-  // Local-only sequential gates. Admission is atomic in GroupAiPolicy, but a
-  // later append failure may consume its slot; no crash replay/queue is promised.
+  // Domain services own direct admission and B1 budget evaluation. The only
+  // remaining composition-root wrapper adapts StoredMessage into its parameters.
+  final admission = OwnerDirectAdmission(
+    database: storage.database,
+    socialLevel: ({required owner, required ai}) async {
+      final result = await levels.get(owner: owner, ai: ai);
+      return result.valueOrNull?.level?.wire;
+    },
+  );
+  final budgetGate = BudgetGate(database: storage.database, clock: clock);
   Future<({String owner, AiId profile})?> resolve(
     StoredMessage incoming,
     String target,
-  ) async {
-    final rows = await storage.database.query(
-      '''
-SELECT o.operator_id AS owner,p.id AS profile FROM messages m
-JOIN account human ON human.id=m.sender_id AND human.kind='human' AND human.disabled=0
-JOIN social_conversations g ON g.id=m.conversation_id
-JOIN social_members source ON source.conversation_id=g.id AND source.account_id=human.id AND source.first_visible_seq<=m.seq
-JOIN account ai ON ai.id=? AND ai.kind='ai' AND ai.disabled=0
-JOIN ai_operator o ON o.ai_id=ai.id
-JOIN account owner ON owner.id=o.operator_id AND owner.kind='human' AND owner.disabled=0
-JOIN ai_profile p ON p.account_id=ai.id
-JOIN social_members member ON member.conversation_id=g.id AND member.account_id=ai.id AND member.first_visible_seq<=m.seq
-WHERE m.message_id=? AND m.conversation_id=? AND m.sender_id=? AND m.seq=? AND m.kind='text' AND m.recalled_at IS NULL
-AND NOT EXISTS(SELECT 1 FROM message_edits e WHERE e.message_id=m.message_id)
-AND NOT EXISTS(SELECT 1 FROM direct_conversations d WHERE d.id=g.id)
-''',
-      [
-        target,
-        incoming.messageId,
-        incoming.conversationId,
-        incoming.senderId,
-        incoming.seq,
-      ],
-    );
-    if (rows.length != 1) return null;
-    final owner = rows.single['owner'] as String,
-        profile = AiId.parse(rows.single['profile'] as String);
-    final level = await levels.get(owner: AccountId.parse(owner), ai: profile);
-    if (level.valueOrNull?.level == null ||
-        level.valueOrNull!.level == AiSocialLevel.l0) {
-      return null;
-    }
-    return (owner: owner, profile: profile);
-  }
-
-  Future<BudgetDay?> budget(({String owner, AiId profile}) target) async {
-    final config = await BudgetConfiguration.forOwner(
-      ownerId: target.owner,
-      db: storage.database,
-      clock: clock,
-    ).get(target.profile);
-    if (config.isErr) return null;
-    final gate =
-        await UsageMeter.forOwner(
-          ownerId: target.owner,
-          db: storage.database,
-          clock: clock,
-          dayForClock: (c) =>
-              BudgetDay.fromClock(c, offsetMinutes: config.value.offsetMinutes),
-        ).inspect(
-          target.profile,
-          layer: BudgetLayer.b1FastBrain,
-          capability: ProviderCapability.chatFast,
-        );
-    return gate.valueOrNull?.day;
-  }
+  ) => admission.resolve(
+    (
+      messageId: incoming.messageId,
+      conversationId: incoming.conversationId,
+      senderId: incoming.senderId,
+      seq: incoming.seq,
+    ),
+    target,
+  );
+  final budget = budgetGate.inspect;
 
   final ownerReplyPreferences = OwnerReplyPreferences(
     database: storage.database,
