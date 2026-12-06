@@ -295,8 +295,8 @@ class CheckImportsTest(unittest.TestCase):
                 "class BudgetGate {}\n",
             )
             write(
-                root / "apps/host/lib/src/composition/host_dependencies.dart",
-                "class HostDependencies {}\n",
+                root / "apps/host/lib/src/composition/models_inputs.dart",
+                "class ModelsInputs {}\n",
             )
             allowed = run(root, "--fail-on-new")
             self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
@@ -304,7 +304,7 @@ class CheckImportsTest(unittest.TestCase):
 
             write(
                 root / "apps/host/lib/src/models/bad.dart",
-                "import '../composition/host_dependencies.dart';\n",
+                "import '../composition/models_inputs.dart';\n",
             )
             rejected = run(root, "--fail-on-new")
             self.assertEqual(rejected.returncode, 1)

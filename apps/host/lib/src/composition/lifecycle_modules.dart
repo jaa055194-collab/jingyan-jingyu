@@ -1,0 +1,90 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../http_server.dart' show maxJsonBodyBytes;
+import '../lifecycle/chat_history_export_source.dart';
+import '../lifecycle/cleanup.dart';
+import '../lifecycle/departure.dart';
+import '../lifecycle/export.dart';
+import '../lifecycle/import.dart';
+import '../lifecycle/lifecycle_module.dart';
+import '../lifecycle/quota_service.dart';
+import '../lifecycle/sqlite_cleanup_store.dart';
+import '../lifecycle/sqlite_departure_store.dart';
+import '../lifecycle/sqlite_import_sink.dart';
+import '../lifecycle/sqlite_quota_store.dart';
+import '../messages/sqlite_message_store.dart';
+import '../social/combined_membership.dart';
+import '../social/conversation_service.dart';
+import '../social/private_conversations.dart';
+import 'composition_inputs.dart';
+
+typedef LifecycleInputs = ({
+  StoragePorts storage,
+  Clock clock,
+  String dataDir,
+  SqliteMessageStore messages,
+  ConversationService conversations,
+  PrivateConversations direct,
+  CombinedMembership membership,
+});
+
+LifecycleModule composeLifecycle(LifecycleInputs inputs) {
+  final storage = inputs.storage;
+  final clock = inputs.clock;
+  final chatExport = ExportService(
+    clock: clock,
+    maxImportRequestBytes: maxJsonBodyBytes,
+    source: ChatHistoryExportSource(
+      listConversationIds: (owner) async {
+        final groups = (await inputs.conversations.list(owner)).value;
+        final directs = (await inputs.direct.list(owner)).value;
+        return [
+          for (final group in groups) group.id,
+          for (final conversation in directs) conversation.id,
+        ];
+      },
+      firstVisibleSeq: inputs.membership.firstVisibleSeq,
+      readVisibilitySnapshot: inputs.membership.historySnapshot,
+      headSeq: inputs.messages.headSeq,
+      readPage: inputs.messages.since,
+    ),
+  );
+  return LifecycleModule(
+    clock: clock,
+    audit: storage.auditLog,
+    exportService: chatExport,
+    quota: QuotaService(
+      store: SqliteQuotaStore(database: storage.database, clock: clock),
+    ),
+    cleanup: CleanupService(
+      store: SqliteCleanupStore(database: storage.database, clock: clock),
+      clock: clock,
+      audit: storage.auditLog,
+    ),
+    importService: ImportService(newId: _randomImportId),
+    importSink: SqliteImportSink(
+      database: storage.database,
+      cipher: storage.cipher,
+      clock: clock,
+    ),
+    departure: DepartureService(
+      store: SqliteDepartureStore(
+        database: storage.database,
+        mediaDir: '${inputs.dataDir}/media',
+      ),
+      clock: clock,
+      audit: storage.auditLog,
+    ),
+  );
+}
+
+/// Import conflicts receive cryptographically random IDs so restarts do not
+/// reuse a process-local counter and collide with existing primary keys.
+String _randomImportId(String kind) {
+  final random = Random.secure();
+  final bytes = List<int>.generate(12, (_) => random.nextInt(256));
+  return '$kind-${base64UrlEncode(bytes).replaceAll('=', '')}';
+}

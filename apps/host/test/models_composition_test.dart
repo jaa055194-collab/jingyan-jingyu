@@ -1,9 +1,7 @@
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/composition/host_dependencies.dart';
 import 'package:jingyu_host/src/composition/models_modules.dart';
-import 'package:jingyu_host/src/config.dart';
 import 'package:jingyu_host/src/models/budget_gate.dart';
 import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/storage/storage_module.dart';
@@ -12,16 +10,18 @@ import 'package:test/test.dart';
 void main() {
   late Directory dir;
   late StorageModule storage;
-  late HostDependencies dependencies;
+  late ModelsInputs inputs;
   final clock = FakeClock(DateTime.utc(2026, 11, 16));
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('models-composition-');
     storage = StorageModule(databasePath: '${dir.path}/host.sqlite');
-    dependencies = HostDependencies(
-      config: HostConfig(dataDir: dir.path),
+    inputs = (
+      workerExecutable: null,
+      workerPath: null,
+      database: storage.database,
+      cipher: storage.cipher,
       clock: clock,
-      storage: storage,
       urlGuard: UrlGuard(),
     );
   });
@@ -30,30 +30,45 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  test('dependencies are read-only adapters over the same storage objects', () {
-    expect(dependencies.database, same(storage.database));
-    expect(dependencies.cipher, same(storage.cipher));
-    expect(dependencies.auditLog, same(storage.auditLog));
-  });
+  test(
+    'composeModels keeps runtime and stateless chat disabled without a worker',
+    () {
+      final composition = composeModels(inputs);
 
-  test('composeModels keeps model runtime disabled without a worker', () {
-    final composition = composeModels(dependencies);
-
-    expect(composition.runtime, isNull);
-    expect(composition.budgetGate, isA<BudgetGate>());
-  });
+      expect(composition.runtime, isNull);
+      expect(composition.statelessChat, isNull);
+      expect(composition.providerDiscoveryRequest, isNull);
+      expect(composition.budgetGate, isA<BudgetGate>());
+    },
+  );
 
   test('composeModels rejects an incomplete worker configuration', () {
-    final invalid = HostDependencies(
-      config: HostConfig(
-        dataDir: dir.path,
-        modelWorkerExecutable: Platform.resolvedExecutable,
-      ),
+    final invalid = (
+      workerExecutable: Platform.resolvedExecutable,
+      workerPath: null,
+      database: storage.database,
+      cipher: storage.cipher,
       clock: clock,
-      storage: storage,
       urlGuard: UrlGuard(),
     );
 
     expect(() => composeModels(invalid), throwsA(isA<ArgumentError>()));
+  });
+
+  test('composeModels builds stateless chat from the configured runtime', () {
+    final configured = (
+      workerExecutable: Platform.resolvedExecutable,
+      workerPath: File('bin/http_worker.dart').absolute.path,
+      database: storage.database,
+      cipher: storage.cipher,
+      clock: clock,
+      urlGuard: UrlGuard(),
+    );
+
+    final composition = composeModels(configured);
+
+    expect(composition.runtime, isNotNull);
+    expect(composition.statelessChat, isNotNull);
+    expect(composition.providerDiscoveryRequest, isNotNull);
   });
 }

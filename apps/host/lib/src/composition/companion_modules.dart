@@ -1,0 +1,150 @@
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../ai/companion/about_me.dart';
+import '../ai/companion/commitments.dart';
+import '../ai/companion/companion_module.dart';
+import '../ai/companion/diary.dart';
+import '../ai/companion/proposal_inbox.dart';
+import '../ai/memory/owner_auto_memory.dart';
+import '../ai/memory/owner_auto_memory_module.dart';
+import '../ai/memory/owner_memory_notes.dart';
+import '../ai/memory/owner_memory_notes_module.dart';
+import '../ai/memory/owner_reply_preferences.dart';
+import '../ai/memory/owner_reply_preferences_module.dart';
+import '../creative/sticky/sticky_module.dart';
+import '../creative/sticky/sticky_observer.dart';
+import '../creative/sticky/sticky_service.dart';
+import '../storage/sqlite_audit_log.dart';
+import 'composition_inputs.dart';
+
+typedef CompanionInputs = ({StoragePorts storage, Clock clock, AuthPorts auth});
+
+typedef CompanionComposition = ({
+  OwnerReplyPreferences preferences,
+  OwnerMemoryNotes memoryNotes,
+  OwnerAutoMemory autoMemory,
+  StickyNoteObserver stickyObserver,
+  OwnerReplyPreferencesModule ownerReplyPreferencesModule,
+  OwnerMemoryNotesModule ownerMemoryNotesModule,
+  OwnerAutoMemoryModule ownerAutoMemoryModule,
+  CompanionModule companionModule,
+  StickyNoteModule stickyNoteModule,
+});
+
+/// Companion and sticky notes belong together: sticky candidates call the real
+/// commitment service, and their observer feeds the later brain fanout.
+CompanionComposition composeCompanion(CompanionInputs inputs) {
+  final storage = inputs.storage;
+  final clock = inputs.clock;
+  final ownerReplyPreferences = OwnerReplyPreferences(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+  );
+  final ownerMemoryNotes = OwnerMemoryNotes(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+  );
+  final ownerAutoMemory = OwnerAutoMemory(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+  );
+  final aboutMeService = AboutMeService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final diaryService = DiaryService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final commitmentService = CommitmentService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final stickyNoteService = StickyNoteService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+    createCommitmentCandidate: (request) async {
+      final created = await commitmentService.createCandidate(
+        ownerAccountId: request.ownerAccountId,
+        aiAccountId: request.aiAccountId,
+        title: request.title,
+        startsAt: request.startsAt,
+        utcOffsetMinutes: request.utcOffsetMinutes,
+        evidenceLevel: 'user_stated',
+        source: 'chat_rule',
+        confidence: 100,
+        quote: request.quote,
+        sourceMessageIds: request.sourceMessageIds,
+        dedupeKey: request.dedupeKey,
+      );
+      if (created.isErr) return Err(created.failureOrNull!);
+      final view = created.value['commitment'];
+      if (view is! Map) {
+        return err(FailureCode.internal, 'Commitment candidate is invalid');
+      }
+      return Ok(view.cast<String, Object?>());
+    },
+    readCommitmentCandidate:
+        (
+          tx, {
+          required ownerAccountId,
+          required aiAccountId,
+          required commitmentId,
+        }) => commitmentService.readForStickyInTransaction(
+          tx,
+          ownerAccountId: ownerAccountId,
+          aiAccountId: aiAccountId,
+          commitmentId: commitmentId,
+        ),
+  );
+  final stickyObserver = StickyNoteObserver(service: stickyNoteService);
+  final companionInbox = ProposalInboxService(
+    database: storage.database,
+    aboutMe: aboutMeService,
+    diary: diaryService,
+    commitments: commitmentService,
+    sticky: stickyNoteService,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  return (
+    preferences: ownerReplyPreferences,
+    memoryNotes: ownerMemoryNotes,
+    autoMemory: ownerAutoMemory,
+    stickyObserver: stickyObserver,
+    ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
+      ownerReplyPreferences,
+      inputs.auth.authenticate,
+    ),
+    ownerMemoryNotesModule: OwnerMemoryNotesModule(
+      ownerMemoryNotes,
+      inputs.auth.authenticate,
+    ),
+    ownerAutoMemoryModule: OwnerAutoMemoryModule(
+      ownerAutoMemory,
+      inputs.auth.authenticate,
+    ),
+    companionModule: CompanionModule(
+      aboutMe: aboutMeService,
+      diary: diaryService,
+      commitments: commitmentService,
+      inbox: companionInbox,
+      authenticate: inputs.auth.authenticate,
+    ),
+    stickyNoteModule: StickyNoteModule(
+      service: stickyNoteService,
+      authenticate: inputs.auth.authenticate,
+    ),
+  );
+}
