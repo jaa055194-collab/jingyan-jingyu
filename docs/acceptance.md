@@ -1,14 +1,20 @@
 # 验收矩阵：AC-01～AC-35 与 CR-01～CR-12（当前快照与历史记录）
 
-> **当前对账快照（2026-12-04，最终代码修订 `147a26d` + 仅文档提交）。** §R 在最终代码修订
-> `147a26d86d57cb0125ce5f37ccb514ee886a5f8f`（含审计 P0 修复 A-01/02/03/04/05/07/08，PR #243）上重述
-> 非真机 fresh 复核：H/P/Node 采用同修订 GitHub Actions run `47313072240`（`check` 与 `linux-host` 均
-> SUCCESS，数字从 CI 日志逐项提取），C/analyze/AC-31/APK 为本机实测。§P（`db78893` 非真机）与
-> §Q（`d2585e5` 真机 + §Q.10 静音补测）保留为历史证据，旧数字不自动晋升。**真机复验推迟至次日上午**；
-> 平台范围（2026-12-05）：客户端仅 Android；Windows/Linux 均为宿主服务器。电脑客户端已彻底取消。历史桌面客户端构建/缺口记录均为 superseded，不再执行、不计验收缺口或产品阻断项；A-06 随该客户端一并取消；
-> 服务器拓扑为阿里云 IP 直连 + 显式 opt-in 明文 HTTP（#238/#242/#239），不再以 Tailscale 为目标。
-> 逐项「闭环」只表示每一行都有明确的证据/参考、当前状态与剩余缺口，**不表示所有判据通过，也不表示产品验收完成**。
-> §A/§A2/§A3 及 §E～§Q 的详细内容按原工单保留；其中「fresh / 本票实测 / 当前基线」均只描述当时工单。
+> **当前对账快照（2026-12-07，代码修订 `f3738928`）。** 最新 main 的合并提交
+> `f3738928a45acf1b0c56a350ddcefc752b6c2a1a` 的文件树为
+> `14849aa45b3743349c49a530dab9afde04007cfd`；两份验收文档相对上一版 main `d69dd321` 的 blob 未变。
+> §S 采用该 main 上手动触发的 GitHub Actions run `47685578354`（workflow_dispatch，head 与基线一致）：
+> **11/11 jobs SUCCESS**，H `check` **2390 passed /
+> 19 skipped / 0 failed**、Linux host **2382 passed / 27 skipped / 0 failed** 且 Linux smoke PASSED、
+> 客户端四分片 **2698 passed / 3 skipped**、live2d Node **137/137**、import gate `0 new cross-module
+> edges; baseline 101, current 101`。合并后的 main push run `47684827505` 仅按路径执行 5 个 job 且全部
+> 成功；`check`/`host-report`/`client-test` 因路径过滤 skipped，**不以该 run 冒充全量证据**。
+> §R（`147a26d`）、§P（`db78893` 非真机）与 §Q（`d2585e5` 真机 + §Q.10 静音补测）保留为历史证据，
+> 旧数字不自动晋升。**真机/真实付费厂商判据仍待设备与凭据接入**；平台范围（2026-12-05 起）为
+> Android 客户端 + Windows/Linux 宿主，电脑客户端彻底取消；服务器拓扑为阿里云 IP 直连 +
+> 显式 opt-in 明文 HTTP（#238/#242/#239），不再以 Tailscale 为目标。逐项「闭环」只表示每一行都有明确
+> 的证据/参考、当前状态与剩余缺口，**不表示所有判据通过，也不表示产品验收完成**。§A/§A2/§A3 及
+> §E～§R 的详细内容按原工单保留；其中「fresh / 本票实测 / 当前基线」均只描述当时工单。
 
 > **历史对账快照（2026-12-02，修订 `db78893`，§P 非真机 / §Q 真机）。** 本版在 `main db78893`
 > （PR #219 验收对账、PR #221 真机修复之后；本复核完成后 PR #220 才合入 main）上
@@ -181,13 +187,15 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 
 ## B. AC-01～AC-35
 
-> **本票 fresh：§P。** §P 在 `db78893` 上逐条给出非真机复核套件与结果；本表“当前证据/参考”列的
-> §A～§O 是来源与历史索引，旧数字不自动晋升。AC-12 未实现、AC-15/16/30 的证据等级按 §P 更正。
+> **当前 fresh：§S（`f3738928`，2026-12-07）。** §S 给出最新非真机证据、
+> 已落地子项纠偏与剩余缺口；§R（`147a26d`）和 §P（`db78893`）保留为历史复核。本表“当前证据/参考”列的
+> §A～§Q 是来源与历史索引，旧数字不自动晋升。AC-12 仍未实现；AC-15/16/30 的证据等级按各自实际状态保留，
+> 不能因后续 CI 全绿而升级。
 
-| 编号 | 验收判据（摘要） | 当前证据 / 参考（§O＝上一票 fresh；§P＝本票 `db78893` fresh） | 当前状态 | 剩余缺口 |
+| 编号 | 验收判据（摘要） | 当前证据 / 参考（§S＝当前非真机收尾；§O/§P/§Q/§R＝历史） | 当前状态 | 剩余缺口 |
 |---|---|---|---|---|
 | AC-01 | 跨用户串数据回归全绿；管理端任何页面不返回他人正文、记忆正文、明文 key | §O 上一票 fresh `cross_user_test` 10 通过/2 跳过：新增 self-only 朋友圈与私密日记/档案的 owner 正向、跨用户 404 和全 GET sentinel 扫描；另有 `admin_no_content_test` 与 REQ-046 管理审计 envelope。A-8 旧版正文路由为例外单独验证（`admin_no_content_test`），两个 skip 是未挂载的通用 memories 与不在宿主管线的 Flutter 展示层；§P 复跑见 §P | **部分（扩展隔离/管理端子集）** | 通用 memories 路由未挂载且未播种正文、Flutter 展示层不在宿主管线内；完整跨域与所有管理页面仍不能外推全绿 |
-| AC-02 | 邀请并发兑换不双花；失败锁定；第 3 设备踢线且旧 token 失效 | §O 本票 fresh：`accounts_http_acceptance_test` + 内存/SQLite 领域契约 + 限流/持久化共 32 项通过，覆盖 AC-02a～e 的并发兑换、失败锁定、第 3 设备踢线与旧 token/refresh 失效；§Q 真机旁证：客户端完成邀请码注册、通知权限与形象步骤进入 shell（S01；首个脚本尝试失败但未创建账号/未消耗邀请码） | **通过（当前宿主/HTTP 判据）** | 证据仅覆盖宿主账号/设备契约；不据此外推客户端 UI 或其它 AC |
+| AC-02 | 邀请并发兑换不双花；失败锁定；第 3 设备踢线且旧 token 失效 | §S fresh：`accounts_http_acceptance_test`、内存/SQLite 领域契约、限流/持久化继续覆盖 AC-02a～e；W-8 新增 `accounts_refresh_replay_test`（轮换 token 重放撤销该设备全部 token 并写 `auth.refresh.replay` 审计、SQLite 跨实例持久化）、refresh 绝对 30 天/空闲 7 天拒绝、无效账号固定 dummy PBKDF2 与客户端 single-flight；同树 CI run `47685578354` H 全量通过。§Q 真机旁证仅证明注册流程进入 shell | **通过（当前宿主/HTTP 判据）** | 证据仍只覆盖宿主账号/设备与客户端 single-flight 契约；不据此外推多设备 UI 或其它 AC |
 | AC-03 | 好友需同意；AI 无预授权不能加好友；拉黑后看不到朋友圈/不能私信 | REQ-018 好友同意/双向拉黑/私聊；REQ-P1-04 与 `phase-one/notify-gap.md` 的客户端邀请处理；§H/§J 朋友圈服务端可见性与拉黑联动 | **部分（好友/私聊/朋友圈子集）** | AI operator 预授权仍未实现；真实设备间好友、拉黑与私信闭环未验收；朋友圈图片/语音与 AI 自主发动态仍未交付 |
 | AC-04 | L0–L4 生效；改 L0 停主动；L4 受 max_turns/冷却/额度约束 | REQ-054 等级配置；REQ-P1-11 的 L3+ 规则问候；REQ-P1-15 的 L3/L4 模型主动链、静默窗与预算；REQ-080 主动参数自调护栏 | **部分（等级配置与主动链子集）** | L0 立即取消在途任务、L4 `max_turns`/冷却/无自激循环及完整额度联动未见端到端证据；真实 Provider/真机未验 |
 | AC-05 | 记忆分档/T1 不注入/T2 不外泄/冲突 supersede | REQ-017 内部 MemoryStore；REQ-P1-13 本人便签显式授权；REQ-P1-14 默认宿主本人私聊自动记忆（T0 active、T1 pending、pending 不注入、不采集 T2/群/第三人） | **部分（本人私聊授权记忆子集）** | 通用中档分类器、T2 在导出/朋友圈/他人上下文的完整隔离、冲突 supersede 提议与通用记忆管理器未完成；未真机 |
@@ -198,25 +206,25 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 | AC-10 | 6 类 provider 与绑定矩阵；key 无明文；私有 base_url 拒；重定向/DNS 复验 | REQ-010/012/013/014/053 的 provider、绑定、受保护出站与模型目录；§G 受信模型链记录；REQ-079 本机 provider 设置；§Q.10 真实 provider 静音补测：宿主侧真实 S2 完成（136 tokens、source=s2，回复在真机 canonical 聊天 seq3 可见）；设备触发第二次及后续发送受上游渠道抖动与用量对账保护阻塞（D-NEW-2） | **部分（provider/绑定/安全子集）** | 六类 provider 的完整管理 UI/绑定矩阵、保存前连接测试与全界面/日志/导出扫描未闭环；REQ-079 的环回地址是获批本机例外，不证明通用私网判据或真实设备间验收 |
 | AC-11 | 单 provider+voice_id；到期提醒/保活；故障降文字不换音色 | §A4 真实豆包 TTS/ASR 与固定音色、故障降文字；§L.3 与 REQ-090/091 的工作台创建/绑定、stage/apply、历史/回滚、A/B 摘要；§Q.10 豆包 TTS/ASR 宿主静音冒烟 PASS（TTS 96,516 B/3,013 ms、ASR 文本匹配），未播放、未验真机音频输出/AEC | **部分（真实语音与工作台子集）** | 厂商克隆/目录、到期提醒/保活、真实试听与 Android 真机音频输出未验；情绪 instruction 在选定厂商能力内的实际效果未验 |
 | AC-12 | 生图工具按开关可见；to_friends 硬关；审批；标注生成；日上限 | `docs/modules/M05-models.md` 的 AC-12 仍未勾选；REQ-112 仅证明 CR-09 礼物审批/转赠/生成标注状态机，且不生图 | **未实现（生图主链）** | 生图绑定与工具可见性、细开关、逐好友授权、日记/朋友圈审批、真实生成与内容审核、日上限均未交付；CR-09 状态机不能替代本项 |
-| AC-13 | 通话 Tailscale 路径；打断无回声；视觉脱敏；关闭视觉仍纯语音 | §L 与 REQ-092～094：WS 通话、ASR→LLM→固定音色 TTS、打断/字幕/摘要卡、视觉设备间校验及诚实 unavailable；REQ-107 另有 Android 离线直进语音子集 | **部分（通话管线/视觉隐私子集）** | Tailscale 真机端到端、AEC/无回声自触发、真实音频路由/相机权限未验；默认无真实视觉模型，离线直进模式无视觉/canonical 摘要同步，不能合并计全通过 |
+| AC-13 | 通话按当前拓扑（2026-12-05 起 IP 直连/HTTPS，Tailscale 为历史）；打断无回声；视觉脱敏；关闭视觉仍纯语音 | §L 与 REQ-092～094：WS 通话、ASR→LLM→固定音色 TTS、打断/字幕/摘要卡、视觉设备间校验及诚实 unavailable；REQ-107 另有 Android 离线直进语音子集 | **部分（通话管线/视觉隐私子集）** | 真机端到端（当前 IP 直连 + opt-in HTTP 拓扑）、AEC/无回声自触发、真实音频路由/相机权限未验；默认无真实视觉模型，离线直进模式无视觉/canonical 摘要同步，不能合并计全通过 |
 | AC-14 | 配额 80% 告警/100% 停大文件/磁盘<10% 全停；90 天清理留占位 | §A2 历史 quota/cleanup；REQ-002/003 纯策略；§F 与 REQ-M14-02/09 的只读清理预览；REQ-037 附件闸门边界 | **部分（配额/清理策略子集）** | 默认宿主真实配额/磁盘探测、80%/100%/全停端到端联动与 90 天真实 blob 删除留占位未接；只读预览不执行清理 |
-| AC-15 | 备份密文、30 天轮转、integrity_check、删除回执后快照不含其数据 | §A2 历史 export/departure；REQ-P1-08 与 `testing/age-sqlite-operator.md` 的停机 SQLite+密钥加密备份；§P fresh：默认套件只覆盖导出/离开（`export_import_test`、`departure*_test`），两个 age 备份/恢复演练默认 skip（需 `JINGYU_RUN_AGE_OPERATOR_DRILL=1` / `JINGYU_RUN_AGE_RESTORE_DRILL=1` 才运行） | **部分（导出/离开子集；加密备份/恢复演练为 opt-in，默认套件未执行）** | 30 天轮转、媒体/运行中快照、异机与生产恢复、删除回执及轮转后快照清除已删账号数据未验证 |
+| AC-15 | 备份密文、30 天轮转、integrity_check、删除回执后快照不含其数据 | §A2 历史 export/departure；REQ-P1-08 与 #227 的 `host_migrate` export/verify/drill/import、`storage_crypto`/migration 测试和 §R 的合成数据四步演练提供加密包与 integrity 证据；W-9（#254）在 Linux 安装器默认启用每日 03:30 备份、5 分钟健康巡检、失败告警与月度恢复 drill，脚本/unit 按 #254 做静态校验；§S fresh 但两个 age 演练在 CI skip（需显式环境变量）。备份脚本提供 `JINGYU_BACKUP_KEEP_DAYS` 可配置轮转，**默认 14 天且安装器写明 14 天，尚未证明 30 天配置/执行** | **部分（加密包/迁移/恢复探针；调度脚本；30 天执行未证）** | 需实际把保留配置为 30 天并验证真实 timer 执行、删除行为、告警投递与月度 drill；删除用户后的轮转快照不含其数据仍未验证；真实生产运行宿主的 `--online` 导出未直接演练 |
 | AC-16 | Android 前台保活、原生通知、来电降级与系统分享 | `android/.../KeepAliveService.kt`/`CallTimeoutReceiver.kt`、`AndroidManifest.xml`；分享有 `runtime_share_intake_test`/`share_target_confirmation_test`（纯文本暂存/确认）；`phase-one/notify-gap.md`。§P 只有构建/编译与 widget 证据，保活、原生通知与来电降级无自动化设备证据 | **部分（Android 源码入口/构建与分享 widget）** | Android 保活/来电降级/原生通知未做设备验收；真实原生分享 Intent 未验，系统新消息通知与点击定位未交付；不设置其他客户端平台判据 |
 | AC-17 | 群 AI 默认仅 @；防刷屏；群记忆不串私聊；朋友圈可见性服务端判定；搜索不跨用户 | REQ-024/032 群 AI 策略与可见性搜索；§H/§J 朋友圈服务端判定；REQ-111 主持开关、A-4 联动、间隔/日限/关闭闸门 | **部分（群策略/朋友圈/搜索子集）** | admission/主持 intent 尚未接实际 AI 生产与发言事务；群记忆隔离、话题记忆跟随、真实群内容产物及设备间联调未完成 |
 | AC-18 | seq/ack/幂等/差集同步全绿；设备间未读一致；断网补传不重复 | REQ-006 服务端 ack；REQ-049/050 outbox；REQ-R1-01 普通文本检查点；REQ-008A joined 差集；§J/REQ-075 动态幂等补发；REQ-105 本地私聊待同步保留 | **部分（同步与重试子集）** | 通用实时推送、完整 ACK/设备间未读一致、真实多设备断网恢复与全类型消息补传未验收；各专项切片不能相互外推 |
 | AC-19 | 撤回/编辑留痕/引用/表情/置顶/提醒/定时/闪照/合并转发且留审计 | REQ-028～033 服务端能力；REQ-P1-03/07/10/12 的复制/编辑/撤回/置顶/表情/定时客户端切片；§M/REQ-088 闪照 | **部分（消息操作子集）** | 引用回复、消息提醒、合并转发及完整客户端入口/审计覆盖仍缺；闪照为 Android-only 且无截屏检测，未做真实设备间验收 |
 | AC-20 | 收藏/浮窗/全局搜索按可见范围过滤；聊天文件夹设备间同步 | REQ-032/034/035/036/039/040 收藏、盲索引、消息/文件搜索；§F.3 附件列表与客户端查看记录 | **部分（收藏/搜索/附件子集）** | 浮窗、聊天文件夹设备间同步与完整客户端搜索体验未做；收藏/附件/动态等全类型统一搜索、真实设备联调未闭环 |
 | AC-21 | 群语音房可进出、AI 旁听转候选、点名受约束、音频不录存 | §L.3 与 REQ-095/096：presence、内存 relay、pending 密文候选、10s 点名限流、无音视频落盘及 Android fake/widget 页面 | **部分（语音房子集）** | 半双工推送式，无服务端混音/AEC/断线重连；候选确认不自动注入群记忆，默认缺群聊 S2，真机音频与完整房间路径未验 |
-| AC-22 | 3D 街区寻路、位置权威在宿主、2–5Hz、门锁/超时日志 | §A2 历史 pathfinding/world；§J/REQ-076 离线街区与自有别墅；REQ-106 本机 three.js 自宅内景及 Android WebView 集成；§Q 真机：3D 街区 WebView 首帧可加载/可返回（<redacted-device>，S11），gfxinfo 原始值见 §Q.6 | **部分（寻路/离线世界/自宅子集）** | 实体机 WebView 首帧已验证，但 30fps 预算、宿主权威移动、2–5Hz 同步/插值、门锁/超时日志仍未验；好友小院/拜访主链未实现；别墅本机保存未完成 |
-| AC-23 | 拜访小院/室内邀请/访客上限 4/主人不在 AI 接待可关 | §A2 历史 world/presence 基础；REQ-106 明确离线仅可进入 self 自宅并拒绝 own_ai/friend/other | **部分（世界基础；拜访主链未交付）** | 好友小院、室内邀请、第 5 位访客拒绝、拉黑拜访、主人不在时 AI 接待开关与完整联机拜访均未实现 |
+| AC-22 | 3D 街区寻路、位置权威在宿主、2–5Hz、门锁/超时日志 | REQ-122（#261）与同树 CI run `47685578354`：`WorldJourneyService` 宿主 A* 以固定 250ms 步长推进，presence `syncInterval=250ms`；客户端默认 500ms 轮询，`street3d_web` 缓冲插值；`world_journey_test` 覆盖到达才建一次拜访、拒绝沿原路返回、室内仅在门口使用邀请、离线冻结/不补跑、超时日志并回自家，`world_test`/`world_sqlite_test` 覆盖门锁与 2–5Hz 契约；本机复跑 `packages/jingyu_street3d_web/test_node/` **104/104**，其中 `interp.test.mjs` 覆盖 2/5Hz、300–750ms 缓冲、250ms 外推和瞬移边界 | **通过（非真机书面判据；宿主+客户端自动化）** | 本状态不等于 NFR-04 真机性能通过：真机 30fps、真实网络下的观感与实体 WebView 性能仍待设备；行程 cursor 为进程内存态，宿主重启不续行 |
+| AC-23 | 拜访小院/室内邀请/访客上限 4/主人不在 AI 接待可关 | REQ-122（#261）把好友小院从自家经院门/街道连续移动接到既有 `requestVisit`，好友/拉黑/门锁/容量仍由服务端裁决；`world_presence_service_contract` 自动验证第 5 位访客被拒且留日志；§S fresh 的 world/宿主全量 CI 通过 | **部分（好友小院到达与容量/门锁子集）** | 室内邀请 UI/主链、主人不在时 AI 接待的可持久化开关、完整双设备联机拜访未交付；到达前拒绝/超时只覆盖自动化与本地渲染，未做真机双端验收 |
 | AC-24 | 卡通化身可换装/肤色/发型并同步；不做真人相似 | §A3 与 REQ-062 的 host AvatarRegistry reference-only 契约；Live2D 记录属于另一形象路径 | **部分（仅形象引用契约）** | 人类卡通化身的换装、肤色、发型、渲染与同步 UI/资产未交付；无真人相似上传链的存在不等于卡通主路径完成 |
-| AC-25 | Android 设备本地导入/param_map；模型与映射只存本设备、不跨设备同步 | §A3 早期包/profile/store；设备本地形象段 REQ-063～072：Android 安全暂存、本机保存/映射向导、启用、聊天卡渲染、热切换与 VRM 失败占位 | **部分（Android 本地导入/渲染子集）** | 缺包/缺映射的完整 VRM 回退、启动重核、真机画质/显存/帧率与资产安全仍未验，VRM 当前为合成占位 |
-| AC-26 | 同账号多台 Android 设备可各用不同模型互不影响；缺资源回退 VRM；不分发模型/Cubism 资产 | REQ-058（设备本地形象段）与 §A3 的按设备隔离；REQ-071/072 的 Android 热切换协调器及 VRM 失败占位 | **部分（设备隔离/热切换契约）** | 多台 Android 设备各用不同真实模型的对照未做；句边界门控、切换不中断音频、WebGL 恢复与真机回退未验，安装包/附件/共享备份的资产分发合规未形成完整证据 |
+| AC-25 | Android 设备本地导入/param_map；模型与映射只存本设备、不跨设备同步 | §A3 早期包/profile/store；设备本地形象段 REQ-063～072：Android 安全暂存、本机保存/映射向导、启用、聊天卡渲染、热切换与 VRM 失败占位；§S/W-10（#254）增加本机导入许可确认与 APK 模型/Cubism/许可扫描规则，合成 APK 契约 6/6 | **部分（Android 本地导入/渲染与包扫描规则子集）** | 缺包/缺映射的完整 VRM 回退、启动重核、真机画质/显存/帧率未验，VRM 当前为合成占位；真实签名 release 内容扫描、资产/许可法律确认与真实设备安装仍未做 |
+| AC-26 | 同账号多台 Android 设备可各用不同模型互不影响；缺资源回退 VRM；不分发模型/Cubism 资产 | REQ-058（设备本地形象段）与 §A3 的按设备隔离；REQ-071/072 的 Android 热切换协调器及 VRM 失败占位；§S/W-10（#254）增加发布 APK 模型/Cubism/许可扫描规则，合成契约 6/6 | **部分（设备隔离/热切换契约与包扫描规则）** | 多台 Android 设备各用不同真实模型的对照未做；句边界门控、切换不中断音频、WebGL 恢复与真机回退未验；真实签名 release 内容扫描、附件/共享备份的资产分发合规和法律确认未形成完整证据 |
 | AC-27 | CR-01～CR-12 主路径全部通过、边界生效 | §H 的 CR-02/06，§A2/REQ-055/056 的 CR-03/07 基础，§N 的 CR-12，REQ-108～114 的 CR-01/04/05/08/09/10/11 宿主切片 | **部分（12 项 CR 均有切片，非全验收）** | 仅 CR-02/06/12 有宿主+客户端纵向首片，其余为宿主基础或只读/授权能力；设备间主路径、全部边界、真实生成/播放/投递与真机仍未全通过 |
 | AC-28 | AI 提议收件箱汇总待决；未批准不生效；过期失效留审计 | §I/REQ-074 的关于我、日记分享、约定候选三类；§N/REQ-099/100 增加 `sticky_candidate` 并接 Android 收件箱 | **部分（四类提议收件箱子集）** | 人格 P0、pending 记忆、朋友圈/生图、胶囊 AI 时机、主动预检等未全部汇总；REQ-108～114 新审批/提议也未见统一收件箱证据，且无服务端批量接口/真机 |
-| AC-29 | 隐私仪表盘；导出完整可导入；删除回执 | §A2 历史 export/departure；REQ-R2-03/05 的 chat-only 导出与明文 JSON 保存；REQ-P1-08 的停机数据库备份/隔离恢复；§Q 真机：`ACTION_CREATE_DOCUMENT` 保存 PNG 成功（与备份保存共用的原生保存桥；文件校验见 §Q.4.2；保存文件名缺陷 D-NEW-1 见 §Q.4.2） | **部分（chat-only 导出/备份子集）** | 隐私数据流仪表盘未实现；完整账号导出/持久导入仍缺人格、记忆、附件等内容，删除回执与轮转清除未闭环；备份 JSON 保存路径未验；PNG 保存子项成立但文件名缺陷未修复 |
+| AC-29 | 隐私仪表盘；导出完整可导入；删除回执 | §A2 历史 export/departure；A-01/A-02（#243）已落地真实逐表删除回执、token 失效与事务化 SQLite 持久导入（重开按 owner 读回、失败整体回滚）；#226 已修复分享图保存文件名并有 Kotlin/JUnit + Dart 自动化；§S fresh CI 通过 | **部分（删除回执/持久导入/chat-only 导出子集）** | 隐私数据流仪表盘未实现；完整账号导出仍缺人格、记忆、附件等内容；删除回执后的轮转快照清除未闭环；#226 文件名修复与备份 JSON 原生保存路径仍待真机复验 |
 | AC-30 | 应用锁；锁屏通知正文可隐藏 | `phase-one/notify-gap.md`：PIN/生物识别/生命周期应用锁有自动化（`runtime_app_lifecycle_lock_test`）；隐藏正文只有偏好读回与设置开关测试（`runtime_auth_test`、`ui_test`），**无消息通知消费者**；REQ-P1-04 仅邀请/未读子集；§Q 真机：PIN 应用锁启用/退后台必上锁/PIN 解锁/关闭（<redacted-device>，S12） | **部分（应用锁有自动化；通知正文隐藏仅偏好/开关，无消费者/无测试）** | 隐藏正文偏好没有真实消息通知消费者，系统消息通知尚不存在，故锁屏正文隐藏未交付；来电 `hidePreview` 不能替代消息通知验收；生物识别与系统通知点击定位未验 |
-| AC-31 | 从零部署无旧依赖；一键初始化脚本可搭建宿主 | §O 本票 fresh：`tool/init_host.ps1` 在全新空目录完成建库、唯一管理员、首个邀请码、健康检查与配置写入，EXIT 0，临时监听已停止；§E 为历史记录；§Q 真机旁证：宿主由 `init_host.ps1` 从零初始化、客户端经 `adb reverse` 回环连上（非 tailnet，S01） | **通过（从零宿主初始化子集）** | 本次使用 `127.0.0.1`；真实 tailnet、生产 worker/模型/客户端组合及全系统部署不在此子集 |
+| AC-31 | 从零部署无旧依赖；一键初始化脚本可搭建宿主 | §O 本票 fresh：`tool/init_host.ps1` 在全新空目录完成建库、唯一管理员、首个邀请码、健康检查与配置写入，EXIT 0，临时监听已停止；§Q 真机旁证：宿主由 `init_host.ps1` 从零初始化、客户端经 `adb reverse` 回环连上；§S fresh 的 Linux host 与 4 次启动/停机 smoke 通过 | **通过（从零宿主初始化子集）** | 本次使用 `127.0.0.1`；真实云主机 HTTPS/显式 opt-in HTTP 的生产部署、生产 worker/模型/客户端组合不在此子集 |
 | AC-32 | 图片/文件给 AI 上下文提示；草稿持久化；群主可转让；通话字幕开关不落历史 | REQ-023 群主转让；REQ-R1-01 草稿/发送检查点；REQ-R2-02 附件选择/上传切片；§L/REQ-092/093 字幕内存下行与开关 | **部分（草稿/附件/群主/字幕子集）** | 图片/文件进入 AI 上下文的设置与提示链未接；原生选择器/真机、跨端草稿与完整通话联调未验，各子集不能拼成整条通过 |
 | AC-33 | S1/S2 路由；S1 秒回不写记忆/事实；衬垫/拟人延迟可关；不确定升级 S2 | REQ-059/069 的本人私聊 simple/complex/unsure 路由、S1 直答与可关衬垫/延迟；REQ-078 增加 always/judge、略过记录与连发合并；§Q.10 真实 provider 下 S2 回复 136 tokens、source=s2（宿主侧；设备触发受 D-NEW-2 阻塞） | **部分（本人私聊快慢脑子集）** | 群聊 S2、S1 token 计费、完整降级/预算观、liveness 客户端开关及真实 Provider/真机未验；合成 worker 不能替代生产模型路由验收 |
 | AC-34 | 梗库三层命中失效；新梗入收件箱；领域卡组 ≤500 字不落历史；领域外说不熟 | REQ-069 的内置通用梗与单轮领域卡组；§K/REQ-077 明确旧聊天检索/梗释义未注入 | **部分（通用梗/领域卡子集）** | 用户/圈内/个人三层持久化、共享与失效，AI 新梗提议入收件箱、embedding 检索、operator 卡组/RSS 维护及 unfamiliar 生产路径未完成 |
@@ -226,14 +234,14 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 
 ## C. CR-01～CR-12
 
-> **本票 fresh：§P。** §P 在 `db78893` 上逐条复核 CR 的非真机子集（宿主服务层/客户端/包级）；
-> “部分”不因套件通过而升级为全通过。CR-03/CR-07 的服务层按期/预生成测试已在 §P 补入。
+> **当前证据补充：§S。** §R/§P 的历史复核仍按原修订保留；§S 只补充 #226 分享文件名修复与最新同树 CI，
+> 不把“部分”升级为全通过。CR-03/CR-07 的服务层按期/预生成测试仍按原记录引用，真机与真实生成/播放判据不关闭。
 
-| 编号 | 功能 | 当前证据 / 参考（§O＝上一票 fresh；§P＝本票 `db78893` fresh） | 当前状态 | 剩余缺口 |
+| 编号 | 功能 | 当前证据 / 参考（§S＝当前非真机收尾；§O/§P/§Q/§R＝历史） | 当前状态 | 剩余缺口 |
 |---|---|---|---|---|
 | CR-01 | 灵魂画布（实时共创画布） | REQ-108 与 `docs/modules/M09-creative.md` 阶段十一：canvas 宿主会话、seq/afterSeq、笔画幂等、AI participation 默认关、导出 manifest 共创标注 | **部分（宿主/SQLite/HTTP）** | 无 WebSocket 实时同屏、AI 作画端口/自动调度、PNG 渲染与朋友圈分享、客户端及设备间/实机验收；群会话绑定未实现 |
 | CR-02 | 时间胶囊 | §H 与 REQ-068：加密文字胶囊、未到期不解密、到期幂等投递、取消及 Flutter 列表/创建/查看 | **部分（文字胶囊宿主+客户端首片）** | 照片/语音/记忆胶囊、AI 自选时机及静默窗/主动上限、投递推送未做；依赖既有已同意私聊，列表无分页，未做真机/真实宿主完整联调 |
-| CR-03 | 关系周报与年度报告 | §A2 历史 ReportsService；REQ-055/057 的授权存储、范围过滤与活动 writer；§F 只读创作页；`creative_reports_test` 覆盖服务层周日 21:30 按期生成/授权范围/分享图水印/年报（fake clock、固定时区）；默认宿主生成 timer/入口关闭；§Q 真机：报告详情→生成分享图→系统保存器落盘带水印 PNG（fixture 行，明确披露；保存文件名缺陷 D-NEW-1 未修复，S13） | **部分（服务层按期/预生成有自动化；默认宿主生成关闭）** | 获批活动生产者、逐用户时区/真实预算、按期生成、生成后授权复核未接；分享图只在 fixture 下真机验证 |
+| CR-03 | 关系周报与年度报告 | §A2 历史 ReportsService；REQ-055/057 的授权存储、范围过滤与活动 writer；§F 只读创作页；`creative_reports_test` 覆盖服务层周日 21:30 按期生成/授权范围/分享图水印/年报（fake clock、固定时区）；默认宿主生成 timer/入口关闭；#226 已修复分享图保存文件名并有自动化；§Q 真机：报告详情→生成分享图→系统保存器落盘带水印 PNG（fixture 行，明确披露，S13） | **部分（服务层按期/预生成有自动化；默认宿主生成关闭）** | 获批活动生产者、逐用户时区/真实预算、按期生成、生成后授权复核未接；分享图只在 fixture 下真机验证；#226 文件名修复仍待真机复验 |
 | CR-04 | 情绪天气 | REQ-109 与 `docs/modules/M09-creative.md` 阶段十一：双方今日天气、显式 offset、推断/关怀开关、连续低气压+日限+静默窗闸门；§Q 真机：Android canonical 1:1 头部天气卡片读取、手选天气、三开关，宿主 `mood_settings`/`mood_entries` 持久化并经重启读回（S04/S05） | **部分（宿主/SQLite/HTTP）** | 无聊天/生活情绪推断器与 AI 天气、关怀生产触发/文案/真实发消息；跨设备同步未验 |
 | CR-05 | 双人小剧场（角色扮演） | REQ-110 与 `docs/modules/M09-creative.md` 阶段十一：剧本/世界书、加密回合、存档分支续玩、集锦标注、预设审查、正式记忆隔离 | **部分（宿主/SQLite/HTTP）** | 默认无真实 Narrator，未配置时 503；客户端、分享图渲染与真实生成侧同级内容审核未完成，未真机 |
 | CR-06 | 共同目标（习惯打卡） | §H 与 REQ-067：本人/名下 AI 每日目标、服务端 check_day、同日幂等、current/best streak、7 天窗口、归档及 Flutter 目标页 | **部分（每日目标宿主+客户端首片）** | AI 教练提醒、模型周复盘、目标拆日程、通知与更多目标周期未做；UTC offset 创建时固定，未真机 |
@@ -246,16 +254,19 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 
 ---
 
-## D. 汇总（最终代码修订 `147a26d` 当前对账：§R 非真机复核；§P/§Q 为历史）
+## D. 汇总（当前代码修订 `f3738928`：§S 非真机收尾；§R/§P/§Q 为历史）
 
-- **2026-12-04 §R 非真机复核结论（最终代码修订 `147a26d`，含审计 P0 修复）**：同修订 CI run `47313072240` 两 job SUCCESS——`check`（windows-latest）：H **2343 passed / 19 skipped / 0 failed**、7 包 analyze No issues、core 31、protocol 65、host_kit 10、client_kit 501、live2d Dart 4、plugin_runtime 487/1 skip、live2d Node **137/137**；`linux-host`：host **2335 passed / 27 skipped / 0 failed** + Linux smoke PASSED。本机 Phase 2：客户端 analyze No issues；C 全量 **2651 passed / 64 failed / 3 skipped**，单文件复跑后 23 项恢复（负载 flake）、41 项仍失败，经基线 `99b3781` 独立 worktree 逐文件逐数一致复现判定为**主干既有失败（非本 PR P0 引入；37 项 owner 簇根因为主干 #241 产品 UI 变更令 `档案：` 标签重复而夹具断言唯一）**，本票不修产品 UI、C 保留非全绿；A-04 原生 `:app:compileDebugKotlin --offline` BUILD SUCCESSFUL；AC-31 init 第 1 次环境失败 EXIT 1、第 2 次全新目录 **EXIT 0**；Android debug APK 见 §R.3。审计 **A-01/02/03/04/05/07/08 已落地**（PR #243，证据见 §R.6），**A-06 随电脑客户端范围彻底取消，不构成 AC-30 缺口**；服务器拓扑改为阿里云 IP 直连 + opt-in HTTP（#238/#242/#239），Tailscale 不再是目标拓扑。**AC 状态不变**：通过（限定）仍 2 条（AC-02、AC-31），部分 32 条，未实现 1 条（AC-12）；§C 12 条全部「部分」；真机/真实厂商判据留待次日上午复验，不因套件通过而升级。
+- **2026-12-07 §S 非真机收尾结论**：AC-22 在同树自动化证据下升为 **通过（非真机书面判据）**；AC-02/AC-31 保持限定通过。当前为 **3 条限定/子集通过、31 条部分、1 条未实现（AC-12）**；§C 12 条仍全部「部分」。AC-23 的室内邀请 UI/持久接待开关与双设备联机仍未闭环，AC-15 的默认 14 天保留不符合 30 天判据；真实设备、真实付费厂商与其它未实现功能均未关闭。
+- **当前 CI 证据**：main `f3738928` 的 workflow_dispatch run `47685578354`（head 与基线一致）11/11 jobs SUCCESS，含客户端分析、四分片测试、两个插件、Web/性能/APK 许可/架构门禁。`tool/check.ps1` 仍不是一条命令覆盖全部客户端/插件的本机入口，但原 E-01「客户端/llama/street3d 不在 GitHub CI」已被 #244/#248 解决；#254 补 SSRF/隐私扫描与 APK 模型/Cubism/许可门禁，#256 补性能采集判定，#257 补 import policy。
+
+- **2026-12-04 §R 非真机复核结论（历史修订 `147a26d`，含审计 P0 修复）**：同修订 CI run `47313072240` 两 job SUCCESS——`check`（windows-latest）：H **2343 passed / 19 skipped / 0 failed**、7 包 analyze No issues、core 31、protocol 65、host_kit 10、client_kit 501、live2d Dart 4、plugin_runtime 487/1 skip、live2d Node **137/137**；`linux-host`：host **2335 passed / 27 skipped / 0 failed** + Linux smoke PASSED。本机 Phase 2：客户端 analyze No issues；C 全量 **2651 passed / 64 failed / 3 skipped**，单文件复跑后 23 项恢复（负载 flake）、41 项仍失败，经基线 `99b3781` 独立 worktree 逐文件逐数一致复现判定为**主干既有失败（非本 PR P0 引入；37 项 owner 簇根因为主干 #241 产品 UI 变更令 `档案：` 标签重复而夹具断言唯一）**，本票不修产品 UI、C 保留非全绿；A-04 原生 `:app:compileDebugKotlin --offline` BUILD SUCCESSFUL；AC-31 init 第 1 次环境失败 EXIT 1、第 2 次全新目录 **EXIT 0**；Android debug APK 见 §R.3。审计 **A-01/02/03/04/05/07/08 已落地**（PR #243，证据见 §R.6），**A-06 随电脑客户端范围彻底取消，不构成 AC-30 缺口**；服务器拓扑改为阿里云 IP 直连 + opt-in HTTP（#238/#242/#239），Tailscale 不再是目标拓扑。**当时 AC 状态**：通过（限定）2 条（AC-02、AC-31），部分 32 条，未实现 1 条（AC-12）；§C 12 条全部「部分」；真机/真实厂商判据留待次日上午复验，不因套件通过而升级。
 
 - **证据口径**：§A～§N 的命令、数字、CI 与“fresh”结论均保留为各自历史修订的证据，不能写成 `db78893` 本次复跑通过。§O 记录 PR#219 树（`1a183ad`）上的对账（其客户端证据早于 #221）；§P 记录本票在 `db78893` 上的全矩阵非真机复核命令、环境、修订和结果。
 - **2026-12-02 §P 非真机复核结论**：H `apps/host` **2240 passed / 1 failed / 10 skipped**（唯一失败为并行负载下 3 分钟超时，单文件复跑通过）、C Flutter **2445 passed / 1 failed / 3 skipped**（唯一失败为负载下 15s UI 等待超时，单文件复跑 7/7 通过）、各包与 Node 套件通过（core 31、protocol 65、host_kit 10、client_kit 501、live2d Dart 4、plugin_runtime 426/1 skip、Node 134+101）、AC-31 init 全新目录 **EXIT 0**、Android debug APK **构建成功（176,438,419 B）**。旧桌面构建记录已 superseded，不计当前通过或失败。据此 AC-02/AC-31 仍为“通过（限定）”，其余保持“部分/未实现”，**不因套件通过而升级**。
 - **矩阵完整性不等于通过率**：canonical §B 覆盖 AC-01～AC-35，§C 覆盖 CR-01～CR-12；每行均列出证据/参考、部分或未实现状态和具体缺口。这里的逐项“闭环”是信息闭环，不是验收判据关闭，不计算或暗示全产品通过数。
 - **主要状态纠正**：AC-07 已有日记数据/隐私同意切片但默认生产生成不可用；AC-08 已有约定候选状态机但 `model_claim`、系统通知与一次追问未闭环；AC-21 已有语音房宿主/Android 子集；AC-28 已有四类提议收件箱而非“未交付”；AC-30 已有应用锁，但锁屏消息正文隐藏仍无消费者。AC-11/13/15/19/22/25/26/27/29/32 也分别补入后续语音、备份、消息操作、3D、自宅/Live2D、CR、导出与附件/字幕证据，均只按实际子集记“部分”。**AC-15/16/30 的证据等级已按 §P 更正**：加密备份/恢复演练为 opt-in 默认不跑；Android 保活/原生通知/分享无完整自动化设备证据；通知正文隐藏只有偏好/开关测试、无消费者。
 - **CR 分层**：CR-02/06/12 是宿主+客户端纵向首片；CR-01/04/05/08/09/10/11 是阶段十一宿主/SQLite/HTTP 切片；CR-03/07 的服务层已有按期/预生成测试（fake clock/TTS），但默认宿主生成/播放关闭、无真实 TTS/播放与完整客户端。12 项都有实现证据不等于 12 项主路径通过，AC-27 保持部分。
-- **产品级阻断项**：真实 Android 多设备矩阵与端到端验收未做；聊天实时推送、跨设备未读/全类型补传、群 AI 实际生产发言与群/话题记忆、完整生图主链、联机拜访/宿主权威移动、完整隐私导出导入/删除与通知隐私仍未闭环。真实厂商证据只覆盖各自记录范围，不能外推到视觉、电台、剧场 Narrator、语音信箱转写或全模型链。§Q 为单设备（HUAWEI <redacted-device>/Android 12）真机证据，不等于多设备/真实厂商/生产网络验收；S08 D2 在最终版“翻历史后发送”场景仍复现、D-NEW-1 分享图文件名缺陷（`.json` 后缀）均未修复；CR-03 报告行为 fixture 数据（§Q.4.2 披露），按期生成仍未验。
+- **产品级阻断项**：真实 Android 多设备矩阵与端到端验收未做；聊天实时推送、跨设备未读/全类型补传、群 AI 实际生产发言与群/话题记忆、完整生图主链、AC-23 室内邀请 UI/持久接待开关与双设备联机、完整隐私导出导入/删除与通知隐私仍未闭环。真实厂商证据只覆盖各自记录范围，不能外推到视觉、电台、剧场 Narrator、语音信箱转写或全模型链。§Q 为单设备（HUAWEI <redacted-device>/Android 12）历史真机证据，不等于多设备/真实厂商/生产网络验收；#226 已修复 D2 发送后滚动与 D-NEW-1 分享图文件名并有 headless/widget/Kotlin/Dart 自动化，**两项均仍待真机复验**；CR-03 报告行为为 fixture 数据（§Q.4.2 披露），按期生成仍未验。
 - **2026-12-02 §Q 完整版真机验收**：D1 PASS / D2 FAIL（复现，未修复）/ D3 PASS 见 §Q.3；CR-04 PASS、CR-03 PASS（fixture，含未修复缺陷 D-NEW-1）、CR-12 SKIPPED 见 §Q.4；AC-22/AC-29/AC-30 与 AC-02/AC-31 旁证见 §Q.7；状态不变——通过（限定）仍 2 条（AC-02、AC-31），其余部分/未实现不关闭，AC-27 保持部分。
 - **2026-12-02 19:20–19:55 §Q.10 真实文字/语音 API 静音补测**：宿主侧真实文字 S2 PASS（completed、136 tokens，回复在真机 canonical 聊天 seq3 可见）；设备触发 S2 2/2 失败，记录 D-NEW-2（用量对账缺省无 reconcile 路由 + 上游渠道抖动）与上游 `No available channel` 报错；豆包 TTS/ASR 宿主静音冒烟 PASS（96,516 B/3,013 ms、ASR 匹配）。**状态不变**：AC-10/11/33/35 仍「部分」，AC-13 不变。
 - **明确未实现/未通过不隐藏**：AC-12 生图主链仍未实现；其他标为“部分”的 AC/CR 也都保留其剩余主路径、平台、真实 Provider、授权边界或设备缺口。宿主单测、loopback、widget、headless 截图、模拟器与真实静音厂商 smoke 是不同层级证据，任何单一层级都不等于完整产品验收。
@@ -525,8 +536,7 @@ flutter test test/voice_call_list_api_test.dart test/voice_call_list_screen_test
 - 厂商音色克隆/目录/到期保活未知；真实试听播放与音频输出未在真机验证。
 - 通话是 VAD 分句整句上传，非全双工流式 ASR；无 AEC 真机数据、无 Tailscale 真机端到端。
 - 群语音房无服务端混音/AEC、无断线重连；默认宿主缺群聊 S2 模型链。
-- 客户端全量套件不在 CI（`tool/check.ps1` 不含 client_flutter），本票自行运行并记录。客户端范围仅 Android。
-- 客户端全量套件不在 CI（`tool/check.ps1` 不含 client_flutter），本票自行运行并记录。
+- 本工单当时 `tool/check.ps1` 不含 client_flutter，因此本票自行运行并记录；这是历史限制，不代表后续 CI 状态。当前 GitHub Actions 的客户端分析、四分片、插件与 Web assets 覆盖见 §S；`tool/check.ps1` 仍不是一条命令覆盖全部客户端/插件的本机入口。客户端范围仅 Android。
 
 
 ## M. 阶段六增量：群聊协作工具、闪照与语音消息转写（2026-11-30，ticket phase-group-moments-6c49debddef9）
@@ -1325,3 +1335,58 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
   CI 门禁已修复。
 - **结论**：矩阵的非真机证据已在最终代码修订上完成逐条复核；完整版仍差 R.7 所列真机/真实厂商/未实现功能，
   AC/CR 的「通过」判定留待完整版齐了之后的真机复验。
+
+---
+
+## S. 剩余 AC 非真机收尾（fresh，2026-12-07）
+
+> 范围：只核对最新 main 的非真机证据、纠正已过时的缺口描述并更新矩阵；不改业务逻辑。真机、真实付费厂商、
+> 生产签名/发布、真实 systemd 告警与未实现产品功能均不因本节而关闭。§R 及更早章节按当时修订保留。
+> CI 日志采集于 2026-12-06（UTC）；`f3738928` 合并与本次对账时间按 2026-12-07（Asia/Shanghai）记录。
+
+### S.1 基线与同树 CI
+
+| 项 | 当前证据 |
+|---|---|
+| 基线 | main `f3738928a45acf1b0c56a350ddcefc752b6c2a1a`；文件树 `14849aa45b3743349c49a530dab9afde04007cfd`；两份验收文档相对上一版 main `d69dd321` 的 blob 未变 |
+| 完整同基线 CI | main 上手动触发的 GitHub Actions run `47685578354`（workflow_dispatch，head 与基线一致）**11/11 jobs SUCCESS**：`check`、`linux-host`、`host-report`、`client-analyze`、四个 `client-test` 分片、两个 `client-plugins`、`client-android-web-assets` |
+| Windows `check` | host **2390 passed / 19 skipped / 0 failed**；core **31**、protocol **65**、host_kit **10**、client_kit **504**、net_guard **11**、live2d Dart **4**、plugin_runtime **494 passed / 1 skipped**；live2d Node **137 passed / 0 failed / 0 skipped**；analyze No issues；import gate **0 new cross-module edges; baseline 101, current 101** |
+| Linux `linux-host` | host **2382 passed / 27 skipped / 0 failed**；Linux host smoke **PASSED**；`check_linux` ALL LINUX CHECKS PASSED |
+| 客户端四分片 | shard 0/1/2/3 分别 **721 / 705 / 635 / 637 passed**，合计 **2698 passed / 3 skipped / 0 failed**；`client-analyze` SUCCESS |
+| Web/工具门禁 | `client-android-web-assets` 中 Node **108 passed / 0 failed**，性能工具 **15/15**、APK 许可契约 **6/6**、release pipeline **3/3**、架构检查 **10/10**；两个 Android Flutter 插件 job 均 SUCCESS |
+| main push 证据边界 | run `47684827505` 在合并后的 `f3738928` 上 SUCCESS，但只执行了路径命中/轻量的 5 个 job；`check`、`host-report`、聚合 `client-test` 为 skipped。完整证据采用上述同基线 workflow_dispatch run，不混合两种口径 |
+
+CI 日志中的 skipped 仍按未执行处理：包括 age 加密演练、真实 provider/出站、通用 memories 与客户端展示层隔离，
+以及平台专属用例；它们没有被计入通过数，也没有据全套件 SUCCESS 推断相关 AC 通过。
+
+### S.2 对 canonical 矩阵的增量纠偏
+
+| ID | 新证据 / 当前结论 | 状态变化与仍未关闭项 |
+|---|---|---|
+| AC-02 | W-8（#254）新增 refresh 重放撤销、空闲/绝对期限、dummy PBKDF2 与客户端 single-flight；同树 CI 的 `accounts_refresh_replay_test` 5 项通过 | 保持 **通过（当前宿主/HTTP 判据）**；不外推多设备 UI |
+| AC-13 | canonical 当前拓扑改回 2026-12-05 已批准的 IP 直连/HTTPS（明文 HTTP 仅 opt-in）；Tailscale 只保留在历史记录 | 仍 **部分**；真机端到端、AEC、音频路由、相机权限和真实视觉模型未验 |
+| AC-15 | W-9（#254）提供默认备份 timer、5 分钟巡检/告警和月度 drill 脚本；同树 CI 的 age 演练仍 skip | 仍 **部分**；虽有 `JINGYU_BACKUP_KEEP_DAYS` 可配置，安装器当前写「默认保留 **14 天**」，不符合 **30 天**判据，真实 systemd/告警/月度 drill 与删除后轮转清除未验 |
+| AC-22 | #261 宿主 A* 250ms 推进、presence 250ms、客户端 500ms 轮询与缓冲插值；`world_journey_test` 的到达/拒绝/超时和 `world_test`/`world_sqlite_test` 的门锁/2–5Hz 均在同树 CI 通过；本机复跑 street3d Node **104/104**，`interp.test.mjs` 覆盖 2/5Hz、缓冲与外推边界 | **部分 → 通过（非真机书面判据；宿主+客户端自动化）**。NFR-04 真机 30fps、真实网络观感与实体 WebView 性能另行待验；重启续行不在本子集 |
+| AC-23 | #261 已把好友小院连续到达接到 `requestVisit`，好友/拉黑/门锁/容量复用服务端裁决；第 5 位访客拒绝有 memory+SQLite 自动化 | 仍 **部分**；室内邀请 UI/主链、`aiReceivesWhileAbsent` 的可持久化开关和真实双设备联机未闭环 |
+| AC-25/26 | W-10（#254）增加本机导入许可确认、APK 模型/Cubism/第三方许可门禁；同基线 CI 的合成 APK 许可契约 **6/6**；#263 另有 AAB 签名覆盖/指纹契约与一次性非生产 key 的本地构建验证 | 仍 **部分**；只证明发布包扫描规则/导入与签名契约子集，未证明生产签名 APK/AAB 内容、附件/共享备份资产排除、真实多设备切换、真机画质/帧率；生产 release 另行验收 |
+| AC-29 / CR-03 | A-01/A-02 已有真实删除回执与持久 SQLite 导入；#226 已有 D-NEW-1 分享文件名修复的 Kotlin/JUnit + Dart 自动化 | 不再写「持久导入完全未接」或「文件名缺陷未修复」；完整隐私导出、轮转清除及修复后的真机复验仍缺 |
+| CI 覆盖（原 E-01） | #244/#248 已加入客户端分析、四分片与两个插件；#254 已加入 SSRF/隐私扫描与 W-10 脚本/APK 许可门禁，#256 加入性能采集判定，#257 加入 host import policy 门禁 | 「客户端/llama/street3d 不在 GitHub CI」已解决；仅保留 `tool/check.ps1` 不是全量客户端/插件单命令入口这一较窄限制 |
+
+W-2 的插件远程下载统一 URL guard、W-7 的远程插件签名策略和隐私扫描属于新增工程加固证据；它们不替代
+AC-10 的六类 provider/绑定矩阵/密钥全表面检查，也不替代 AC-27 的 12 项 CR 主路径，故对应状态不变。
+
+### S.3 收尾边界
+
+- **AC 当前计数**：3 条限定/子集通过（AC-02、AC-22、AC-31）、31 条部分、1 条未实现（AC-12）；CR-01～12
+  仍全部「部分」。只有 AC-22 本次升级，其书面判据均有当前同树自动化证据；NFR-04 真机性能未混入。
+- **非真机产品缺口仍存在**：AC-12 生图主链未实现；AC-15 默认保留期与判据冲突；AC-23 室内邀请/接待开关
+  未形成完整产品路径；§B 其它「部分」行所列功能、实时推送、真实 Provider、完整导出/通知隐私等也未关闭。
+  本次授权不含补这些业务功能，因此不通过改文案把它们写成已完成。
+- **等待设备/外部环境的项目**：真机音频与通话、保活/通知/分享、真实双设备、30fps 与性能采集、真实多模型
+  热切换、真实 systemd/告警、生产签名 release/AAB 与付费 provider。`tool/perf` 的采集器只提供采集/判定工具，
+  本身不是实测数据。
+- **CI 触发边界**：`.github/workflows/ci.yml` 的 `pull_request.paths-ignore` 包含 `**/*.md`，所以本次纯文档 PR 自身不会重跑上述矩阵；这里使用同基线 main 的手动 CI 与本机 fresh 检查并分别列明，不把“文档 PR 无运行”误写成另有 PR CI 全绿。
+- **文档与验证边界**：本次只改 `docs/acceptance.md` 和 `docs/requirements-traceability.md`，无 UI 变更，无
+  Before/After 义务。CI 数字来自上述同树 run 的日志；本机另以 `node --test packages/jingyu_street3d_web/test_node/`
+  复跑 street3d **104 passed / 0 failed / 0 skipped**（EXIT 0）。没有将历史 §R 的 41 个客户端失败搬写为当前结果，
+  也没有把当前四分片 SUCCESS 倒写成历史全绿。
