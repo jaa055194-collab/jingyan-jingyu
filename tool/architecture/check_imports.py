@@ -184,6 +184,16 @@ def _import_uris(text: str) -> list[tuple[str, int]]:
                 cursor = end
                 continue
             directive_cursor = end
+            parts: list[str] = []
+            part_line: int | None = None
+
+            def flush_uri() -> None:
+                nonlocal parts, part_line
+                if parts and part_line is not None:
+                    found.append(("".join(parts), part_line))
+                parts = []
+                part_line = None
+
             while directive_cursor < len(text):
                 if text.startswith("//", directive_cursor):
                     directive_cursor = _skip_line_comment(text, directive_cursor)
@@ -192,12 +202,26 @@ def _import_uris(text: str) -> list[tuple[str, int]]:
                 elif text[directive_cursor] in "rR" and directive_cursor + 1 < len(text) and text[directive_cursor + 1] in "'\"":
                     start = directive_cursor + 1
                     uri, directive_cursor = _read_string(text, start, raw=True)
-                    found.append((uri, text.count("\n", 0, start) + 1))
+                    if part_line is None:
+                        part_line = text.count("\n", 0, start) + 1
+                    parts.append(uri)
                 elif text[directive_cursor] in "'\"":
                     start = directive_cursor
                     uri, directive_cursor = _read_string(text, start)
-                    found.append((uri, text.count("\n", 0, start) + 1))
+                    if part_line is None:
+                        part_line = text.count("\n", 0, start) + 1
+                    parts.append(uri)
+                elif _is_identifier_start(text[directive_cursor]):
+                    identifier_end = directive_cursor + 1
+                    while identifier_end < len(text) and _is_identifier_part(text[identifier_end]):
+                        identifier_end += 1
+                    # Adjacent strings concatenate one Dart URI; a conditional
+                    # `if (...)` starts a distinct target URI.
+                    if text[directive_cursor:identifier_end] == "if":
+                        flush_uri()
+                    directive_cursor = identifier_end
                 elif text[directive_cursor] == ";":
+                    flush_uri()
                     cursor = directive_cursor + 1
                     break
                 else:

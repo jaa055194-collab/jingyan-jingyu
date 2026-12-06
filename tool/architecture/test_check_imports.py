@@ -44,6 +44,10 @@ def fixture(root: Path):
         "  if (dart.library.io) '../bar/conditional.dart';\n",
     )
     write(
+        root / "apps/host/lib/src/foo/adjacent.dart",
+        "import '../b' 'ar/b.dart';\n",
+    )
+    write(
         root / "apps/host/lib/src/bar/conditional.dart",
         "const conditional = true;\n",
     )
@@ -137,10 +141,11 @@ class CheckImportsTest(unittest.TestCase):
             result = run(root, "--fail-on-new")
 
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("3 new cross-module edges", result.stdout)
+            self.assertIn("4 new cross-module edges", result.stdout)
             self.assertIn("foo/a.dart", result.stdout)
             self.assertIn("foo/c.dart", result.stdout)
             self.assertIn("foo/conditional.dart", result.stdout)
+            self.assertIn("foo/adjacent.dart", result.stdout)
             self.assertNotIn("security", result.stdout)
             self.assertNotIn("jingyu_host.dart", result.stdout)
             self.assertNotIn("no_external", result.stdout)
@@ -156,7 +161,7 @@ class CheckImportsTest(unittest.TestCase):
             self.assertNotIn(b"\r\n", (root / "baseline.json").read_bytes())
             baseline = json.loads((root / "baseline.json").read_text(encoding="utf-8"))
             self.assertEqual(baseline["schemaVersion"], 1)
-            self.assertEqual(len(baseline["edges"]), 3)
+            self.assertEqual(len(baseline["edges"]), 4)
 
             clean = run(root, "--fail-on-new")
             self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
