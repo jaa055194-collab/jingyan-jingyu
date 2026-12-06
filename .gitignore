@@ -19,3 +19,7 @@ apps/client_flutter/android/.kotlin/
 # 本机语音厂商配置（火山豆包 API Key 只存本机数据目录，绝不提交）。
 voice-vendor.json
 *.voice-vendor.json
+
+# Local Python bytecode from the performance tool contract tests.
+__pycache__/
+*.py[cod]
