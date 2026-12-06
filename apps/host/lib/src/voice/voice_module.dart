@@ -15,6 +15,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../runtime/single_flight_tick.dart';
 import '../storage/database.dart';
 import 'calls.dart';
 import 'sqlite_calls.dart';
@@ -179,6 +180,7 @@ class VoiceModule extends HostModule {
 
   final Duration _sweepInterval;
   Timer? _sweepTimer;
+  final SingleFlightTick _sweepTick = SingleFlightTick('voice.sweepMissed');
 
   @override
   String get name => 'voice';
@@ -223,12 +225,8 @@ class VoiceModule extends HostModule {
   @override
   Future<void> start() async {
     if (_sweepInterval <= Duration.zero) return;
-    _sweepTimer = Timer.periodic(_sweepInterval, (_) async {
-      try {
-        await calls.sweepMissed();
-      } catch (_) {
-        // 下一 tick 重试；扫描失败不能拖垮宿主。
-      }
+    _sweepTimer = Timer.periodic(_sweepInterval, (_) {
+      unawaited(_sweepTick.run(calls.sweepMissed));
     });
   }
 

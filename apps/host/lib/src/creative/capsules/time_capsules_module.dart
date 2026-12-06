@@ -4,6 +4,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../runtime/single_flight_tick.dart';
 import 'time_capsule_service.dart';
 
 /// 时间胶囊模块：登记服务、挂载认证 HTTP 路由、驱动 30s 到期投递 tick。
@@ -34,6 +35,9 @@ class TimeCapsulesModule extends HostModule {
   /// 默认装配启用；模块单测可关掉，避免真实计时器干扰。
   final bool enableTimer;
   Timer? _timer;
+  final SingleFlightTick _deliveryTick = SingleFlightTick(
+    'time_capsules.deliverDue',
+  );
 
   @override
   String get name => 'time_capsules';
@@ -57,12 +61,8 @@ class TimeCapsulesModule extends HostModule {
   @override
   Future<void> start() async {
     if (!enableTimer) return;
-    _timer = Timer.periodic(tickInterval, (_) async {
-      try {
-        await service.deliverDue();
-      } catch (_) {
-        // Delivery failures are retried on the next tick; never crash the host.
-      }
+    _timer = Timer.periodic(tickInterval, (_) {
+      unawaited(_deliveryTick.run(service.deliverDue));
     });
   }
 
