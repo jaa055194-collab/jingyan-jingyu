@@ -154,6 +154,7 @@ val isWindowsHost: Boolean = OperatingSystem.current().isWindows
 val exeSuffix: String = if (isWindowsHost) ".exe" else ""
 
 val keytoolTool = File(System.getProperty("java.home"), "bin/keytool$exeSuffix")
+val jarsignerTool = File(System.getProperty("java.home"), "bin/jarsigner$exeSuffix")
 
 val apkSignerTool: File? = run {
     val buildTools = File(android.sdkDirectory, "build-tools")
@@ -325,6 +326,58 @@ tasks.register("verifyReleaseApkProvenance") {
         println(
             "verifyReleaseApkProvenance: ${apk.name} signer matches the protected " +
                 "release keystore ($apkDigest)",
+        )
+    }
+}
+
+// AABs use JAR signing, not APK Signature Scheme v2/v3. Verify the archive
+// structure with jarsigner, then compare its certificate with the protected
+// release keystore instead of merely checking that some signature is present.
+tasks.register("verifyReleaseBundleProvenance") {
+    val signing = releaseSigning
+    val keytool = keytoolTool
+    val jarsigner = jarsignerTool
+    val bundle = layout.buildDirectory.file("outputs/bundle/release/app-release.aab")
+    doLast {
+        val config = signing ?: throw GradleException(
+            "protected release keystore is not configured; see android/RELEASE_SIGNING.md",
+        )
+        val aab = bundle.get().asFile
+        if (!aab.isFile) {
+            throw GradleException("no release AAB found at ${aab.path}; run bundleRelease first")
+        }
+        runSigningTool(listOf(jarsigner.path, "-verify", aab.path))
+        val output = runSigningTool(
+            listOf(keytool.path, "-printcert", "-jarfile", aab.path),
+        )
+        if (output.contains("CN=Android Debug")) {
+            throw GradleException("release AAB is debug-signed")
+        }
+        val bundleDigest = Regex("SHA256:\\s*([0-9A-Fa-f:]+)")
+            .find(output)?.groupValues?.get(1)?.replace(":", "")?.lowercase()
+            ?: throw GradleException("could not read the AAB signer certificate fingerprint")
+        val storeOutput = runSigningTool(
+            listOf(
+                keytool.path, "-list", "-v",
+                "-keystore", config.store.path,
+                "-alias", config.alias,
+                "-storepass:env", "JINGYU_RELEASE_KEYSTORE_PASSWORD",
+            ),
+            env = mapOf(
+                "JINGYU_RELEASE_KEYSTORE_PASSWORD" to config.storePassword,
+            ),
+        )
+        val storeDigest = Regex("SHA256:\\s*([0-9A-Fa-f:]+)")
+            .find(storeOutput)?.groupValues?.get(1)?.replace(":", "")?.lowercase()
+            ?: throw GradleException("could not read the keystore certificate fingerprint")
+        if (bundleDigest != storeDigest) {
+            throw GradleException(
+                "release AAB signer does not match the protected release keystore certificate",
+            )
+        }
+        println(
+            "verifyReleaseBundleProvenance: ${aab.name} signer matches the protected " +
+                "release keystore ($bundleDigest)",
         )
     }
 }
