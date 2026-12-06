@@ -591,6 +591,19 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
+  Future<void> recordJourneyTimeout({
+    required String residentId,
+    required String hostOwnerId,
+  }) async {
+    await _log(
+      PresenceEventAction.visitTimeoutHome,
+      residentId,
+      hostOwnerId,
+      null,
+    );
+  }
+
+  @override
   Future<List<PresenceEvent>> events({String? hostOwnerId}) async {
     final rows = hostOwnerId == null
         ? await database.query(

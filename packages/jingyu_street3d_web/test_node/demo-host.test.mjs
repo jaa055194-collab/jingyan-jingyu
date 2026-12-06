@@ -119,6 +119,19 @@ describe('demo-host.js: synthetic street and residents', () => {
     });
   });
 
+  test('street=1 demo adds one labelled global-street walker without changing default data', () => {
+    const plain = D.presencePayload(0, D.DEMO_T0, WALL);
+    const withStreet = D.presencePayload(0, D.DEMO_T0, WALL, true);
+    assert.equal(plain.residents.length, 10);
+    assert.equal(withStreet.residents.length, 11);
+    assert.deepEqual(withStreet.residents.slice(0, 10), plain.residents);
+    const walker = withStreet.residents.at(-1);
+    assert.equal(walker.spaceId, 'street');
+    assert.equal(walker.label, '散步的小鲸');
+    assert.equal(walker.motion, 'walk');
+    assert.deepEqual(validatePresence(withStreet).errors, []);
+  });
+
   test('the demo layout is valid: eight spaces on slots 0-7; the section 8 example is its first space', () => {
     const { spaces, errors } = validateLayout({ spaces: D.DEMO_SPACES });
     assert.deepEqual(errors, []);

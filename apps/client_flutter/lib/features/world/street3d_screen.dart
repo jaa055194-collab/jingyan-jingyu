@@ -217,6 +217,9 @@ class _Street3DScreenState extends State<Street3DScreen>
   OfflineHomeSnapshot? _home;
   int _homeRoomIndex = 0;
   int _homeRequests = 0;
+  WorldJourney? _journey;
+  bool _journeyBusy = false;
+  String? _visitNotice;
 
   @override
   void initState() {
@@ -358,6 +361,16 @@ class _Street3DScreenState extends State<Street3DScreen>
             _home == null &&
             tap.id == widget.homeRepository?.selfId) {
           unawaited(_enterHome());
+        } else if (tap.kind == 'villa' && _home == null) {
+          final street = _street;
+          if (street == null || street.offline) return;
+          for (final space in street.spaces) {
+            if (space.layout.spaceId == tap.id &&
+                space.relation == Street3DRelation.friend) {
+              _showVisitSheet(space);
+              return;
+            }
+          }
         }
       case final Street3DPageError error:
         if (error.fatal) _fail(_Problem.forPageError(error.code));
@@ -374,6 +387,127 @@ class _Street3DScreenState extends State<Street3DScreen>
       Street3DSurfaceFailureKind.unsupported => _Problem.webViewTooOld,
     });
   }
+
+  void _showVisitSheet(Street3DSpace target) {
+    final label = target.label ?? target.layout.spaceId;
+    final source = widget.source;
+    final available =
+        source is Street3DVisitSource &&
+        source.visitAvailable &&
+        _street?.offline != true;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('拜访 $label', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              const Text('从自己的别墅出发，经院门和街道步行到好友的小院；到达时由宿主复核拜访权限。'),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                key: const Key('street3d-start-visit'),
+                onPressed: available && !_journeyBusy
+                    ? () {
+                        Navigator.of(context).pop();
+                        unawaited(_startVisit(target));
+                      }
+                    : null,
+                icon: const Icon(Icons.directions_walk),
+                label: const Text('步行去小院'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _startVisit(Street3DSpace target) async {
+    final street = _street;
+    final source = widget.source;
+    if (street == null ||
+        street.offline ||
+        source is! Street3DVisitSource ||
+        !source.visitAvailable ||
+        _journeyBusy) {
+      return;
+    }
+    Street3DSpace self;
+    try {
+      self = street.spaces.firstWhere(
+        (space) => space.relation == Street3DRelation.self,
+      );
+    } on StateError {
+      return;
+    }
+    final label = target.label ?? target.layout.spaceId;
+    setState(() => _journeyBusy = true);
+    try {
+      final journey = await source.startVisit(
+        hostOwnerId: target.layout.spaceId,
+        graph: street.visitGraph(
+          residentId: self.layout.spaceId,
+          hostOwnerId: target.layout.spaceId,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _journey = journey;
+        _visitNotice = _journeyNotice(journey, label);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _visitNotice = '暂时无法发起拜访，请稍后重试。');
+    } finally {
+      if (mounted) setState(() => _journeyBusy = false);
+    }
+  }
+
+  Future<void> _refreshJourney(
+    Street3DStreet street,
+    Street3DDataSource source,
+  ) async {
+    final journey = _journey;
+    if (journey == null ||
+        street.offline ||
+        source is! Street3DVisitSource ||
+        !source.visitAvailable) {
+      return;
+    }
+    try {
+      final current = await source.currentVisit();
+      if (!mounted || current == null || !identical(_street, street)) return;
+      final target = street.spaces
+          .where((space) => space.layout.spaceId == current.hostOwnerId)
+          .firstOrNull;
+      setState(() {
+        _journey = current;
+        _visitNotice = _journeyNotice(
+          current,
+          target?.label ?? current.hostOwnerId,
+        );
+      });
+    } catch (_) {
+      // Presence polling already has its own honest failure banner. Keep the
+      // last accepted journey state rather than inventing arrival or failure.
+    }
+  }
+
+  static String _journeyNotice(WorldJourney journey, String label) =>
+      switch (journey.status) {
+        'en_route' => '正在前往 $label 的小院。',
+        'strolling' => '正在街区散步。',
+        'arrived' => '已到达 $label 的小院，拜访进行中。',
+        'returning' => '正在从 $label 返回。',
+        'denied' => '$label 的小院暂未允许进入，正在返回。',
+        'timed_out' => '前往 $label 时寻路超时，正在返回。',
+        _ => '这段行程已结束。',
+      };
 
   Future<void> _enterHome() async {
     final repository = widget.homeRepository;
@@ -513,6 +647,7 @@ class _Street3DScreenState extends State<Street3DScreen>
         ]),
       );
       _updateHerStatus(street, records);
+      await _refreshJourney(street, source);
       if (_failedPolls >= _quietFailures) {
         setState(() => _failedPolls = 0);
       } else {
@@ -669,6 +804,8 @@ class _Street3DScreenState extends State<Street3DScreen>
   String? _bannerText() {
     final street = _street;
     final notes = <String>[];
+    final visitNotice = _visitNotice;
+    if (visitNotice != null && visitNotice.isNotEmpty) notes.add(visitNotice);
     if (street?.offline == true) {
       final cachedAt = street!.cachedAt;
       notes.add(

@@ -44,6 +44,16 @@ export function clampToPlot(x, z) {
   return { x: cx, z: cz, clamped: cx !== x || cz !== z };
 }
 
+// `street` is a reserved global coordinate frame, not a villa. Ordinary spaces
+// remain plot-local and use the same plot transform as their buildings.
+export function residentWorldPosition(sample, slot) {
+  if (sample.spaceId === 'street') {
+    return { x: sample.x, y: sample.y, z: sample.z };
+  }
+  const c = clampToPlot(sample.x, sample.z);
+  return localToStreet(slot, c.x, sample.y, c.z);
+}
+
 // spaces: [{ spaceId, slot (0-11 or null), index }] in message order -> Map spaceId -> slot.
 // A missing slot uses the array index; a later space on a taken slot moves on to the next free slot.
 export function assignSlots(spaces) {
@@ -105,7 +115,7 @@ export function selectResidents(residents, { maxResidents = 8, isPlaced = () => 
   const placed = [];
   const unplaced = [];
   for (const r of residents) {
-    if (isPlaced(r.spaceId)) placed.push(r);
+    if (r.spaceId === 'street' || isPlaced(r.spaceId)) placed.push(r);
     else unplaced.push(r);
   }
   placed.sort((a, b) => compareResidents(a, b, focusSpaceId));

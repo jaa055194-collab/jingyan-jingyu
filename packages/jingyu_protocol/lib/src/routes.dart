@@ -421,6 +421,12 @@ abstract final class Routes {
   static const String worldSpacePresence =
       '$prefix/world/spaces/{spaceId}/presence';
 
+  /// 连续移动行程：客户端导出 waypoint graph，宿主计算路径并推进位置。
+  static const String worldJourneys = '$prefix/world/journeys';
+
+  /// 当前认证居民的进行中/最近一段行程。
+  static const String worldJourneyCurrent = '$prefix/world/journeys/current';
+
   /// 发起拜访（visitorId 取自认证主体；body 含 hostOwnerId/location/邀请 token）。
   static const String worldVisits = '$prefix/world/visits';
 

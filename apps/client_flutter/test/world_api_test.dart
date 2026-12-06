@@ -291,6 +291,69 @@ void main() {
     expect(requests, 0);
   });
 
+  test('journey API exports the graph and reads the current journey', () async {
+    final requests = <(String, String, Map<String, Object?>?)>[];
+    final journey = {
+      'journeyId': 'j1',
+      'residentId': 'alice',
+      'hostOwnerId': 'bob',
+      'location': 'yard',
+      'status': 'en_route',
+      'updatedAt': '2026-12-06T00:00:00.000Z',
+    };
+    server.listen((r) async {
+      final path = r.uri.path;
+      if (r.method == 'GET') {
+        requests.add((r.method, path, null));
+        await r.drain<void>();
+      } else {
+        final body = (jsonDecode(await utf8.decoder.bind(r).join()) as Map)
+            .cast<String, Object?>();
+        requests.add((r.method, path, body));
+      }
+      if (path == Routes.worldJourneys && r.method == 'POST') {
+        r.response.write(jsonEncode(journey));
+      } else if (path == Routes.worldJourneyCurrent && r.method == 'GET') {
+        r.response.write(jsonEncode({'journey': journey}));
+      } else {
+        r.response.statusCode = 404;
+        r.response.write('{"error":"not_found"}');
+      }
+      await r.response.close();
+    });
+    final graph = <String, Object?>{
+      'nodes': [
+        {'id': 'home:alice', 'spaceId': 'alice', 'x': 0, 'y': 0, 'z': 0.5},
+        {'id': 'yard:bob', 'spaceId': 'bob', 'x': 0, 'y': 0, 'z': -3},
+      ],
+      'edges': [
+        {'from': 'home:alice', 'to': 'yard:bob', 'bidirectional': true},
+      ],
+    };
+
+    final started = await api.startJourney(
+      hostOwnerId: 'bob',
+      location: 'yard',
+      graph: graph,
+    );
+    final current = await api.currentJourney();
+
+    expect(started.journeyId, 'j1');
+    expect(started.status, 'en_route');
+    expect(current?.hostOwnerId, 'bob');
+    expect(requests[0].$1, 'POST');
+    expect(requests[0].$2, Routes.worldJourneys);
+    expect(requests[0].$3, {
+      'hostOwnerId': 'bob',
+      'location': 'yard',
+      'graph': graph,
+    });
+    expect(
+      (requests[1].$1, requests[1].$2),
+      ('GET', Routes.worldJourneyCurrent),
+    );
+  });
+
   test('malformed DTOs are rejected and never leak raw payload', () async {
     final payloads = <String>[
       jsonEncode({

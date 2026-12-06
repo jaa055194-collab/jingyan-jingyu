@@ -138,7 +138,7 @@ class OfflineHomeRepository {
       residents: List<Street3DResident>.unmodifiable([
         for (final record in records)
           if (record.spaceId == selfId && allowed.contains(record.residentId))
-            street.resident(record),
+            street.interiorResident(record),
       ]),
       localDefault: localDefault,
       pendingSync: localDefault ? false : street.pendingVillaSync,
@@ -177,7 +177,7 @@ class OfflineHomeRepository {
       residents: List<Street3DResident>.unmodifiable([
         for (final record in records)
           if (record.spaceId == selfId && allowed.contains(record.residentId))
-            street.resident(record),
+            street.interiorResident(record),
       ]),
       localDefault: true,
       pendingSync: false,

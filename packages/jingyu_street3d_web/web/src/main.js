@@ -10,7 +10,7 @@ import { CameraRig, overviewView, residentView, villaView, wrap } from './camera
 import { createDemoHost } from './demo-host.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
-import { assignSlots, clampToPlot, localToStreet, plotOf, selectResidents, streetBounds } from './lots.js';
+import { assignSlots, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
 import {
   cameraPayload, helloPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
   validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePresence, validateTheme,
@@ -87,7 +87,7 @@ function demoConfig() {
 
 function boot() {
   const transport = hostTransport(window) ?? (params.get('demo') === '1'
-    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1' })
+    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1' })
     : null);
   if (!transport) {
     showNotice(NOTICE.waiting);
@@ -535,9 +535,8 @@ function step(now) {
       const s = interp.sample(id, now);
       if (!s) continue;
       const rec = villas.get(s.spaceId);
-      if (!rec) continue;
-      const c = clampToPlot(s.x, s.z);
-      const w = localToStreet(rec.space.slot, c.x, s.y, c.z);
+      if (s.spaceId !== 'street' && !rec) continue;
+      const w = residentWorldPosition(s, rec?.space.slot ?? null);
       actor.group.userData.spaceId = s.spaceId;
       if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt)) busy = true;
       if (!s.settled) busy = true;

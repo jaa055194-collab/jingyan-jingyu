@@ -9,6 +9,7 @@ import 'package:jingyu_host/src/ai/life/life_scheduler_migration.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/sqlite_presence_service.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
@@ -176,6 +177,78 @@ VALUES (?,?,?,0,0,?,0,0)''',
     expect(record.label, isNull);
     expect(record.status, isNull);
   });
+
+  test(
+    'neighborhood starts a real stroll and later life ticks do not teleport it',
+    () async {
+      final journeys = WorldJourneyService(presence: presence, clock: clock);
+      final strollingBridge = LifePresenceBridge(
+        database: db,
+        presence: presence,
+        clock: clock,
+        journeys: journeys,
+      );
+      await strollingBridge.sync(
+        owner: _owner,
+        ai: ai,
+        aiAccountId: _ai,
+        state: _state(
+          activity: LifeActivity.wateringPlants,
+          location: LifeLocation.neighborhood,
+          presence: LifePresence.available,
+        ),
+      );
+
+      final stroll = journeys.current(_ai);
+      expect(stroll, isNotNull);
+      expect(stroll!.status, JourneyStatus.strolling);
+      expect(journeys.hasActive(_ai), isTrue);
+      var record = (await presence.record(_ai)).value;
+      expect(record.spaceId, _owner);
+      expect(record.position.x, 0);
+      expect(record.position.z, 0.5);
+      expect(record.label, '在街区浇花');
+      expect(await presence.activeVisits(_owner), isEmpty);
+
+      clock.advance(const Duration(milliseconds: 250));
+      await journeys.tick();
+      final walking = (await presence.record(_ai)).value;
+      expect(walking.position.z, -0.5);
+      expect(walking.motion, PresenceMotion.walk);
+
+      // A later heartbeat changes the life metadata, not the in-flight route.
+      await strollingBridge.sync(
+        owner: _owner,
+        ai: ai,
+        aiAccountId: _ai,
+        state: _state(
+          activity: LifeActivity.reading,
+          location: LifeLocation.home,
+          presence: LifePresence.available,
+        ),
+      );
+      final unchanged = (await presence.record(_ai)).value;
+      expect(unchanged.position.x, walking.position.x);
+      expect(unchanged.position.z, walking.position.z);
+      expect(unchanged.updatedAt, walking.updatedAt);
+      expect(journeys.current(_ai)!.journeyId, stroll.journeyId);
+
+      for (var i = 0; i < 100 && journeys.hasActive(_ai); i++) {
+        clock.advance(const Duration(milliseconds: 250));
+        await journeys.tick();
+      }
+      expect(journeys.hasActive(_ai), isFalse);
+      expect(journeys.current(_ai)!.status, JourneyStatus.completed);
+      expect(journeys.current(_ai)!.visitId, isNull);
+      record = (await presence.record(_ai)).value;
+      expect(record.spaceId, _owner);
+      expect(record.position.x, 0);
+      expect(record.position.z, 0.5);
+      expect(record.motion, PresenceMotion.idle);
+      expect(record.label, '在家看书');
+      expect(await presence.activeVisits(_owner), isEmpty);
+    },
+  );
 }
 
 LifeState _state({

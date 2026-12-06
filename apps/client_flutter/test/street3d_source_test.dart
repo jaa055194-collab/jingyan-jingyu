@@ -41,6 +41,7 @@ HostStreet3DDataSource _source({
   Object? friendsError,
   List<ShellOwnedAi> ownAis = const [],
   List<String>? reads,
+  List<String>? presenceReads,
 }) => HostStreet3DDataSource(
   selfId: 'alice',
   ownAis: ownAis,
@@ -51,6 +52,7 @@ HostStreet3DDataSource _source({
     throw answer;
   },
   readPresence: (id) async {
+    presenceReads?.add(id);
     final answer = presence[id] ?? _missing;
     if (answer is List<WorldPresenceRecord>) return answer;
     throw answer;
@@ -202,4 +204,138 @@ void main() {
     expect((me.label, me.role), ('我', Street3DRole.self));
     expect((stranger.label, stranger.role), (null, Street3DRole.other));
   });
+
+  test(
+    'presence includes the public street without duplicating residents',
+    () async {
+      final reads = <String>[];
+      final source = _source(
+        presence: {
+          'alice': [_rec('alice', 'alice')],
+          'street': [_rec('alice', 'street'), _rec('ai1', 'street')],
+        },
+        presenceReads: reads,
+      );
+
+      final records = await source.presence(['alice']);
+
+      expect(reads, ['alice', 'street']);
+      expect(
+        [for (final record in records) record.residentId],
+        ['alice', 'ai1'],
+      );
+    },
+  );
+
+  test('visit graph shares villa gates and public-street waypoints', () {
+    final street = Street3DStreet(
+      spaces: [
+        Street3DSpace(layout: _layout('alice'), slot: 0),
+        Street3DSpace(layout: _layout('bob'), slot: 1),
+      ],
+    );
+
+    final graph = (street as dynamic).visitGraph(
+      residentId: 'alice',
+      hostOwnerId: 'bob',
+    ) as Map<String, Object?>;
+    final nodes = {
+      for (final node in graph['nodes']! as List<Object?>)
+        (node! as Map<String, Object?>)['id']: node,
+    };
+    final edges = graph['edges']! as List<Object?>;
+
+    expect(nodes['home:alice'], {
+      'id': 'home:alice',
+      'spaceId': 'alice',
+      'x': 0.0,
+      'y': 0.0,
+      'z': 0.5,
+    });
+    expect(nodes['street-gate:alice'], {
+      'id': 'street-gate:alice',
+      'spaceId': 'street',
+      'x': 0.0,
+      'y': 0.0,
+      'z': 5.0,
+    });
+    expect(nodes['street-gate:bob'], {
+      'id': 'street-gate:bob',
+      'spaceId': 'street',
+      'x': 0.0,
+      'y': 0.0,
+      'z': -5.0,
+    });
+    expect(nodes['yard:bob'], {
+      'id': 'yard:bob',
+      'spaceId': 'bob',
+      'x': 0.0,
+      'y': 0.0,
+      'z': -3.0,
+    });
+    expect(nodes, isNot(contains('yard:alice')));
+    expect(nodes, isNot(contains('door:alice')));
+    expect(edges, hasLength(8));
+    expect(
+      edges.cast<Map<String, Object?>>().any(
+        (edge) =>
+            edge['from'] == 'street-gate:alice' &&
+            edge['to'] == 'street-cross:0' &&
+            edge['bidirectional'] == true,
+      ),
+      isTrue,
+    );
+  });
+
+  test('visit graph keeps third-party villas as street waypoints only', () {
+    final street = Street3DStreet(
+      spaces: [
+        Street3DSpace(layout: _layout('alice'), slot: 0),
+        Street3DSpace(layout: _layout('carol'), slot: 1),
+        Street3DSpace(layout: _layout('bob'), slot: 2),
+      ],
+    );
+
+    final graph = street.visitGraph(residentId: 'alice', hostOwnerId: 'bob');
+    final ids = {
+      for (final node in graph['nodes']! as List<Object?>)
+        (node! as Map<String, Object?>)['id'],
+    };
+
+    expect(ids, contains('street-gate:carol'));
+    expect(ids, isNot(contains('home:carol')));
+    expect(ids, isNot(contains('yard:carol')));
+  });
+
+  test(
+    'residents use one global street coordinate frame across gate handoffs',
+    () {
+      final street = Street3DStreet(
+        spaces: [
+          Street3DSpace(layout: _layout('alice'), slot: 0),
+          Street3DSpace(layout: _layout('bob'), slot: 1),
+        ],
+      );
+
+      final home = street.resident(_rec('walker', 'alice'));
+      final acrossTheRoad = street.resident(_rec('walker', 'bob'));
+      final onStreet = street.resident(_rec('walker', 'street'));
+
+      // Slot 0: (0, 12) + (0, -2). Slot 1: (0, -12) - (0, -2).
+      expect(
+        (home.record.spaceId, home.record.x, home.record.z),
+        ('street', 0, 10),
+      );
+      expect(
+        (
+          acrossTheRoad.record.spaceId,
+          acrossTheRoad.record.x,
+          acrossTheRoad.record.z,
+        ),
+        ('street', 0, -10),
+      );
+      expect(onStreet.record.spaceId, 'street');
+      expect((onStreet.record.x, onStreet.record.z), (0, -2));
+    },
+  );
 }

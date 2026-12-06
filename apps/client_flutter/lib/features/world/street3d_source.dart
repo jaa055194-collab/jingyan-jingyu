@@ -61,13 +61,135 @@ class Street3DStreet {
     for (final space in spaces) space.layout.spaceId,
   ];
 
-  Street3DResident resident(WorldPresenceRecord record) {
+  /// Exports only bounded geometry. The host owns pathfinding, movement time,
+  /// and visit admission; the client never supplies a current position.
+  Map<String, Object?> visitGraph({
+    required String residentId,
+    required String hostOwnerId,
+  }) {
+    bool hasPlot(String id) => spaces.any(
+      (space) =>
+          space.layout.spaceId == id &&
+          space.slot != null &&
+          space.slot! >= 0 &&
+          space.slot! < street3dSlotCount,
+    );
+    if (!hasPlot(residentId) || !hasPlot(hostOwnerId)) {
+      throw const FormatException('行程双方必须都在当前街区');
+    }
+    final nodes = <Map<String, Object?>>[];
+    final edges = <Map<String, Object?>>[];
+    void node(String id, String spaceId, double x, double z) {
+      nodes.add({'id': id, 'spaceId': spaceId, 'x': x, 'y': 0.0, 'z': z});
+    }
+
+    void edge(String from, String to) {
+      edges.add({'from': from, 'to': to, 'bidirectional': true});
+    }
+
+    final plotted =
+        spaces
+            .where(
+              (space) =>
+                  space.slot != null &&
+                  space.slot! >= 0 &&
+                  space.slot! < street3dSlotCount,
+            )
+            .toList()
+          ..sort((a, b) => a.slot!.compareTo(b.slot!));
+    final columns = <int>{};
+    for (final space in plotted) {
+      final id = space.layout.spaceId;
+      final slot = space.slot!;
+      final column = slot ~/ 2;
+      final side = slot.isEven ? 1 : -1;
+      columns.add(column);
+      if (id == residentId || id == hostOwnerId) {
+        node('home:$id', id, 0.0, 0.5);
+        node('gate:$id', id, 0.0, -7.0);
+        if (id == residentId) {
+          edge('home:$id', 'gate:$id');
+        }
+        if (id == hostOwnerId) {
+          node('door:$id', id, 0.0, 0.5);
+          node('yard:$id', id, 0.0, -3.0);
+          edge('home:$id', 'yard:$id');
+          edge('yard:$id', 'door:$id');
+          edge('yard:$id', 'gate:$id');
+        }
+        edge('gate:$id', 'street-gate:$id');
+      }
+      node('street-gate:$id', 'street', 16.0 * column, 5.0 * side);
+      edge('street-gate:$id', 'street-cross:$column');
+    }
+    final sortedColumns = columns.toList()..sort();
+    for (final column in sortedColumns) {
+      node('street-cross:$column', 'street', 16.0 * column, 0.0);
+    }
+    for (var i = 1; i < sortedColumns.length; i++) {
+      edge(
+        'street-cross:${sortedColumns[i - 1]}',
+        'street-cross:${sortedColumns[i]}',
+      );
+    }
+    for (final side in [0, 1]) {
+      final sameSide = plotted
+          .where((space) => space.slot! % 2 == side)
+          .toList();
+      for (var i = 1; i < sameSide.length; i++) {
+        edge(
+          'street-gate:${sameSide[i - 1].layout.spaceId}',
+          'street-gate:${sameSide[i].layout.spaceId}',
+        );
+      }
+    }
+    return {'nodes': nodes, 'edges': edges};
+  }
+
+  /// Interior snapshots stay in the owner's plot-local frame. Global street
+  /// conversion belongs only to the exterior presence protocol.
+  Street3DResident interiorResident(WorldPresenceRecord record) {
     final person = people[record.residentId];
     return Street3DResident(
       record: record,
       label: street3dResidentLabel(record, fallback: person?.label),
       role: person?.role ?? Street3DRole.other,
     );
+  }
+
+  Street3DResident resident(WorldPresenceRecord record) {
+    final person = people[record.residentId];
+    return Street3DResident(
+      record: _globalStreetRecord(record),
+      label: street3dResidentLabel(record, fallback: person?.label),
+      role: person?.role ?? Street3DRole.other,
+    );
+  }
+
+  /// The renderer interpolates in one global street frame. Villa-local gate and
+  /// street-gate snapshots therefore meet at the same world position instead
+  /// of teleporting when the host changes coordinate spaces.
+  WorldPresenceRecord _globalStreetRecord(WorldPresenceRecord record) {
+    if (record.spaceId == 'street') return record;
+    for (final space in spaces) {
+      if (space.layout.spaceId != record.spaceId) continue;
+      final slot = space.slot;
+      if (slot == null) return record;
+      final column = slot ~/ 2;
+      final side = slot.isEven ? 1 : -1;
+      return WorldPresenceRecord(
+        residentId: record.residentId,
+        spaceId: 'street',
+        x: 16 * column + side * record.x,
+        y: record.y,
+        z: 12 * side + side * record.z,
+        motion: record.motion,
+        updatedAt: record.updatedAt,
+        label: record.label,
+        status: record.status,
+      );
+    }
+    return record;
   }
 }
 
@@ -78,10 +200,7 @@ class Street3DStreet {
 /// 「在家看书」). Offline/away is shown as 「离开」, never a fabricated place; a
 /// present host label replaces the account name because it is her status, and a
 /// record without life fields keeps the name the street already had.
-String? street3dResidentLabel(
-  WorldPresenceRecord record, {
-  String? fallback,
-}) {
+String? street3dResidentLabel(WorldPresenceRecord record, {String? fallback}) {
   final status = record.status;
   if (status == WorldPresenceStatus.offline ||
       status == WorldPresenceStatus.away) {
@@ -100,6 +219,19 @@ abstract interface class Street3DDataSource {
   Future<List<WorldPresenceRecord>> presence(List<String> spaceIds);
 }
 
+/// Optional online-only visit capability. Offline/cache sources deliberately do
+/// not implement it, so the screen cannot invent a host-authoritative journey.
+abstract interface class Street3DVisitSource implements Street3DDataSource {
+  bool get visitAvailable;
+
+  Future<WorldJourney> startVisit({
+    required String hostOwnerId,
+    required Map<String, Object?> graph,
+  });
+
+  Future<WorldJourney?> currentVisit();
+}
+
 typedef _Owner = ({String id, String label, Street3DRelation relation});
 typedef _Read = ({WorldSpaceLayout? layout, Object? error});
 
@@ -109,12 +241,14 @@ typedef _Read = ({WorldSpaceLayout? layout, Object? error});
 /// id. The street is therefore the signed-in account, its own AIs and its
 /// friends, in that order and at most [street3dMaxSpaces]. An owner who has
 /// not saved a layout has no villa yet and is left out.
-class HostStreet3DDataSource implements Street3DDataSource {
+class HostStreet3DDataSource
+    implements Street3DDataSource, Street3DVisitSource {
   HostStreet3DDataSource({
     required this.selfId,
     required this.readLayout,
     required this.readPresence,
     this.readFriends,
+    this.worldApi,
     this.ownAis = const <ShellOwnedAi>[],
   });
 
@@ -130,6 +264,7 @@ class HostStreet3DDataSource implements Street3DDataSource {
       readLayout: world.layout,
       readPresence: world.presence,
       readFriends: FriendsApi(connection).list,
+      worldApi: world,
     );
   }
 
@@ -138,6 +273,31 @@ class HostStreet3DDataSource implements Street3DDataSource {
   final Future<WorldSpaceLayout> Function(String spaceId) readLayout;
   final Future<List<WorldPresenceRecord>> Function(String spaceId) readPresence;
   final Future<List<FriendContact>> Function()? readFriends;
+  final WorldApi? worldApi;
+
+  @override
+  bool get visitAvailable => worldApi != null;
+
+  @override
+  Future<WorldJourney> startVisit({
+    required String hostOwnerId,
+    required Map<String, Object?> graph,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host journey API unavailable');
+    return api.startJourney(
+      hostOwnerId: hostOwnerId,
+      location: 'yard',
+      graph: graph,
+    );
+  }
+
+  @override
+  Future<WorldJourney?> currentVisit() {
+    final api = worldApi;
+    if (api == null) throw StateError('host journey API unavailable');
+    return api.currentJourney();
+  }
 
   @override
   Future<Street3DStreet> loadStreet() async {
@@ -242,8 +402,9 @@ class HostStreet3DDataSource implements Street3DDataSource {
 
   @override
   Future<List<WorldPresenceRecord>> presence(List<String> spaceIds) async {
+    final requested = <String>{...spaceIds, 'street'};
     final lists = await Future.wait([
-      for (final id in spaceIds) _positions(id),
+      for (final id in requested) _positions(id),
     ]);
     final seen = <String>{};
     return [

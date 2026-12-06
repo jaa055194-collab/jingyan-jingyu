@@ -14,7 +14,7 @@
   - 页面 → 宿主：`Street3DBridge.postMessage(json)`。
   - 宿主 → 页面：用回调里拿到的 `JavaScriptReplyProxy.postMessage(json)` 发送，页面从 `Street3DBridge.onmessage` 的 `event.data` 收到。
 - 没有 `Street3DBridge` 时：
-  - URL 带 `?demo=1`：页面启用内置 demo 宿主（`web/src/demo-host.js`）。demo 宿主按本协议回 `hello-ack`，并发送合成的 `layout` 和 4 Hz 的 `presence`。它供 Edge 冒烟截图和 node 测试使用，数据全部是合成的。
+  - URL 带 `?demo=1`：页面启用内置 demo 宿主（`web/src/demo-host.js`）。demo 宿主按本协议回 `hello-ack`，并发送合成的 `layout` 和 4 Hz 的 `presence`。它供 Edge 冒烟截图和 node 测试使用，数据全部是合成的。附加 `&street=1` 时额外注入一个明确标注的合成公共街道行人，用于该坐标空间的渲染对照；不代表真实宿主行程或拜访。
   - 否则页面停在“等待宿主”提示，不建场景。
 - 每条消息是一个 JSON 对象序列化成的 UTF-8 字符串，不超过 256 KiB。桥上不传二进制。
 
@@ -97,7 +97,7 @@
 - `t`：宿主的单调毫秒计数（例如 Dart 的 `Stopwatch`），同一页面会话内严格递增。如果 `t` 不大于已处理过的最大值，整条丢弃（latest wins）。
 - 每条都是全量快照：不在本条里的居民从场景中移除。每条最多 32 个居民，多出的丢弃。宿主手上超过 32 个时，按第 7 节的优先级挑出 32 个再发；宿主不知道镜头位置，跳过“镜头所在别墅”这一级。
 - `Resident`：`{residentId, spaceId, x, y, z, motion, updatedAt?, label?, role?}`
-  - `x`、`y`、`z`：单位米，是 `spaceId` 对应地块的局部坐标（见第 6 节），必须是有限数。宿主机 JSON 里的 `position{x,y,z}` 在这里拍平成三个字段。
+  - `x`、`y`、`z`：单位米，是 `spaceId` 对应地块的局部坐标（见第 6 节），必须是有限数。保留空间 `street` 例外：它表示公共街道，坐标直接是全局街区坐标，不经过地块变换或钳制。宿主机 JSON 里的 `position{x,y,z}` 在这里拍平成三个字段。
   - `motion`：`idle`、`walk`、`sit`、`wave`（FR-40，即宿主机 `PresenceMotion.wire`），不认识的按 `idle` 处理。
   - `updatedAt`：ISO-8601 UTC 时间，只用于剔除时排序。
   - `label`：不超过 32 字符。`role`：`self`、`own_ai`、`friend`、`visitor` 或 `other`。
@@ -142,7 +142,7 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
   - s = +1：X = 16c + x，Z = 12 + z
   - s = -1：X = 16c − x，Z = −12 − z
   - y 不变。按此变换，院门落在 |Z| = 5 处，也就是人行道外沿。
-- 居民的 `spaceId` 不在当前 layout 里时，计为 unplaced，不绘制（v1 没有公共街道空间）。超出地块范围的位置会被钳回地块内再绘制。
+- 保留空间 `street` 使用上述全局街区坐标，专门表示院门、道路与人行道上的居民；它不需要别墅布局，也不计为 unplaced。其它 `spaceId` 不在当前 layout 里时，计为 unplaced，不绘制。别墅空间内超出地块范围的位置会被钳回地块内再绘制。Flutter 数据适配层在发给页面前将各地块局部位置转换为同一个全局 `street` 坐标系，使 `自家门 → 院门 → 街道 → 好友院门` 的空间切换发生在相同几何点，继续由既有插值器平滑绘制。
 
 ## 7. 插值与性能（FR-36、NFR-04）
 
@@ -168,3 +168,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 
 - 1.0（2026-11-25）：首版。
 - 1.1（2026-12-01）：新增向后兼容的 `home`、`home-room`、`home-exit`，支持本机自己的家的真实室内与家具渲染。
+- 1.2（2026-12-06）：保留 `street` 为全局公共街道坐标空间；页面无需对应别墅布局即可放置其中的居民。既有 villa-local 消息与插值规则不变。
