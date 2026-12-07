@@ -204,6 +204,24 @@ AND (account_low=? OR account_high=?)''',
     return (await _member(tx, accountId, conversationId)).isEmpty ? null : 1;
   }
 
+  /// Resolves the other member of one canonical direct conversation inside a
+  /// caller-owned transaction. Group/moment ids never resolve; tagged owner-AI
+  /// conversations retain their existing consent visibility.
+  Future<String?> peerInTransaction(
+    Tx tx, {
+    required String accountId,
+    required String conversationId,
+  }) async {
+    if (!_valid(accountId) || !_valid(conversationId)) return null;
+    final rows = await _member(tx, accountId, conversationId);
+    if (rows.isEmpty) return null;
+    final low = rows.single['account_low'] as String;
+    final high = rows.single['account_high'] as String;
+    if (accountId == low) return high;
+    if (accountId == high) return low;
+    return null;
+  }
+
   @override
   Future<bool> canRead(String accountId, String conversationId) async =>
       await firstVisibleSeq(accountId, conversationId) != null;

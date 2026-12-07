@@ -123,6 +123,12 @@ abstract interface class AiConfigWriter {
     required String model,
   });
 
+  Future<void> setImageBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  });
+
   Future<void> configureBudget(
     String aiProfileId, {
     required int dailyTokens,
@@ -401,6 +407,40 @@ class AiConfigWriteApi implements AiConfigWriter {
     if (json.length != fields.length ||
         json.keys.any((key) => !fields.contains(key)) ||
         json['capability'] != 'chat' ||
+        json['ai_profile_id'] != aiProfileId ||
+        json['provider_id'] != providerId ||
+        json['model'] != model) {
+      throw const FormatException('绑定响应无效');
+    }
+  });
+
+  @override
+  Future<void> setImageBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) => _guard(() async {
+    AiId.parse(aiProfileId);
+    validateId(providerId, kind: 'provider');
+    _label(model, 'model');
+    final json = await connection.request(
+      'PUT',
+      Routes.aiBinding
+          .replaceFirst('{aiId}', Uri.encodeComponent(aiProfileId))
+          .replaceFirst('{capability}', 'imageGen'),
+      body: {'providerId': providerId, 'model': model},
+      retryAuthentication: retryAuthentication,
+    );
+    const fields = {
+      'owner_id',
+      'ai_profile_id',
+      'capability',
+      'provider_id',
+      'model',
+    };
+    if (json.length != fields.length ||
+        json.keys.any((key) => !fields.contains(key)) ||
+        json['capability'] != 'imageGen' ||
         json['ai_profile_id'] != aiProfileId ||
         json['provider_id'] != providerId ||
         json['model'] != model) {

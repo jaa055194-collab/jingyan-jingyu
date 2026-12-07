@@ -9,6 +9,8 @@ import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
 import '../../net/attachment_api.dart';
+import '../../net/host_connection.dart';
+import '../../net/image_generation_api.dart';
 import '../../net/mood_api.dart';
 import '../../ui/jy_interaction.dart';
 import '../../ui/jy_motion.dart';
@@ -23,6 +25,7 @@ import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
+import 'image_generation_workbench.dart';
 import 'chat_image_preview.dart';
 import 'chat_mood_strip.dart';
 import 'chat_pins_dialog.dart';
@@ -720,6 +723,11 @@ class ChatPane extends StatefulWidget {
 
 class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
+  ImageGenerationSettings? _imageSettings;
+  Object? _imageReadKey;
+  bool _imageBusy = false;
+  String? _imageNotice;
+  bool _imageNoticeError = false;
 
   /// Focus of the real composer field. The focal empty state moves keyboard
   /// focus here as its one honest next step; nothing is sent by itself.
@@ -832,6 +840,11 @@ class _ChatPaneState extends State<ChatPane> {
   /// reveal stays armed until the list change is observed (or the send ends
   /// without one).
   Future<void> _sendMessage() async {
+    final draft = widget.model.draft;
+    if (_isImageCommand(draft)) {
+      await _generateImage();
+      return;
+    }
     _revealAfterOwnSend = true;
     _ownSendFinished = false;
     // The submitted row can only reach the local list on a later sync, after
@@ -844,6 +857,110 @@ class _ChatPaneState extends State<ChatPane> {
     } finally {
       _ownSendFinished = true;
     }
+  }
+
+  static bool _isImageCommand(String raw) {
+    final text = raw.trim();
+    return text == '/画图' || text.startsWith('/画图 ') || text.startsWith('/画图\n');
+  }
+
+  static String _imagePrompt(String raw) {
+    final text = raw.trim();
+    return text.length <= '/画图'.length
+        ? ''
+        : text.substring('/画图'.length).trim();
+  }
+
+  Future<void> _openImageWorkbench() async {
+    if (_imageBusy || _imageSettings?.generateImageVisible != true) return;
+    await showImageGenerationWorkbench(
+      context,
+      onGenerate: (request) => _performImageGeneration(request),
+    );
+  }
+
+  Future<void> _generateImage() async {
+    final prompt = _imagePrompt(widget.model.draft);
+    if (prompt.isEmpty) {
+      setState(() {
+        _imageNotice = '请在 /画图 后输入提示词';
+        _imageNoticeError = true;
+      });
+      return;
+    }
+    try {
+      await _performImageGeneration(
+        ImageGenerationWorkbenchRequest(prompt: prompt, aspectRatio: '1:1'),
+      );
+      widget.model.updateDraft('');
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _imageNotice = error.message;
+        _imageNoticeError = true;
+      });
+    }
+  }
+
+  Future<void> _performImageGeneration(
+    ImageGenerationWorkbenchRequest request,
+  ) async {
+    final model = widget.model;
+    final conversationId = model.selectedConversationId;
+    if (conversationId == null ||
+        _imageSettings?.generateImageVisible != true) {
+      throw const FormatException('画图工具未绑定或已关闭');
+    }
+    setState(() {
+      _imageBusy = true;
+      _imageNotice = null;
+      _imageNoticeError = false;
+    });
+    try {
+      final record = await model.generateImageFor(
+        conversationId,
+        prompt: request.prompt,
+        negativePrompt: request.negativePrompt,
+        style: request.style,
+        aspectRatio: request.aspectRatio,
+        seed: request.seed,
+      );
+      if (record == null) {
+        throw const FormatException('画图工具未绑定或已关闭');
+      }
+      if (!mounted || model.selectedConversationId != conversationId) return;
+      setState(() {
+        _imageNotice = '图片已生成并发送到当前会话';
+        _imageNoticeError = false;
+      });
+    } on HostRequestException catch (error) {
+      throw FormatException(_imageFailureMessage(error));
+    } finally {
+      if (mounted) setState(() => _imageBusy = false);
+    }
+  }
+
+  static String _imageFailureMessage(HostRequestException error) {
+    final category = error.failure.details['category'];
+    if (category is String) {
+      return switch (category) {
+        'realPerson' => '不支持真人肖像，请修改提示词。',
+        'publicFigure' => '不支持公众人物形象，请修改提示词。',
+        'minor' => '不支持未成年人形象，请修改提示词。',
+        'impersonation' => '不支持冒充他人，请修改提示词。',
+        _ => '提示词未通过生图策略，请修改后重试。',
+      };
+    }
+    final cap = error.failure.details['dailyCap'];
+    if (cap is int) return '今日生成额度已用完（每日上限 $cap 张）。';
+    return switch (error.failure.code) {
+      FailureCode.notFound => '画图工具未绑定或已关闭',
+      FailureCode.modelUnavailable ||
+      FailureCode.unavailable => '生图模型暂不可用；不会自动重复请求。',
+      FailureCode.conflict => '上次生成结果未确认；不会自动重复请求。',
+      FailureCode.unauthenticated => '登录状态已失效，请重新连接宿主。',
+      _ => '生成失败，请检查提示词或稍后重试。',
+    };
   }
 
   /// Watches the newest row of the reversed list. A new row inserted at the
@@ -1083,6 +1200,7 @@ class _ChatPaneState extends State<ChatPane> {
     if (!identical(route, _voiceRoute) || route?.isCurrent == false) {
       _favoriteViewRevision++;
       _stickyBannerRevision++;
+      _imageReadKey = null;
     }
     _voiceRoute = route;
     _removeNavigationListeners();
@@ -1111,10 +1229,12 @@ class _ChatPaneState extends State<ChatPane> {
         // Returning from the inbox/target board must re-read the board so a
         // newly approved sticky note appears without restarting the chat.
         _stickyBannerRevision++;
+        _imageReadKey = null;
       }
     }
     if (!identical(oldWidget.model, widget.model)) {
       _favoriteViewRevision++;
+      _imageReadKey = null;
       _imageStore.reset();
       oldWidget.model.stopVoicePlayback(viewIsCurrent: _voiceViewIsCurrent);
       oldWidget.model.stopAssistantVoice(viewIsCurrent: _voiceViewIsCurrent);
@@ -1296,6 +1416,35 @@ class _ChatPaneState extends State<ChatPane> {
     await model.attachFile(kind);
   }
 
+  void _ensureImageRead(String conversationId) {
+    final model = widget.model;
+    final key = (
+      model,
+      conversationId,
+      model.connectedAccountId,
+      model.ownAiSessionContext,
+      model.online,
+      model.locked,
+    );
+    if (key == _imageReadKey) return;
+    _imageReadKey = key;
+    _imageSettings = null;
+    _imageNotice = null;
+    if (!model.online || model.locked || !model.authenticated) return;
+    Future<void>(() async {
+      try {
+        final settings = await model.imageGenerationSettingsFor(conversationId);
+        if (!mounted || key != _imageReadKey) return;
+        setState(() => _imageSettings = settings);
+      } catch (_) {
+        if (!mounted || key != _imageReadKey) return;
+        // A failed capability read fails closed: no visible command and no
+        // fallback that would turn /画图 into an ordinary chat message.
+        setState(() => _imageSettings = null);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
@@ -1310,6 +1459,7 @@ class _ChatPaneState extends State<ChatPane> {
     final messages = model.messages;
     // A new account, conversation or lock state drops every cached image.
     _imageStore.syncSession();
+    _ensureImageRead(conversationId);
     final pluginCards = <String, PluginMessageCardContent>{};
     if (widget.plugins != null &&
         model is ClientRuntime &&
@@ -1778,6 +1928,30 @@ class _ChatPaneState extends State<ChatPane> {
                         ],
                       ),
                     ),
+                  if (_imageBusy)
+                    Semantics(
+                      label: '正在生成并发送图片',
+                      child: const LinearProgressIndicator(minHeight: 2),
+                    ),
+                  if (_imageNotice != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: JySpace.xs,
+                          vertical: JySpace.xs,
+                        ),
+                        child: Text(
+                          _imageNotice!,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: _imageNoticeError
+                                    ? Theme.of(context).colorScheme.error
+                                    : JyPalette.of(context).text2,
+                              ),
+                        ),
+                      ),
+                    ),
                   JySlab(
                     key: const Key('chat-composer-capsule'),
                     tone: JyTone.overlay,
@@ -1817,6 +1991,15 @@ class _ChatPaneState extends State<ChatPane> {
                                       ? model.sendFlashPhoto
                                       : null,
                                   icon: const Icon(Icons.visibility_outlined),
+                                ),
+                              if (_imageSettings?.generateImageVisible == true)
+                                IconButton(
+                                  key: const Key('image-generation-command'),
+                                  tooltip: '/画图 · 打开生图工作台',
+                                  onPressed: model.online && !_imageBusy
+                                      ? _openImageWorkbench
+                                      : null,
+                                  icon: const Icon(Icons.brush_outlined),
                                 ),
                               IconButton(
                                 tooltip: '添加图片',
@@ -1878,11 +2061,14 @@ class _ChatPaneState extends State<ChatPane> {
                                 ),
                                 enabled:
                                     !model.busy &&
+                                    !_imageBusy &&
                                     model.draft.trim().isNotEmpty,
                                 child: IconButton.filled(
                                   tooltip: '发送',
                                   onPressed:
-                                      model.busy || model.draft.trim().isEmpty
+                                      model.busy ||
+                                          _imageBusy ||
+                                          model.draft.trim().isEmpty
                                       ? null
                                       : _sendMessage,
                                   icon: const Icon(Icons.send),
@@ -2099,6 +2285,30 @@ class _ChatPaneState extends State<ChatPane> {
                   : null,
               icon: const Icon(Icons.visibility_outlined, size: 18),
               label: const Text('查看闪照（仅一次）'),
+            ),
+          ),
+        if (!message.recalled &&
+            message.generated &&
+            message.generatedLabel != null)
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.xs),
+            child: Semantics(
+              label: 'AI 生成图片',
+              child: Container(
+                key: Key('generated-label-${message.id}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JySpace.sm,
+                  vertical: JySpace.xs,
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(color: palette.hairline),
+                  borderRadius: BorderRadius.circular(JySpace.xs),
+                ),
+                child: Text(
+                  message.generatedLabel!,
+                  style: textTheme.labelMedium?.copyWith(color: palette.text2),
+                ),
+              ),
             ),
           ),
         if (!message.recalled &&

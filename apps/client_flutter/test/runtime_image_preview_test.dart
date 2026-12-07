@@ -24,6 +24,7 @@ class _ImageFixture {
   int contentRequests = 0;
   Completer<void>? gate;
   int status = 200;
+  bool generated = false;
 
   static Future<_ImageFixture> create() async {
     final fixture = await Fixture.create();
@@ -93,7 +94,15 @@ class _ImageFixture {
               'messageId': 'message-image',
               'senderId': 'alice',
               'kind': 'image',
-              'body': {'attachmentId': 'attachment-1', 'name': 'report.png'},
+              'body': {
+                'attachmentId': 'attachment-1',
+                'name': 'report.png',
+                if (f.generated) ...{
+                  'generationId': 'generation-1',
+                  'generated': true,
+                  'generatedLabel': '生成',
+                },
+              },
               'sentAt': '2026-11-20T00:00:00.000Z',
             },
           ],
@@ -132,7 +141,22 @@ void main() {
       expect(message.imageAttachment, isTrue);
       expect(message.attachmentId, 'attachment-1');
       expect(message.attachmentName, 'report.png');
+      expect(message.generated, isFalse);
+      expect(message.generatedLabel, isNull);
       expect(f.contentRequests, 0);
+    },
+  );
+
+  test(
+    'generated provenance comes only from exact host message metadata',
+    () async {
+      final f = await _ImageFixture.create();
+      f.generated = true;
+      await f.open();
+      final message = f.runtime.messages.single;
+      expect(message.imageAttachment, isTrue);
+      expect(message.generated, isTrue);
+      expect(message.generatedLabel, '生成');
     },
   );
 

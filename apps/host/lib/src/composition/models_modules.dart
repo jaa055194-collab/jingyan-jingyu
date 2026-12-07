@@ -2,6 +2,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../models/budget_gate.dart';
 import '../models/image_generation.dart';
+import '../models/image_generation_friend_grants.dart';
 import '../models/model_runtime.dart';
 import '../models/models_module.dart';
 import '../models/openai_chat_adapter.dart';
@@ -33,7 +34,12 @@ typedef ModelsComposition = ({
 
 /// Composition for model runtime, its read-side budget gate and the shared
 /// stateless owner chat. No worker is launched during assembly.
-ModelsComposition composeModels(ModelsInputs inputs) {
+ModelsComposition composeModels(
+  ModelsInputs inputs, {
+  ImageGenerationFriendEligibility? imageFriendEligibility,
+  ImageGenerationFriendConversationResolver? imageFriendConversation,
+  GeneratedImageDeliveryHandler? imageDelivery,
+}) {
   final executable = inputs.workerExecutable;
   final workerPath = inputs.workerPath;
   if ((executable == null) != (workerPath == null)) {
@@ -85,6 +91,9 @@ ModelsComposition composeModels(ModelsInputs inputs) {
       clock: inputs.clock,
       attachments: inputs.imageAttachments,
       imageAdapter: imageAdapter,
+      imageFriendEligibility: imageFriendEligibility,
+      imageFriendConversation: imageFriendConversation,
+      imageDelivery: imageDelivery,
     ),
   );
 }

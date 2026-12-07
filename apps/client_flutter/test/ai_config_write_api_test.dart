@@ -262,6 +262,36 @@ void main() {
   });
 
   test(
+    'imageGen binding and budget use exact paths and validated bodies',
+    () async {
+      responseJson = {
+        'owner_id': 'owner',
+        'ai_profile_id': 'profile',
+        'capability': 'imageGen',
+        'provider_id': 'image-provider',
+        'model': 'image-model-x',
+      };
+      await api.setImageBinding(
+        'profile',
+        providerId: 'image-provider',
+        model: 'image-model-x',
+      );
+      final request = requests.single;
+      expect(request.$1, 'PUT');
+      expect(
+        request.$2,
+        Routes.aiBinding
+            .replaceFirst('{aiId}', 'profile')
+            .replaceFirst('{capability}', 'imageGen'),
+      );
+      expect(request.$3, {
+        'providerId': 'image-provider',
+        'model': 'image-model-x',
+      });
+    },
+  );
+
+  test(
     'chat binding and budget use exact paths and validated bodies',
     () async {
       responseJson = {

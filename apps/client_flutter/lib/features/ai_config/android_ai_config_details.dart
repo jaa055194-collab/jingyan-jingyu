@@ -12,6 +12,10 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
   Map<String, ConfigurationRead<OwnerProviderMetadata>> _providers = const {};
   bool _modelsChanged = false;
   String? _readNotice;
+  ImageGenerationSettings? _imageSettings;
+  String? _imageNotice;
+  bool _imageNoticeError = false;
+  bool _imageBusy = false;
   ConfigurationReadStatus? _personaReadStatus;
   OwnerPersonaCard? _savedPersona;
   _AndroidPersonaDraft? _draft;
@@ -23,6 +27,11 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
     _identity = null;
     _bindings = null;
     _providers = const {};
+    _imageSettings = null;
+    _imageDailyCap.text = '';
+    _imageNotice = null;
+    _imageNoticeError = false;
+    _imageBusy = false;
     _savedPersona = null;
     _draft = null;
     _personaReadStatus = null;
@@ -108,20 +117,44 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
         return;
       }
       final providers = <String, ConfigurationRead<OwnerProviderMetadata>>{};
-      // Resolve only the providers actually attached to chat/fast bindings.
+      // Resolve the providers actually attached to chat/fast/image bindings.
+      // An unreadable imageGen provider must not hide the whole config: the
+      // image section still shows its host settings with an honest limitation.
       for (final id in <String>{
         for (final binding in bindings.value ?? const <OwnerModelBinding>[])
-          if (binding.capability == 'chat' || binding.capability == 'chatFast')
+          if (binding.capability == 'chat' ||
+              binding.capability == 'chatFast' ||
+              binding.capability == 'imageGen')
             binding.providerId,
       }) {
-        providers[id] = await details.readiness.readProvider(
-          identity,
-          id,
-          retryAuthentication: false,
-        );
+        try {
+          providers[id] = await details.readiness.readProvider(
+            identity,
+            id,
+            retryAuthentication: false,
+          );
+        } on HostRequestException {
+          final binding = bindings.value?.any(
+            (row) => row.capability == 'imageGen' && row.providerId == id,
+          );
+          if (binding == true) continue;
+          rethrow;
+        }
         if (!_androidRequestCurrent(generation) ||
             _profileReadRefused(providers[id]!.status)) {
           return;
+        }
+      }
+      ImageGenerationSettings? imageSettings;
+      String? imageNotice;
+      bool imageNoticeError = false;
+      final imageApi = widget.imageGeneration;
+      if (imageApi != null) {
+        try {
+          imageSettings = await imageApi.settings(identity.profileId);
+        } catch (error) {
+          imageNotice = '生图设置暂不可读。';
+          imageNoticeError = true;
         }
       }
       setState(() {
@@ -131,6 +164,11 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
         _personaReadStatus = persona.status;
         _bindings = bindings;
         _providers = providers;
+        _imageSettings = imageSettings;
+        _imageDailyCap.text = imageSettings?.dailyCap.toString() ?? '';
+        _imageNotice = imageNotice;
+        _imageNoticeError = imageNoticeError;
+        _imageBusy = false;
       });
     } catch (error) {
       if (!_androidRequestCurrent(generation)) return;
@@ -151,6 +189,77 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
           }
         });
       }
+    }
+  }
+
+  Future<void> _updateImageSettings(
+    ImageGenerationSettings Function(ImageGenerationSettings current) update,
+  ) async {
+    final generation = _profileGeneration;
+    final api = widget.imageGeneration;
+    final profile = _profileId;
+    final before = _imageSettings;
+    if (!_androidRequestCurrent(generation) ||
+        !_ready ||
+        api == null ||
+        profile == null ||
+        before == null) {
+      return;
+    }
+    final next = update(before);
+    setState(() {
+      _imageBusy = true;
+      _imageNotice = null;
+      _imageNoticeError = false;
+    });
+    try {
+      final saved = await api.updateSettings(
+        profile,
+        imageEnabled: next.imageEnabled != before.imageEnabled
+            ? next.imageEnabled
+            : null,
+        onUserRequest: next.onUserRequest != before.onUserRequest
+            ? next.onUserRequest
+            : null,
+        chatUnprompted: next.chatUnprompted != before.chatUnprompted
+            ? next.chatUnprompted
+            : null,
+        diaryIllustration: next.diaryIllustration != before.diaryIllustration
+            ? next.diaryIllustration
+            : null,
+        momentIllustration: next.momentIllustration != before.momentIllustration
+            ? next.momentIllustration
+            : null,
+        stickerGeneration: next.stickerGeneration != before.stickerGeneration
+            ? next.stickerGeneration
+            : null,
+        selfieShare: next.selfieShare != before.selfieShare
+            ? next.selfieShare
+            : null,
+        proactiveToOwner: next.proactiveToOwner != before.proactiveToOwner
+            ? next.proactiveToOwner
+            : null,
+        dailyCap: next.dailyCap != before.dailyCap ? next.dailyCap : null,
+      );
+      if (!_androidRequestCurrent(generation)) return;
+      setState(() {
+        _imageSettings = saved;
+        _imageDailyCap.text = saved.dailyCap.toString();
+        _imageNotice = saved.imageEnabled != before.imageEnabled
+            ? (saved.imageEnabled ? '图片生成已开启' : '图片生成已关闭')
+            : saved.dailyCap != before.dailyCap
+            ? '图片日上限已保存'
+            : '生图设置已保存。';
+        _imageNoticeError = false;
+        _imageBusy = false;
+      });
+    } catch (error) {
+      if (!_androidRequestCurrent(generation)) return;
+      setState(() {
+        _imageNotice = error is FormatException ? error.message : '生图设置保存未确认。';
+        _imageNoticeError = true;
+        _imageBusy = false;
+      });
     }
   }
 
@@ -409,6 +518,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 if (_readNotice case final notice?) AiConfigProblemLine(notice),
                 const SizedBox(height: 16),
                 _modelSummary(),
+                _imageGeneration(),
                 KeyedSubtree(
                   key: _personaAnchor,
                   child: _androidPersona(generation),
@@ -517,6 +627,327 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
         ],
       ],
     );
+  }
+
+  ImageGenerationSettings _imageWith(
+    ImageGenerationSettings current, {
+    bool? imageEnabled,
+    bool? onUserRequest,
+    bool? chatUnprompted,
+    bool? diaryIllustration,
+    bool? momentIllustration,
+    bool? stickerGeneration,
+    bool? selfieShare,
+    bool? proactiveToOwner,
+    int? dailyCap,
+  }) => ImageGenerationSettings(
+    ownerId: current.ownerId,
+    aiProfileId: current.aiProfileId,
+    imageEnabled: imageEnabled ?? current.imageEnabled,
+    onUserRequest: onUserRequest ?? current.onUserRequest,
+    chatUnprompted: chatUnprompted ?? current.chatUnprompted,
+    diaryIllustration: diaryIllustration ?? current.diaryIllustration,
+    momentIllustration: momentIllustration ?? current.momentIllustration,
+    stickerGeneration: stickerGeneration ?? current.stickerGeneration,
+    selfieShare: selfieShare ?? current.selfieShare,
+    proactiveToOwner: proactiveToOwner ?? current.proactiveToOwner,
+    toFriends: current.toFriends,
+    approvalRequired: current.approvalRequired,
+    dailyCap: dailyCap ?? current.dailyCap,
+    generateImageVisible: current.generateImageVisible,
+  );
+
+  OwnerModelBinding? get _imageBinding => _bindings?.value
+      ?.where((row) => row.capability == 'imageGen')
+      .firstOrNull;
+
+  Widget _imageGeneration() {
+    final settings = _imageSettings;
+    final binding = _imageBinding;
+    final provider = binding == null ? null : _providers[binding.providerId];
+    final providerReady =
+        binding != null &&
+        provider != null &&
+        provider.status == ConfigurationReadStatus.configurationPresent &&
+        (provider.value?.enabled ?? false);
+    final editable = settings != null && providerReady && !_imageBusy;
+    final theme = Theme.of(context).textTheme;
+    final children = <Widget>[
+      if (settings == null) ...[
+        Text(_imageNotice ?? '尚未读取生图设置。'),
+        if (_imageNotice != null)
+          TextButton(
+            onPressed: _ready ? _readAndroid : null,
+            child: const Text('重新读取配置'),
+          ),
+      ] else ...[
+        if (binding == null)
+          const Text('未绑定生图模型；未绑定时画图工具不可见。')
+        else if (!providerReady)
+          const Text('生图模型暂不可用；画图工具保持隐藏。'),
+        if (binding != null) ...[
+          if (provider?.value != null)
+            SelectableText(provider!.value!.baseUrl, style: theme.bodyMedium),
+          SelectableText(binding.model),
+        ],
+        SwitchListTile(
+          key: const Key('image-enabled'),
+          value: settings.imageEnabled,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, imageEnabled: value),
+                )
+              : null,
+          title: const Text('允许生图'),
+          subtitle: Text(providerReady ? '绑定后才能开启' : '需要可用的生图绑定'),
+        ),
+        SwitchListTile(
+          key: const Key('image-on-user-request'),
+          value: settings.onUserRequest,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, onUserRequest: value),
+                )
+              : null,
+          title: const Text('用户明确请求时生成'),
+        ),
+        SwitchListTile(
+          key: const Key('image-chat-unprompted'),
+          value: settings.chatUnprompted,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, chatUnprompted: value),
+                )
+              : null,
+          title: const Text('聊天里主动发图'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        SwitchListTile(
+          key: const Key('image-diary-illustration'),
+          value: settings.diaryIllustration,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, diaryIllustration: value),
+                )
+              : null,
+          title: const Text('日记配图'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        SwitchListTile(
+          key: const Key('image-moment-illustration'),
+          value: settings.momentIllustration,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, momentIllustration: value),
+                )
+              : null,
+          title: const Text('朋友圈配图'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        SwitchListTile(
+          key: const Key('image-sticker-generation'),
+          value: settings.stickerGeneration,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, stickerGeneration: value),
+                )
+              : null,
+          title: const Text('生成表情包'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        SwitchListTile(
+          key: const Key('image-selfie-share'),
+          value: settings.selfieShare,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, selfieShare: value),
+                )
+              : null,
+          title: const Text('主动自拍分享'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        SwitchListTile(
+          key: const Key('image-proactive-to-owner'),
+          value: settings.proactiveToOwner,
+          onChanged: editable
+              ? (value) => _updateImageSettings(
+                  (current) => _imageWith(current, proactiveToOwner: value),
+                )
+              : null,
+          title: const Text('主动发给主人'),
+          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+        ),
+        ListTile(
+          key: const Key('image-to-friends'),
+          title: const Text('发送给好友'),
+          subtitle: const Text('无全局开关；逐好友授权后才能发送'),
+          trailing: const Icon(Icons.group_add_outlined),
+        ),
+        if (widget.friends != null)
+          OutlinedButton.icon(
+            key: const Key('image-friend-grants'),
+            onPressed: _openImageFriendGrants,
+            icon: const Icon(Icons.group_add_outlined),
+            label: const Text('逐好友授权'),
+          ),
+        ListTile(
+          title: const Text('发布前审批'),
+          subtitle: const Text('日记/朋友圈/礼物场景需审批'),
+          trailing: const Icon(Icons.lock_outline),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: TextFormField(
+                key: const Key('image-daily-cap'),
+                controller: _imageDailyCap,
+                enabled: editable,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp('[0-9]')),
+                ],
+                decoration: const InputDecoration(labelText: '每日上限（0–1000）'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              key: const Key('image-daily-cap-save'),
+              onPressed: editable ? _saveImageDailyCap : null,
+              child: Text(_imageBusy ? '保存中' : '保存上限'),
+            ),
+          ],
+        ),
+        if (_imageNotice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.sm),
+            child: Text(
+              _imageNotice!,
+              style: theme.bodySmall?.copyWith(
+                color: _imageNoticeError
+                    ? Theme.of(context).colorScheme.error
+                    : null,
+              ),
+            ),
+          ),
+      ],
+    ];
+    return KeyedSubtree(
+      key: const Key('image-generation-settings'),
+      child: _section('生图能力', children, help: '开关只写入宿主设置；发送好友图需另按 AI+好友逐位授权。'),
+    );
+  }
+
+  Future<void> _saveImageDailyCap() async {
+    final text = _imageDailyCap.text.trim();
+    final value = int.tryParse(text);
+    if (value == null ||
+        value < 0 ||
+        value > ImageGenerationApi.maxDailyCap ||
+        value == _imageSettings?.dailyCap) {
+      setState(() {
+        _imageNotice = value == null
+            ? '每日上限必须是整数。'
+            : value < 0 || value > ImageGenerationApi.maxDailyCap
+            ? '每日上限超出范围。'
+            : null;
+        _imageNoticeError = value == null;
+      });
+      return;
+    }
+    await _updateImageSettings(
+      (current) => _imageWith(current, dailyCap: value),
+    );
+  }
+
+  Future<void> _openImageFriendGrants() async {
+    final generation = _profileGeneration;
+    final profile = _profileId;
+    final api = widget.imageGeneration;
+    final friends = widget.friends;
+    if (!_androidRequestCurrent(generation) ||
+        profile == null ||
+        api == null ||
+        friends == null) {
+      return;
+    }
+    await showImageFriendGrantsSheet(
+      context,
+      imageGeneration: api,
+      friends: friends,
+      aiProfileId: profile,
+      isCurrent: () =>
+          _checkSession() &&
+          _profileGeneration == generation &&
+          _profileId == profile &&
+          _androidCanContactHost,
+      onGenerateForFriend: (friendAccountId) =>
+          _startFriendImageGeneration(profile, friendAccountId, generation),
+    );
+  }
+
+  void _startFriendImageGeneration(
+    String profile,
+    String friendAccountId,
+    int generation,
+  ) {
+    final model = _session?.model;
+    if (!_androidRequestCurrent(generation) || model == null) return;
+    unawaited(
+      showImageGenerationWorkbench(
+        context,
+        onGenerate: (request) async {
+          if (!_androidRequestCurrent(generation)) {
+            throw const FormatException('会话已失效');
+          }
+          try {
+            final record = await model.generateImageForFriend(
+              profile,
+              friendAccountId,
+              prompt: request.prompt,
+              negativePrompt: request.negativePrompt,
+              style: request.style,
+              aspectRatio: request.aspectRatio,
+              seed: request.seed,
+            );
+            if (record == null) {
+              throw const FormatException('画图工具暂不可用');
+            }
+          } on HostRequestException catch (error) {
+            throw FormatException(_imageFailureMessage(error));
+          }
+          if (!_androidRequestCurrent(generation)) return;
+          setState(() {
+            _imageNotice = '图片已生成并发送给这位好友';
+            _imageNoticeError = false;
+          });
+        },
+      ),
+    );
+  }
+
+  static String _imageFailureMessage(HostRequestException error) {
+    final category = error.failure.details['category'];
+    if (category is String) {
+      return switch (category) {
+        'realPerson' => '不支持真人肖像，请修改提示词。',
+        'publicFigure' => '不支持公众人物形象，请修改提示词。',
+        'minor' => '不支持未成年人形象，请修改提示词。',
+        'impersonation' => '不支持冒充他人，请修改提示词。',
+        _ => '提示词未通过生图策略，请修改后重试。',
+      };
+    }
+    final cap = error.failure.details['dailyCap'];
+    if (cap is int) return '今日生成额度已用完（每日上限 $cap 张）。';
+    return switch (error.failure.code) {
+      FailureCode.notFound => '画图工具未绑定、已关闭或授权已撤回',
+      FailureCode.modelUnavailable ||
+      FailureCode.unavailable => '生图模型暂不可用；不会自动重复请求。',
+      FailureCode.conflict => '上次生成结果未确认；不会自动重复请求。',
+      FailureCode.forbidden => '好友授权已失效或当前关系不可发送。',
+      FailureCode.unauthenticated => '登录状态已失效，请重新连接宿主。',
+      _ => '生成失败，请检查提示词或稍后重试。',
+    };
   }
 
   Widget _androidPersona(int generation) {

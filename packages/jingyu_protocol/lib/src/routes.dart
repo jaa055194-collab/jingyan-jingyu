@@ -319,6 +319,19 @@ abstract final class Routes {
       '$prefix/ai-profiles/{aiId}/image-generations';
   static const String aiImageGeneration =
       '$prefix/ai-profiles/{aiId}/image-generations/{generationId}';
+
+  /// AC-12 second slice: owner-managed per-(AI, friend) generated-image grants.
+  static const String aiImageGenerationFriendGrants =
+      '$prefix/ai-profiles/{aiId}/image-generation/friend-grants';
+  static const String aiImageGenerationFriendGrant =
+      '$prefix/ai-profiles/{aiId}/image-generation/friend-grants/{accountId}';
+  static const String aiImageGenerationFriendConversation =
+      '$prefix/ai-profiles/{aiId}/image-generation/friend-grants/{accountId}/conversation';
+
+  /// Owner-triggered delivery of one completed generation by its AI to the
+  /// exact canonical direct conversation with one actively granted friend.
+  static const String aiImageGenerationDelivery =
+      '$prefix/ai-profiles/{aiId}/image-generations/{generationId}/delivery';
   static const String aiUsage = '$prefix/ai-profiles/{aiId}/usage';
   static const String aiUsageTrend = '$prefix/ai-profiles/{aiId}/usage/trend';
 

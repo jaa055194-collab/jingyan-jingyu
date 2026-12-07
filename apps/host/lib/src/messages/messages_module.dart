@@ -882,6 +882,11 @@ class MessagesModule extends HostModule {
       );
     }
     final scheduledBody = content.cast<String, Object?>();
+    if (_claimsGeneratedProvenance(scheduledBody)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.forbidden, 'generated provenance reserved'),
+      );
+    }
     final attachments = _attachments;
     final result = await scheduled.schedule(
       conversationId: conversationId,
@@ -1001,6 +1006,11 @@ class MessagesModule extends HostModule {
     if (clientMsgId is! String || kind == null || content is! Map) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    if (_claimsGeneratedProvenance(content)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.forbidden, 'generated provenance reserved'),
       );
     }
 
@@ -1159,6 +1169,75 @@ class MessagesModule extends HostModule {
     );
   }
 
+  static const _generatedProvenanceFields = {
+    'generationId',
+    'generated',
+    'generatedLabel',
+  };
+
+  bool _claimsGeneratedProvenance(Map<Object?, Object?> body) =>
+      body.keys.any(_generatedProvenanceFields.contains);
+
+  /// Trusted composition-only generated-image append. The caller must have
+  /// already authorized delivery and created the AI-owned conversation copy;
+  /// persistence rechecks the owner grant in its final transaction. Normal HTTP
+  /// sends cannot reach this method or claim these reserved fields.
+  Future<Result<Map<String, Object?>>> appendGeneratedImage({
+    required String conversationId,
+    required String senderId,
+    required String clientMsgId,
+    required String generationId,
+    required String attachmentId,
+  }) async {
+    try {
+      validateId(conversationId, kind: 'conversation');
+      validateId(senderId, kind: 'account');
+      validateId(generationId, kind: 'generation');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'Invalid generated delivery');
+    }
+    final body = <String, Object?>{
+      'attachmentId': attachmentId,
+      'generationId': generationId,
+      'generated': true,
+      'generatedLabel': '生成',
+    };
+    final result = await (_appendIncoming ?? _store.append)(
+      conversationId: conversationId,
+      senderId: senderId,
+      clientMsgId: clientMsgId,
+      kind: MessageKind.image,
+      body: body,
+    );
+    if (result.isErr) return Err(result.failureOrNull!);
+    final blind = _blind;
+    if (blind != null) {
+      try {
+        await blind.indexMessage(
+          messageId: result.value.message.messageId,
+          conversationId: conversationId,
+          body: result.value.message.body,
+        );
+      } catch (_) {
+        // Search indexing must not fail an accepted message.
+      }
+    }
+    if (!result.value.duplicate) {
+      try {
+        await _services.maybeGet<AcceptedMessageObserver>()?.onAccepted(
+          result.value.message,
+        );
+      } catch (_) {
+        // Input is committed; optional observers cannot undo it.
+      }
+    }
+    return Ok({
+      'duplicate': result.value.duplicate,
+      'message': result.value.message.toPayload(),
+    });
+  }
+
   Future<HostResponse> _edit(HostRequest request) async {
     final principal = request.principal!;
     final conversationId = request.pathParams['conversationId']!;
@@ -1191,6 +1270,11 @@ class MessagesModule extends HostModule {
       );
     }
     final newBody = (body.value['body']! as Map).cast<String, Object?>();
+    if (_claimsGeneratedProvenance(newBody)) {
+      return HostResponse.failure(
+        const Failure(FailureCode.forbidden, 'generated provenance reserved'),
+      );
+    }
     // An edit must not introduce a reference to an attachment the editor could
     // not have sent. Reuse the same send-time check as _send; a body without an
     // attachmentId (including one that removes a reference) keeps old behavior.

@@ -44,3 +44,29 @@ CREATE INDEX image_generations_daily
   ON image_generations(owner_id, ai_profile_id, usage_day, status);
 ''',
 );
+
+/// AC-12 second slice: owner-controlled per-(AI profile, friend account)
+/// grants. Revocation is recorded instead of deleting the historical row.
+const Migration imageGenerationFriendGrantsMigration = Migration(
+  507,
+  'image generation per-friend grants',
+  '''
+CREATE TABLE image_generation_friend_grants (
+  owner_id TEXT NOT NULL,
+  ai_profile_id TEXT NOT NULL,
+  friend_account_id TEXT NOT NULL,
+  granted_by TEXT NOT NULL,
+  granted_at TEXT NOT NULL,
+  revoked_by TEXT,
+  revoked_at TEXT,
+  PRIMARY KEY (owner_id, ai_profile_id, friend_account_id),
+  CHECK(
+    (revoked_by IS NULL AND revoked_at IS NULL)
+    OR (revoked_by IS NOT NULL AND revoked_at IS NOT NULL)
+  )
+);
+CREATE INDEX image_generation_friend_grants_active
+  ON image_generation_friend_grants(owner_id, ai_profile_id, friend_account_id)
+  WHERE revoked_at IS NULL;
+''',
+);

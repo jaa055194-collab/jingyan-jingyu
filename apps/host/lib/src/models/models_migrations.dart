@@ -23,4 +23,5 @@ CREATE TABLE providers (
   modelBindingParamsMigration,
   localModelConfigMigration,
   imageGenerationMigration,
+  imageGenerationFriendGrantsMigration,
 ];
