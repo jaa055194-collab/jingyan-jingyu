@@ -23,6 +23,7 @@ void main() {
       cipher: storage.cipher,
       clock: clock,
       urlGuard: UrlGuard(),
+      imageAttachments: null,
     );
   });
 
@@ -50,6 +51,7 @@ void main() {
       cipher: storage.cipher,
       clock: clock,
       urlGuard: UrlGuard(),
+      imageAttachments: null,
     );
 
     expect(() => composeModels(invalid), throwsA(isA<ArgumentError>()));
@@ -63,6 +65,7 @@ void main() {
       cipher: storage.cipher,
       clock: clock,
       urlGuard: UrlGuard(),
+      imageAttachments: null,
     );
 
     final composition = composeModels(configured);

@@ -89,6 +89,8 @@ void main() {
         )).map((r) => r['name']),
         [
           'audit_log',
+          'image_generation_settings',
+          'image_generations',
           'key_store',
           'local_model_configs',
           'model_binding_params',

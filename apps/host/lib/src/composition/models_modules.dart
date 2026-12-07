@@ -1,10 +1,13 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../models/budget_gate.dart';
+import '../models/image_generation.dart';
 import '../models/model_runtime.dart';
 import '../models/models_module.dart';
 import '../models/openai_chat_adapter.dart';
+import '../models/openai_image_adapter.dart';
 import '../models/stateless_owner_chat.dart';
+import '../security/guarded_http.dart';
 import '../security/process_http.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
@@ -17,6 +20,7 @@ typedef ModelsInputs = ({
   ColumnCipher cipher,
   Clock clock,
   UrlGuard urlGuard,
+  ImageAttachmentStore? imageAttachments,
 });
 
 typedef ModelsComposition = ({
@@ -51,6 +55,15 @@ ModelsComposition composeModels(ModelsInputs inputs) {
           executable: executable,
           workerPath: workerPath!,
         ).request;
+  // Images use the in-process guarded transport because image b64 responses can
+  // exceed the worker's fixed IPC output envelope; the key is already decrypted
+  // in this process for the provider registry and never appears in HTTP state.
+  final imageAdapter = OpenAiCompatibleImageAdapter(
+    GuardedHttpTransport(
+      timeout: const Duration(seconds: 60),
+      maxResponseBytes: 12 * 1024 * 1024,
+    ),
+  );
   return (
     runtime: runtime,
     statelessChat: runtime == null
@@ -70,6 +83,8 @@ ModelsComposition composeModels(ModelsInputs inputs) {
       cipher: inputs.cipher,
       urlGuard: inputs.urlGuard,
       clock: inputs.clock,
+      attachments: inputs.imageAttachments,
+      imageAdapter: imageAdapter,
     ),
   );
 }

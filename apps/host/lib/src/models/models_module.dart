@@ -9,8 +9,11 @@ import 'config_routes.dart';
 import 'budget_routes.dart';
 import 'usage_routes.dart';
 import 'usage_trend_routes.dart';
+import 'image_generation.dart';
+import 'image_generation_routes.dart';
 import 'model_runtime.dart';
 import 'openai_chat_adapter.dart';
+import 'openai_image_adapter.dart';
 import 'local_model_routes.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
@@ -28,6 +31,8 @@ class ModelsModule extends HostModule {
     required this.clock,
     this.runtime,
     this.providerDiscoveryRequest,
+    this.attachments,
+    this.imageAdapter,
   });
 
   final Database db;
@@ -36,6 +41,8 @@ class ModelsModule extends HostModule {
   final Clock clock;
   final ModelRuntime? runtime;
   final GuardedChatRequest? providerDiscoveryRequest;
+  final ImageAttachmentStore? attachments;
+  final OpenAiCompatibleImageAdapter? imageAdapter;
   late AuditLog _audit;
   AccountsDomain? _accounts;
 
@@ -94,6 +101,19 @@ class ModelsModule extends HostModule {
         accounts: accounts,
         audit: _audit,
       );
+      final imageAttachments = attachments;
+      if (imageAttachments != null) {
+        mountImageGenerationRoutes(
+          router,
+          db: db,
+          cipher: cipher,
+          urlGuard: urlGuard,
+          clock: clock,
+          attachments: imageAttachments,
+          adapter: imageAdapter,
+          audit: _audit,
+        );
+      }
     }
   }
 
@@ -113,8 +133,12 @@ class ModelsModule extends HostModule {
     final accounts = _accounts;
     final principal = request.principal;
     final header = request.headers['authorization'] ?? '';
-    final bearer = header.startsWith('Bearer ') ? header.substring(7).trim() : '';
-    final current = accounts == null ? null : await accounts.authenticate(bearer);
+    final bearer = header.startsWith('Bearer ')
+        ? header.substring(7).trim()
+        : '';
+    final current = accounts == null
+        ? null
+        : await accounts.authenticate(bearer);
     if (current == null ||
         current.accountId != principal?.accountId ||
         current.deviceId != principal?.deviceId) {
@@ -147,7 +171,9 @@ class ModelsModule extends HostModule {
     return HostResponse.fromResult(
       result,
       (ids) => {
-        'models': [for (final id in ids) {'id': id}],
+        'models': [
+          for (final id in ids) {'id': id},
+        ],
       },
     );
   }
@@ -193,9 +219,8 @@ class ModelsModule extends HostModule {
     return body;
   }
 
-  ProviderKind? _kind(Object? raw) => raw is String
-      ? ProviderKind.values.byName(raw)
-      : null;
+  ProviderKind? _kind(Object? raw) =>
+      raw is String ? ProviderKind.values.byName(raw) : null;
 
   Set<ProviderCapability> _capabilities(Object? raw) => (raw as List)
       .map((value) => ProviderCapability.values.byName(value as String))

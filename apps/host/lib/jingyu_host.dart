@@ -138,6 +138,13 @@ List<HostModule> defaultModules(
     cipher: platform.storage.cipher,
     clock: clock,
     urlGuard: platform.urlGuard,
+    imageAttachments: (
+      initiateUpload: conversation.attachments.initiateUpload,
+      uploadChunk: conversation.attachments.uploadChunk,
+      completeUpload: conversation.attachments.completeUpload,
+      abortUpload: conversation.attachments.abortUpload,
+      deleteAttachment: conversation.attachments.deleteAttachment,
+    ),
   ));
   final identity = composeIdentity((
     storage: platform.storage,

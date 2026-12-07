@@ -39,6 +39,7 @@ typedef ConversationInputs = ({
 
 typedef ConversationComposition = ({
   SqliteMessageStore messages,
+  AttachmentService attachments,
   BlindIndexService blindIndex,
   ConversationService conversations,
   PrivateConversations direct,
@@ -165,6 +166,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
   final journeys = WorldJourneyService(presence: presence, clock: clock);
   return (
     messages: messages,
+    attachments: attachments,
     blindIndex: blindIndex,
     conversations: conversations,
     direct: direct,

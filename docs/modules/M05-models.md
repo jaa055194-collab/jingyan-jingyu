@@ -54,3 +54,21 @@ abstract class BalanceProbe {
 - [ ] B-5 `chat.fast` 未配置时 `ModelGateway` 不调用 S2 模型。
 - [ ] AC-12 未绑定生图时 `/画图` 不可见；`daily_cap` 生效；`to_friends` 未授权时拒绝。
 - [ ] 语音 provider 故障时返回 `modelUnavailable`，不切换到其他语音 provider。
+
+## AC-12 首片（2026-12-07，非完整验收）
+
+Migration 506 与 `image_generation*` 路由提供宿主控制面首片：FR-59 默认开关持久化、
+未绑定/未开启时工具不可见、`to_friends` 保持硬关、`approval_required` 保持开启、
+每 AI 日上限、OpenAI-compatible Images b64 出站、PNG/JPEG 边界校验、生成记录
+加密请求载荷、审计只记 id/provider/status。生成图通过既有附件库以 owner 资产保存。
+
+明确缺口，不得据此勾选上方 AC-12：
+
+- `chat_unprompted`、`diary_illustration`、`moment_illustration`、
+  `sticker_generation`、`selfie_share`、`proactive_to_owner` 只有开关与默认值；
+  生产者、审批后的实际发图/发布、逐好友授权与 AI 主动发送未接线。
+- 统一收件箱尚无生图审批类型；现有 CR-09 礼物仍是既有的登记/审批状态机，
+  `generationVerified=false` 不因本片改变。
+- 按用户 2026-12-06 决定，生成前审核暂由响应生图模型提供商负责，不另加独立审核器；现有词面基线只证明明确提示词拒绝，真实提供商的审核能力与输出边界仍待验证。
+- Android/桌面 `/画图` 入口、生成图消息渲染、设置页与真机验收未做。
+- `daily_cap` 只在本片服务层按宿主 `currentDayKey` 计数；尚未接入 FR-58 预算。
