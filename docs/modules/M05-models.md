@@ -68,7 +68,7 @@ Migration 506/507 与 `image_generation*` 路由提供宿主控制面首片：FR
   `image_enabled` + 生图绑定 + 对应细开关开启时生成，`daily_cap` 对全部场景共用。
 - `ImageProducerService`（模块 `image_producers`，60s 心跳）按场景选择：自拍/贴纸/
   聊天主动图/主动发主人图经 `GeneratedImageDeliveryService.deliverToOwner` 以 AI 作者
-  写入主人私聊并标注「生成」；静默窗与全局停止直接跳过，不重试消耗额度。
+  写入主人私聊并标注「生成」；静默窗、全局停止与 L0 社交等级直接跳过，不重试消耗额度。
 - 日记/朋友圈场景只生成并进入 FR-56 统一收件箱的 `image_approval` 待审项；批准前
   不写日记配图、不发朋友圈。
 - 原图字节只经 owner 认证的
