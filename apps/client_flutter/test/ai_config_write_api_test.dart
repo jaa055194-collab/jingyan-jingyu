@@ -52,6 +52,7 @@ void main() {
     'key_mask': mask,
     'enabled': true,
     'capabilities': ['chat'],
+    'kind': 'cloud',
   };
 
   test(
@@ -81,6 +82,19 @@ void main() {
     },
   );
 
+  test('legacy provider response without kind remains accepted', () async {
+    final legacy = providerJson()..remove('kind');
+    responseJson = legacy;
+    final view = await api.createProvider(
+      name: 'P',
+      baseUrl: 'https://provider.example/v1',
+      apiKey: 'real-secret-key',
+      capabilities: {'chat'},
+    );
+    expect(view.id, 'prov-1');
+    expect(requests.single.$1, 'POST');
+  });
+
   test('provider response with api_key echo is rejected', () async {
     responseJson = {...providerJson(), 'api_key': 'leaked'};
     await expectLater(
@@ -92,6 +106,20 @@ void main() {
       ),
       throwsA(isA<FormatException>()),
     );
+  });
+
+  test('provider response with unknown transport kind is rejected', () async {
+    responseJson = {...providerJson(), 'kind': 'proxy'};
+    await expectLater(
+      api.createProvider(
+        name: 'P',
+        baseUrl: 'https://provider.example/v1',
+        apiKey: 'k',
+        capabilities: {'chat'},
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(requests, hasLength(1));
   });
 
   test(

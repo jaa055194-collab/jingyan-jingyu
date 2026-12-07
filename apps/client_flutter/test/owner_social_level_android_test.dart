@@ -315,6 +315,22 @@ void main() {
   );
 
   testWidgets(
+    'a missing AI does not claim that the host lacks social-level support',
+    (tester) async {
+      final fixture = _SectionFixture();
+      fixture.host.reply = () async => throw const HostRequestException(
+        Failure(FailureCode.notFound, _privateDetail),
+      );
+      await fixture.pump(tester);
+      await _tap(tester, 'read');
+      expect(find.textContaining('未找到该 AI 的配置，或宿主拒绝了请求'), findsOneWidget);
+      expect(find.textContaining('宿主不支持此设置'), findsNothing);
+      expect(find.textContaining(_privateDetail), findsNothing);
+      _expectProblemIcon(find.textContaining('未找到该 AI 的配置'));
+    },
+  );
+
+  testWidgets(
     'an explicit authentication refusal clears controls without notifying saved',
     (tester) async {
       final fixture = _SectionFixture();

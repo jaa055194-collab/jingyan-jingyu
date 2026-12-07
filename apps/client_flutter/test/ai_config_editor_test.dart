@@ -203,6 +203,24 @@ void main() {
     expect(find.textContaining('****abcd'), findsOneWidget);
     // The obscured field is cleared and the raw key is never rendered as text.
     expect(find.textContaining('super-secret-key'), findsNothing);
+    await _to(tester, const Key('binding-provider'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('binding-provider')))
+          .controller!
+          .text,
+      'prov-1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('binding-model')),
+      'deepseek-chat',
+    );
+    await _to(tester, const Key('binding-save'));
+    await tester.tap(find.byKey(const Key('binding-save')));
+    await tester.pumpAndSettle();
+    expect(writer.calls, ['createProvider', 'setChatBinding']);
+    expect(writer.last['providerId'], 'prov-1');
+    expect(writer.last['model'], 'deepseek-chat');
   });
 
   testWidgets('persona initialize sends three nonempty layers', (tester) async {

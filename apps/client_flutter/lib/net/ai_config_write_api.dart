@@ -38,8 +38,8 @@ class ProviderConfigView {
   };
 
   factory ProviderConfigView.fromJson(Object? value) {
-    if (value is! Map) throw const FormatException();
-    const fields = {
+    if (value is! Map) throw const FormatException('Provider 响应无效');
+    const requiredFields = {
       'id',
       'name',
       'base_url',
@@ -47,9 +47,11 @@ class ProviderConfigView {
       'enabled',
       'capabilities',
     };
-    if (value.length != fields.length ||
-        value.keys.any((key) => !fields.contains(key))) {
-      throw const FormatException();
+    const allFields = {...requiredFields, 'kind'};
+    final hasKind = value.containsKey('kind');
+    if (value.length != (hasKind ? allFields.length : requiredFields.length) ||
+        value.keys.any((key) => !allFields.contains(key))) {
+      throw const FormatException('Provider 响应无效');
     }
     final id = value['id'];
     final name = value['name'];
@@ -57,6 +59,7 @@ class ProviderConfigView {
     final keyMask = value['key_mask'];
     final enabled = value['enabled'];
     final capabilities = value['capabilities'];
+    final kind = hasKind ? value['kind'] : 'cloud';
     if (id is! String ||
         name is! String ||
         baseUrl is! String ||
@@ -65,8 +68,10 @@ class ProviderConfigView {
         capabilities is! List ||
         capabilities.any(
           (cap) => cap is! String || !knownCapabilities.contains(cap),
-        )) {
-      throw const FormatException();
+        ) ||
+        kind is! String ||
+        !const {'cloud', 'local'}.contains(kind)) {
+      throw const FormatException('Provider 响应无效');
     }
     validateId(id, kind: 'provider');
     return ProviderConfigView(

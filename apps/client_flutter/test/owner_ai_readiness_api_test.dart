@@ -55,6 +55,7 @@ Map<String, Object?> _provider() => {
   'key_mask': '****abcd',
   'enabled': true,
   'capabilities': ['chat', 'chatFast'],
+  'kind': 'cloud',
 };
 
 // Substitute only the transport failure boundary; target-stage failures still
@@ -197,6 +198,12 @@ void main() {
       },
     );
   }
+  test('legacy provider metadata without kind remains present', () async {
+    payload = _provider()..remove('kind');
+    final result = await api.readProvider(identity, 'provider');
+    expect(result.status, ConfigurationReadStatus.configurationPresent);
+    expect(result.value!.id, 'provider');
+  });
   test('host-valid multiline persona and unicode key suffix/http metadata remain valid', () async {
     payload = {
       ..._persona(),
@@ -443,6 +450,7 @@ void main() {
         'capabilities': ['chat', 'chat'],
       },
       {..._provider(), 'enabled': 1},
+      {..._provider(), 'kind': 'proxy'},
       {..._provider(), 'base_url': 'https://user:private-secret@example.test'},
     ]) {
       payload = value;

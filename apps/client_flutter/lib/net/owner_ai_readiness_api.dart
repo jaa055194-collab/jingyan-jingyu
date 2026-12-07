@@ -296,14 +296,16 @@ class OwnerAiReadinessApi {
         ),
         retryAuthentication: retryAuthentication,
       );
-      _exact(json, const {
-        'id',
-        'name',
-        'base_url',
-        'key_mask',
-        'enabled',
-        'capabilities',
-      });
+      _exact(
+        json,
+        const {'id', 'name', 'base_url', 'key_mask', 'enabled', 'capabilities'},
+        optional: const {'kind'},
+      );
+      final kind = json['kind'];
+      if (json.containsKey('kind') &&
+          (kind is! String || !const {'cloud', 'local'}.contains(kind))) {
+        _bad();
+      }
       final name = json['name'],
           url = json['base_url'],
           mask = json['key_mask'],
@@ -428,8 +430,14 @@ class OwnerAiReadinessApi {
     return value.cast<String, Object?>();
   }
 
-  static void _exact(Map<String, Object?> map, Set<String> keys) {
-    if (map.length != keys.length || map.keys.any((k) => !keys.contains(k))) {
+  static void _exact(
+    Map<String, Object?> map,
+    Set<String> keys, {
+    Set<String> optional = const {},
+  }) {
+    final allowed = {...keys, ...optional};
+    if (map.length != keys.length + optional.where(map.containsKey).length ||
+        map.keys.any((key) => !allowed.contains(key))) {
       _bad();
     }
   }

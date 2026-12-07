@@ -63,8 +63,8 @@ test('DOCX XLSX and PPTX generate real in-memory previews on the mobile page', a
   });
 });
 
-async function installDocumentBridge(page) {
-  await page.addInitScript(() => {
+async function installDocumentBridge(page, { rejectDocuments = false } = {}) {
+  await page.addInitScript(({ rejectDocuments }) => {
     const listeners = new Set();
     window.__documentBridgeCalls = [];
     window.JingyuPluginBridge = {
@@ -74,6 +74,14 @@ async function installDocumentBridge(page) {
         const message = JSON.parse(raw);
         window.__documentBridgeCalls.push(message);
         if (message.id === undefined) return;
+        if (rejectDocuments && (message.method === 'document.save' || message.method === 'document.present')) {
+          const response = {
+            jsonrpc: '2.0', id: message.id,
+            error: { code: 'internalError', message: 'synthetic document failure' },
+          };
+          for (const listener of listeners) listener({ data: JSON.stringify(response) });
+          return;
+        }
         let result = null;
         if (message.method === 'host.getInfo') {
           result = { bundleId: 'jingyu.work_modes', pluginId: 'jingyu.work_modes.main', platform: 'android', apiVersion: 1 };
@@ -84,7 +92,7 @@ async function installDocumentBridge(page) {
         for (const listener of listeners) listener({ data: JSON.stringify(response) });
       },
     };
-  });
+  }, { rejectDocuments });
 }
 
 test('host document bridge saves bytes and presents a bounded local preview', async () => {
@@ -109,6 +117,41 @@ test('host document bridge saves bytes and presents a bounded local preview', as
     assert.ok(present.params.previewLines.includes('项目汇报'));
     assert.ok(present.params.dataBase64.length > 100);
     assert.ok(await page.evaluate(() => window.__documentBridgeCalls.some((call) => call.method === 'ui.close')));
+  } finally {
+    await browser.close();
+  }
+});
+
+test('document failures stay actionable and payloads respect host bounds', async () => {
+  const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await installDocumentBridge(page, { rejectDocuments: true });
+    await page.goto(pathToFileURL(bundle).href);
+    await page.getByRole('button', { name: '工作模式', exact: true }).click();
+    await page.locator('#docx-title').fill(`报告:${'长'.repeat(300)}`);
+    await page.locator('#docx-body').fill(
+      Array.from({ length: 201 }, (_, index) => `内容 ${index + 1}`).join('\n'),
+    );
+    await page.locator('#generate-docx').click();
+    await page.locator('#save-document').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#save-document').disabled);
+
+    await page.locator('#save-document').click();
+    await page.waitForFunction(() => window.__documentBridgeCalls.some((call) => call.method === 'document.save'));
+    const save = await page.evaluate(() => window.__documentBridgeCalls.find((call) => call.method === 'document.save'));
+    assert.doesNotMatch(save.params.name, /[:\u007F]/u);
+    await page.waitForFunction(() => document.querySelector('#engine-status').textContent.match(/文档保存失败/));
+    assert.doesNotMatch(await page.locator('#engine-status').textContent(), /宿主不支持/);
+
+    await page.locator('#present-document').click();
+    await page.waitForFunction(() => window.__documentBridgeCalls.some((call) => call.method === 'document.present'));
+    const present = await page.evaluate(() => window.__documentBridgeCalls.find((call) => call.method === 'document.present'));
+    assert.equal(present.params.previewLines.length, 200);
+    assert.ok(present.params.previewTitle.length <= 256);
+    assert.ok(present.params.previewLines.join('\n').length <= 16000);
+    await page.waitForFunction(() => document.querySelector('#engine-status').textContent.match(/会话预览失败/));
+    assert.doesNotMatch(await page.locator('#engine-status').textContent(), /宿主不支持/);
   } finally {
     await browser.close();
   }

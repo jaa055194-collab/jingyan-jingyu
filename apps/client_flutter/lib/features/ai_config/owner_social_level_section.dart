@@ -150,7 +150,8 @@ class _OwnerSocialLevelSectionState extends State<OwnerSocialLevelSection> {
       switch (problem) {
         OwnerSocialLevelProblem.authenticationRequired =>
           '登录状态已失效。请重新连接宿主，再读取社交等级。',
-        OwnerSocialLevelProblem.refused => '宿主不支持此设置，或当前账号无法访问。请检查后重新读取。',
+        OwnerSocialLevelProblem.refused =>
+          '未找到该 AI 的配置，或宿主拒绝了请求。请刷新“我的 AI”后重试。',
         OwnerSocialLevelProblem.unavailable => '无法确认宿主的社交等级。请手动重新读取。',
         OwnerSocialLevelProblem.unknown => '保存结果未知，可能已保存。请重新读取，不会自动重试。',
       };
