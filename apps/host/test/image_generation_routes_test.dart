@@ -15,11 +15,15 @@ import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/binding_matrix.dart';
 import 'package:jingyu_host/src/models/binding_migrations.dart';
+import 'package:jingyu_host/src/models/budget_configuration.dart';
+import 'package:jingyu_host/src/models/budget_timezone_migration.dart';
 import 'package:jingyu_host/src/models/image_generation.dart';
 import 'package:jingyu_host/src/models/image_generation_routes.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
 import 'package:jingyu_host/src/models/openai_image_adapter.dart';
 import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/models/usage_meter.dart';
+import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
 import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
@@ -63,6 +67,7 @@ void main() {
   late AiId foreignAi;
   late String token;
   late String otherToken;
+  late String ownerId;
   late ProviderRegistry providers;
   late BindingMatrix bindings;
   late OpenAiCompatibleImageAdapter adapter;
@@ -95,6 +100,8 @@ void main() {
         ...accountsMigrations,
         ...messagesMigrations,
         ...modelsMigrations,
+        ...usageMigrations,
+        budgetTimezoneMigration,
         aiIdentityMigration,
         bindingMigration,
       ],
@@ -109,6 +116,7 @@ void main() {
       displayName: 'Owner',
       password: passwordValue,
     )).value;
+    ownerId = owner.value;
     token = (await accounts.login(
       owner,
       passwordValue,
@@ -529,4 +537,50 @@ void main() {
     }
     expect(calls, 0);
   });
+
+  test(
+    'FR-58 exhaustion returns a sanitized budget error without fallback',
+    () async {
+      await bind();
+      final settingsPath = Routes.aiImageGenerationSettings.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      await call('PUT', settingsPath, body: {'image_enabled': true});
+      final configured =
+          await BudgetConfiguration.forOwner(
+            ownerId: ownerId,
+            db: db,
+            clock: const SystemClock(),
+          ).configure(
+            ai,
+            UsageBudget(
+              dailyTokens: 0,
+              layerLimits: {for (final layer in BudgetLayer.values) layer: 0},
+              capabilityLimits: {
+                for (final capability in ProviderCapability.values)
+                  capability: 0,
+              },
+            ),
+            offsetMinutes: 0,
+          );
+      expect(configured.isOk, isTrue, reason: '${configured.failureOrNull}');
+
+      final response = await call(
+        'POST',
+        Routes.aiImageGenerations.replaceFirst('{aiId}', ai.value),
+        body: {'requestId': 'budget-http', 'prompt': 'safe blue whale'},
+      );
+      expect(response.status, 429);
+      expect(response.json, {'error': 'budget_exhausted'});
+      expect(calls, 0);
+      expect(await db.query('SELECT * FROM usage_ledger'), isEmpty);
+      expect(
+        (await db.query(
+          "SELECT status FROM image_generations WHERE request_id='budget-http'",
+        )).single['status'],
+        'failed',
+      );
+    },
+  );
 }
