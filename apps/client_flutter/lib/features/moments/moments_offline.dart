@@ -15,6 +15,8 @@
 ///   与话题，不存好友/他人数据，也不写明文文件。
 library;
 
+import 'dart:typed_data';
+
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
@@ -115,17 +117,16 @@ class OfflineMomentsRepository {
   }
 
   /// 读取信息流；回调 shape 与 [MomentsScreen] 的 `MomentsFeedLoader` 一致。
-  Future<MomentFeed> loadFeed({
-    int? afterSeq,
-    int limit = 20,
-    String? topic,
-  }) => _serial(() => _loadFeed(afterSeq: afterSeq, limit: limit, topic: topic));
+  Future<MomentFeed> loadFeed({int? afterSeq, int limit = 20, String? topic}) =>
+      _serial(() => _loadFeed(afterSeq: afterSeq, limit: limit, topic: topic));
 
   Future<Moment> create({
     required String text,
     required MomentVisibility visibility,
     List<String> topics = const [],
-  }) => _serial(() => _create(text: text, visibility: visibility, topics: topics));
+  }) => _serial(
+    () => _create(text: text, visibility: visibility, topics: topics),
+  );
 
   Future<void> deleteMoment(String momentId) =>
       _serial(() => _delete(momentId));
@@ -181,6 +182,19 @@ class OfflineMomentsRepository {
     if (_api == null) return null;
     if (!_isOnline()) return null;
     return _api();
+  }
+
+  /// AC-12 生成配图字节：只在在线时读取宿主有界图片；离线/未连接诚实失败，
+  /// 由朋友圈页面显示占位，不使用本地缓存伪造图片。
+  Future<Uint8List> readAttachmentBytes(String momentId) async {
+    final api = _currentApi();
+    if (api == null) {
+      throw const Failure(
+        FailureCode.unavailable,
+        'Moment image needs the host connection',
+      );
+    }
+    return (await api.readAttachment(momentId)).bytes;
   }
 
   static bool _isTransient(FailureCode code) =>
@@ -384,9 +398,7 @@ class OfflineMomentsRepository {
         // 在线成功：缓存服务端行（仅本人），返回宿主回执。
         if (moment.authorId == _ownerId) {
           var next = <_CachedMoment>[..._moments];
-          final existing = next.indexWhere(
-            (row) => row.serverId == moment.id,
-          );
+          final existing = next.indexWhere((row) => row.serverId == moment.id);
           final cached = _CachedMoment.fromMoment(moment, localId: localId);
           if (existing >= 0) {
             next[existing] = cached;
@@ -688,7 +700,9 @@ class OfflineMomentsRepository {
     ]..sort((a, b) => a.seq.compareTo(b.seq));
     final overflow = synced.length - offlineMomentsMaxCached;
     if (overflow <= 0) return List.unmodifiable(rows);
-    final dropped = <String>{for (var i = 0; i < overflow; i++) synced[i].localId};
+    final dropped = <String>{
+      for (var i = 0; i < overflow; i++) synced[i].localId,
+    };
     return List.unmodifiable([
       for (final row in rows)
         if (!dropped.contains(row.localId)) row,

@@ -17,7 +17,9 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
 import 'package:jingyu_host/src/accounts/password_hasher.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/database.dart';
+import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
@@ -141,41 +143,137 @@ void main() {
     )).value.accessToken;
   }
 
-  test('migration 612 is applied once and a restart does not rerun it', () async {
-    expect(await db.schemaVersion(), greaterThanOrEqualTo(612));
-    await host.shutdown();
-    final restarted = await buildHost(
-      config: HostConfig(dataDir: directory.path),
-      clock: clock,
-    );
-    addTearDown(restarted.shutdown);
-    final restartedDb = restarted.registry.services.get<Database>();
-    expect(await restartedDb.schemaVersion(), greaterThanOrEqualTo(612));
-    final rows = await restartedDb.query(
-      'SELECT version FROM schema_migrations WHERE version = 612',
-    );
-    expect(rows.length, 1);
-  });
+  test(
+    'AC-12 companion migrations are applied and image approval is decided via inbox',
+    () async {
+      expect(await db.schemaVersion(), greaterThanOrEqualTo(621));
+      for (final version in [620, 621]) {
+        final rows = await db.query(
+          'SELECT version FROM schema_migrations WHERE version = ?',
+          [version],
+        );
+        expect(rows, hasLength(1), reason: 'migration $version');
+      }
+      final approvals = ImageApprovalService(
+        database: db,
+        cipher: host.registry.services.get<ColumnCipher>(),
+        clock: clock,
+        writeAudit: SqliteAuditLog.recordInTransaction,
+        applier:
+            (
+              tx, {
+              required ownerAccountId,
+              required aiAccountId,
+              required generationId,
+              required scene,
+              required targetKind,
+              String? targetId,
+              required payload,
+            }) async => const Ok<void>(null),
+      );
+      final created = await approvals.create(
+        ownerAccountId: ownerId,
+        aiAccountId: ownerAiId,
+        generationId: 'gen-route-approval',
+        scene: 'moment_illustration',
+        targetKind: 'moment',
+        targetId: null,
+        title: '她想发一条带配图的朋友圈',
+        detail: '她画了一张傍晚的插画',
+        payload: const {
+          'text': '她画了一张傍晚的插画',
+          'visibility': 'friends',
+          'topics': <String>[],
+          'attachmentId': 'att-route-approval',
+        },
+      );
+      expect(created.isOk, isTrue, reason: '${created.failureOrNull}');
+      final approvalId = created.value;
+      final inboxPath = aiPath(Routes.aiProposalInbox, ownerAiId);
+      final inbox = await expectOk(
+        await call('GET', inboxPath, token: ownerToken),
+      );
+      final item = (inbox['items']! as List).single as Map<String, Object?>;
+      expect(item['type'], 'image_approval');
+      expect(item['itemId'], 'image_approval:$approvalId');
+      expect((item['metadata']! as Map)['generationId'], 'gen-route-approval');
+      expect((item['metadata']! as Map)['attachmentId'], 'att-route-approval');
+      final itemPath = aiPath(Routes.aiProposalInboxItem, ownerAiId)
+          .replaceFirst(
+            '{itemId}',
+            Uri.encodeComponent('image_approval:$approvalId'),
+          );
+      final approved = await expectOk(
+        await call(
+          'POST',
+          itemPath,
+          token: ownerToken,
+          body: {'decision': 'reject'},
+        ),
+      );
+      expect(approved, {
+        'id': approvalId,
+        'status': 'rejected',
+        'applied': false,
+      });
+      expect(
+        (await call(
+          'POST',
+          itemPath,
+          token: ownerToken,
+          body: {'decision': 'reject'},
+        )).status,
+        409,
+      );
+      final stored = (await db.query(
+        'SELECT title, detail, payload FROM companion_image_approvals WHERE id = ?',
+        [approvalId],
+      )).single;
+      expect(stored['title'], startsWith('v1:'));
+      expect(stored['detail'], startsWith('v1:'));
+      expect(stored['payload'], startsWith('v1:'));
+    },
+  );
+
+  test(
+    'migration 612 is applied once and a restart does not rerun it',
+    () async {
+      expect(await db.schemaVersion(), greaterThanOrEqualTo(612));
+      await host.shutdown();
+      final restarted = await buildHost(
+        config: HostConfig(dataDir: directory.path),
+        clock: clock,
+      );
+      addTearDown(restarted.shutdown);
+      final restartedDb = restarted.registry.services.get<Database>();
+      expect(await restartedDb.schemaVersion(), greaterThanOrEqualTo(612));
+      final rows = await restartedDb.query(
+        'SELECT version FROM schema_migrations WHERE version = 612',
+      );
+      expect(rows.length, 1);
+    },
+  );
 
   test('about-me: auth, empty state, save, encryption at rest, history and '
       'rollback', () async {
     final aboutMe = aiPath(Routes.aiAboutMe, ownerAiId);
     expect((await call('GET', aboutMe)).status, 401);
+    expect((await call('GET', aboutMe, token: ownerToken)).status, 200);
     expect(
-      (await call('GET', aboutMe, token: ownerToken)).status,
-      200,
-    );
-    expect(
-      (await call('GET', aiPath(Routes.aiAboutMe, 'missing-ai'),
-              token: ownerToken))
-          .status,
+      (await call(
+        'GET',
+        aiPath(Routes.aiAboutMe, 'missing-ai'),
+        token: ownerToken,
+      )).status,
       404,
     );
     // Cross-owner AI is answered as 404, never as a different owner's data.
     expect(
-      (await call('GET', aiPath(Routes.aiAboutMe, otherAiId),
-              token: ownerToken))
-          .status,
+      (await call(
+        'GET',
+        aiPath(Routes.aiAboutMe, otherAiId),
+        token: ownerToken,
+      )).status,
       404,
     );
 
@@ -223,7 +321,11 @@ void main() {
         break;
       }
     }
-    expect(found, isFalse, reason: 'taboos must not appear in plaintext on disk');
+    expect(
+      found,
+      isFalse,
+      reason: 'taboos must not appear in plaintext on disk',
+    );
 
     // Optimistic concurrency: stale expected revision is a conflict.
     expect(
@@ -235,8 +337,7 @@ void main() {
           'profile': {'likes': '咖啡'},
           'expectedRevision': 0,
         },
-      ))
-          .status,
+      )).status,
       409,
     );
     final updated = await expectOk(
@@ -276,7 +377,10 @@ void main() {
     final rolledHistory = await expectOk(
       await call('GET', '$aboutMe/history', token: ownerToken),
     );
-    expect(((rolledHistory['items']! as List).first as Map)['actor'], 'rollback');
+    expect(
+      ((rolledHistory['items']! as List).first as Map)['actor'],
+      'rollback',
+    );
 
     // Strict body validation.
     expect(
@@ -287,8 +391,7 @@ void main() {
         body: {
           'profile': {'unknownField': 'x'},
         },
-      ))
-          .status,
+      )).status,
       400,
     );
     expect(
@@ -299,8 +402,7 @@ void main() {
         body: {
           'profile': {'timezoneOffsetMinutes': 5000},
         },
-      ))
-          .status,
+      )).status,
       400,
     );
   });
@@ -349,17 +451,17 @@ void main() {
     final approved = await expectOk(
       await call(
         'POST',
-        aiPath(Routes.aiProposalInboxItem, ownerAiId)
-            .replaceFirst('{itemId}', Uri.encodeComponent('about_me:$proposalId')),
+        aiPath(
+          Routes.aiProposalInboxItem,
+          ownerAiId,
+        ).replaceFirst('{itemId}', Uri.encodeComponent('about_me:$proposalId')),
         token: ownerToken,
         body: {'decision': 'approve'},
       ),
     );
     expect(approved['status'], 'approved');
     expect(approved['applied'], true);
-    final after = await expectOk(
-      await call('GET', aboutMe, token: ownerToken),
-    );
+    final after = await expectOk(await call('GET', aboutMe, token: ownerToken));
     expect((after['profile']! as Map)['addressTerm'], '宝贝');
     final history = await expectOk(
       await call('GET', '$aboutMe/history', token: ownerToken),
@@ -370,12 +472,13 @@ void main() {
     expect(
       (await call(
         'POST',
-        aiPath(Routes.aiProposalInboxItem, ownerAiId)
-            .replaceFirst('{itemId}', Uri.encodeComponent('about_me:$proposalId')),
+        aiPath(
+          Routes.aiProposalInboxItem,
+          ownerAiId,
+        ).replaceFirst('{itemId}', Uri.encodeComponent('about_me:$proposalId')),
         token: ownerToken,
         body: {'decision': 'reject'},
-      ))
-          .status,
+      )).status,
       409,
     );
 
@@ -404,14 +507,13 @@ void main() {
     expect(
       (await call(
         'POST',
-        aiPath(Routes.aiProposalInboxItem, ownerAiId).replaceFirst(
-          '{itemId}',
-          Uri.encodeComponent('about_me:$secondId'),
-        ),
+        aiPath(
+          Routes.aiProposalInboxItem,
+          ownerAiId,
+        ).replaceFirst('{itemId}', Uri.encodeComponent('about_me:$secondId')),
         token: ownerToken,
         body: {'decision': 'approve'},
-      ))
-          .status,
+      )).status,
       409,
     );
   });
@@ -420,13 +522,8 @@ void main() {
       'never fabricates content', () async {
     final diary = aiPath(Routes.aiDiary, ownerAiId);
     expect((await call('GET', diary)).status, 401);
-    expect(
-      (await call('GET', diary, token: ownerToken)).status,
-      200,
-    );
-    final empty = await expectOk(
-      await call('GET', diary, token: ownerToken),
-    );
+    expect((await call('GET', diary, token: ownerToken)).status, 200);
+    final empty = await expectOk(await call('GET', diary, token: ownerToken));
     expect(empty['items'], isEmpty);
     final generate = await call(
       'POST',
@@ -435,9 +532,7 @@ void main() {
       body: {'utcOffsetMinutes': 480},
     );
     expect(generate.status, 503);
-    final after = await expectOk(
-      await call('GET', diary, token: ownerToken),
-    );
+    final after = await expectOk(await call('GET', diary, token: ownerToken));
     expect(after['items'], isEmpty);
   });
 
@@ -480,8 +575,9 @@ void main() {
     final remindersPath = aiPath(Routes.aiCommitmentReminders, ownerAiId);
     // Nothing due at 2026-11-29T02:00Z.
     expect(
-      ((await expectOk(await call('GET', remindersPath, token: ownerToken)))[
-              'items']!
+      ((await expectOk(
+            await call('GET', remindersPath, token: ownerToken),
+          ))['items']!
           as List),
       isEmpty,
     );
@@ -503,8 +599,9 @@ void main() {
     );
     expect(acked['acknowledged'], true);
     expect(
-      ((await expectOk(await call('GET', remindersPath, token: ownerToken)))[
-              'items']!
+      ((await expectOk(
+            await call('GET', remindersPath, token: ownerToken),
+          ))['items']!
           as List),
       isEmpty,
     );
@@ -524,8 +621,10 @@ void main() {
     final completed = await expectOk(
       await call(
         'PATCH',
-        aiPath(Routes.aiCommitment, ownerAiId)
-            .replaceFirst('{commitmentId}', Uri.encodeComponent(commitmentId)),
+        aiPath(
+          Routes.aiCommitment,
+          ownerAiId,
+        ).replaceFirst('{commitmentId}', Uri.encodeComponent(commitmentId)),
         token: ownerToken,
         body: {'status': 'completed'},
       ),
@@ -535,19 +634,22 @@ void main() {
     expect(
       (await call(
         'PATCH',
-        aiPath(Routes.aiCommitment, ownerAiId)
-            .replaceFirst('{commitmentId}', Uri.encodeComponent(commitmentId)),
+        aiPath(
+          Routes.aiCommitment,
+          ownerAiId,
+        ).replaceFirst('{commitmentId}', Uri.encodeComponent(commitmentId)),
         token: ownerToken,
         body: {'status': 'cancelled'},
-      ))
-          .status,
+      )).status,
       409,
     );
     // Cross-owner AI: answered as not found.
     expect(
-      (await call('GET', aiPath(Routes.aiCommitments, otherAiId),
-              token: ownerToken))
-          .status,
+      (await call(
+        'GET',
+        aiPath(Routes.aiCommitments, otherAiId),
+        token: ownerToken,
+      )).status,
       404,
     );
   });
@@ -578,14 +680,20 @@ void main() {
 
     // Candidates do not appear as confirmed schedules.
     final list = await expectOk(
-      await call('GET', aiPath(Routes.aiCommitments, ownerAiId),
-          token: ownerToken),
+      await call(
+        'GET',
+        aiPath(Routes.aiCommitments, ownerAiId),
+        token: ownerToken,
+      ),
     );
     expect(((list['items']! as List).single as Map)['status'], 'candidate');
 
     final inbox = await expectOk(
-      await call('GET', aiPath(Routes.aiProposalInbox, ownerAiId),
-          token: ownerToken),
+      await call(
+        'GET',
+        aiPath(Routes.aiProposalInbox, ownerAiId),
+        token: ownerToken,
+      ),
     );
     final item = (inbox['items']! as List).single as Map<String, Object?>;
     expect(item['type'], 'commitment_candidate');
@@ -604,8 +712,11 @@ void main() {
     );
     expect((approved['commitment']! as Map)['status'], 'confirmed');
     final after = await expectOk(
-      await call('GET', aiPath(Routes.aiCommitments, ownerAiId),
-          token: ownerToken),
+      await call(
+        'GET',
+        aiPath(Routes.aiCommitments, ownerAiId),
+        token: ownerToken,
+      ),
     );
     expect(((after['items']! as List).single as Map)['status'], 'confirmed');
     final reminderRows = await db.query(
@@ -627,8 +738,7 @@ void main() {
           'utcOffsetMinutes': 480,
           'evidenceLevel': 'i_made_this_up',
         },
-      ))
-          .status,
+      )).status,
       400,
     );
   });
@@ -650,46 +760,60 @@ void main() {
     );
     final id = (candidate['commitment']! as Map)['id']! as String;
     final inboxPath = aiPath(Routes.aiProposalInbox, ownerAiId);
-    final itemPath = aiPath(Routes.aiProposalInboxItem, ownerAiId).replaceFirst(
-      '{itemId}',
-      Uri.encodeComponent('commitment_candidate:$id'),
-    );
+    final itemPath = aiPath(
+      Routes.aiProposalInboxItem,
+      ownerAiId,
+    ).replaceFirst('{itemId}', Uri.encodeComponent('commitment_candidate:$id'));
     expect(
-      (await call('POST', itemPath, token: ownerToken,
-              body: {'decision': 'maybe'}))
-          .status,
+      (await call(
+        'POST',
+        itemPath,
+        token: ownerToken,
+        body: {'decision': 'maybe'},
+      )).status,
       400,
     );
     expect(
       (await call(
         'POST',
-        aiPath(Routes.aiProposalInboxItem, ownerAiId).replaceFirst(
-          '{itemId}',
-          Uri.encodeComponent('no_such_type:x'),
-        ),
+        aiPath(
+          Routes.aiProposalInboxItem,
+          ownerAiId,
+        ).replaceFirst('{itemId}', Uri.encodeComponent('no_such_type:x')),
         token: ownerToken,
         body: {'decision': 'approve'},
-      ))
-          .status,
+      )).status,
       400,
     );
     expect(
-      (await call('POST', itemPath, token: otherToken,
-              body: {'decision': 'approve'}))
-          .status,
+      (await call(
+        'POST',
+        itemPath,
+        token: otherToken,
+        body: {'decision': 'approve'},
+      )).status,
       404,
     );
     final rejected = await expectOk(
-      await call('POST', itemPath, token: ownerToken,
-          body: {'decision': 'reject'}),
+      await call(
+        'POST',
+        itemPath,
+        token: ownerToken,
+        body: {'decision': 'reject'},
+      ),
     );
     expect(rejected['status'], 'cancelled');
     final after = await expectOk(
-      await call('GET', aiPath(Routes.aiCommitments, ownerAiId),
-          token: ownerToken),
+      await call(
+        'GET',
+        aiPath(Routes.aiCommitments, ownerAiId),
+        token: ownerToken,
+      ),
     );
     expect(((after['items']! as List).single as Map)['status'], 'cancelled');
-    final mode = await expectOk(await call('GET', inboxPath, token: ownerToken));
+    final mode = await expectOk(
+      await call('GET', inboxPath, token: ownerToken),
+    );
     expect((mode['items']! as List), isEmpty);
   });
 
@@ -711,8 +835,11 @@ void main() {
     clock.advance(const Duration(days: 8));
     await relogin();
     final inbox = await expectOk(
-      await call('GET', aiPath(Routes.aiProposalInbox, ownerAiId),
-          token: ownerToken),
+      await call(
+        'GET',
+        aiPath(Routes.aiProposalInbox, ownerAiId),
+        token: ownerToken,
+      ),
     );
     expect((inbox['items']! as List), isEmpty);
     final row = (await db.query(

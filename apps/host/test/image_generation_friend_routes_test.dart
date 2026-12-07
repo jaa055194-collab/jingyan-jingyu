@@ -67,6 +67,14 @@ void main() {
       deleteAttachment:
           ({required String ownerAccountId, required String attachmentId}) =>
               unusedVoid(),
+      readImageBytes:
+          ({
+            required String ownerAccountId,
+            required String attachmentId,
+          }) async => err<({String mime, List<int> bytes})>(
+            FailureCode.internal,
+            'unused',
+          ),
     );
   }
 

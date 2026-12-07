@@ -1,5 +1,7 @@
 library;
 
+export 'generated_image_attachment.dart' show GeneratedImageAttachment;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -7,6 +9,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'generated_image_attachment.dart';
 
 /// 一条动态的可见范围。服务端是唯一判定方；客户端只原样回传用户选择。
 enum MomentVisibility {
@@ -41,6 +44,9 @@ class Moment {
     required this.likeCount,
     required this.commentCount,
     required this.likedByMe,
+    this.attachmentId,
+    this.generated = false,
+    this.generatedLabel,
   });
 
   final String id;
@@ -54,6 +60,9 @@ class Moment {
   final int likeCount;
   final int commentCount;
   final bool likedByMe;
+  final String? attachmentId;
+  final bool generated;
+  final String? generatedLabel;
 
   static const int maxTextLength = 2000;
   static const int maxTopics = 5;
@@ -73,16 +82,28 @@ class Moment {
       'likeCount',
       'commentCount',
       'likedByMe',
+      'attachmentId',
+      'generated',
+      'generatedLabel',
     });
     final text = _string(map['text']);
     final visibility = MomentVisibility.tryParse(_string(map['visibility']));
     final topics = _topics(map['topics']);
     final createdAt = _utc(map['createdAt']);
     final likedByMe = map['likedByMe'];
+    final attachmentId = map['attachmentId'];
+    final generated = map['generated'];
+    final generatedLabel = map['generatedLabel'];
     if (text.trim().isEmpty ||
         text.length > maxTextLength ||
         visibility == null ||
-        likedByMe is! bool) {
+        likedByMe is! bool ||
+        (attachmentId != null && attachmentId is! String) ||
+        generated is! bool ||
+        (generatedLabel != null && generatedLabel is! String) ||
+        (generated
+            ? attachmentId == null || generatedLabel == null
+            : generatedLabel != null)) {
       throw const FormatException();
     }
     return Moment(
@@ -97,24 +118,36 @@ class Moment {
       likeCount: _nonNegativeInt(map['likeCount']),
       commentCount: _nonNegativeInt(map['commentCount']),
       likedByMe: likedByMe,
+      attachmentId: attachmentId == null ? null : _id(attachmentId),
+      generated: generated,
+      generatedLabel: generatedLabel as String?,
     );
   }
 
   /// 仅用于把宿主回执（点赞数/已赞）应用到本地行，不改变服务端权威状态。
-  Moment copyWith({int? likeCount, int? commentCount, bool? likedByMe}) =>
-      Moment(
-        id: id,
-        authorId: authorId,
-        authorName: authorName,
-        visibility: visibility,
-        text: text,
-        topics: topics,
-        seq: seq,
-        createdAt: createdAt,
-        likeCount: likeCount ?? this.likeCount,
-        commentCount: commentCount ?? this.commentCount,
-        likedByMe: likedByMe ?? this.likedByMe,
-      );
+  Moment copyWith({
+    int? likeCount,
+    int? commentCount,
+    bool? likedByMe,
+    String? attachmentId,
+    bool? generated,
+    String? generatedLabel,
+  }) => Moment(
+    id: id,
+    authorId: authorId,
+    authorName: authorName,
+    visibility: visibility,
+    text: text,
+    topics: topics,
+    seq: seq,
+    createdAt: createdAt,
+    likeCount: likeCount ?? this.likeCount,
+    commentCount: commentCount ?? this.commentCount,
+    likedByMe: likedByMe ?? this.likedByMe,
+    attachmentId: attachmentId ?? this.attachmentId,
+    generated: generated ?? this.generated,
+    generatedLabel: generatedLabel ?? this.generatedLabel,
+  );
 }
 
 /// 一条评论。评论继承其动态的可见性，客户端不缓存也不推断权限。
@@ -255,12 +288,12 @@ class MomentsApi {
   }
 
   /// 发布一条动态。
-///
-/// [clientMomentId] 是离线队列重放时的幂等键：非空时随请求体发送，宿主按
-/// 「作者 + key」去重并原样返回既有动态；为空时保持旧请求体（不含该字段）。
-/// 旧版宿主对未知 body 字段严格拒绝（400），因此该字段只在需要幂等时出现，
-/// 且客户端遇到 `invalidArgument` 时按永久失败保留待同步行、不静默丢弃。
-Future<Moment> create({
+  ///
+  /// [clientMomentId] 是离线队列重放时的幂等键：非空时随请求体发送，宿主按
+  /// 「作者 + key」去重并原样返回既有动态；为空时保持旧请求体（不含该字段）。
+  /// 旧版宿主对未知 body 字段严格拒绝（400），因此该字段只在需要幂等时出现，
+  /// 且客户端遇到 `invalidArgument` 时按永久失败保留待同步行、不静默丢弃。
+  Future<Moment> create({
     required String text,
     required MomentVisibility visibility,
     List<String> topics = const [],
@@ -302,6 +335,17 @@ Future<Moment> create({
         retryAuthentication: false,
       );
       return Moment.fromJson(json);
+    });
+  }
+
+  Future<GeneratedImageAttachment> readAttachment(String momentId) async {
+    final path = _momentPath(Routes.momentAttachment, momentId);
+    return _guard('动态图片响应无效', () async {
+      final json = await connection.getBoundedJson(
+        path,
+        maxResponseBytes: GeneratedImageAttachment.maxResponseBytes,
+      );
+      return GeneratedImageAttachment.fromJson(json);
     });
   }
 

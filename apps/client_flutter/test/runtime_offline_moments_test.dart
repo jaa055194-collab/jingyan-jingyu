@@ -14,7 +14,6 @@ import 'support/offline_phase_fixture.dart';
 const _owner = 'alice';
 const _friend = 'bob';
 
-
 /// Counts read-aloud playback attempts. The offline phase must not reach any
 /// audio path; an overridden counter is the cheapest honest witness in a
 /// headless test (the native channel fake never plays sound either).
@@ -61,6 +60,9 @@ Map<String, Object?> _momentJson({
   'likeCount': 0,
   'commentCount': 0,
   'likedByMe': false,
+  'attachmentId': null,
+  'generated': false,
+  'generatedLabel': null,
 };
 
 /// Synthetic host for the moments phase. It can be switched offline without
@@ -194,74 +196,75 @@ void main() {
     'offline moments show only the cached own rows and replay once',
     timeout: const Timeout(Duration(minutes: 2)),
     () async {
-    final host = await _MomentsHost.start();
-    final first = _CountingRuntime();
-    try {
-      await _openAndRefresh(first);
-      expect(first.authenticated, isTrue);
-      expect(first.online, isTrue);
-      expect(first.offlineMoments, isNotNull);
+      final host = await _MomentsHost.start();
+      final first = _CountingRuntime();
+      try {
+        await _openAndRefresh(first);
+        expect(first.authenticated, isTrue);
+        expect(first.online, isTrue);
+        expect(first.offlineMoments, isNotNull);
 
-      // One online read seeds the encrypted cache with the owner's rows only.
-      final onlineFeed = await first.offlineMoments!.loadFeed();
-      expect(
-        onlineFeed.moments.map((moment) => moment.authorId),
-        [_owner, _friend],
-      );
-      final cached = jsonEncode(await first.storage.read());
-      expect(cached, contains('本人动态'));
-      expect(cached, isNot(contains('好友动态')));
-      expect(cached, isNot(contains(_friend)));
-    } finally {
-      first.dispose();
-    }
+        // One online read seeds the encrypted cache with the owner's rows only.
+        final onlineFeed = await first.offlineMoments!.loadFeed();
+        expect(onlineFeed.moments.map((moment) => moment.authorId), [
+          _owner,
+          _friend,
+        ]);
+        final cached = jsonEncode(await first.storage.read());
+        expect(cached, contains('本人动态'));
+        expect(cached, isNot(contains('好友动态')));
+        expect(cached, isNot(contains(_friend)));
+      } finally {
+        first.dispose();
+      }
 
-    // The host is unreachable, but the device snapshot still has the account
-    // and the encrypted moments cache.
-    host.online = false;
-    final second = _CountingRuntime();
-    try {
-      await _openAndRefresh(second);
-      expect(second.authenticated, isTrue);
-      expect(second.online, isFalse);
-      expect(second.offlineMoments, isNotNull);
-      final offlineFeed = await second.offlineMoments!.loadFeed();
-      expect(offlineFeed.moments, hasLength(1));
-      expect(offlineFeed.moments.single.authorId, _owner);
-      expect(offlineFeed.moments.single.text, '本人动态');
-      expect(second.offlineMoments!.offline, isTrue);
-      expect(second.offlineMoments!.cachedAt, isNotNull);
+      // The host is unreachable, but the device snapshot still has the account
+      // and the encrypted moments cache.
+      host.online = false;
+      final second = _CountingRuntime();
+      try {
+        await _openAndRefresh(second);
+        expect(second.authenticated, isTrue);
+        expect(second.online, isFalse);
+        expect(second.offlineMoments, isNotNull);
+        final offlineFeed = await second.offlineMoments!.loadFeed();
+        expect(offlineFeed.moments, hasLength(1));
+        expect(offlineFeed.moments.single.authorId, _owner);
+        expect(offlineFeed.moments.single.text, '本人动态');
+        expect(second.offlineMoments!.offline, isTrue);
+        expect(second.offlineMoments!.cachedAt, isNotNull);
 
-      // Publishing offline is a complete local operation with a pending row.
-      final pending = await second.offlineMoments!.create(
-        text: '离线发布',
-        visibility: MomentVisibility.self,
-      );
-      expect(pending.text, '离线发布');
-      expect(second.offlineMoments!.pendingCount, 1);
-      expect(second.offlineMoments!.isPending(pending.id), isTrue);
-      expect(pending.authorId, _owner);
-      expect(second.error, isNull);
-      expect(host.posts, isEmpty);
+        // Publishing offline is a complete local operation with a pending row.
+        final pending = await second.offlineMoments!.create(
+          text: '离线发布',
+          visibility: MomentVisibility.self,
+        );
+        expect(pending.text, '离线发布');
+        expect(second.offlineMoments!.pendingCount, 1);
+        expect(second.offlineMoments!.isPending(pending.id), isTrue);
+        expect(pending.authorId, _owner);
+        expect(second.error, isNull);
+        expect(host.posts, isEmpty);
 
-      // Reconnecting replays the queue exactly once with the client id.
-      host.online = true;
-      await second.refreshConversations();
-      expect(second.online, isTrue);
-      expect(host.posts, hasLength(1));
-      expect(host.posts.single['clientMomentId'], pending.id);
-      expect(host.posts.single['text'], '离线发布');
-      expect(second.offlineMoments!.pendingCount, 0);
-      expect(second.offlineMoments!.isPending(pending.id), isFalse);
+        // Reconnecting replays the queue exactly once with the client id.
+        host.online = true;
+        await second.refreshConversations();
+        expect(second.online, isTrue);
+        expect(host.posts, hasLength(1));
+        expect(host.posts.single['clientMomentId'], pending.id);
+        expect(host.posts.single['text'], '离线发布');
+        expect(second.offlineMoments!.pendingCount, 0);
+        expect(second.offlineMoments!.isPending(pending.id), isFalse);
 
-      // A repeated refresh must not replay the already acknowledged write.
-      await second.refreshConversations();
-      expect(host.posts, hasLength(1));
-      expect(second.voiceCalls, 0, reason: 'offline phase must stay silent');
-    } finally {
-      second.dispose();
-    }
-  });
+        // A repeated refresh must not replay the already acknowledged write.
+        await second.refreshConversations();
+        expect(host.posts, hasLength(1));
+        expect(second.voiceCalls, 0, reason: 'offline phase must stay silent');
+      } finally {
+        second.dispose();
+      }
+    },
+  );
 
   test(
     'moments cache is account scoped and absent without a session',

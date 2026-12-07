@@ -1,21 +1,24 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
 import '../../net/companion_api.dart';
 import '../../ui/ui.dart';
+import '../moments/generated_image_view.dart';
 import 'companion_common.dart';
 
 /// FR-56「统一提议收件箱」页面。
 ///
-/// 聚合关于我档案提议、日记分享、约定候选三类待决事项（人格 P0、pending 记忆、
-/// 朋友圈/生图审批等其它子域的待决项尚未接入，页面如实说明）。未批准不生效，
-/// 过期自动失效；每条决定独立提交，不自动重试。
+/// 聚合关于我档案提议、日记分享、约定候选、便利贴与生图审批待决事项。
+/// 未批准不生效，过期自动失效；每条决定独立提交，不自动重试。
 class ProposalInboxScreen extends StatefulWidget {
   const ProposalInboxScreen({
     super.key,
     this.api,
     this.aiAccountId,
     this.aiDisplayName,
+    this.loadImage,
     this.sessionContext,
     this.sessionChanges,
   });
@@ -23,6 +26,7 @@ class ProposalInboxScreen extends StatefulWidget {
   final CompanionApi? api;
   final String? aiAccountId;
   final String? aiDisplayName;
+  final Future<Uint8List> Function(String generationId)? loadImage;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
 
@@ -91,7 +95,10 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
   Future<void> _load() async {
     final api = widget.api;
     final aiId = widget.aiAccountId;
-    if (api == null || aiId == null || !mounted || _loading ||
+    if (api == null ||
+        aiId == null ||
+        !mounted ||
+        _loading ||
         !_sessionMatches) {
       return;
     }
@@ -120,7 +127,11 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
   Future<void> _decide(InboxItem item, String decision) async {
     final api = widget.api;
     final aiId = widget.aiAccountId;
-    if (api == null || aiId == null || _busy || _fromCache || !_sessionMatches) {
+    if (api == null ||
+        aiId == null ||
+        _busy ||
+        _fromCache ||
+        !_sessionMatches) {
       return;
     }
     setState(() => _busy = true);
@@ -139,6 +150,15 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<Uint8List> _loadImage(String generationId) async {
+    final injected = widget.loadImage;
+    if (injected != null) return injected(generationId);
+    final api = widget.api;
+    final aiId = widget.aiAccountId;
+    if (api == null || aiId == null) throw StateError('inbox api unavailable');
+    return (await api.readDiaryIllustration(aiId, generationId)).bytes;
   }
 
   @override
@@ -163,7 +183,9 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: JySpace.md),
-          child: _sessionMatches ? _body(context, bound) : _sessionInvalidBody(),
+          child: _sessionMatches
+              ? _body(context, bound)
+              : _sessionInvalidBody(),
         ),
       ),
     );
@@ -222,7 +244,7 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
           if (_fromCache) CompanionOfflineBanner(cachedAt: _cachedAt),
           const CompanionHint(
             '她的所有「需要你决定」事项会集中到这里；未批准不生效，过期自动失效并留审计。'
-            '人格 P0 提议、pending 记忆、朋友圈/生图审批等其它子域尚未接入。',
+            '人格 P0 提议与 pending 记忆等其它子域尚未接入。',
           ),
           if (_notice != null)
             Padding(
@@ -243,7 +265,8 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
               '档案 ${snapshot.counts[InboxItemType.aboutMe] ?? 0} · '
               '日记 ${snapshot.counts[InboxItemType.diaryShare] ?? 0} · '
               '候选约定 ${snapshot.counts[InboxItemType.commitmentCandidate] ?? 0} · '
-              '便利贴 ${snapshot.counts[InboxItemType.stickyCandidate] ?? 0}',
+              '便利贴 ${snapshot.counts[InboxItemType.stickyCandidate] ?? 0} · '
+              '生图 ${snapshot.counts[InboxItemType.imageApproval] ?? 0}',
               key: const Key('inbox-counts'),
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
@@ -295,6 +318,29 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
                                 _detailLabel(item),
                                 style: text.bodyMedium?.copyWith(
                                   color: palette.text2,
+                                ),
+                              ),
+                            ),
+                          if (item.imageGenerationId != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: JySpace.sm),
+                              child: SizedBox(
+                                height: 120,
+                                child: Ac12GeneratedImage(
+                                  boxKey: Key('inbox-image-box-${item.itemId}'),
+                                  loadingKey: Key(
+                                    'inbox-image-loading-${item.itemId}',
+                                  ),
+                                  imageKey: Key(
+                                    'inbox-image-preview-${item.itemId}',
+                                  ),
+                                  errorKey: Key(
+                                    'inbox-image-error-${item.itemId}',
+                                  ),
+                                  identity: item.imageGenerationId,
+                                  semanticLabel: '宿主生成的审批预览图片',
+                                  load: () =>
+                                      _loadImage(item.imageGenerationId!),
                                 ),
                               ),
                             ),
@@ -366,6 +412,7 @@ class _ProposalInboxScreenState extends State<ProposalInboxScreen> {
     InboxItemType.diaryShare => '让她给我看',
     InboxItemType.commitmentCandidate => '确认约定',
     InboxItemType.stickyCandidate => '确认便利贴',
+    InboxItemType.imageApproval => '同意生图',
   };
 }
 
@@ -382,6 +429,7 @@ class _InboxTypePill extends StatelessWidget {
       InboxItemType.diaryShare => '日记分享',
       InboxItemType.commitmentCandidate => '约定候选',
       InboxItemType.stickyCandidate => '便利贴候选',
+      InboxItemType.imageApproval => '生图审批',
     };
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -394,9 +442,8 @@ class _InboxTypePill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: palette.onEmberSoft,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: palette.onEmberSoft),
       ),
     );
   }

@@ -100,11 +100,12 @@ void main() {
     )).value;
     final aiResult = await accounts
         .scope(session.accessToken)
-        .then((scope) async => (await scope.value.accounts.createAi(
-              operator: AccountId.parse(ownerId),
-              displayName: '小鲸',
-            ))
-            .value);
+        .then(
+          (scope) async => (await scope.value.accounts.createAi(
+            operator: AccountId.parse(ownerId),
+            displayName: '小鲸',
+          )).value,
+        );
     aiId = aiResult.value;
     final profile = await aboutMe.save(
       ownerAccountId: ownerId,
@@ -123,10 +124,7 @@ void main() {
       'inbox; duplicate generation is idempotent', () async {
     final writer = _FakeWriter((_) => Ok(_longDiary()));
     final diary = await newDiary(writer);
-    final today = currentDayKey(
-      clock,
-      utcOffset: const Duration(minutes: 480),
-    );
+    final today = currentDayKey(clock, utcOffset: const Duration(minutes: 480));
     final generated = await diary.generateForDay(
       ownerAccountId: ownerId,
       aiAccountId: aiId,
@@ -138,6 +136,10 @@ void main() {
     expect(entry['status'], 'written');
     expect(entry['visible'], false);
     expect(entry['content'], isNull, reason: '私密日记不回正文');
+    expect(entry['attachmentId'], isNull);
+    expect(entry['generationId'], isNull);
+    expect(entry['generated'], isFalse);
+    expect(entry['generatedLabel'], isNull);
     expect(writer.calls.length, 1);
 
     final list = (await diary.list(
@@ -194,14 +196,114 @@ void main() {
     expect(writer.calls.length, 1);
   });
 
+  test(
+    'diary illustration is attached once with ownership checks and audit',
+    () async {
+      final writer = _FakeWriter((_) => Ok(_longDiary()));
+      final diary = await newDiary(writer);
+      final today = currentDayKey(
+        clock,
+        utcOffset: const Duration(minutes: 480),
+      );
+      final generated = await diary.generateForDay(
+        ownerAccountId: ownerId,
+        aiAccountId: aiId,
+        diaryDay: today,
+        utcOffsetMinutes: 480,
+      );
+      final entry = generated.value['entry']! as Map<String, Object?>;
+      final entryId = entry['id']! as String;
+      Future<void> attachment(String id, String owner) => db.execute(
+        'INSERT INTO attachments('
+        'id,owner_account_id,conversation_id,kind,mime,size,sha256,rel_path,'
+        'width,height,duration_ms,extracted_text,extraction_status,created_at'
+        ') VALUES(?,?,NULL,?,?,1,?,?,NULL,NULL,NULL,NULL,?,?)',
+        [
+          id,
+          owner,
+          'image',
+          'image/png',
+          'b' * 64,
+          '$owner/$id',
+          'unsupported',
+          clock.now().toUtc().toIso8601String(),
+        ],
+      );
+      await attachment('att-diary', ownerId);
+      await db.execute(
+        'INSERT INTO account '
+        '(id,display_name,kind,is_admin,disabled,password_hash,failed_passwords,locked_until) '
+        "VALUES('other-owner','Other','human',0,0,'hash',0,0)",
+      );
+      await attachment('att-other', 'other-owner');
+      final attached = await db.transaction(
+        (tx) => diary.attachIllustrationInTransaction(
+          tx,
+          ownerAccountId: ownerId,
+          aiAccountId: aiId,
+          entryId: entryId,
+          generationId: 'gen-diary',
+          attachmentId: 'att-diary',
+        ),
+      );
+      expect(attached.isOk, isTrue, reason: '${attached.failureOrNull}');
+      final read = await diary.read(
+        ownerAccountId: ownerId,
+        aiAccountId: aiId,
+        entryId: entryId,
+      );
+      final illustrated = read.value['entry']! as Map<String, Object?>;
+      expect(illustrated['attachmentId'], 'att-diary');
+      expect(illustrated['generationId'], 'gen-diary');
+      expect(illustrated['generated'], isTrue);
+      expect(illustrated['generatedLabel'], '生成');
+      expect(illustrated['visible'], isFalse, reason: '配图不改变日记分享审批');
+      final stored = (await db.query(
+        'SELECT attachment_id,generation_id FROM companion_diary_entries WHERE id=?',
+        [entryId],
+      )).single;
+      expect(stored, {
+        'attachment_id': 'att-diary',
+        'generation_id': 'gen-diary',
+      });
+      expect(
+        (await db.transaction(
+          (tx) => diary.attachIllustrationInTransaction(
+            tx,
+            ownerAccountId: ownerId,
+            aiAccountId: aiId,
+            entryId: entryId,
+            generationId: 'gen-diary-2',
+            attachmentId: 'att-diary',
+          ),
+        )).failureOrNull?.code,
+        FailureCode.conflict,
+      );
+      expect(
+        (await db.transaction(
+          (tx) => diary.attachIllustrationInTransaction(
+            tx,
+            ownerAccountId: 'other-owner',
+            aiAccountId: aiId,
+            entryId: entryId,
+            generationId: 'gen-other',
+            attachmentId: 'att-other',
+          ),
+        )).failureOrNull?.code,
+        FailureCode.notFound,
+      );
+      final audits = await db.query(
+        "SELECT action FROM audit_log WHERE action='diary.illustration'",
+      );
+      expect(audits, hasLength(1));
+    },
+  );
+
   test('no-material day records skipped_reason without inventing a diary '
       '(AC-07)', () async {
     final writer = _FakeWriter((_) => const Ok('SKIP'));
     final diary = await newDiary(writer);
-    final today = currentDayKey(
-      clock,
-      utcOffset: const Duration(minutes: 480),
-    );
+    final today = currentDayKey(clock, utcOffset: const Duration(minutes: 480));
     final generated = await diary.generateForDay(
       ownerAccountId: ownerId,
       aiAccountId: aiId,
@@ -228,10 +330,7 @@ void main() {
       (_) => err(FailureCode.budgetExhausted, 'B0 exhausted'),
     );
     final diary = await newDiary(exhausted);
-    final today = currentDayKey(
-      clock,
-      utcOffset: const Duration(minutes: 480),
-    );
+    final today = currentDayKey(clock, utcOffset: const Duration(minutes: 480));
     final generated = await diary.generateForDay(
       ownerAccountId: ownerId,
       aiAccountId: aiId,
@@ -266,86 +365,93 @@ void main() {
     );
   });
 
-  test('timer writes after 23:30 and backfills at most one missing day', () async {
-    final writer = _FakeWriter((_) => Ok(_longDiary()));
-    final diary = await newDiary(writer);
+  test(
+    'timer writes after 23:30 and backfills at most one missing day',
+    () async {
+      final writer = _FakeWriter((_) => Ok(_longDiary()));
+      final diary = await newDiary(writer);
 
-    // 10:00 开机：只补昨天 1 天，不补更早，也不提前写今天。
-    await diary.tick();
-    expect(writer.calls, ['2026-11-28']);
-    var days = await db.query(
-      'SELECT diary_day FROM companion_diary_entries ORDER BY diary_day',
-    );
-    expect([for (final row in days) row['diary_day']], ['2026-11-28']);
+      // 10:00 开机：只补昨天 1 天，不补更早，也不提前写今天。
+      await diary.tick();
+      expect(writer.calls, ['2026-11-28']);
+      var days = await db.query(
+        'SELECT diary_day FROM companion_diary_entries ORDER BY diary_day',
+      );
+      expect([for (final row in days) row['diary_day']], ['2026-11-28']);
 
-    // 再 tick 不会重复补写。
-    await diary.tick();
-    expect(writer.calls.length, 1);
+      // 再 tick 不会重复补写。
+      await diary.tick();
+      expect(writer.calls.length, 1);
 
-    // 当天 23:40：写当天，不补。
-    clock.set(DateTime.utc(2026, 11, 29, 15, 40));
-    await diary.tick();
-    expect(writer.calls.last, '2026-11-29');
-    expect(writer.calls.length, 2);
+      // 当天 23:40：写当天，不补。
+      clock.set(DateTime.utc(2026, 11, 29, 15, 40));
+      await diary.tick();
+      expect(writer.calls.last, '2026-11-29');
+      expect(writer.calls.length, 2);
 
-    // 停机 3 天后 10:00 开机：最多补 1 天（12-01），更早的 11-30 不补。
-    clock.set(DateTime.utc(2026, 12, 2, 2));
-    await diary.tick();
-    expect(writer.calls.last, '2026-12-01');
-    expect(writer.calls.length, 3);
-    days = await db.query(
-      'SELECT diary_day FROM companion_diary_entries ORDER BY diary_day',
-    );
-    final recorded = [for (final row in days) row['diary_day']];
-    expect(recorded, contains('2026-12-01'));
-    expect(recorded, isNot(contains('2026-11-30')));
-    expect(recorded, isNot(contains('2026-12-02')));
-  });
+      // 停机 3 天后 10:00 开机：最多补 1 天（12-01），更早的 11-30 不补。
+      clock.set(DateTime.utc(2026, 12, 2, 2));
+      await diary.tick();
+      expect(writer.calls.last, '2026-12-01');
+      expect(writer.calls.length, 3);
+      days = await db.query(
+        'SELECT diary_day FROM companion_diary_entries ORDER BY diary_day',
+      );
+      final recorded = [for (final row in days) row['diary_day']];
+      expect(recorded, contains('2026-12-01'));
+      expect(recorded, isNot(contains('2026-11-30')));
+      expect(recorded, isNot(contains('2026-12-02')));
+    },
+  );
 
-  test('timer is inert without a configured writer (no fabricated entries)',
-      () async {
-    final inert = DiaryService(
-      database: db,
-      cipher: cipher,
-      clock: clock,
-      writeAudit: SqliteAuditLog.recordInTransaction,
-    );
-    await inert.tick();
-    final rows = await db.query('SELECT id FROM companion_diary_entries');
-    expect(rows, isEmpty);
-  });
+  test(
+    'timer is inert without a configured writer (no fabricated entries)',
+    () async {
+      final inert = DiaryService(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+        writeAudit: SqliteAuditLog.recordInTransaction,
+      );
+      await inert.tick();
+      final rows = await db.query('SELECT id FROM companion_diary_entries');
+      expect(rows, isEmpty);
+    },
+  );
 
-  test('one writer result cannot be fetched as plaintext from the disk file',
-      () async {
-    final marker = '这是只能存在于加密列里的日记正文-4b8e';
-    final writer = _FakeWriter((_) => Ok('$marker${_longDiary()}'));
-    final diary = await newDiary(writer);
-    final today = currentDayKey(
-      clock,
-      utcOffset: const Duration(minutes: 480),
-    );
-    await diary.generateForDay(
-      ownerAccountId: ownerId,
-      aiAccountId: aiId,
-      diaryDay: today,
-      utcOffsetMinutes: 480,
-    );
-    final bytes = File('${directory.path}/host.sqlite').readAsBytesSync();
-    final needle = utf8.encode(marker);
-    var found = false;
-    for (var i = 0; i + needle.length <= bytes.length; i++) {
-      var match = true;
-      for (var j = 0; j < needle.length; j++) {
-        if (bytes[i + j] != needle[j]) {
-          match = false;
+  test(
+    'one writer result cannot be fetched as plaintext from the disk file',
+    () async {
+      final marker = '这是只能存在于加密列里的日记正文-4b8e';
+      final writer = _FakeWriter((_) => Ok('$marker${_longDiary()}'));
+      final diary = await newDiary(writer);
+      final today = currentDayKey(
+        clock,
+        utcOffset: const Duration(minutes: 480),
+      );
+      await diary.generateForDay(
+        ownerAccountId: ownerId,
+        aiAccountId: aiId,
+        diaryDay: today,
+        utcOffsetMinutes: 480,
+      );
+      final bytes = File('${directory.path}/host.sqlite').readAsBytesSync();
+      final needle = utf8.encode(marker);
+      var found = false;
+      for (var i = 0; i + needle.length <= bytes.length; i++) {
+        var match = true;
+        for (var j = 0; j < needle.length; j++) {
+          if (bytes[i + j] != needle[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          found = true;
           break;
         }
       }
-      if (match) {
-        found = true;
-        break;
-      }
-    }
-    expect(found, isFalse);
-  });
+      expect(found, isFalse);
+    },
+  );
 }

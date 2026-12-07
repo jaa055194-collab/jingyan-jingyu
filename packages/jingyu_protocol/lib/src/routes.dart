@@ -332,6 +332,10 @@ abstract final class Routes {
   /// exact canonical direct conversation with one actively granted friend.
   static const String aiImageGenerationDelivery =
       '$prefix/ai-profiles/{aiId}/image-generations/{generationId}/delivery';
+
+  /// Owner-only bytes of one completed generation's original owner asset.
+  static const String aiImageGenerationAttachment =
+      '$prefix/ai-profiles/{aiId}/image-generations/{generationId}/attachment';
   static const String aiUsage = '$prefix/ai-profiles/{aiId}/usage';
   static const String aiUsageTrend = '$prefix/ai-profiles/{aiId}/usage/trend';
 
@@ -550,6 +554,10 @@ abstract final class Routes {
   /// 单条评论：DELETE 仅评论本人可删。
   static const String momentComment =
       '$prefix/moments/{momentId}/comments/{commentId}';
+
+  /// 动态配图：GET 返回可见动态所带的一张有界光栅图片；不可见/非图片 404。
+  static const String momentAttachment =
+      '$prefix/moments/{momentId}/attachment';
 
   // ---- CR-06 共同目标（每日习惯打卡，仅追加）----
 

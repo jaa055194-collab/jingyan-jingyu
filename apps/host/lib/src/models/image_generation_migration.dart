@@ -70,3 +70,14 @@ CREATE INDEX image_generation_friend_grants_active
   WHERE revoked_at IS NULL;
 ''',
 );
+
+/// AC-12 生产者场景：历史行仍归属于用户主动请求，新行只能使用合约中的七种
+/// 场景。日限仍按 owner/AI/usage_day 统计，不为生产者另开额度。
+const Migration imageGenerationSceneMigration = Migration(
+  508,
+  'image generation producer scene',
+  '''
+ALTER TABLE image_generations ADD COLUMN scene TEXT NOT NULL DEFAULT 'user_request'
+ CHECK(scene IN ('user_request','chat_unprompted','proactive_to_owner','selfie_share','sticker_generation','diary_illustration','moment_illustration'));
+''',
+);

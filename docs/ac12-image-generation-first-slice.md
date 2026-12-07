@@ -50,7 +50,19 @@
 统一收件箱审批，gift 投递，用户导出 506/507，真实 provider/设备验收；
 任何套件通过不等于 AC-12 主链验收。
 
-## 剩余验收证据
+## AC-12 producer/diary/moment slice（2026-12-07，本票）
 
-真机、真实生图厂商及其审核能力、AI 主动/日记/朋友圈/礼物投递、统一收件箱、
-Android/桌面 UI Before/After 均未完成。任何套件通过数都不等于 AC-12 验收通过。
+- Migration 508：`image_generations.scene`；`ImageGenerationService.generate(scene:)`
+  对六类生产者场景分别按细开关 + 绑定 + `image_enabled` 门控，`daily_cap` 共用。
+- `ImageProducerService`/`ImageProducerModule`（60s）：自拍/贴纸/聊天主动图/主动发
+  主人图 → `deliverToOwner`（AI 作者、canonical 生成标注）；日记/朋友圈 → 只创建
+  `image_approval` 待审项，不直接落产物；静默窗与全局停止直接跳过。
+- `ImageApprovalService` + 收件箱 `image_approval`：approve 在同一事务写日记配图或
+  发布 AI 生成朋友圈；reject/expire 不产生产物；moment 的 AI 附件复制在事务外准备。
+- Migration 312 为动态加图与生成标注；`GET /moments/{momentId}/attachment` 先校验
+  可见性再读作者名下有界图片。Migration 620/621 承载日记配图与审批表。
+- 客户端：朋友圈/日记显示配图与「生成」标注，收件箱可预览并批准/拒绝生图待审项。
+
+仍不做：真实 provider 输出/审核能力、真机验收、FR-58 预算联动、生成台账导出、
+CR-09 礼物的生成来源标记。任何套件通过数都不等于 AC-12 验收通过。
+

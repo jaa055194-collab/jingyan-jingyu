@@ -16,6 +16,7 @@ import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/binding_matrix.dart';
 import 'package:jingyu_host/src/models/binding_migrations.dart';
 import 'package:jingyu_host/src/models/image_generation.dart';
+import 'package:jingyu_host/src/models/image_generation_migration.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
 import 'package:jingyu_host/src/models/openai_image_adapter.dart';
 import 'package:jingyu_host/src/models/provider_registry.dart';
@@ -32,6 +33,12 @@ ImageAttachmentStore attachmentStore(AttachmentService service) => (
   completeUpload: service.completeUpload,
   abortUpload: service.abortUpload,
   deleteAttachment: service.deleteAttachment,
+  readImageBytes:
+      ({required String ownerAccountId, required String attachmentId}) async =>
+          (await service.readOwnImageContent(
+            ownerAccountId: ownerAccountId,
+            attachmentId: attachmentId,
+          )).map((content) => (mime: content.mime, bytes: content.bytes)),
 );
 
 void main() {
@@ -402,6 +409,7 @@ void main() {
       expect(view['status'], 'completed');
       expect(view['generated'], isTrue);
       expect(view['generatedLabel'], '生成');
+      expect(view['scene'], 'user_request');
       expect(view['providerId'], isNotEmpty);
       expect(view['model'], 'image-model');
       final attachmentId = view['attachmentId'] as String;
@@ -517,6 +525,7 @@ void main() {
         completeUpload: real.completeUpload,
         abortUpload: real.abortUpload,
         deleteAttachment: real.deleteAttachment,
+        readImageBytes: real.readImageBytes,
       );
       final faultyService = ImageGenerationService.forOwner(
         ownerId: owner,
@@ -664,4 +673,168 @@ void main() {
       expect(calls, 0);
     },
   );
+
+  test('migration 508 installs the constrained scene column', () async {
+    expect(imageGenerationSceneMigration.version, 508);
+    expect(
+      modelsMigrations.where((migration) => migration.version == 508),
+      hasLength(1),
+    );
+    final columns = await db.query('PRAGMA table_info(image_generations)');
+    final scene = columns.singleWhere((column) => column['name'] == 'scene');
+    expect(scene['notnull'], 1);
+    expect(scene['dflt_value'], "'user_request'");
+  });
+
+  test('every scene has its own begin gate and persisted wire name', () async {
+    await bind();
+    await service.updateSettings(
+      ai,
+      imageEnabled: true,
+      onUserRequest: false,
+      chatUnprompted: false,
+      diaryIllustration: false,
+      momentIllustration: false,
+      stickerGeneration: false,
+      selfieShare: false,
+      proactiveToOwner: false,
+      dailyCap: 100,
+    );
+
+    Future<void> setScene(ImageGenerationScene scene, bool enabled) async {
+      late Future<Result<ImageGenerationSettings>> update;
+      switch (scene) {
+        case ImageGenerationScene.userRequest:
+          update = service.updateSettings(ai, onUserRequest: enabled);
+        case ImageGenerationScene.chatUnprompted:
+          update = service.updateSettings(ai, chatUnprompted: enabled);
+        case ImageGenerationScene.proactiveToOwner:
+          update = service.updateSettings(ai, proactiveToOwner: enabled);
+        case ImageGenerationScene.selfieShare:
+          update = service.updateSettings(ai, selfieShare: enabled);
+        case ImageGenerationScene.stickerGeneration:
+          update = service.updateSettings(ai, stickerGeneration: enabled);
+        case ImageGenerationScene.diaryIllustration:
+          update = service.updateSettings(ai, diaryIllustration: enabled);
+        case ImageGenerationScene.momentIllustration:
+          update = service.updateSettings(ai, momentIllustration: enabled);
+      }
+      final result = await update;
+      expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+    }
+
+    for (final scene in ImageGenerationScene.values) {
+      final denied = await service.generate(
+        ai,
+        scene: scene,
+        requestId: 'scene-denied-${scene.wireName}',
+        prompt: 'safe blue whale',
+      );
+      expect(
+        denied.failureOrNull?.code,
+        FailureCode.notFound,
+        reason: scene.wireName,
+      );
+
+      await setScene(scene, true);
+      final settings = await service.settings(ai);
+      expect(
+        settings.value.generateImageVisible,
+        scene == ImageGenerationScene.userRequest,
+        reason: 'generate_image_visible 只能跟随用户请求开关',
+      );
+      final generated = await service.generate(
+        ai,
+        scene: scene,
+        requestId: 'scene-ok-${scene.wireName}',
+        prompt: 'safe blue whale',
+      );
+      expect(
+        generated.isOk,
+        isTrue,
+        reason: '${scene.wireName}: ${generated.failureOrNull}',
+      );
+      expect(generated.value.scene, scene);
+      expect(generated.value.toJson()['scene'], scene.wireName);
+      await setScene(scene, false);
+    }
+    expect(calls, ImageGenerationScene.values.length);
+  });
+
+  test('the daily cap is shared across producer scenes', () async {
+    await bind();
+    await service.updateSettings(
+      ai,
+      imageEnabled: true,
+      selfieShare: true,
+      chatUnprompted: true,
+      dailyCap: 1,
+    );
+    final first = await service.generate(
+      ai,
+      scene: ImageGenerationScene.selfieShare,
+      requestId: 'scene-cap-selfie',
+      prompt: 'safe blue whale',
+    );
+    expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+    final second = await service.generate(
+      ai,
+      scene: ImageGenerationScene.chatUnprompted,
+      requestId: 'scene-cap-chat',
+      prompt: 'safe blue whale',
+    );
+    expect(second.failureOrNull?.code, FailureCode.rateLimited);
+    expect(second.failureOrNull?.details['dailyCap'], 1);
+    expect(calls, 1);
+  });
+
+  test('disabling a producer scene in flight fails the reservation', () async {
+    await bind();
+    await service.updateSettings(
+      ai,
+      imageEnabled: true,
+      onUserRequest: false,
+      selfieShare: true,
+    );
+    final blocker = Completer<GuardedResponse>();
+    final gated = OpenAiCompatibleImageAdapter.withRequest((
+      method,
+      uri, {
+      headers = const {},
+      body,
+    }) async {
+      calls++;
+      await blocker.future;
+      return Ok(response());
+    });
+    final gatedService = ImageGenerationService.forOwner(
+      ownerId: owner,
+      db: db,
+      cipher: cipher,
+      urlGuard: guard,
+      clock: clock,
+      attachments: attachmentStore(attachments),
+      adapter: gated,
+    );
+    final inFlight = gatedService.generate(
+      ai,
+      scene: ImageGenerationScene.selfieShare,
+      requestId: 'scene-disable-midflight',
+      prompt: 'safe blue whale',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 1);
+    await service.updateSettings(ai, selfieShare: false);
+    blocker.complete(response());
+    final result = await inFlight;
+    expect(result.failureOrNull?.code, FailureCode.conflict);
+    expect(
+      (await db.query(
+        "SELECT status,attachment_id,scene FROM image_generations "
+        "WHERE request_id='scene-disable-midflight'",
+      )).single,
+      {'status': 'failed', 'attachment_id': null, 'scene': 'selfie_share'},
+    );
+    expect((await attachments.listOwn(ownerAccountId: owner)).value, isEmpty);
+  });
 }

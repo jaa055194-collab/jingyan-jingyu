@@ -54,7 +54,32 @@ typedef ImageAttachmentStore = ({
     required String attachmentId,
   })
   deleteAttachment,
+  Future<Result<({String mime, List<int> bytes})>> Function({
+    required String ownerAccountId,
+    required String attachmentId,
+  })
+  readImageBytes,
 });
+
+/// 生图来源场景。线协议固定使用蛇形名称，不能直接暴露 Dart 枚举的 name。
+enum ImageGenerationScene {
+  userRequest('user_request'),
+  chatUnprompted('chat_unprompted'),
+  proactiveToOwner('proactive_to_owner'),
+  selfieShare('selfie_share'),
+  stickerGeneration('sticker_generation'),
+  diaryIllustration('diary_illustration'),
+  momentIllustration('moment_illustration');
+
+  const ImageGenerationScene(this.wireName);
+
+  final String wireName;
+
+  static ImageGenerationScene parse(String value) => values.firstWhere(
+    (scene) => scene.wireName == value,
+    orElse: () => throw FormatException('Unknown image generation scene'),
+  );
+}
 
 /// 生成结果持久化视图。prompt 只可加密落库，任何视图都不回显。
 final class GeneratedImageRecord {
@@ -63,6 +88,7 @@ final class GeneratedImageRecord {
     required this.ownerId,
     required this.aiProfileId,
     required this.requestId,
+    required this.scene,
     required this.status,
     required this.usageDay,
     required this.providerId,
@@ -79,6 +105,7 @@ final class GeneratedImageRecord {
   final String ownerId;
   final String aiProfileId;
   final String requestId;
+  final ImageGenerationScene scene;
   final String status;
   final String usageDay;
   final String providerId;
@@ -95,6 +122,7 @@ final class GeneratedImageRecord {
     'ownerId': ownerId,
     'aiProfileId': aiProfileId,
     'requestId': requestId,
+    'scene': scene.wireName,
     'status': status,
     'usageDay': usageDay,
     'providerId': providerId,
@@ -531,9 +559,23 @@ WHERE id=? AND owner_id=? AND ai_profile_id=?''',
         : Ok(_record(rows.single));
   });
 
+  static bool _sceneEnabled(
+    ImageGenerationSettings settings,
+    ImageGenerationScene scene,
+  ) => switch (scene) {
+    ImageGenerationScene.userRequest => settings.onUserRequest,
+    ImageGenerationScene.chatUnprompted => settings.chatUnprompted,
+    ImageGenerationScene.proactiveToOwner => settings.proactiveToOwner,
+    ImageGenerationScene.selfieShare => settings.selfieShare,
+    ImageGenerationScene.stickerGeneration => settings.stickerGeneration,
+    ImageGenerationScene.diaryIllustration => settings.diaryIllustration,
+    ImageGenerationScene.momentIllustration => settings.momentIllustration,
+  };
+
   Future<Result<_Reservation>> _begin(
     AiId ai,
     ImageGenerationRequest request,
+    ImageGenerationScene scene,
   ) => _db.transaction((tx) async {
     final owned = await tx.query(
       '''
@@ -565,7 +607,9 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
     }
     final settings = await _settingsInTx(tx, ai);
     final binding = await _bindingInTx(tx, ai);
-    if (!settings.imageEnabled || !settings.onUserRequest || binding.isErr) {
+    if (!settings.imageEnabled ||
+        !_sceneEnabled(settings, scene) ||
+        binding.isErr) {
       return err<_Reservation>(
         FailureCode.notFound,
         'Image generation tool unavailable',
@@ -605,10 +649,10 @@ WHERE owner_id=? AND ai_profile_id=? AND usage_day=?
     await tx.execute(
       '''
 INSERT INTO image_generations
-(id,owner_id,ai_profile_id,ai_account_id,request_id,request_payload,status,
+(id,owner_id,ai_profile_id,ai_account_id,request_id,request_payload,status,scene,
  usage_day,provider_id,model,attachment_id,policy_category,created_at,
  completed_at)
-VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
+VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,?,NULL)''',
       [
         id,
         _ownerId,
@@ -619,6 +663,7 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
           request.canonicalJson(),
           aad: _requestAad(request.requestId),
         ),
+        scene.wireName,
         _day,
         binding.value.providerId,
         binding.value.model,
@@ -636,6 +681,7 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
         'aiProfileId': ai.value,
         'providerId': binding.value.providerId,
         'requestId': request.requestId,
+        'scene': scene.wireName,
       },
     );
     return Ok(
@@ -649,6 +695,7 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
 
   Future<Result<GeneratedImageRecord>> generate(
     AiId ai, {
+    ImageGenerationScene scene = ImageGenerationScene.userRequest,
     required String requestId,
     required String prompt,
     String? negativePrompt,
@@ -688,11 +735,11 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,NULL)''',
           ? Ok(previous.value)
           : err(FailureCode.conflict, 'Image request is not completed');
     }
-    final reservation = await _begin(ai, request);
+    final reservation = await _begin(ai, request, scene);
     if (reservation case Err<_Reservation>()) {
       return Err(reservation.failureOrNull);
     }
-    return _dispatch(ai, request, reservation.value);
+    return _dispatch(ai, request, reservation.value, scene);
   }
 
   Future<Result<GeneratedImageRecord>> getGenerationByRequestId(
@@ -720,6 +767,7 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
     AiId ai,
     ImageGenerationRequest request,
     _Reservation reservation,
+    ImageGenerationScene scene,
   ) async {
     String? pendingUploadId;
     String? createdAttachmentId;
@@ -727,7 +775,10 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
     try {
       final imageAdapter = adapter;
       if (imageAdapter == null) {
-        return await _markFailedAndReturn(reservation, 'Image adapter unavailable');
+        return await _markFailedAndReturn(
+          reservation,
+          'Image adapter unavailable',
+        );
       }
       final providers = ProviderRegistry.forOwner(
         ownerId: _ownerId,
@@ -746,7 +797,10 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
       if (recipient.kind != ProviderKind.cloud) {
         // A separate narrow local-image exception is not authorized by this
         // slice; fail closed rather than widening the loopback allowlist.
-        return await _markFailedAndReturn(reservation, 'Local images unavailable');
+        return await _markFailedAndReturn(
+          reservation,
+          'Local images unavailable',
+        );
       }
       final endpoint = await _guard.check(recipient.baseUrl);
       if (endpoint case Err<Uri>(:final failure)) {
@@ -769,7 +823,10 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
       if (image.bytes.isEmpty ||
           image.bytes.length > 8 * 1024 * 1024 ||
           !_isAllowedImage(image.mime, image.bytes)) {
-        return await _markFailedAndReturn(reservation, 'Generated image invalid');
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image invalid',
+        );
       }
       final uploadId = (await _attachments.initiateUpload(
         ownerAccountId: _ownerId,
@@ -824,7 +881,7 @@ SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
         final settings = await _settingsInTx(tx, ai);
         final binding = await _bindingInTx(tx, ai);
         if (!settings.imageEnabled ||
-            !settings.onUserRequest ||
+            !_sceneEnabled(settings, scene) ||
             binding.isErr ||
             binding.value.providerId != reservation.providerId ||
             binding.value.model != reservation.model) {
@@ -920,6 +977,7 @@ WHERE id=? AND status='generating' ''',
         ownerId: row['owner_id']! as String,
         aiProfileId: row['ai_profile_id']! as String,
         requestId: row['request_id']! as String,
+        scene: ImageGenerationScene.parse(row['scene']! as String),
         status: row['status']! as String,
         usageDay: row['usage_day']! as String,
         providerId: row['provider_id']! as String,

@@ -11,6 +11,11 @@ import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
 import '../storage/database.dart';
 
+typedef _OwnerImageDelivery = ({
+  ImageGenerationDeliveryAuthorization authorization,
+  String conversationId,
+});
+
 /// Cross-domain composition for AC-12 generated-image delivery.
 ///
 /// The owner attachment remains the original. Delivery copies those bounded
@@ -275,6 +280,109 @@ VALUES(?,?,?,?) ON CONFLICT(account_low,account_high) DO NOTHING''',
       }
     }
     return sent;
+  }
+
+  /// 生产者向主人本人私聊投递。无需好友授权，但同一预检事务必须找到唯一的
+  /// AI↔owner 直聊、enabled 授权行，并重新解析当前 consent；最终 append 仍会
+  /// 通过既有 generatedImageGuard 再校验一次，撤销竞态不会留下可见消息。
+  Future<Result<Map<String, Object?>>> deliverToOwner({
+    required String ownerId,
+    required String aiProfileId,
+    required String generationId,
+    required String clientMsgId,
+  }) async {
+    final AiId ai;
+    try {
+      validateId(ownerId, kind: 'owner');
+      ai = AiId.parse(aiProfileId);
+      validateId(generationId, kind: 'generation');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'Invalid generated delivery');
+    }
+    if (clientMsgId.isEmpty || clientMsgId.length > 64) {
+      return err(FailureCode.invalidArgument, 'Invalid generated delivery');
+    }
+
+    final prepared = await _db.transaction((tx) async {
+      final authorized =
+          await ImageGenerationFriendGrantService.authorizeDeliveryInTransaction(
+            tx,
+            ownerId: ownerId,
+            aiProfileId: ai,
+            generationId: generationId,
+            friendAccountId: ownerId,
+          );
+      if (authorized.isErr) {
+        return Err<_OwnerImageDelivery>(authorized.failureOrNull!);
+      }
+      final auth = authorized.value;
+      final grants = await tx.query(
+        '''SELECT conversation_id FROM owner_ai_direct_grants
+WHERE owner_account_id=? AND ai_profile_id=? AND ai_account_id=? AND enabled=1''',
+        [ownerId, ai.value, auth.aiAccountId],
+      );
+      if (grants.length != 1) {
+        return err<_OwnerImageDelivery>(
+          FailureCode.forbidden,
+          'Owner AI consent unavailable',
+        );
+      }
+      final conversationId = grants.single['conversation_id']! as String;
+      final directAccess = await _authorizeDirectConversation(
+        tx,
+        direct: _direct,
+        ownerId: ownerId,
+        aiProfileId: ai.value,
+        aiAccountId: auth.aiAccountId,
+        friendAccountId: ownerId,
+        conversationId: conversationId,
+      );
+      if (directAccess.isErr) {
+        return Err<_OwnerImageDelivery>(directAccess.failureOrNull!);
+      }
+      return Ok((authorization: auth, conversationId: conversationId));
+    });
+    if (prepared.isErr) return Err(prepared.failureOrNull!);
+    final auth = prepared.value.authorization;
+    final conversationId = prepared.value.conversationId;
+
+    final copied = await _attachments.copyImageToConversation(
+      ownerAccountId: ownerId,
+      sourceAttachmentId: auth.sourceAttachmentId,
+      recipientAccountId: auth.aiAccountId,
+      conversationId: conversationId,
+    );
+    if (copied.isErr) return Err(copied.failureOrNull!);
+    final copyId = copied.value['id'];
+    if (copyId is! String) {
+      return err(FailureCode.internal, 'Generated image copy unavailable');
+    }
+
+    final sent = await _messages.appendGeneratedImage(
+      conversationId: conversationId,
+      senderId: auth.aiAccountId,
+      clientMsgId: clientMsgId,
+      generationId: generationId,
+      attachmentId: copyId,
+    );
+    var keepCopy = sent.isOk && sent.value['duplicate'] == false;
+    if (sent.isOk && sent.value['duplicate'] == true) {
+      final message = sent.value['message'];
+      final body = message is Map ? message['body'] : null;
+      keepCopy = body is Map && body['attachmentId'] == copyId;
+    }
+    if (!keepCopy) {
+      try {
+        await _attachments.deleteAttachment(
+          ownerAccountId: auth.aiAccountId,
+          attachmentId: copyId,
+        );
+      } catch (_) {
+        // 与好友投递一致：append 失败或复用旧副本时，清理不覆盖原结果。
+      }
+    }
+    if (sent.isErr) return Err(sent.failureOrNull!);
+    return Ok({'conversationId': conversationId, ...sent.value});
   }
 
   /// Exposed clock for the host composer's optional audit timestamp without

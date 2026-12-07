@@ -300,8 +300,12 @@ List<String> changedAboutMeFields(AboutMeProfile before, AboutMeProfile after) {
   if (before.timezoneOffsetMinutes != after.timezoneOffsetMinutes) {
     changed.add('timezoneOffsetMinutes');
   }
-  final beforeDays = jsonEncode([for (final d in before.importantDays) d.toJson()]);
-  final afterDays = jsonEncode([for (final d in after.importantDays) d.toJson()]);
+  final beforeDays = jsonEncode([
+    for (final d in before.importantDays) d.toJson(),
+  ]);
+  final afterDays = jsonEncode([
+    for (final d in after.importantDays) d.toJson(),
+  ]);
   if (beforeDays != afterDays) changed.add('importantDays');
   return changed;
 }
@@ -860,7 +864,9 @@ final class AboutMeService {
     final profile = current.value.profile;
     final parts = <String>[];
     void add(String label, String? value) {
-      if (value != null && value.trim().isNotEmpty) parts.add('$label：${value.trim()}');
+      if (value != null && value.trim().isNotEmpty) {
+        parts.add('$label：${value.trim()}');
+      }
     }
 
     add('称呼', profile.addressTerm);

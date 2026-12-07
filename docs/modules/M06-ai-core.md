@@ -65,3 +65,15 @@ abstract class MemoryService {
 - [ ] AC-07 无素材当天跳过日记并记 `skipped_reason`。
 - [ ] AC-09 心跳运转；额度用尽退回规则模式；离线恢复只记 gap。
 - [ ] AC-28 提议收件箱汇总全部待决事项；未批准不生效；过期失效留审计。
+
+## AC-12 生图审批与日记配图（2026-12-07）
+
+- Migration 620 为日记增加 `attachment_id`/`generation_id`；批准后日记投影恒含
+  `attachmentId`、`generationId`、`generated`、`generatedLabel`（`生成`）。
+- Migration 621 建立 `companion_image_approvals`：生产者登记的日记/朋友圈配图先
+  pending，标题/详情/载荷全部 AES-GCM 加密；同一 generation 最多一条 pending。
+- 收件箱新增 `image_approval` 类型（`image_approval:<id>`）：approve 在同一事务内
+  调用组合层 applier 写日记配图或发布 AI 生成朋友圈，reject/expire 不落任何产物；
+  朋友圈的 AI 附件复制在事务外准备，失败保持 pending 可重试。
+- 日记正文/配图仍默认私密，只有 owner 获同意后可见；原图字节经 M05 生图附件路由。
+

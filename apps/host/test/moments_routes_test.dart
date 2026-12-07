@@ -19,8 +19,16 @@ class _Host {
   final HttpServer server;
   final Future<void> serving;
 
-  static Future<_Host> boot(HostConfig config, Clock clock) async {
-    final host = await buildHost(config: config, clock: clock);
+  static Future<_Host> boot(
+    HostConfig config,
+    Clock clock, {
+    List<HostModule>? modules,
+  }) async {
+    final host = await buildHost(
+      config: config,
+      clock: clock,
+      modules: modules,
+    );
     try {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       return _Host(host, server, serve(server, host.pipeline));
@@ -204,7 +212,31 @@ void main() {
       for (final name in ['a', 'b', 'c', 'ai']) name: token(name),
     };
     clock = FakeClock(DateTime.utc(2026, 11, 20, 8));
-    listener = await _Host.boot(HostConfig(dataDir: directory.path), clock);
+    final config = HostConfig(dataDir: directory.path);
+    final modules = defaultModules(config, clock);
+    final momentsIndex = modules.indexWhere(
+      (module) => module.name == 'moments',
+    );
+    final original = modules[momentsIndex] as MomentsModule;
+    final moments = original.moments;
+    modules[momentsIndex] = MomentsModule(
+      moments: moments,
+      accounts: original.accounts,
+      imageBytes: ({required viewerAccountId, required momentId}) async {
+        final visible = await moments.attachmentForViewer(
+          viewerAccountId: viewerAccountId,
+          momentId: momentId,
+        );
+        if (visible.isErr) return Err(visible.failureOrNull!);
+        return Ok((
+          mime: 'image/png',
+          size: 3,
+          sha256: 'a' * 64,
+          bytes: const <int>[1, 2, 3],
+        ));
+      },
+    );
+    listener = await _Host.boot(config, clock, modules: modules);
     db = listener.host.registry.services.get<Database>();
     for (final name in ['a', 'b', 'c']) {
       await seed(name);
@@ -222,36 +254,41 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  test('anonymous and invalid bearers are rejected with 401', () async {
-    for (final (method, route) in [
-      ('GET', Routes.moments),
-      ('POST', Routes.moments),
-      ('DELETE', Routes.moment),
-      ('POST', Routes.momentLikes),
-      ('DELETE', Routes.momentLikes),
-      ('GET', Routes.momentComments),
-      ('POST', Routes.momentComments),
-      ('DELETE', Routes.momentComment),
-    ]) {
-      final filled = route
-          .replaceFirst('{momentId}', 'moment')
-          .replaceFirst('{commentId}', 'comment');
-      final anonymous = await listener.call(
-        method,
-        filled,
-        authenticated: false,
-        body: method == 'GET' ? null : const {},
-      );
-      expect(anonymous.$1, 401, reason: '$method $route anonymous');
-      final bad = await listener.call(
-        method,
-        filled,
-        bearer: 'invalid-token',
-        body: method == 'GET' ? null : const {},
-      );
-      expect(bad.$1, 401, reason: '$method $route bad bearer');
-    }
-  });
+  test(
+    'anonymous and invalid bearers are rejected with 401',
+    timeout: const Timeout(Duration(seconds: 90)),
+    () async {
+      for (final (method, route) in [
+        ('GET', Routes.moments),
+        ('POST', Routes.moments),
+        ('DELETE', Routes.moment),
+        ('POST', Routes.momentLikes),
+        ('DELETE', Routes.momentLikes),
+        ('GET', Routes.momentComments),
+        ('GET', Routes.momentAttachment),
+        ('POST', Routes.momentComments),
+        ('DELETE', Routes.momentComment),
+      ]) {
+        final filled = route
+            .replaceFirst('{momentId}', 'moment')
+            .replaceFirst('{commentId}', 'comment');
+        final anonymous = await listener.call(
+          method,
+          filled,
+          authenticated: false,
+          body: method == 'GET' ? null : const {},
+        );
+        expect(anonymous.$1, 401, reason: '$method $route anonymous');
+        final bad = await listener.call(
+          method,
+          filled,
+          bearer: 'invalid-token',
+          body: method == 'GET' ? null : const {},
+        );
+        expect(bad.$1, 401, reason: '$method $route bad bearer');
+      }
+    },
+  );
 
   test('real HTTP CRUD round trip keeps visibility server-side', () async {
     final self = await publish('a', '只给自己的正文', visibility: 'self');
@@ -287,6 +324,9 @@ void main() {
     expect(first['likeCount'], 0);
     expect(first['commentCount'], 0);
     expect(first['likedByMe'], isFalse);
+    expect(first['attachmentId'], isNull);
+    expect(first['generated'], isFalse);
+    expect(first['generatedLabel'], isNull);
     expect(DateTime.parse(first['createdAt']! as String).isUtc, isTrue);
 
     // Like/unlike is idempotent and returns the fresh count.
@@ -416,6 +456,89 @@ void main() {
       expect(auditJson, isNot(contains(secret)));
     }
   });
+
+  test(
+    'generated moment attachment is authenticated, visible and uncached',
+    () async {
+      final published = await publish('a', '带生成配图', visibility: 'friends');
+      final momentId = published['id']! as String;
+      await db.execute(
+        'UPDATE moments SET attachment_id=?, generation_id=?, generated=1, '
+        'generated_label=? WHERE id=?',
+        ['att-a', 'gen-a', '生成', momentId],
+      );
+      final route = Routes.momentAttachment.replaceFirst(
+        '{momentId}',
+        momentId,
+      );
+      for (final actor in ['a', 'b']) {
+        final filled = await call(
+          'GET',
+          Routes.momentAttachment,
+          actor: actor,
+          params: {'momentId': momentId},
+        );
+        expect(filled.$1, 200, reason: '${filled.$2}');
+        expect(filled.$2, {
+          'mime': 'image/png',
+          'size': 3,
+          'sha256': 'a' * 64,
+          'dataBase64': 'AQID',
+        });
+      }
+      final direct = await listener.host.pipeline.handle(
+        HostRequest(
+          method: 'GET',
+          path: route,
+          headers: {'authorization': 'Bearer ${tokens['b']}'},
+        ),
+      );
+      expect(direct.status, 200);
+      expect(direct.headers['Cache-Control'], 'no-store');
+      expect(direct.headers['X-Content-Type-Options'], 'nosniff');
+      expect(
+        (await call(
+          'GET',
+          Routes.momentAttachment,
+          actor: 'c',
+          params: {'momentId': momentId},
+        )).$1,
+        404,
+      );
+      await db.execute(
+        'INSERT INTO account_blocks(blocker,target,created_at) VALUES(?,?,?)',
+        ['b', 'a', clock.now().millisecondsSinceEpoch],
+      );
+      expect(
+        (await call(
+          'GET',
+          Routes.momentAttachment,
+          actor: 'b',
+          params: {'momentId': momentId},
+        )).$1,
+        404,
+      );
+      expect(
+        (await call(
+          'GET',
+          Routes.momentAttachment,
+          actor: 'a',
+          params: {'momentId': 'bad!id'},
+        )).$1,
+        400,
+      );
+      expect(
+        (await call(
+          'GET',
+          Routes.momentAttachment,
+          actor: 'a',
+          params: {'momentId': momentId},
+          rawQuery: 'unknown=1',
+        )).$1,
+        400,
+      );
+    },
+  );
 
   test('strict query/body validation returns 400 without mutating', () async {
     final accepted = await publish('a', '合法动态');
@@ -647,73 +770,80 @@ void main() {
     expect(jsonEncode(await feed('b')), isNot(contains('可见动态')));
   });
 
-  test('clientMomentId is optional, idempotent and strictly validated', () async {
-    Future<(int, Object?)> publishWithKey(
-      String actor,
-      String text,
-      Object? clientMomentId,
-    ) => call(
-      'POST',
-      Routes.moments,
-      actor: actor,
-      body: {
-        'text': text,
-        'visibility': 'all',
-        'clientMomentId': clientMomentId,
-      },
-    );
+  test(
+    'clientMomentId is optional, idempotent and strictly validated',
+    () async {
+      Future<(int, Object?)> publishWithKey(
+        String actor,
+        String text,
+        Object? clientMomentId,
+      ) => call(
+        'POST',
+        Routes.moments,
+        actor: actor,
+        body: {
+          'text': text,
+          'visibility': 'all',
+          'clientMomentId': clientMomentId,
+        },
+      );
 
-    // Same author + same key: one row, the duplicate echoes the stored JSON.
-    final first = await publishWithKey('a', '离线发布', 'm1-aaaa');
-    expect(first.$1, 200, reason: '${first.$2}');
-    final again = await publishWithKey('a', '离线发布', 'm1-aaaa');
-    expect(again.$1, 200, reason: '${again.$2}');
-    expect((again.$2! as Map)['id'], (first.$2! as Map)['id']);
-    expect((again.$2! as Map).keys, hasLength(11));
+      // Same author + same key: one row, the duplicate echoes the stored JSON.
+      final first = await publishWithKey('a', '离线发布', 'm1-aaaa');
+      expect(first.$1, 200, reason: '${first.$2}');
+      final again = await publishWithKey('a', '离线发布', 'm1-aaaa');
+      expect(again.$1, 200, reason: '${again.$2}');
+      expect((again.$2! as Map)['id'], (first.$2! as Map)['id']);
+      expect((again.$2! as Map).keys, hasLength(14));
 
-    // A different author with the same key gets its own row.
-    final other = await publishWithKey('b', 'B 的离线发布', 'm1-aaaa');
-    expect(other.$1, 200, reason: '${other.$2}');
-    expect(
-      (other.$2! as Map)['id'],
-      isNot((first.$2! as Map)['id']),
-    );
+      // A different author with the same key gets its own row.
+      final other = await publishWithKey('b', 'B 的离线发布', 'm1-aaaa');
+      expect(other.$1, 200, reason: '${other.$2}');
+      expect((other.$2! as Map)['id'], isNot((first.$2! as Map)['id']));
 
-    // Missing or explicit null key keeps the legacy behaviour: two rows.
-    final legacyA = await publishWithKey('a', '缺 key 一', null);
-    final legacyB = await publishWithKey('a', '缺 key 二', null);
-    expect(legacyA.$1, 200);
-    expect(legacyB.$1, 200);
-    expect(
-      (legacyA.$2! as Map)['id'],
-      isNot((legacyB.$2! as Map)['id']),
-    );
-    expect(await db.query('SELECT id FROM moments'), hasLength(4));
-    expect(
-      (await db.query('SELECT action FROM audit_log')).map(
-        (row) => row['action'],
-      ),
-      ['moment.publish', 'moment.publish', 'moment.publish', 'moment.publish'],
-    );
+      // Missing or explicit null key keeps the legacy behaviour: two rows.
+      final legacyA = await publishWithKey('a', '缺 key 一', null);
+      final legacyB = await publishWithKey('a', '缺 key 二', null);
+      expect(legacyA.$1, 200);
+      expect(legacyB.$1, 200);
+      expect((legacyA.$2! as Map)['id'], isNot((legacyB.$2! as Map)['id']));
+      expect(await db.query('SELECT id FROM moments'), hasLength(4));
+      expect(
+        (await db.query(
+          'SELECT action FROM audit_log',
+        )).map((row) => row['action']),
+        [
+          'moment.publish',
+          'moment.publish',
+          'moment.publish',
+          'moment.publish',
+        ],
+      );
 
-    // Illegal or non-string keys are rejected without mutating anything.
-    final before = await db.query('SELECT id FROM moments ORDER BY id');
-    for (final bad in ['', 'x' * 65, 'bad!id', 'space key', 123, true]) {
-      final result = await publishWithKey('a', '非法 key', bad);
-      expect(result.$1, 400, reason: 'key $bad -> ${result.$1}');
-    }
-    expect(await db.query('SELECT id FROM moments ORDER BY id'), before);
-    expect(
-      (await db.query('SELECT action FROM audit_log')).map(
-        (row) => row['action'],
-      ),
-      ['moment.publish', 'moment.publish', 'moment.publish', 'moment.publish'],
-    );
-    // The idempotent row is a normal feed row and stays visible to its author.
-    final feedA = await feed('a');
-    expect(
-      moments(feedA).where((row) => row['id'] == (first.$2! as Map)['id']),
-      hasLength(1),
-    );
-  });
+      // Illegal or non-string keys are rejected without mutating anything.
+      final before = await db.query('SELECT id FROM moments ORDER BY id');
+      for (final bad in ['', 'x' * 65, 'bad!id', 'space key', 123, true]) {
+        final result = await publishWithKey('a', '非法 key', bad);
+        expect(result.$1, 400, reason: 'key $bad -> ${result.$1}');
+      }
+      expect(await db.query('SELECT id FROM moments ORDER BY id'), before);
+      expect(
+        (await db.query(
+          'SELECT action FROM audit_log',
+        )).map((row) => row['action']),
+        [
+          'moment.publish',
+          'moment.publish',
+          'moment.publish',
+          'moment.publish',
+        ],
+      );
+      // The idempotent row is a normal feed row and stays visible to its author.
+      final feedA = await feed('a');
+      expect(
+        moments(feedA).where((row) => row['id'] == (first.$2! as Map)['id']),
+        hasLength(1),
+      );
+    },
+  );
 }

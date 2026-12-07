@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -5,12 +7,18 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../accounts/db_authenticator.dart';
 import 'moments_service.dart';
 
+/// 由组合层实现：先校验动态可见性，再读取作者名下的有界图片字节。
+typedef MomentImageBytes =
+    Future<Result<({String mime, int size, String sha256, List<int> bytes})>>
+    Function({required String viewerAccountId, required String momentId});
+
 /// M·朋友圈（FR-26/FR-27）认证路由：身份只取 bearer principal，服务层再次
 /// 校验账号活性与可见性；任何请求体里的 actor/owner 都会按非法字段 400 拒绝。
 void mountMomentRoutes(
   Router router, {
   required MomentService moments,
   required AccountsDomain accounts,
+  MomentImageBytes? imageBytes,
 }) {
   HostResponse invalid() => HostResponse.failure(
     const Failure(FailureCode.invalidArgument, 'Invalid moment input'),
@@ -88,6 +96,40 @@ void mountMomentRoutes(
     );
   });
 
+  router.get(Routes.momentAttachment, (request) async {
+    final actor = await actorId(request);
+    if (actor == null) return unauthenticated();
+    final moment = momentId(request);
+    if (moment == null ||
+        request.body != null ||
+        request.query.isNotEmpty ||
+        request.headers.containsKey('transfer-encoding')) {
+      return invalid();
+    }
+    final read = imageBytes;
+    if (read == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.notFound, 'Moment attachment not found'),
+      );
+    }
+    final result = await read(viewerAccountId: actor, momentId: moment);
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    final image = result.value;
+    return HostResponse(
+      200,
+      json: <String, Object?>{
+        'mime': image.mime,
+        'size': image.size,
+        'sha256': image.sha256,
+        'dataBase64': base64Encode(image.bytes),
+      },
+      headers: const <String, String>{
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    );
+  });
+
   router.post(Routes.moments, (request) async {
     final actor = await actorId(request);
     if (actor == null) return unauthenticated();
@@ -100,8 +142,7 @@ void mountMomentRoutes(
         body.keys.any((key) => !allowed.contains(key)) ||
         body['text'] is! String ||
         body['visibility'] is! String ||
-        (body['clientMomentId'] != null &&
-            body['clientMomentId'] is! String)) {
+        (body['clientMomentId'] != null && body['clientMomentId'] is! String)) {
       return invalid();
     }
     final rawTopics = body['topics'];
@@ -212,10 +253,15 @@ void mountMomentRoutes(
 
 /// 动态域模块：只负责登记路由；服务与密钥由宿主装配提供。
 final class MomentsModule extends HostModule {
-  MomentsModule({required this.moments, required this.accounts});
+  MomentsModule({
+    required this.moments,
+    required this.accounts,
+    this.imageBytes,
+  });
 
   final MomentService moments;
   final AccountsDomain accounts;
+  final MomentImageBytes? imageBytes;
 
   @override
   String get name => 'moments';
@@ -224,6 +270,10 @@ final class MomentsModule extends HostModule {
   List<String> get dependsOn => const ['storage', 'accounts'];
 
   @override
-  void mount(Router router) =>
-      mountMomentRoutes(router, moments: moments, accounts: accounts);
+  void mount(Router router) => mountMomentRoutes(
+    router,
+    moments: moments,
+    accounts: accounts,
+    imageBytes: imageBytes,
+  );
 }

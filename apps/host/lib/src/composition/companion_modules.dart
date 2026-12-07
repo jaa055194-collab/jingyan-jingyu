@@ -4,6 +4,7 @@ import '../ai/companion/about_me.dart';
 import '../ai/companion/commitments.dart';
 import '../ai/companion/companion_module.dart';
 import '../ai/companion/diary.dart';
+import '../ai/companion/image_approval.dart';
 import '../ai/companion/proposal_inbox.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_auto_memory_module.dart';
@@ -14,10 +15,19 @@ import '../ai/memory/owner_reply_preferences_module.dart';
 import '../creative/sticky/sticky_module.dart';
 import '../creative/sticky/sticky_observer.dart';
 import '../creative/sticky/sticky_service.dart';
+import '../messages/attachments.dart';
+import '../moments/moments_service.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'composition_inputs.dart';
+import 'image_approval_applier.dart';
 
-typedef CompanionInputs = ({StoragePorts storage, Clock clock, AuthPorts auth});
+typedef CompanionInputs = ({
+  StoragePorts storage,
+  Clock clock,
+  AuthPorts auth,
+  MomentService moments,
+  AttachmentService attachments,
+});
 
 typedef CompanionComposition = ({
   OwnerReplyPreferences preferences,
@@ -29,6 +39,7 @@ typedef CompanionComposition = ({
   OwnerAutoMemoryModule ownerAutoMemoryModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
+  ImageApprovalService imageApprovals,
 });
 
 /// Companion and sticky notes belong together: sticky candidates call the real
@@ -109,12 +120,28 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
         ),
   );
   final stickyObserver = StickyNoteObserver(service: stickyNoteService);
+  // AC-12: generated-image approvals live in the same owner inbox. The applier
+  // is composed with the real diary/moment/attachment services, never HTTP.
+  final approvalComposition = ImageApprovalComposition(
+    diary: diaryService,
+    moments: inputs.moments,
+    attachments: inputs.attachments,
+  );
+  final imageApprovals = ImageApprovalService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    writeAudit: SqliteAuditLog.recordInTransaction,
+    applier: approvalComposition.apply,
+    prepareMomentAttachment: approvalComposition.prepareMomentAttachment,
+  );
   final companionInbox = ProposalInboxService(
     database: storage.database,
     aboutMe: aboutMeService,
     diary: diaryService,
     commitments: commitmentService,
     sticky: stickyNoteService,
+    imageApprovals: imageApprovals,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
@@ -141,10 +168,12 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
       commitments: commitmentService,
       inbox: companionInbox,
       authenticate: inputs.auth.authenticate,
+      imageApprovals: imageApprovals,
     ),
     stickyNoteModule: StickyNoteModule(
       service: stickyNoteService,
       authenticate: inputs.auth.authenticate,
     ),
+    imageApprovals: imageApprovals,
   );
 }

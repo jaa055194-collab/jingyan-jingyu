@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
 import '../../net/moments_api.dart';
 import '../../ui/ui.dart';
+import 'generated_image_view.dart';
 
 typedef MomentsFeedLoader = Future<MomentFeed> Function({
   int? afterSeq,
@@ -31,6 +33,7 @@ typedef MomentCommentDeleter = Future<void> Function(
   String momentId,
   String commentId,
 );
+typedef MomentAttachmentLoader = Future<Uint8List> Function(String momentId);
 
 /// FR-26/FR-27 动态流（朋友圈在线首片）。
 ///
@@ -49,6 +52,7 @@ class MomentsScreen extends StatefulWidget {
     this.loadComments,
     this.addComment,
     this.deleteComment,
+    this.loadAttachment,
     this.myAccountId,
     this.sessionContext,
     this.sessionChanges,
@@ -70,6 +74,7 @@ class MomentsScreen extends StatefulWidget {
   final MomentCommentsLoader? loadComments;
   final MomentCommentSender? addComment;
   final MomentCommentDeleter? deleteComment;
+  final MomentAttachmentLoader? loadAttachment;
 
   /// 当前登录账号；只有作者本人看到删除入口。
   final String? myAccountId;
@@ -750,7 +755,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
   Widget _momentEntry(BuildContext context, Moment moment, int position) {
     final bool focal = position == 0;
     return JyEntrance(
-      index: position,
+      // 图片异步到达时不再重跑位移动画，避免阅读位置与图像内容闪动。
+      index: moment.attachmentId == null ? position : -1,
       child: _MomentEntry(
         key: ValueKey('moment-${moment.id}'),
         moment: moment,
@@ -763,6 +769,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
         canDelete:
             widget.deleteMoment != null &&
             moment.authorId == widget.myAccountId,
+        loadAttachment: widget.loadAttachment,
         onExpand: () => setState(() => _expandedId = moment.id),
         onCollapse: () => setState(() => _expandedId = null),
         onLike: () => _toggleLike(moment),
@@ -837,6 +844,7 @@ class _MomentEntry extends StatelessWidget {
     required this.canLike,
     required this.canComment,
     required this.canDelete,
+    required this.loadAttachment,
     required this.onExpand,
     required this.onCollapse,
     required this.onLike,
@@ -853,6 +861,7 @@ class _MomentEntry extends StatelessWidget {
   final bool canLike;
   final bool canComment;
   final bool canDelete;
+  final MomentAttachmentLoader? loadAttachment;
   final VoidCallback onExpand;
   final VoidCallback onCollapse;
   final VoidCallback onLike;
@@ -903,6 +912,13 @@ class _MomentEntry extends StatelessWidget {
                       background: palette.signalSoft,
                       foreground: palette.onSignalSoft,
                     ),
+                  if (moment.generated && moment.generatedLabel != null)
+                    _MomentPill(
+                      key: ValueKey('moments-generated-${moment.id}'),
+                      label: moment.generatedLabel!,
+                      background: palette.emberSoft,
+                      foreground: palette.onEmberSoft,
+                    ),
                 ],
               ),
               const SizedBox(height: 2),
@@ -934,7 +950,7 @@ class _MomentEntry extends StatelessWidget {
     );
     final Widget body = expanded
         ? _detail(context, text, palette)
-        : _preview(text, palette);
+        : _preview(context, text, palette);
     final Widget row = Padding(
       padding: EdgeInsets.only(
         top: focal ? JySpace.md : JySpace.lg,
@@ -965,7 +981,8 @@ class _MomentEntry extends StatelessWidget {
   /// Compact preview of an older entry: two lines plus its real topics, as in
   /// a Telegram channel list. Expanding is the explicit path to the full text
   /// and the write actions.
-  Widget _preview(TextTheme text, JyPalette palette) {
+  Widget _preview(BuildContext context, TextTheme text, JyPalette palette) {
+    final attachmentId = moment.attachmentId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -975,6 +992,10 @@ class _MomentEntry extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: text.bodyMedium?.copyWith(color: palette.text1),
         ),
+        if (attachmentId != null) ...[
+          const SizedBox(height: JySpace.sm),
+          _image(context),
+        ],
         if (moment.topics.isNotEmpty) ...[
           const SizedBox(height: JySpace.sm),
           _topicChips(text, palette),
@@ -993,6 +1014,10 @@ class _MomentEntry extends StatelessWidget {
           moment.text,
           style: text.bodyLarge?.copyWith(color: palette.text1),
         ),
+        if (moment.attachmentId != null) ...[
+          const SizedBox(height: JySpace.sm),
+          _image(context),
+        ],
         if (moment.topics.isNotEmpty) ...[
           const SizedBox(height: JySpace.sm),
           _topicChips(text, palette),
@@ -1045,6 +1070,40 @@ class _MomentEntry extends StatelessWidget {
             color: palette.text3,
             fontFeatures: JyTypography.tabularFigures,
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _image(BuildContext context) {
+    final loader = loadAttachment;
+    if (loader == null) {
+      return Container(
+        key: ValueKey('moments-image-box-${moment.id}'),
+        height: 160,
+        decoration: BoxDecoration(
+          color: JyPalette.of(context).raised,
+          borderRadius: BorderRadius.circular(JyRadius.md),
+        ),
+        child: const Center(child: Text('生成图片需要连接宿主读取。')),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Ac12GeneratedImage(
+          boxKey: ValueKey('moments-image-box-${moment.id}'),
+          loadingKey: ValueKey('moments-image-loading-${moment.id}'),
+          imageKey: ValueKey('moments-image-${moment.id}'),
+          errorKey: ValueKey('moments-image-error-${moment.id}'),
+          identity: moment.id,
+          load: () => loader(moment.id),
+        ),
+        const SizedBox(height: JySpace.xs),
+        Text(
+          '宿主生成插画，非真实照片。',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JyPalette.of(context).text3),
         ),
       ],
     );

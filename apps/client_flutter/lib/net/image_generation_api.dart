@@ -6,6 +6,8 @@
 /// replay are disabled so an uncertain paid request is never duplicated.
 library;
 
+export 'generated_image_attachment.dart' show GeneratedImageAttachment;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -13,6 +15,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'generated_image_attachment.dart';
 
 const _settingsError = '生图设置响应无效';
 const _recordError = '生图记录响应无效';
@@ -142,6 +145,7 @@ final class GeneratedImageRecord {
     required this.aiProfileId,
     required this.requestId,
     required this.status,
+    required this.scene,
     required this.usageDay,
     required this.providerId,
     required this.model,
@@ -158,6 +162,7 @@ final class GeneratedImageRecord {
   final String aiProfileId;
   final String requestId;
   final String status;
+  final String scene;
   final String usageDay;
   final String providerId;
   final String model;
@@ -174,6 +179,7 @@ final class GeneratedImageRecord {
     'aiProfileId',
     'requestId',
     'status',
+    'scene',
     'usageDay',
     'providerId',
     'model',
@@ -194,6 +200,7 @@ final class GeneratedImageRecord {
     final id = value['id'];
     final requestId = value['requestId'];
     final status = value['status'];
+    final scene = value['scene'];
     final usageDay = value['usageDay'];
     final model = value['model'];
     final attachmentId = value['attachmentId'];
@@ -204,6 +211,8 @@ final class GeneratedImageRecord {
         requestId is! String ||
         status is! String ||
         !ImageGenerationApi.generationStatuses.contains(status) ||
+        scene is! String ||
+        !ImageGenerationApi.scenes.contains(scene) ||
         usageDay is! String ||
         !_isDayKey(usageDay) ||
         model is! String ||
@@ -228,6 +237,7 @@ final class GeneratedImageRecord {
       aiProfileId: _responseId(value['aiProfileId'], 'ai', _recordError),
       requestId: _checkedRequestId(requestId, _recordError),
       status: status,
+      scene: scene,
       usageDay: usageDay,
       providerId: _responseId(value['providerId'], 'provider', _recordError),
       model: model,
@@ -510,6 +520,15 @@ final class ImageGenerationApi {
     'minor',
     'impersonation',
   };
+  static const scenes = <String>{
+    'user_request',
+    'chat_unprompted',
+    'proactive_to_owner',
+    'selfie_share',
+    'sticker_generation',
+    'diary_illustration',
+    'moment_illustration',
+  };
 
   /// GET the complete settings/visibility projection for one owned AI profile.
   Future<ImageGenerationSettings> settings(String aiProfileId) async {
@@ -641,6 +660,22 @@ final class ImageGenerationApi {
       }
       return record;
     }, _recordError);
+  }
+
+  /// GET one completed generation's bounded, owner-only image bytes.
+  Future<GeneratedImageAttachment> readGenerationAttachment(
+    String aiProfileId,
+    String generationId,
+  ) async {
+    final ai = _profileId(aiProfileId);
+    final generation = _generationId(generationId);
+    return _guard(() async {
+      final json = await connection.getBoundedJson(
+        _generationAttachmentPath(ai, generation),
+        maxResponseBytes: GeneratedImageAttachment.maxResponseBytes,
+      );
+      return GeneratedImageAttachment.fromJson(json);
+    }, '生图图片响应无效');
   }
 
   /// GET all current and revoked per-friend grants for one owned AI profile.
@@ -784,6 +819,11 @@ final class ImageGenerationApi {
       .aiImageGeneration
       .replaceFirst('{aiId}', Uri.encodeComponent(ai))
       .replaceFirst('{generationId}', Uri.encodeComponent(generation));
+
+  static String _generationAttachmentPath(String ai, String generation) =>
+      Routes.aiImageGenerationAttachment
+          .replaceFirst('{aiId}', Uri.encodeComponent(ai))
+          .replaceFirst('{generationId}', Uri.encodeComponent(generation));
 
   static String _friendGrantsPath(String ai) => Routes
       .aiImageGenerationFriendGrants

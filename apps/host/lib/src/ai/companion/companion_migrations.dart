@@ -2,7 +2,7 @@
 ///
 /// 已发布迁移号与 SQL 只追加、不改号。本迁移一次建齐四个子域的持久化结构：
 ///
-/// * `companion_about_me` / `companion_about_me_history` / 
+/// * `companion_about_me` / `companion_about_me_history` /
 ///   `companion_profile_proposals`：关于我档案、带历史的可回滚变更、AI 提议
 ///   （FR-51、FR-56）。
 /// * `companion_diary_entries` / `companion_diary_share_offers`：AI 日记与
@@ -123,5 +123,46 @@ CREATE TABLE companion_commitment_reminders (
   delivered_at TEXT,
   PRIMARY KEY(commitment_id, reminder_kind)
 );
+''',
+);
+
+/// AC-12：日记配图只记录生成结果与附件引用，正文加密方式不变。
+/// 613/614/617/618 已被 persona/model/life 迁移占用，本切片使用 620/621。
+const companionDiaryIllustrationMigration = Migration(
+  620,
+  'companion diary illustration references',
+  '''
+ALTER TABLE companion_diary_entries ADD COLUMN attachment_id TEXT;
+ALTER TABLE companion_diary_entries ADD COLUMN generation_id TEXT;
+''',
+);
+
+/// AC-12：生图审批收件箱。title/detail/payload 都由服务层 AES-GCM 加密落库；
+/// 同一生成结果最多只能有一条 pending 审批。
+const companionImageApprovalsMigration = Migration(
+  621,
+  'companion image approval inbox',
+  '''
+CREATE TABLE companion_image_approvals (
+  id TEXT PRIMARY KEY NOT NULL,
+  owner_account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+  ai_account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+  generation_id TEXT NOT NULL,
+  scene TEXT NOT NULL,
+  target_kind TEXT NOT NULL CHECK(target_kind IN ('diary','moment')),
+  target_id TEXT,
+  title TEXT NOT NULL,
+  detail TEXT,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','expired')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX companion_image_approvals_pending
+  ON companion_image_approvals(ai_account_id, owner_account_id, status, expires_at);
+CREATE UNIQUE INDEX companion_image_approvals_pending_generation
+  ON companion_image_approvals(generation_id)
+  WHERE status = 'pending';
 ''',
 );

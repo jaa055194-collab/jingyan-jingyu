@@ -13,6 +13,8 @@ import 'src/composition/companion_modules.dart';
 import 'src/composition/conversation_modules.dart';
 import 'src/composition/creative_modules.dart';
 import 'src/composition/identity_modules.dart';
+import 'src/composition/image_producer_module.dart';
+import 'src/composition/image_producers.dart';
 import 'src/composition/lifecycle_modules.dart';
 import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
@@ -81,7 +83,10 @@ export 'src/ai/companion/commitments.dart';
 export 'src/ai/companion/companion_migrations.dart';
 export 'src/ai/companion/companion_module.dart';
 export 'src/ai/companion/diary.dart';
+export 'src/ai/companion/image_approval.dart';
 export 'src/ai/companion/proposal_inbox.dart';
+export 'src/composition/image_producer_module.dart';
+export 'src/composition/image_producers.dart';
 export 'src/system/system_module.dart';
 export 'src/voice/doubao_asr_adapter.dart';
 export 'src/voice/doubao_tts_adapter.dart';
@@ -145,6 +150,14 @@ List<HostModule> defaultModules(
         completeUpload: conversation.attachments.completeUpload,
         abortUpload: conversation.attachments.abortUpload,
         deleteAttachment: conversation.attachments.deleteAttachment,
+        readImageBytes:
+            ({
+              required String ownerAccountId,
+              required String attachmentId,
+            }) async => (await conversation.attachments.readOwnImageContent(
+              ownerAccountId: ownerAccountId,
+              attachmentId: attachmentId,
+            )).map((content) => (mime: content.mime, bytes: content.bytes)),
       ),
     ),
     imageFriendEligibility: conversation.imageFriendEligibility,
@@ -160,7 +173,21 @@ List<HostModule> defaultModules(
     storage: platform.storage,
     clock: clock,
     auth: platform.auth,
+    moments: conversation.moments,
+    attachments: conversation.attachments,
   ));
+  // AC-12 producers are only assembled when the image-generation attachment
+  // port exists; no silent provider dispatch happens without it.
+  final imageGenerationForOwner = models.imageGenerationForOwner;
+  final imageProducers = imageGenerationForOwner == null
+      ? null
+      : ImageProducerService(
+          database: platform.storage.database,
+          clock: clock,
+          generationForOwner: imageGenerationForOwner,
+          delivery: conversation.imageDeliveryService,
+          approvals: companion.imageApprovals.create,
+        );
   final brain = composeBrain((
     storage: platform.storage,
     clock: clock,
@@ -238,6 +265,7 @@ List<HostModule> defaultModules(
     life.ownerModelProactiveModule,
     identity.personaModule,
     life.lifeModule,
+    if (imageProducers != null) ImageProducerModule(imageProducers),
     creative.creativeAuthorizationModule,
     creative.goalsModule,
     creative.reportsModule,

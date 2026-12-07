@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/moments_api.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -19,6 +20,9 @@ Map<String, Object?> momentJson({
   int likeCount = 0,
   int commentCount = 0,
   bool likedByMe = false,
+  String? attachmentId,
+  bool generated = false,
+  String? generatedLabel,
 }) => {
   'id': id,
   'authorId': authorId,
@@ -31,6 +35,9 @@ Map<String, Object?> momentJson({
   'likeCount': likeCount,
   'commentCount': commentCount,
   'likedByMe': likedByMe,
+  'attachmentId': attachmentId,
+  'generated': generated,
+  'generatedLabel': generatedLabel,
 };
 
 Map<String, Object?> commentJson({
@@ -137,6 +144,42 @@ void main() {
     expect(calls, 0);
   });
 
+  test('list parses generated image provenance and keeps copyWith', () async {
+    respond({
+      'moments': [
+        momentJson(
+          attachmentId: 'attachment-1',
+          generated: true,
+          generatedLabel: '生成',
+        ),
+      ],
+      'hasMore': false,
+      'nextAfterSeq': 1,
+    });
+    final moment = (await api.list()).moments.single;
+    expect(moment.attachmentId, 'attachment-1');
+    expect(moment.generated, isTrue);
+    expect(moment.generatedLabel, '生成');
+    final liked = moment.copyWith(likeCount: 4, likedByMe: true);
+    expect(liked.attachmentId, 'attachment-1');
+    expect(liked.generated, isTrue);
+  });
+
+  test('readAttachment gets and verifies one generated PNG', () async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y5q2gAAAABJRU5ErkJggg==',
+    );
+    respond({
+      'mime': 'image/png',
+      'size': bytes.length,
+      'sha256': crypto.sha256.convert(bytes).toString(),
+      'dataBase64': base64Encode(bytes),
+    });
+    final image = await api.readAttachment('moment-1');
+    expect(image.bytes, bytes);
+    expect(requests.single.$2, '/api/v1/moments/moment-1/attachment');
+  });
+
   test(
     'malformed feed rows are rejected without leaking upstream values',
     () async {
@@ -221,28 +264,31 @@ void main() {
     });
   });
 
-  test('create adds clientMomentId only when the offline queue supplies one', () async {
-    respond(momentJson(seq: 3, text: '离线重放'));
-    await api.create(
-      text: '离线重放',
-      visibility: MomentVisibility.friends,
-      clientMomentId: 'm1-1',
-    );
-    await api.create(text: '在线发布', visibility: MomentVisibility.friends);
-    expect(requests, hasLength(2));
-    // The legacy body stays byte-for-byte compatible: no clientMomentId key.
-    expect(jsonDecode(requests[0].$4), {
-      'text': '离线重放',
-      'visibility': 'friends',
-      'topics': <String>[],
-      'clientMomentId': 'm1-1',
-    });
-    expect(jsonDecode(requests[1].$4), {
-      'text': '在线发布',
-      'visibility': 'friends',
-      'topics': <String>[],
-    });
-  });
+  test(
+    'create adds clientMomentId only when the offline queue supplies one',
+    () async {
+      respond(momentJson(seq: 3, text: '离线重放'));
+      await api.create(
+        text: '离线重放',
+        visibility: MomentVisibility.friends,
+        clientMomentId: 'm1-1',
+      );
+      await api.create(text: '在线发布', visibility: MomentVisibility.friends);
+      expect(requests, hasLength(2));
+      // The legacy body stays byte-for-byte compatible: no clientMomentId key.
+      expect(jsonDecode(requests[0].$4), {
+        'text': '离线重放',
+        'visibility': 'friends',
+        'topics': <String>[],
+        'clientMomentId': 'm1-1',
+      });
+      expect(jsonDecode(requests[1].$4), {
+        'text': '在线发布',
+        'visibility': 'friends',
+        'topics': <String>[],
+      });
+    },
+  );
 
   test('invalid clientMomentId never issues a request', () async {
     var calls = 0;

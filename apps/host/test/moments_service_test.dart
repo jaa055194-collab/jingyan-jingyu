@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/moments/moments_migration.dart';
 import 'package:jingyu_host/src/moments/moments_service.dart';
+import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/social/friendship_migrations.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
@@ -16,10 +17,12 @@ import 'package:test/test.dart';
 const migrations = [
   ...allMigrations,
   ...accountsMigrations,
+  ...messagesMigrations,
   ...socialMigrations,
   friendshipMigration,
   momentsMigration,
   momentsIdempotencyMigration,
+  momentsImageMigration,
 ];
 
 List<Map<String, Object?>> rowsOf(Map<String, Object?> feed) => [
@@ -99,6 +102,49 @@ void main() {
     return result.value['id']! as String;
   }
 
+  Future<void> seedAttachment(
+    String id,
+    String owner, {
+    String kind = 'image',
+    String mime = 'image/png',
+  }) => db.execute(
+    'INSERT INTO attachments('
+    'id,owner_account_id,conversation_id,kind,mime,size,sha256,rel_path,'
+    'width,height,duration_ms,extracted_text,extraction_status,created_at'
+    ') VALUES(?,?,NULL,?,?,1,?,?,NULL,NULL,NULL,NULL,?,?)',
+    [
+      id,
+      owner,
+      kind,
+      mime,
+      'a' * 64,
+      '$owner/$id',
+      'unsupported',
+      clock.now().toUtc().toIso8601String(),
+    ],
+  );
+
+  Future<Result<Map<String, Object?>>> publishGenerated({
+    String ownerAccountId = 'a',
+    String aiAccountId = 'ai_a',
+    String text = '她想分享这一刻',
+    String visibility = 'friends',
+    List<String> topics = const ['日常'],
+    String attachmentId = 'att_ai',
+    String generationId = 'gen_1',
+  }) => db.transaction(
+    (tx) => service().publishGeneratedInTransaction(
+      tx,
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+      text: text,
+      visibility: visibility,
+      topics: topics,
+      attachmentId: attachmentId,
+      generationId: generationId,
+    ),
+  );
+
   setUp(() async {
     nextId = 0;
     directory = await Directory.systemTemp.createTemp('moments-service-');
@@ -113,6 +159,7 @@ void main() {
     }
     await seedAccount('d', kind: 'human', disabled: true);
     await seedAccount('ai_a', kind: 'ai', operator: 'a');
+    await seedAccount('ai_b', kind: 'ai', operator: 'b');
     await seedAccount('ai_d', kind: 'ai', operator: 'd');
   });
 
@@ -143,6 +190,9 @@ void main() {
         expect(moment['likeCount'], 0);
         expect(moment['commentCount'], 0);
         expect(moment['likedByMe'], isFalse);
+        expect(moment['attachmentId'], isNull);
+        expect(moment['generated'], isFalse);
+        expect(moment['generatedLabel'], isNull);
         final createdAt = DateTime.parse(moment['createdAt']! as String);
         expect(createdAt.isUtc, isTrue);
         expect(createdAt, DateTime.utc(2026, 11, 20, 8));
@@ -283,6 +333,121 @@ void main() {
         expect(row['topic'], isNot(contains('日常')));
       }
     });
+  });
+
+  group('generated image moments', () {
+    test(
+      'trusted composition publishes an AI-owned image with generated labels',
+      () async {
+        await seedAttachment('att_ai', 'ai_a');
+        final result = await publishGenerated();
+        expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+        final moment = result.value;
+        expect(moment['authorId'], 'ai_a');
+        expect(moment['attachmentId'], 'att_ai');
+        expect(moment['generated'], isTrue);
+        expect(moment['generatedLabel'], '生成');
+        expect(moment['text'], '她想分享这一刻');
+        expect(moment['topics'], ['日常']);
+
+        final stored = (await db.query(
+          'SELECT attachment_id,generation_id,generated,generated_label '
+          'FROM moments WHERE id=?',
+          [moment['id']],
+        )).single;
+        expect(stored, {
+          'attachment_id': 'att_ai',
+          'generation_id': 'gen_1',
+          'generated': 1,
+          'generated_label': '生成',
+        });
+        final feed = (await service().feed(viewerAccountId: 'ai_a')).value;
+        final projected = rowsOf(feed).single;
+        expect(projected['attachmentId'], 'att_ai');
+        expect(projected['generated'], isTrue);
+        expect(projected['generatedLabel'], '生成');
+        final audit = await db.query('SELECT action FROM audit_log');
+        expect(audit.map((row) => row['action']), ['moment.publishGenerated']);
+        expect(await db.schemaVersion(), greaterThanOrEqualTo(312));
+      },
+    );
+
+    test(
+      'generated publication rejects wrong operator, inactive AI and non-AI attachments',
+      () async {
+        await seedAttachment('att_ai', 'ai_a');
+        await seedAttachment('att_b', 'ai_b');
+        await seedAttachment('att_file', 'ai_a', kind: 'file');
+        await seedAttachment('att_text', 'ai_a', mime: 'text/plain');
+        final cases = <(Future<Result<Map<String, Object?>>>, FailureCode)>[
+          (publishGenerated(ownerAccountId: 'b'), FailureCode.notFound),
+          (publishGenerated(aiAccountId: 'ai_d'), FailureCode.notFound),
+          (publishGenerated(attachmentId: 'att_b'), FailureCode.notFound),
+          (publishGenerated(attachmentId: 'att_file'), FailureCode.notFound),
+          (publishGenerated(attachmentId: 'att_text'), FailureCode.notFound),
+          (publishGenerated(attachmentId: 'missing'), FailureCode.notFound),
+          (publishGenerated(text: ''), FailureCode.invalidArgument),
+          (publishGenerated(visibility: 'public'), FailureCode.invalidArgument),
+        ];
+        for (final (future, code) in cases) {
+          expect((await future).failureOrNull?.code, code);
+        }
+        expect(await db.query('SELECT * FROM moments'), isEmpty);
+        expect(await db.query('SELECT * FROM audit_log'), isEmpty);
+      },
+    );
+
+    test(
+      'attachment lookup inherits moment visibility and never bypasses blocks',
+      () async {
+        await seedAttachment('att_ai', 'ai_a');
+        await befriend('ai_a', 'b');
+        final published = await publishGenerated();
+        final momentId = published.value['id']! as String;
+        final byAuthor = await service().attachmentForViewer(
+          viewerAccountId: 'ai_a',
+          momentId: momentId,
+        );
+        expect(byAuthor.isOk, isTrue);
+        expect(byAuthor.value.attachmentId, 'att_ai');
+        expect(byAuthor.value.authorAccountId, 'ai_a');
+        final byFriend = await service().attachmentForViewer(
+          viewerAccountId: 'b',
+          momentId: momentId,
+        );
+        expect(byFriend.isOk, isTrue);
+        expect(
+          (await service().attachmentForViewer(
+            viewerAccountId: 'c',
+            momentId: momentId,
+          )).failureOrNull?.code,
+          FailureCode.notFound,
+        );
+        await block('b', 'ai_a');
+        expect(
+          (await service().attachmentForViewer(
+            viewerAccountId: 'b',
+            momentId: momentId,
+          )).failureOrNull?.code,
+          FailureCode.notFound,
+        );
+        expect(
+          (await service().attachmentForViewer(
+            viewerAccountId: 'ai_a',
+            momentId: momentId,
+          )).isOk,
+          isTrue,
+        );
+        final withoutImage = await publish('a', 'all');
+        expect(
+          (await service().attachmentForViewer(
+            viewerAccountId: 'a',
+            momentId: withoutImage,
+          )).failureOrNull?.code,
+          FailureCode.notFound,
+        );
+      },
+    );
   });
 
   group('feed visibility', () {

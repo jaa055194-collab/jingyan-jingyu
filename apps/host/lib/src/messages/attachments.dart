@@ -629,12 +629,39 @@ class AttachmentService {
     required String sourceAttachmentId,
     required String recipientAccountId,
     required String conversationId,
+  }) => _copyImageTo(
+    ownerAccountId: ownerAccountId,
+    sourceAttachmentId: sourceAttachmentId,
+    recipientAccountId: recipientAccountId,
+    conversationId: conversationId,
+  );
+
+  /// Copies one owner image into [recipientAccountId]'s library without a
+  /// conversation. Approved generated moments use this so the AI author owns a
+  /// readable copy while the original remains in the owner library.
+  Future<Result<Map<String, Object?>>> copyImageToAccount({
+    required String ownerAccountId,
+    required String sourceAttachmentId,
+    required String recipientAccountId,
+  }) => _copyImageTo(
+    ownerAccountId: ownerAccountId,
+    sourceAttachmentId: sourceAttachmentId,
+    recipientAccountId: recipientAccountId,
+  );
+
+  Future<Result<Map<String, Object?>>> _copyImageTo({
+    required String ownerAccountId,
+    required String sourceAttachmentId,
+    required String recipientAccountId,
+    String? conversationId,
   }) async {
     try {
       validateId(ownerAccountId, kind: 'account');
       validateId(sourceAttachmentId, kind: 'attachment');
       validateId(recipientAccountId, kind: 'account');
-      validateId(conversationId, kind: 'conversation');
+      if (conversationId != null) {
+        validateId(conversationId, kind: 'conversation');
+      }
     } on FormatException {
       return err(FailureCode.notFound, 'attachment not found');
     }
@@ -740,6 +767,61 @@ class AttachmentService {
         size: content.size,
         sha256: content.sha256,
         bytes: content.bytes,
+      ),
+    );
+  }
+
+  /// 读取一个账号自己名下的一张光栅图片字节（AC-12 生图原图/朋友圈配图）。
+  ///
+  /// 只按 owner 授权：附件必须属于 [ownerAccountId]、kind=image、MIME 在允许
+  /// 集合内、声明大小有界、SHA-256 与 blob 一致。任何不满足一律 notFound，
+  /// 不返回路径、抽取正文或会话归属。
+  Future<Result<AttachmentImageContent>> readOwnImageContent({
+    required String ownerAccountId,
+    required String attachmentId,
+    int maxBytes = _maxPreviewBytes,
+  }) async {
+    try {
+      validateId(ownerAccountId, kind: 'account');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (maxBytes < 1 || maxBytes > _maxPreviewBytes) {
+      return err(FailureCode.invalidArgument, 'invalid image byte limit');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id, kind, mime, size, sha256, rel_path '
+      'FROM attachments WHERE id=?',
+      [attachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['owner_account_id'] != ownerAccountId ||
+        row['kind'] != 'image' ||
+        mime is! String ||
+        !_imageMimeTypes.contains(mime) ||
+        declared is! int ||
+        declared < 1 ||
+        declared > maxBytes ||
+        digest is! String ||
+        relPath is! String) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final bytes = await _readBoundedBlob(File('$_mediaDir/$relPath'), declared);
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    return Ok(
+      AttachmentImageContent(
+        mime: mime,
+        size: declared,
+        sha256: digest,
+        bytes: bytes,
       ),
     );
   }

@@ -65,10 +65,17 @@ Map<String, Object?> _diaryPrivate() => {
   'skippedReason': null,
   'shareOfferId': 'offer-1',
   'sharePending': true,
+  'attachmentId': null,
+  'generationId': null,
+  'generated': false,
+  'generatedLabel': null,
   'createdAt': '2026-11-29T15:40:00.000Z',
 };
 
-Map<String, Object?> _commitment({String status = 'confirmed', String id = 'commitment-1'}) => {
+Map<String, Object?> _commitment({
+  String status = 'confirmed',
+  String id = 'commitment-1',
+}) => {
   'id': id,
   'status': status,
   'title': status == 'candidate' ? '周六下午整理房间' : '一起看晚场电影',
@@ -109,11 +116,7 @@ void main() {
       CompanionHomeScreen(
         api: api,
         loadOwnedAi: () async => const [
-          OwnedAiAccount(
-            accountId: 'ai-1',
-            displayName: '小鲸',
-            disabled: false,
-          ),
+          OwnedAiAccount(accountId: 'ai-1', displayName: '小鲸', disabled: false),
         ],
       ),
     );
@@ -180,7 +183,9 @@ void main() {
   testWidgets('diary never renders private content and reports model gaps', (
     tester,
   ) async {
-    connection.getter = (path) => {'items': [_diaryPrivate()]};
+    connection.getter = (path) => {
+      'items': [_diaryPrivate()],
+    };
     connection.writer = (method, path) => throw const HostRequestException(
       Failure(FailureCode.modelUnavailable, 'B0 模型不可用'),
     );
@@ -213,8 +218,11 @@ void main() {
       return {'items': <Object?>[]};
     };
     connection.writer = (method, path) {
-      if (method == 'POST' && path.endsWith('/proposal-inbox/'
-          'commitment_candidate%3Acandidate-1')) {
+      if (method == 'POST' &&
+          path.endsWith(
+            '/proposal-inbox/'
+            'commitment_candidate%3Acandidate-1',
+          )) {
         return {
           'commitment': _commitment(status: 'confirmed', id: 'candidate-1'),
         };
@@ -231,7 +239,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('schedule-notice')), findsOneWidget);
     expect(find.textContaining('已确认约定'), findsOneWidget);
-    expect(connection.requests, contains(('POST', '/api/v1/ai-profiles/ai-1/proposal-inbox/commitment_candidate%3Acandidate-1')));
+    expect(
+      connection.requests,
+      contains((
+        'POST',
+        '/api/v1/ai-profiles/ai-1/proposal-inbox/commitment_candidate%3Acandidate-1',
+      )),
+    );
   });
 
   testWidgets('schedule shows due reminders with an explicit acknowledgement', (
@@ -239,7 +253,9 @@ void main() {
   ) async {
     connection.getter = (path) {
       if (path.endsWith('/commitments')) {
-        return {'items': [_commitment()]};
+        return {
+          'items': [_commitment()],
+        };
       }
       return {
         'items': [
@@ -262,17 +278,12 @@ void main() {
       );
       return {'acknowledged': true};
     };
-    await pump(
-      tester,
-      ScheduleScreen(api: api, aiAccountId: 'ai-1'),
-    );
+    await pump(tester, ScheduleScreen(api: api, aiAccountId: 'ai-1'));
     expect(
       find.byKey(const Key('due-reminder-commitment-1-same_day')),
       findsOneWidget,
     );
-    await tester.tap(
-      find.byKey(const Key('due-ack-commitment-1-same_day')),
-    );
+    await tester.tap(find.byKey(const Key('due-ack-commitment-1-same_day')));
     await tester.pumpAndSettle();
     expect(
       connection.requests,
@@ -316,7 +327,10 @@ void main() {
     expect(find.text('提议收件箱 · 小鲸'), findsOneWidget);
     expect(find.byKey(const Key('inbox-counts')), findsOneWidget);
     expect(find.textContaining('待决 1 项'), findsOneWidget);
-    expect(find.byKey(const Key('inbox-item-diary_share:offer-1')), findsOneWidget);
+    expect(
+      find.byKey(const Key('inbox-item-diary_share:offer-1')),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byKey(const Key('inbox-approve-diary_share:offer-1')),
     );
@@ -337,10 +351,7 @@ void main() {
     connection.getter = (path) => throw const HostRequestException(
       Failure(FailureCode.unavailable, '宿主暂不可用'),
     );
-    await pump(
-      tester,
-      AboutMeScreen(api: api, aiAccountId: 'ai-1'),
-    );
+    await pump(tester, AboutMeScreen(api: api, aiAccountId: 'ai-1'));
     expect(find.byKey(const Key('about-me-failed')), findsOneWidget);
     expect(find.byKey(const Key('about-me-retry')), findsOneWidget);
     expect(connection.requests.length, 1);

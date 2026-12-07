@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/image_generation_api.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -76,6 +77,7 @@ Map<String, Object?> _recordJson({
   'aiProfileId': _aiId,
   'requestId': requestId,
   'status': status,
+  'scene': 'diary_illustration',
   'usageDay': '2026-12-07',
   'providerId': 'provider-1',
   'model': 'image-model-1',
@@ -330,6 +332,7 @@ void main() {
         expect(record.aiProfileId, _aiId);
         expect(record.requestId, _requestId);
         expect(record.status, 'completed');
+        expect(record.scene, 'diary_illustration');
         expect(record.usageDay, '2026-12-07');
         expect(record.providerId, 'provider-1');
         expect(record.model, 'image-model-1');
@@ -437,6 +440,8 @@ void main() {
       final cases = <String, Map<String, Object?>>{
         'prompt echo': {..._recordJson(), 'prompt': 'private prompt'},
         'missing field': {..._recordJson()}..remove('model'),
+        'missing scene': {..._recordJson()}..remove('scene'),
+        'unknown scene': {..._recordJson(), 'scene': 'poster'},
         'wrong AI': {..._recordJson(), 'aiProfileId': 'ai-other'},
         'wrong request': {..._recordJson(), 'requestId': 'request-other'},
         'inconsistent generated flag': {
@@ -522,6 +527,42 @@ void main() {
         throwsA(isA<FormatException>()),
       );
       expect(requests, isEmpty);
+    });
+  });
+
+  group('generation attachment', () {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y5q2gAAAABJRU5ErkJggg==',
+    );
+
+    test('GET reads bounded bytes and verifies declared digest', () async {
+      responseJson = {
+        'mime': 'image/png',
+        'size': bytes.length,
+        'sha256': crypto.sha256.convert(bytes).toString(),
+        'dataBase64': base64Encode(bytes),
+      };
+      final image = await api.readGenerationAttachment(_aiId, _generationId);
+      expect(image.bytes, bytes);
+      expect(image.mime, 'image/png');
+      expect(
+        requests.single.path,
+        '/api/v1/ai-profiles/$_aiId/image-generations/$_generationId/attachment',
+      );
+    });
+
+    test('rejects a bad digest without retrying', () async {
+      responseJson = {
+        'mime': 'image/png',
+        'size': bytes.length,
+        'sha256': '0' * 64,
+        'dataBase64': base64Encode(bytes),
+      };
+      await expectLater(
+        api.readGenerationAttachment(_aiId, _generationId),
+        throwsFormatException,
+      );
+      expect(requests, hasLength(1));
     });
   });
 
