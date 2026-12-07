@@ -76,6 +76,8 @@ String _presencePath(String spaceId) =>
     Routes.worldSpacePresence.replaceAll('{spaceId}', spaceId);
 String _invitationsPath(String spaceId) =>
     Routes.worldSpaceInvitations.replaceAll('{spaceId}', spaceId);
+String _receptionPath(String spaceId) =>
+    Routes.worldSpaceReception.replaceAll('{spaceId}', spaceId);
 String _endPath(String visitId) =>
     Routes.worldVisitEnd.replaceAll('{visitId}', visitId);
 String _timeoutPath(String visitId) =>
@@ -111,6 +113,8 @@ void main() {
       ('POST', _endPath('v1')),
       ('POST', _timeoutPath('v1')),
       ('POST', _invitationsPath('me')),
+      ('GET', _receptionPath('me')),
+      ('PUT', _receptionPath('me')),
       ('GET', Routes.worldAvatars),
       ('POST', Routes.worldAvatars),
       ('POST', _enablePath('av1')),
@@ -254,6 +258,77 @@ void main() {
     expect(denied.status, 404);
   });
 
+  test('接待开关：默认开；主人 PUT 关闭后 GET 为关，再打开恢复', () async {
+    final h = _Harness();
+    final initial = await h.call('GET', _receptionPath('me'), principal: _me);
+    expect(initial.status, 200);
+    expect(
+      (initial.json! as Map<String, Object?>)['aiReceivesWhileAbsent'],
+      isTrue,
+    );
+    expect((initial.json! as Map<String, Object?>)['ownerId'], 'me');
+
+    final disabled = await h.call(
+      'PUT',
+      _receptionPath('me'),
+      principal: _me,
+      body: {'aiReceivesWhileAbsent': false},
+    );
+    expect(disabled.status, 200);
+    expect(
+      (disabled.json! as Map<String, Object?>)['aiReceivesWhileAbsent'],
+      isFalse,
+    );
+
+    final readBack = await h.call('GET', _receptionPath('me'), principal: _me);
+    expect(
+      (readBack.json! as Map<String, Object?>)['aiReceivesWhileAbsent'],
+      isFalse,
+    );
+
+    final enabled = await h.call(
+      'PUT',
+      _receptionPath('me'),
+      principal: _me,
+      body: {'aiReceivesWhileAbsent': true},
+    );
+    expect(
+      (enabled.json! as Map<String, Object?>)['aiReceivesWhileAbsent'],
+      isTrue,
+    );
+  });
+
+  test('接待开关 owner 隔离：不能读写他人别院设置（404）', () async {
+    final h = _Harness();
+    final read = await h.call('GET', _receptionPath('other'), principal: _me);
+    expect(read.status, 404);
+    final write = await h.call(
+      'PUT',
+      _receptionPath('other'),
+      principal: _me,
+      body: {'aiReceivesWhileAbsent': false},
+    );
+    expect(write.status, 404);
+  });
+
+  test('接待开关请求体：缺字段/非布尔/未知字段一律 400', () async {
+    final h = _Harness();
+    for (final body in <Object?>[
+      const <String, Object?>{},
+      {'aiReceivesWhileAbsent': 'false'},
+      {'aiReceivesWhileAbsent': 0},
+      {'aiReceivesWhileAbsent': false, 'visitorId': 'guest'},
+    ]) {
+      final response = await h.call(
+        'PUT',
+        _receptionPath('me'),
+        principal: _me,
+        body: body,
+      );
+      expect(response.status, 400, reason: '$body');
+    }
+  });
+
   test('拜访结束/超时：非参与方 404，访客可结束', () async {
     final h = _Harness();
     h.policy.befriend('guest', 'me');
@@ -353,8 +428,8 @@ void main() {
       body: {'kind': 'vrm', 'modelId': 'vrm_phone'},
     );
     expect(phoneCreated.status, 200);
-    final phoneId = (phoneCreated.json! as Map<String, Object?>)['avatarId']!
-        as String;
+    final phoneId =
+        (phoneCreated.json! as Map<String, Object?>)['avatarId']! as String;
     final phoneEnabled = await h.call(
       'POST',
       _enablePath(phoneId),
@@ -392,7 +467,8 @@ void main() {
       body: {'kind': 'live2d', 'modelId': 'l2d_pc'},
     );
     expect(pcCreated.status, 200);
-    final pcId = (pcCreated.json! as Map<String, Object?>)['avatarId']! as String;
+    final pcId =
+        (pcCreated.json! as Map<String, Object?>)['avatarId']! as String;
     final pcEnabled = await h.call(
       'POST',
       _enablePath(pcId),

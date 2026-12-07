@@ -15,6 +15,7 @@ import 'avatars.dart';
 import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
+import 'reception.dart';
 
 /// 世界模块。`name = 'world'`；依赖 social 提供的好友/拉黑判定。
 class WorldModule extends HostModule {
@@ -23,10 +24,12 @@ class WorldModule extends HostModule {
     PresenceService? presence,
     AvatarRegistry? avatars,
     WorldJourneyService? journeys,
+    ReceptionSettingsStore? reception,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
        _presence = presence ?? InMemoryPresenceService(clock: clock),
-       _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock) {
+       _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock),
+       _reception = reception ?? InMemoryReceptionSettingsStore(clock: clock) {
     _journeys =
         journeys ?? WorldJourneyService(presence: _presence, clock: clock);
   }
@@ -34,6 +37,7 @@ class WorldModule extends HostModule {
   final SpaceLayoutStore _layouts;
   final PresenceService _presence;
   final AvatarRegistry _avatars;
+  final ReceptionSettingsStore _reception;
   late final WorldJourneyService _journeys;
   Timer? _journeyTimer;
   Future<void>? _journeyTick;
@@ -53,6 +57,7 @@ class WorldModule extends HostModule {
     services.provide<PresenceService>(_presence, owner: name);
     services.provide<AvatarRegistry>(_avatars, owner: name);
     services.provide<WorldJourneyService>(_journeys, owner: name);
+    services.provide<ReceptionSettingsStore>(_reception, owner: name);
   }
 
   @override
@@ -85,6 +90,8 @@ class WorldModule extends HostModule {
     router.post(Routes.worldVisitEnd, _endVisit);
     router.post(Routes.worldVisitTimeout, _timeoutVisit);
     router.post(Routes.worldSpaceInvitations, _invite);
+    router.get(Routes.worldSpaceReception, _getReception);
+    router.put(Routes.worldSpaceReception, _putReception);
     router.get(Routes.worldAvatars, _listAvatars);
     router.post(Routes.worldAvatars, _createAvatar);
     router.post(Routes.worldAvatarEnable, _enableAvatar);
@@ -345,6 +352,43 @@ class WorldModule extends HostModule {
       visitorId: visitorId,
     );
     return HostResponse.fromResult(result, (token) => {'token': token});
+  }
+
+  // ---- reception（FR-37 主人不在时 AI 接待开关，默认开、可关） ------------------
+
+  Future<HostResponse> _getReception(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    // 只有别墅主人能读自己的接待开关；对他人按不可见处理，避免探测。
+    if (spaceId != principal.accountId) return _notFound();
+    final result = await _reception.get(spaceId);
+    return HostResponse.fromResult(result, (settings) => settings.toJson());
+  }
+
+  Future<HostResponse> _putReception(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    if (spaceId != principal.accountId) return _notFound();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    // 请求体严格只允许 {aiReceivesWhileAbsent}，避免拼写错误被静默忽略。
+    if (json.keys.toSet().difference(const {
+      'aiReceivesWhileAbsent',
+    }).isNotEmpty) {
+      return _bad();
+    }
+    final enabled = json['aiReceivesWhileAbsent'];
+    if (enabled is! bool) return _bad();
+    final result = await _reception.set(
+      ownerId: principal.accountId,
+      aiReceivesWhileAbsent: enabled,
+    );
+    return HostResponse.fromResult(result, (settings) => settings.toJson());
   }
 
   // ---- avatars --------------------------------------------------------------

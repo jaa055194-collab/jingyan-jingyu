@@ -1,16 +1,19 @@
-/// FR-37 真实 VisitAccessPolicy（只读 social 关系表）契约测试。
+/// FR-37 真实 VisitAccessPolicy（只读 social 关系表 + 持久接待开关）契约测试。
 ///
-/// 覆盖好友、拉黑（含 AI→operator 继承）、账号可用性，以及明确缺口
-/// （在线 presence / AI 接待开关未持久化）。
+/// 覆盖好友、拉黑（含 AI→operator 继承）、账号可用性，以及按主人持久化的
+/// AI 接待开关（默认开、可关，跨数据库重开仍生效）。
 library;
 
 import 'dart:io';
 
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/social/friendship_migrations.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/world/database_visit_access_policy.dart';
+import 'package:jingyu_host/src/world/sqlite_reception_settings_store.dart';
+import 'package:jingyu_host/src/world/world_migrations.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -26,6 +29,7 @@ void main() {
         ...allMigrations,
         ...accountsMigrations,
         friendshipMigration,
+        ...worldMigrations,
       ],
     );
     policy = DatabaseVisitAccessPolicy(database: database);
@@ -98,8 +102,74 @@ void main() {
     expect(await policy.isHostPresent('a'), isTrue);
   });
 
-  test('缺口：aiReceivesWhileAbsent 默认 true（未见持久化开关）', () async {
-    await addHuman('a');
-    expect(await policy.aiReceivesWhileAbsent('a'), isTrue);
+  test('AI 接待开关默认开；持久化关闭后策略返回 false，可再打开', () async {
+    await addHuman('owner');
+    final store = SqliteReceptionSettingsStore(
+      database: database,
+      clock: FakeClock(DateTime.utc(2026, 12, 7)),
+    );
+    expect(await policy.aiReceivesWhileAbsent('owner'), isTrue);
+
+    await store.set(ownerId: 'owner', aiReceivesWhileAbsent: false);
+    expect(await policy.aiReceivesWhileAbsent('owner'), isFalse);
+
+    await store.set(ownerId: 'owner', aiReceivesWhileAbsent: true);
+    expect(await policy.aiReceivesWhileAbsent('owner'), isTrue);
+  });
+
+  test('接待开关按主人隔离，互不影响', () async {
+    await addHuman('owner_a');
+    await addHuman('owner_b');
+    final store = SqliteReceptionSettingsStore(
+      database: database,
+      clock: FakeClock(DateTime.utc(2026, 12, 7)),
+    );
+    await store.set(ownerId: 'owner_a', aiReceivesWhileAbsent: false);
+    expect(await policy.aiReceivesWhileAbsent('owner_a'), isFalse);
+    expect(await policy.aiReceivesWhileAbsent('owner_b'), isTrue);
+  });
+
+  test('接待开关关闭后跨数据库重开仍然生效（持久）', () async {
+    final path = '${directory.path}/persist.sqlite';
+    final migrations = [
+      ...allMigrations,
+      ...accountsMigrations,
+      friendshipMigration,
+      ...worldMigrations,
+    ];
+    final first = await SqliteDatabase.open(path, migrations: migrations);
+    try {
+      await SqliteReceptionSettingsStore(
+        database: first,
+      ).set(ownerId: 'owner', aiReceivesWhileAbsent: false);
+    } finally {
+      await first.close();
+    }
+
+    final second = await SqliteDatabase.open(path, migrations: migrations);
+    try {
+      final reopenedPolicy = DatabaseVisitAccessPolicy(database: second);
+      expect(await reopenedPolicy.aiReceivesWhileAbsent('owner'), isFalse);
+    } finally {
+      await second.close();
+    }
+  });
+
+  test('未跑 world 迁移的库没有接待表时按需求默认值「开」处理', () async {
+    final path = '${directory.path}/no-world.sqlite';
+    final noWorld = await SqliteDatabase.open(
+      path,
+      migrations: [
+        ...allMigrations,
+        ...accountsMigrations,
+        friendshipMigration,
+      ],
+    );
+    try {
+      final fallbackPolicy = DatabaseVisitAccessPolicy(database: noWorld);
+      expect(await fallbackPolicy.aiReceivesWhileAbsent('owner'), isTrue);
+    } finally {
+      await noWorld.close();
+    }
   });
 }
