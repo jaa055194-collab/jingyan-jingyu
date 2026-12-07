@@ -73,8 +73,33 @@ class SaveFileNameTest {
         }
     }
 
+    @Test
+    fun `OOXML MIME types append their own extension`() {
+        assertEquals("report.docx", SaveFileName.sanitize("report", DOCX))
+        assertEquals("book.xlsx", SaveFileName.sanitize("book", XLSX))
+        assertEquals("slides.pptx", SaveFileName.sanitize("slides", PPTX))
+        assertEquals("report.DOCX", SaveFileName.sanitize("report.DOCX", DOCX))
+    }
+
+    @Test
+    fun `a known wrong extension is replaced for OOXML saves`() {
+        assertEquals("book.xlsx", SaveFileName.sanitize("book.json", XLSX))
+        assertEquals("slides.pptx", SaveFileName.sanitize("slides.png", PPTX))
+        assertEquals("report.docx", SaveFileName.sanitize("report.xlsx", DOCX))
+    }
+
+    @Test
+    fun `truncation preserves the OOXML extension`() {
+        val saved = SaveFileName.sanitize("x".repeat(120) + ".pptx", PPTX)
+        assertEquals(100, saved?.length)
+        assertEquals(true, saved?.endsWith(".pptx"))
+    }
+
     private companion object {
         const val JSON = "application/json"
         const val PNG = "image/png"
+        const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        const val PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     }
 }

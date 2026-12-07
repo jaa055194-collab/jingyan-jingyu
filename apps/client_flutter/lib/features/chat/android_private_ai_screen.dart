@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/android_private_ai_chat_port.dart';
+import '../plugins/plugin_document.dart';
 
 const _profileDisclosure = '需要连接宿主，未登记时会建立档案；不会开启宿主私聊授权。';
 const _providerDisclosure =
@@ -43,16 +44,28 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     super.key,
     required this.chat,
     this.onOpenVoiceCall,
+    this.onOpenWorkbench,
+    this.document,
+    this.onDismissDocument,
   });
 
   final AndroidPrivateAiChatPort chat;
   final VoidCallback? onOpenVoiceCall;
+  final VoidCallback? onOpenWorkbench;
+
+  /// Ephemeral preview handed back by the plugin page for this chat session.
+  /// It is intentionally not persisted in the private-chat exchange record.
+  final PluginDocumentPayload? document;
+  final VoidCallback? onDismissDocument;
 
   @override
   Widget build(BuildContext context) => _PrivateAiSession(
     key: ObjectKey(chat),
     chat: chat,
     onOpenVoiceCall: onOpenVoiceCall,
+    onOpenWorkbench: onOpenWorkbench,
+    document: document,
+    onDismissDocument: onDismissDocument,
   );
 }
 
@@ -63,10 +76,16 @@ class _PrivateAiSession extends StatefulWidget {
     super.key,
     required this.chat,
     this.onOpenVoiceCall,
+    this.onOpenWorkbench,
+    this.document,
+    this.onDismissDocument,
   });
 
   final AndroidPrivateAiChatPort chat;
   final VoidCallback? onOpenVoiceCall;
+  final VoidCallback? onOpenWorkbench;
+  final PluginDocumentPayload? document;
+  final VoidCallback? onDismissDocument;
 
   @override
   State<_PrivateAiSession> createState() => _PrivateAiSessionState();
@@ -205,6 +224,19 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
       fallback: '未完成发送，草稿仍在。请检查模型服务的网络后重试。',
       unsent: unsent,
     );
+  }
+
+  void _selectMode(PrivateAiChatMode mode) {
+    if (!_current) return;
+    final accepted = _chat.setMode(mode);
+    if (!mounted) return;
+    setState(() {
+      if (accepted) {
+        _localNotice = null;
+      } else if (_chat.notice == null) {
+        _localNotice = '请先安装并启用模式与文档插件。';
+      }
+    });
   }
 
   Future<void> _readProfile() async {
@@ -542,6 +574,12 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               assistant: _chat.pendingAssistantText,
                               streaming: _chat.streamEnabled,
                             ),
+                          if (widget.document
+                              case final PluginDocumentPayload document)
+                            _LocalDocumentCard(
+                              document: document,
+                              onDismiss: widget.onDismissDocument,
+                            ),
                         ],
                       ),
                     ),
@@ -575,6 +613,28 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               maxLines: compact ? 1 : 2,
                             ),
                             const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                _ModeCapsule(
+                                  mode: _chat.mode,
+                                  onSelected: _current ? _selectMode : null,
+                                ),
+                                if (widget.onOpenWorkbench != null)
+                                  TextButton.icon(
+                                    key: const Key('private-ai-workbench'),
+                                    onPressed: _working
+                                        ? null
+                                        : widget.onOpenWorkbench,
+                                    icon: const Icon(
+                                      Icons.description_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('文档'),
+                                  ),
+                              ],
+                            ),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
@@ -618,6 +678,181 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
               },
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeCapsule extends StatelessWidget {
+  const _ModeCapsule({required this.mode, required this.onSelected});
+
+  final PrivateAiChatMode mode;
+  final ValueChanged<PrivateAiChatMode>? onSelected;
+
+  static String _label(PrivateAiChatMode value) => switch (value) {
+    PrivateAiChatMode.chat => '对话模式',
+    PrivateAiChatMode.work => '工作模式',
+    PrivateAiChatMode.development => '开发模式',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = onSelected != null;
+    return PopupMenuButton<PrivateAiChatMode>(
+      key: const Key('private-ai-mode-selector'),
+      tooltip: '切换会话模式',
+      enabled: enabled,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final value in PrivateAiChatMode.values)
+          CheckedPopupMenuItem<PrivateAiChatMode>(
+            key: ValueKey('private-ai-mode-${value.name}'),
+            value: value,
+            checked: value == mode,
+            child: Text(_label(value)),
+          ),
+      ],
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: '当前模式：${_label(mode)}',
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 8, 6),
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(
+              side: BorderSide(color: theme.colorScheme.outline),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _label(mode),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.expand_more,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A bounded, plain-text preview of a document produced by the plugin page.
+///
+/// It is deliberately not an exchange row and never enters the private-chat
+/// record; closing it or leaving the session discards it.
+class _LocalDocumentCard extends StatefulWidget {
+  const _LocalDocumentCard({required this.document, required this.onDismiss});
+
+  final PluginDocumentPayload document;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<_LocalDocumentCard> createState() => _LocalDocumentCardState();
+}
+
+class _LocalDocumentCardState extends State<_LocalDocumentCard> {
+  static const _collapsedLines = 6;
+  var _expanded = false;
+
+  String get _format => switch (widget.document.mime) {
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document' =>
+      'Word',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' =>
+      'Excel',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation' =>
+      'PowerPoint',
+    _ => '文档',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final document = widget.document;
+    final limit = _expanded
+        ? document.previewLines.length
+        : (_collapsedLines < document.previewLines.length
+              ? _collapsedLines
+              : document.previewLines.length);
+    final hidden = document.previewLines.length - limit;
+    return Card(
+      key: const Key('private-ai-document-preview'),
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerLow,
+      margin: const EdgeInsets.only(top: 16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.description_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    document.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('private-ai-document-dismiss'),
+                  tooltip: '关闭本次预览',
+                  onPressed: widget.onDismiss,
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+              ],
+            ),
+            Text(
+              _format,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              document.previewTitle,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '本机会话预览 · 未写入聊天记录',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final line in document.previewLines.take(limit))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(line, style: theme.textTheme.bodyMedium),
+              ),
+            if (hidden > 0)
+              TextButton(
+                key: const Key('private-ai-document-expand'),
+                onPressed: () => setState(() => _expanded = true),
+                child: Text('展开其余 $hidden 行'),
+              ),
+            if (_expanded && document.previewLines.length > _collapsedLines)
+              TextButton(
+                onPressed: () => setState(() => _expanded = false),
+                child: const Text('收起预览'),
+              ),
+          ],
         ),
       ),
     );

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+    <title>模式与文档工作台</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="page-header">
+        <p class="eyebrow">JINGYU · LOCAL WORKBENCH</p>
+        <h1>模式与文档</h1>
+        <p>选择本次任务的技能；文档在设备本地生成与预览。</p>
+      </header>
+
+      <section class="mode-panel" aria-labelledby="mode-title">
+        <div class="section-heading">
+          <h2 id="mode-title">当前模式</h2>
+          <span id="host-state" class="status-badge">正在检测宿主</span>
+        </div>
+        <div class="mode-switch" role="group" aria-label="对话工作开发模式">
+          <button type="button" class="mode-button selected" data-mode="chat" aria-label="对话模式" aria-pressed="true">对话模式</button>
+          <button type="button" class="mode-button" data-mode="work" aria-label="工作模式" aria-pressed="false">工作模式</button>
+          <button type="button" class="mode-button" data-mode="development" aria-label="开发模式" aria-pressed="false">开发模式</button>
+        </div>
+        <p id="mode-description" class="mode-description">沿用当前 AI 对话，不附加工作技能。</p>
+        <details class="skill-details">
+          <summary>查看本模式的技能约定</summary>
+          <pre id="skill-text">对话模式不附加任何提示。</pre>
+        </details>
+      </section>
+
+      <aside class="compatibility" aria-label="当前宿主兼容性">
+        <strong>配套新版宿主的插件工作台</strong>
+        <p>在私聊输入区选择工作/开发模式可临时追加技能。文档可显式保存到系统选择器，或预览到当前会话（仅本次会话）；旧版 App 不支持文档桥时会明确提示。</p>
+        <button id="register-action" type="button" class="text-action" disabled>注册输入区插件图标</button>
+      </aside>
+
+      <section id="development-panel" class="development-panel" hidden aria-labelledby="development-title">
+        <h2 id="development-title">开发技能</h2>
+        <ul>
+          <li>程序开发与网页制作的结构化交付</li>
+          <li>局部补丁、测试与回滚</li>
+          <li>窄屏、错误状态与可访问性检查</li>
+        </ul>
+        <p>本草案不假设设备具有 Node、Python、WebContainer 或任意进程权限。</p>
+      </section>
+
+      <section id="document-studio" class="document-studio" hidden aria-labelledby="studio-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">MINI ENGINE</p>
+            <h2 id="studio-title">文档工作台</h2>
+          </div>
+          <span class="status-badge">离线 · 无宏</span>
+        </div>
+
+        <div class="format-tabs" role="tablist" aria-label="文档格式">
+          <button id="tab-docx" type="button" role="tab" aria-selected="true" aria-controls="panel-docx" data-format="docx">Word</button>
+          <button id="tab-xlsx" type="button" role="tab" aria-selected="false" aria-controls="panel-xlsx" data-format="xlsx">Excel</button>
+          <button id="tab-pptx" type="button" role="tab" aria-selected="false" aria-controls="panel-pptx" data-format="pptx">PowerPoint</button>
+        </div>
+
+        <div id="panel-docx" class="format-panel" role="tabpanel" aria-labelledby="tab-docx">
+          <label for="docx-title">文档标题</label>
+          <input id="docx-title" type="text" value="项目汇报" maxlength="200">
+          <label for="docx-body">正文（每行一段；# 标题，- 要点）</label>
+          <textarea id="docx-body" rows="7"># 本周进展
+完成离线文档引擎草案。
+- 下一步进行真机验收</textarea>
+          <button id="generate-docx" type="button" class="primary-action" data-generate="docx">生成 Word 并预览</button>
+        </div>
+
+        <div id="panel-xlsx" class="format-panel" role="tabpanel" aria-labelledby="tab-xlsx" hidden>
+          <label for="xlsx-sheet">工作表名称</label>
+          <input id="xlsx-sheet" type="text" value="汇报" maxlength="31">
+          <label for="xlsx-rows">表格（每行一条，列用 Tab 分隔；= 开头为公式）</label>
+          <textarea id="xlsx-rows" rows="7">事项	负责人	进度
+插件包	小明	0.8
+真机验收	小红	0.5</textarea>
+          <p class="field-help">公式只写入文件，不在本插件中计算；由 Office 打开后重算。</p>
+          <button id="generate-xlsx" type="button" class="primary-action" data-generate="xlsx">生成 Excel 并预览</button>
+        </div>
+
+        <div id="panel-pptx" class="format-panel" role="tabpanel" aria-labelledby="tab-pptx" hidden>
+          <label for="pptx-slides">幻灯片（## 标题，- 要点）</label>
+          <textarea id="pptx-slides" rows="9">## 项目汇报
+- 目标：安卓本地制作文档
+- 进展：Mini Engine 草案
+## 下一步
+- 宿主接口与真机验收</textarea>
+          <button id="generate-pptx" type="button" class="primary-action" data-generate="pptx">生成 PowerPoint 并预览</button>
+        </div>
+
+        <div id="engine-status" class="engine-status" role="status" aria-live="polite">编辑草案后生成；重复生成会应用当前修改。</div>
+        <div class="document-actions" aria-label="文档输出操作">
+          <button id="save-document" type="button" disabled title="先生成文档；旧版宿主不支持文档保存桥">保存到设备</button>
+          <button id="present-document" type="button" disabled title="从私聊打开工作台后可预览到当前会话">预览到对话</button>
+        </div>
+        <p class="preview-caption">预览为近似排版；PPT 为同一草案的设计预览。未连接宿主时不能保存或发送。</p>
+        <div id="preview" class="preview" aria-label="文档预览">
+          <div class="empty-preview">还没有文档。选择格式并生成第一份草案。</div>
+        </div>
+      </section>
+
+      <footer>无网络请求 · 不上传文档 · 不执行宏或脚本</footer>
+    </main>
+    <script src="sdk/jingyu_plugin_sdk.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

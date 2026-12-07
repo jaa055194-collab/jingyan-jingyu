@@ -37,6 +37,13 @@ private const val REQUEST_RECORD_AUDIO = 1203
         // Destination type for the explicit local file save. Backups stay JSON;
         // the creative share image overrides it with image/png.
         private const val DEFAULT_SAVE_MIME = "application/json"
+        private val SUPPORTED_SAVE_MIMES = setOf(
+            "application/json",
+            "image/png",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
         // Serialize read/replace/delete across Activity recreation, including
         // Keystore key creation. Tasks access app-private storage only.
         private val privateAiVaultExecutor = Executors.newSingleThreadExecutor()
@@ -219,15 +226,11 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         } else {
                             val bytes = call.argument<ByteArray>("bytes")
                             val maxBytes = call.argument<Int>("maxBytes")
-                            // Optional destination type: backup callers keep JSON, the
-                            // creative share image asks for PNG. Anything else is rejected
-                            // instead of being handed to the document picker.
+                            // Optional destination type: existing backup/image callers
+                            // keep JSON/PNG; plugin documents may use the three OOXML
+                            // types. Anything else is rejected before reaching the picker.
                             val requestedMime = call.argument<String>("mime") ?: DEFAULT_SAVE_MIME
-                            val mime = if (requestedMime == "application/json" || requestedMime == "image/png") {
-                                requestedMime
-                            } else {
-                                null
-                            }
+                            val mime = requestedMime.takeIf { it in SUPPORTED_SAVE_MIMES }
                             // The title must end with the destination type's own extension.
                             // Otherwise the provider appends a second one (the share image
                             // used to save as "鲸言鲸语-分享图.png.json.png").

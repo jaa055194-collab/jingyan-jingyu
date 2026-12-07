@@ -4,6 +4,9 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/chat/android_private_ai_screen.dart';
+import '../features/plugins/plugin_document.dart';
+import '../features/plugins/plugin_page_screen.dart';
+import '../features/plugins/work_mode_skills.dart';
 import '../features/voice/offline_voice_call.dart';
 import '../features/voice/offline_voice_call_config_store.dart';
 import '../features/voice/offline_voice_call_route.dart';
@@ -42,6 +45,8 @@ class AndroidPrivateAiRoute extends StatefulWidget {
 class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
   late final AndroidPrivateAiChatController chat;
   final AndroidPrivateModelApi _model = AndroidPrivateModelApi();
+  PluginDocumentPayload? _document;
+  var _openingWorkbench = false;
 
   @override
   void initState() {
@@ -101,8 +106,61 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
         return AndroidPrivateChatSyncApi(connection)
             .push(profile, exchangeId: id, user: user, assistant: assistant);
       },
+      modePrompt: (mode) => workModePromptFor(
+        runtime.pluginControllerReady ? runtime.pluginController : null,
+        mode,
+      ),
     );
     unawaited(chat.initialize());
+  }
+
+  Future<bool> _presentDocument(PluginDocumentPayload document) async {
+    if (!mounted || !chat.isCurrent || chat.busy) return false;
+    setState(() => _document = document);
+    return true;
+  }
+
+  Future<void> _openWorkbench() async {
+    if (_openingWorkbench || !mounted || !chat.isCurrent || chat.busy) return;
+    final runtime = widget.runtime;
+    if (!runtime.pluginControllerReady) {
+      _notice('插件状态尚未就绪，请稍后重试。');
+      return;
+    }
+    setState(() => _openingWorkbench = true);
+    try {
+      final plugins = runtime.pluginController;
+      await plugins.initialize();
+      if (!mounted) return;
+      final bundle = plugins.installedBundle(workModesBundleId);
+      if (bundle == null) {
+        _notice('请先在插件中心导入“模式与文档”插件包。');
+        return;
+      }
+      if (!bundle.enabled) {
+        _notice('“模式与文档”插件已停用，请启用后再打开。');
+        return;
+      }
+      final prepared = await plugins.prepareLaunch(workModesBundleId);
+      if (!mounted) return;
+      if (prepared == null || !prepared.ok) {
+        _notice(prepared?.failure?.message ?? '当前平台无法运行插件工作台。');
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PluginPageScreen(
+            target: prepared.target!,
+            plugins: plugins,
+            onPresentDocument: _presentDocument,
+          ),
+        ),
+      );
+    } catch (_) {
+      _notice('文档工作台未打开；请检查插件状态和本机存储。');
+    } finally {
+      if (mounted) setState(() => _openingWorkbench = false);
+    }
   }
 
   void _notice(String message) {
@@ -220,8 +278,13 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      AndroidPrivateAiScreen(chat: chat, onOpenVoiceCall: _openVoiceCall);
+  Widget build(BuildContext context) => AndroidPrivateAiScreen(
+    chat: chat,
+    onOpenVoiceCall: _openVoiceCall,
+    onOpenWorkbench: _openWorkbench,
+    document: _document,
+    onDismissDocument: () => setState(() => _document = null),
+  );
 }
 
 Future<PrivateAiProfile> _loadProfile(

@@ -166,6 +166,7 @@ object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 | `chat` | `sendText` / `sendCard` / `listConversations` | `chat.send` / `chat.read` |
 | `message` | `recent` / `get` / `onMessage` | `message.read` / `message.events` |
 | `model` | `invoke` | `model.invoke` |
+| `document` | `save` / `present` | `document.write` / `document.present` |
 | `storage` | `get` / `set` / `remove` / `keys`（插件私有） | `storage` |
 | `ui` | `registerSlot` / `setTitle` / `close` / `toast` | `ui.slot` / `ui.chrome` |
 | `world` | `getLayout` / `setLayout` / `onPresence` | `world.read` / `world.write` / `world.events` |

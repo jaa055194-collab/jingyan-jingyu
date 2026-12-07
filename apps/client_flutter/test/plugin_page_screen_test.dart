@@ -1,7 +1,9 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:client_flutter/features/plugins/plugin_document.dart';
 import 'package:client_flutter/features/plugins/plugin_page_screen.dart';
+import 'package:client_flutter/platform/native_platform.dart';
+import 'package:flutter/services.dart';
 import 'package:client_flutter/features/plugins/plugin_runtime_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -60,7 +62,11 @@ PluginPageTarget _target() {
 }
 
 void main() {
-  testWidgets('shows an honest unsupported state outside Android', (tester) async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('shows an honest unsupported state outside Android', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(home: PluginPageScreen(target: _target())),
     );
@@ -68,5 +74,83 @@ void main() {
     expect(find.text('演示插件'), findsOneWidget);
     expect(find.byKey(const Key('plugin-page-unsupported')), findsOneWidget);
     expect(find.textContaining('Android'), findsOneWidget);
+  });
+
+  group('document saving', () {
+    const docxMime =
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const xlsxMime =
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    setUp(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(NativePlatform.channel, null);
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(NativePlatform.channel, null);
+    });
+
+    test(
+      'NativePlatform saveDocumentFile sends the OOXML bytes and MIME',
+      () async {
+        late MethodCall seen;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(NativePlatform.channel, (call) async {
+              seen = call;
+              return <String, Object?>{'name': 'book.xlsx', 'bytes': 4};
+            });
+
+        final saved = await NativePlatform().saveDocumentFile(
+          suggestedName: 'book.xlsx',
+          bytes: const <int>[0x50, 0x4b, 0x03, 0x04],
+          mime: xlsxMime,
+        );
+
+        expect(saved?.name, 'book.xlsx');
+        expect(saved?.bytes, 4);
+        expect(seen.method, 'saveBackupFile');
+        final args = (seen.arguments as Map).cast<String, Object?>();
+        expect(args['suggestedName'], 'book.xlsx');
+        expect(args['mime'], xlsxMime);
+        expect(args['maxBytes'], NativePlatform.maxBackupFileBytes);
+        expect(args['bytes'], <int>[0x50, 0x4b, 0x03, 0x04]);
+        expect(args.containsKey('path'), isFalse);
+      },
+    );
+
+    test(
+      'default save reuses the native channel and present stays unsupported',
+      () async {
+        var calls = 0;
+        final arguments = <Map<String, Object?>>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(NativePlatform.channel, (call) async {
+              calls++;
+              arguments.add((call.arguments as Map).cast<String, Object?>());
+              return calls == 1
+                  ? <String, Object?>{'name': 'report.docx', 'bytes': 4}
+                  : null;
+            });
+        final screen = PluginPageScreen(target: _target());
+        final save = screen.onSaveDocument;
+        expect(screen.onPresentDocument, isNull);
+        final payload = PluginDocumentPayload(
+          name: 'report.docx',
+          mime: docxMime,
+          bytes: Uint8List.fromList(const <int>[0x50, 0x4b, 0x03, 0x04]),
+          previewTitle: 'Report',
+          previewLines: const <String>['Body'],
+        );
+
+        expect(await save(payload), isTrue);
+        expect(await save(payload), isFalse);
+        expect(calls, 2);
+        expect(arguments, hasLength(2));
+        expect(arguments[0]['suggestedName'], 'report.docx');
+        expect(arguments[0]['mime'], docxMime);
+        expect(arguments[0].containsKey('path'), isFalse);
+      },
+    );
   });
 }

@@ -713,7 +713,7 @@ void main() {
           _entry(bundleId: 'com.example.newer', version: '1.0.0'),
           _entry(
             bundleId: 'com.example.incompatible',
-            engines: <String, Object?>{'jingyu': '>=0.2.0'},
+            engines: <String, Object?>{'jingyu': '>=0.3.0'},
           ),
         ];
         final transport = _FakeTransport()..addJson(_indexUri, _page(entries));
@@ -764,7 +764,7 @@ void main() {
         );
         expect(
           rows['com.example.incompatible']?.diagnostics.join('\n'),
-          contains('>=0.2.0'),
+          contains('>=0.3.0'),
         );
         expect(
           () => rows['com.example.available']!.diagnostics.add('bad'),
@@ -808,13 +808,13 @@ void main() {
           ..addJson(
             _indexUri,
             _page(<Map<String, Object?>>[
-              _entry(engines: <String, Object?>{'jingyu': '>=0.2.0'}),
+              _entry(engines: <String, Object?>{'jingyu': '>=0.3.0'}),
             ]),
           );
         final index = _index(
           transport,
           compatibilityExemptions: <String, List<String>>{
-            'com.example.demo@1.2.0': <String>['0.1.0'],
+            'com.example.demo@1.2.0': <String>['0.2.0'],
           },
         );
 

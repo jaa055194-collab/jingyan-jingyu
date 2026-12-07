@@ -15,6 +15,15 @@ internal object SaveFileName {
     private const val MAX_LENGTH = 100
     private const val JSON_EXTENSION = ".json"
     private const val PNG_EXTENSION = ".png"
+    private const val DOCX_EXTENSION = ".docx"
+    private const val XLSX_EXTENSION = ".xlsx"
+    private const val PPTX_EXTENSION = ".pptx"
+    private const val DOCX_MIME =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    private const val XLSX_MIME =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    private const val PPTX_MIME =
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
     /**
      * Returns a safe destination basename for [mime], or null when [raw] has no usable name.
@@ -30,12 +39,23 @@ internal object SaveFileName {
         val basename = base.substringAfterLast('/').substringAfterLast('\\').trim()
         val cleaned = basename.filter { it.code >= 32 && it.code != 127 }.trim().trimStart('.')
         if (cleaned.isEmpty()) return null
-        val extension = if (mime == "image/png") PNG_EXTENSION else JSON_EXTENSION
-        val otherExtension = if (extension == PNG_EXTENSION) JSON_EXTENSION else PNG_EXTENSION
+        val extension = when (mime) {
+            "image/png" -> PNG_EXTENSION
+            DOCX_MIME -> DOCX_EXTENSION
+            XLSX_MIME -> XLSX_EXTENSION
+            PPTX_MIME -> PPTX_EXTENSION
+            else -> JSON_EXTENSION
+        }
+        val knownExtensions = listOf(
+            JSON_EXTENSION, PNG_EXTENSION, DOCX_EXTENSION, XLSX_EXTENSION, PPTX_EXTENSION
+        )
+        val previousExtension = knownExtensions.firstOrNull {
+            cleaned.endsWith(it, ignoreCase = true)
+        }
         val withExtension = when {
             cleaned.endsWith(extension, ignoreCase = true) -> cleaned
-            cleaned.endsWith(otherExtension, ignoreCase = true) ->
-                cleaned.dropLast(otherExtension.length) + extension
+            previousExtension != null ->
+                cleaned.dropLast(previousExtension.length) + extension
             else -> cleaned + extension
         }
         // Truncate the stem, never the extension: the saved name stays within the cap and

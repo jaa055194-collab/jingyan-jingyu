@@ -5,11 +5,24 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
+import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import 'plugin_controller.dart';
+import 'plugin_document.dart';
 import 'plugin_page_gateway.dart';
 import 'plugin_runtime_controller.dart';
 import 'plugin_webview_android.dart';
+
+Future<bool> _saveDocumentWithNativePlatform(
+  PluginDocumentPayload document,
+) async {
+  final saved = await NativePlatform().saveDocumentFile(
+    suggestedName: document.name,
+    bytes: document.bytes,
+    mime: document.mime,
+  );
+  return saved != null;
+}
 
 /// 页面插件运行页：Android WebView + 现有沙箱会话 + 页面能力网关。
 ///
@@ -22,12 +35,16 @@ class PluginPageScreen extends StatefulWidget {
     this.plugins,
     this.embedded = false,
     this.onClose,
-  });
+    PluginDocumentSave? onSaveDocument,
+    this.onPresentDocument,
+  }) : onSaveDocument = onSaveDocument ?? _saveDocumentWithNativePlatform;
 
   final PluginPageTarget target;
   final PluginController? plugins;
   final bool embedded;
   final VoidCallback? onClose;
+  final PluginDocumentSave onSaveDocument;
+  final PluginDocumentPresent? onPresentDocument;
 
   @override
   State<PluginPageScreen> createState() => _PluginPageScreenState();
@@ -82,6 +99,8 @@ class _PluginPageScreenState extends State<PluginPageScreen>
       onTitle: _setTitle,
       onClose: _close,
       onToast: _toast,
+      saveDocument: widget.onSaveDocument,
+      presentDocument: widget.onPresentDocument,
       slots: plugins?.slots,
       slotEntry: target.entry,
       policy: target.launch.policy,

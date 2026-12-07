@@ -50,7 +50,9 @@ B2 的宿主 UI 扩展统一走 bundle / WebView 运行模型。旧编译期 `Cl
 
 - `request` / `notify` / `subscribe` / `dispose`；
 - `host.getInfo/log`；`ui.setTitle/close/toast/registerSlot/unregisterSlot`；
-- `storage.get/set/remove/keys`；`settings.read/write`；`events.on/off` 的显式失败语义。
+- `document.save/present`；`storage.get/set/remove/keys`；`settings.read/write`；`events.on/off` 的显式失败语义。
+
+`document.save` 与 `document.present` 只接受有界 `PluginDocumentPayload`：三种 OOXML MIME、匹配扩展名、1..40 KiB 原始字节和受控文本预览。旧宿主对未实现方法显式失败，不会假装保存或预览成功。
 
 请求错误以 `PluginBridgeError(code, message, data)` 拒绝 Promise。桥错误码仍为：`-32700` parse、`-32600` invalid request、`-32601` method not found、`-32602` invalid params、`-32603` internal error、`-32001` permission denied、`-32002` message too large、`-32003` rate limited、`-32004` timeout、`-32005` sandbox unavailable。
 
