@@ -16,8 +16,10 @@ import '../audit/audit_log.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import 'budget_configuration.dart';
 import 'openai_image_adapter.dart';
 import 'provider_registry.dart';
+import 'usage_meter.dart';
 
 /// Function-only attachment port supplied by the host composer. The models
 /// module never imports the messages implementation: this structural port keeps
@@ -316,11 +318,13 @@ final class ImageGenerationRequest {
 final class _Reservation {
   const _Reservation({
     required this.id,
+    required this.ai,
     required this.providerId,
     required this.model,
   });
 
   final String id;
+  final AiId ai;
   final String providerId;
   final String model;
 }
@@ -374,6 +378,56 @@ final class ImageGenerationService {
 
   String _requestAad(String requestId) =>
       'image-generation:request:$_ownerId:$requestId';
+
+  /// FR-58 routing for image scenes. User-requested images belong to the main
+  /// deep-chat layer; diary illustrations are B0 life work; other automatic
+  /// producers are proactive B3 work. Capability is always imageGen.
+  static BudgetLayer budgetLayerForScene(ImageGenerationScene scene) =>
+      switch (scene) {
+        ImageGenerationScene.userRequest => BudgetLayer.b2DeepChat,
+        ImageGenerationScene.diaryIllustration => BudgetLayer.b0Life,
+        ImageGenerationScene.chatUnprompted ||
+        ImageGenerationScene.proactiveToOwner ||
+        ImageGenerationScene.selfieShare ||
+        ImageGenerationScene.stickerGeneration ||
+        ImageGenerationScene.momentIllustration => BudgetLayer.b3Proactive,
+      };
+
+  static const ProviderCapability usageCapability = ProviderCapability.imageGen;
+
+  /// Resolves the configured usage meter without silently inventing a day
+  /// offset. An incomplete/absent budget keeps the prior control-plane behavior
+  /// for installations that have not opted into FR-58 yet; once a complete
+  /// budget exists, all image starts and settlements use it.
+  Future<Result<UsageMeter?>> _usageMeterFor(AiId ai) async {
+    final installed = await _db.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_budget'",
+    );
+    if (installed.isEmpty) return const Ok(null);
+    final configured = await _db.query(
+      'SELECT 1 FROM usage_budget WHERE owner_id=? AND ai_id=? '
+      'AND offset_minutes IS NOT NULL',
+      [_ownerId, ai.value],
+    );
+    if (configured.isEmpty) return const Ok(null);
+    final config = await BudgetConfiguration.forOwner(
+      ownerId: _ownerId,
+      db: _db,
+      clock: _clock,
+    ).get(ai);
+    if (config.isErr) return Err(config.failureOrNull!);
+    return Ok(
+      UsageMeter.forOwner(
+        ownerId: _ownerId,
+        db: _db,
+        clock: _clock,
+        dayForClock: (clock) => BudgetDay.fromClock(
+          clock,
+          offsetMinutes: config.value.offsetMinutes,
+        ),
+      ),
+    );
+  }
 
   Future<Result<T>> _withAi<T>(
     AiId ai,
@@ -687,6 +741,7 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,?,NULL)''',
     return Ok(
       _Reservation(
         id: id,
+        ai: ai,
         providerId: binding.value.providerId,
         model: binding.value.model,
       ),
@@ -772,6 +827,9 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
     String? pendingUploadId;
     String? createdAttachmentId;
     var committed = false;
+    UsageMeter? usage;
+    var usageBegun = false;
+    final usageLayer = budgetLayerForScene(scene);
     try {
       final imageAdapter = adapter;
       if (imageAdapter == null) {
@@ -806,6 +864,42 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
       if (endpoint case Err<Uri>(:final failure)) {
         return await _markFailedAndReturn(reservation, failure.message);
       }
+
+      final resolvedUsage = await _usageMeterFor(ai);
+      if (resolvedUsage.isErr) {
+        await _markFailed(reservation);
+        return Err(resolvedUsage.failureOrNull!);
+      }
+      usage = resolvedUsage.value;
+      if (usage != null) {
+        final begun = await usage.beginRequest(
+          ai,
+          requestId: reservation.id,
+          layer: usageLayer,
+          capability: usageCapability,
+          // B2 degraded still permits the owner's direct request; daily and
+          // capability hard stops inside beginRequest always remain effective.
+          allowDegradedLayer: scene == ImageGenerationScene.userRequest,
+        );
+        if (begun.isErr) {
+          await _markFailed(reservation);
+          return Err(begun.failureOrNull!);
+        }
+        usageBegun = true;
+        if (begun.value.replayed) {
+          await _markFailed(reservation, usage: usage, usageLayer: usageLayer);
+          return err(FailureCode.conflict, 'Image usage request already began');
+        }
+      }
+
+      Future<Result<GeneratedImageRecord>> failUsed(String message) =>
+          _markFailedAndReturn(
+            reservation,
+            message,
+            usage: usageBegun ? usage : null,
+            usageLayer: usageLayer,
+          );
+
       final response = await imageAdapter.generate(
         baseUrl: endpoint.value,
         apiKey: recipient.apiKey,
@@ -817,16 +911,13 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
         seed: request.seed,
       );
       if (response case Err<GeneratedImage>(:final failure)) {
-        return await _markFailedAndReturn(reservation, failure.message);
+        return await failUsed(failure.message);
       }
       final image = response.value;
       if (image.bytes.isEmpty ||
           image.bytes.length > 8 * 1024 * 1024 ||
           !_isAllowedImage(image.mime, image.bytes)) {
-        return await _markFailedAndReturn(
-          reservation,
-          'Generated image invalid',
-        );
+        return await failUsed('Generated image invalid');
       }
       final uploadId = (await _attachments.initiateUpload(
         ownerAccountId: _ownerId,
@@ -835,10 +926,7 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
         kind: 'image',
       ));
       if (uploadId case Err<Map<String, Object?>>()) {
-        return await _markFailedAndReturn(
-          reservation,
-          'Generated image storage failed',
-        );
+        return await failUsed('Generated image storage failed');
       }
       final id = pendingUploadId = uploadId.value['uploadId']! as String;
       final uploaded = await _attachments.uploadChunk(
@@ -849,10 +937,7 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
       );
       if (uploaded.isErr) {
         await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
-        return await _markFailedAndReturn(
-          reservation,
-          'Generated image storage failed',
-        );
+        return await failUsed('Generated image storage failed');
       }
       final digest = sha256.convert(image.bytes).toString();
       final completed = await _attachments.completeUpload(
@@ -862,10 +947,7 @@ WHERE owner_id=? AND ai_profile_id=? AND request_id=?''',
       );
       if (completed.isErr) {
         await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
-        return await _markFailedAndReturn(
-          reservation,
-          'Generated image storage failed',
-        );
+        return await failUsed('Generated image storage failed');
       }
       final attachmentId = createdAttachmentId =
           completed.value['id']! as String;
@@ -886,6 +968,22 @@ SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
             binding.value.providerId != reservation.providerId ||
             binding.value.model != reservation.model) {
           return err<void>(FailureCode.conflict, 'Image generation disabled');
+        }
+        if (usage != null) {
+          // One generated image is the actual provider-reported unit for this
+          // endpoint. Settle before any non-failing completion writes so an Err
+          // cannot be returned after the image row has already been updated.
+          final recorded = await usage.recordUsageInTransaction(
+            tx,
+            ai,
+            requestId: reservation.id,
+            layer: usageLayer,
+            capability: usageCapability,
+            input: 0,
+            output: 1,
+            total: 1,
+          );
+          if (recorded.isErr) return Err(recorded.failureOrNull!);
         }
         final now = _clock.now().toUtc().toIso8601String();
         await tx.execute(
@@ -908,7 +1006,11 @@ WHERE id=? AND status='generating' ''',
           ownerAccountId: _ownerId,
           attachmentId: attachmentId,
         );
-        await _markFailed(reservation.id);
+        await _markFailed(
+          reservation,
+          usage: usageBegun ? usage : null,
+          usageLayer: usageLayer,
+        );
         return Err(finish.failureOrNull!);
       }
       committed = true;
@@ -939,33 +1041,52 @@ WHERE id=? AND status='generating' ''',
           );
         } catch (_) {}
       }
-      await _markFailed(reservation.id);
+      await _markFailed(
+        reservation,
+        usage: usageBegun ? usage : null,
+        usageLayer: usageLayer,
+      );
       return err(FailureCode.modelUnavailable, 'Image generation failed');
     }
   }
 
   Future<Result<GeneratedImageRecord>> _markFailedAndReturn(
     _Reservation reservation,
-    String message,
-  ) async {
-    await _markFailed(reservation.id);
+    String message, {
+    UsageMeter? usage,
+    BudgetLayer? usageLayer,
+  }) async {
+    await _markFailed(reservation, usage: usage, usageLayer: usageLayer);
     return err(FailureCode.modelUnavailable, message);
   }
 
-  Future<void> _markFailed(String id) async {
+  Future<void> _markFailed(
+    _Reservation reservation, {
+    UsageMeter? usage,
+    BudgetLayer? usageLayer,
+  }) async {
     await _db.transaction((tx) async {
       final changed = await tx.execute(
         '''
 UPDATE image_generations SET status='failed'
 WHERE id=? AND status='generating' ''',
-        [id],
+        [reservation.id],
       );
       if (changed == 1) {
+        if (usage != null && usageLayer != null) {
+          await usage.releaseRequestInTransaction(
+            tx,
+            reservation.ai,
+            requestId: reservation.id,
+            layer: usageLayer,
+            capability: usageCapability,
+          );
+        }
         await _audit(
           tx,
           actorId: _ownerId,
           action: 'image_generation.failed',
-          targetId: id,
+          targetId: reservation.id,
         );
       }
     });

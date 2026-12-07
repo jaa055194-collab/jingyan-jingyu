@@ -110,7 +110,9 @@ final class GiftsModule extends HostModule {
           'items': result.value,
           'generated': true,
           'generatedLabel': GiftsService.generatedLabel,
-          'generationVerified': false,
+          'generationVerified':
+              result.value.isNotEmpty &&
+              result.value.every((gift) => gift['generationVerified'] == true),
           'deliveryVerified': false,
         });
       case _Action.register:
@@ -192,7 +194,7 @@ final class GiftsModule extends HostModule {
       'gift': result.value,
       'generated': true,
       'generatedLabel': GiftsService.generatedLabel,
-      'generationVerified': false,
+      'generationVerified': result.value['generationVerified'] == true,
       'deliveryVerified': false,
     });
   }

@@ -434,7 +434,31 @@ VALUES(?,?,?,?,?,?,?,1)
     required int input,
     required int output,
     required int total,
-  }) => _db.transaction((tx) async {
+  }) => _db.transaction(
+    (tx) => recordUsageInTransaction(
+      tx,
+      ai,
+      requestId: requestId,
+      layer: layer,
+      capability: capability,
+      input: input,
+      output: output,
+      total: total,
+    ),
+  );
+
+  /// Same settlement contract inside a caller-owned transaction, used when the
+  /// durable product record and its known provider usage must commit together.
+  Future<Result<void>> recordUsageInTransaction(
+    Tx tx,
+    AiId ai, {
+    required String requestId,
+    required BudgetLayer layer,
+    required ProviderCapability capability,
+    required int input,
+    required int output,
+    required int total,
+  }) async {
     if (!await _owns(tx, ai)) return _hidden<void>();
     if (!_validRequestId(requestId) ||
         input < 0 ||
@@ -478,5 +502,53 @@ WHERE owner_id=? AND ai_id=? AND request_id=?
       ],
     );
     return const Ok(null);
-  });
+  }
+
+  /// Drops only an exact, still-pending reservation after a product operation
+  /// failed without completed provider usage. Settled usage is never erased and
+  /// a missing row is an idempotent no-op. This lets a host preserve its
+  /// documented failed-slot release semantics without inventing zero-token use.
+  Future<Result<void>> releaseRequest(
+    AiId ai, {
+    required String requestId,
+    required BudgetLayer layer,
+    required ProviderCapability capability,
+  }) => _db.transaction(
+    (tx) => releaseRequestInTransaction(
+      tx,
+      ai,
+      requestId: requestId,
+      layer: layer,
+      capability: capability,
+    ),
+  );
+
+  Future<Result<void>> releaseRequestInTransaction(
+    Tx tx,
+    AiId ai, {
+    required String requestId,
+    required BudgetLayer layer,
+    required ProviderCapability capability,
+  }) async {
+    if (!await _owns(tx, ai)) return _hidden<void>();
+    if (!_validRequestId(requestId)) {
+      return err<void>(FailureCode.invalidArgument, 'Invalid request ID');
+    }
+    final rows = await _request(tx, ai, requestId);
+    if (rows.isEmpty) return const Ok(null);
+    final row = rows.single;
+    if (row['layer'] != layer.name || row['capability'] != capability.name) {
+      return err<void>(FailureCode.conflict, 'Request ID payload conflict');
+    }
+    if (row['source_usage_unknown'] == 0) return const Ok(null);
+    await tx.execute(
+      '''
+DELETE FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND request_id=? AND layer=? AND capability=?
+ AND source_usage_unknown=1
+''',
+      [_ownerId, ai.value, requestId, layer.name, capability.name],
+    );
+    return const Ok(null);
+  }
 }

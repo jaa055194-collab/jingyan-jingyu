@@ -13,6 +13,7 @@ import 'package:jingyu_host/src/creative/gifts/gifts_migrations.dart';
 import 'package:jingyu_host/src/creative/gifts/gifts_module.dart';
 import 'package:jingyu_host/src/creative/gifts/gifts_service.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
+import 'package:jingyu_host/src/models/image_generation_migration.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
@@ -89,6 +90,23 @@ void main() {
     [id, owner, kind, mime, '$owner/$id', clock.now().toIso8601String()],
   );
 
+  Future<void> completedGeneration(String aiId) => db.execute(
+    '''INSERT INTO image_generations
+    (id,owner_id,ai_profile_id,ai_account_id,request_id,request_payload,status,
+     usage_day,provider_id,model,attachment_id,policy_category,created_at,
+     completed_at)
+    VALUES('generation-gifts',?,?,?,'request-gifts','sealed','completed',
+     '2026-12-02','provider','image-model',?,NULL,?,?)''',
+    [
+      ownerId,
+      'profile-$aiId',
+      aiId,
+      'generated-media-1',
+      clock.now().toUtc().toIso8601String(),
+      clock.now().toUtc().toIso8601String(),
+    ],
+  );
+
   Future<String> create({String? token, Map<String, Object?>? body}) async {
     final response = await call(
       'POST',
@@ -117,6 +135,7 @@ void main() {
         ...allMigrations,
         ...accountsMigrations,
         ...messagesMigrations,
+        imageGenerationMigration,
         giftsMigration,
       ],
     );
@@ -278,6 +297,45 @@ void main() {
         ),
         hasLength(1),
       );
+    },
+  );
+
+  test(
+    'HTTP gift envelopes prove completed generation but not delivery',
+    () async {
+      await completedGeneration(ownerAiId);
+      final id = await create();
+      final pending = await db.query("SELECT status FROM gifts WHERE id='$id'");
+      expect(pending.single['status'], 'pendingApproval');
+      final approvedAt = await db.query(
+        "SELECT approved_at FROM gifts WHERE id='$id'",
+      );
+      expect(approvedAt.single['approved_at'], isNull);
+
+      final createdDetail = await call(
+        'GET',
+        path(Routes.gift, id),
+        token: ownerToken,
+      );
+      final createdGift = (createdDetail.json! as Map)['gift']! as Map;
+      expect((createdDetail.json! as Map)['generationVerified'], isTrue);
+      expect((createdDetail.json! as Map)['deliveryVerified'], isFalse);
+      expect(createdGift['generationVerified'], isTrue);
+      expect(createdGift['deliveryVerified'], isFalse);
+      expect(createdGift['status'], 'pendingApproval');
+      expect(createdGift['approvalRequired'], isTrue);
+      expect(createdGift.containsKey('deliveredAt'), isFalse);
+
+      await approve(id);
+      final listed = await call('GET', Routes.gifts, token: ownerToken);
+      final listedJson = listed.json! as Map;
+      expect(listedJson['generationVerified'], isTrue);
+      expect(listedJson['deliveryVerified'], isFalse);
+      final listedGift = (listedJson['items']! as List).single as Map;
+      expect(listedGift['generationVerified'], isTrue);
+      expect(listedGift['deliveryVerified'], isFalse);
+      expect(listedGift['status'], 'approved');
+      expect(listedGift.containsKey('deliveredAt'), isFalse);
     },
   );
 

@@ -4,9 +4,9 @@
 /// FR-59 的真实生成、配额、生成前内容审核由生成侧负责。这里仅拒绝调用方已经
 /// 声明的真人肖像、公众人物、未成年人与冒充标记，不能把它当作真实内容审核。
 ///
-/// `generated`/`generatedLabel` 是协议要求的内容标注，不是生成来源的验证结论。
-/// 宿主尚无生成 provenance/审核源，故所有视图 `generationVerified=false`；本片也无
-/// 真实消息投递链，故 `deliveryVerified=false`，批准不代表送达且不返回 deliveredAt。
+/// `generated`/`generatedLabel` 是内容标注。`generationVerified` 只在 merged
+/// AC-12 ledger 中存在同一 owner/AI/附件的 completed 行时为 true；
+/// `deliveryVerified=false`：批准、转赠与接受都不是真实投递证明。
 ///
 /// 审批固定开启且本片无关闭入口。只有 operator 能把 pendingApproval 礼物批准为
 /// approved；转赠在接收方接受前对接收方也不可见。所有礼物视图都带生成标注。
@@ -139,7 +139,7 @@ final class GiftsService {
       final row = (await tx.query('SELECT * FROM gifts WHERE id=?', [
         id,
       ])).single;
-      return _render(row);
+      return _render(tx, row);
     });
   }
 
@@ -163,7 +163,7 @@ final class GiftsService {
       );
       final items = <Map<String, Object?>>[];
       for (final row in rows) {
-        final view = _render(row);
+        final view = await _render(tx, row);
         if (view.isErr) return Err(view.failureOrNull!);
         items.add(view.value);
       }
@@ -182,7 +182,7 @@ final class GiftsService {
     return _database.transaction((tx) async {
       final row = await _activeGift(tx, giftId);
       if (row == null || !_isParty(row, accountId)) return _notFound();
-      return _render(row);
+      return _render(tx, row);
     });
   }
 
@@ -214,6 +214,7 @@ final class GiftsService {
         targetId: giftId,
       );
       return _render(
+        tx,
         (await tx.query('SELECT * FROM gifts WHERE id=?', [giftId])).single,
       );
     });
@@ -245,6 +246,7 @@ final class GiftsService {
         targetId: giftId,
       );
       return _render(
+        tx,
         (await tx.query('SELECT * FROM gifts WHERE id=?', [giftId])).single,
       );
     });
@@ -287,6 +289,7 @@ final class GiftsService {
         meta: {'toAccountId': toAccountId},
       );
       return _render(
+        tx,
         (await tx.query('SELECT * FROM gifts WHERE id=?', [giftId])).single,
       );
     });
@@ -305,7 +308,7 @@ final class GiftsService {
       if (row == null || row['transfer_to_account_id'] != accountId) {
         return _notFound();
       }
-      if (row['status'] == 'transferAccepted') return _render(row);
+      if (row['status'] == 'transferAccepted') return _render(tx, row);
       if (row['status'] != 'transferPending') return _notFound();
       final recipient = await tx.query(
         "SELECT id FROM account WHERE id=? AND kind='human' AND disabled=0",
@@ -325,6 +328,7 @@ final class GiftsService {
         targetId: giftId,
       );
       return _render(
+        tx,
         (await tx.query('SELECT * FROM gifts WHERE id=?', [giftId])).single,
       );
     });
@@ -377,7 +381,23 @@ final class GiftsService {
       (row['status'] == 'transferAccepted' &&
           row['transfer_to_account_id'] == accountId);
 
-  Result<Map<String, Object?>> _render(Map<String, Object?> row) {
+  /// Completeness is proven only when the merged AC-12 generation ledger has a
+  /// completed row for this exact owner, AI account and attachment reference.
+  /// Ordinary owner-owned images and generations from another AI stay false.
+  Future<bool> _generationVerified(Tx tx, Map<String, Object?> row) async {
+    final rows = await tx.query(
+      '''SELECT 1 FROM image_generations
+      WHERE attachment_id=? AND owner_id=? AND ai_account_id=?
+        AND status='completed' LIMIT 1''',
+      [row['payload_ref'], row['owner_account_id'], row['ai_account_id']],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<Result<Map<String, Object?>>> _render(
+    Tx tx,
+    Map<String, Object?> row,
+  ) async {
     final id = row['id']! as String;
     final owner = row['owner_account_id']! as String;
     final title = _cipher.decrypt(
@@ -387,6 +407,7 @@ final class GiftsService {
     if (title.isErr) {
       return err(FailureCode.internal, 'Stored gift cannot be decoded');
     }
+    final generationVerified = await _generationVerified(tx, row);
     return Ok(<String, Object?>{
       'id': id,
       'ownerAccountId': owner,
@@ -398,7 +419,7 @@ final class GiftsService {
       'approvalRequired': true,
       'generated': true,
       'generatedLabel': generatedLabel,
-      'generationVerified': false,
+      'generationVerified': generationVerified,
       'deliveryVerified': false,
       'createdAt': row['created_at'],
       'approvedAt': row['approved_at'],

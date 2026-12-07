@@ -15,11 +15,15 @@ import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/binding_matrix.dart';
 import 'package:jingyu_host/src/models/binding_migrations.dart';
+import 'package:jingyu_host/src/models/budget_configuration.dart';
+import 'package:jingyu_host/src/models/budget_timezone_migration.dart';
 import 'package:jingyu_host/src/models/image_generation.dart';
 import 'package:jingyu_host/src/models/image_generation_migration.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
 import 'package:jingyu_host/src/models/openai_image_adapter.dart';
 import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/models/usage_meter.dart';
+import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
 import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
@@ -91,6 +95,8 @@ void main() {
         ...accountsMigrations,
         ...messagesMigrations,
         ...modelsMigrations,
+        ...usageMigrations,
+        budgetTimezoneMigration,
         aiIdentityMigration,
         bindingMigration,
       ],
@@ -167,6 +173,32 @@ void main() {
       providerId: provider,
       model: 'image-model',
     );
+  }
+
+  Future<void> configureBudget({required int daily, int? imageLimit}) async {
+    final result =
+        await BudgetConfiguration.forOwner(
+          ownerId: owner,
+          db: db,
+          clock: clock,
+        ).configure(
+          ai,
+          UsageBudget(
+            dailyTokens: daily,
+            layerLimits: {
+              for (final layer in BudgetLayer.values)
+                layer: layer == BudgetLayer.b2DeepChat ? daily : 0,
+            },
+            capabilityLimits: {
+              for (final capability in ProviderCapability.values)
+                capability: capability == ProviderCapability.imageGen
+                    ? imageLimit ?? daily
+                    : 0,
+            },
+          ),
+          offsetMinutes: 0,
+        );
+    expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
   }
 
   test(
@@ -786,6 +818,171 @@ void main() {
     expect(second.failureOrNull?.code, FailureCode.rateLimited);
     expect(second.failureOrNull?.details['dailyCap'], 1);
     expect(calls, 1);
+  });
+
+  test(
+    'successful generation settles one imageGen unit in the B2 ledger',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
+      await configureBudget(daily: 5);
+      final generated = await service.generate(
+        ai,
+        requestId: 'budget-success',
+        prompt: 'safe blue whale',
+      );
+      expect(generated.isOk, isTrue, reason: '${generated.failureOrNull}');
+      final rows = await db.query(
+        'SELECT layer,capability,input_tokens,output_tokens,total_tokens,'
+        'source_usage_unknown FROM usage_ledger',
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single, {
+        'layer': 'b2DeepChat',
+        'capability': 'imageGen',
+        'input_tokens': '0',
+        'output_tokens': '1',
+        'total_tokens': '1',
+        'source_usage_unknown': 0,
+      });
+    },
+  );
+
+  test('configured daily budget hard-stops before provider fallback', () async {
+    await bind();
+    await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
+    await configureBudget(daily: 1, imageLimit: 1);
+    expect(
+      (await service.generate(
+        ai,
+        requestId: 'budget-daily-1',
+        prompt: 'safe blue whale',
+      )).isOk,
+      isTrue,
+    );
+    final denied = await service.generate(
+      ai,
+      requestId: 'budget-daily-2',
+      prompt: 'safe blue whale',
+    );
+    expect(denied.failureOrNull?.code, FailureCode.budgetExhausted);
+    expect(denied.failureOrNull?.details['scope'], 'daily');
+    expect(
+      calls,
+      1,
+      reason: 'budget hard stop must not fall back or call provider',
+    );
+    expect(
+      (await db.query(
+        "SELECT status FROM image_generations WHERE request_id='budget-daily-2'",
+      )).single['status'],
+      'failed',
+      reason: 'reserved daily_cap slot is released on budget failure',
+    );
+  });
+
+  test('configured capability budget hard-stops at its own limit', () async {
+    await bind();
+    await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
+    await configureBudget(daily: 5, imageLimit: 1);
+    expect(
+      (await service.generate(
+        ai,
+        requestId: 'budget-cap-1',
+        prompt: 'safe blue whale',
+      )).isOk,
+      isTrue,
+    );
+    final denied = await service.generate(
+      ai,
+      requestId: 'budget-cap-2',
+      prompt: 'safe blue whale',
+    );
+    expect(denied.failureOrNull?.code, FailureCode.budgetExhausted);
+    expect(denied.failureOrNull?.details['scope'], 'capability');
+    expect(calls, 1);
+    expect(await db.query('SELECT * FROM usage_ledger'), hasLength(1));
+  });
+
+  test(
+    'completed request replay neither re-bills nor calls provider',
+    () async {
+      await bind();
+      await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
+      await configureBudget(daily: 5);
+      final first = await service.generate(
+        ai,
+        requestId: 'budget-replay',
+        prompt: 'safe blue whale',
+      );
+      final replay = await service.generate(
+        ai,
+        requestId: 'budget-replay',
+        prompt: 'a different payload must still replay',
+      );
+      expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+      expect(replay.isOk, isTrue, reason: '${replay.failureOrNull}');
+      expect(replay.value.id, first.value.id);
+      expect(calls, 1);
+      expect(
+        await db.query('SELECT * FROM usage_ledger'),
+        hasLength(1),
+        reason: 'completed replay must not create a second usage row',
+      );
+      expect((await db.query('SELECT total_tokens FROM usage_ledger')).single, {
+        'total_tokens': '1',
+      });
+    },
+  );
+
+  test('provider failure releases pending budget and daily cap slots', () async {
+    await bind();
+    await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
+    await configureBudget(daily: 5);
+    var failedCalls = 0;
+    final failing = OpenAiCompatibleImageAdapter.withRequest((
+      method,
+      uri, {
+      headers = const {},
+      body,
+    }) async {
+      failedCalls++;
+      return err(FailureCode.modelUnavailable, 'provider unavailable');
+    });
+    final failingService = ImageGenerationService.forOwner(
+      ownerId: owner,
+      db: db,
+      cipher: cipher,
+      urlGuard: guard,
+      clock: clock,
+      attachments: attachmentStore(attachments),
+      adapter: failing,
+    );
+    final failed = await failingService.generate(
+      ai,
+      requestId: 'budget-provider-fail',
+      prompt: 'safe blue whale',
+    );
+    expect(failed.failureOrNull?.code, FailureCode.modelUnavailable);
+    expect(failedCalls, 1);
+    expect(await db.query('SELECT * FROM usage_ledger'), isEmpty);
+    expect(
+      (await db.query(
+        "SELECT status FROM image_generations WHERE request_id='budget-provider-fail'",
+      )).single['status'],
+      'failed',
+    );
+
+    final retry = await service.generate(
+      ai,
+      requestId: 'budget-after-provider-fail',
+      prompt: 'safe blue whale',
+    );
+    expect(retry.isOk, isTrue, reason: '${retry.failureOrNull}');
+    expect(calls, 1);
+    expect((await db.query('SELECT total_tokens FROM usage_ledger')).single, {
+      'total_tokens': '1',
+    });
   });
 
   test('disabling a producer scene in flight fails the reservation', () async {

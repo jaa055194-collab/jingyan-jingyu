@@ -12,6 +12,7 @@ import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/creative/gifts/gifts_migrations.dart';
 import 'package:jingyu_host/src/creative/gifts/gifts_service.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
+import 'package:jingyu_host/src/models/image_generation_migration.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
@@ -22,6 +23,7 @@ const _migrations = [
   ...allMigrations,
   ...accountsMigrations,
   ...messagesMigrations,
+  imageGenerationMigration,
   giftsMigration,
 ];
 
@@ -65,6 +67,34 @@ void main() {
      width,height,duration_ms,extracted_text,extraction_status,created_at)
     VALUES(?,?,NULL,?,?,1,'test-sha',?,NULL,NULL,NULL,NULL,'complete',?)''',
     [id, owner, kind, mime, '$owner/$id', clock.now().toIso8601String()],
+  );
+
+  Future<void> generation({
+    String owner = 'owner',
+    String ai = 'ai-one',
+    String attachment = 'generated-media-1',
+    String status = 'completed',
+  }) => db.execute(
+    '''INSERT INTO image_generations
+    (id,owner_id,ai_profile_id,ai_account_id,request_id,request_payload,status,
+     usage_day,provider_id,model,attachment_id,policy_category,created_at,
+     completed_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)''',
+    [
+      'generation-$attachment-$ai-$status',
+      owner,
+      'profile-$ai',
+      ai,
+      'request-$attachment-$ai-$status',
+      'sealed',
+      status,
+      '2026-12-02',
+      'provider',
+      'image-model',
+      status == 'completed' ? attachment : null,
+      clock.now().toUtc().toIso8601String(),
+      status == 'completed' ? clock.now().toUtc().toIso8601String() : null,
+    ],
   );
 
   GiftsService makeService() => GiftsService(
@@ -206,6 +236,99 @@ void main() {
         'gift.approve',
       ]);
       expect(jsonEncode(audit), isNot(contains('偷偷画的小鲸')));
+    },
+  );
+
+  test(
+    'completed generation proves provenance but never delivery before or after approval',
+    () async {
+      await generation();
+      final pending = await register();
+      expect(pending['generationVerified'], isTrue);
+      expect(pending['deliveryVerified'], isFalse);
+      expect(pending['generatedLabel'], GiftsService.generatedLabel);
+      expect(pending['status'], 'pendingApproval');
+      expect(pending['approvalRequired'], isTrue);
+      expect(pending.containsKey('deliveredAt'), isFalse);
+
+      final earlyTransfer = await service.transfer(
+        ownerAccountId: 'owner',
+        giftId: 'gift-1',
+        toAccountId: 'recipient',
+      );
+      expect(earlyTransfer.failureOrNull?.code, FailureCode.conflict);
+
+      clock.advance(const Duration(minutes: 1));
+      final approved = await service.approve(
+        ownerAccountId: 'owner',
+        giftId: 'gift-1',
+      );
+      expect(approved.isOk, isTrue, reason: '${approved.failureOrNull}');
+      expect(approved.value['status'], 'approved');
+      expect(approved.value['generationVerified'], isTrue);
+      expect(approved.value['deliveryVerified'], isFalse);
+      expect(approved.value.containsKey('deliveredAt'), isFalse);
+      final fetched = await service.get(accountId: 'owner', giftId: 'gift-1');
+      expect(fetched.value['generationVerified'], isTrue);
+      expect(fetched.value['deliveryVerified'], isFalse);
+      expect(
+        (await service.list(
+          accountId: 'owner',
+        )).value.single['generationVerified'],
+        isTrue,
+      );
+
+      await service.transfer(
+        ownerAccountId: 'owner',
+        giftId: 'gift-1',
+        toAccountId: 'recipient',
+      );
+      expect(
+        (await service.get(
+          accountId: 'recipient',
+          giftId: 'gift-1',
+        )).failureOrNull?.code,
+        FailureCode.notFound,
+      );
+      final accepted = await service.accept(
+        accountId: 'recipient',
+        giftId: 'gift-1',
+      );
+      expect(accepted.value['status'], 'transferAccepted');
+      expect(accepted.value['generationVerified'], isTrue);
+      expect(accepted.value['deliveryVerified'], isFalse);
+      expect(accepted.value.containsKey('deliveredAt'), isFalse);
+    },
+  );
+
+  test(
+    'foreign missing or unfinished generation never proves provenance',
+    () async {
+      final missing = await register();
+      expect(missing['generationVerified'], isFalse);
+      expect(missing['deliveryVerified'], isFalse);
+
+      await generation(ai: 'ai-second');
+      final differentAi = await register();
+      expect(differentAi['generationVerified'], isFalse);
+      expect(differentAi['deliveryVerified'], isFalse);
+
+      await generation(owner: 'other', ai: 'ai-other');
+      final foreign = await register();
+      expect(foreign['generationVerified'], isFalse);
+      expect(foreign['deliveryVerified'], isFalse);
+
+      await generation(status: 'generating');
+      final generating = await register();
+      expect(generating['generationVerified'], isFalse);
+      expect(generating['deliveryVerified'], isFalse);
+
+      await generation(status: 'failed');
+      final failed = await register();
+      expect(failed['generationVerified'], isFalse);
+      expect(failed['deliveryVerified'], isFalse);
+      expect(failed['status'], 'pendingApproval');
+      expect(failed['approvalRequired'], isTrue);
     },
   );
 
