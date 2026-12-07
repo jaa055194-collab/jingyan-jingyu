@@ -1431,7 +1431,7 @@ class _ChatPaneState extends State<ChatPane> {
     _imageSettings = null;
     _imageNotice = null;
     if (!model.online || model.locked || !model.authenticated) return;
-    Future<void>(() async {
+    scheduleMicrotask(() async {
       try {
         final settings = await model.imageGenerationSettingsFor(conversationId);
         if (!mounted || key != _imageReadKey) return;
