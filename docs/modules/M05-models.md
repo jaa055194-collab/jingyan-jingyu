@@ -52,7 +52,7 @@ abstract class BalanceProbe {
 - [ ] FR-58 达 100% 后 chat 返回 `budgetExhausted`；入站消息仍保存。
 - [ ] FR-48 B2 层耗尽时只回主人私聊。
 - [ ] B-5 `chat.fast` 未配置时 `ModelGateway` 不调用 S2 模型。
-- [ ] AC-12 未绑定生图时 `/画图` 不可见；`daily_cap` 生效；`to_friends` 未授权时拒绝。
+- [x] AC-12 未绑定生图时 `/画图` 不可见；`daily_cap` 生效；`to_friends` 未授权时拒绝。真实设备/厂商、日记/朋友圈/礼物审批与统一收件箱仍未闭环。
 - [ ] 语音 provider 故障时返回 `modelUnavailable`，不切换到其他语音 provider。
 
 ## AC-12 首片（2026-12-07，非完整验收）
