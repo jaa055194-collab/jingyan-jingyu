@@ -71,6 +71,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     )
     push,
     DeviceLocalChatBackend? deviceLocal,
+    String? Function(PrivateAiChatMode mode)? modePrompt,
   }) : _deviceLocal = deviceLocal ?? defaultDeviceLocalBackend(),
        _session = session,
        _current = isSessionCurrent,
@@ -84,7 +85,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
        _generateStream = generateStream,
        _closeModel = closeModel,
        _list = list,
-       _push = push {
+       _push = push,
+       _modePrompt = modePrompt {
     _wasOnline = _hostOnline();
     session.addListener(_sessionChanged);
   }
@@ -123,6 +125,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   final Future<int> Function(String, String, String, String) _push;
   final DeviceLocalChatBackend _deviceLocal;
 
+  /// 会话模式提示解析器（由装配侧接入插件状态）。为空表示未接入任何模式
+  /// 插件，工作/开发模式不可选。
+  final String? Function(PrivateAiChatMode mode)? _modePrompt;
+
   static const _limit = 48;
   static const _userBytes = 4096;
   static const _assistantBytes = 8192;
@@ -133,6 +139,9 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   String? _pendingUser;
   String _pendingAssistant = '';
   var _saved = const _PrivateAiRecord();
+
+  /// 会话级模式，只在内存中保存，不写入 [_saved] 或任何持久化快照。
+  PrivateAiChatMode _mode = PrivateAiChatMode.chat;
 
   @override
   final String aiName;
@@ -167,6 +176,48 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   bool get syncEnabled => isCurrent && _saved.syncEnabled;
   @override
   bool get streamEnabled => isCurrent && _saved.streamEnabled;
+
+  @override
+  PrivateAiChatMode get mode {
+    if (!isCurrent || _mode == PrivateAiChatMode.chat) {
+      return PrivateAiChatMode.chat;
+    }
+    // 动态投影：附加提示已不可用（插件停用、卸载或配置失效）时读取即是对话
+    // 模式；原始选择保留到 send 判定或 setMode 修正，getter 不改写状态。
+    return _promptFor(_mode) == null
+        ? PrivateAiChatMode.chat
+        : _mode;
+  }
+
+  @override
+  bool setMode(PrivateAiChatMode mode) {
+    if (!isCurrent) return false;
+    if (mode == PrivateAiChatMode.chat) {
+      _mode = PrivateAiChatMode.chat;
+      _notice = null;
+      notifyListeners();
+      return true;
+    }
+    if (_promptFor(mode) == null) {
+      _notice =
+          mode == PrivateAiChatMode.work
+              ? '工作模式暂不可用：请先安装并启用工作模式插件，并配置工作提示。'
+              : '开发模式暂不可用：请先安装并启用工作模式插件，并配置开发提示。';
+      notifyListeners();
+      return false;
+    }
+    _mode = mode;
+    _notice = null;
+    notifyListeners();
+    return true;
+  }
+
+  /// 当前模式可用的附加提示；对话模式返回空字符串，模式不可用返回 null。
+  String? _promptFor(PrivateAiChatMode mode) {
+    if (mode == PrivateAiChatMode.chat) return '';
+    final prompt = _modePrompt?.call(mode);
+    return prompt == null || prompt.isEmpty ? null : prompt;
+  }
 
   /// The turn being generated right now. It is shown immediately instead of
   /// waiting for the provider, and it is only persisted once the answer passed
@@ -208,6 +259,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       _saved = const _PrivateAiRecord();
       _pendingUser = null;
       _pendingAssistant = '';
+      _mode = PrivateAiChatMode.chat;
       _closeModel();
       notifyListeners();
       return;
@@ -368,6 +420,22 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       if (persona == null) {
         return _reject('请先读取人格并设置手机的模型和 API 密钥。');
       }
+      // 模式快照：先读取原始选择再判定。发送时附加提示已失效则恢复对话模式
+      // 并拒绝本次发送；绝不静默按对话模式发出，也绝不拼接过期提示。
+      final selectedMode = _mode;
+      var personaSnapshot = persona;
+      if (selectedMode != PrivateAiChatMode.chat) {
+        final prompt = _promptFor(selectedMode);
+        if (prompt == null) {
+          _mode = PrivateAiChatMode.chat;
+          return _reject(
+            selectedMode == PrivateAiChatMode.work
+                ? '工作模式提示已失效（插件停用、卸载或配置被清空），已恢复对话模式；本次未发送，请确认后再发。'
+                : '开发模式提示已失效（插件停用、卸载或配置被清空），已恢复对话模式；本次未发送，请确认后再发。',
+          );
+        }
+        personaSnapshot = '$persona\n$prompt';
+      }
       if (!_text(text, _userBytes) || (key != null && text.contains(key))) {
         return _reject('消息为空、过长或包含密钥，未发送。');
       }
@@ -390,7 +458,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       try {
         if (_deviceLocal.isSelected) {
           final local = await _deviceLocal.replyIfLocal(
-            persona: persona,
+            persona: personaSnapshot,
             text: text,
             history: history,
           );
@@ -410,7 +478,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
               url,
               model,
               key,
-              persona,
+              personaSnapshot,
               text,
               history,
             )) {
@@ -426,7 +494,14 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
             }
             answer = streamed.toString();
           } else {
-            answer = await _generate(url, model, key, persona, text, history);
+            answer = await _generate(
+              url,
+              model,
+              key,
+              personaSnapshot,
+              text,
+              history,
+            );
           }
         }
       } finally {
@@ -578,6 +653,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     _saved = const _PrivateAiRecord();
     _pendingUser = null;
     _pendingAssistant = '';
+    _mode = PrivateAiChatMode.chat;
     _closeModel();
     super.dispose();
   }

@@ -55,6 +55,8 @@ void main() {
       'message.get': 'message.read',
       'message.onMessage': 'message.events',
       'model.invoke': 'model.invoke',
+      'document.save': 'document.write',
+      'document.present': 'document.present',
       'storage.get': 'storage',
       'storage.set': 'storage',
       'storage.remove': 'storage',
@@ -82,6 +84,8 @@ void main() {
       'message.read',
       'message.events',
       'model.invoke',
+      'document.write',
+      'document.present',
       'storage',
       'ui.slot',
       'ui.chrome',
@@ -110,7 +114,7 @@ void main() {
       'notification.action',
     ];
 
-    test('方法目录覆盖 v3 §5 与 B2 注销能力共 28 个方法且 scope 正确', () {
+    test('方法目录覆盖宿主能力、文档能力且 scope 正确', () {
       expect(
         PluginBridgeApi.methods.map((method) => method.name).toSet(),
         expectedMethods.keys.toSet(),

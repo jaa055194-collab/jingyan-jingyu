@@ -31,6 +31,14 @@ class NativePlatform implements NativeLockAuth {
   }) =>
       _saveFile(suggestedName: suggestedName, bytes: bytes, mime: 'image/png');
 
+  /// Saves a plugin-generated OOXML document through the same system picker.
+  /// The Android channel, not the plugin, owns the destination URI and bytes.
+  Future<PlatformSavedFile?> saveDocumentFile({
+    required String suggestedName,
+    required List<int> bytes,
+    required String mime,
+  }) => _saveFile(suggestedName: suggestedName, bytes: bytes, mime: mime);
+
   /// Shared explicit-save implementation: a plain display name, a non-empty
   /// bounded byte payload, and a name/size echoed back by the platform.
   /// [mime] only tells the document picker which destination type to show; the

@@ -1,0 +1,29 @@
+{
+  "name": "jingyu-work-modes-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Importable Jingyu WebView workbench draft: conversation/work/development prompts and a local OOXML mini engine.",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "build": "node build.mjs",
+    "check": "npm test && npm run build"
+  },
+  "dependencies": {
+    "docx": "9.16.2",
+    "docx-preview": "0.4.1",
+    "jszip": "3.10.1",
+    "pptxgenjs": "4.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2"
+  },
+  "overrides": {
+    "image-size": "2.3.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

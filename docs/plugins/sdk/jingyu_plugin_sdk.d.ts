@@ -16,6 +16,17 @@ export interface PluginRegistration {
   unregister(): Promise<boolean>;
 }
 
+export interface PluginDocumentPayload {
+  name: string;
+  mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  /** Base64-encoded OOXML bytes; decoded size must be 1..40 KiB. */
+  dataBase64: string;
+  previewTitle: string;
+  previewLines: string[];
+}
+
 export class PluginBridgeError extends Error {
   readonly code: number;
   readonly data?: unknown;
@@ -36,6 +47,10 @@ export interface PluginSdk {
     toast(message: string): Promise<void>;
     registerSlot(value: Record<string, unknown>): Promise<PluginRegistration>;
     unregisterSlot(handle: string): Promise<boolean>;
+  };
+  document: {
+    save(value: PluginDocumentPayload): Promise<boolean>;
+    present(value: PluginDocumentPayload): Promise<boolean>;
   };
   storage: {
     get(key: string): Promise<string | null>;

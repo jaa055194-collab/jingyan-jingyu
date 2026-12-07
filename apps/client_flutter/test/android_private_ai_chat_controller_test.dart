@@ -1,8 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:client_flutter/app/android_private_ai_chat_port.dart';
 import 'package:client_flutter/app/android_private_ai_chat_controller.dart';
+import 'package:client_flutter/features/plugins/work_mode_skills.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+
+import 'plugin_test_support.dart';
 
 class _Fixture {
   final events = ChangeNotifier();
@@ -15,12 +21,14 @@ class _Fixture {
   final pushes = <(String, String, String)>[];
   Completer<String>? reply;
   int cancels = 0;
+  String? Function(PrivateAiChatMode mode)? modePrompt;
 
   AndroidPrivateAiChatController open() => AndroidPrivateAiChatController(
     aiName: 'Nora',
     session: events,
     isSessionCurrent: () => current,
     isHostOnline: () => online,
+    modePrompt: modePrompt,
     read: () async => stored,
     write: (value) async => stored = value,
     loadProfile: () async => (
@@ -74,6 +82,47 @@ class _Fixture {
     );
     return chat;
   }
+}
+
+BuiltPluginPackage _workModesPackage() => buildPluginPackage(
+  manifest: <String, Object?>{
+    'id': workModesBundleId,
+    'name': '工作模式技能',
+    'version': '1.0.0',
+    'apiVersion': 1,
+    'type': 'bundle',
+    'description': '测试用工作/开发模式插件包',
+    'plugins': <Object?>[
+      <String, Object?>{
+        'id': '$workModesBundleId.main',
+        'runtime': 'webview',
+        'entry': 'index.html',
+        'slots': const <String>['settings.section'],
+        'permissions': const <String>['storage'],
+      },
+    ],
+  },
+  files: <String, List<int>>{
+    'index.html': utf8.encode('<html><body>demo</body></html>'),
+  },
+);
+
+Future<PluginTestRig> _workModesRig({
+  String? workPrompt = '办公技能：先澄清交付物',
+  String? developmentPrompt = '开发技能：先读后改',
+}) async {
+  final rig = PluginTestRig(memory: true);
+  await rig.initialize();
+  await rig.install(_workModesPackage());
+  final config = <String, Object?>{
+    'workPrompt': ?workPrompt,
+    'developmentPrompt': ?developmentPrompt,
+  };
+  if (config.isNotEmpty) {
+    final outcome = await rig.controller.setConfig(workModesBundleId, config);
+    if (!outcome.ok) throw StateError('测试插件配置失败：${outcome.issue}');
+  }
+  return rig;
 }
 
 void main() {
@@ -231,4 +280,198 @@ void main() {
       expect(fixture.pushes, isEmpty);
     },
   );
+
+  group('会话级 chat/work/development 模式', () {
+    test('默认对话模式人格字节不变，模式不写入本机记录', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(await chat.send('hello'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm');
+      expect(fixture.stored, isNot(contains('mode')));
+    });
+
+    test('工作模式在人格之后追加 workPrompt，且不改写人格记录', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(chat.mode, PrivateAiChatMode.work);
+      expect(await chat.send('帮我做周报'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm\n办公技能：先澄清交付物');
+      // 人格本身与持久化记录都保持原样，附加提示只存在于发送快照。
+      expect(chat.personaText, 'P1: be warm');
+      expect(fixture.stored?['personaText'], 'P1: be warm');
+      expect(fixture.stored, isNot(contains('mode')));
+    });
+
+    test('开发模式追加 developmentPrompt 而不是 workPrompt', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.development), isTrue);
+      expect(chat.mode, PrivateAiChatMode.development);
+      expect(await chat.send('修一个 bug'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm\n开发技能：先读后改');
+    });
+
+    test('切回对话模式后追加提示被移除', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(await chat.send('带技能'), isTrue);
+      expect(fixture.sent.last.$3, 'P1: be warm\n办公技能：先澄清交付物');
+      expect(chat.setMode(PrivateAiChatMode.chat), isTrue);
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(await chat.send('不带技能'), isTrue);
+      expect(fixture.sent.last.$3, 'P1: be warm');
+    });
+
+    test('没有插件时无法进入工作/开发模式，请求不附加提示', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isFalse);
+      expect(chat.notice, contains('工作模式'));
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(chat.setMode(PrivateAiChatMode.development), isFalse);
+      expect(chat.notice, contains('开发模式'));
+      expect(chat.mode, PrivateAiChatMode.chat);
+      // 对话模式永远可选。
+      expect(chat.setMode(PrivateAiChatMode.chat), isTrue);
+      expect(await chat.send('hello'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm');
+    });
+
+    test('目标模式不可用时 setMode 失败并保持原模式', () async {
+      final rig = await _workModesRig(developmentPrompt: null);
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(chat.setMode(PrivateAiChatMode.development), isFalse);
+      expect(chat.notice, contains('开发模式'));
+      // 失败不清除已生效的工作模式。
+      expect(chat.mode, PrivateAiChatMode.work);
+      expect(await chat.send('继续用工作模式'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm\n办公技能：先澄清交付物');
+    });
+
+    test('插件停用后模式投影回 chat，发送被拒绝且不泄露提示', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(await chat.send('带技能'), isTrue);
+      expect(fixture.sent.last.$3, 'P1: be warm\n办公技能：先澄清交付物');
+      final disabled = await rig.controller.setEnabled(
+        workModesBundleId,
+        false,
+      );
+      expect(disabled.ok, isTrue);
+      // getter 动态投影回 chat；原始选择仍是工作模式，发送必须被拒绝而不是静默按 chat 发出。
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(await chat.send('停用之后'), isFalse);
+      expect(fixture.sent, hasLength(1));
+      expect(chat.notice, isNotNull);
+      expect(chat.notice, contains('工作模式'));
+      // 拒绝后已恢复对话模式；重新启用不会复活旧模式。
+      expect(chat.mode, PrivateAiChatMode.chat);
+      final enabled = await rig.controller.setEnabled(workModesBundleId, true);
+      expect(enabled.ok, isTrue);
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(await chat.send('重新发送'), isTrue);
+      expect(fixture.sent.last.$3, 'P1: be warm');
+    });
+
+    test('提示配置失效时发送被拒绝且不泄露提示', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(chat.mode, PrivateAiChatMode.work);
+      final cleared = await rig.controller.setConfig(workModesBundleId, {
+        'workPrompt': '',
+        'developmentPrompt': '',
+      });
+      expect(cleared.ok, isTrue);
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(await chat.send('配置失效之后'), isFalse);
+      expect(fixture.sent, isEmpty);
+      expect(chat.notice, isNotNull);
+      expect(chat.notice, contains('工作模式'));
+      // 已恢复对话模式，重试发送不带提示。
+      expect(await chat.send('再次发送'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm');
+    });
+
+    test('会话失效后模式回到 chat', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(chat.mode, PrivateAiChatMode.work);
+      fixture.current = false;
+      fixture.events.notifyListeners();
+      expect(chat.mode, PrivateAiChatMode.chat);
+    });
+
+    test('模式不持久化：重开控制器回到 chat', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final chat = await fixture.setup();
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      expect(await chat.send('带技能'), isTrue);
+      expect(fixture.sent.single.$3, 'P1: be warm\n办公技能：先澄清交付物');
+      chat.dispose();
+      final reopened = fixture.open();
+      addTearDown(reopened.dispose);
+      await reopened.initialize();
+      expect(reopened.mode, PrivateAiChatMode.chat);
+      expect(reopened.personaText, 'P1: be warm');
+      expect(fixture.stored, isNot(contains('mode')));
+    });
+
+    test('生成中的请求固定使用发送时的模式快照，切换不改写它', () async {
+      final rig = await _workModesRig();
+      addTearDown(rig.dispose);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      fixture.reply = Completer<String>();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(chat.setMode(PrivateAiChatMode.work), isTrue);
+      final inFlight = chat.send('slow turn');
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (fixture.sent.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(fixture.sent, hasLength(1));
+      expect(fixture.sent.single.$3, 'P1: be warm\n办公技能：先澄清交付物');
+      expect(chat.setMode(PrivateAiChatMode.chat), isTrue);
+      fixture.reply!.complete('late answer');
+      expect(await inFlight, isTrue);
+      expect(fixture.sent, hasLength(1));
+      expect(chat.exchanges.single.assistant, 'late answer');
+    });
+  });
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
+import 'package:client_flutter/features/plugins/plugin_document.dart';
 import 'package:client_flutter/features/plugins/plugin_page_gateway.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -16,6 +18,26 @@ PluginGatewayRequest _call(
   scope: PluginBridgeApi.method(method)!.scope,
   params: params,
 );
+
+String _docxBase64() {
+  final archive = Archive()
+    ..addFile(ArchiveFile('[Content_Types].xml', 4, utf8.encode('<xml>')))
+    ..addFile(ArchiveFile('_rels/.rels', 4, utf8.encode('<xml>')))
+    ..addFile(ArchiveFile('word/document.xml', 4, utf8.encode('<xml>')));
+  return base64Encode(ZipEncoder().encode(archive)!);
+}
+
+Map<String, Object?> _documentParams({
+  String name = 'report.docx',
+  String mime =
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}) => <String, Object?>{
+  'name': name,
+  'mime': mime,
+  'dataBase64': _docxBase64(),
+  'previewTitle': 'Quarterly report',
+  'previewLines': const <String>['Revenue', 'Costs'],
+};
 
 class _CaptureChannel implements PluginSandboxChannel {
   final List<String> sent = <String>[];
@@ -289,6 +311,98 @@ void main() {
       expect(registry.contributionsFor('settings.section'), isEmpty);
     },
   );
+
+  test(
+    'document methods decode payloads and invoke only their callbacks',
+    () async {
+      final saved = <PluginDocumentPayload>[];
+      final presented = <PluginDocumentPayload>[];
+      final gateway = PluginPageGateway(
+        bundleId: 'jingyu.demo.plugin',
+        pluginId: 'jingyu.demo.plugin.main',
+        platform: 'android',
+        onTitle: (_) {},
+        onClose: () {},
+        onToast: (_) {},
+        saveDocument: (document) async {
+          saved.add(document);
+          return true;
+        },
+        presentDocument: (document) async {
+          presented.add(document);
+          return false;
+        },
+      );
+
+      final params = _documentParams();
+      final payloadBytes = base64Decode(params['dataBase64']! as String);
+      expect(
+        await gateway.invoke(_call('document.save', params)),
+        isTrue,
+      );
+      expect(saved, hasLength(1));
+      expect(presented, isEmpty);
+      expect(saved.single.name, 'report.docx');
+      expect(saved.single.mime, params['mime']);
+      expect(saved.single.bytes, payloadBytes);
+      expect(saved.single.previewTitle, 'Quarterly report');
+      expect(saved.single.previewLines, <String>['Revenue', 'Costs']);
+
+      expect(
+        await gateway.invoke(_call('document.present', _documentParams())),
+        isFalse,
+      );
+      expect(saved, hasLength(1));
+      expect(presented, hasLength(1));
+    },
+  );
+
+  test(
+    'document methods fail explicitly when callbacks are not installed',
+    () async {
+      final gateway = PluginPageGateway(
+        bundleId: 'jingyu.demo.plugin',
+        pluginId: 'jingyu.demo.plugin.main',
+        platform: 'android',
+        onTitle: (_) {},
+        onClose: () {},
+        onToast: (_) {},
+      );
+
+      await expectLater(
+        gateway.invoke(_call('document.save', _documentParams())),
+        throwsA(isA<UnsupportedError>()),
+      );
+      await expectLater(
+        gateway.invoke(_call('document.present', _documentParams())),
+        throwsA(isA<UnsupportedError>()),
+      );
+    },
+  );
+
+  test('invalid document params never reach the save callback', () async {
+    var calls = 0;
+    final gateway = PluginPageGateway(
+      bundleId: 'jingyu.demo.plugin',
+      pluginId: 'jingyu.demo.plugin.main',
+      platform: 'android',
+      onTitle: (_) {},
+      onClose: () {},
+      onToast: (_) {},
+      saveDocument: (document) async {
+        calls++;
+        return true;
+      },
+    );
+
+    await expectLater(
+      gateway.invoke(
+        _call('document.save', _documentParams(name: '../report.docx')),
+      ),
+      throwsArgumentError,
+    );
+    expect(calls, 0);
+  });
 
   test('unsupported host capabilities fail explicitly', () async {
     final gateway = PluginPageGateway(

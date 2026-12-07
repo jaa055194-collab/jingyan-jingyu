@@ -168,6 +168,10 @@
         },
         unregisterSlot: (handle) => request('ui.unregisterSlot', { handle }),
       },
+      document: {
+        save: (value) => request('document.save', value),
+        present: (value) => request('document.present', value),
+      },
       storage: {
         get: (key) => request('storage.get', { key }),
         set: (key, value) => request('storage.set', { key, value: String(value) }),

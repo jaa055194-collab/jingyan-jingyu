@@ -59,7 +59,7 @@ void main() {
                   'source': '$base/packages/demo.jingyu-plugin',
                   'sha256': sha256.convert(built.bytes).toString(),
                   'platforms': <String>['android'],
-                  'engines': <String, Object?>{'jingyu': '>=0.1.0 <0.2.0'},
+                  'engines': <String, Object?>{'jingyu': '>=0.2.0'},
                 },
               ],
             }),

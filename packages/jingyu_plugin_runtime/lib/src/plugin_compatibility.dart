@@ -9,8 +9,10 @@ import 'package:pub_semver/pub_semver.dart';
 
 /// 当前插件运行时契约版本。
 ///
-/// 当 `engines.jingyu` 允许的版本区间需要改变时，由维护者同步提升。
-const String jingyuPluginRuntimeVersion = '0.1.0';
+/// 0.2.0 增加受限 `document.save` / `document.present` 能力；新包通过
+/// `engines.jingyu` 要求宿主至少具备该桥，旧 APK 会诚实拒绝而不是加载后
+/// 才发现方法不存在。
+const String jingyuPluginRuntimeVersion = '0.2.0';
 
 /// 一次插件/宿主运行时兼容性评估。
 class PluginCompatibility {

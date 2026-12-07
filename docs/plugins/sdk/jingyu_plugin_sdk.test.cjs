@@ -86,6 +86,31 @@ test('storage, settings and slot wrappers use their wire contracts', async () =>
   sdk.dispose();
 });
 
+test('document save and present wrappers preserve the bounded wire payload', async () => {
+  const bridge = new FakeBridge();
+  const sdk = createPluginSdk(bridge, { requestTimeoutMs: 100 });
+  const payload = {
+    name: 'report.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    dataBase64: 'UEsDBA==',
+    previewTitle: 'Quarterly report',
+    previewLines: ['Revenue', 'Costs'],
+  };
+
+  const saved = sdk.document.save(payload);
+  assert.equal(bridge.posted[0].method, 'document.save');
+  assert.deepEqual(bridge.posted[0].params, payload);
+  bridge.respond(bridge.posted[0], true);
+  assert.equal(await saved, true);
+
+  const presented = sdk.document.present(payload);
+  assert.equal(bridge.posted[1].method, 'document.present');
+  assert.deepEqual(bridge.posted[1].params, payload);
+  bridge.respond(bridge.posted[1], false);
+  assert.equal(await presented, false);
+  sdk.dispose();
+});
+
 test('request timeout and dispose never leave a pending promise', async () => {
   const bridge = new FakeBridge();
   const sdk = createPluginSdk(bridge, { requestTimeoutMs: 5 });

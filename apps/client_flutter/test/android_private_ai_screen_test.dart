@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:client_flutter/app/android_private_ai_chat_port.dart';
 import 'package:client_flutter/features/chat/android_private_ai_screen.dart';
+import 'package:client_flutter/features/plugins/plugin_document.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,6 +56,22 @@ class _Chat extends AndroidPrivateAiChatPort {
   bool syncEnabled = false;
   @override
   List<PrivateAiExchange> exchanges = [];
+  PrivateAiChatMode activeMode = PrivateAiChatMode.chat;
+  bool modesAvailable = false;
+  @override
+  PrivateAiChatMode get mode => activeMode;
+  @override
+  bool setMode(PrivateAiChatMode next) {
+    if (next != PrivateAiChatMode.chat && !modesAvailable) {
+      notice = '请先安装并启用模式与文档插件。';
+      changed();
+      return false;
+    }
+    activeMode = next;
+    notice = null;
+    changed();
+    return true;
+  }
   int? pendingCount;
   final localIndexes = <int>{};
   @override
@@ -130,6 +148,9 @@ Future<void> _open(
   Size size = const Size(375, 812),
   double textScale = 1,
   VoidCallback? onOpenVoiceCall,
+  VoidCallback? onOpenWorkbench,
+  PluginDocumentPayload? document,
+  VoidCallback? onDismissDocument,
 }) async {
   addTearDown(chat.dispose);
   tester.view.devicePixelRatio = 1;
@@ -150,6 +171,9 @@ Future<void> _open(
       home: AndroidPrivateAiScreen(
         chat: chat,
         onOpenVoiceCall: onOpenVoiceCall,
+        onOpenWorkbench: onOpenWorkbench,
+        document: document,
+        onDismissDocument: onDismissDocument,
       ),
     ),
   );
@@ -701,6 +725,82 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       semantics.dispose();
+    });
+  });
+
+  group('work modes', () {
+    testWidgets('capsule switches the session mode and opens the workbench', (
+      tester,
+    ) async {
+      final chat = _Chat()..modesAvailable = true;
+      var opened = 0;
+      await _open(tester, chat, onOpenWorkbench: () => opened++);
+      expect(find.byKey(const Key('private-ai-mode-selector')), findsOneWidget);
+      expect(find.text('对话模式'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('private-ai-mode-selector')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('private-ai-mode-work')));
+      await tester.tap(find.byKey(const Key('private-ai-mode-work')));
+      await tester.pumpAndSettle();
+      expect(chat.mode, PrivateAiChatMode.work);
+      expect(find.text('工作模式'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('private-ai-workbench')));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(chat.sends, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('missing plugin keeps chat mode and explains the refusal', (
+      tester,
+    ) async {
+      final chat = _Chat();
+      await _open(tester, chat);
+      await tester.tap(find.byKey(const Key('private-ai-mode-selector')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('private-ai-mode-development')));
+      await tester.tap(find.byKey(const Key('private-ai-mode-development')));
+      await tester.pumpAndSettle();
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(find.textContaining('安装并启用'), findsOneWidget);
+      expect(find.text('对话模式'), findsOneWidget);
+    });
+
+    testWidgets('local document preview stays labelled and can be dismissed', (
+      tester,
+    ) async {
+      final chat = _Chat();
+      var dismissed = 0;
+      final document = PluginDocumentPayload(
+        name: '项目汇报.docx',
+        mime:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        bytes: Uint8List.fromList(const [80, 75, 3, 4]),
+        previewTitle: '项目汇报',
+        previewLines: const ['目标：安卓本地文档', '进展：生成与预览'],
+      );
+      await _open(
+        tester,
+        chat,
+        document: document,
+        onDismissDocument: () => dismissed++,
+      );
+      expect(
+        find.byKey(const Key('private-ai-document-preview')),
+        findsOneWidget,
+      );
+      expect(find.text('项目汇报.docx'), findsOneWidget);
+      expect(find.textContaining('未写入聊天记录'), findsOneWidget);
+      expect(find.text('目标：安卓本地文档'), findsOneWidget);
+      expect(find.text('进展：生成与预览'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('private-ai-document-dismiss')));
+      await tester.pumpAndSettle();
+      expect(dismissed, 1);
+      expect(chat.sends, isEmpty);
+      expect(tester.takeException(), isNull);
     });
   });
 }

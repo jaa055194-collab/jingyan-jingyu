@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import 'plugin_document.dart';
+
 /// Host capabilities available to an Android WebView plugin page.
 ///
 /// The sandbox session has already enforced the declared permission scope and
@@ -23,6 +25,8 @@ class PluginPageGateway implements PluginSandboxGateway {
     this.policy,
     this.readConfig,
     this.writeConfig,
+    this.saveDocument,
+    this.presentDocument,
   }) : _storage = Map<String, String>.from(initialStorage);
 
   final String bundleId;
@@ -37,6 +41,8 @@ class PluginPageGateway implements PluginSandboxGateway {
   final PluginSandboxPolicy? policy;
   final Map<String, Object?> Function()? readConfig;
   final Future<Object?> Function(Map<String, Object?> config)? writeConfig;
+  final PluginDocumentSave? saveDocument;
+  final PluginDocumentPresent? presentDocument;
 
   final Map<String, String> _storage;
 
@@ -64,6 +70,18 @@ class PluginPageGateway implements PluginSandboxGateway {
       case 'ui.toast':
         onToast(_requiredString(request.params, 'message'));
         return null;
+      case 'document.save':
+        final save = saveDocument;
+        if (save == null) {
+          throw UnsupportedError('当前页面宿主未接入 document.save');
+        }
+        return save(PluginDocumentPayload.fromBridgeParams(request.params));
+      case 'document.present':
+        final present = presentDocument;
+        if (present == null) {
+          throw UnsupportedError('当前页面宿主未接入 document.present');
+        }
+        return present(PluginDocumentPayload.fromBridgeParams(request.params));
       case 'storage.get':
         return _storage[_requiredString(request.params, 'key')];
       case 'storage.set':
@@ -121,7 +139,7 @@ class PluginPageGateway implements PluginSandboxGateway {
         return writer(Map<String, Object?>.from(config));
       default:
         throw UnsupportedError(
-          '页面插件暂不支持宿主能力 ${request.method}；当前只开放 host/ui/storage/config',
+          '页面插件暂不支持宿主能力 ${request.method}；当前只开放 host/document/ui/storage/config',
         );
     }
   }
