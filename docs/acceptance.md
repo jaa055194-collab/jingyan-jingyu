@@ -182,7 +182,7 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 ## B. AC-01～AC-35
 
 > **本票 fresh：§P。** §P 在 `db78893` 上逐条给出非真机复核套件与结果；本表“当前证据/参考”列的
-> §A～§O 是来源与历史索引，旧数字不自动晋升。AC-12 未实现、AC-15/16/30 的证据等级按 §P 更正。
+> §A～§O 是来源与历史索引，旧数字不自动晋升。AC-12 主链已实现但证据仍为部分；AC-15/16/30 的证据等级按 §P 更正。
 
 | 编号 | 验收判据（摘要） | 当前证据 / 参考（§O＝上一票 fresh；§P＝本票 `db78893` fresh） | 当前状态 | 剩余缺口 |
 |---|---|---|---|---|
@@ -197,7 +197,7 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 | AC-09 | 60s 规则心跳；额度用尽退规则；离线只记 gap | REQ-070 默认 LifeModule 60s 心跳、持久 gap、P2 与只读面；§K/REQ-081 的 LifeScheduler、关机 gap 及 b0Life 额度不足退纯规则 | **部分（规则生活与 b0Life 回退子集）** | b0Life 回退不等于全部额度路径验收；主动生活事件、完整静默窗/预算联动、逐 owner 时区、3D/聊天表达及真机仍缺 |
 | AC-10 | 6 类 provider 与绑定矩阵；key 无明文；私有 base_url 拒；重定向/DNS 复验 | REQ-010/012/013/014/053 的 provider、绑定、受保护出站与模型目录；§G 受信模型链记录；REQ-079 本机 provider 设置；§Q.10 真实 provider 静音补测：宿主侧真实 S2 完成（136 tokens、source=s2，回复在真机 canonical 聊天 seq3 可见）；设备触发第二次及后续发送受上游渠道抖动与用量对账保护阻塞（D-NEW-2） | **部分（provider/绑定/安全子集）** | 六类 provider 的完整管理 UI/绑定矩阵、保存前连接测试与全界面/日志/导出扫描未闭环；REQ-079 的环回地址是获批本机例外，不证明通用私网判据或真实设备间验收 |
 | AC-11 | 单 provider+voice_id；到期提醒/保活；故障降文字不换音色 | §A4 真实豆包 TTS/ASR 与固定音色、故障降文字；§L.3 与 REQ-090/091 的工作台创建/绑定、stage/apply、历史/回滚、A/B 摘要；§Q.10 豆包 TTS/ASR 宿主静音冒烟 PASS（TTS 96,516 B/3,013 ms、ASR 文本匹配），未播放、未验真机音频输出/AEC | **部分（真实语音与工作台子集）** | 厂商克隆/目录、到期提醒/保活、真实试听与 Android 真机音频输出未验；情绪 instruction 在选定厂商能力内的实际效果未验 |
-| AC-12 | 生图工具按开关可见；to_friends 硬关；审批；标注生成；日上限 | `docs/modules/M05-models.md` 的 AC-12 仍未勾选；REQ-112 仅证明 CR-09 礼物审批/转赠/生成标注状态机，且不生图 | **未实现（生图主链）** | 生图绑定与工具可见性、细开关、逐好友授权、日记/朋友圈审批、真实生成与内容审核、日上限均未交付；CR-09 状态机不能替代本项 |
+| AC-12 | 生图工具按开关可见；to_friends 硬关；审批；标注生成；日上限 | #267（客户端 imageGen 绑定/设置、工作台、逐好友授权/撤销、AI 作者的一对一投递、canonical “生成”标注）；#266（宿主生图控制面）；`image_generation_*`、`generated_image_delivery_test`、`image_generation_friend_routes_test`；PR #267 CI 11/11、客户端聚焦 103/103、宿主 48/48、协议 65/65、架构 0 新边 | **部分（非真机书面主链已实现；日记/朋友圈/礼物审批与真实设备/厂商仍未闭环）** | 未绑定/关闭时隐藏 `/画图` 与工作台；生图绑定、FR-59 开关/日上限、逐好友授权发送已交付并可由 widget/loopback/CI 复核；真实生图厂商输出、模型审核能力、Android 真机触控/TalkBack、主动生产者、日记/朋友圈/礼物审批与统一收件箱、FR-58 预算集成、导出与生产签名仍缺 |
 | AC-13 | 通话 Tailscale 路径；打断无回声；视觉脱敏；关闭视觉仍纯语音 | §L 与 REQ-092～094：WS 通话、ASR→LLM→固定音色 TTS、打断/字幕/摘要卡、视觉设备间校验及诚实 unavailable；REQ-107 另有 Android 离线直进语音子集 | **部分（通话管线/视觉隐私子集）** | Tailscale 真机端到端、AEC/无回声自触发、真实音频路由/相机权限未验；默认无真实视觉模型，离线直进模式无视觉/canonical 摘要同步，不能合并计全通过 |
 | AC-14 | 配额 80% 告警/100% 停大文件/磁盘<10% 全停；90 天清理留占位 | §A2 历史 quota/cleanup；REQ-002/003 纯策略；§F 与 REQ-M14-02/09 的只读清理预览；REQ-037 附件闸门边界 | **部分（配额/清理策略子集）** | 默认宿主真实配额/磁盘探测、80%/100%/全停端到端联动与 90 天真实 blob 删除留占位未接；只读预览不执行清理 |
 | AC-15 | 备份密文、30 天轮转、integrity_check、删除回执后快照不含其数据 | §A2 历史 export/departure；REQ-P1-08 与 `testing/age-sqlite-operator.md` 的停机 SQLite+密钥加密备份；§P fresh：默认套件只覆盖导出/离开（`export_import_test`、`departure*_test`），两个 age 备份/恢复演练默认 skip（需 `JINGYU_RUN_AGE_OPERATOR_DRILL=1` / `JINGYU_RUN_AGE_RESTORE_DRILL=1` 才运行） | **部分（导出/离开子集；加密备份/恢复演练为 opt-in，默认套件未执行）** | 30 天轮转、媒体/运行中快照、异机与生产恢复、删除回执及轮转后快照清除已删账号数据未验证 |
@@ -258,7 +258,7 @@ dart run tool/voice_smoke.dart --data-dir "$env:LOCALAPPDATA\Jingyu\host-data"
 - **产品级阻断项**：真实 Android 多设备矩阵与端到端验收未做；聊天实时推送、跨设备未读/全类型补传、群 AI 实际生产发言与群/话题记忆、完整生图主链、联机拜访/宿主权威移动、完整隐私导出导入/删除与通知隐私仍未闭环。真实厂商证据只覆盖各自记录范围，不能外推到视觉、电台、剧场 Narrator、语音信箱转写或全模型链。§Q 为单设备（HUAWEI <redacted-device>/Android 12）真机证据，不等于多设备/真实厂商/生产网络验收；S08 D2 在最终版“翻历史后发送”场景仍复现、D-NEW-1 分享图文件名缺陷（`.json` 后缀）均未修复；CR-03 报告行为 fixture 数据（§Q.4.2 披露），按期生成仍未验。
 - **2026-12-02 §Q 完整版真机验收**：D1 PASS / D2 FAIL（复现，未修复）/ D3 PASS 见 §Q.3；CR-04 PASS、CR-03 PASS（fixture，含未修复缺陷 D-NEW-1）、CR-12 SKIPPED 见 §Q.4；AC-22/AC-29/AC-30 与 AC-02/AC-31 旁证见 §Q.7；状态不变——通过（限定）仍 2 条（AC-02、AC-31），其余部分/未实现不关闭，AC-27 保持部分。
 - **2026-12-02 19:20–19:55 §Q.10 真实文字/语音 API 静音补测**：宿主侧真实文字 S2 PASS（completed、136 tokens，回复在真机 canonical 聊天 seq3 可见）；设备触发 S2 2/2 失败，记录 D-NEW-2（用量对账缺省无 reconcile 路由 + 上游渠道抖动）与上游 `No available channel` 报错；豆包 TTS/ASR 宿主静音冒烟 PASS（96,516 B/3,013 ms、ASR 匹配）。**状态不变**：AC-10/11/33/35 仍「部分」，AC-13 不变。
-- **明确未实现/未通过不隐藏**：AC-12 生图主链仍未实现；其他标为“部分”的 AC/CR 也都保留其剩余主路径、平台、真实 Provider、授权边界或设备缺口。宿主单测、loopback、widget、headless 截图、模拟器与真实静音厂商 smoke 是不同层级证据，任何单一层级都不等于完整产品验收。
+- **明确未实现/未通过不隐藏**：AC-12 生图主链已实现但证据仍为部分；其他标为“部分”的 AC/CR 也都保留其剩余主路径、平台、真实 Provider、授权边界或设备缺口。宿主单测、loopback、widget、headless 截图、模拟器与真实静音厂商 smoke 是不同层级证据，任何单一层级都不等于完整产品验收。
 
 ---
 
@@ -696,7 +696,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
 | AC-09 | 60s 规则心跳、gap、P2 只读面、b0Life 退规则 | H 覆盖 `life_engine_test`、`life_rules_test`、`life_scheduler_test`、`life_presence_test`、`life_routes_test`、`brain_liveness_host_test`；C 覆盖 `life_api_test`、`life_screen_test` | **V（规则生活子集）** | LLM 生活节点、主动生活事件、完整静默窗/预算、逐 owner 时区、3D/聊天表达 |
 | AC-10 | provider/绑定/受保护出站/模型目录 | H 覆盖 `provider_registry_test`、`binding_matrix_test`、`model_config_routes_test`、`guarded_http_test`、`process_http_test`、`provider_model_discovery*`、`regression/outbound_test`（outbound 内 1 skip：默认宿主无真实出站调用）；C 覆盖 `ai_config_*`、`settings_chat_model_picker_test`、`model_diagnostics_*` | **V（离线 provider/安全子集）** | 真实公网 provider（`JINGYU_LIVE_*` opt-in，本轮 skip）；六类管理 UI/绑定矩阵、保存前连接测试 |
 | AC-11 | 豆包适配器协议、固定音色、故障降文字、工作台写路由 | H 覆盖 `doubao_tts_adapter_test`、`doubao_asr_adapter_test`、`doubao_voice_config_test`、`voice_*_test`、`voice_workbench_routes_test`、`regression/merged_slices_acceptance_test`；C 覆盖 `voice_*`、`direct_doubao_voice_api_test` | **V（适配器/工作台子集）** | 厂商克隆/目录/到期保活、真实试听/Android 真机音频、情绪 instruction 实际效果 |
-| AC-12 | 生图主链（工具可见性/细开关/审批/标注/日上限） | **无对应测试文件**；`docs/modules/M05-models.md` AC-12 未勾选；`grep` 无生成实现 | **U** | 生图绑定与工具可见性、细开关、逐好友授权、日记/朋友圈审批、真实生成与内容审核、日上限 |
+| AC-12 | 生图主链（工具可见性/细开关/审批/标注/日上限） | `image_generation_test.dart`、`image_generation_routes_test.dart`、`generated_image_delivery_test.dart`、`image_generation_friend_routes_test.dart`、`chat_image_generation_ui_test.dart`、`image_generation_api_test.dart`、`image_friend_grants_sheet_test.dart`、`android_ai_config_editor_test.dart`、`runtime_image_preview_test.dart`；`docs/ac12-image-generation-first-slice.md` | **P（非真机书面主链已实现；日记/朋友圈/礼物审批与真实设备/厂商仍未闭环）** | 生图绑定、FR-59 开关/日上限、逐好友授权发送与 canonical 标注已实现；真实厂商输出与审核、真机、主动生产者、日记/朋友圈/礼物审批、统一收件箱、FR-58 预算与导出仍缺 |
 | AC-13 | 通话 WS 管线、打断、字幕、摘要卡、视觉二次校验 | H 覆盖 `call_media_test`、`call_brain_test`、`vision_guard_test`、`voice_stream_test`、`voice_routes_test`；P 覆盖 protocol `voice_session_test`；C 覆盖 `voice_call_*`、`offline_voice_call*`、`direct_voice_api_test` | **V（通话管线子集）** | Tailscale 真机、AEC/无回声、音频路由/相机权限、默认无真实视觉模型 |
 | AC-14 | 配额/清理纯策略、owner 预览、附件闸门 | H 覆盖 `quota_*`、`cleanup_*`、`lifecycle_cleanup_preview_route_test`、`attachments_test`；C 覆盖 `backup_quota_*`、`lifecycle_cleanup_preview_api_test` | **V（配额/清理策略子集）** | 默认宿主真实配额/磁盘探测、80%/100%/全停联动、90 天真实 blob 删除 |
 | AC-15 | 导出/离开存储、聊天历史导出 | H 覆盖 `export_import_test`、`departure*_test`、`chat_history_export_source_test`、`default_host_chat_export_test`（全量超时、单跑通过）；age 备份/恢复演练默认 skip | **P（仅导出/离开子集；加密备份演练未执行）** | 30 天轮转、媒体/运行中快照、异机恢复、删除回执/轮转清除；加密备份仅 opt-in 手工 |
@@ -748,7 +748,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
 2. **真实付费 provider 类（默认套件不跑）**：AC-10 真实公网 LLM（`JINGYU_LIVE_*` skip）；AC-11/13/21 真实
    TTS/ASR/视觉厂商（默认 `UnavailableVisionUnderstanding`）；AC-15 加密备份/恢复演练（opt-in）；CR-05 真实
    Narrator（未配置 503）；CR-07 真实 TTS；CR-09 生图；CR-11 真实转写/摘要；AC-35 真实 Provider 下 -50% 量化。
-3. **功能未实现/未接线类**：AC-12 生图主链；AC-03 AI operator 预授权；AC-04 L0 在途取消/L4 完整联动；
+3. **功能未实现/未接线类**：AC-03 AI operator 预授权；AC-04 L0 在途取消/L4 完整联动；
    AC-05 通用分类器/T2 全隔离/supersede；AC-06 摘要接回复链/农历；AC-07 默认日记生成；AC-08 `model_claim`/
    自动抽取/通知/追问；AC-09 LLM 生活节点；AC-10 六类管理 UI/保存前连接测试；AC-14 真实配额/磁盘探测/真实清理；
    AC-17 群 AI 实际生产/群记忆隔离；AC-18 实时推送/多设备未读/全类型补传；AC-19 引用/提醒/合并转发；
@@ -789,7 +789,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
 >
 > **结论先行：** D1 真机 After **PASS**、D2 **FAIL（复现，未修复）**、D3 **PASS**（Q.3）；CR-04 **PASS**（客户端卡片/手选/三开关/宿主持久化），
 > CR-03 **PASS（fixture 数据）** 并发现**新缺陷 D-NEW-1**（分享图文件名追加 `.json`，未修复），CR-12 **SKIPPED**（无中文输入通道）（Q.4）。
-> **本轮没有升级任何 AC/CR 状态**：§B 仍为通过（限定）2 条（AC-02、AC-31）、部分 32 条、未实现 1 条（AC-12），§C 12 条仍全部「部分」，
+> **本轮没有升级任何 AC/CR 状态**：§B 仍为通过（限定）2 条（AC-02、AC-31）、部分 32 条、未实现 0 条（AC-12 已实现但证据部分），§C 12 条仍全部「部分」，
 > AC-27 仍「部分」；具体行级改动见 Q.7，汇总见 §D。本节把两个缺陷如实记录，不把“真机跑通”写成“产品验收通过”。
 
 ### Q.1 环境与身份
@@ -969,13 +969,13 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
    未验周日 21:30/年度生成、真实活动生产者、逐用户时区/预算、生成后授权复核；另含未修复缺陷 D-NEW-1（保存文件名 `.json` 后缀）。
 6. **CR-04 推断/关怀**：无聊天/生活情绪推断器与 AI 天气、关怀生产触发/文案/真实发消息；只验手选/开关/宿主持久化/客户端卡片；跨设备卡片未验。
 7. **CR-12**：S06 SKIPPED（无中文输入通道）；模型自然语言抽取（未实现）、系统通知/后台调度、升级崩溃注入 未验。
-8. **AC-12 生图主链**：仍未实现；CR-09 仅是审批/转赠状态机（`generationVerified=false`），本轮未点生成，不得合并。
+8. **AC-12 生图主链**：已实现；CR-09 仅是审批/转赠状态机（`generationVerified=false`），本轮未点生成，不得合并。
 9. **其它未交付/未验**：CR-01/05/08/09/10/11 客户端主路径；图片/文件/相册上传与附件进 AI 上下文；闪照真实设备间；备份导出/导入/加密备份演练；
    隐私仪表盘/删除回执；Live2D/VRM 真机渲染与热切换、卡通化身换装；系统通知内容与点击定位、锁屏正文隐藏；
    插件 WebView 运行（无插件包，未安装）；本机模型下载/推理；开机自启/保活。
 10. **测试夹具**：CR-03 报告行为 fixture（Q.4.2 披露）；其它 CR 不允许用 SQL 伪造（mood/sticky/grant/account 均走真实 UI + 宿主回执）。
 11. **静音声明边界**：只证明“未播放 + 可静音流为 0 + Ringer SILENT + DND + 无媒体会话”，未验证物理可听性，也不等于“所有音频流已静音”（平台钳制见 Q.5）。
-12. **矩阵状态**：本节**不改变 AC-27 的部分结论**，不把任何“部分”写成“通过”；AC-12 仍“未实现”；AC-02/AC-31 保持通过（限定）。
+12. **矩阵状态**：本节**不改变 AC-27 的部分结论**，不把任何“部分”写成“通过”；AC-12 已实现但证据部分；AC-02/AC-31 保持通过（限定）。
 13. **未修复缺陷（本阶段）**：S08 D2（翻历史后发送不回到最新端）、D-NEW-1（分享图保存文件名追加 `.json`）、D-NEW-2（用量对账缺省无 reconcile，见下）；均只记录、未改产品代码。
 14. **D-NEW-2（未修复）**：真实模型调用失败后 `usage_ledger` 的 `source_usage_unknown=1` 行会让 `UsageMeter` 安全阻塞后续 owner-AI 调用（`FailureCode.unavailable`，`Provider usage requires settlement or reconciliation`）；默认宿主没有结算/对账路由，一次失败可能持续阻塞聊天，直到人工结算。
 15. **上游渠道不稳定**：`api.hcnsec.cn` 的 `auto` 组会返回 HTTP 500 `No available channel for model sensenova-6.8-flash-lite under group auto`（另一次 HTTP 200 `step-5-preview`），属厂商/中转侧；它会触发 D-NEW-2，不当作客户端缺陷，但会阻塞真实链路验收。
@@ -1215,7 +1215,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
 | AC-09 | V（规则生活子集） | 无变化 | LLM 生活节点、主动生活事件 |
 | AC-10 | V（离线 provider/安全子集） | #238/#242/#239 客户端→宿主明文 HTTP 显式 opt-in + 风险确认（`http_consent_ui_test` widget/loopback；票级 API 36 模拟器 `integration_test/http_smoke_test.dart` 为历史证据，未重跑）；#241 模型设置 v3 UI。**宿主 provider 出站策略未变**：审计 H-M7（云 provider 公网 HTTP）不在 P0 集合，缺口保留 | 六类管理 UI/保存前连接测试；真实公网 provider opt-in 不跑（CI 中 live 用例 skip）；H-M7 |
 | AC-11 | V（适配器/工作台子集） | #235 语音/通话页 v3（UI 级） | 厂商克隆/目录/到期保活、真机音频 |
-| AC-12 | U | 无变化（无生图实现） | 生图主链全部未交付 |
+| AC-12 | P | 已实现非真机书面主链 | 真实设备/厂商、日记/朋友圈/礼物审批仍未闭环 |
 | AC-13 | V（通话管线子集） | #235 通话页 v3（UI 级）；**目标拓扑改为阿里云 IP 直连（用户决定）**，Tailscale 真机端到端不再是目标判据，历史缺口措辞相应更新 | AEC/无回声、真机音频路由/相机权限、真实视觉模型 |
 | AC-14 | V（配额/清理策略子集） | 无变化 | 真实配额/磁盘探测、90 天真实清理 |
 | AC-15 | P（导出/离开子集；age 演练 opt-in） | **#227 host_migrate**：加密迁移包 export/verify/drill/import + 跨平台 KEK 重封装，`test/migration/` 与 `storage_crypto*` 自动化进 H 全量（同修订 CI 通过；POSIX KEK 9 项 Linux 实跑、Windows skip）；票级生产副本演练记录见 `docs/testing/host-migration-tool.md` §11.1（历史，本节未重跑）。**A-01/A-02 已落地（`147a26d`）**：`lifecycle_departure_delete_test`（真实逐表删除/回执）+ `lifecycle_import_sqlite_test`/`sqlite_import_sink_test`（导入→关闭重开→按 owner 读回、owner 隔离、joined 隐私、失败整体回滚不返回成功计数） | 30 天轮转/保留策略仍无（systemd timer 仅调度示例）；age 演练仍 opt-in（CI 中 2 个 skip）；删除回执后**轮转快照**清除仍未验证 |
@@ -1303,7 +1303,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
 
 ### R.8 对 §B/§C/§D 的更新与结论
 
-- **§B 状态不变**：通过（限定）**2 条**（AC-02、AC-31）、部分 **32 条**、未实现 **1 条**（AC-12）；§C 12 条
+- **§B 状态不变**：通过（限定）**2 条**（AC-02、AC-31）、部分 **32 条**、未实现 **0 条**（AC-12 已实现但证据部分）；§C 12 条
   全部「部分」。本轮未把任何「部分」升级为「通过」，未关闭任何真机/真实付费厂商判据。
 - **证据刷新（最终代码修订 `147a26d`）**：H/P/Node 以同修订 CI run `47313072240` 为准（H **2343 passed /
   19 skipped / 0 failed**、各包 analyze No issues、core 31、protocol 65、host_kit 10、client_kit 501、
@@ -1319,7 +1319,7 @@ fresh 检查：创意页受影响 Flutter 套件 **63 passed / 0 failed / EXIT 0
   撤权回归（仍 V 子集）；AC-18/AC-32 新增 Android 快照事务性（仍 V 子集）；AC-25/26 新增 physics 预算回归
   （仍 V 子集）；AC-27 纳入 #220 插件 Agent/MCP（仍 P）；AC-10/31 增加客户端→宿主 HTTP opt-in 与阿里云
   IP 直连拓扑（AC-31 保持限定通过，Tailscale 历史措辞更新）。
-- **明确未修复/未关闭**：AC-12 生图主链未实现；D-NEW-2 用量对账阻塞不在本票 P0 集合；A-06 已随电脑客户端取消、不计缺口，其它中低优先级
+- **明确未修复/未关闭**：D-NEW-2 用量对账阻塞不在本票 P0 集合；A-06 已随电脑客户端取消、不计缺口，其它中低优先级
   审计项保留；#226 的 D2/D-NEW-1/形象创建修复与各 v3 UI 批次仅有 headless/widget 证据，真机复验留待次日上午；
   审计 E-01 的 CI 覆盖缺口（client/llama/street3d 不在 check.ps1）仍存在，本票以自行运行套件覆盖、不声称
   CI 门禁已修复。
