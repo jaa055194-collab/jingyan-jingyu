@@ -35,6 +35,7 @@ import '../net/favorites_api.dart';
 import '../net/flash_photo_api.dart';
 import '../net/friends_api.dart';
 import '../net/host_connection.dart';
+import '../net/image_generation_api.dart';
 import '../net/group_api.dart';
 import '../net/message_operations_api.dart';
 import '../net/message_reactions_api.dart';
@@ -134,6 +135,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _conversationCacheStale = true;
   List<PendingAttachment> _pendingAttachments = const [];
   static int _pendingAttachmentSequence = 0;
+  static int _imageRequestSequence = 0;
 
   /// Set once a conversation-list read for the current session has finished,
   /// successfully or not; cleared whenever the list is reset.
@@ -506,6 +508,235 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _activeOwnAi(aiAccountId);
 
   @override
+  Future<ImageGenerationSettings?> imageGenerationSettingsFor(
+    String conversationId,
+  ) async {
+    final ai = stickyAiForConversation(conversationId);
+    final owner = connectedAccountId;
+    final session = connection;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    if (ai == null || owner == null || session == null || !online) return null;
+    final direct = OwnerAiDirectApi(session);
+    final identity = await direct.registerOrResolve(
+      ai,
+      expectedOwnerAccountId: owner,
+      retryAuthentication: false,
+    );
+    if (!_canSync(generation, epoch) ||
+        stickyAiForConversation(conversationId) != ai) {
+      return null;
+    }
+    final consent = await direct.read(
+      identity.profileId,
+      retryAuthentication: false,
+    );
+    if (!_canSync(generation, epoch) ||
+        !consent.enabled ||
+        consent.conversationId != conversationId) {
+      return null;
+    }
+    final settings = await ImageGenerationApi(session)
+        .settings(identity.profileId);
+    if (!_canSync(generation, epoch) || settings.ownerId != owner) return null;
+    return settings;
+  }
+
+  static String _imageRequestFingerprint(
+    String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  ) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode({
+            'prompt': prompt.trim(),
+            'negativePrompt': negativePrompt?.trim(),
+            'style': style?.trim(),
+            'aspectRatio': aspectRatio,
+            'seed': seed,
+          }),
+        ),
+      )
+      .toString()
+      .substring(0, 16);
+
+  @override
+  Future<GeneratedImageRecord?> generateImageFor(
+    String conversationId, {
+    required String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  }) async {
+    final ai = stickyAiForConversation(conversationId);
+    final owner = connectedAccountId;
+    final session = connection;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    final sessionShell = shell;
+    if (ai == null || owner == null || session == null || !online) return null;
+    final direct = OwnerAiDirectApi(session);
+    final identity = await direct.registerOrResolve(
+      ai,
+      expectedOwnerAccountId: owner,
+      retryAuthentication: false,
+    );
+    if (!_canSync(generation, epoch) ||
+        stickyAiForConversation(conversationId) != ai) {
+      return null;
+    }
+    final consent = await direct.read(
+      identity.profileId,
+      retryAuthentication: false,
+    );
+    if (!_canSync(generation, epoch) ||
+        !consent.enabled ||
+        consent.conversationId != conversationId) {
+      return null;
+    }
+    final api = ImageGenerationApi(session);
+    final settings = await api.settings(identity.profileId);
+    if (settings.ownerId != owner || !settings.generateImageVisible) {
+      return null;
+    }
+
+    // The id survives an uncertain response/process restart in encrypted
+    // settings. A manual retry can therefore replay the completed record or
+    // receive a conflict, but can never silently purchase a second image.
+    final fingerprint = _imageRequestFingerprint(
+      prompt,
+      negativePrompt,
+      style,
+      aspectRatio,
+      seed,
+    );
+    final requestKey =
+        'image-request:$owner:${identity.profileId}:$conversationId:$fingerprint';
+    var requestId = preferences[requestKey];
+    if (requestId is! String) {
+      requestId =
+          'img-${DateTime.now().toUtc().microsecondsSinceEpoch}-${++_imageRequestSequence}';
+      await _writeProfilePreference(requestKey, requestId);
+    }
+    if (!_canSync(generation, epoch)) return null;
+    final record = await api.generate(
+      identity.profileId,
+      requestId: requestId,
+      prompt: prompt,
+      negativePrompt: negativePrompt,
+      style: style,
+      aspectRatio: aspectRatio,
+      seed: seed,
+    );
+    if (!_canSync(generation, epoch) ||
+        _selected != conversationId ||
+        stickyAiForConversation(conversationId) != ai) {
+      return null;
+    }
+    final clientMsgId =
+        'img-${sha256.convert(utf8.encode(record.id)).toString().substring(0, 24)}';
+    await api.deliverGeneration(
+      identity.profileId,
+      record.id,
+      friendAccountId: owner,
+      conversationId: conversationId,
+      clientMsgId: clientMsgId,
+    );
+    await _writeProfilePreference(requestKey, null);
+    if (_canSync(generation, epoch) &&
+        identical(shell, sessionShell) &&
+        _selected == conversationId) {
+      try {
+        await _syncConversation(
+          session,
+          sessionShell,
+          SyncRequestFrame(
+            id: 'image-${sessionShell.lastSeqFor(conversationId)}',
+            at: DateTime.now().toUtc(),
+            conversationId: conversationId,
+            afterSeq: sessionShell.lastSeqFor(conversationId),
+          ),
+          generation,
+          epoch,
+        );
+      } catch (_) {
+        // Delivery is already canonical; the next history refresh reconciles it.
+      }
+    }
+    return record;
+  }
+
+  @override
+  Future<GeneratedImageRecord?> generateImageForFriend(
+    String aiProfileId,
+    String friendAccountId, {
+    required String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  }) async {
+    final owner = connectedAccountId;
+    final session = connection;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    if (owner == null || session == null || !online) return null;
+    final api = ImageGenerationApi(session);
+    final settings = await api.settings(aiProfileId);
+    if (!_canSync(generation, epoch) ||
+        settings.ownerId != owner ||
+        !settings.generateImageVisible) {
+      return null;
+    }
+    final conversation = await api.openFriendConversation(
+      aiProfileId,
+      friendAccountId,
+    );
+    if (!_canSync(generation, epoch)) return null;
+    final fingerprint = _imageRequestFingerprint(
+      prompt,
+      negativePrompt,
+      style,
+      aspectRatio,
+      seed,
+    );
+    final requestKey =
+        'image-request:$owner:$aiProfileId:$friendAccountId:$fingerprint';
+    var requestId = preferences[requestKey];
+    if (requestId is! String) {
+      requestId =
+          'img-${DateTime.now().toUtc().microsecondsSinceEpoch}-${++_imageRequestSequence}';
+      await _writeProfilePreference(requestKey, requestId);
+    }
+    if (!_canSync(generation, epoch)) return null;
+    final record = await api.generate(
+      aiProfileId,
+      requestId: requestId,
+      prompt: prompt,
+      negativePrompt: negativePrompt,
+      style: style,
+      aspectRatio: aspectRatio,
+      seed: seed,
+    );
+    if (!_canSync(generation, epoch)) return null;
+    final clientMsgId =
+        'img-${sha256.convert(utf8.encode('${conversation.conversationId}:${record.id}')).toString().substring(0, 24)}';
+    await api.deliverGeneration(
+      aiProfileId,
+      record.id,
+      friendAccountId: friendAccountId,
+      conversationId: conversation.conversationId,
+      clientMsgId: clientMsgId,
+    );
+    await _writeProfilePreference(requestKey, null);
+    return record;
+  }
+
+  @override
   String? stickyAiForConversation(String conversationId) {
     if (!_controllersReady ||
         !authenticated ||
@@ -854,6 +1085,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
               ? '闪照已销毁'
               : '闪照 · 点击查看一次'
         : _messageLabel(message.kind, message.body);
+    final generated =
+        !recalled &&
+        message.kind == MessageKind.image &&
+        message.body['generationId'] is String &&
+        message.body['generated'] == true &&
+        message.body['generatedLabel'] == '生成';
     return ShellMessage(
       id: message.messageId,
       text: text,
@@ -868,6 +1105,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           message.kind == MessageKind.image &&
           message.body['attachmentId'] is String &&
           !recalled,
+      generated: generated,
+      generatedLabel: generated ? '生成' : null,
       voiceAttachment: _voiceAttachmentOf(message) != null,
       senderOwnedAi: _isOwnAiSender(message.senderId),
       // Flash bytes never enter favorites, pins, reactions, search or any AI

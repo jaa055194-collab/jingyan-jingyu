@@ -89,6 +89,7 @@ void main() {
         )).map((r) => r['name']),
         [
           'audit_log',
+          'image_generation_friend_grants',
           'image_generation_settings',
           'image_generations',
           'key_store',

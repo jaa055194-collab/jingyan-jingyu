@@ -170,9 +170,17 @@ class HostConnection {
     HostReadCancellation? cancellation,
   }) async {
     final attemptedToken = _token;
+    // The image provider transport allows 60s; retain the ordinary 15s budget
+    // for every other route while allowing one explicit generation to finish.
+    final requestTimeout =
+        method == 'POST' &&
+            path.startsWith('/api/v1/ai-profiles/') &&
+            path.endsWith('/image-generations')
+        ? const Duration(seconds: 75)
+        : const Duration(seconds: 15);
     final opening = client.openUrl(method, route(path, query));
     final req = cancellation == null
-        ? await opening.timeout(const Duration(seconds: 15))
+        ? await opening.timeout(requestTimeout)
         : await opening;
     if (cancellation?._cancelled == true) {
       // A cancelled caller may have been waiting for a socket. Abort it
@@ -191,13 +199,10 @@ class HostConnection {
     if (body != null) req.write(jsonEncode(body));
     final closing = req.close();
     final response = cancellation == null
-        ? await closing.timeout(const Duration(seconds: 15))
+        ? await closing.timeout(requestTimeout)
         : await closing;
     final text = maxResponseBytes == null
-        ? await response
-              .transform(utf8.decoder)
-              .join()
-              .timeout(const Duration(seconds: 15))
+        ? await response.transform(utf8.decoder).join().timeout(requestTimeout)
         : await _boundedText(response, maxResponseBytes, cancellation!);
     var renewalFailed = false;
     if (response.statusCode == 401 &&
@@ -218,11 +223,13 @@ class HostConnection {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       ErrorCode? code;
+      Map<Object?, Object?>? errorBody;
       try {
         final body = jsonDecode(text);
         if (body is Map && body['error'] is String) {
           final parsed = ErrorCode.tryParse(body['error'] as String);
           if (parsed?.httpStatus == response.statusCode) code = parsed;
+          errorBody = body;
         }
       } on FormatException {
         // A proxy may return HTML; retain the HTTP failure classification.
@@ -238,13 +245,21 @@ class HostConnection {
               _ => FailureCode.unavailable,
             }
           : FailureCode.values.byName(code.name);
+      final details = <String, Object?>{
+        if (renewalFailed && failureCode == FailureCode.unauthenticated)
+          'authenticationRenewalFailed': true,
+        // AC-12's host response intentionally exposes only these two sanitized
+        // policy details. Copy neither prompt text nor provider diagnostics.
+        if (errorBody?['category'] is String)
+          'category': errorBody!['category'] as String,
+        if (errorBody?['dailyCap'] is int)
+          'dailyCap': errorBody!['dailyCap'] as int,
+      };
       throw HostRequestException(
         Failure(
           failureCode,
           '宿主请求失败 (${response.statusCode})',
-          details: renewalFailed && failureCode == FailureCode.unauthenticated
-              ? const {'authenticationRenewalFailed': true}
-              : const {},
+          details: details,
         ),
       );
     }

@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/shell_view_model.dart';
 import '../../net/ai_config_write_api.dart';
+import '../../net/friends_api.dart';
 import '../../net/host_connection.dart';
+import '../../net/image_generation_api.dart';
 import '../../net/model_diagnostics_api.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
@@ -20,6 +24,7 @@ import '../../net/persona_history_api.dart';
 import '../../net/reply_policy_api.dart';
 import '../../net/skipped_messages_api.dart';
 import '../../ui/ui.dart';
+import '../chat/image_generation_workbench.dart';
 import 'ai_config_draft_store.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
@@ -32,6 +37,7 @@ import 'persona_card_import.dart';
 import 'persona_file_picker.dart';
 import 'persona_history_screen.dart';
 import 'persona_v2_card.dart';
+import 'image_friend_grants_sheet.dart';
 import 'reply_policy_card.dart';
 
 part 'android_ai_config_details.dart';
@@ -67,6 +73,8 @@ class AiConfigEditor extends StatefulWidget {
     this.onOpenLife,
     this.personaFilePicker,
     this.androidDetails,
+    this.imageGeneration,
+    this.friends,
     this.session,
     this.ownedAiAccountIds = const <String>[],
     this.drafts,
@@ -117,6 +125,10 @@ class AiConfigEditor extends StatefulWidget {
     OwnerAiReadinessApi readiness,
   })?
   androidDetails;
+
+  /// Host-backed AC-12 controls; null disables the Android section entirely.
+  final ImageGenerationApi? imageGeneration;
+  final FriendsApi? friends;
 
   /// The Settings route captures the original account, epoch and connection.
   final ({ShellViewModel model, bool Function() isCurrent})? session;
@@ -181,6 +193,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
   final _provId = TextEditingController();
   final _bindProvider = TextEditingController();
   final _bindModel = TextEditingController();
+  final _imageDailyCap = TextEditingController();
   final _budgetDaily = TextEditingController();
   final _budgetOffset = TextEditingController();
   final _budgetLayers = TextEditingController();
@@ -199,6 +212,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     _provId,
     _bindProvider,
     _bindModel,
+    _imageDailyCap,
     _budgetDaily,
     _budgetOffset,
     _budgetLayers,

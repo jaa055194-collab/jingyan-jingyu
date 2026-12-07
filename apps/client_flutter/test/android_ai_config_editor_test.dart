@@ -4,7 +4,9 @@ import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/ai_config/ai_config_editor.dart';
 import 'package:client_flutter/features/ai_config/ai_config_problem_line.dart';
 import 'package:client_flutter/net/ai_config_write_api.dart';
+import 'package:client_flutter/net/friends_api.dart';
 import 'package:client_flutter/net/host_connection.dart';
+import 'package:client_flutter/net/image_generation_api.dart';
 import 'package:client_flutter/net/owner_ai_direct_api.dart';
 import 'package:client_flutter/net/owner_ai_readiness_api.dart';
 import 'package:client_flutter/net/owner_model_proactive_api.dart';
@@ -48,6 +50,9 @@ class _Host extends HostConnection {
   FailureCode? rejectPatch;
   Map<String, Object?>? persona = _original;
   String socialLevel = 'L3';
+  bool imageEnabled = false;
+  bool imageOnUserRequest = true;
+  int imageDailyCap = 5;
 
   @override
   Future<Map<String, Object?>> requestBoundedObject(
@@ -115,6 +120,9 @@ class _Host extends HostConnection {
         ..._greeting(),
         'intervalMinutes': 1440,
       },
+      ('GET', '$_profile/image-generation') => _imageSettings(),
+      ('GET', '$_profile/image-generation/friend-grants') => {'grants': []},
+      ('PUT', '$_profile/image-generation') => _putImageSettings(body!),
       ('GET', '/api/v1/model-providers/chat-provider') =>
         providerUnavailable
             ? _unavailable()
@@ -128,6 +136,14 @@ class _Host extends HostConnection {
         'chatFast',
         'https://fast.example.test/api',
       ),
+      ('GET', '/api/v1/model-providers/image-provider') =>
+        providerUnavailable
+            ? _unavailable()
+            : _provider(
+                'image-provider',
+                'imageGen',
+                'https://image.example.test/v1',
+              ),
       _ => throw StateError('Unexpected fixture request $method $path'),
     };
   }
@@ -158,6 +174,31 @@ class _Host extends HostConnection {
   Map<Object?, Object?> _patchLayer(Map before, Map patch) =>
       {...before, ...patch}..removeWhere((_, value) => value == null);
 
+  Map<String, Object?> _imageSettings() => {
+    'owner_id': 'owner',
+    'ai_profile_id': 'profile-selected',
+    'image_enabled': imageEnabled,
+    'on_user_request': imageOnUserRequest,
+    'chat_unprompted': false,
+    'diary_illustration': false,
+    'moment_illustration': false,
+    'sticker_generation': false,
+    'selfie_share': false,
+    'proactive_to_owner': false,
+    'to_friends': false,
+    'approval_required': true,
+    'daily_cap': imageDailyCap,
+    'generate_image_visible':
+        imageEnabled && imageOnUserRequest && !providerUnavailable,
+  };
+
+  Map<String, Object?> _putImageSettings(Map<String, Object?> body) {
+    imageEnabled = body['image_enabled'] as bool? ?? imageEnabled;
+    imageOnUserRequest = body['on_user_request'] as bool? ?? imageOnUserRequest;
+    imageDailyCap = body['daily_cap'] as int? ?? imageDailyCap;
+    return _imageSettings();
+  }
+
   Map<String, Object?> _provider(String id, String cap, String url) => {
     'id': id,
     'name': 'Fixture $id',
@@ -176,14 +217,21 @@ class _Host extends HostConnection {
     bool retryAuthentication = true,
   }) async {
     requests.add((method, path, body, retryAuthentication));
-    if (method != 'GET' || path != '$_profile/bindings') {
+    if (method != 'GET' ||
+        (path != '$_profile/bindings' && path != Routes.friends)) {
       throw StateError('Unexpected fixture request $method $path');
+    }
+    if (path == Routes.friends) {
+      return [
+        {'accountId': 'friend-1', 'displayName': '阿岚', 'state': 'friends'},
+      ];
     }
     if (!bindingReadStarted.isCompleted) bindingReadStarted.complete();
     await holdBindings?.future;
     return [
       _binding('chat', 'chat-provider', 'reef/chat/model-v3'),
       _binding('chatFast', 'fast-provider', 'reef/fast/model-v1'),
+      _binding('imageGen', 'image-provider', 'reef/image/model-v1'),
     ];
   }
 
@@ -270,6 +318,8 @@ Future<_Model> _pump(
           resolveIdentity: resolve,
           readiness: OwnerAiReadinessApi(host),
         ),
+        imageGeneration: ImageGenerationApi(host),
+        friends: FriendsApi(host),
       ),
     ),
   );
@@ -348,6 +398,99 @@ void main() {
       expect((method, path, retry), ('POST', Routes.aiProfileRegister, false));
       expect(body, {'accountId': 'ai-selected'});
       expect(host.requests.every((r) => !r.$4), isTrue);
+    },
+  );
+
+  testWidgets(
+    'image generation settings show binding, hard fields and exact toggle',
+    (tester) async {
+      final host = _Host();
+      await _pump(tester, host);
+      await _tap(tester, 'android-ai-config-read');
+      final section = _key('image-generation-settings');
+      expect(section, findsOneWidget);
+      expect(
+        find.descendant(
+          of: section,
+          matching: find.text('reef/image/model-v1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: section,
+          matching: find.text('https://image.example.test/v1'),
+        ),
+        findsOneWidget,
+      );
+      final enabled = _key('image-enabled');
+      expect(tester.widget<SwitchListTile>(enabled).value, isFalse);
+      expect(_key('image-on-user-request'), findsOneWidget);
+      expect(_key('image-to-friends'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is SwitchListTile &&
+              widget.key == const Key('image-to-friends'),
+        ),
+        findsNothing,
+      );
+      expect(_key('image-friend-grants'), findsOneWidget);
+      expect(find.text('无全局开关；逐好友授权后才能发送'), findsOneWidget);
+      expect(find.text('日记/朋友圈/礼物场景需审批'), findsOneWidget);
+
+      await _tap(tester, 'image-enabled');
+      final request = host.requests
+          .where((r) => r.$1 == 'PUT' && r.$2 == '$_profile/image-generation')
+          .single;
+      expect(request.$3, {'image_enabled': true});
+      expect(tester.widget<SwitchListTile>(enabled).value, isTrue);
+      await tester.ensureVisible(find.textContaining('图片生成已开启'));
+      expect(find.textContaining('图片生成已开启'), findsOneWidget);
+    },
+  );
+
+  testWidgets('per-friend grant entry opens the scoped manager', (
+    tester,
+  ) async {
+    final host = _Host();
+    await _pump(tester, host);
+    await _tap(tester, 'android-ai-config-read');
+    await _tap(tester, 'image-friend-grants');
+    expect(_key('image-friend-grants-sheet'), findsOneWidget);
+    expect(find.text('阿岚'), findsOneWidget);
+    expect(host.requests.any((r) => r.$2 == Routes.friends), isTrue);
+  });
+
+  testWidgets('image daily cap saves an exact bounded integer', (tester) async {
+    final host = _Host();
+    await _pump(tester, host);
+    await _tap(tester, 'android-ai-config-read');
+    await _enter(tester, 'image-daily-cap', '2');
+    await _tap(tester, 'image-daily-cap-save');
+    final request = host.requests
+        .where((r) => r.$1 == 'PUT' && r.$2 == '$_profile/image-generation')
+        .single;
+    expect(request.$3, {'daily_cap': 2});
+    await tester.ensureVisible(find.textContaining('图片日上限已保存'));
+    expect(find.textContaining('图片日上限已保存'), findsOneWidget);
+  });
+
+  testWidgets(
+    'unbound image generation disables the master switch without a request',
+    (tester) async {
+      final host = _Host()..providerUnavailable = true;
+      await _pump(tester, host);
+      await _tap(tester, 'android-ai-config-read');
+      expect(find.textContaining('生图模型暂不可用'), findsOneWidget);
+      final enabled = _key('image-enabled');
+      expect(tester.widget<SwitchListTile>(enabled).onChanged, isNull);
+      expect(
+        host.requests.where(
+          (r) => r.$1 == 'PUT' && r.$2 == '$_profile/image-generation',
+        ),
+        isEmpty,
+      );
     },
   );
 

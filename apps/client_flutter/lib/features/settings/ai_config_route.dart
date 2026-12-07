@@ -4,6 +4,8 @@ import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../data/companion_cache.dart';
 import '../../net/ai_config_write_api.dart';
+import '../../net/friends_api.dart';
+import '../../net/image_generation_api.dart';
 import '../../net/life_api.dart';
 import '../../net/model_diagnostics_api.dart';
 import '../../net/owner_ai_direct_api.dart';
@@ -105,6 +107,8 @@ void openAiConfigEditor(
   AiConfigEditor buildEditor() => AiConfigEditor(
     writer: writer,
     androidDetails: androidDetails,
+    imageGeneration: connection == null ? null : ImageGenerationApi(connection),
+    friends: connection == null ? null : FriendsApi(connection),
     resolveProfileId: direct == null || owner == null || androidAi != null
         ? null
         : (accountId) => direct
@@ -112,10 +116,8 @@ void openAiConfigEditor(
               .then((identity) => identity.profileId),
     readCatalog: catalog == null
         ? null
-        : (providerId) => catalog.readModelCatalog(
-            providerId,
-            retryAuthentication: false,
-          ),
+        : (providerId) =>
+              catalog.readModelCatalog(providerId, retryAuthentication: false),
     readPersonaHistory: history?.read,
     // v2.1：回不回开关、略过消息、人格卡 v2 读写、她的生活入口（仅追加可选注入）。
     replyPolicy: connection == null ? null : ReplyPolicyApi(connection),

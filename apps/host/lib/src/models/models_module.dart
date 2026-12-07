@@ -10,6 +10,7 @@ import 'budget_routes.dart';
 import 'usage_routes.dart';
 import 'usage_trend_routes.dart';
 import 'image_generation.dart';
+import 'image_generation_friend_grants.dart';
 import 'image_generation_routes.dart';
 import 'model_runtime.dart';
 import 'openai_chat_adapter.dart';
@@ -33,6 +34,9 @@ class ModelsModule extends HostModule {
     this.providerDiscoveryRequest,
     this.attachments,
     this.imageAdapter,
+    this.imageFriendEligibility,
+    this.imageFriendConversation,
+    this.imageDelivery,
   });
 
   final Database db;
@@ -43,6 +47,9 @@ class ModelsModule extends HostModule {
   final GuardedChatRequest? providerDiscoveryRequest;
   final ImageAttachmentStore? attachments;
   final OpenAiCompatibleImageAdapter? imageAdapter;
+  final ImageGenerationFriendEligibility? imageFriendEligibility;
+  final ImageGenerationFriendConversationResolver? imageFriendConversation;
+  final GeneratedImageDeliveryHandler? imageDelivery;
   late AuditLog _audit;
   AccountsDomain? _accounts;
 
@@ -112,6 +119,9 @@ class ModelsModule extends HostModule {
           attachments: imageAttachments,
           adapter: imageAdapter,
           audit: _audit,
+          friendEligibility: imageFriendEligibility,
+          friendConversation: imageFriendConversation,
+          delivery: imageDelivery,
         );
       }
     }

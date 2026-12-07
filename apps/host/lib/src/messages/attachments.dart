@@ -614,6 +614,108 @@ class AttachmentService {
     return Ok(metadata);
   }
 
+  /// Copies one owner image into the AI sender's conversation library.
+  ///
+  /// AC-12 keeps the original generated asset in the owner attachment library;
+  /// the canonical message references an independent, AI-owned copy so existing
+  /// message-byte authorization and attachment deletion semantics stay intact.
+  /// The source must be a completed raster image owned by [ownerAccountId], be
+  /// at most 8 MiB, and still match its recorded SHA-256. Any failure cleans up
+  /// the pending upload; a completed copy is returned as the normal upload
+  /// metadata, or deleted with [deleteAttachment] by the caller if the message
+  /// append loses its final authorization race.
+  Future<Result<Map<String, Object?>>> copyImageToConversation({
+    required String ownerAccountId,
+    required String sourceAttachmentId,
+    required String recipientAccountId,
+    required String conversationId,
+  }) async {
+    try {
+      validateId(ownerAccountId, kind: 'account');
+      validateId(sourceAttachmentId, kind: 'attachment');
+      validateId(recipientAccountId, kind: 'account');
+      validateId(conversationId, kind: 'conversation');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id,kind,mime,size,sha256,rel_path '
+      'FROM attachments WHERE id=? AND owner_account_id=?',
+      [sourceAttachmentId, ownerAccountId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['kind'] != 'image' ||
+        mime is! String ||
+        !_imageMimeTypes.contains(mime) ||
+        declared is! int ||
+        declared < 1 ||
+        declared > _maxPreviewBytes ||
+        digest is! String ||
+        relPath is! String) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final bytes = await _readBoundedBlob(File('$_mediaDir/$relPath'), declared);
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+
+    String? uploadId;
+    var completed = false;
+    try {
+      final initiated = await initiateUpload(
+        ownerAccountId: recipientAccountId,
+        mime: mime,
+        size: declared,
+        kind: 'image',
+        conversationId: conversationId,
+      );
+      if (initiated.isErr) return Err(initiated.failureOrNull!);
+      uploadId = initiated.value['uploadId']! as String;
+      final chunk = await uploadChunk(
+        ownerAccountId: recipientAccountId,
+        uploadId: uploadId,
+        index: 0,
+        bytes: bytes,
+      );
+      if (chunk.isErr) {
+        await abortUpload(
+          ownerAccountId: recipientAccountId,
+          uploadId: uploadId,
+        );
+        return Err(chunk.failureOrNull!);
+      }
+      final result = await completeUpload(
+        ownerAccountId: recipientAccountId,
+        uploadId: uploadId,
+        expectedSha256: digest,
+      );
+      if (result.isErr) {
+        await abortUpload(
+          ownerAccountId: recipientAccountId,
+          uploadId: uploadId,
+        );
+        return Err(result.failureOrNull!);
+      }
+      completed = true;
+      return result;
+    } catch (_) {
+      if (!completed && uploadId != null) {
+        try {
+          await abortUpload(
+            ownerAccountId: recipientAccountId,
+            uploadId: uploadId,
+          );
+        } catch (_) {}
+      }
+      return err(FailureCode.internal, 'Generated image copy failed');
+    }
+  }
+
   /// 读取一条消息所引用的图片字节（消息作用域、有界）。
   ///
   /// 只接受光栅图片 MIME、声明大小不超过 [maxBytes] 且与 blob 实际长度一致，
@@ -740,7 +842,9 @@ class AttachmentService {
 
   /// 语音容器嗅探：MIME 决定容器，避免把任意字节声明成 WAV 后放行。
   static bool _isVoiceContainer(Uint8List bytes, String mime) =>
-      mime == 'audio/wav' ? _isWavContainer(bytes) : _isVoiceMp4Container(bytes);
+      mime == 'audio/wav'
+      ? _isWavContainer(bytes)
+      : _isVoiceMp4Container(bytes);
 
   /// RIFF/WAVE 头（16kHz 单声道 16-bit PCM 由客户端录制，服务端只做粗略
   /// 容器识别，不解码、不校验采样参数）。

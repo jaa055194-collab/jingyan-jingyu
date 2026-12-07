@@ -8,6 +8,17 @@ import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'message_store.dart';
 
+/// Final same-transaction authorization for a message claiming generated-image
+/// provenance. Composition supplies the policy so M03 does not import M05/M04.
+typedef GeneratedImageAppendGuard =
+    Future<Result<void>> Function(
+      Tx tx, {
+      required String generationId,
+      required String senderId,
+      required String conversationId,
+      required String attachmentId,
+    });
+
 /// Persistent message kernel. The caller owns database/cipher lifetimes.
 ///
 /// MessageStore has no Principal argument: authorization and conversation
@@ -19,19 +30,88 @@ class SqliteMessageStore implements MessageStore {
     required ColumnCipher cipher,
     this.clock = const SystemClock(),
     String Function()? newId,
+    GeneratedImageAppendGuard? generatedImageGuard,
   }) : _database = database,
        _cipher = cipher,
-       _newId = newId ?? _randomId;
+       _newId = newId ?? _randomId,
+       _generatedImageGuard = generatedImageGuard;
 
   final Database _database;
   final ColumnCipher _cipher;
   final Clock clock;
   final String Function() _newId;
+  final GeneratedImageAppendGuard? _generatedImageGuard;
 
   static String _randomId() {
     final random = Random.secure();
     return base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
   }
+
+  static const _generatedProvenanceMarkers = {
+    'generationId',
+    'generated',
+    'generatedLabel',
+  };
+  static const _generatedImageBodyFields = {
+    'attachmentId',
+    ..._generatedProvenanceMarkers,
+  };
+
+  /// Generated provenance is a trusted, closed shape. Any claimed provenance
+  /// must pass the injected grant policy in this same transaction, before an
+  /// existing idempotency row can be returned.
+  Future<Result<({String generationId, String attachmentId})?>>
+  _authorizeGeneratedBody(
+    Tx tx, {
+    required MessageKind kind,
+    required String senderId,
+    required String conversationId,
+    required Map<String, Object?> body,
+  }) async {
+    final claimsGenerated = body.keys.any(_generatedProvenanceMarkers.contains);
+    if (!claimsGenerated) return const Ok(null);
+    if (kind != MessageKind.image ||
+        body.length != _generatedImageBodyFields.length ||
+        body.keys.any((key) => !_generatedImageBodyFields.contains(key)) ||
+        body['generated'] != true ||
+        body['generatedLabel'] != '生成') {
+      return err(FailureCode.invalidArgument, 'Invalid generated provenance');
+    }
+    final generationId = body['generationId'];
+    final attachmentId = body['attachmentId'];
+    if (generationId is! String || attachmentId is! String) {
+      return err(FailureCode.invalidArgument, 'Invalid generated provenance');
+    }
+    try {
+      validateId(generationId, kind: 'generation');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'Invalid generated provenance');
+    }
+    final guard = _generatedImageGuard;
+    if (guard == null) {
+      return err(FailureCode.forbidden, 'Generated image send unavailable');
+    }
+    final allowed = await guard(
+      tx,
+      generationId: generationId,
+      senderId: senderId,
+      conversationId: conversationId,
+      attachmentId: attachmentId,
+    );
+    if (allowed.isErr) return Err(allowed.failureOrNull!);
+    return Ok((generationId: generationId, attachmentId: attachmentId));
+  }
+
+  bool _matchesGeneratedBody(
+    StoredMessage message,
+    ({String generationId, String attachmentId}) expected,
+  ) =>
+      message.kind == MessageKind.image &&
+      message.body['generationId'] == expected.generationId &&
+      message.body['generated'] == true &&
+      message.body['generatedLabel'] == '生成' &&
+      message.body['attachmentId'] is String;
 
   @override
   Future<Result<AppendResult>> append({
@@ -83,6 +163,14 @@ class SqliteMessageStore implements MessageStore {
         'clientMsgId length must be 1–64',
       );
     }
+    final generated = await _authorizeGeneratedBody(
+      tx,
+      kind: kind,
+      senderId: senderId,
+      conversationId: conversationId,
+      body: body,
+    );
+    if (generated.isErr) return Err(generated.failureOrNull!);
     final existing = await tx.query(
       '''
 SELECT * FROM messages
@@ -91,9 +179,16 @@ WHERE conversation_id = ? AND sender_id = ? AND client_msg_id = ?
       [conversationId, senderId, clientMsgId],
     );
     if (existing.isNotEmpty) {
-      return _read(
-        existing.single,
-      ).map((m) => AppendResult(m, duplicate: true));
+      final stored = _read(existing.single);
+      if (stored.isErr) return Err(stored.failureOrNull!);
+      final expected = generated.value;
+      if (expected != null && !_matchesGeneratedBody(stored.value, expected)) {
+        return err(
+          FailureCode.conflict,
+          'Generated delivery idempotency mismatch',
+        );
+      }
+      return Ok(AppendResult(stored.value, duplicate: true));
     }
     final String encoded;
     try {

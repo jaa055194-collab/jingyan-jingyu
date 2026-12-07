@@ -6,6 +6,7 @@ import '../net/chat_pins_api.dart';
 import '../net/flash_photo_api.dart';
 import '../net/host_connection.dart' show HostReadCancellation;
 import '../net/favorites_api.dart' show FavoriteSaveOutcome;
+import '../net/image_generation_api.dart';
 import '../net/message_operations_api.dart'
     show MessageWriteOutcome, MessageWriteCancelled;
 import '../net/message_reactions_api.dart';
@@ -65,6 +66,31 @@ abstract class ShellViewModel extends ChangeNotifier {
     }
     return null;
   }
+
+  /// AC-12 settings and one explicit generation for a canonical owner↔own-AI
+  /// conversation. Unsupported view models expose no command affordance.
+  Future<ImageGenerationSettings?> imageGenerationSettingsFor(
+    String conversationId,
+  ) async => null;
+
+  Future<GeneratedImageRecord?> generateImageFor(
+    String conversationId, {
+    required String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  }) async => null;
+
+  Future<GeneratedImageRecord?> generateImageForFriend(
+    String aiProfileId,
+    String friendAccountId, {
+    required String prompt,
+    String? negativePrompt,
+    String? style,
+    String? aspectRatio,
+    int? seed,
+  }) async => null;
 
   /// The AI whose canonical owner-direct chat is [conversationId], or null.
   /// The runtime overrides this with its live ownership/session proof; the
@@ -462,6 +488,8 @@ class ShellMessage {
     this.attachmentId,
     this.attachmentName,
     this.imageAttachment = false,
+    this.generated = false,
+    this.generatedLabel,
     this.voiceAttachment = false,
     this.favoriteEligible = false,
     this.senderOwnedAi = false,
@@ -484,6 +512,8 @@ class ShellMessage {
   final String? attachmentId;
   final String? attachmentName;
   final bool imageAttachment;
+  final bool generated;
+  final String? generatedLabel;
   final bool voiceAttachment;
 
   /// Set only for a canonical synced row without a recall marker.

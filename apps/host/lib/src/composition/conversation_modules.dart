@@ -13,13 +13,16 @@ import '../messages/reactions.dart';
 import '../messages/scheduled.dart';
 import '../messages/search.dart';
 import '../messages/sqlite_message_store.dart';
+import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
+import '../social/friendship_service.dart';
 import '../social/group_tools/group_tools_module.dart';
 import '../social/private_conversations.dart';
 import '../social/social_module.dart';
+import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
 import '../world/journey.dart';
 import '../world/sqlite_avatar_registry.dart';
@@ -27,6 +30,7 @@ import '../world/sqlite_presence_service.dart';
 import '../world/sqlite_space_layout_store.dart';
 import '../world/world_module.dart';
 import 'composition_inputs.dart';
+import 'generated_image_delivery.dart';
 
 typedef ConversationInputs = ({
   StoragePorts storage,
@@ -52,6 +56,9 @@ typedef ConversationComposition = ({
   GroupToolsModule groupToolsModule,
   MomentsModule momentsModule,
   WorldModule worldModule,
+  ImageGenerationFriendEligibility imageFriendEligibility,
+  ImageGenerationFriendConversationResolver imageFriendConversation,
+  GeneratedImageDeliveryHandler imageDelivery,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -61,10 +68,56 @@ typedef ConversationComposition = ({
 ConversationComposition composeConversation(ConversationInputs inputs) {
   final storage = inputs.storage;
   final clock = inputs.clock;
+  final attachments = AttachmentService(
+    database: storage.database,
+    cipher: storage.cipher,
+    mediaDir: '${inputs.dataDir}/media',
+    clock: clock,
+  );
+  final direct = PrivateConversations(db: storage.database, clock: clock);
+
+  Future<Result<void>> imageFriendEligibility(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String friendAccountId,
+  }) async {
+    if (friendAccountId == aiAccountId || friendAccountId == ownerAccountId) {
+      return err(FailureCode.invalidArgument, 'Invalid grant target');
+    }
+    final friendKind = await FriendshipService.activeKindInTx(
+      tx,
+      friendAccountId,
+    );
+    if (friendKind == null) {
+      return err(FailureCode.notFound, 'Friend account unavailable');
+    }
+    if (!await FriendshipService.friendsInTx(
+          tx,
+          aiAccountId,
+          friendAccountId,
+        ) ||
+        await FriendshipService.isBlockedInTransaction(
+          tx,
+          aiAccountId,
+          friendAccountId,
+        )) {
+      return err(FailureCode.forbidden, 'Friend unavailable');
+    }
+    return const Ok(null);
+  }
+
+  final generatedImageGuard = GeneratedImageDeliveryService.guard(
+    database: storage.database,
+    direct: direct,
+    attachments: attachments,
+    clock: clock,
+  );
   final messages = SqliteMessageStore(
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
+    generatedImageGuard: generatedImageGuard,
   );
   final ownerIncoming = OwnerAiDirectIncoming(
     database: storage.database,
@@ -96,12 +149,6 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
-  final attachments = AttachmentService(
-    database: storage.database,
-    cipher: storage.cipher,
-    mediaDir: '${inputs.dataDir}/media',
-    clock: clock,
-  );
   final flashPhotos = FlashPhotoService(
     database: storage.database,
     cipher: storage.cipher,
@@ -119,7 +166,6 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     )).isNotEmpty,
     onMemberRemoved: inputs.onMemberRemoved,
   );
-  final direct = PrivateConversations(db: storage.database, clock: clock);
   final membership = CombinedMembership(
     db: storage.database,
     group: conversations,
@@ -164,6 +210,27 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     clock: clock,
   );
   final journeys = WorldJourneyService(presence: presence, clock: clock);
+  final messagesModule = MessagesModule(
+    store: messages,
+    appendIncoming: ownerIncoming.append,
+    authenticate: inputs.auth.authenticate,
+    scheduled: scheduledMessages,
+    reactions: reactions,
+    search: messageSearch,
+    pins: pins,
+    blind: blindIndex,
+    favorites: favorites,
+    attachments: attachments,
+    flash: flashPhotos,
+    clock: clock,
+  );
+  final imageDelivery = GeneratedImageDeliveryService(
+    database: storage.database,
+    attachments: attachments,
+    direct: direct,
+    messages: messagesModule,
+    clock: clock,
+  );
   return (
     messages: messages,
     attachments: attachments,
@@ -173,20 +240,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     membership: membership,
     presence: presence,
     journeys: journeys,
-    messagesModule: MessagesModule(
-      store: messages,
-      appendIncoming: ownerIncoming.append,
-      authenticate: inputs.auth.authenticate,
-      scheduled: scheduledMessages,
-      reactions: reactions,
-      search: messageSearch,
-      pins: pins,
-      blind: blindIndex,
-      favorites: favorites,
-      attachments: attachments,
-      flash: flashPhotos,
-      clock: clock,
-    ),
+    messagesModule: messagesModule,
     attachmentsModule: AttachmentsModule(attachments: attachments),
     socialModule: SocialModule(
       direct: direct,
@@ -214,5 +268,9 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
       clock: clock,
     ),
+    imageFriendEligibility: imageFriendEligibility,
+    imageFriendConversation:
+        GeneratedImageDeliveryService.resolveFriendConversationInTransaction,
+    imageDelivery: imageDelivery.deliver,
   );
 }

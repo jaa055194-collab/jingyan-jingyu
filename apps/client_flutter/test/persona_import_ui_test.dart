@@ -117,6 +117,15 @@ class _FakeWriter implements AiConfigWriter {
   }
 
   @override
+  Future<void> setImageBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) async {
+    calls.add('setImageBinding');
+  }
+
+  @override
   Future<void> configureBudget(
     String aiProfileId, {
     required int dailyTokens,

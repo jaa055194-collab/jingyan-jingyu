@@ -131,21 +131,26 @@ List<HostModule> defaultModules(
       accountId: accountId,
     ),
   ));
-  final models = composeModels((
-    workerExecutable: config.modelWorkerExecutable,
-    workerPath: config.modelWorkerPath,
-    database: platform.storage.database,
-    cipher: platform.storage.cipher,
-    clock: clock,
-    urlGuard: platform.urlGuard,
-    imageAttachments: (
-      initiateUpload: conversation.attachments.initiateUpload,
-      uploadChunk: conversation.attachments.uploadChunk,
-      completeUpload: conversation.attachments.completeUpload,
-      abortUpload: conversation.attachments.abortUpload,
-      deleteAttachment: conversation.attachments.deleteAttachment,
+  final models = composeModels(
+    (
+      workerExecutable: config.modelWorkerExecutable,
+      workerPath: config.modelWorkerPath,
+      database: platform.storage.database,
+      cipher: platform.storage.cipher,
+      clock: clock,
+      urlGuard: platform.urlGuard,
+      imageAttachments: (
+        initiateUpload: conversation.attachments.initiateUpload,
+        uploadChunk: conversation.attachments.uploadChunk,
+        completeUpload: conversation.attachments.completeUpload,
+        abortUpload: conversation.attachments.abortUpload,
+        deleteAttachment: conversation.attachments.deleteAttachment,
+      ),
     ),
-  ));
+    imageFriendEligibility: conversation.imageFriendEligibility,
+    imageFriendConversation: conversation.imageFriendConversation,
+    imageDelivery: conversation.imageDelivery,
+  );
   final identity = composeIdentity((
     storage: platform.storage,
     clock: clock,
