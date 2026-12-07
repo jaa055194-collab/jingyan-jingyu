@@ -17,6 +17,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'about_me.dart';
 import 'commitments.dart';
 import 'diary.dart';
+import 'image_approval.dart';
 import 'proposal_inbox.dart';
 
 /// 记忆与陪伴模块。
@@ -27,6 +28,7 @@ final class CompanionModule extends HostModule {
     required this.commitments,
     required this.inbox,
     required this.authenticate,
+    this.imageApprovals,
     this.enableDiaryTimer = true,
   });
 
@@ -35,6 +37,9 @@ final class CompanionModule extends HostModule {
   final CommitmentService commitments;
   final ProposalInboxService inbox;
   final Authenticator authenticate;
+
+  /// AC-12 生图审批服务；组合层可选注入并传给收件箱。
+  final ImageApprovalService? imageApprovals;
 
   /// 定时生成日记（每天 23:30 后 + 开机最多补 1 天）。测试可关闭。
   final bool enableDiaryTimer;
@@ -54,6 +59,10 @@ final class CompanionModule extends HostModule {
     services.provide<DiaryService>(diary, owner: name);
     services.provide<CommitmentService>(commitments, owner: name);
     services.provide<ProposalInboxService>(inbox, owner: name);
+    final approvals = imageApprovals;
+    if (approvals != null) {
+      services.provide<ImageApprovalService>(approvals, owner: name);
+    }
   }
 
   @override
@@ -62,8 +71,14 @@ final class CompanionModule extends HostModule {
     router.get(Routes.aiAboutMe, (request) => _aboutMeRead(request));
     router.put(Routes.aiAboutMe, (request) => _aboutMeSave(request));
     router.get(Routes.aiAboutMeHistory, (request) => _aboutMeHistory(request));
-    router.post(Routes.aiAboutMeRollback, (request) => _aboutMeRollback(request));
-    router.post(Routes.aiAboutMeProposals, (request) => _aboutMePropose(request));
+    router.post(
+      Routes.aiAboutMeRollback,
+      (request) => _aboutMeRollback(request),
+    );
+    router.post(
+      Routes.aiAboutMeProposals,
+      (request) => _aboutMePropose(request),
+    );
 
     // FR-52 日记
     router.get(Routes.aiDiary, (request) => _diaryList(request));
@@ -77,10 +92,7 @@ final class CompanionModule extends HostModule {
       Routes.aiCommitmentCandidates,
       (request) => _commitmentCandidate(request),
     );
-    router.get(
-      Routes.aiCommitmentReminders,
-      (request) => _reminders(request),
-    );
+    router.get(Routes.aiCommitmentReminders, (request) => _reminders(request));
     router.post(
       Routes.aiCommitmentReminderAck,
       (request) => _ackReminder(request),
@@ -204,17 +216,19 @@ final class CompanionModule extends HostModule {
     final owner = await _currentOwner(request);
     if (owner == null) return _unauthenticated();
     if (request.query.isNotEmpty) return _invalid();
-    final body = _expectBody(request, const {
-      'profile',
-      'expectedRevision',
-      'reason',
-    }, required: const {'profile'});
+    final body = _expectBody(
+      request,
+      const {'profile', 'expectedRevision', 'reason'},
+      required: const {'profile'},
+    );
     if (body == null) return _invalid();
     final profile = body['profile'];
     final expectedRevision = body['expectedRevision'];
     final reason = body['reason'];
     if (profile is! Map ||
-        profile.keys.any((key) => !AboutMeProfile.allowedFields.contains(key)) ||
+        profile.keys.any(
+          (key) => !AboutMeProfile.allowedFields.contains(key),
+        ) ||
         profile.isEmpty ||
         (expectedRevision != null && expectedRevision is! int) ||
         (reason != null && reason is! String)) {
@@ -282,7 +296,9 @@ final class CompanionModule extends HostModule {
     final reason = body['reason'];
     if (changes is! Map ||
         changes.isEmpty ||
-        changes.keys.any((key) => !AboutMeProfile.allowedFields.contains(key)) ||
+        changes.keys.any(
+          (key) => !AboutMeProfile.allowedFields.contains(key),
+        ) ||
         reason is! String) {
       return _invalid();
     }
@@ -363,13 +379,11 @@ final class CompanionModule extends HostModule {
     final owner = await _currentOwner(request);
     if (owner == null) return _unauthenticated();
     if (request.query.isNotEmpty) return _invalid();
-    final body = _expectBody(request, const {
-      'title',
-      'startsAt',
-      'utcOffsetMinutes',
-      'detail',
-      'endsAt',
-    }, required: const {'title', 'startsAt', 'utcOffsetMinutes'});
+    final body = _expectBody(
+      request,
+      const {'title', 'startsAt', 'utcOffsetMinutes', 'detail', 'endsAt'},
+      required: const {'title', 'startsAt', 'utcOffsetMinutes'},
+    );
     if (body == null ||
         body['title'] is! String ||
         body['startsAt'] is! String ||
@@ -395,18 +409,27 @@ final class CompanionModule extends HostModule {
     final owner = await _currentOwner(request);
     if (owner == null) return _unauthenticated();
     if (request.query.isNotEmpty) return _invalid();
-    final body = _expectBody(request, const {
-      'title',
-      'startsAt',
-      'utcOffsetMinutes',
-      'evidenceLevel',
-      'source',
-      'confidence',
-      'quote',
-      'sourceMessageIds',
-      'detail',
-      'endsAt',
-    }, required: const {'title', 'startsAt', 'utcOffsetMinutes', 'evidenceLevel'});
+    final body = _expectBody(
+      request,
+      const {
+        'title',
+        'startsAt',
+        'utcOffsetMinutes',
+        'evidenceLevel',
+        'source',
+        'confidence',
+        'quote',
+        'sourceMessageIds',
+        'detail',
+        'endsAt',
+      },
+      required: const {
+        'title',
+        'startsAt',
+        'utcOffsetMinutes',
+        'evidenceLevel',
+      },
+    );
     if (body == null ||
         body['title'] is! String ||
         body['startsAt'] is! String ||
@@ -415,7 +438,8 @@ final class CompanionModule extends HostModule {
         (body['source'] != null && body['source'] is! String) ||
         (body['confidence'] != null && body['confidence'] is! int) ||
         (body['quote'] != null && body['quote'] is! String) ||
-        (body['sourceMessageIds'] != null && body['sourceMessageIds'] is! List) ||
+        (body['sourceMessageIds'] != null &&
+            body['sourceMessageIds'] is! List) ||
         (body['detail'] != null && body['detail'] is! String) ||
         (body['endsAt'] != null && body['endsAt'] is! String)) {
       return _invalid();

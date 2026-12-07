@@ -51,6 +51,15 @@ abstract class GroupAiPolicy {
 5. 群记忆 scope 用 `GroupScope`，话题用 `TopicScope`（`jingyu_core/memory.dart`）。
 6. 朋友圈可见性用 `ViewerContext.canSee`，服务端逐条判定；拉黑先判。
 
+## AC-12 生成朋友圈（2026-12-07）
+
+- Migration 312 为动态增加 `attachment_id`/`generation_id`/`generated`/`generated_label`；
+  信息流与单条投影恒含 `attachmentId`、`generated`、`generatedLabel`。
+- AI 作者只经 M06 `image_approval` 批准后由组合层调用
+  `MomentService.publishGeneratedInTransaction`；HTTP `POST /moments` 仍只接受人类作者。
+- 配图字节经 `GET /moments/{momentId}/attachment`：先校验动态可见性，再读作者名下
+  有界光栅图片；不可见/非图片一律 404，不回路径。
+
 ## 客户端离线（阶段四，2026-11-30）
 
 - 宿主仍是动态可见性/发布的权威。客户端的「本机离线朋友圈」只缓存当前账号**本人**的行（`moments.offline.v1`，Android 为 Keystore 加密），好友/他人动态不落盘、离线不展示；离线时不能用缓存推导任何写权限。

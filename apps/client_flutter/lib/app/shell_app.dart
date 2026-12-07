@@ -538,6 +538,7 @@ class _ShellHomeState extends State<_ShellHome> {
       loadComments: repository.listComments,
       addComment: repository.addComment,
       deleteComment: repository.deleteComment,
+      loadAttachment: repository.readAttachmentBytes,
       myAccountId: owner,
       offline: repository.offline,
       cachedAt: repository.cachedAt,

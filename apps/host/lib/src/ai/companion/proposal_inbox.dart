@@ -59,6 +59,41 @@ abstract interface class StickyInboxPort {
   });
 }
 
+/// AC-12 生图审批接入统一收件箱的最小端口。
+///
+/// 列表/过期在调用方事务内完成；`decide` 由实现方控制事务边界，因为 moment
+/// 的图片复制必须在事务外完成，再在同一事务内执行 applier 与状态迁移。
+abstract interface class ImageApprovalInboxPort {
+  Future<void> expireCandidatesInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required DateTime now,
+  });
+
+  Future<Result<List<Map<String, Object?>>>> pendingForInboxInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+  });
+
+  Future<Result<Map<String, Object?>>> decide({
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String approvalId,
+    required String decision,
+  });
+
+  Future<Result<Map<String, Object?>>> decideInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String approvalId,
+    required String decision,
+    required DateTime now,
+  });
+}
+
 /// 收件箱内的一条待决事项。
 final class InboxItemView {
   const InboxItemView({
@@ -102,6 +137,7 @@ final class ProposalInboxService {
     required DiaryService diary,
     required CommitmentService commitments,
     this.sticky,
+    this.imageApprovals,
     this.clock = const SystemClock(),
     CompanionAuditWriter? writeAudit,
   }) : _database = database,
@@ -117,6 +153,9 @@ final class ProposalInboxService {
 
   /// CR-12 便利贴候选聚合；缺省 null 时旧三类收件箱行为完全不变。
   final StickyInboxPort? sticky;
+
+  /// AC-12 生图审批聚合；缺省 null 时不新增计数键，旧行为不变。
+  final ImageApprovalInboxPort? imageApprovals;
   final Clock clock;
   final CompanionAuditWriter? _writeAudit;
 
@@ -124,12 +163,14 @@ final class ProposalInboxService {
   static const String typeDiaryShare = 'diary_share';
   static const String typeCommitmentCandidate = 'commitment_candidate';
   static const String typeStickyCandidate = 'sticky_candidate';
+  static const String typeImageApproval = 'image_approval';
 
   static const Set<String> knownTypes = <String>{
     typeAboutMe,
     typeDiaryShare,
     typeCommitmentCandidate,
     typeStickyCandidate,
+    typeImageApproval,
   };
 
   /// 列出当前 AI 的待决事项；读取时顺手让过期项失效（留审计）。
@@ -154,6 +195,12 @@ final class ProposalInboxService {
         now: now,
       );
       await sticky?.expireCandidatesInTransaction(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        now: now,
+      );
+      await imageApprovals?.expireCandidatesInTransaction(
         tx,
         ownerAccountId: ownerAccountId,
         aiAccountId: aiAccountId,
@@ -304,9 +351,39 @@ final class ProposalInboxService {
         }
       }
 
+      final imageApprovalsPort = imageApprovals;
+      if (imageApprovalsPort != null) {
+        final approvals = await imageApprovalsPort.pendingForInboxInTransaction(
+          tx,
+          ownerAccountId: ownerAccountId,
+          aiAccountId: aiAccountId,
+        );
+        if (approvals.isErr) return Err(approvals.failureOrNull!);
+        for (final approval in approvals.value) {
+          final id = approval['id']! as String;
+          final metadata = (approval['metadata']! as Map)
+              .cast<String, Object?>();
+          items.add(
+            InboxItemView(
+              itemId: '$typeImageApproval:$id',
+              type: typeImageApproval,
+              title: approval['title']! as String,
+              createdAt: approval['createdAt']! as String,
+              aiAccountId: aiAccountId,
+              detail: approval['detail'] as String?,
+              expiresAt: approval['expiresAt'] as String?,
+              metadata: metadata,
+            ),
+          );
+        }
+      }
+
       items.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final countedTypes = imageApprovals == null
+          ? knownTypes.where((type) => type != typeImageApproval)
+          : knownTypes;
       final counts = <String, Object?>{
-        for (final type in knownTypes)
+        for (final type in countedTypes)
           type: items.where((item) => item.type == type).length,
       };
       return Ok(<String, Object?>{
@@ -332,6 +409,18 @@ final class ProposalInboxService {
     final parsed = _parseItemId(itemId);
     if (parsed == null) {
       return err(FailureCode.invalidArgument, 'Invalid inbox item id');
+    }
+    if (parsed.type == typeImageApproval) {
+      final approvalService = imageApprovals;
+      if (approvalService == null) {
+        return err(FailureCode.invalidArgument, 'Approval service unavailable');
+      }
+      return approvalService.decide(
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        approvalId: parsed.id,
+        decision: decision,
+      );
     }
     return _database.transaction((tx) async {
       if (!await _ownsAi(tx, ownerAccountId, aiAccountId)) {

@@ -42,6 +42,10 @@ final class DiaryEntryView {
     this.skippedReason,
     this.shareOfferId,
     this.sharePending = false,
+    this.attachmentId,
+    this.generationId,
+    this.generated = false,
+    this.generatedLabel,
     required this.createdAt,
   });
 
@@ -56,6 +60,12 @@ final class DiaryEntryView {
   final String? skippedReason;
   final String? shareOfferId;
   final bool sharePending;
+
+  /// AC-12 生成配图元数据；owner 通过日记/生图附件路由读取，不回路径。
+  final String? attachmentId;
+  final String? generationId;
+  final bool generated;
+  final String? generatedLabel;
   final String createdAt;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -68,6 +78,10 @@ final class DiaryEntryView {
     'skippedReason': skippedReason,
     'shareOfferId': shareOfferId,
     'sharePending': sharePending,
+    'attachmentId': attachmentId,
+    'generationId': generationId,
+    'generated': generated,
+    'generatedLabel': generatedLabel,
     'createdAt': createdAt,
   };
 }
@@ -114,6 +128,15 @@ final class DiaryService {
     'generation_error',
   };
 
+  /// 日记配图只允许光栅 MIME；与附件预览白名单保持一致。
+  static const Set<String> _diaryImageMimeTypes = <String>{
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+  };
+
   DiaryWriter? get writer => _writer;
 
   /// 定时器/开机补写入口（宿主每 60s 调一次）。
@@ -122,15 +145,13 @@ final class DiaryService {
   /// "模型不可用"的假记录。
   Future<void> tick() async {
     if (_writer == null) return;
-    final pairs = await _database.query(
-      '''
+    final pairs = await _database.query('''
 SELECT o.operator_id AS owner_id, o.ai_id AS ai_id
 FROM ai_operator o
 JOIN account ai ON ai.id = o.ai_id AND ai.kind = 'ai' AND ai.disabled = 0
 JOIN account human ON human.id = o.operator_id AND human.kind = 'human' AND human.disabled = 0
 ORDER BY o.operator_id, o.ai_id
-''',
-    );
+''');
     for (final pair in pairs) {
       final owner = pair['owner_id'] as String;
       final ai = pair['ai_id'] as String;
@@ -149,7 +170,8 @@ ORDER BY o.operator_id, o.ai_id
           automatic: true,
           backfill: false,
         );
-      } else if (!existing.contains(yesterday) && minute < generationMinuteOfDay) {
+      } else if (!existing.contains(yesterday) &&
+          minute < generationMinuteOfDay) {
         // 只补 1 天；补写失败会落 skipped 记录，下一次 tick 不会无限重试。
         await generateForDay(
           ownerAccountId: owner,
@@ -217,7 +239,12 @@ ORDER BY o.operator_id, o.ai_id
       )) {
         return err(FailureCode.notFound, 'AI not found');
       }
-      final existing = await _entryRowInTx(tx, ownerAccountId, aiAccountId, diaryDay);
+      final existing = await _entryRowInTx(
+        tx,
+        ownerAccountId,
+        aiAccountId,
+        diaryDay,
+      );
       if (existing != null) {
         final rendered = await _renderInTx(
           tx,
@@ -226,7 +253,10 @@ ORDER BY o.operator_id, o.ai_id
           aiAccountId: aiAccountId,
         );
         return rendered.map(
-          (entry) => <String, Object?>{'entry': entry.toJson(), 'duplicate': true},
+          (entry) => <String, Object?>{
+            'entry': entry.toJson(),
+            'duplicate': true,
+          },
         );
       }
       final writer = _writer;
@@ -236,8 +266,7 @@ ORDER BY o.operator_id, o.ai_id
           'Diary generation needs a configured model writer',
         );
       }
-      final aiName =
-          await aiDisplayNameInTx(tx, aiAccountId) ?? '她';
+      final aiName = await aiDisplayNameInTx(tx, aiAccountId) ?? '她';
       final prompt = buildDiaryPrompt(aiNickname: aiName, diaryDay: diaryDay);
       final generated = await writer(
         ownerAccountId: ownerAccountId,
@@ -452,7 +481,11 @@ ORDER BY o.operator_id, o.ai_id
     await tx.execute(
       "UPDATE companion_diary_share_offers SET status = ?, decided_at = ? "
       'WHERE id = ?',
-      [decision == 'approve' ? 'approved' : 'rejected', now.toIso8601String(), offerId],
+      [
+        decision == 'approve' ? 'approved' : 'rejected',
+        now.toIso8601String(),
+        offerId,
+      ],
     );
     var applied = false;
     if (decision == 'approve') {
@@ -469,7 +502,9 @@ ORDER BY o.operator_id, o.ai_id
       tx,
       at: now,
       actorId: ownerAccountId,
-      action: decision == 'approve' ? 'diary.shareApprove' : 'diary.shareReject',
+      action: decision == 'approve'
+          ? 'diary.shareApprove'
+          : 'diary.shareReject',
       targetKind: 'diary_share',
       targetId: offerId,
       meta: {'applied': applied},
@@ -513,6 +548,85 @@ ORDER BY o.operator_id, o.ai_id
       if (rendered.isErr) return Err(rendered.failureOrNull!);
       return Ok(<String, Object?>{'entry': rendered.value.toJson()});
     });
+  }
+
+  /// 审批通过后由组合层在收件箱事务内写入日记配图。
+  ///
+  /// 只允许 written 且尚未配图的日记；附件必须属于 owner 且是可预览的光栅
+  /// 图片。重复配图是 conflict，越权/缺失/停用 AI 一律 notFound。
+  Future<Result<void>> attachIllustrationInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String entryId,
+    required String generationId,
+    required String attachmentId,
+  }) async {
+    if (!isValidId(ownerAccountId) ||
+        !isValidId(aiAccountId, kind: 'ai') ||
+        !isValidId(entryId) ||
+        !isValidId(generationId) ||
+        !isValidId(attachmentId)) {
+      return err(FailureCode.invalidArgument, 'Invalid diary illustration');
+    }
+    if (!await isOwnedAiInTx(
+      tx,
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+    )) {
+      return err(FailureCode.notFound, 'AI not found');
+    }
+    final rows = await tx.query(
+      'SELECT status, attachment_id FROM companion_diary_entries '
+      'WHERE id = ? AND ai_account_id = ? AND owner_account_id = ?',
+      [entryId, aiAccountId, ownerAccountId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'Diary not found');
+    final row = rows.single;
+    if (row['status'] != 'written') {
+      return err(FailureCode.invalidArgument, 'Diary cannot be illustrated');
+    }
+    if (row['attachment_id'] != null) {
+      return err(FailureCode.conflict, 'Diary already illustrated');
+    }
+    final attachments = await tx.query(
+      'SELECT owner_account_id, kind, mime FROM attachments WHERE id = ?',
+      [attachmentId],
+    );
+    if (attachments.isEmpty) {
+      return err(FailureCode.notFound, 'Diary not found');
+    }
+    final attachment = attachments.single;
+    final mime = attachment['mime'];
+    if (attachment['owner_account_id'] != ownerAccountId ||
+        attachment['kind'] != 'image' ||
+        mime is! String ||
+        !_diaryImageMimeTypes.contains(mime)) {
+      return err(FailureCode.notFound, 'Diary not found');
+    }
+    final changed = await tx.execute(
+      "UPDATE companion_diary_entries SET attachment_id = ?, "
+      'generation_id = ? WHERE id = ? AND status = ? AND attachment_id IS NULL',
+      [attachmentId, generationId, entryId, 'written'],
+    );
+    if (changed == 0) {
+      return err(FailureCode.conflict, 'Diary already illustrated');
+    }
+    await writeCompanionAudit(
+      _writeAudit,
+      tx,
+      at: clock.now().toUtc(),
+      actorId: aiAccountId,
+      action: 'diary.illustration',
+      targetKind: 'diary',
+      targetId: entryId,
+      meta: {
+        'owner': ownerAccountId,
+        'ai': aiAccountId,
+        'generationId': generationId,
+      },
+    );
+    return const Ok<void>(null);
   }
 
   Future<String?> _createShareOfferInTx(
@@ -572,7 +686,14 @@ ORDER BY o.operator_id, o.ai_id
       '(id, ai_account_id, owner_account_id, diary_day, status, content, '
       "skipped_reason, visibility, visible_at, created_at) "
       "VALUES (?, ?, ?, ?, 'skipped', NULL, ?, 'private', NULL, ?)",
-      [id, aiAccountId, ownerAccountId, diaryDay, reason, now.toIso8601String()],
+      [
+        id,
+        aiAccountId,
+        ownerAccountId,
+        diaryDay,
+        reason,
+        now.toIso8601String(),
+      ],
     );
     await writeCompanionAudit(
       _writeAudit,
@@ -582,7 +703,12 @@ ORDER BY o.operator_id, o.ai_id
       action: 'diary.skip',
       targetKind: 'diary',
       targetId: id,
-      meta: {'owner': ownerAccountId, 'ai': aiAccountId, 'day': diaryDay, 'reason': reason},
+      meta: {
+        'owner': ownerAccountId,
+        'ai': aiAccountId,
+        'day': diaryDay,
+        'reason': reason,
+      },
     );
     final row = await _entryRowInTx(tx, ownerAccountId, aiAccountId, diaryDay);
     final rendered = await _renderInTx(
@@ -603,6 +729,10 @@ ORDER BY o.operator_id, o.ai_id
             'skippedReason': reason,
             'shareOfferId': null,
             'sharePending': false,
+            'attachmentId': null,
+            'generationId': null,
+            'generated': false,
+            'generatedLabel': null,
             'createdAt': now.toIso8601String(),
           };
   }
@@ -633,6 +763,8 @@ ORDER BY o.operator_id, o.ai_id
       'SELECT id, status FROM companion_diary_share_offers WHERE entry_id = ?',
       [id],
     )).firstOrNull;
+    final attachmentId = row['attachment_id'] as String?;
+    final generationId = row['generation_id'] as String?;
     return Ok(
       DiaryEntryView(
         id: id,
@@ -644,6 +776,10 @@ ORDER BY o.operator_id, o.ai_id
         skippedReason: row['skipped_reason'] as String?,
         shareOfferId: offer == null ? null : offer['id'] as String,
         sharePending: offer != null && offer['status'] == 'pending',
+        attachmentId: attachmentId,
+        generationId: generationId,
+        generated: attachmentId != null,
+        generatedLabel: attachmentId == null ? null : '生成',
         createdAt: row['created_at'] as String,
       ),
     );
@@ -674,7 +810,10 @@ ORDER BY o.operator_id, o.ai_id
     return 480;
   }
 
-  Future<Set<String>> _daysPresent(String ownerAccountId, String aiAccountId) async {
+  Future<Set<String>> _daysPresent(
+    String ownerAccountId,
+    String aiAccountId,
+  ) async {
     final rows = await _database.query(
       'SELECT diary_day FROM companion_diary_entries '
       'WHERE ai_account_id = ? AND owner_account_id = ?',
@@ -687,7 +826,10 @@ ORDER BY o.operator_id, o.ai_id
 /// 组装用于生成日记的提示词。
 ///
 /// 只有真实存在的事实才允许出现；不注入聊天正文、不注入过去日记。
-String buildDiaryPrompt({required String aiNickname, required String diaryDay}) {
+String buildDiaryPrompt({
+  required String aiNickname,
+  required String diaryDay,
+}) {
   return '你是$aiNickname，一个住在鲸言鲸语里的 AI。今天是$diaryDay。'
       '请写一篇 200–400 字的日记，只写你自己的感受与想法，用第一人称。'
       '要求：'

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +7,7 @@ import '../../app/status_panel.dart';
 import '../../net/companion_api.dart';
 import '../../net/host_connection.dart';
 import '../../ui/ui.dart';
+import '../moments/generated_image_view.dart';
 import 'companion_common.dart';
 
 /// FR-52「AI 日记」页面。
@@ -18,6 +21,7 @@ class DiaryScreen extends StatefulWidget {
     this.api,
     this.aiAccountId,
     this.aiDisplayName,
+    this.loadIllustration,
     this.sessionContext,
     this.sessionChanges,
   });
@@ -25,6 +29,7 @@ class DiaryScreen extends StatefulWidget {
   final CompanionApi? api;
   final String? aiAccountId;
   final String? aiDisplayName;
+  final Future<Uint8List> Function(String generationId)? loadIllustration;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
 
@@ -93,7 +98,10 @@ class _DiaryScreenState extends State<DiaryScreen> {
   Future<void> _load() async {
     final api = widget.api;
     final aiId = widget.aiAccountId;
-    if (api == null || aiId == null || !mounted || _loading ||
+    if (api == null ||
+        aiId == null ||
+        !mounted ||
+        _loading ||
         !_sessionMatches) {
       return;
     }
@@ -122,7 +130,11 @@ class _DiaryScreenState extends State<DiaryScreen> {
   Future<void> _generateToday() async {
     final api = widget.api;
     final aiId = widget.aiAccountId;
-    if (api == null || aiId == null || _busy || _fromCache || !_sessionMatches) {
+    if (api == null ||
+        aiId == null ||
+        _busy ||
+        _fromCache ||
+        !_sessionMatches) {
       return;
     }
     setState(() {
@@ -156,6 +168,15 @@ class _DiaryScreenState extends State<DiaryScreen> {
     }
   }
 
+  Future<Uint8List> _loadIllustration(String generationId) async {
+    final injected = widget.loadIllustration;
+    if (injected != null) return injected(generationId);
+    final api = widget.api;
+    final aiId = widget.aiAccountId;
+    if (api == null || aiId == null) throw StateError('diary api unavailable');
+    return (await api.readDiaryIllustration(aiId, generationId)).bytes;
+  }
+
   @override
   Widget build(BuildContext context) {
     final bound = widget.api != null && widget.aiAccountId != null;
@@ -178,7 +199,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
       floatingActionButton: bound && _sessionMatches
           ? FloatingActionButton.extended(
               key: const Key('diary-generate'),
-              onPressed: _busy || _fromCache || _loading ? null : _generateToday,
+              onPressed: _busy || _fromCache || _loading
+                  ? null
+                  : _generateToday,
               icon: const Icon(Icons.edit_note_rounded),
               label: const Text('让她写今天的日记'),
             )
@@ -186,7 +209,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: JySpace.md),
-          child: _sessionMatches ? _body(context, bound) : _sessionInvalidBody(),
+          child: _sessionMatches
+              ? _body(context, bound)
+              : _sessionInvalidBody(),
         ),
       ),
     );
@@ -273,7 +298,10 @@ class _DiaryScreenState extends State<DiaryScreen> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 720),
-                    child: _DiaryCard(entry: entry),
+                    child: _DiaryCard(
+                      entry: entry,
+                      loadIllustration: _loadIllustration,
+                    ),
                   ),
                 ),
               ),
@@ -294,9 +322,10 @@ class _DiaryScreenState extends State<DiaryScreen> {
 }
 
 class _DiaryCard extends StatelessWidget {
-  const _DiaryCard({required this.entry});
+  const _DiaryCard({required this.entry, required this.loadIllustration});
 
   final DiaryEntry entry;
+  final Future<Uint8List> Function(String generationId) loadIllustration;
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +347,14 @@ class _DiaryCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              if (entry.generated && entry.generatedLabel != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: JySpace.xs),
+                  child: _DiaryPill(
+                    key: Key('diary-generated-${entry.day}'),
+                    label: entry.generatedLabel!,
+                  ),
+                ),
               _DiaryPill(
                 label: entry.skipped
                     ? '跳过'
@@ -339,10 +376,34 @@ class _DiaryCard extends StatelessWidget {
           else if (content != null)
             Padding(
               padding: const EdgeInsets.only(top: JySpace.sm),
-              child: Text(
-                content,
-                key: Key('diary-content-${entry.day}'),
-                style: text.bodyMedium?.copyWith(color: palette.text1),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    content,
+                    key: Key('diary-content-${entry.day}'),
+                    style: text.bodyMedium?.copyWith(color: palette.text1),
+                  ),
+                  if (entry.visible &&
+                      entry.attachmentId != null &&
+                      entry.generationId != null) ...[
+                    const SizedBox(height: JySpace.sm),
+                    Ac12GeneratedImage(
+                      boxKey: Key('diary-image-box-${entry.day}'),
+                      loadingKey: Key('diary-image-loading-${entry.day}'),
+                      imageKey: Key('diary-illustration-${entry.day}'),
+                      errorKey: Key('diary-image-error-${entry.day}'),
+                      identity: entry.generationId,
+                      semanticLabel: '宿主生成的日记插画',
+                      load: () => loadIllustration(entry.generationId!),
+                    ),
+                    const SizedBox(height: JySpace.xs),
+                    Text(
+                      '宿主生成插画，不是真实照片。',
+                      style: text.bodySmall?.copyWith(color: palette.text3),
+                    ),
+                  ],
+                ],
               ),
             )
           else
@@ -372,7 +433,7 @@ class _DiaryCard extends StatelessWidget {
 }
 
 class _DiaryPill extends StatelessWidget {
-  const _DiaryPill({required this.label});
+  const _DiaryPill({super.key, required this.label});
 
   final String label;
 
@@ -390,9 +451,8 @@ class _DiaryPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: palette.onEmberSoft,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: palette.onEmberSoft),
       ),
     );
   }

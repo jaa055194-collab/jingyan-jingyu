@@ -499,6 +499,76 @@ VALUES(?,?,?,?,?,?,'completed','2026-12-07','provider-1','image-1',?,NULL,?,?)''
     expect(await store.headSeq(ownerConversation), 1);
   });
 
+  test('deliverToOwner requires consent and needs no friend grant', () async {
+    final denied = await delivery.deliverToOwner(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      generationId: _generation,
+      clientMsgId: 'owner-without-consent',
+    );
+    expect(denied.failureOrNull?.code, FailureCode.forbidden);
+    expect(await db.query('SELECT * FROM messages'), isEmpty);
+    expect(
+      (await attachments.listOwn(ownerAccountId: _aiAccount)).value,
+      isEmpty,
+    );
+
+    final consent = OwnerAiDirectConsent(database: db, clock: clock);
+    final opened = await consent.open(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      expectedRevision: 0,
+    );
+    final conversationId = opened.value['conversationId']! as String;
+    final sent = await delivery.deliverToOwner(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      generationId: _generation,
+      clientMsgId: 'owner-producer-delivery',
+    );
+    expect(sent.isOk, isTrue, reason: '${sent.failureOrNull}');
+    expect(sent.value['conversationId'], conversationId);
+    expect(sent.value['duplicate'], isFalse);
+    expect((await grants.list(ai)).value, isEmpty);
+    final message = sent.value['message']! as Map<String, Object?>;
+    expect(message['senderId'], _aiAccount);
+    expect(message['conversationId'], conversationId);
+    expect(message['kind'], 'image');
+
+    final replay = await delivery.deliverToOwner(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      generationId: _generation,
+      clientMsgId: 'owner-producer-delivery',
+    );
+    expect(replay.isOk, isTrue, reason: '${replay.failureOrNull}');
+    expect(replay.value['duplicate'], isTrue);
+    expect(
+      (replay.value['message']! as Map<String, Object?>)['messageId'],
+      message['messageId'],
+    );
+    expect(await store.headSeq(conversationId), 1);
+    expect(
+      (await attachments.listOwn(ownerAccountId: _aiAccount)).value,
+      hasLength(1),
+      reason: '重复投递必须清理多余的 AI 附件副本',
+    );
+
+    await consent.revoke(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      expectedRevision: 1,
+    );
+    final revoked = await delivery.deliverToOwner(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+      generationId: _generation,
+      clientMsgId: 'owner-after-revoke',
+    );
+    expect(revoked.failureOrNull?.code, FailureCode.forbidden);
+    expect(await store.headSeq(conversationId), 1);
+  });
+
   test('wrong target and missing grant never append', () async {
     final noGrant = await delivery.deliver(
       ownerId: _owner,

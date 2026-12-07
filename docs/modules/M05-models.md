@@ -55,20 +55,29 @@ abstract class BalanceProbe {
 - [x] AC-12 未绑定生图时 `/画图` 不可见；`daily_cap` 生效；`to_friends` 未授权时拒绝。真实设备/厂商、日记/朋友圈/礼物审批与统一收件箱仍未闭环。
 - [ ] 语音 provider 故障时返回 `modelUnavailable`，不切换到其他语音 provider。
 
-## AC-12 首片（2026-12-07，非完整验收）
+## AC-12 首片与生产者接入（2026-12-07，非完整验收）
 
-Migration 506 与 `image_generation*` 路由提供宿主控制面首片：FR-59 默认开关持久化、
+Migration 506/507 与 `image_generation*` 路由提供宿主控制面首片：FR-59 默认开关持久化、
 未绑定/未开启时工具不可见、`to_friends` 保持硬关、`approval_required` 保持开启、
 每 AI 日上限、OpenAI-compatible Images b64 出站、PNG/JPEG 边界校验、生成记录
 加密请求载荷、审计只记 id/provider/status。生成图通过既有附件库以 owner 资产保存。
 
+生产者切片（Migration 508，本票）：
+
+- `image_generations.scene` 区分 `user_request` 与六类生产者场景；每场景只在
+  `image_enabled` + 生图绑定 + 对应细开关开启时生成，`daily_cap` 对全部场景共用。
+- `ImageProducerService`（模块 `image_producers`，60s 心跳）按场景选择：自拍/贴纸/
+  聊天主动图/主动发主人图经 `GeneratedImageDeliveryService.deliverToOwner` 以 AI 作者
+  写入主人私聊并标注「生成」；静默窗与全局停止直接跳过，不重试消耗额度。
+- 日记/朋友圈场景只生成并进入 FR-56 统一收件箱的 `image_approval` 待审项；批准前
+  不写日记配图、不发朋友圈。
+- 原图字节只经 owner 认证的
+  `GET /api/v1/ai-profiles/{aiId}/image-generations/{generationId}/attachment` 返回。
+
 明确缺口，不得据此勾选上方 AC-12：
 
-- `chat_unprompted`、`diary_illustration`、`moment_illustration`、
-  `sticker_generation`、`selfie_share`、`proactive_to_owner` 只有开关与默认值；
-  生产者、审批后的实际发图/发布、逐好友授权与 AI 主动发送未接线。
-- 统一收件箱尚无生图审批类型；现有 CR-09 礼物仍是既有的登记/审批状态机，
-  `generationVerified=false` 不因本片改变。
-- 按用户 2026-12-06 决定，生成前审核暂由响应生图模型提供商负责，不另加独立审核器；现有词面基线只证明明确提示词拒绝，真实提供商的审核能力与输出边界仍待验证。
-- Android/桌面 `/画图` 入口、生成图消息渲染、设置页与真机验收未做。
-- `daily_cap` 只在本片服务层按宿主 `currentDayKey` 计数；尚未接入 FR-58 预算。
+- 真实生图厂商、提供商审核能力与输出边界仍未实测；`RuleBasedImagePromptPolicy`
+  只是词面基线，不构成语义保证（2026-12-06 用户决定由响应厂商负责审核）。
+- 生产者提示词为确定性模板，不接 LLM；尚未接入 FR-58 预算层。
+- CR-09 礼物仍是既有的登记/审批状态机，`generationVerified=false` 不因本片改变。
+- 生成台账尚未纳入用户导出清单；真实设备验收（含 Android 真机）未完成。

@@ -13,6 +13,7 @@ import '../security/process_http.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/sqlite_audit_log.dart';
 
 typedef ModelsInputs = ({
   String? workerExecutable,
@@ -30,6 +31,7 @@ typedef ModelsComposition = ({
   GuardedChatRequest? providerDiscoveryRequest,
   BudgetGate budgetGate,
   ModelsModule modelsModule,
+  ImageGenerationService Function(String ownerId)? imageGenerationForOwner,
 });
 
 /// Composition for model runtime, its read-side budget gate and the shared
@@ -95,5 +97,17 @@ ModelsComposition composeModels(
       imageFriendConversation: imageFriendConversation,
       imageDelivery: imageDelivery,
     ),
+    imageGenerationForOwner: inputs.imageAttachments == null
+        ? null
+        : (ownerId) => ImageGenerationService.forOwner(
+            ownerId: ownerId,
+            db: inputs.database,
+            cipher: inputs.cipher,
+            urlGuard: inputs.urlGuard,
+            clock: inputs.clock,
+            attachments: inputs.imageAttachments!,
+            adapter: imageAdapter,
+            writeAudit: SqliteAuditLog.recordInTransaction,
+          ),
   );
 }

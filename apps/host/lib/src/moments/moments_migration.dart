@@ -60,3 +60,15 @@ CREATE UNIQUE INDEX moments_client_id
   WHERE client_moment_id IS NOT NULL;
 ''',
 );
+
+/// AC-12：AI 生成朋友圈只保存附件与生图记录引用；正文与话题仍沿用列加密。
+const momentsImageMigration = Migration(
+  312,
+  'moment generated image attachment',
+  '''
+ALTER TABLE moments ADD COLUMN attachment_id TEXT;
+ALTER TABLE moments ADD COLUMN generation_id TEXT;
+ALTER TABLE moments ADD COLUMN generated INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE moments ADD COLUMN generated_label TEXT;
+''',
+);

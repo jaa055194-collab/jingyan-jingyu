@@ -266,6 +266,7 @@ void main() {
         'owner_model_proactive',
         'persona',
         'life',
+        'image_producers',
         'creative_authorization',
         'goals',
         'creative_reports',

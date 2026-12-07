@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
@@ -45,6 +46,12 @@ ImageAttachmentStore attachmentStore(AttachmentService service) => (
   completeUpload: service.completeUpload,
   abortUpload: service.abortUpload,
   deleteAttachment: service.deleteAttachment,
+  readImageBytes:
+      ({required String ownerAccountId, required String attachmentId}) async =>
+          (await service.readOwnImageContent(
+            ownerAccountId: ownerAccountId,
+            attachmentId: attachmentId,
+          )).map((content) => (mime: content.mime, bytes: content.bytes)),
 );
 
 void main() {
@@ -367,6 +374,7 @@ void main() {
       expect(first.status, 200, reason: '${first.json}');
       expect(jsonOf(first)['generated'], isTrue);
       expect(jsonOf(first)['generatedLabel'], '生成');
+      expect(jsonOf(first)['scene'], 'user_request');
       expect(jsonOf(first)['attachmentId'], isNotEmpty);
       final replay = await call(
         'POST',
@@ -391,6 +399,70 @@ void main() {
       expect(jsonOf(record).containsKey('prompt'), isFalse);
     },
   );
+
+  test('completed generation attachment is owner-only and no-store', () async {
+    await bind();
+    await call(
+      'PUT',
+      Routes.aiImageGenerationSettings.replaceFirst('{aiId}', ai.value),
+      body: {'image_enabled': true},
+    );
+    final generated = await call(
+      'POST',
+      Routes.aiImageGenerations.replaceFirst('{aiId}', ai.value),
+      body: {'requestId': 'attachment-source', 'prompt': 'safe blue whale'},
+    );
+    expect(generated.status, 200, reason: '${generated.json}');
+    final generationId = jsonOf(generated)['id']! as String;
+    final path = Routes.aiImageGenerationAttachment
+        .replaceFirst('{aiId}', ai.value)
+        .replaceFirst('{generationId}', generationId);
+
+    expect(
+      (await pipeline.handle(HostRequest(method: 'GET', path: path))).status,
+      401,
+    );
+    expect((await call('GET', path, bearer: otherToken)).status, 404);
+    expect(
+      (await call(
+        'GET',
+        Routes.aiImageGenerationAttachment
+            .replaceFirst('{aiId}', ai.value)
+            .replaceFirst('{generationId}', 'missing-generation'),
+      )).status,
+      404,
+    );
+
+    final downloaded = await call('GET', path);
+    expect(downloaded.status, 200, reason: '${downloaded.json}');
+    expect(downloaded.headers['Cache-Control'], 'no-store');
+    final png = <int>[
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+      ...List<int>.filled(28, 0x22),
+    ];
+    expect(jsonOf(downloaded), {
+      'mime': 'image/png',
+      'size': png.length,
+      'sha256': sha256.convert(png).toString(),
+      'dataBase64': base64Encode(png),
+    });
+    expect('${downloaded.json}', isNot(contains('safe blue whale')));
+
+    await db.execute(
+      "UPDATE image_generations SET status='generating' WHERE id=?",
+      [generationId],
+    );
+    final incomplete = await call('GET', path);
+    expect(incomplete.status, 404);
+    expect(incomplete.json, {'error': 'not_found'});
+  });
 
   test(
     'policy and daily-cap failures expose only their safe categories',
@@ -445,6 +517,7 @@ void main() {
       {'prompt': 'safe'},
       {'requestId': 'bad', 'prompt': ''},
       {'requestId': 'bad', 'prompt': 'safe', 'unknown': 1},
+      {'requestId': 'bad', 'prompt': 'safe', 'scene': 'selfie_share'},
       {'requestId': 'bad', 'prompt': 'safe', 'aspectRatio': 'square'},
       {'requestId': 'bad', 'prompt': 'safe', 'seed': -1},
     ]) {

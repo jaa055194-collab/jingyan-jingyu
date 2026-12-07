@@ -5,6 +5,8 @@
 /// 缓存（[CompanionCache]）并明确标注"离线缓存"，不进行任何写操作。
 library;
 
+export 'generated_image_attachment.dart' show GeneratedImageAttachment;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -12,6 +14,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'generated_image_attachment.dart';
 import '../data/companion_cache.dart';
 
 /// 一条「重要日子」。
@@ -110,7 +113,13 @@ final class AboutMeProfile {
 
   static AboutMeProfile fromJson(Object? value) {
     if (value is! Map) throw const FormatException('关于我响应无效');
-    for (final key in const ['addressTerm', 'birthday', 'likes', 'taboos', 'routine']) {
+    for (final key in const [
+      'addressTerm',
+      'birthday',
+      'likes',
+      'taboos',
+      'routine',
+    ]) {
       final field = value[key];
       if (field != null && field is! String) {
         throw const FormatException('关于我响应无效');
@@ -125,7 +134,8 @@ final class AboutMeProfile {
       throw const FormatException('关于我时区无效');
     }
     final days = <AboutMeDay>[
-      for (final raw in (rawDays as List? ?? const [])) AboutMeDay.fromJson(raw),
+      for (final raw in (rawDays as List? ?? const []))
+        AboutMeDay.fromJson(raw),
     ];
     if (days.length > 20) throw const FormatException('重要日子过多');
     return AboutMeProfile(
@@ -227,6 +237,10 @@ final class DiaryEntry {
     this.skippedReason,
     this.shareOfferId,
     this.sharePending = false,
+    this.attachmentId,
+    this.generationId,
+    this.generated = false,
+    this.generatedLabel,
   });
 
   final String id;
@@ -238,6 +252,10 @@ final class DiaryEntry {
   final String? skippedReason;
   final String? shareOfferId;
   final bool sharePending;
+  final String? attachmentId;
+  final String? generationId;
+  final bool generated;
+  final String? generatedLabel;
   final DateTime createdAt;
 
   bool get skipped => status == 'skipped';
@@ -265,6 +283,30 @@ final class DiaryEntry {
     if (shareOfferId != null && shareOfferId is! String) {
       throw const FormatException('日记响应无效');
     }
+    const illustrationKeys = [
+      'attachmentId',
+      'generationId',
+      'generated',
+      'generatedLabel',
+    ];
+    if (illustrationKeys.any((key) => !value.containsKey(key))) {
+      throw const FormatException('日记插画响应无效');
+    }
+    final attachmentId = value['attachmentId'];
+    final generationId = value['generationId'];
+    final generated = value['generated'];
+    final generatedLabel = value['generatedLabel'];
+    if ((attachmentId != null && attachmentId is! String) ||
+        (generationId != null && generationId is! String) ||
+        generated is! bool ||
+        (generatedLabel != null && generatedLabel is! String) ||
+        (generated
+            ? attachmentId == null ||
+                  generationId == null ||
+                  generatedLabel == null
+            : generatedLabel != null)) {
+      throw const FormatException('日记插画响应无效');
+    }
     final visible = value['visible'] as bool;
     if (visible && content is! String) {
       throw const FormatException('已同意的日记缺少正文');
@@ -282,6 +324,10 @@ final class DiaryEntry {
       skippedReason: skippedReason as String?,
       shareOfferId: shareOfferId as String?,
       sharePending: value['sharePending'] as bool,
+      attachmentId: attachmentId as String?,
+      generationId: generationId as String?,
+      generated: generated,
+      generatedLabel: generatedLabel as String?,
       createdAt: DateTime.parse(value['createdAt'] as String),
     );
   }
@@ -313,7 +359,9 @@ final class CommitmentReminder {
   final DateTime? deliveredAt;
 
   static CommitmentReminder fromJson(Object? value) {
-    if (value is! Map || value['kind'] is! String || value['dueAt'] is! String) {
+    if (value is! Map ||
+        value['kind'] is! String ||
+        value['dueAt'] is! String) {
       throw const FormatException('提醒位点响应无效');
     }
     final deliveredAt = value['deliveredAt'];
@@ -471,7 +519,8 @@ enum InboxItemType {
   aboutMe('about_me'),
   diaryShare('diary_share'),
   commitmentCandidate('commitment_candidate'),
-  stickyCandidate('sticky_candidate');
+  stickyCandidate('sticky_candidate'),
+  imageApproval('image_approval');
 
   const InboxItemType(this.wire);
 
@@ -500,6 +549,11 @@ final class InboxItem {
     this.stickyKind,
     this.stickyRevision,
     this.stickyDueAt,
+    this.imageGenerationId,
+    this.imageScene,
+    this.imageTargetKind,
+    this.imageTargetId,
+    this.imageAttachmentId,
   });
 
   final String itemId;
@@ -516,6 +570,13 @@ final class InboxItem {
   final String? stickyKind;
   final int? stickyRevision;
   final DateTime? stickyDueAt;
+
+  /// Strictly parsed `image_approval` metadata; null on every other type.
+  final String? imageGenerationId;
+  final String? imageScene;
+  final String? imageTargetKind;
+  final String? imageTargetId;
+  final String? imageAttachmentId;
 
   static InboxItem fromJson(Object? value) {
     if (value is! Map ||
@@ -574,6 +635,47 @@ final class InboxItem {
       stickyRevision = revision;
       stickyDueAt = parsedDue;
     }
+    String? imageGenerationId;
+    String? imageScene;
+    String? imageTargetKind;
+    String? imageTargetId;
+    String? imageAttachmentId;
+    if (type == InboxItemType.imageApproval) {
+      final generationId = metadata['generationId'];
+      final scene = metadata['scene'];
+      final targetKind = metadata['targetKind'];
+      final targetId = metadata['targetId'];
+      final attachmentId = metadata['attachmentId'];
+      const scenes = {
+        'user_request',
+        'chat_unprompted',
+        'proactive_to_owner',
+        'selfie_share',
+        'sticker_generation',
+        'diary_illustration',
+        'moment_illustration',
+      };
+      if (generationId is! String ||
+          scene is! String ||
+          !scenes.contains(scene) ||
+          targetKind is! String ||
+          !const {'diary', 'moment'}.contains(targetKind) ||
+          (targetId != null && targetId is! String) ||
+          (attachmentId != null && attachmentId is! String)) {
+        throw const FormatException('生图审批信息无效');
+      }
+      try {
+        imageGenerationId = validateId(generationId, kind: 'generation');
+        if (targetId is String) imageTargetId = validateId(targetId);
+        if (attachmentId is String) {
+          imageAttachmentId = validateId(attachmentId, kind: 'attachment');
+        }
+      } on FormatException {
+        throw const FormatException('生图审批信息无效');
+      }
+      imageScene = scene;
+      imageTargetKind = targetKind;
+    }
     return InboxItem(
       itemId: value['itemId'] as String,
       type: type,
@@ -587,6 +689,11 @@ final class InboxItem {
       stickyKind: stickyKind,
       stickyRevision: stickyRevision,
       stickyDueAt: stickyDueAt,
+      imageGenerationId: imageGenerationId,
+      imageScene: imageScene,
+      imageTargetKind: imageTargetKind,
+      imageTargetId: imageTargetId,
+      imageAttachmentId: imageAttachmentId,
     );
   }
 }
@@ -708,6 +815,38 @@ final class CompanionApi {
     return DiaryEntry.fromJson(json['entry']);
   }
 
+  Future<GeneratedImageAttachment> readDiaryIllustration(
+    String aiId,
+    String generationId,
+  ) async {
+    final path = _aiPath(
+      Routes.aiImageGenerationAttachment,
+      aiId,
+      extra: {'generationId': validateId(generationId, kind: 'generation')},
+    );
+    try {
+      final json = await connection.getBoundedJson(
+        path,
+        maxResponseBytes: GeneratedImageAttachment.maxResponseBytes,
+      );
+      return GeneratedImageAttachment.fromJson(json);
+    } on FormatException {
+      throw const FormatException('日记插画响应无效');
+    } on SocketException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    } on HttpException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    } on TimeoutException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    }
+  }
+
   // ---- FR-53 约定日程 ----
 
   Future<List<Commitment>> commitments(String aiId) async {
@@ -814,7 +953,10 @@ final class CompanionApi {
         counts[type] = entry.value as int;
       }
     }
-    return InboxSnapshot(items: List<InboxItem>.unmodifiable(parsed), counts: counts);
+    return InboxSnapshot(
+      items: List<InboxItem>.unmodifiable(parsed),
+      counts: counts,
+    );
   }
 
   /// 对一条待决事项做出决定（`approve` / `reject`）。
@@ -825,11 +967,7 @@ final class CompanionApi {
   }) async {
     final json = await _write(
       'POST',
-      _aiPath(
-        Routes.aiProposalInboxItem,
-        aiId,
-        extra: {'itemId': itemId},
-      ),
+      _aiPath(Routes.aiProposalInboxItem, aiId, extra: {'itemId': itemId}),
       body: {'decision': decision},
     );
     final status = json['status'];
@@ -851,7 +989,11 @@ final class CompanionApi {
     return Commitment.fromJson(raw);
   }
 
-  String _aiPath(String pattern, String aiId, {Map<String, String> extra = const {}}) {
+  String _aiPath(
+    String pattern,
+    String aiId, {
+    Map<String, String> extra = const {},
+  }) {
     var path = pattern.replaceFirst(
       '{aiId}',
       Uri.encodeComponent(validateId(aiId, kind: 'ai')),
@@ -880,9 +1022,7 @@ final class CompanionApi {
       }
       return json;
     } on HostRequestException catch (error) {
-      final cached = store == null
-          ? null
-          : await store.read(path);
+      final cached = store == null ? null : await store.read(path);
       if (cached != null && error.failure.code == FailureCode.unavailable) {
         fromCache = true;
         cachedAt = await store!.cachedAt(path);

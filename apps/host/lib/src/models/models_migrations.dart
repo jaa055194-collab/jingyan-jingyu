@@ -24,4 +24,5 @@ CREATE TABLE providers (
   localModelConfigMigration,
   imageGenerationMigration,
   imageGenerationFriendGrantsMigration,
+  imageGenerationSceneMigration,
 ];

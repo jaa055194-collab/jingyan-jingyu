@@ -1,6 +1,9 @@
 /// AC-12 M05 authenticated image-generation HTTP surface (first slice).
 library;
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -192,6 +195,41 @@ void mountImageGenerationRoutes(
       request,
     ).getGeneration(profile, request.pathParams['generationId']!);
     return HostResponse.fromResult(result, (record) => record.toJson());
+  });
+
+  router.get(Routes.aiImageGenerationAttachment, (request) async {
+    final profile = ai(request);
+    if (profile == null) return bad();
+    if (malformedRead(request)) return bad();
+    HostResponse missing() => HostResponse.failure(
+      const Failure(FailureCode.notFound, 'Generation attachment not found'),
+    );
+    final generation = await service(
+      request,
+    ).getGeneration(profile, request.pathParams['generationId']!);
+    if (generation.isErr ||
+        generation.value.status != 'completed' ||
+        generation.value.attachmentId == null) {
+      return missing();
+    }
+    final image = await attachments.readImageBytes(
+      ownerAccountId: request.principal!.accountId,
+      attachmentId: generation.value.attachmentId!,
+    );
+    if (image.isErr || image.value.bytes.length > 8 * 1024 * 1024) {
+      return missing();
+    }
+    final bytes = image.value.bytes;
+    return HostResponse(
+      200,
+      json: {
+        'mime': image.value.mime,
+        'size': bytes.length,
+        'sha256': sha256.convert(bytes).toString(),
+        'dataBase64': base64Encode(bytes),
+      },
+      headers: const {'Cache-Control': 'no-store'},
+    );
   });
 
   router.get(Routes.aiImageGenerationFriendGrants, (request) async {

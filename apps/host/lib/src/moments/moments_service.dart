@@ -58,6 +58,15 @@ class MomentService {
 
   static const Set<String> _visibilities = {'self', 'friends', 'all'};
 
+  /// 生成配图必须与附件预览的白名单一致，避免发布后永远无法读取字节。
+  static const Set<String> _generatedImageMimeTypes = {
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+  };
+
   static String _randomId() {
     final random = Random.secure();
     return base64UrlEncode(
@@ -257,6 +266,9 @@ WHERE m.author_account_id=? AND m.client_moment_id=?
         likeCount: counts.likes,
         commentCount: counts.comments,
         likedByMe: counts.likedByMe,
+        attachmentId: row['attachment_id'] as String?,
+        generated: row['generated'] == 1,
+        generatedLabel: row['generated_label'] as String?,
       ),
     );
   }
@@ -301,6 +313,9 @@ WHERE c.moment_id=?
     required int likeCount,
     required int commentCount,
     required bool likedByMe,
+    String? attachmentId,
+    bool generated = false,
+    String? generatedLabel,
   }) => {
     'id': id,
     'authorId': authorId,
@@ -316,6 +331,9 @@ WHERE c.moment_id=?
     'likeCount': likeCount,
     'commentCount': commentCount,
     'likedByMe': likedByMe,
+    'attachmentId': attachmentId,
+    'generated': generated,
+    'generatedLabel': generatedLabel,
   };
 
   Map<String, Object?> _commentJson({
@@ -466,6 +484,143 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
     });
   }
 
+  /// 审批收件箱通过后由组合层调用：AI 发布一条带生成配图的动态。
+  ///
+  /// 这是受信任的 Tx 内入口，不从 HTTP 接收 aiAccountId 或 attachmentId。
+  /// 必须满足：AI 活跃且 operator 是活跃 owner；附件确实属于该 AI、
+  /// kind=image 且是允许预览的光栅 MIME。文本/话题沿用普通发布校验；
+  /// 失败返回 notFound/invalid，不泄漏附件路径或生图提示词。
+  Future<Result<Map<String, Object?>>> publishGeneratedInTransaction(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required String text,
+    required String visibility,
+    List<String> topics = const [],
+    required String attachmentId,
+    required String generationId,
+  }) async {
+    if (!_validId(ownerAccountId) ||
+        !_validId(aiAccountId) ||
+        !_validId(attachmentId) ||
+        !_validId(generationId) ||
+        !_visibilities.contains(visibility) ||
+        text.trim().isEmpty ||
+        text.length > maxTextLength) {
+      return _invalid();
+    }
+    final normalized = _normalizeTopics(topics);
+    if (normalized.isErr) return Err(normalized.failureOrNull!);
+    final cleanTopics = normalized.value;
+    final authors = await tx.query(
+      '''
+SELECT a.id, a.display_name FROM account a
+WHERE a.id=? AND a.kind='ai' AND a.disabled=0 AND EXISTS (
+  SELECT 1 FROM ai_operator o JOIN account h ON h.id=o.operator_id
+  WHERE o.ai_id=a.id AND o.operator_id=? AND h.kind='human' AND h.disabled=0
+)
+''',
+      [aiAccountId, ownerAccountId],
+    );
+    if (authors.isEmpty) return _notFound();
+    final attachments = await tx.query(
+      'SELECT owner_account_id, kind, mime FROM attachments WHERE id=?',
+      [attachmentId],
+    );
+    if (attachments.isEmpty) return _notFound();
+    final attachment = attachments.single;
+    final mime = attachment['mime'];
+    if (attachment['owner_account_id'] != aiAccountId ||
+        attachment['kind'] != 'image' ||
+        mime is! String ||
+        !_generatedImageMimeTypes.contains(mime)) {
+      return _notFound();
+    }
+    final String id;
+    try {
+      id = validateId(_newId(), kind: 'moment');
+    } on FormatException {
+      return err(FailureCode.internal, 'Invalid generated moment id');
+    }
+    final now = clock.now().toUtc();
+    final seq = await _nextSeq(tx);
+    await tx.execute(
+      '''
+INSERT INTO moments(
+  id, author_account_id, visibility, body, seq, created_at, client_moment_id,
+  attachment_id, generation_id, generated, generated_label
+) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, 1, ?)
+''',
+      [
+        id,
+        aiAccountId,
+        visibility,
+        _cipher.encrypt(text, aad: _momentAad(aiAccountId, id)),
+        seq,
+        now.millisecondsSinceEpoch,
+        attachmentId,
+        generationId,
+        '生成',
+      ],
+    );
+    for (var ordinal = 0; ordinal < cleanTopics.length; ordinal++) {
+      await tx.execute(
+        'INSERT INTO moment_topics(moment_id, ordinal, topic) VALUES (?, ?, ?)',
+        [
+          id,
+          ordinal,
+          _cipher.encrypt(cleanTopics[ordinal], aad: _topicAad(id, ordinal)),
+        ],
+      );
+    }
+    await _audit(
+      tx,
+      action: 'moment.publishGenerated',
+      actor: aiAccountId,
+      targetKind: 'moment',
+      targetId: id,
+      at: now,
+      meta: {'visibility': visibility, 'generationId': generationId},
+    );
+    return Ok(
+      _momentJson(
+        id: id,
+        authorId: aiAccountId,
+        authorName: authors.single['display_name'] as String,
+        visibility: visibility,
+        text: text,
+        topics: cleanTopics,
+        seq: seq,
+        createdAtMs: now.millisecondsSinceEpoch,
+        likeCount: 0,
+        commentCount: 0,
+        likedByMe: false,
+        attachmentId: attachmentId,
+        generated: true,
+        generatedLabel: '生成',
+      ),
+    );
+  }
+
+  /// 查看一条可见动态引用的配图归属。可见性完全复用 [MomentService] 既有
+  /// 规则；不可见、不存在或没有配图一律 notFound，不区分原因。
+  Future<Result<({String attachmentId, String authorAccountId})>>
+  attachmentForViewer({
+    required String viewerAccountId,
+    required String momentId,
+  }) => _database.transaction((tx) async {
+    if (await _activeAccount(tx, viewerAccountId) == null) return _notFound();
+    if (!_validId(momentId)) return _notFound();
+    final moment = await _visibleMoment(tx, viewerAccountId, momentId);
+    if (moment == null) return _notFound();
+    final attachmentId = moment['attachment_id'];
+    if (attachmentId is! String || attachmentId.isEmpty) return _notFound();
+    return Ok((
+      attachmentId: attachmentId,
+      authorAccountId: moment['author_account_id'] as String,
+    ));
+  });
+
   /// 删除本人动态；话题/点赞/评论随外键级联删除。序号不回收。
   Future<Result<void>> deleteMoment({
     required String actorAccountId,
@@ -520,6 +675,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
       final rows = await tx.query(
         '''
 SELECT m.id, m.author_account_id, m.visibility, m.body, m.seq, m.created_at,
+       m.attachment_id, m.generated, m.generated_label,
        author.display_name AS author_name
 FROM moments m
 JOIN account author ON author.id=m.author_account_id AND author.disabled=0
@@ -583,6 +739,9 @@ LIMIT ?
             likeCount: counts.likes,
             commentCount: counts.comments,
             likedByMe: counts.likedByMe,
+            attachmentId: row['attachment_id'] as String?,
+            generated: row['generated'] == 1,
+            generatedLabel: row['generated_label'] as String?,
           ),
         );
       }

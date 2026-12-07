@@ -26,6 +26,7 @@ const migrations = [
   friendshipMigration,
   momentsMigration,
   momentsIdempotencyMigration,
+  momentsImageMigration,
 ];
 
 /// 只到 Migration 310 的旧库迁移集合（升级测试用）。
@@ -131,26 +132,39 @@ void main() {
   });
 
   group('publish idempotency', () {
-    test('same author and key returns the existing eleven-field row once', () async {
-      final first = await publishOk('a', '离线发布的正文', clientMomentId: 'm1-0001');
-      final second = await publishOk('a', '离线发布的正文', clientMomentId: 'm1-0001');
-      expect(second, first, reason: 'duplicate must echo the stored row');
-      expect(second.keys, hasLength(11));
-      expect(second['id'], first['id']);
-      expect(second['seq'], 1);
-      expect(second['text'], '离线发布的正文');
+    test(
+      'same author and key returns the existing fourteen-field row once',
+      () async {
+        final first = await publishOk(
+          'a',
+          '离线发布的正文',
+          clientMomentId: 'm1-0001',
+        );
+        final second = await publishOk(
+          'a',
+          '离线发布的正文',
+          clientMomentId: 'm1-0001',
+        );
+        expect(second, first, reason: 'duplicate must echo the stored row');
+        expect(second.keys, hasLength(14));
+        expect(second['id'], first['id']);
+        expect(second['seq'], 1);
+        expect(second['text'], '离线发布的正文');
 
-      expect(await db.query('SELECT id FROM moments'), hasLength(1));
-      final audits = await db.query('SELECT action FROM audit_log ORDER BY id');
-      expect(audits.map((row) => row['action']), ['moment.publish']);
-      // A duplicate consumes no sequence number.
-      expect(
-        (await db.query(
-          "SELECT next_seq FROM moment_seq WHERE id = 'moment'",
-        )).single['next_seq'],
-        2,
-      );
-    });
+        expect(await db.query('SELECT id FROM moments'), hasLength(1));
+        final audits = await db.query(
+          'SELECT action FROM audit_log ORDER BY id',
+        );
+        expect(audits.map((row) => row['action']), ['moment.publish']);
+        // A duplicate consumes no sequence number.
+        expect(
+          (await db.query(
+            "SELECT next_seq FROM moment_seq WHERE id = 'moment'",
+          )).single['next_seq'],
+          2,
+        );
+      },
+    );
 
     test('duplicate echo reflects current likes and comments', () async {
       final first = await publishOk('a', '有互动的动态', clientMomentId: 'm2-0001');
@@ -187,9 +201,9 @@ void main() {
       expect(byB['seq'], 2);
       expect(await db.query('SELECT id FROM moments'), hasLength(2));
       expect(
-        (await db.query('SELECT action FROM audit_log')).map(
-          (row) => row['action'],
-        ),
+        (await db.query(
+          'SELECT action FROM audit_log',
+        )).map((row) => row['action']),
         ['moment.publish', 'moment.publish'],
       );
     });
@@ -204,31 +218,34 @@ void main() {
       expect(await db.query('SELECT id FROM moments'), hasLength(3));
     });
 
-    test('invalid keys are rejected before any row, sequence or audit', () async {
-      for (final key in [
-        '',
-        'x' * 65,
-        'bad!id',
-        'space key',
-        '带中文的键',
-        'a/b',
-      ]) {
-        final result = await publish('a', 'x', clientMomentId: key);
+    test(
+      'invalid keys are rejected before any row, sequence or audit',
+      () async {
+        for (final key in [
+          '',
+          'x' * 65,
+          'bad!id',
+          'space key',
+          '带中文的键',
+          'a/b',
+        ]) {
+          final result = await publish('a', 'x', clientMomentId: key);
+          expect(
+            result.failureOrNull?.code,
+            FailureCode.invalidArgument,
+            reason: 'key $key',
+          );
+        }
+        expect(await db.query('SELECT id FROM moments'), isEmpty);
+        expect(await db.query('SELECT id FROM audit_log'), isEmpty);
         expect(
-          result.failureOrNull?.code,
-          FailureCode.invalidArgument,
-          reason: 'key $key',
+          (await db.query(
+            "SELECT next_seq FROM moment_seq WHERE id = 'moment'",
+          )).single['next_seq'],
+          1,
         );
-      }
-      expect(await db.query('SELECT id FROM moments'), isEmpty);
-      expect(await db.query('SELECT id FROM audit_log'), isEmpty);
-      expect(
-        (await db.query(
-          "SELECT next_seq FROM moment_seq WHERE id = 'moment'",
-        )).single['next_seq'],
-        1,
-      );
-    });
+      },
+    );
 
     test('AI authors stay fail-closed even with a valid key', () async {
       final result = await publish('ai_a', 'x', clientMomentId: 'ai-key');
@@ -267,130 +284,145 @@ void main() {
       expect(ids, hasLength(1));
       expect(await db.query('SELECT id FROM moments'), hasLength(1));
       expect(
-        (await db.query('SELECT action FROM audit_log')).map(
-          (row) => row['action'],
-        ),
+        (await db.query(
+          'SELECT action FROM audit_log',
+        )).map((row) => row['action']),
         ['moment.publish'],
       );
     });
 
-    test('the unique index itself rejects a second row with the same key', () async {
-      final id = 'fixture-direct';
-      final now = clock.now().millisecondsSinceEpoch;
-      await db.execute(
-        'INSERT INTO moments '
-        '(id, author_account_id, visibility, body, seq, created_at, client_moment_id) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [
-          id,
-          'a',
-          'all',
-          cipher.encrypt('x', aad: 'moments:body:a:$id'),
-          100,
-          now,
-          'direct-key',
-        ],
-      );
-      await expectLater(
-        db.execute(
+    test(
+      'the unique index itself rejects a second row with the same key',
+      () async {
+        final id = 'fixture-direct';
+        final now = clock.now().millisecondsSinceEpoch;
+        await db.execute(
           'INSERT INTO moments '
           '(id, author_account_id, visibility, body, seq, created_at, client_moment_id) '
           'VALUES (?, ?, ?, ?, ?, ?, ?)',
           [
-            'fixture-direct-2',
+            id,
             'a',
             'all',
-            cipher.encrypt('x', aad: 'moments:body:a:fixture-direct-2'),
-            101,
+            cipher.encrypt('x', aad: 'moments:body:a:$id'),
+            100,
             now,
             'direct-key',
           ],
-        ),
-        throwsException,
-      );
-      expect(await db.query('SELECT id FROM moments'), hasLength(1));
-    });
+        );
+        await expectLater(
+          db.execute(
+            'INSERT INTO moments '
+            '(id, author_account_id, visibility, body, seq, created_at, client_moment_id) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [
+              'fixture-direct-2',
+              'a',
+              'all',
+              cipher.encrypt('x', aad: 'moments:body:a:fixture-direct-2'),
+              101,
+              now,
+              'direct-key',
+            ],
+          ),
+          throwsException,
+        );
+        expect(await db.query('SELECT id FROM moments'), hasLength(1));
+      },
+    );
   });
 
   group('migration 311 upgrade', () {
-    test('an old database gains the key column and stays readable/writable', () async {
-      final upgradeDirectory = await Directory.systemTemp.createTemp(
-        'moments-idempotency-upgrade-',
-      );
-      addTearDown(() => upgradeDirectory.delete(recursive: true));
-      final path = '${upgradeDirectory.path}/host.sqlite';
-      final crypto = AesGcmColumnCipher(
-        List<int>.generate(32, (index) => index + 1),
-      );
-      addTearDown(crypto.dispose);
-      final oldClock = FakeClock(DateTime.utc(2026, 11, 19, 8));
+    test(
+      'an old database gains the key column and stays readable/writable',
+      () async {
+        final upgradeDirectory = await Directory.systemTemp.createTemp(
+          'moments-idempotency-upgrade-',
+        );
+        addTearDown(() => upgradeDirectory.delete(recursive: true));
+        final path = '${upgradeDirectory.path}/host.sqlite';
+        final crypto = AesGcmColumnCipher(
+          List<int>.generate(32, (index) => index + 1),
+        );
+        addTearDown(crypto.dispose);
+        final oldClock = FakeClock(DateTime.utc(2026, 11, 19, 8));
 
-      var oldDb = await SqliteDatabase.open(
-        path,
-        migrations: migrationsBeforeIdempotency,
-      );
-      try {
-        await seedAccount(oldDb, 'a', kind: 'human');
-        await oldDb.execute(
-          'INSERT INTO moments '
-          '(id, author_account_id, visibility, body, seq, created_at) '
-          'VALUES (?, ?, ?, ?, ?, ?)',
-          [
-            'legacy1',
-            'a',
-            'all',
-            crypto.encrypt('旧动态', aad: 'moments:body:a:legacy1'),
-            1,
-            oldClock.now().millisecondsSinceEpoch,
-          ],
+        var oldDb = await SqliteDatabase.open(
+          path,
+          migrations: migrationsBeforeIdempotency,
         );
-        await oldDb.execute(
-          "UPDATE moment_seq SET next_seq = 2 WHERE id = 'moment'",
-        );
-      } finally {
-        await oldDb.close();
-      }
+        try {
+          await seedAccount(oldDb, 'a', kind: 'human');
+          await oldDb.execute(
+            'INSERT INTO moments '
+            '(id, author_account_id, visibility, body, seq, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            [
+              'legacy1',
+              'a',
+              'all',
+              crypto.encrypt('旧动态', aad: 'moments:body:a:legacy1'),
+              1,
+              oldClock.now().millisecondsSinceEpoch,
+            ],
+          );
+          await oldDb.execute(
+            "UPDATE moment_seq SET next_seq = 2 WHERE id = 'moment'",
+          );
+        } finally {
+          await oldDb.close();
+        }
 
-      final upgraded = await SqliteDatabase.open(path, migrations: migrations);
-      try {
-        final schema = await upgraded.query(
-          'SELECT version FROM schema_migrations WHERE version = 311',
+        final upgraded = await SqliteDatabase.open(
+          path,
+          migrations: migrations,
         );
-        expect(schema, hasLength(1));
-        final columns = await upgraded.query('PRAGMA table_info(moments)');
-        expect(columns.map((row) => row['name']), contains('client_moment_id'));
-        final upgradedService = MomentService(
-          database: upgraded,
-          cipher: crypto,
-          clock: oldClock,
-          writeAudit: SqliteAuditLog.recordInTransaction,
-          newId: () => 'upgraded1',
-        );
-        final legacy = await upgradedService.feed(viewerAccountId: 'a');
-        expect(rowsOf(legacy.value).single['text'], '旧动态');
-        expect(rowsOf(legacy.value).single['id'], 'legacy1');
+        try {
+          final schema = await upgraded.query(
+            'SELECT version FROM schema_migrations WHERE version = 311',
+          );
+          expect(schema, hasLength(1));
+          final columns = await upgraded.query('PRAGMA table_info(moments)');
+          expect(
+            columns.map((row) => row['name']),
+            contains('client_moment_id'),
+          );
+          final upgradedService = MomentService(
+            database: upgraded,
+            cipher: crypto,
+            clock: oldClock,
+            writeAudit: SqliteAuditLog.recordInTransaction,
+            newId: () => 'upgraded1',
+          );
+          final legacy = await upgradedService.feed(viewerAccountId: 'a');
+          expect(rowsOf(legacy.value).single['text'], '旧动态');
+          expect(rowsOf(legacy.value).single['id'], 'legacy1');
 
-        final first = await upgradedService.publish(
-          authorAccountId: 'a',
-          text: '升级后发布',
-          visibility: 'all',
-          clientMomentId: 'upgrade-key',
-        );
-        expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
-        final duplicate = await upgradedService.publish(
-          authorAccountId: 'a',
-          text: '升级后发布',
-          visibility: 'all',
-          clientMomentId: 'upgrade-key',
-        );
-        expect(duplicate.value, first.value);
-        expect(await upgraded.query('SELECT id FROM moments'), hasLength(2));
-        // The legacy row has a NULL key and does not collide with the new row.
-        expect(rowsOf((await upgradedService.feed(viewerAccountId: 'a')).value), hasLength(2));
-      } finally {
-        await upgraded.close();
-      }
-    });
+          final first = await upgradedService.publish(
+            authorAccountId: 'a',
+            text: '升级后发布',
+            visibility: 'all',
+            clientMomentId: 'upgrade-key',
+          );
+          expect(first.isOk, isTrue, reason: '${first.failureOrNull}');
+          final duplicate = await upgradedService.publish(
+            authorAccountId: 'a',
+            text: '升级后发布',
+            visibility: 'all',
+            clientMomentId: 'upgrade-key',
+          );
+          expect(duplicate.value, first.value);
+          expect(await upgraded.query('SELECT id FROM moments'), hasLength(2));
+          // The legacy row has a NULL key and does not collide with the new row.
+          expect(
+            rowsOf((await upgradedService.feed(viewerAccountId: 'a')).value),
+            hasLength(2),
+          );
+        } finally {
+          await upgraded.close();
+        }
+      },
+    );
   });
 }
 

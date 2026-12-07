@@ -56,9 +56,11 @@ typedef ConversationComposition = ({
   GroupToolsModule groupToolsModule,
   MomentsModule momentsModule,
   WorldModule worldModule,
+  MomentService moments,
   ImageGenerationFriendEligibility imageFriendEligibility,
   ImageGenerationFriendConversationResolver imageFriendConversation,
   GeneratedImageDeliveryHandler imageDelivery,
+  GeneratedImageDeliveryService imageDeliveryService,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -149,6 +151,33 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
   );
+  // AC-12: a visible moment may expose exactly one generated image. Visibility
+  // is decided by the moment service; bytes are then read from the author's
+  // attachment library with the same owner-scoped bounds as message images.
+  Future<Result<({String mime, int size, String sha256, List<int> bytes})>>
+  momentImageBytes({
+    required String viewerAccountId,
+    required String momentId,
+  }) async {
+    final visible = await moments.attachmentForViewer(
+      viewerAccountId: viewerAccountId,
+      momentId: momentId,
+    );
+    if (visible.isErr) return Err(visible.failureOrNull!);
+    final content = await attachments.readOwnImageContent(
+      ownerAccountId: visible.value.authorAccountId,
+      attachmentId: visible.value.attachmentId,
+    );
+    return content.map(
+      (image) => (
+        mime: image.mime,
+        size: image.size,
+        sha256: image.sha256,
+        bytes: image.bytes,
+      ),
+    );
+  }
+
   final flashPhotos = FlashPhotoService(
     database: storage.database,
     cipher: storage.cipher,
@@ -260,6 +289,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     momentsModule: MomentsModule(
       moments: moments,
       accounts: inputs.auth.accounts,
+      imageBytes: momentImageBytes,
     ),
     worldModule: WorldModule(
       layouts: SqliteSpaceLayoutStore(database: storage.database, clock: clock),
@@ -272,5 +302,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     imageFriendConversation:
         GeneratedImageDeliveryService.resolveFriendConversationInTransaction,
     imageDelivery: imageDelivery.deliver,
+    moments: moments,
+    imageDeliveryService: imageDelivery,
   );
 }

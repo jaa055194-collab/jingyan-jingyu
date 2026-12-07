@@ -30,6 +30,7 @@ final _record = GeneratedImageRecord(
   aiProfileId: 'profile-1',
   requestId: 'request-1',
   status: 'completed',
+  scene: 'user_request',
   usageDay: '2026-12-07',
   providerId: 'provider-1',
   model: 'image-model',
