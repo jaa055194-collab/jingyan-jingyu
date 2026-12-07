@@ -689,4 +689,30 @@ VALUES(?,?,?,?,?,?,?,?,?)''',
     await module.stop();
     expect(providerCalls, 0, reason: 'enableTimer=false 不应立即产生生成');
   });
+
+  test('L0 social level stops proactive image generation', () async {
+    await enable(selfieShare: true);
+    await openOwnerChat();
+    await db.execute(
+      'INSERT INTO ai_social_levels(owner_id,ai_profile_id,level,updated_at) '
+      'VALUES(?,?,?,?)',
+      [_owner, ai.value, 'L0', clock.now().toUtc().toIso8601String()],
+    );
+    final blocked = await producer.runForAi(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+    );
+    expect(blocked.isOk, isTrue);
+    expect(blocked.value, isEmpty);
+    expect(providerCalls, 0);
+
+    await db.execute('UPDATE ai_social_levels SET level=?', ['L1']);
+    final allowed = await producer.runForAi(
+      ownerId: _owner,
+      aiProfileId: ai.value,
+    );
+    expect(allowed.isOk, isTrue);
+    expect(allowed.value.single['scene'], 'selfie_share');
+    expect(providerCalls, 1);
+  });
 }

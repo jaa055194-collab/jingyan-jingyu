@@ -158,10 +158,12 @@ ORDER BY o.operator_id,p.id
     return const Ok([]);
   }
 
-  Future<Result<_ProducerContext>> _loadContext(String ownerId, AiId ai) =>
-      _db.transaction((tx) async {
-        final owned = await tx.query(
-          '''
+  Future<Result<_ProducerContext>> _loadContext(
+    String ownerId,
+    AiId ai,
+  ) => _db.transaction((tx) async {
+    final owned = await tx.query(
+      '''
 SELECT a.id AS ai_account_id,a.display_name
 FROM ai_profile p
 JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
@@ -169,72 +171,82 @@ JOIN ai_operator o ON o.ai_id=a.id AND o.operator_id=?
 JOIN account owner ON owner.id=o.operator_id
  AND owner.kind='human' AND owner.disabled=0
 WHERE p.id=?''',
-          [ownerId, ai.value],
-        );
-        if (owned.length != 1) {
-          return err<_ProducerContext>(
-            FailureCode.notFound,
-            'AI identity not found',
-          );
-        }
-        var blocked = false;
-        if (await _tableExistsInTx(tx, 'owner_model_proactive_stops')) {
-          final stops = await tx.query(
-            'SELECT blocked FROM owner_model_proactive_stops WHERE owner_id=?',
-            [ownerId],
-          );
-          blocked = stops.isNotEmpty && stops.single['blocked'] == 1;
-        }
-        var offset = _defaultOffset;
-        var quietStart = _defaultQuietStart;
-        var quietEnd = _defaultQuietEnd;
-        if (await _tableExistsInTx(tx, 'owner_model_proactive')) {
-          final rows = await tx.query(
-            '''SELECT offset_minutes,quiet_start,quiet_end
+      [ownerId, ai.value],
+    );
+    if (owned.length != 1) {
+      return err<_ProducerContext>(
+        FailureCode.notFound,
+        'AI identity not found',
+      );
+    }
+    var blocked = false;
+    if (await _tableExistsInTx(tx, 'owner_model_proactive_stops')) {
+      final stops = await tx.query(
+        'SELECT blocked FROM owner_model_proactive_stops WHERE owner_id=?',
+        [ownerId],
+      );
+      blocked = stops.isNotEmpty && stops.single['blocked'] == 1;
+    }
+    // AC-04/FR-44：L0 完全静默，所有主动生图（含日记/朋友圈候选）顺延。
+    if (await _tableExistsInTx(tx, 'ai_social_levels')) {
+      final levels = await tx.query(
+        'SELECT level FROM ai_social_levels WHERE owner_id=? AND ai_profile_id=?',
+        [ownerId, ai.value],
+      );
+      if (levels.isNotEmpty && levels.single['level'] == 'L0') {
+        blocked = true;
+      }
+    }
+    var offset = _defaultOffset;
+    var quietStart = _defaultQuietStart;
+    var quietEnd = _defaultQuietEnd;
+    if (await _tableExistsInTx(tx, 'owner_model_proactive')) {
+      final rows = await tx.query(
+        '''SELECT offset_minutes,quiet_start,quiet_end
 FROM owner_model_proactive WHERE owner_id=? AND ai_profile_id=?''',
-            [ownerId, ai.value],
-          );
-          if (rows.isNotEmpty) {
-            final row = rows.single;
-            final storedOffset = row['offset_minutes'];
-            final storedStart = row['quiet_start'];
-            final storedEnd = row['quiet_end'];
-            if (storedOffset is int &&
-                storedOffset >= -840 &&
-                storedOffset <= 840) {
-              offset = storedOffset;
-            }
-            if (storedStart is int && storedStart >= 0 && storedStart <= 1439) {
-              quietStart = storedStart;
-            }
-            if (storedEnd is int && storedEnd >= 0 && storedEnd <= 1439) {
-              quietEnd = storedEnd;
-            }
-          }
+        [ownerId, ai.value],
+      );
+      if (rows.isNotEmpty) {
+        final row = rows.single;
+        final storedOffset = row['offset_minutes'];
+        final storedStart = row['quiet_start'];
+        final storedEnd = row['quiet_end'];
+        if (storedOffset is int &&
+            storedOffset >= -840 &&
+            storedOffset <= 840) {
+          offset = storedOffset;
         }
-        String? activity;
-        if (await _tableExistsInTx(tx, 'life_state')) {
-          final rows = await tx.query(
-            '''SELECT activity FROM life_state
+        if (storedStart is int && storedStart >= 0 && storedStart <= 1439) {
+          quietStart = storedStart;
+        }
+        if (storedEnd is int && storedEnd >= 0 && storedEnd <= 1439) {
+          quietEnd = storedEnd;
+        }
+      }
+    }
+    String? activity;
+    if (await _tableExistsInTx(tx, 'life_state')) {
+      final rows = await tx.query(
+        '''SELECT activity FROM life_state
 WHERE owner_id=? AND ai_profile_id=?''',
-            [ownerId, ai.value],
-          );
-          if (rows.isNotEmpty) activity = rows.single['activity'] as String?;
-        }
-        return Ok(
-          _ProducerContext(
-            ownerId: ownerId,
-            aiProfileId: ai.value,
-            aiAccountId: owned.single['ai_account_id']! as String,
-            displayName: owned.single['display_name']! as String,
-            offsetMinutes: offset,
-            quietStart: quietStart,
-            quietEnd: quietEnd,
-            blocked: blocked,
-            activity: activity,
-          ),
-        );
-      });
+        [ownerId, ai.value],
+      );
+      if (rows.isNotEmpty) activity = rows.single['activity'] as String?;
+    }
+    return Ok(
+      _ProducerContext(
+        ownerId: ownerId,
+        aiProfileId: ai.value,
+        aiAccountId: owned.single['ai_account_id']! as String,
+        displayName: owned.single['display_name']! as String,
+        offsetMinutes: offset,
+        quietStart: quietStart,
+        quietEnd: quietEnd,
+        blocked: blocked,
+        activity: activity,
+      ),
+    );
+  });
 
   static bool _inQuietWindow(DateTime now, _ProducerContext context) {
     final wall = localWallOf(now, context.offsetMinutes);
