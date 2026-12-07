@@ -11,6 +11,7 @@ apps/host/lib/src/world/
   layout_store.dart     space_layout：房间布局 + 版本号
   pathfinding.dart      waypoint graph + A*；位置权威在宿主
   presence.dart         2–5Hz 位置同步、拜访会话、门锁
+  reception.dart        FR-37 接待开关：主人不在时 AI 接待默认开、可关，按主人持久化
   avatars.dart          VRM/设备本地 Live2D 选择，按设备隔离；不含模型字节
 ```
 
@@ -38,6 +39,7 @@ apps/host/lib/src/world/
 - Live2D 选择/导入由每位用户在自己的 Android 设备执行；不使用 `hostOnly` 插件门控。各设备独立保存模型文件与 profile，**不做跨设备同步、不广播单一 model_id/profile_rev**；同一账号的多台手机可各自使用不同模型（如手机 A 用模型 B、手机 B 用模型 C）。设备缺少本地模型或有效映射时回退 VRM，不下载他端模型。
 - 本机自宅内景（2026-12-01）：`OfflineHomeRepository` 仅以强制离线的 `OfflineWorldDataSource` 读取当前账号自己的布局与 self/ownAI 冻结或 idle presence，不含宿主 API，不写缓存。自宅点击通过 `home` 把完整 rooms/furniture 送入同一 three.js WebView，显示实际地板、天花、墙体与本地基础家具网格；`home-room` 切房、`home-exit` 返回街区。own_ai/friend/other 不得作为自宅进入，线上跨用户拜访仍由宿主权限决定。
 - 空缓存时，已配置账号可进入明确标注「未保存」的本机默认住宅；它只在内存生成，不写缓存、不产生待同步，只有用户显式保存编辑才进入既有同步队列。家具是基础几何而非资产专用模型；实体机 WebView/帧率另由 `integration_test/offline_daily_native_test.dart` 与设备验收区分。
+- 接待开关（FR-37，2026-12-07）：迁移 907 新增 `world_reception_settings`（每账号一行，缺省视为「开」）；`SqliteReceptionSettingsStore` upsert，`DatabaseVisitAccessPolicy.aiReceivesWhileAbsent` 读同一张表，因此关闭后「主人不在、AI 不接待」的拒绝真实生效且跨数据库重开仍保持。HTTP 暴露 `GET/PUT /world/spaces/{spaceId}/reception`，仅空间主人可读写（他人 404），PUT 严格只接受 `{aiReceivesWhileAbsent: bool}`。仍未交付：客户端拜访/设置 UI、完整联机拜访与真机验证；`isHostPresent` 仍以账号可用近似在线状态，在社交关系有效的前提下「主人不在」路径尚无法与真实在线信号关联。
 
 ## 规则
 
@@ -45,7 +47,7 @@ apps/host/lib/src/world/
 2. profile 只保存相对 model3 manifest 路径、稳定 model_id、profile_rev 与语义 param_map，不保存模型字节、绝对路径、URL、API key 或 Cubism/Core 文件；模型字节不得进入服务端附件、同步、导出或共享备份。
 3. 模型包与档案分别做预检；本机只保存暂存时按固定文件名重建、写出的文件，不能把预检结果当作直接落盘 ZIP 条目的许可。缺口型或左右眨眼映射禁止启用，不许猜参数；表情、动作映射可以为空，但只能在用户确认「此模型没有表情/动作」之后（D1-B，负责人 2026-11-26 同意）。档案检查不证明映射目标存在于模型：启用前须用该模型本机副本的预览回报逐项核对，缺项逐条列出并拒绝启用。
 4. 热切换须离屏预载 → 句边界/口型≈0 的一帧原子替换 → 新模型首帧成功后销毁旧实例；不中断音频；失败回滚。当前有 profile、查看器协议、首帧状态机、Android 上的本机保存和启用，以及查看器侧的多场景预载、交叉淡化、回滚与 pause/resume；Dart 协调器与切换入口尚未接入。
-5. 拜访：好友可进小院；室内需邀请；单户访客 ≤4；被拉黑方无法拜访（口径 C-5）。
+5. 拜访：好友可进小院；室内需邀请；单户访客 ≤4；被拉黑方无法拜访（口径 C-5）。主人不在时其 AI 可接待，默认开、可关，开关按主人持久化（迁移 907）。
 6. 宿主离线时位置冻结，恢复后继续，不补造路上经历（FR-36）。
 7. 性能：同屏 ≤8 人，中端安卓室内目标 30fps，空闲降帧（NFR-04）。形象/Live2D 渲染以骁龙 888 稳定 30–60fps 为目标；暂无真机时先实现，整体完成后再实测，不把估算当实测。
 
@@ -63,7 +65,7 @@ apps/host/lib/src/world/
 ## 验收
 
 - [ ] AC-22 AI 从自家走到好友家，路径由宿主计算；门锁、被拒、超时回家都有日志。
-- [ ] AC-23 室内需邀请；第 5 位访客被拒；被拉黑方拜访被拒。
+- [ ] AC-23 室内需邀请；第 5 位访客被拒；被拉黑方拜访被拒。宿主侧接待开关已按主人持久化（迁移 907，`GET/PUT …/reception`）；完整联机拜访与客户端拜访 UI 仍未交付。
 - [ ] AC-25 合法 Live2D 包导入成功；缺映射不能启用；恶意包（Zip Slip、含 .js、超大解压）被拒。
 - [ ] AC-25 模型与映射只存本设备、不跨端同步；服务端不广播单一 model_id/profile_rev。
 - [ ] AC-26 同一账号的多台 Android 设备可各用不同模型（B/C）互不影响；缺本地模型/映射时回退 VRM；不捆绑或分发模型/Cubism 资产。通用 `hostOnly` 插件机制不受此变更影响。

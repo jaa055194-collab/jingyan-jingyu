@@ -27,6 +27,7 @@ import '../storage/sqlite_audit_log.dart';
 import '../world/journey.dart';
 import '../world/sqlite_avatar_registry.dart';
 import '../world/sqlite_presence_service.dart';
+import '../world/sqlite_reception_settings_store.dart';
 import '../world/sqlite_space_layout_store.dart';
 import '../world/world_module.dart';
 import 'composition_inputs.dart';
@@ -296,6 +297,10 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       presence: presence,
       journeys: journeys,
       avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
+      reception: SqliteReceptionSettingsStore(
+        database: storage.database,
+        clock: clock,
+      ),
       clock: clock,
     ),
     imageFriendEligibility: imageFriendEligibility,

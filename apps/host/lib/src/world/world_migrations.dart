@@ -137,4 +137,11 @@ INSERT INTO world_avatar_active_v906(owner_id, device_id, avatar_id, profile_rev
 DROP TABLE world_avatar_active;
 ALTER TABLE world_avatar_active_v906 RENAME TO world_avatar_active;
 '''),
+  Migration(907, 'world AI reception switch', '''
+CREATE TABLE world_reception_settings (
+  owner_id TEXT PRIMARY KEY NOT NULL,
+  ai_receives_while_absent INTEGER NOT NULL CHECK(ai_receives_while_absent IN (0,1)),
+  updated_at TEXT NOT NULL
+);
+'''),
 ];

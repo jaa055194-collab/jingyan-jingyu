@@ -1,13 +1,15 @@
-/// FR-37 拜访权限的真实实现：只读查询现有 social 关系表（好友/拉黑/账号可用）。
+/// FR-37 拜访权限的真实实现：只读查询现有 social 关系表（好友/拉黑/账号可用），
+/// 以及 world 自有的 `world_reception_settings`（迁移 907，AI 接待开关）。
 ///
 /// 该策略直接读 `friendships` / `account_blocks` / `account` 表，不 import social 模块
 /// 实现文件（遵守模块间只经接口交互的分层规则）。若 social 日后提供正式策略端口，
 /// 可用注入的 `VisitAccessPolicy` 替换本类。
 ///
+/// `aiReceivesWhileAbsent` 读取按主人持久化的接待开关（默认开、可关），由
+/// `SqliteReceptionSettingsStore` 与路由层写入；未配置过的主人返回默认值 true。
+///
 /// 契约缺口（未在本切片伪造）：
-/// * `isHostPresent`：宿主没有"在线 presence"信号，这里以账号存在且未禁用作为近似；
-/// * `aiReceivesWhileAbsent`：没有按主人持久化的"AI 接待开关"，默认返回 true
-///   （需求默认开，可关）。真正可关需要 M04/设置侧新增持久化字段。
+/// * `isHostPresent`：宿主没有"在线 presence"信号，这里以账号存在且未禁用作为近似。
 library;
 
 import '../storage/database.dart';
@@ -17,6 +19,8 @@ class DatabaseVisitAccessPolicy implements VisitAccessPolicy {
   DatabaseVisitAccessPolicy({required this.database});
 
   final Database database;
+
+  bool? _hasReceptionTable;
 
   static List<String> _pair(String a, String b) =>
       a.compareTo(b) < 0 ? [a, b] : [b, a];
@@ -70,7 +74,22 @@ LIMIT 1
 
   @override
   Future<bool> aiReceivesWhileAbsent(String hostOwnerId) async {
-    // GAP: no persisted per-owner toggle; requirement default is "on".
-    return true;
+    // 接待开关表由 world 迁移 907 提供；只跑 social/accounts 迁移的库没有该表，
+    // 此时按需求默认值「接待开」处理（与 life_presence 的探测方式一致）。
+    final hasTable =
+        _hasReceptionTable ??
+        (await database.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' "
+          "AND name='world_reception_settings'",
+        )).isNotEmpty;
+    _hasReceptionTable = hasTable;
+    if (!hasTable) return true;
+    final rows = await database.query(
+      'SELECT ai_receives_while_absent FROM world_reception_settings '
+      'WHERE owner_id = ?',
+      [hostOwnerId],
+    );
+    if (rows.isEmpty) return true;
+    return (rows.single['ai_receives_while_absent'] as int? ?? 1) != 0;
   }
 }

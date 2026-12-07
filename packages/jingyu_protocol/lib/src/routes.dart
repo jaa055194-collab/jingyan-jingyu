@@ -466,6 +466,10 @@ abstract final class Routes {
   static const String worldSpaceInvitations =
       '$prefix/world/spaces/{spaceId}/invitations';
 
+  /// 主人不在时 AI 接待开关（FR-37）：GET 读取 / PUT 更新，仅空间主人可操作。
+  static const String worldSpaceReception =
+      '$prefix/world/spaces/{spaceId}/reception';
+
   /// 形象：GET 列表 / POST 登记。
   static const String worldAvatars = '$prefix/world/avatars';
 
