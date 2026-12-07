@@ -37,6 +37,7 @@ class _EvidenceModel extends TestShellModel {
     ];
   }
 
+  @override
   Future<ImageGenerationSettings?> imageGenerationSettingsFor(
     String conversationId,
   ) async => _settings;
