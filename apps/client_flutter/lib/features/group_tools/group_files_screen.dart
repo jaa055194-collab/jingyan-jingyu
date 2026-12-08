@@ -66,7 +66,14 @@ class GroupFileTooLargeResult extends GroupFileDownloadResult {
   final int size;
 }
 
-enum _FilesFailure { denied, offline, malformed }
+enum _FilesFailure {
+  denied,
+  offline,
+  rateLimited,
+  budgetExhausted,
+  internal,
+  malformed,
+}
 
 /// 群文件（FR-24）。列表只渲染宿主返回的条目。
 ///
@@ -193,8 +200,10 @@ class _GroupFilesScreenState extends State<GroupFilesScreen> {
       FailureCode.forbidden ||
       FailureCode.notFound => _FilesFailure.denied,
       FailureCode.unavailable ||
-      FailureCode.rateLimited ||
-      FailureCode.internal => _FilesFailure.offline,
+      FailureCode.modelUnavailable => _FilesFailure.offline,
+      FailureCode.rateLimited => _FilesFailure.rateLimited,
+      FailureCode.budgetExhausted => _FilesFailure.budgetExhausted,
+      FailureCode.internal => _FilesFailure.internal,
       _ => _FilesFailure.malformed,
     };
   }
@@ -511,6 +520,10 @@ class _GroupFilesScreenState extends State<GroupFilesScreen> {
         icon: switch (failure) {
           _FilesFailure.denied => Icons.lock_outline_rounded,
           _FilesFailure.offline => Icons.cloud_off_rounded,
+          _FilesFailure.rateLimited => Icons.schedule_rounded,
+          _FilesFailure.budgetExhausted =>
+            Icons.account_balance_wallet_outlined,
+          _FilesFailure.internal => Icons.error_outline_rounded,
           _FilesFailure.malformed => Icons.report_gmailerrorred_outlined,
         },
         tone: failure == _FilesFailure.denied
@@ -519,11 +532,17 @@ class _GroupFilesScreenState extends State<GroupFilesScreen> {
         title: switch (failure) {
           _FilesFailure.denied => '无权查看群文件',
           _FilesFailure.offline => '宿主暂不可用',
+          _FilesFailure.rateLimited => '请求过于频繁，请稍后重试',
+          _FilesFailure.budgetExhausted => '额度不足',
+          _FilesFailure.internal => '宿主内部错误，请稍后重试',
           _FilesFailure.malformed => '群文件响应无效',
         },
         detail: switch (failure) {
           _FilesFailure.denied => '只有本群成员可以查看群文件。',
           _FilesFailure.offline => '请检查与宿主的连接后重试。',
+          _FilesFailure.rateLimited => '请稍后手动重试，本次未读取到文件。',
+          _FilesFailure.budgetExhausted => '请检查账户额度后重试，本次未读取到文件。',
+          _FilesFailure.internal => '请稍后手动重试，本次未读取到文件。',
           _FilesFailure.malformed => '宿主返回了无法识别的数据，未展示任何内容。',
         },
         action: _canLoad
@@ -670,6 +689,8 @@ String _writeFailureMessage(HostRequestException error) {
     FailureCode.notFound => '目标不存在或已不可见。',
     FailureCode.conflict => '操作与当前状态冲突，请刷新后重试。',
     FailureCode.rateLimited => '请求过于频繁，请稍后重试。',
+    FailureCode.budgetExhausted => '额度不足',
+    FailureCode.internal => '宿主内部错误，请稍后重试',
     FailureCode.invalidArgument => '参数无效，请检查输入。',
     _ => '宿主暂不可用，请稍后重试。',
   };

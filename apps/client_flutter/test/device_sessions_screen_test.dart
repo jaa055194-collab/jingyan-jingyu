@@ -77,6 +77,8 @@ void main() {
   ) async {
     await pump(tester);
     expect(find.byKey(const Key('device-sessions-unbound')), findsOneWidget);
+    expect(find.textContaining('请先登录并解锁后使用'), findsOneWidget);
+    expect(find.textContaining('未接线'), findsNothing);
     expect(
       tester
           .widget<TextButton>(find.byKey(const Key('device-sessions-refresh')))

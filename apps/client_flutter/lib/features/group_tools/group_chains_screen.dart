@@ -1053,6 +1053,9 @@ class _ChainCreateDialogState extends State<_ChainCreateDialog> {
         _error = switch (classifyGroupToolFailure(error)) {
           GroupToolFailure.unavailable =>
             '宿主未连接或响应未知，接龙可能已创建，请刷新确认',
+          GroupToolFailure.rateLimited => '请求过于频繁，请稍后重试',
+          GroupToolFailure.budgetExhausted => '额度不足',
+          GroupToolFailure.internal => '宿主内部错误，请稍后重试',
           GroupToolFailure.conflict => '宿主拒绝：该接龙状态冲突',
           GroupToolFailure.invalid => '宿主拒绝：接龙参数无效',
           GroupToolFailure.denied => '宿主拒绝：当前账号无权发起接龙',

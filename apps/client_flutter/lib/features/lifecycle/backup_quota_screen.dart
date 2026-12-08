@@ -46,6 +46,8 @@ class BackupQuotaScreen extends StatefulWidget {
   State<BackupQuotaScreen> createState() => _BackupQuotaScreenState();
 }
 
+enum _QuotaReadFailure { unbound, malformed, unavailable }
+
 class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
   LifecycleQuotaStatus? _quota;
   LifecycleDepartureSurvey? _survey;
@@ -53,7 +55,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
   bool _cleanupLoading = false;
   bool _cleanupUnknown = false;
   bool _loading = true;
-  bool _unknown = false;
+  _QuotaReadFailure? _unknown;
 
   LifecycleExportBundle? _exported;
   LifecycleImportMode _mode = LifecycleImportMode.personaOnly;
@@ -128,7 +130,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _unknown = true;
+          _unknown = _QuotaReadFailure.unbound;
         });
       }
       return;
@@ -141,16 +143,18 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
         _quota = q;
         _survey = s;
         _loading = false;
-        _unknown = false;
+        _unknown = null;
       });
-    } catch (_) {
-      // Malformed/HTTP/transport failures are not configuration; stay unknown.
+    } catch (error) {
+      // Keep invalid host data separate from an actual transport/server outage.
       if (!mounted) return;
       setState(() {
         _quota = null;
         _survey = null;
         _loading = false;
-        _unknown = true;
+        _unknown = error is FormatException
+            ? _QuotaReadFailure.malformed
+            : _QuotaReadFailure.unavailable;
       });
     }
   }
@@ -366,14 +370,21 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     padding: EdgeInsets.all(JySpace.xl),
                     child: Center(child: JyBusyIndicator(label: '正在读取用量')),
                   ),
-                if (_unknown)
+                if (_unknown != null)
                   StatusPanel(
                     key: const Key('lifecycle-unknown'),
                     tone: StatusTone.error,
                     icon: Icons.help_outline_rounded,
-                    title: '状态未知：宿主暂不可用，或响应无法验证。不会自动重试或推测配置。',
+                    title: switch (_unknown!) {
+                      _QuotaReadFailure.unbound =>
+                        '状态未知：未连接宿主，当前入口没有读取接口；不会自动重试。',
+                      _QuotaReadFailure.malformed =>
+                        '状态未知：宿主响应无法验证。不会自动重试或推测配置。',
+                      _QuotaReadFailure.unavailable =>
+                        '状态未知：宿主暂不可用。不会自动重试或推测配置。',
+                    },
                   ),
-                if (!_loading && !_unknown && _quota != null)
+                if (!_loading && _unknown == null && _quota != null)
                   JyGroup(
                     header: '配额与磁盘',
                     children: [
@@ -385,7 +396,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                       ),
                     ],
                   ),
-                if (!_loading && !_unknown && _survey != null)
+                if (!_loading && _unknown == null && _survey != null)
                   JyGroup(
                     header: '生命周期对象清点',
                     footer: '此处为离开/清理前的对象清点，不等于已清理。',
@@ -443,7 +454,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                 ),
                 const SizedBox(height: 4),
                 if (!actionsAvailable)
-                  const Text('当前入口未接线宿主连接：导出/导入不可用（需装配 LifecycleApi）。'),
+                  const Text('请先登录并解锁后使用导出/导入。'),
                 if (actionsAvailable && _exported == null)
                   const Text('导入需先成功导出到内存。'),
                 if (actionsAvailable && widget.backupFiles == null)

@@ -310,6 +310,39 @@ void main() {
     expect(find.byKey(const Key('files-malformed')), findsOneWidget);
   });
 
+  testWidgets('rate limiting, budget and internal failures stay distinct', (
+    tester,
+  ) async {
+    Future<void> pumpFailure(FailureCode code, Key key, String title) async {
+      await pumpFiles(
+        tester,
+        loadFiles: () async => throw HostRequestException(
+          Failure(code, 'upstream-secret'),
+        ),
+      );
+      expect(find.byKey(key), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(find.byKey(const Key('files-offline')), findsNothing);
+      expect(find.byKey(const Key('files-retry')), findsOneWidget);
+    }
+
+    await pumpFailure(
+      FailureCode.rateLimited,
+      const Key('files-rateLimited'),
+      '请求过于频繁，请稍后重试',
+    );
+    await pumpFailure(
+      FailureCode.budgetExhausted,
+      const Key('files-budgetExhausted'),
+      '额度不足',
+    );
+    await pumpFailure(
+      FailureCode.internal,
+      const Key('files-internal'),
+      '宿主内部错误，请稍后重试',
+    );
+  });
+
   testWidgets('refresh reloads from the host', (tester) async {
     var loads = 0;
     await pumpFiles(

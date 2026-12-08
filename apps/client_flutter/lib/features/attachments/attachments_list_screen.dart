@@ -257,7 +257,7 @@ class _AttachmentsListScreenState extends State<AttachmentsListScreen> {
               const SizedBox(height: JySpace.lg),
               if (!bound)
                 const _Banner(
-                  '当前入口未接线宿主连接：附件列表不可用（需装配 AttachmentApi）。',
+                  '请先登录并解锁后使用：附件列表需要已认证且在线的宿主连接。',
                   key: Key('attachments-unbound'),
                 )
               else ...<Widget>[

@@ -26,6 +26,7 @@ enum _Phase {
   loading,
   empty,
   denied,
+  invalid,
   unavailable,
   malformed,
   ready,
@@ -152,6 +153,7 @@ class _SearchScreenState extends State<SearchScreen> {
       outcome = await search(raw, limit: widget.pageSize);
     } on HostRequestException catch (error) {
       outcome = switch (error.failure.code) {
+        FailureCode.invalidArgument => const SearchInvalidArgument(),
         FailureCode.unauthenticated ||
         FailureCode.forbidden => const SearchUnauthenticated(),
         _ => const SearchUnavailable(),
@@ -174,6 +176,9 @@ class _SearchScreenState extends State<SearchScreen> {
         rows = hits;
       case SearchUnauthenticated():
         phase = _Phase.denied;
+        rows = const <SearchHit>[];
+      case SearchInvalidArgument():
+        phase = _Phase.invalid;
         rows = const <SearchHit>[];
       case SearchUnavailable():
         phase = _Phase.unavailable;
@@ -216,6 +221,14 @@ class _SearchScreenState extends State<SearchScreen> {
           title:
               '未登录或无权限：宿主拒绝了本次搜索。这不代表没有匹配，'
               '也不代表任何消息不存在。',
+          tone: StatusTone.error,
+        ),
+      ],
+      _Phase.invalid => const <Widget>[
+        StatusPanel(
+          key: Key('search-invalid'),
+          icon: Icons.rule_rounded,
+          title: '搜索关键词或参数不合法，请修改后重试；本次未发出有效搜索请求。',
           tone: StatusTone.error,
         ),
       ],
@@ -309,7 +322,7 @@ class _SearchScreenState extends State<SearchScreen> {
               if (widget.search == null)
                 const JyBanner(
                   key: Key('search-unbound'),
-                  message: '当前入口未接线宿主连接：消息搜索不可用（需装配 SearchApi）。',
+                  message: '请先登录并解锁后使用：消息搜索需要已认证且在线的宿主连接。',
                   kind: JyBannerKind.info,
                 )
               else if (_sessionInvalidated)

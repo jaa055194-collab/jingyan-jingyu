@@ -180,6 +180,21 @@ void main() {
     expect(find.textContaining('private-upstream'), findsNothing);
   });
 
+  testWidgets('an internal host failure is not reported as an outage', (
+    tester,
+  ) async {
+    await pumpMoments(
+      tester,
+      loadFeed: ({afterSeq, limit = 20, topic}) async =>
+          throw const HostRequestException(
+            Failure(FailureCode.internal, 'upstream-secret'),
+          ),
+    );
+    expect(find.textContaining('宿主内部错误，请稍后重试'), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsNothing);
+    expect(find.textContaining('upstream-secret'), findsNothing);
+  });
+
   testWidgets('publish validates locally and only updates after host receipt', (
     tester,
   ) async {

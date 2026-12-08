@@ -31,7 +31,14 @@ typedef GroupAlbumAdder = Future<GroupAlbumItem?> Function({
 /// 删除一条相册条目（上传者或群主）。
 typedef GroupAlbumDeleter = Future<void> Function(String itemId);
 
-enum _AlbumFailure { denied, offline, malformed }
+enum _AlbumFailure {
+  denied,
+  offline,
+  rateLimited,
+  budgetExhausted,
+  internal,
+  malformed,
+}
 
 /// 群相册（FR-24 / FR-29）。网格只渲染宿主返回的条目与字节。
 ///
@@ -160,8 +167,10 @@ class _GroupAlbumScreenState extends State<GroupAlbumScreen> {
       FailureCode.forbidden ||
       FailureCode.notFound => _AlbumFailure.denied,
       FailureCode.unavailable ||
-      FailureCode.rateLimited ||
-      FailureCode.internal => _AlbumFailure.offline,
+      FailureCode.modelUnavailable => _AlbumFailure.offline,
+      FailureCode.rateLimited => _AlbumFailure.rateLimited,
+      FailureCode.budgetExhausted => _AlbumFailure.budgetExhausted,
+      FailureCode.internal => _AlbumFailure.internal,
       _ => _AlbumFailure.malformed,
     };
   }
@@ -408,6 +417,10 @@ class _GroupAlbumScreenState extends State<GroupAlbumScreen> {
         icon: switch (failure) {
           _AlbumFailure.denied => Icons.lock_outline_rounded,
           _AlbumFailure.offline => Icons.cloud_off_rounded,
+          _AlbumFailure.rateLimited => Icons.schedule_rounded,
+          _AlbumFailure.budgetExhausted =>
+            Icons.account_balance_wallet_outlined,
+          _AlbumFailure.internal => Icons.error_outline_rounded,
           _AlbumFailure.malformed => Icons.report_gmailerrorred_outlined,
         },
         tone: failure == _AlbumFailure.denied
@@ -416,11 +429,17 @@ class _GroupAlbumScreenState extends State<GroupAlbumScreen> {
         title: switch (failure) {
           _AlbumFailure.denied => '无权查看群相册',
           _AlbumFailure.offline => '宿主暂不可用',
+          _AlbumFailure.rateLimited => '请求过于频繁，请稍后重试',
+          _AlbumFailure.budgetExhausted => '额度不足',
+          _AlbumFailure.internal => '宿主内部错误，请稍后重试',
           _AlbumFailure.malformed => '群相册响应无效',
         },
         detail: switch (failure) {
           _AlbumFailure.denied => '只有本群成员可以查看群相册。',
           _AlbumFailure.offline => '请检查与宿主的连接后重试。',
+          _AlbumFailure.rateLimited => '请稍后手动重试，本次未读取到相册条目。',
+          _AlbumFailure.budgetExhausted => '请检查账户额度后重试，本次未读取到相册条目。',
+          _AlbumFailure.internal => '请稍后手动重试，本次未读取到相册条目。',
           _AlbumFailure.malformed => '宿主返回了无法识别的数据，未展示任何内容。',
         },
         action: _canLoad
@@ -795,6 +814,8 @@ String _writeFailureMessage(HostRequestException error) {
     FailureCode.notFound => '目标不存在或已不可见。',
     FailureCode.conflict => '操作与当前状态冲突，请刷新后重试。',
     FailureCode.rateLimited => '请求过于频繁，请稍后重试。',
+    FailureCode.budgetExhausted => '额度不足',
+    FailureCode.internal => '宿主内部错误，请稍后重试',
     FailureCode.invalidArgument => '参数无效，请检查输入。',
     _ => '宿主暂不可用，请稍后重试。',
   };

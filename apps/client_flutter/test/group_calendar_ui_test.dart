@@ -356,6 +356,38 @@ void main() {
     expect(find.byKey(const Key('calendar-malformed')), findsOneWidget);
   });
 
+  testWidgets('rate limiting, budget and internal failures stay distinct', (
+    tester,
+  ) async {
+    Future<void> pumpFailure(FailureCode code, Key key, String title) async {
+      await pumpCalendar(
+        tester,
+        loadEvents: ({required DateTime from, required DateTime to}) async =>
+            throw HostRequestException(Failure(code, 'upstream-secret')),
+      );
+      expect(find.byKey(key), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(find.byKey(const Key('calendar-offline')), findsNothing);
+      expect(find.byKey(const Key('calendar-retry')), findsOneWidget);
+    }
+
+    await pumpFailure(
+      FailureCode.rateLimited,
+      const Key('calendar-rateLimited'),
+      '请求过于频繁，请稍后重试',
+    );
+    await pumpFailure(
+      FailureCode.budgetExhausted,
+      const Key('calendar-budgetExhausted'),
+      '额度不足',
+    );
+    await pumpFailure(
+      FailureCode.internal,
+      const Key('calendar-internal'),
+      '宿主内部错误，请稍后重试',
+    );
+  });
+
   testWidgets('refresh reloads from the host', (tester) async {
     var loads = 0;
     await pumpCalendar(

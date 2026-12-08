@@ -183,12 +183,12 @@ class _VoiceCallListScreenState extends State<VoiceCallListScreen> {
                 ),
                 const SizedBox(height: JySpace.lg),
                 if (!bound)
-                  StatusPanel(
-                    key: const Key('voice-call-list-unbound'),
+                  const StatusPanel(
+                    key: Key('voice-call-list-unbound'),
                     tone: StatusTone.offline,
                     icon: Icons.link_off_rounded,
-                    title: '当前入口未接线宿主连接',
-                    detail: '通话列表不可用（需装配 VoiceCallApi）。',
+                    title: '请先登录并解锁后使用',
+                    detail: '通话列表需要已认证且在线的宿主连接。',
                   )
                 else ...<Widget>[
                   _buildTools(context),

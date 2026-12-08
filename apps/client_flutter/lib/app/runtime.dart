@@ -4484,7 +4484,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _error = switch (error.failure.code) {
           FailureCode.unauthenticated => '请重新连接宿主并刷新“我的 AI”。',
           FailureCode.notFound ||
-          FailureCode.forbidden => '无法移除该 AI：宿主可能不支持此操作，或该 AI 已不在你名下。请刷新列表。',
+          FailureCode.forbidden => '无法移除该 AI：它不存在或已不在你名下。请刷新列表。',
           _ => '移除结果未确认。请先刷新“我的 AI”，不要重复提交。',
         };
         return;

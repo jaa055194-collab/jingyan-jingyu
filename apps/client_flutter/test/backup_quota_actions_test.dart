@@ -377,7 +377,8 @@ void main() {
           .onPressed,
       isNull,
     );
-    expect(find.textContaining('未接线宿主连接'), findsOneWidget);
+    expect(find.textContaining('请先登录并解锁后使用'), findsOneWidget);
+    expect(find.textContaining('未接线'), findsNothing);
   });
 
   testWidgets('cleanup section shows read-only preview with execution gap', (
