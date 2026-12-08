@@ -4,6 +4,7 @@
 /// `plugin_mcp_io.dart` separately for the guarded process/HTTP adapters.
 library;
 
+export 'src/plugin_activation.dart';
 export 'src/plugin_dynamic.dart';
 export 'src/plugin_hmr.dart';
 export 'src/plugin_host_extension.dart';

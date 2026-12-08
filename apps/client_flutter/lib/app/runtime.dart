@@ -18,9 +18,11 @@ import '../data/android_private_ai_vault.dart';
 import '../data/offline_sticky_repository.dart';
 import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
+import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
 import '../features/inbox/foreground_message_activity.dart';
 import '../features/moments/moments_offline.dart';
+import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/world/world_offline.dart';
@@ -175,6 +177,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   ///
   /// ```text
   /// <appData>/plugins/state.json                       # PluginManagerState
+  /// <appData>/plugins/trust.json                       # 发布者信任配置（跨启动）
   /// <appData>/plugins/packages/<sha256>.jingyu-plugin  # 已安装包字节
   /// <appData>/plugins/market/market.json               # 私有市场状态
   /// <appData>/plugins/market/<sha256>.jingyu-plugin    # 市场包字节
@@ -213,6 +216,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           '${pluginsRoot.path}${Platform.pathSeparator}runtime',
         ),
         platform: platform,
+      ),
+      // Agent/MCP 生产激活：只激活已启用的本地插件；可信 Host 工厂表由应用
+      // 编译期提供（当前没有内置 Dart 扩展，MCP 走本地声明的 HTTP 传输）。
+      activationFactory: (onChanged) => createPluginActivationService(
+        manager: manager,
+        packages: packageFiles,
+        platform: platform,
+        onChanged: (_) => onChanged(),
+      ),
+      trustStore: JsonFilePluginTrustStore(
+        File('${pluginsRoot.path}${Platform.pathSeparator}trust.json'),
       ),
     );
     _pluginController = controller;
@@ -439,9 +453,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// page disables approval-like actions instead of queuing them.
   StickyApi? stickyApiFor(String aiAccountId) {
     final session = connection;
-    if (session == null ||
-        !_offlineOnline ||
-        !_activeOwnAi(aiAccountId)) {
+    if (session == null || !_offlineOnline || !_activeOwnAi(aiAccountId)) {
       return null;
     }
     return StickyApi(session);
@@ -475,7 +487,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _switching) {
       return null;
     }
-    final conversation = _conversations.where((row) => row.id == conversationId);
+    final conversation = _conversations.where(
+      (row) => row.id == conversationId,
+    );
     if (conversation.isEmpty || conversation.first.kind == 'group') return null;
     final owner = connectedAccountId;
     final directAccounts = _directConversationAccounts[conversationId];
@@ -2256,9 +2270,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _invalidateOwnAiDirect();
           _invalidateSharedTextContext();
           if (appLock.enabled) _historySyncEpoch++;
-          // A lock is a new epoch for the cached offline content too: the
-          // instances hold decrypted rows and queued writes of that session.
-          _dropOfflineSessions();
+          // Ephemeral recording/transcript state is discarded on every lock-
+          // like event. The decrypted account caches are only dropped when a
+          // lock is actually engaged: the unlock path rebuilds them, while a
+          // background pass with the device lock disabled has no unlock screen
+          // and would leave 动态/世界 without their account-scoped repository
+          // on resume. That was the real-device D1 first-session failure (the
+          // onboarding permission dialog paused the app).
+          _discardVoiceRecording();
+          _discardFlashTranscriptState();
+          if (appLock.isLocked) _dropOfflineCaches();
         },
       );
       await appLock.initialize();
@@ -2973,10 +2994,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         : _createOfflineWorld(persistence, owner);
   }
 
-  void _dropOfflineSessions() {
+  /// Frees the account-scoped offline caches. Only a real epoch change
+  /// (logout, account switch, engaged lock, terminal auth) may call this: no
+  /// other path rebuilds the repositories, because only the unlock path runs
+  /// after a lifecycle pause.
+  void _dropOfflineCaches() {
     _offlineMoments = null;
     _offlineWorld = null;
     _offlineSticky.clear();
+  }
+
+  void _dropOfflineSessions() {
+    _dropOfflineCaches();
     // Keep the owner+own-AI fixed member proof across a lock so an offline
     // unlock can still show the cached canonical chat banner. It contains ids
     // only, never正文; logout/account switch replaces it from the prepared

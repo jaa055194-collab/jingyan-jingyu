@@ -135,6 +135,13 @@ DSH 的开放不是“允许任意代码改宿主”，而是**在明确的组�
 - Windows WebView2 适配与跨端一致的 slot/能力行为。
 - 端到端可观测性、崩溃上报（本地、无敏感正文）和插件 inventory。
 
+### B6 · Agent/MCP 生产激活与信任持久化（本批已落地）
+
+- `PluginActivationService` 把已安装且启用的 bundle 真正激活：`runtime: dart` 只解析宿主编译期预注册的受信任工厂，`runtime: declarative` 的 MCP 配置经宿主策略与出口守卫连接并发布 `mcp__*` 工具；统一工具箱暴露 `tools` / `callTool`。
+- 客户端插件中心与详情页显示可解释的激活状态、工具数量与无正文诊断；停用、卸载、更新与应用退出都会撤销 Host 贡献并关闭 MCP 会话。
+- 发布者信任（原始 Ed25519 公钥、撤销 keyId、要求签名）持久化到 `<appData>/plugins/trust.json`，启动时恢复；坏文件不静默当空。
+- 仍未包含：模型适配器工具调用（现有适配器不支持 `tools` / `tool_choice`）、公网市场运营、动态 Dart 执行、HMR 自动重载与 Windows 页面适配。详见 [12-plugin-agent-mcp.md](12-plugin-agent-mcp.md)。
+
 ## 6. Android 独立运行的硬约束
 
 B1 起每批都必须满足：
