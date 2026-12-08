@@ -53,16 +53,17 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
     super.initState();
     final runtime = widget.runtime;
     final ai = widget.ai;
-    final interaction = widget.interaction;
     final owner = runtime.connectedAccountId;
     final session = runtime.ownAiSessionContext;
+    // The hub checks widget.interaction when opening this route. The direct
+    // consent epoch is for one explicit consent confirmation and also changes
+    // on lifecycle/directory refreshes; it is not this chat's session lease.
     bool isCurrent() =>
         mounted &&
         runtime.authenticated &&
         !runtime.locked &&
         runtime.connectedAccountId == owner &&
         runtime.ownAiSessionContext == session &&
-        identical(runtime.ownAiDirectContext, interaction) &&
         runtime.ownAiAccounts.any(
           (row) => row.accountId == ai.accountId && !row.disabled,
         );
