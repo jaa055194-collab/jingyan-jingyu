@@ -125,7 +125,12 @@ void main() {
       expect(first.messages.map((m) => (m.id, m.text)), [
         ('owner-message', prompt),
       ]);
-      expect(syncCursors, ['0', '0', '1']);
+      // The send acknowledgement now carries its canonical row, so the client
+      // merges it locally and the follow-up read starts from that cursor:
+      // opening the chat (0), the post-send gap read (1) and the explicit
+      // refresh (1). The restore below still reads the reply from the saved
+      // cursor.
+      expect(syncCursors, ['0', '1', '1']);
       first.dispose();
       firstDisposed = true;
 
@@ -140,10 +145,10 @@ void main() {
         ('owner-message', prompt),
         ('ai-reply', reply),
       ]);
-      expect(syncCursors, ['0', '0', '1', '1']);
+      expect(syncCursors, ['0', '1', '1', '1']);
       await restored.refreshConversations();
       expect(restored.online, isTrue, reason: 'the follow-up sync succeeded');
-      expect(syncCursors, ['0', '0', '1', '1', '2']);
+      expect(syncCursors, ['0', '1', '1', '1', '2']);
       expect(restored.messages.map((m) => m.id), ['owner-message', 'ai-reply']);
       expect(restored.queuedCount, 0);
       expect(posts, hasLength(1));
