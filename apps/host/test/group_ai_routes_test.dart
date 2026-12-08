@@ -578,6 +578,7 @@ void main() {
       )).value;
       final cases = [
         ('GET', Routes.groupAiSettings, null),
+        ('GET', Routes.groupAiMute, null),
         ('PUT', Routes.groupAiSettings, <String, Object?>{'dailyCap': 1}),
         ('PUT', Routes.groupAiInterval, <String, Object?>{'seconds': 0}),
         ('PUT', Routes.groupAiMute, <String, Object?>{'muted': true}),
@@ -668,6 +669,46 @@ void main() {
           body: {'dailyCap': 5},
         )).status,
         404,
+      );
+    },
+  );
+
+  test(
+    'owner reads explicit AI mute state without inferring missing rows',
+    () async {
+      expect((await configure()).status, 200);
+      expect((await send('GET', Routes.groupAiMute)).status, 200);
+      expect((await send('GET', Routes.groupAiMute)).json, {'muted': false});
+
+      expect(
+        (await send('PUT', Routes.groupAiMute, body: {'muted': true})).status,
+        200,
+      );
+      expect((await send('GET', Routes.groupAiMute)).json, {'muted': true});
+      expect(
+        (await send('PUT', Routes.groupAiMute, body: {'muted': false})).status,
+        200,
+      );
+      expect((await send('GET', Routes.groupAiMute)).json, {'muted': false});
+
+      for (final actor in ['admin', 'operator', 'outsider']) {
+        expect(
+          (await send('GET', Routes.groupAiMute, actor: actor)).status,
+          403,
+        );
+      }
+      expect(
+        (await send('GET', Routes.groupAiMute, target: 'owner')).status,
+        404,
+      );
+      expect(
+        (await send('GET', Routes.groupAiMute, target: 'missing')).status,
+        404,
+      );
+      expect((await send('GET', Routes.groupAiMute, body: {})).status, 400);
+      expect(
+        (await send('GET', Routes.groupAiMute, target: 'bad id')).status,
+        400,
       );
     },
   );

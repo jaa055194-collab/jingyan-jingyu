@@ -11,6 +11,8 @@
 | [docs/新手使用指南.md](新手使用指南.md) | **给第一次使用的人**：安装、登录与连接、模型/语音 API 怎么填和去哪买、功能说明、常见问题 |
 | [docs/创意功能灵感池.md](创意功能灵感池.md) | 夜间迭代过程：灵感来源、候选功能取舍理由 |
 | [docs/history/鲸窝-需求规格-v3.1.md](history/鲸窝-需求规格-v3.1.md) | 前期调研文档（历史依据，仅供追溯，不再约束实现） |
+| [implementation-status.md](implementation-status.md) | 已交付切片、明确未完成项与接续边界 |
+| [next-stage-plan.md](next-stage-plan.md) | 用户已拍板的后续产品功能缺口与依赖顺序 |
 | [architecture/01-layering.md](architecture/01-layering.md) | 分层、依赖方向、硬性规则 |
 | [architecture/02-decisions.md](architecture/02-decisions.md) | 需求方 2026-11-13 答复口径与框架方提议规则；与 v4.2 冲突时以它为准 |
 | [modules/README.md](modules/README.md) | 给实现模型的逐模块编写指令（M01–M13） |

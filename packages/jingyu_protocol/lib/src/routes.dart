@@ -326,6 +326,22 @@ abstract final class Routes {
   /// Saved provider model catalog discovery; normal body limits, no chat.
   static const String modelProviderModels =
       '$prefix/model-providers/{providerId}/models';
+
+  /// FR-58 account-level default bindings; an explicit per-AI binding wins.
+  static const String accountModelDefaults =
+      '$prefix/accounts/me/model-defaults';
+  static const String accountModelDefault =
+      '$prefix/accounts/me/model-defaults/{capability}';
+
+  /// FR-58 ordered fallback chain for the main chat binding; voice never falls
+  /// back and image/audio providers cannot auto-switch.
+  static const String aiChatFallbacks =
+      '$prefix/ai-profiles/{aiId}/bindings/chat/fallbacks';
+
+  /// Provider-card manual/discovered catalog and declared capability badges.
+  static const String modelProviderCatalog =
+      '$prefix/model-providers/{providerId}/catalog';
+
   static const String aiProfileRegister = '$prefix/ai-profiles/register';
   static const String aiProfile = '$prefix/ai-profiles/{aiId}';
   static const String aiBindings = '$prefix/ai-profiles/{aiId}/bindings';
@@ -366,6 +382,17 @@ abstract final class Routes {
   /// Owner-scoped S1 padding and human pacing switches for the owner's own AI
   /// automatic private-chat replies (FR-46). GET reads, PUT compare-and-sets.
   static const String aiBrainLiveness = '$prefix/ai-profiles/{aiId}/liveness';
+
+  /// FR-47 meme library: general is built-in read-only, circle is shared by the
+  /// host circle, and personal is scoped to one owner/AI pair.
+  static const String aiMemes = '$prefix/ai-profiles/{aiId}/memes';
+  static const String aiMeme = '$prefix/ai-profiles/{aiId}/memes/{memeId}';
+
+  /// FR-47 AI-proposed memes remain pending until the owner approves them.
+  static const String aiMemeProposals =
+      '$prefix/ai-profiles/{aiId}/meme-proposals';
+  static const String aiMemeProposalDecision =
+      '$prefix/ai-profiles/{aiId}/meme-proposals/{proposalId}/decision';
 
   /// Read-only current life state plus the recent rule heartbeat log (FR-42).
   /// It is an expression surface for clients; it never starts model work and no

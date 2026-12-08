@@ -135,16 +135,78 @@ final class ModelGateway {
     final capability = layer == BudgetLayer.b1FastBrain
         ? ProviderCapability.chatFast
         : ProviderCapability.chat;
-    final binding = await _bindings.resolve(ai, capability);
-    if (binding case Err<ResolvedBinding>(:final failure)) return Err(failure);
+    // Main text chat may use an explicitly configured fallback chain. The chain
+    // is considered only when a provider cannot accept the request before
+    // handoff; it never rewrites the binding and never retries a request already
+    // sent to a provider. Fast prediction and voice capabilities stay strict.
+    final ChatModelPlan? plan;
+    if (capability == ProviderCapability.chat) {
+      final resolved = await _bindings.resolveChatPlan(ai);
+      if (resolved case Err<ChatModelPlan>(:final failure)) return Err(failure);
+      plan = resolved.value;
+    } else {
+      plan = null;
+    }
+    final ResolvedBinding primary;
+    if (plan != null) {
+      primary = plan.primary;
+    } else {
+      final binding = await _bindings.resolve(ai, capability);
+      if (binding case Err<ResolvedBinding>(:final failure)) {
+        return Err(failure);
+      }
+      primary = binding.value;
+    }
     if (expectedProviderId != null &&
-        (binding.value.providerId != expectedProviderId ||
-            binding.value.model != expectedModel)) {
+        (primary.providerId != expectedProviderId ||
+            primary.model != expectedModel)) {
       return err(FailureCode.conflict, 'Model binding changed');
     }
+    final candidates = expectedProviderId != null
+        ? [primary]
+        : plan?.candidates ?? [primary];
     // Resolve first so replay lookup cannot reveal another operator's requests.
     // inspect intentionally blocks unknown usage, including a pending replay.
     if (await _exists(ai, requestId)) return _replay();
+
+    // A save can race with dispatch. Skip only provider-configuration failures
+    // before any usage row or provider request is created; decryption failures
+    // and malformed configuration stop rather than silently rerouting.
+    ResolvedBinding? selected;
+    ProviderGatewayConfig? selectedCredential;
+    Failure? firstCandidateFailure;
+    if (plan != null) {
+      for (final candidate in candidates) {
+        final credential = await _providers.credentialForGateway(
+          candidate.providerId,
+        );
+        if (credential case Err<ProviderGatewayConfig>(:final failure)) {
+          if (failure.code != FailureCode.modelUnavailable &&
+              failure.code != FailureCode.notFound) {
+            return Err(failure);
+          }
+          firstCandidateFailure ??= failure.code == FailureCode.notFound
+              ? const Failure(
+                  FailureCode.modelUnavailable,
+                  'Provider unavailable',
+                )
+              : failure;
+          continue;
+        }
+        selected = candidate;
+        selectedCredential = credential.value;
+        break;
+      }
+      if (selected == null) {
+        return Err(
+          firstCandidateFailure ??
+              const Failure(
+                FailureCode.modelUnavailable,
+                'Provider unavailable',
+              ),
+        );
+      }
+    }
     final inspected = await _usage.inspect(
       ai,
       layer: layer,
@@ -173,7 +235,8 @@ final class ModelGateway {
       );
     }
     // Reject locally detectable invalid input before creating unknown usage.
-    final model = binding.value.model;
+    final chosen = selected ?? primary;
+    final model = chosen.model;
     if (model.trim().isEmpty ||
         model.trim() != model ||
         RegExp(r'[\x00-\x1f\x7f]').hasMatch(model) ||
@@ -185,23 +248,25 @@ final class ModelGateway {
         )) {
       return err(FailureCode.invalidArgument, 'Invalid chat request');
     }
-    final credential = await _providers.credentialForGateway(
-      binding.value.providerId,
-    );
-    if (credential case Err<ProviderGatewayConfig>(:final failure)) {
-      return Err(failure);
+    final ProviderGatewayConfig recipient;
+    if (selectedCredential != null) {
+      recipient = selectedCredential;
+    } else {
+      final credential = await _providers.credentialForGateway(
+        chosen.providerId,
+      );
+      if (credential case Err<ProviderGatewayConfig>(:final failure)) {
+        return Err(failure);
+      }
+      recipient = credential.value;
     }
-    final recipient = credential.value;
     final Result<Uri> endpoint;
     if (recipient.kind == ProviderKind.local) {
       final port = recipient.localPort;
       if (port == null) {
         return err(FailureCode.modelUnavailable, 'Local model unavailable');
       }
-      endpoint = await _guard.checkLocalEndpoint(
-        recipient.baseUrl,
-        port: port,
-      );
+      endpoint = await _guard.checkLocalEndpoint(recipient.baseUrl, port: port);
     } else {
       endpoint = await _guard.check(recipient.baseUrl);
     }
@@ -215,7 +280,7 @@ final class ModelGateway {
     // Keep the same immutable transport inputs across any later awaits. The
     // production adapter rejects redirects and independently checks DNS/TLS.
     final requestTurns = List<ChatTurn>.unmodifiable(turns);
-    final requestParams = binding.value.params;
+    final requestParams = chosen.params;
     Future<Result<MeteredChatResponse>> dispatch() => chatAdapter.chatWithUsage(
       baseUrl: endpoint.value,
       apiKey: recipient.apiKey,

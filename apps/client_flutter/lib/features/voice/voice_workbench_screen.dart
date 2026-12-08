@@ -39,6 +39,7 @@ class VoiceWorkbenchScreen extends StatefulWidget {
   final VoiceWorkbenchApiContract? api;
 
   /// 预览播放回调：由调用方接真实播放通道；页面只把字节交出去，绝不自动调用。
+  /// 回调必须在播放通道没有真正开始时抛错，不得把失败当成功返回。
   final Future<void> Function(List<int> bytes, String mime)? previewPlayback;
 
   /// 可选返回回调；为 null 时沿用 Navigator 默认返回。
@@ -343,10 +344,10 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
     try {
       await playback(preview.bytes, preview.mime);
       if (!mounted) return;
-      setState(() => _status = '已把预览音频交给播放通道（本页不会自动播放）。');
+      setState(() => _status = '预览已开始播放（本页不会自动播放）。');
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '播放通道不可用；预览字节仍可重新生成。');
+      setState(() => _error = '播放未开始或播放通道不可用；预览摘要仍保留，可重新生成。');
     } finally {
       if (mounted) setState(() => _previewPlaying = null);
     }
@@ -1102,7 +1103,7 @@ class _VoiceWorkbenchScreenState extends State<VoiceWorkbenchScreen> {
                 : () => _playPreview(preview, slot: slot),
             child: Text(
               widget.previewPlayback == null
-                  ? '未接线播放'
+                  ? '不可试听（仅摘要）'
                   : playing
                   ? '正在试听…'
                   : '试听（不自动播放）',

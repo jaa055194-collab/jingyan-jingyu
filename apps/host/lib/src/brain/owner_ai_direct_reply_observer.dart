@@ -124,12 +124,21 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         // replace/decide the reply without a model; otherwise the existing
         // fixed greeting table stays authoritative.
         final S1Reply? curated = simple ? _rules.curatedReply(text) : null;
-        final S1Reply? meme = simple
-            ? liveness?.memeReply(text, inGroup: false)
+        final S1Reply? meme = simple && liveness != null
+            ? await liveness!.memeReply(
+                text,
+                owner: grant.ownerAccountId,
+                ai: AiId.parse(grant.aiProfileId),
+                inGroup: false,
+                tx: tx,
+              )
             : null;
         // With the v2 reply chain enabled every accepted text gets an attempt:
         // silent simple drops are what the always/judge switch replaces.
-        if (replyDecision == null && simple && curated == null && meme == null) {
+        if (replyDecision == null &&
+            simple &&
+            curated == null &&
+            meme == null) {
           return null;
         }
         final request =
@@ -261,7 +270,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             (use == null || use.matchesRecipient(providerId, model, baseUrl)) &&
             (notes == null ||
                 notes.matchesRecipient(providerId, model, baseUrl)) &&
-            (auto == null || auto.matchesRecipient(providerId, model, baseUrl)) &&
+            (auto == null ||
+                auto.matchesRecipient(providerId, model, baseUrl)) &&
             await _fresh(tx, incoming, grant, text, binding) &&
             (use == null ||
                 await preferences!.isFreshInTx(
@@ -388,8 +398,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               result = await dispatch(system, predictionSlip, true);
             }
             if (result.isErr &&
-                result.failureOrNull!.code ==
-                    FailureCode.invalidArgument &&
+                result.failureOrNull!.code == FailureCode.invalidArgument &&
                 predictionSlip != null) {
               result = await dispatch(system, null, true);
             }
@@ -487,7 +496,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   }
 
   /// Leader-side merged input: every text in the batch plus prior owner lines for
-/// the prediction prompt. Followers already returned in [ReplyMergeWaiter].
+  /// the prediction prompt. Followers already returned in [ReplyMergeWaiter].
   Future<_MergedInput> _mergedInput(
     Tx tx,
     StoredMessage incoming,

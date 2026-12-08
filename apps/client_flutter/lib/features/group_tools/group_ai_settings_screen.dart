@@ -34,6 +34,8 @@ class GroupAiSettingsScreen extends StatefulWidget {
     required this.canEdit,
     this.loadSettings,
     this.saveSettings,
+    this.readMuted,
+    this.setMuted,
     this.sessionCurrent,
     this.sessionChanges,
   });
@@ -45,6 +47,16 @@ class GroupAiSettingsScreen extends StatefulWidget {
 
   final GroupAiSettingsLoader? loadSettings;
   final GroupAiSettingsSaver? saveSettings;
+
+  /// Reads the host's explicit mute state for one AI account id.
+  final Future<bool> Function(String accountId)? readMuted;
+
+  /// Sets the host's mute state for one AI account id.
+  final Future<GroupAiMutationResult> Function(
+    String accountId, {
+    required bool muted,
+  })?
+  setMuted;
 
   /// Re-checked after every await so a stale session cannot publish a result.
   final bool Function()? sessionCurrent;
@@ -61,11 +73,15 @@ class _GroupAiSettingsScreenState extends State<GroupAiSettingsScreen> {
   final _dailyCap = TextEditingController();
   final _maxPerRound = TextEditingController();
   final _interjectionGap = TextEditingController();
+  final _muteAi = TextEditingController();
 
   GroupAiSettings? _settings;
   bool _autonomous = false;
   bool _hosting = false;
   int _minIntervalSeconds = 30;
+  bool _muteBusy = false;
+  String? _muteNotice;
+  bool _muteError = false;
 
   bool _loading = false;
   bool _loaded = false;
@@ -109,6 +125,7 @@ class _GroupAiSettingsScreenState extends State<GroupAiSettingsScreen> {
     _dailyCap.dispose();
     _maxPerRound.dispose();
     _interjectionGap.dispose();
+    _muteAi.dispose();
     super.dispose();
   }
 
@@ -202,6 +219,95 @@ class _GroupAiSettingsScreenState extends State<GroupAiSettingsScreen> {
       _saveProblem = null;
     });
   }
+
+  Future<void> _readMuteState() async {
+    final reader = widget.readMuted;
+    if (reader == null || !_current || _muteBusy) return;
+    final accountId = _muteAi.text.trim();
+    if (accountId.isEmpty) {
+      setState(() {
+        _muteNotice = '请先输入 AI 账户 ID。';
+        _muteError = true;
+      });
+      return;
+    }
+    setState(() {
+      _muteBusy = true;
+      _muteNotice = null;
+      _muteError = false;
+    });
+    try {
+      final muted = await reader(accountId);
+      if (!mounted || !_current) return;
+      setState(() {
+        _muteNotice = muted ? '宿主状态：已静音' : '宿主状态：未静音';
+      });
+    } catch (_) {
+      if (!mounted || !_current) return;
+      setState(() {
+        _muteNotice = '静音状态未确认；不会在本地猜测。';
+        _muteError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _muteBusy = false);
+    }
+  }
+
+  Future<void> _setMute({required bool muted}) async {
+    final writer = widget.setMuted;
+    if (writer == null || !_current || _muteBusy) return;
+    final accountId = _muteAi.text.trim();
+    if (accountId.isEmpty) {
+      setState(() {
+        _muteNotice = '请先输入 AI 账户 ID。';
+        _muteError = true;
+      });
+      return;
+    }
+    setState(() {
+      _muteBusy = true;
+      _muteNotice = null;
+      _muteError = false;
+    });
+    try {
+      final result = await writer(accountId, muted: muted);
+      if (!mounted || !_current) return;
+      switch (result) {
+        case GroupAiMutationAccepted():
+          setState(() {
+            _muteNotice = muted ? '宿主已接受：已静音' : '宿主已接受：取消静音';
+          });
+        case GroupAiMutationFailure(:final problem):
+          setState(() {
+            _muteNotice = _muteProblemText(problem);
+            _muteError = true;
+          });
+        case GroupAiMutationUnconfirmed():
+          setState(() {
+            _muteNotice = '静音写入结果未确认；不会自动重试。';
+            _muteError = true;
+          });
+      }
+    } catch (_) {
+      if (!mounted || !_current) return;
+      setState(() {
+        _muteNotice = '静音写入结果未确认；不会自动重试。';
+        _muteError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _muteBusy = false);
+    }
+  }
+
+  String _muteProblemText(GroupAiProblem problem) => switch (problem) {
+    GroupAiProblem.invalidArgument => '宿主拒绝：AI 账户 ID 或参数无效。',
+    GroupAiProblem.denied => '宿主拒绝：仅群主可修改静音。',
+    GroupAiProblem.notFound => '未找到该 AI 成员。',
+    GroupAiProblem.conflict => '静音状态已变化，请重新读取。',
+    GroupAiProblem.malformed => '宿主返回的静音状态无法识别，未写入。',
+    GroupAiProblem.unknown => '静音操作结果未知，不会自动重试。',
+    GroupAiProblem.unavailable => '宿主暂不可用，未确认静音状态。',
+  };
 
   Future<void> _save() async {
     final saver = widget.saveSettings;
@@ -602,9 +708,74 @@ class _GroupAiSettingsScreenState extends State<GroupAiSettingsScreen> {
             const SizedBox(height: JySpace.sm),
             Text(
               '群共享配置由群主保存；每个 AI 的单独间隔由该 AI 的主人配置。'
-              '静音与单独间隔的当前状态暂不可读取，本页不展示。',
+              '${widget.readMuted == null ? '静音与单独间隔的当前状态暂不可读取，本页不展示。' : '静音可按 AI 账户 ID 读取/设置；本页没有成员目录，不会猜测账户 ID。'}',
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
+            if (widget.readMuted != null && widget.setMuted != null) ...[
+              const SizedBox(height: JySpace.lg),
+              Semantics(
+                header: true,
+                child: Text(
+                  'AI 静音',
+                  style: text.titleSmall?.copyWith(color: palette.text1),
+                ),
+              ),
+              const SizedBox(height: JySpace.xs),
+              TextField(
+                key: const Key('group-ai-mute-account-id'),
+                controller: _muteAi,
+                enabled: _canEditFields && !_muteBusy,
+                decoration: const InputDecoration(
+                  labelText: 'AI 账户 ID',
+                  helperText: '仅设置该已知账户的群内静音；不会枚举群成员。',
+                  errorMaxLines: 2,
+                ),
+              ),
+              const SizedBox(height: JySpace.sm),
+              Wrap(
+                spacing: JySpace.sm,
+                runSpacing: JySpace.xs,
+                children: [
+                  OutlinedButton(
+                    key: const Key('group-ai-mute-read'),
+                    onPressed: _canEditFields && !_muteBusy
+                        ? _readMuteState
+                        : null,
+                    child: const Text('读取静音状态'),
+                  ),
+                  OutlinedButton(
+                    key: const Key('group-ai-mute-set'),
+                    onPressed: _canEditFields && !_muteBusy
+                        ? () => _setMute(muted: true)
+                        : null,
+                    child: const Text('设为静音'),
+                  ),
+                  OutlinedButton(
+                    key: const Key('group-ai-mute-clear'),
+                    onPressed: _canEditFields && !_muteBusy
+                        ? () => _setMute(muted: false)
+                        : null,
+                    child: const Text('取消静音'),
+                  ),
+                  if (_muteBusy)
+                    const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              if (_muteNotice != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: JySpace.sm),
+                  child: Text(
+                    _muteNotice!,
+                    key: const Key('group-ai-mute-status'),
+                    style: text.bodySmall?.copyWith(
+                      color: _muteError ? palette.danger : palette.text2,
+                    ),
+                  ),
+                ),
+            ],
             if (widget.canEdit)
               Padding(
                 padding: const EdgeInsets.only(top: JySpace.xl),

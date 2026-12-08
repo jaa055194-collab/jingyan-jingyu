@@ -16,6 +16,7 @@ import 'model_runtime.dart';
 import 'openai_chat_adapter.dart';
 import 'openai_image_adapter.dart';
 import 'local_model_routes.dart';
+import 'model_access_routes.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -106,6 +107,13 @@ class ModelsModule extends HostModule {
         db: db,
         clock: clock,
         accounts: accounts,
+        audit: _audit,
+      );
+      mountModelAccessRoutes(
+        router,
+        db: db,
+        clock: clock,
+        accounts: _ModelAccessAccounts(accounts),
         audit: _audit,
       );
       final imageAttachments = attachments;
@@ -304,4 +312,19 @@ class ModelsModule extends HostModule {
     if (result.isOk) await _record(request, 'provider.delete', id);
     return HostResponse.fromResult(result);
   }
+}
+
+/// Keeps the new M05 route file within module boundaries while preserving the
+/// same live-bearer recheck used by existing model configuration routes.
+final class _ModelAccessAccounts implements ModelAccessAccounts {
+  _ModelAccessAccounts(this._accounts);
+
+  final AccountsDomain _accounts;
+
+  @override
+  Future<Result<void>> scope(String bearer) async =>
+      (await _accounts.scope(bearer)).map((_) {});
+
+  @override
+  Future<Principal?> authenticate(String bearer) => _accounts.authenticate(bearer);
 }

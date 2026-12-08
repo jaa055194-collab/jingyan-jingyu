@@ -308,6 +308,7 @@ void main() {
 
     expect(find.byKey(const Key('voice-wb-expiry-hint')), findsOneWidget);
     expect(find.textContaining('厂商到期/保活策略未知'), findsWidgets);
+    expect(find.textContaining('不做上传克隆'), findsWidgets);
 
     expect(find.byKey(const Key('voice-wb-history-1')), findsOneWidget);
     expect(find.byKey(const Key('voice-wb-history-2')), findsOneWidget);
@@ -440,6 +441,45 @@ void main() {
     expect(played.length, 1);
     expect(played.single.$1, const [0xFF, 0xFB, 0x90, 0x64, 0x00, 0x00]);
     expect(played.single.$2, 'audio/mpeg');
+  });
+
+  testWidgets('a refused playback start is shown as a failure, not delivered', (
+    tester,
+  ) async {
+    final api = _FakeWorkbenchApi(profile: _profile());
+    await pumpScreen(
+      tester,
+      api: api,
+      playback: (bytes, mime) async {
+        throw StateError('playback not started');
+      },
+    );
+
+    await tester.tap(find.byKey(const Key('voice-wb-preview-current')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('voice-wb-play-current')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('播放未开始'), findsOneWidget);
+    expect(find.textContaining('已把预览音频交给播放通道'), findsNothing);
+    expect(find.byKey(const Key('voice-wb-current-summary')), findsOneWidget);
+  });
+
+  testWidgets('without playback support the action is disabled and honest', (
+    tester,
+  ) async {
+    final api = _FakeWorkbenchApi(profile: _profile());
+    await pumpScreen(tester, api: api);
+
+    await tester.tap(find.byKey(const Key('voice-wb-preview-current')));
+    await tester.pumpAndSettle();
+
+    final play = tester.widget<OutlinedButton>(
+      find.byKey(const Key('voice-wb-play-current')),
+    );
+    expect(play.onPressed, isNull);
+    expect(find.text('不可试听（仅摘要）'), findsOneWidget);
+    expect(find.byKey(const Key('voice-wb-current-summary')), findsOneWidget);
   });
 
   testWidgets(

@@ -17,4 +17,48 @@ CREATE TABLE brain_liveness_settings (
   PRIMARY KEY(owner_id, ai_profile_id)
 );
 '''),
+  Migration(614, 'persisted three-layer meme library and AI proposal inbox', '''
+CREATE TABLE brain_memes (
+  id TEXT NOT NULL PRIMARY KEY,
+  layer TEXT NOT NULL CHECK(layer IN ('circle','personal')),
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  ai_profile_id TEXT REFERENCES ai_profile(id),
+  reply TEXT NOT NULL CHECK(length(reply) BETWEEN 1 AND 120),
+  regex_triggers TEXT NOT NULL CHECK(json_valid(regex_triggers)),
+  keywords TEXT NOT NULL CHECK(json_valid(keywords)),
+  occasion TEXT CHECK(occasion IS NULL OR occasion IN ('group','private')),
+  relationship TEXT,
+  expires_at TEXT,
+  source TEXT NOT NULL CHECK(source IN ('user','ai_approved')),
+  created_at TEXT NOT NULL,
+  CHECK(
+    (layer='circle' AND ai_profile_id IS NULL) OR
+    (layer='personal' AND ai_profile_id IS NOT NULL)
+  )
+);
+CREATE INDEX brain_memes_owner_ai
+  ON brain_memes(owner_id, ai_profile_id, layer);
+
+CREATE TABLE brain_meme_proposals (
+  id TEXT NOT NULL PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  ai_profile_id TEXT NOT NULL REFERENCES ai_profile(id),
+  suggested_reply TEXT NOT NULL CHECK(length(suggested_reply) BETWEEN 1 AND 120),
+  regex_triggers TEXT NOT NULL CHECK(json_valid(regex_triggers)),
+  keywords TEXT NOT NULL CHECK(json_valid(keywords)),
+  occasion TEXT CHECK(occasion IS NULL OR occasion IN ('group','private')),
+  relationship TEXT,
+  expires_at TEXT,
+  reason TEXT,
+  status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  CHECK(
+    (status='pending' AND decided_at IS NULL) OR
+    (status IN ('approved','rejected') AND decided_at IS NOT NULL)
+  )
+);
+CREATE INDEX brain_meme_proposals_owner_ai
+  ON brain_meme_proposals(owner_id, ai_profile_id, status);
+'''),
 ];
