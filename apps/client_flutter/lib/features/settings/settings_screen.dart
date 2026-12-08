@@ -10,21 +10,27 @@ import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/goals_api.dart';
 import '../../net/lifecycle_api.dart';
+import '../../net/meme_api.dart';
+import '../../net/model_access_api.dart';
 import '../../net/own_ai_api.dart';
+import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_rule_greeting_api.dart';
 import '../../net/time_capsules_api.dart';
 import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import '../capsules/time_capsules_screen.dart';
+import '../brain/meme_library_screen.dart';
 import '../companion/companion_home_screen.dart';
 import '../creative/creative_screen.dart';
 import '../goals/goals_screen.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
+import '../model_center/model_access_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
 import '../profile/profile_avatar.dart';
+import '../voice/voice_workbench_launcher.dart';
 import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
@@ -141,6 +147,57 @@ class SettingsScreen extends StatelessWidget {
                     goalsApi.setArchived(goalId, archived: archived),
           checkIn: goalsApi?.checkIn,
           undoCheck: goalsApi?.undoCheck,
+        ),
+      ),
+    );
+  }
+
+  /// Opens the FR-47 three-layer meme library. The screen owns its honest
+  /// unbound state; AI profiles are resolved only for the selected owner.
+  void _openMemeLibrary(BuildContext context) {
+    final shell = model;
+    final runtime = shell is ClientRuntime ? shell : null;
+    final connection = runtime?.connection;
+    final owner = shell.connectedAccountId;
+    final sessionBound = shell.authenticated && !shell.locked;
+    final canRead = sessionBound && connection != null && owner != null;
+    final api = canRead ? MemeLibraryApi(connection) : null;
+    final ownAi = canRead ? OwnAiApi(connection) : null;
+    final direct = canRead ? OwnerAiDirectApi(connection) : null;
+    Future<List<MemeAiProfile>> loadProfiles() async {
+      final localOwnAi = ownAi;
+      final localDirect = direct;
+      if (localOwnAi == null || localDirect == null || owner == null) {
+        return const <MemeAiProfile>[];
+      }
+      return <MemeAiProfile>[
+        for (final ai in await localOwnAi.list())
+          if (!ai.disabled)
+            MemeAiProfile(
+              id: (await localDirect.registerOrResolve(
+                ai.accountId,
+                expectedOwnerAccountId: owner,
+                retryAuthentication: false,
+              )).profileId,
+              displayName: ai.displayName,
+            ),
+      ];
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MemeLibraryScreen(
+          loadProfiles: api == null ? null : loadProfiles,
+          loadMemes: api?.listMemes,
+          createMeme: api?.createMeme,
+          updateMeme: api?.updateMeme,
+          deleteMeme: api?.deleteMeme,
+          loadProposals: api?.listProposals,
+          decideProposal: api?.decideProposal,
+          sessionContext: runtime == null
+              ? null
+              : () => runtime.ownAiSessionContext,
+          sessionChanges: sessionBound ? runtime : null,
         ),
       ),
     );
@@ -619,6 +676,71 @@ class SettingsScreen extends StatelessWidget {
                     ? () => _openGreetingStop(context)
                     : null,
               ),
+            const JySectionHeader(title: 'AI 与语音'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('settings-open-model-access'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.hub_outlined),
+                  title: const Text('模型接入'),
+                  subtitle: const Text('Provider、绑定矩阵、文本 fallback 与用量预算；未接线能力如实标注'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final runtime = model;
+                    final connection =
+                        runtime is ClientRuntime &&
+                            runtime.authenticated &&
+                            !runtime.locked
+                        ? runtime.connection
+                        : null;
+                    if (connection == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('连接宿主并解锁后才能管理模型接入。')),
+                      );
+                      return;
+                    }
+                    final owner = model.connectedAccountId;
+                    final session = model.ownAiSessionContext;
+                    bool isCurrent() =>
+                        model.authenticated &&
+                        !model.locked &&
+                        model.connectedAccountId == owner &&
+                        model.ownAiSessionContext == session;
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ModelAccessScreen(
+                          api: ModelAccessApi(connection),
+                          isSessionCurrent: isCurrent,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                VoiceWorkbenchSettingsEntry(model: model),
+                ListTile(
+                  key: const Key('open-meme-library'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(
+                    icon: Icons.emoji_emotions_outlined,
+                  ),
+                  title: const Text('梗库'),
+                  subtitle: const Text('通用只读；圈内共享；个人梗与 AI 提议'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: model.authenticated && !model.locked
+                      ? () => _openMemeLibrary(context)
+                      : null,
+                ),
+              ],
+            ),
             const JySectionHeader(title: '创作与陪伴'),
             JyGroup(
               children: [

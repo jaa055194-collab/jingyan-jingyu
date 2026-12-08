@@ -24,6 +24,12 @@ Future<void> pumpGroupAiPage(
   bool canEdit = true,
   GroupAiSettingsLoader? loadSettings,
   GroupAiSettingsSaver? saveSettings,
+  Future<bool> Function(String accountId)? readMuted,
+  Future<GroupAiMutationResult> Function(
+    String accountId, {
+    required bool muted,
+  })?
+  setMuted,
   bool Function()? sessionCurrent,
   Listenable? sessionChanges,
 }) async {
@@ -38,6 +44,8 @@ Future<void> pumpGroupAiPage(
         canEdit: canEdit,
         loadSettings: loadSettings,
         saveSettings: saveSettings,
+        readMuted: readMuted,
+        setMuted: setMuted,
         sessionCurrent: sessionCurrent,
         sessionChanges: sessionChanges,
       ),
@@ -258,5 +266,34 @@ void main() {
     await tapVisible(tester, find.byKey(const Key('group-ai-save')));
     expect(savedBaseline, isNull);
     expect(find.byKey(const Key('group-ai-save-success')), findsOneWidget);
+  });
+
+  testWidgets('owner reads and sets one explicit AI mute with host readback', (
+    tester,
+  ) async {
+    final writes = <String>[];
+    await pumpGroupAiPage(
+      tester,
+      loadSettings: () async => GroupAiSettingsLoaded(groupAiSettings()),
+      saveSettings: ({required baseline, required draft}) async =>
+          GroupAiSettingsSaved(groupAiSettings()),
+      readMuted: (accountId) async {
+        expect(accountId, 'ai-a');
+        return true;
+      },
+      setMuted: (accountId, {required muted}) async {
+        writes.add('$accountId:${muted ? 'mute' : 'unmute'}');
+        return const GroupAiMutationAccepted();
+      },
+    );
+    await tester.enterText(
+      find.byKey(const Key('group-ai-mute-account-id')),
+      'ai-a',
+    );
+    await tapVisible(tester, find.byKey(const Key('group-ai-mute-read')));
+    expect(find.text('宿主状态：已静音'), findsOneWidget);
+    await tapVisible(tester, find.byKey(const Key('group-ai-mute-clear')));
+    expect(writes, ['ai-a:unmute']);
+    expect(find.text('宿主已接受：取消静音'), findsOneWidget);
   });
 }

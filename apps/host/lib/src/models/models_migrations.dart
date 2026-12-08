@@ -1,6 +1,7 @@
 import '../storage/migrations.dart';
 import 'image_generation_migration.dart';
 import 'local_model_config_migration.dart';
+import 'model_access_migration.dart';
 import 'model_binding_params_migration.dart';
 
 /// M05 starts at 500 per the models specification. Registration is explicit.
@@ -25,4 +26,5 @@ CREATE TABLE providers (
   imageGenerationMigration,
   imageGenerationFriendGrantsMigration,
   imageGenerationSceneMigration,
+  modelAccessMigration,
 ];

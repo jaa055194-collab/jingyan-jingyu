@@ -186,6 +186,18 @@ void mountGroupAiRoutes(
     return HostResponse.fromResult(result);
   });
 
+  router.get(Routes.groupAiMute, (request) async {
+    final actor = await actorId(request);
+    if (actor == null) return unauthenticated();
+    final group = conversationId(request);
+    final ai = targetId(request);
+    if (group == null || ai == null || request.body != null) return invalid();
+    return HostResponse.fromResult(
+      await policy(actor).getMuted(ai, group),
+      (muted) => {'muted': muted},
+    );
+  });
+
   router.put(Routes.groupAiMute, (request) async {
     final actor = await actorId(request);
     if (actor == null) return unauthenticated();
