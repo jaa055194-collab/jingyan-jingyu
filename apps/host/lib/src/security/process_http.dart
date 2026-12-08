@@ -251,6 +251,20 @@ final class ProcessHttpTransport {
       }
       final value = jsonDecode(text);
       if (value is! Map<String, dynamic>) throw const FormatException();
+      return decodeEnvelope(value, maxResponseBytes: maxResponseBytes);
+    } catch (_) {
+      return err(FailureCode.unavailable, '出站进程协议无效');
+    }
+  }
+
+  /// Validates one buffered worker envelope. Shared by the buffered path and by
+  /// a streaming child that does not implement the frame protocol, so both
+  /// accept exactly the same worker output and reject exactly the same bytes.
+  static Result<GuardedResponse> decodeEnvelope(
+    Map<String, dynamic> value, {
+    required int maxResponseBytes,
+  }) {
+    try {
       if (value['ok'] == false &&
           value.length == 2 &&
           (value['code'] == 'forbidden' || value['code'] == 'unavailable')) {
@@ -411,6 +425,14 @@ final class _StreamingChild {
       _fail();
       return;
     }
+    // A worker that does not implement the frame protocol (an older deployment
+    // or a fixture worker) answers a streaming request with the buffered
+    // envelope. It is validated exactly like the buffered path and exposed as
+    // one bounded body chunk, so the caller still sees head-then-body.
+    if (!_head.isCompleted && frame.containsKey('ok')) {
+      _onLegacyEnvelope(frame);
+      return;
+    }
     switch (frame['t']) {
       case 'head':
         _onHead(frame);
@@ -423,6 +445,35 @@ final class _StreamingChild {
       default:
         _fail();
     }
+  }
+
+  void _onLegacyEnvelope(Map<String, dynamic> frame) {
+    final decoded = ProcessHttpTransport.decodeEnvelope(
+      frame,
+      maxResponseBytes: maxResponseBytes,
+    );
+    _terminal = true;
+    _deadline?.cancel();
+    unawaited(_closeBody());
+    // Reported after the reap, like every other pre-head terminal state.
+    unawaited(
+      _shutdown(force: false).then((_) {
+        if (decoded case Err<GuardedResponse>(:final failure)) {
+          _completeHead(Err(failure));
+        } else {
+          final value = decoded.value;
+          _completeHead(
+            Ok(
+              GuardedStreamResponse(
+                statusCode: value.statusCode,
+                headers: value.headers,
+                body: Stream<List<int>>.value(value.body),
+              ),
+            ),
+          );
+        }
+      }),
+    );
   }
 
   void _onHead(Map<String, dynamic> frame) {
@@ -501,27 +552,41 @@ final class _StreamingChild {
     }
     _terminal = true;
     _deadline?.cancel();
-    _head.complete(
-      err(
-        code == 'forbidden' ? FailureCode.forbidden : FailureCode.unavailable,
-        '出站请求被拒绝或失败',
+    unawaited(_closeBody());
+    // The caller must never observe a released capacity slot that the child
+    // still occupies, so a pre-head failure is reported after the reap.
+    unawaited(
+      _shutdown(force: true).then(
+        (_) => _completeHead(
+          err(
+            code == 'forbidden'
+                ? FailureCode.forbidden
+                : FailureCode.unavailable,
+            '出站请求被拒绝或失败',
+          ),
+        ),
       ),
     );
-    unawaited(_closeBody());
-    unawaited(_shutdown(force: true));
   }
 
   void _fail() {
     if (_terminal) return;
     _terminal = true;
     _deadline?.cancel();
-    if (!_head.isCompleted) {
-      _head.complete(err(FailureCode.unavailable, '出站进程请求失败或超时'));
-    } else {
+    if (_head.isCompleted) {
       _addBodyError();
+      unawaited(_closeBody());
+      unawaited(_shutdown(force: true));
+      return;
     }
     unawaited(_closeBody());
-    unawaited(_shutdown(force: true));
+    unawaited(
+      _shutdown(force: true).then(
+        (_) => _completeHead(
+          err(FailureCode.unavailable, '出站进程请求失败或超时'),
+        ),
+      ),
+    );
   }
 
   void _onExit() {
@@ -529,13 +594,22 @@ final class _StreamingChild {
     if (_terminal) return;
     _terminal = true;
     _deadline?.cancel();
-    if (!_head.isCompleted) {
-      _head.complete(err(FailureCode.unavailable, '出站进程请求失败'));
-    } else {
+    if (_head.isCompleted) {
       _addBodyError();
+      unawaited(_closeBody());
+      unawaited(_shutdown(force: false));
+      return;
     }
     unawaited(_closeBody());
-    unawaited(_shutdown(force: false));
+    unawaited(
+      _shutdown(force: false).then(
+        (_) => _completeHead(err(FailureCode.unavailable, '出站进程请求失败')),
+      ),
+    );
+  }
+
+  void _completeHead(Result<GuardedStreamResponse> value) {
+    if (!_head.isCompleted) _head.complete(value);
   }
 
   void _addBodyError() {

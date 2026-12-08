@@ -667,7 +667,7 @@ Future<void> main(List<String> args) async {
       .writeAsStringSync(jsonEncode(turns));
   if (req['method'] != 'POST' ||
       payload['model'] != 'auto' ||
-      payload['stream'] != false) {
+      payload['stream'] is! bool) {
     stdout.writeln('{"ok":false,"code":"unavailable"}');
     return;
   }

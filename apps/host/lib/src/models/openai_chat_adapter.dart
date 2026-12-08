@@ -192,73 +192,79 @@ final class OpenAiCompatibleChatAdapter {
       }
       if (response.statusCode != 200) return _unavailable();
 
-      final payload = jsonDecode(utf8.decode(response.body));
-      if (payload is! Map<String, dynamic>) return _unavailable();
-      final choices = payload['choices'];
-      final usage = payload['usage'];
-      if (choices is! List || choices.isEmpty || usage is! Map) {
-        return _unavailable();
-      }
-      final choice = choices.first;
-      if (choice is! Map) return _unavailable();
-      final message = choice['message'];
-      if (message is! Map || message['role'] != 'assistant') {
-        return _unavailable();
-      }
-      final text = message['content'];
-      final input = usage['prompt_tokens'];
-      final output = usage['completion_tokens'];
-      final total = usage['total_tokens'];
-      if (text is! String ||
-          input is! int ||
-          input < 0 ||
-          output is! int ||
-          output < 0 ||
-          total is! int ||
-          total < 0) {
-        return _unavailable();
-      }
-      // BigInt prevents native integer overflow from validating a false total.
-      if (BigInt.from(input) + BigInt.from(output) != BigInt.from(total)) {
-        return _unavailable();
-      }
-      if (text.trim().isEmpty) {
-        // Non-text outputs and malformed envelopes are not blank text replies.
-        final toolCalls = message['tool_calls'];
-        final finishReason = choice['finish_reason'];
-        if ((toolCalls != null &&
-                (toolCalls is! List || toolCalls.isNotEmpty)) ||
-            message['function_call'] != null ||
-            message['audio'] != null ||
-            (finishReason != null &&
-                (finishReason is! String ||
-                    finishReason.isEmpty ||
-                    finishReason.trim() != finishReason ||
-                    finishReason == 'tool_calls' ||
-                    finishReason == 'function_call'))) {
-          return _unavailable();
-        }
-        return Ok(
-          BlankChatReply._(
-            inputTokens: input,
-            outputTokens: output,
-            totalTokens: total,
-          ),
-        );
-      }
-      return Ok(
-        ChatCompletion(
-          text: text,
-          inputTokens: input,
-          outputTokens: output,
-          totalTokens: total,
-        ),
-      );
+      return _parseCompletion(jsonDecode(utf8.decode(response.body)));
     } catch (_) {
       // Exceptions, JSON fragments, URLs, and upstream error bodies may contain
       // credentials or prompts. Never interpolate or retain them in a Failure.
       return _unavailable();
     }
+  }
+
+  /// Shared completion/usage validation. The buffered path, the streamed path
+  /// and the non-SSE fallback of a provider that ignored `stream: true` all go
+  /// through this one implementation, so blank text, tool calls, finish reason
+  /// and usage rules can never drift apart.
+  Result<MeteredChatResponse> _parseCompletion(Object? payload) {
+    if (payload is! Map<String, dynamic>) return _unavailable();
+    final choices = payload['choices'];
+    final usage = payload['usage'];
+    if (choices is! List || choices.isEmpty || usage is! Map) {
+      return _unavailable();
+    }
+    final choice = choices.first;
+    if (choice is! Map) return _unavailable();
+    final message = choice['message'];
+    if (message is! Map || message['role'] != 'assistant') {
+      return _unavailable();
+    }
+    final text = message['content'];
+    final input = usage['prompt_tokens'];
+    final output = usage['completion_tokens'];
+    final total = usage['total_tokens'];
+    if (text is! String ||
+        input is! int ||
+        input < 0 ||
+        output is! int ||
+        output < 0 ||
+        total is! int ||
+        total < 0) {
+      return _unavailable();
+    }
+    // BigInt prevents native integer overflow from validating a false total.
+    if (BigInt.from(input) + BigInt.from(output) != BigInt.from(total)) {
+      return _unavailable();
+    }
+    if (text.trim().isEmpty) {
+      // Non-text outputs and malformed envelopes are not blank text replies.
+      final toolCalls = message['tool_calls'];
+      final finishReason = choice['finish_reason'];
+      if ((toolCalls != null && (toolCalls is! List || toolCalls.isNotEmpty)) ||
+          message['function_call'] != null ||
+          message['audio'] != null ||
+          (finishReason != null &&
+              (finishReason is! String ||
+                  finishReason.isEmpty ||
+                  finishReason.trim() != finishReason ||
+                  finishReason == 'tool_calls' ||
+                  finishReason == 'function_call'))) {
+        return _unavailable();
+      }
+      return Ok(
+        BlankChatReply._(
+          inputTokens: input,
+          outputTokens: output,
+          totalTokens: total,
+        ),
+      );
+    }
+    return Ok(
+      ChatCompletion(
+        text: text,
+        inputTokens: input,
+        outputTokens: output,
+        totalTokens: total,
+      ),
+    );
   }
 
   /// Streaming sibling of [chatWithUsage] with the same validation contract.
@@ -274,6 +280,11 @@ final class OpenAiCompatibleChatAdapter {
   ///
   /// When no streaming transport is injected the buffered path stays
   /// authoritative and the final text is delivered as one delta.
+  ///
+  /// A provider (or worker) that ignores `stream: true` and answers HTTP 200
+  /// with one complete non-SSE JSON completion is tolerated: the bounded body
+  /// is parsed by the same [_parseCompletion] rules and the validated text is
+  /// delivered as a single final delta, without a `stream_options` retry.
   Future<Result<MeteredChatResponse>> streamChat({
     required Uri baseUrl,
     required String apiKey,
@@ -403,7 +414,11 @@ final class OpenAiCompatibleChatAdapter {
     var aborted = false;
     var rawBytes = 0;
     var skipLeadingLf = false;
+    // 0 = still sniffing the body shape, 1 = SSE frames, 2 = a provider that
+    // ignored `stream: true` and answered with one complete JSON completion.
+    var mode = 0;
     final line = <int>[];
+    final buffered = <int>[];
     void abort() {
       aborted = true;
       if (!finished.isCompleted) finished.complete();
@@ -420,6 +435,30 @@ final class OpenAiCompatibleChatAdapter {
       reader.addLine(utf8.decode(bytes));
     }
 
+    void feedSse(List<int> chunk) {
+      for (final unit in chunk) {
+        if (skipLeadingLf) {
+          skipLeadingLf = false;
+          if (unit == 0x0a) continue;
+        }
+        if (unit == 0x0d || unit == 0x0a) {
+          if (unit == 0x0d) skipLeadingLf = true;
+          try {
+            emitLine();
+          } catch (_) {
+            abort();
+            return;
+          }
+          continue;
+        }
+        line.add(unit);
+        if (line.length > _SseReader.maxLineBytes) {
+          abort();
+          return;
+        }
+      }
+    }
+
     final subscription = response.body.listen(
       (chunk) {
         if (finished.isCompleted) return;
@@ -428,36 +467,44 @@ final class OpenAiCompatibleChatAdapter {
           abort();
           return;
         }
-        for (final unit in chunk) {
-          if (skipLeadingLf) {
-            skipLeadingLf = false;
-            if (unit == 0x0a) continue;
+        if (mode == 0) {
+          // The first non-whitespace byte decides the body shape. A JSON
+          // document cannot be an SSE frame, and an SSE stream never starts
+          // with `{` or `[`, so real streaming behaviour is unchanged.
+          var index = 0;
+          while (index < chunk.length &&
+              (chunk[index] == 0x20 ||
+                  chunk[index] == 0x09 ||
+                  chunk[index] == 0x0a ||
+                  chunk[index] == 0x0d)) {
+            index++;
           }
-          if (unit == 0x0d || unit == 0x0a) {
-            if (unit == 0x0d) skipLeadingLf = true;
-            try {
-              emitLine();
-            } catch (_) {
-              abort();
-              return;
-            }
-            continue;
-          }
-          line.add(unit);
-          if (line.length > _SseReader.maxLineBytes) {
-            abort();
+          if (index == chunk.length) return;
+          if (chunk[index] == 0x7b || chunk[index] == 0x5b) {
+            mode = 2;
+            buffered.addAll(chunk);
             return;
           }
+          mode = 1;
+          feedSse(chunk);
+          return;
         }
+        if (mode == 2) {
+          buffered.addAll(chunk);
+          return;
+        }
+        feedSse(chunk);
       },
       onError: (Object _) => abort(),
       onDone: () {
         if (finished.isCompleted) return;
-        try {
-          if (line.isNotEmpty) emitLine();
-        } catch (_) {
-          abort();
-          return;
+        if (mode != 2) {
+          try {
+            if (line.isNotEmpty) emitLine();
+          } catch (_) {
+            abort();
+            return;
+          }
         }
         if (!finished.isCompleted) finished.complete();
       },
@@ -474,7 +521,31 @@ final class OpenAiCompatibleChatAdapter {
       await subscription.cancel();
     }
     if (aborted) return _StreamOutcome(_unavailable());
+    if (mode == 2) {
+      // No retry: a provider that ignored `stream_options` answered here.
+      return _StreamOutcome(_bufferedCompletion(buffered, onDelta));
+    }
     return _StreamOutcome(reader.finish());
+  }
+
+  /// A provider that ignored `stream: true` answered with one complete JSON
+  /// completion. It is validated by exactly the buffered rules and the
+  /// validated text is delivered as a single final delta.
+  Result<MeteredChatResponse> _bufferedCompletion(
+    List<int> bytes,
+    void Function(String delta) onDelta,
+  ) {
+    try {
+      final result = _parseCompletion(jsonDecode(utf8.decode(bytes)));
+      if (result case Ok<MeteredChatResponse>(:final value)) {
+        if (value is ChatCompletion) onDelta(value.text);
+      }
+      return result;
+    } catch (_) {
+      // Exceptions, JSON fragments, URLs, and upstream error bodies may contain
+      // credentials or prompts. Never interpolate or retain them in a Failure.
+      return _unavailable();
+    }
   }
 
   static Future<void> _discard(Stream<List<int>> body) async {

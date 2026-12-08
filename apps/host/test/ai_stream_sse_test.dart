@@ -599,4 +599,125 @@ void main() {
     expect((result.value as ChatCompletion).text, 'buffered');
     expect(deltas, ['buffered']);
   });
+
+  group('a provider that ignores stream:true', () {
+    String completion({
+      Object? content = 'ordinary',
+      Object? usage = const {
+        'prompt_tokens': 7,
+        'completion_tokens': 3,
+        'total_tokens': 10,
+      },
+      Object? toolCalls,
+      Object? finishReason,
+    }) => jsonEncode({
+      'id': 'provider-private-id',
+      'choices': [
+        {
+          'message': {
+            'role': 'assistant',
+            'content': content,
+            'tool_calls': ?toolCalls,
+          },
+          'finish_reason': ?finishReason,
+        },
+      ],
+      'usage': ?usage,
+    });
+
+    test('answers 200 JSON as one final delta without retrying', () async {
+      requests.reply = () async => Ok(
+        sseResponse(
+          bytes([completion()]),
+          headers: const {
+            'content-type': ['application/json'],
+          },
+        ),
+      );
+      final result = await stream();
+      expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+      final value = result.value as ChatCompletion;
+      expect(value.text, 'ordinary');
+      expect(value.inputTokens, 7);
+      expect(value.outputTokens, 3);
+      expect(value.totalTokens, 10);
+      // One validated delta, never an incremental preview of a buffered reply.
+      expect(deltas, ['ordinary']);
+      // A JSON answer is a complete reply: no stream_options retry loop.
+      expect(requests.count, 1);
+      expect(requests.bodies.single['stream'], isTrue);
+    });
+
+    test('resolves a JSON body split across chunks', () async {
+      final raw = utf8.encode('  \n${completion(content: '你😀好')}');
+      final marker = raw.indexOf(utf8.encode('😀')[0]);
+      requests.reply = () async => Ok(
+        sseResponse([
+          raw.sublist(0, marker + 1),
+          raw.sublist(marker + 1, raw.length - 3),
+          raw.sublist(raw.length - 3),
+        ]),
+      );
+      final result = await stream();
+      expect((result.value as ChatCompletion).text, '你😀好');
+      expect(deltas, ['你😀好']);
+      expect(requests.count, 1);
+    });
+
+    test('keeps the buffered validation rules for blank and tool output', () async {
+      for (final body in <String>[
+        completion(usage: null),
+        completion(usage: const {'prompt_tokens': 7, 'completion_tokens': 3}),
+        completion(
+          usage: const {
+            'prompt_tokens': 7,
+            'completion_tokens': 3,
+            'total_tokens': 11,
+          },
+        ),
+        completion(content: '', toolCalls: [
+          {'function': {'name': 'x'}},
+        ]),
+        completion(content: '', finishReason: 'tool_calls'),
+        completion(content: 7),
+        '{"error":"provider-private-id"}',
+        '[]',
+        'not json at all',
+        '',
+      ]) {
+        requests.reply = () async => Ok(sseResponse(bytes([body])));
+        safe(await stream(), FailureCode.modelUnavailable);
+        expect(deltas, isEmpty, reason: body);
+        expect(requests.count, 1);
+        requests.count = 0;
+      }
+    });
+
+    test('a blank JSON reply conveys usage only and emits no delta', () async {
+      requests.reply = () async => Ok(
+        sseResponse(bytes([completion(content: '', finishReason: 'stop')])),
+      );
+      final result = await stream();
+      expect(result.isOk, isTrue);
+      expect(result.value, isA<BlankChatReply>());
+      expect(result.value.totalTokens, 10);
+      expect(deltas, isEmpty);
+    });
+
+    test('real SSE bodies keep streaming incrementally', () async {
+      requests.reply = () async => Ok(
+        sseResponse(
+          bytes([
+            textChunk('one '),
+            textChunk('two', finishReason: 'stop'),
+            frame(usageChunk()),
+            'data: [DONE]\n\n',
+          ]),
+        ),
+      );
+      final result = await stream();
+      expect((result.value as ChatCompletion).text, 'one two');
+      expect(deltas, ['one ', 'two']);
+    });
+  });
 }

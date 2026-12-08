@@ -19,6 +19,8 @@ import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 const _owner = 'optout-owner';
 const _ai = 'optout-ai';
 const _profile = 'optout-profile';
@@ -175,6 +177,7 @@ VALUES(?,?,?,?,?)''',
           },
         );
         expect(accepted['duplicate'], false);
+        await waitForDispatchIdle(host);
       }
 
       // 先发送禁采文本，再发送阳性对照（证明 observer 确实跑过）。

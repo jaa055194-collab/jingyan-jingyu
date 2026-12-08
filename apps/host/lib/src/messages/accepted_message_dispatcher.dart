@@ -203,6 +203,33 @@ ON CONFLICT(conversation_id,sender_id,client_msg_id) DO NOTHING
 
   String _nowIso() => _clock.now().toUtc().toIso8601String();
 
+  /// Completes when every promoted accepted-message job has been dispatched.
+  ///
+  /// The HTTP send path deliberately returns before the fanout runs, so
+  /// integration tests that assert the post-send state must wait for the queue
+  /// to drain instead of assuming the old synchronous ordering. Production
+  /// code must not depend on this helper.
+  Future<void> waitForIdle({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        final rows = await _database.query(
+          "SELECT 1 FROM accepted_message_jobs WHERE state='ready' LIMIT 1",
+        );
+        if (rows.isEmpty) return;
+      } catch (_) {
+        // No queue table: nothing can be pending.
+        return;
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+    throw TimeoutException(
+      'Accepted-message dispatch queue did not become idle',
+    );
+  }
+
   void _signal() {
     final wake = _wake;
     if (!wake.isCompleted) wake.complete();

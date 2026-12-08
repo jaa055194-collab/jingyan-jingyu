@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/messages/accepted_message_dispatcher.dart';
 import 'package:jingyu_host/src/models/model_runtime.dart';
 import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
@@ -48,20 +49,28 @@ void main() {
     String clientId,
     String text, {
     bool mention = false,
-  }) async => json(
-    await call(
-      'POST',
-      Routes.messages.replaceFirst('{conversationId}', conversation),
-      body: {
-        'clientMsgId': clientId,
-        'kind': 'text',
-        'body': {
-          'text': text,
-          if (mention) 'mentionAccountIds': [aiAccount],
+  }) async {
+    final accepted = json(
+      await call(
+        'POST',
+        Routes.messages.replaceFirst('{conversationId}', conversation),
+        body: {
+          'clientMsgId': clientId,
+          'kind': 'text',
+          'body': {
+            'text': text,
+            if (mention) 'mentionAccountIds': [aiAccount],
+          },
         },
-      },
-    ),
-  );
+      ),
+    );
+    // The host intentionally acknowledges before the accepted-message fanout
+    // runs; this integration test asserts the post-dispatch state.
+    await host.registry.services
+        .get<AcceptedMessageDispatcher>()
+        .waitForIdle();
+    return accepted;
+  }
 
   Future<List<Map<String, Object?>>> sync(String conversation) async {
     final page = json(

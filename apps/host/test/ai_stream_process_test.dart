@@ -274,6 +274,70 @@ Future<void> main() async {
     expect(relayed, isEmpty);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+  test('a worker that answers with the buffered envelope still relays', () async {
+    final completion = jsonEncode({
+      'choices': [
+        {
+          'message': {'role': 'assistant', 'content': 'ordinary'},
+        },
+      ],
+      'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10},
+    });
+    final path = await script('''
+import 'dart:convert';
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  final request = jsonDecode(await utf8.decoder.bind(stdin).join()) as Map;
+  if (request['method'] != 'POST' || !args.contains('--stream')) {
+    exitCode = 1;
+    return;
+  }
+  stdout.writeln(jsonEncode({
+    'ok': true,
+    'statusCode': 200,
+    'headers': {'content-type': ['application/json']},
+    'body': base64Encode(utf8.encode(${jsonEncode(completion)})),
+  }));
+}
+''');
+    final result = await transport(path).streamRequest(
+      'POST',
+      Uri.parse('https://api.example/v1/chat/completions'),
+      body: utf8.encode('{"stream":true}'),
+    );
+    expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+    expect(result.value.statusCode, 200);
+    expect(result.value.headers['content-type'], ['application/json']);
+    expect(utf8.decode(await result.value.body.first), completion);
+
+    for (final (envelope, code) in [
+      ('{"ok":false,"code":"unavailable"}', FailureCode.unavailable),
+      ('{"ok":false,"code":"forbidden"}', FailureCode.forbidden),
+      (
+        '{"ok":true,"statusCode":200,"headers":{},"body":"not-base64"}',
+        FailureCode.unavailable,
+      ),
+      (
+        '{"ok":true,"statusCode":99,"headers":{},"body":""}',
+        FailureCode.unavailable,
+      ),
+      (
+        '{"ok":true,"statusCode":200,"headers":{},"extra":"x"}',
+        FailureCode.unavailable,
+      ),
+    ]) {
+      final failing = await script(
+        "import 'dart:io'; Future<void> main() async { await stdin.drain<void>(); stdout.writeln('$envelope'); }",
+      );
+      final rejected = await transport(failing).streamRequest(
+        'GET',
+        Uri.parse('https://api.example'),
+      );
+      safeFailure(rejected);
+      expect(rejected.failureOrNull!.code, code, reason: envelope);
+    }
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   test('the packaged worker streams only under trusted flags', () async {
     final worker = File('bin/http_worker.dart').absolute.path;
     for (final (arguments, expected) in [

@@ -389,4 +389,59 @@ void main() {
     );
     expect(streamCalls, 1);
   });
+
+  test(
+    'a fixture worker that ignores streaming still yields one final delta',
+    () async {
+      await configure();
+      // This child does no networking. It answers the streaming request with
+      // the buffered worker envelope, exactly like an older or fixture worker
+      // that never implemented the frame protocol.
+      final worker = File('${dir.path}/fixture_worker.dart');
+      await worker.writeAsString('''
+import 'dart:convert';
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  final request = jsonDecode(await utf8.decoder.bind(stdin).join()) as Map;
+  final payload = jsonDecode(utf8.decode(base64Decode(request['body'] as String))) as Map;
+  if (request['method'] != 'POST' || payload['model'] != 'chat-model' ||
+      payload['stream'] != true ||
+      Platform.executableArguments.any((arg) => arg.contains('runtime-test-key'))) {
+    exitCode = 1;
+    return;
+  }
+  stdout.writeln(jsonEncode({
+    'ok': true,
+    'statusCode': 200,
+    'headers': {'content-type': ['application/json']},
+    'body': base64Encode(utf8.encode(jsonEncode({
+      'choices': [{'message': {'role': 'assistant', 'content': 'ordinary'}}],
+      'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10},
+    }))),
+  }));
+}
+''');
+      final deltas = <String>[];
+      final result = await stream(
+        'fixture-worker',
+        service: ModelRuntime.withProcess(
+          db: db,
+          cipher: cipher,
+          urlGuard: guard,
+          clock: clock,
+          executable: Platform.resolvedExecutable,
+          workerPath: worker.path,
+        ),
+        onDelta: deltas.add,
+      );
+      expect(result.isOk, isTrue, reason: '${result.failureOrNull}');
+      expect(result.value.text, 'ordinary');
+      expect(result.value.totalTokens, 10);
+      expect(deltas, ['ordinary']);
+      final row = (await db.query('SELECT * FROM usage_ledger')).single;
+      expect(row['source_usage_unknown'], 0);
+      expect(row['total_tokens'], '10');
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

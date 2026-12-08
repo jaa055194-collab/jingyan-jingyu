@@ -24,6 +24,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 // Literal wire path: catches a broken or missing route at the host boundary.
 const _path = '/api/v1/ai-profiles/preference-profile/owner-reply-preferences';
 const _direct = '/api/v1/ai-profiles/preference-profile/direct-conversation';
@@ -801,6 +803,7 @@ class _Fixture {
         'body': {'text': text},
       },
     );
+    await waitForDispatchIdle(host);
   }
 
   ColumnCipher get cipher => host.registry.services.get<ColumnCipher>();
