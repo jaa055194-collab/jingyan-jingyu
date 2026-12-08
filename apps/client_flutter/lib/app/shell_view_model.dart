@@ -166,6 +166,16 @@ abstract class ShellViewModel extends ChangeNotifier {
   Future<void> createGroup(String name);
   Future<void> refreshConversations();
 
+  /// Opens (or creates) the host's direct conversation with friend
+  /// [accountId] and returns its conversation id, or null when the attempt
+  /// went stale (logout, lock or account switch mid-request). Only an
+  /// authenticated, unlocked, online session may open one; every failure
+  /// throws a [DirectChatOpenException] whose message is final user-readable
+  /// copy. The mapped row is appended only when the list does not already
+  /// know it; nothing is fabricated locally. Older view-model doubles cannot
+  /// open direct chats and keep the null default.
+  Future<String?> openDirectConversation(String accountId) async => null;
+
   /// Checks current visibility and consent for this shortcut without sending.
   Future<OwnAiChatEntry> checkOwnAiChatEntry(String aiAccountId) async =>
       OwnAiChatEntry.unavailable;
@@ -423,6 +433,16 @@ enum OwnAiChatEntry {
   notVisible,
   consentChanged,
   cancelled,
+}
+
+/// The user-readable failure of an explicit direct-chat open. The message is
+/// final UI copy produced by the runtime (never transport or host material);
+/// callers display it verbatim and do not rewrap it.
+class DirectChatOpenException implements Exception {
+  const DirectChatOpenException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 enum ShellOwnAiDirectPhase { unknown, loading, ready, uncertain }

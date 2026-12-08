@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../net/friends_api.dart';
 import '../../net/host_connection.dart';
+import '../../app/shell_view_model.dart' show DirectChatOpenException;
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
 
@@ -33,6 +34,7 @@ class ContactsScreen extends StatefulWidget {
     this.requestContext,
     this.requestChanges,
     this.navigationGeneration,
+    this.openDirectChat,
   });
 
   final Future<FriendState> Function(String accountId)? lookupState;
@@ -40,6 +42,12 @@ class ContactsScreen extends StatefulWidget {
   final Future<void> Function(String accountId)? acceptFriend;
   final Future<void> Function(String accountId)? denyFriend;
   final Future<void> Function(String accountId)? requestFriend;
+
+  /// Opens (or creates) the host's direct conversation with a friend and
+  /// returns its conversation id, or null when the attempt went stale. Only
+  /// wired for an authenticated, unlocked, online session; when absent the
+  /// private-chat entries stay disabled and the page explains why.
+  final Future<String?> Function(String accountId)? openDirectChat;
 
   /// Live signed-in identity and session/lock scope (null when unavailable).
   final ({String accountId, Object session})? Function()? requestContext;
@@ -75,6 +83,14 @@ class _ContactsScreenState extends State<ContactsScreen> {
   /// than a failed read. It only picks the panel title.
   bool _friendsActionFailed = false;
   String? _friendActionBusy;
+
+  /// The contact whose direct chat is currently being opened. While set, every
+  /// private-chat entry is disabled so one tap issues exactly one request.
+  String? _directBusy;
+
+  /// The honest failure of the last direct-chat open attempt; cleared by the
+  /// next attempt. Null after a success (the shell navigates to the chat).
+  String? _directMessage;
 
   /// The contact the user explicitly picked. Null means the page follows the
   /// default focus order: first incoming request, then the first friend.
@@ -202,6 +218,56 @@ class _ContactsScreenState extends State<ContactsScreen> {
             : '好友操作失败或结果未知；不会自动重试';
       });
     }
+  }
+
+  /// Opens (or creates) the direct chat with [friend] through the shell's
+  /// callback. Success navigates away via the shell's own selection logic, so
+  /// this only reports the readable failure reasons the runtime produced.
+  Future<void> _openDirect(FriendContact friend) async {
+    final open = widget.openDirectChat;
+    if (open == null || _directBusy != null) return;
+    setState(() {
+      _directBusy = friend.accountId;
+      _directMessage = null;
+    });
+    String? message;
+    try {
+      await open(friend.accountId);
+    } on DirectChatOpenException catch (error) {
+      message = error.message;
+    } on HostRequestException catch (error) {
+      final denied =
+          error.failure.code == FailureCode.forbidden ||
+          error.failure.code == FailureCode.unauthenticated;
+      message = denied
+          ? '未认证或无权限与该好友私聊；不会自动重试'
+          : '私聊打开结果未确认；请刷新会话后重试';
+    } on FormatException {
+      message = '私聊打开响应无效；请刷新会话后重试';
+    } catch (_) {
+      message = '私聊打开结果未确认；请刷新会话后重试';
+    }
+    if (!mounted) return;
+    setState(() {
+      _directBusy = null;
+      _directMessage = message;
+    });
+  }
+
+  /// The trailing private-chat entry for one friend row; non-friends never
+  /// carry one because the host refuses a direct conversation with them.
+  Widget? _directEntry(BuildContext context, FriendContact friend) {
+    if (friend.state != FriendState.friends) return null;
+    final busy =
+        _directBusy != null || _requestActive || _friendActionBusy != null;
+    return IconButton(
+      key: Key('contact-open-direct-${friend.accountId}'),
+      tooltip: '私聊',
+      onPressed: widget.openDirectChat != null && !busy
+          ? () => _openDirect(friend)
+          : null,
+      icon: const Icon(Icons.chat_bubble_outline_rounded),
+    );
   }
 
   Future<void> _reviewRequest() async {
@@ -450,6 +516,19 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     ),
                     const SizedBox(height: JySpace.lg),
                   ],
+                  if (hasList && widget.openDirectChat == null) ...[
+                    _directUnavailableNote(context),
+                    const SizedBox(height: JySpace.sm),
+                  ],
+                  if (_directMessage != null) ...[
+                    _resultStrip(
+                      context,
+                      _directMessage!,
+                      false,
+                      key: const Key('contact-direct-result'),
+                    ),
+                    const SizedBox(height: JySpace.md),
+                  ],
                   _friendsSection(context),
                   if (widget.requestFriend != null)
                     if (widget.requestContext?.call() case final scope?) ...[
@@ -464,6 +543,33 @@ class _ContactsScreenState extends State<ContactsScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  /// Quiet note in the page's own style: why the private-chat entries are
+  /// disabled when the shell did not wire them (offline or unauthenticated).
+  Widget _directUnavailableNote(BuildContext context) {
+    final palette = JyPalette.of(context);
+    return Row(
+      key: const ValueKey('contacts-direct-unavailable'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: ExcludeSemantics(
+            child: Icon(Icons.link_off_rounded, size: 16, color: palette.text3),
+          ),
+        ),
+        const SizedBox(width: JySpace.sm),
+        Expanded(
+          child: Text(
+            '私聊需要已认证且在线的宿主连接；当前无法发起。',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: palette.text2,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -488,6 +594,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
       busy: _friendActionBusy != null || _requestActive,
       canAccept: widget.acceptFriend != null,
       canDeny: widget.denyFriend != null,
+      canDirectChat: widget.openDirectChat != null,
+      directBusy:
+          _directBusy != null || _requestActive || _friendActionBusy != null,
+      onOpenDirectChat: () => _openDirect(friend),
       onAccept: () => _respondFriend(friend, accept: true),
       onDeny: () => _respondFriend(friend, accept: false),
       onToggleDetails: () => setState(() => _detailsOpen = !_detailsOpen),
@@ -616,6 +726,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
         '${friend.accountId} · ${_label(friend.state)}',
         style: text.bodySmall?.copyWith(color: palette.text2),
       ),
+      trailing: _directEntry(context, friend),
       onTap: () => _select(friend),
     );
   }
@@ -906,7 +1017,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
   }
 
-  Widget _resultStrip(BuildContext context, String text, bool ok) {
+  Widget _resultStrip(
+    BuildContext context,
+    String text,
+    bool ok, {
+    Key? key = const Key('contacts-request-result'),
+  }) {
     final palette = JyPalette.of(context);
     return Semantics(
       liveRegion: true,
@@ -933,7 +1049,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
             Expanded(
               child: Text(
                 text,
-                key: const Key('contacts-request-result'),
+                key: key,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: ok ? palette.onSignalSoft : palette.onDangerSoft,
                 ),
@@ -1057,6 +1173,9 @@ class _FocalContact extends StatelessWidget {
     required this.busy,
     required this.canAccept,
     required this.canDeny,
+    required this.canDirectChat,
+    required this.directBusy,
+    required this.onOpenDirectChat,
     required this.onAccept,
     required this.onDeny,
     required this.onToggleDetails,
@@ -1070,6 +1189,14 @@ class _FocalContact extends StatelessWidget {
   final bool busy;
   final bool canAccept;
   final bool canDeny;
+
+  /// Whether the shell wired the private-chat callback (online, authenticated,
+  /// unlocked). When false the primary action is visible but disabled.
+  final bool canDirectChat;
+
+  /// True while a direct-chat open (or another contact action) is in flight.
+  final bool directBusy;
+  final VoidCallback onOpenDirectChat;
   final VoidCallback onAccept;
   final VoidCallback onDeny;
   final VoidCallback onToggleDetails;
@@ -1121,52 +1248,84 @@ class _FocalContact extends StatelessWidget {
       ],
     );
 
-    final actions = _pending
-        ? OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: JySpace.sm,
-            overflowSpacing: JySpace.sm,
-            children: [
-              JyPressable(
-                borderRadius: BorderRadius.circular(JyRadius.md),
-                child: TextButton(
-                  key: Key('friend-deny-${friend.accountId}'),
-                  onPressed: !busy && canDeny ? onDeny : null,
-                  child: const Text('拒绝'),
-                ),
-              ),
-              JyPressable(
-                borderRadius: BorderRadius.circular(JyRadius.md),
-                child: TextButton(
-                  key: Key('friend-accept-${friend.accountId}'),
-                  style: TextButton.styleFrom(
-                    backgroundColor: palette.signalSoft,
-                    foregroundColor: palette.onSignalSoft,
-                  ),
-                  onPressed: !busy && canAccept ? onAccept : null,
-                  child: const Text('接受'),
-                ),
-              ),
-            ],
-          )
-        : Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: JyPressable(
-              borderRadius: BorderRadius.circular(JyRadius.md),
-              child: TextButton.icon(
-                key: const Key('contacts-focus-details'),
-                onPressed: onToggleDetails,
-                icon: Icon(
-                  detailsOpen
-                      ? Icons.expand_less_rounded
-                      : Icons.expand_more_rounded,
-                ),
-                label: Text(
-                  friend.state == FriendState.outgoingPending ? '查看邀请' : '查看详情',
-                ),
-              ),
+    final Widget detailsButton = JyPressable(
+      borderRadius: BorderRadius.circular(JyRadius.md),
+      child: TextButton.icon(
+        key: const Key('contacts-focus-details'),
+        onPressed: onToggleDetails,
+        icon: Icon(
+          detailsOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+        ),
+        label: Text(
+          friend.state == FriendState.outgoingPending ? '查看邀请' : '查看详情',
+        ),
+      ),
+    );
+
+    final Widget actions;
+    if (_pending) {
+      actions = OverflowBar(
+        alignment: MainAxisAlignment.end,
+        spacing: JySpace.sm,
+        overflowSpacing: JySpace.sm,
+        children: [
+          JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: TextButton(
+              key: Key('friend-deny-${friend.accountId}'),
+              onPressed: !busy && canDeny ? onDeny : null,
+              child: const Text('拒绝'),
             ),
-          );
+          ),
+          JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: TextButton(
+              key: Key('friend-accept-${friend.accountId}'),
+              style: TextButton.styleFrom(
+                backgroundColor: palette.signalSoft,
+                foregroundColor: palette.onSignalSoft,
+              ),
+              onPressed: !busy && canAccept ? onAccept : null,
+              child: const Text('接受'),
+            ),
+          ),
+        ],
+      );
+    } else if (friend.state == FriendState.friends) {
+      // The matching next action for a friend: open the direct chat, then
+      // the details. The button stays visible but disabled while the page
+      // cannot honestly open one (offline or unwired callback).
+      actions = OverflowBar(
+        alignment: MainAxisAlignment.start,
+        spacing: JySpace.sm,
+        overflowSpacing: JySpace.sm,
+        children: [
+          JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            child: TextButton.icon(
+              key: const Key('contact-open-direct'),
+              style: canDirectChat && !directBusy
+                  ? TextButton.styleFrom(
+                      backgroundColor: palette.signalSoft,
+                      foregroundColor: palette.onSignalSoft,
+                    )
+                  : null,
+              onPressed: canDirectChat && !directBusy
+                  ? onOpenDirectChat
+                  : null,
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
+              label: const Text('私聊'),
+            ),
+          ),
+          detailsButton,
+        ],
+      );
+    } else {
+      actions = Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: detailsButton,
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
