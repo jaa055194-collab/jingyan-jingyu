@@ -6,12 +6,12 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
 
-/// Strict, typed read-only access to the merged host creative endpoints.
+/// Strict, typed access to the merged host creative endpoints.
 ///
-/// The adapter is bound to one authenticated [HostConnection]; it never accepts
-/// an owner id from callers, never mutates consent or generation state, and
-/// performs no local caching, polling or inference. Existing bounded host 401
-/// renewal is inherited (one replay); transport/parse failures fail safely.
+/// Reports and radio stay read-only. The owner may read and explicitly replace
+/// report-scope/radio authorization (CR-03/REQ-055); this adapter never accepts
+/// an owner id, never starts generation, and performs no local caching, polling
+/// or inference. Transport/parse failures fail safely.
 class CreativeTopicCount {
   const CreativeTopicCount({required this.label, required this.count});
   final String label;
@@ -242,9 +242,71 @@ class CreativeRadioEpisode {
   }
 }
 
+/// Current report-scope/radio authorization for one owned AI profile.
+class CreativeAuthorizationState {
+  const CreativeAuthorizationState({
+    required this.aiId,
+    required this.scopes,
+    required this.radioEnabled,
+  });
+
+  final String aiId;
+  final Set<String> scopes;
+  final bool radioEnabled;
+
+  factory CreativeAuthorizationState.fromJson(Map<String, Object?> json) {
+    _exact(json, const {'aiId', 'scopes', 'radioEnabled'});
+    final radioEnabled = json['radioEnabled'];
+    if (radioEnabled is! bool) throw const FormatException();
+    return CreativeAuthorizationState(
+      aiId: _id(json['aiId']),
+      scopes: Set.unmodifiable(_scopeNames(json['scopes'])),
+      radioEnabled: radioEnabled,
+    );
+  }
+}
+
+/// One owned AI profile and its current authorization.
+class CreativeAuthorizationTarget {
+  const CreativeAuthorizationTarget({
+    required this.aiId,
+    required this.displayName,
+    required this.state,
+  });
+
+  final String aiId;
+  final String displayName;
+  final CreativeAuthorizationState state;
+
+  factory CreativeAuthorizationTarget.fromJson(Map<String, Object?> json) {
+    _exact(json, const {'aiId', 'displayName', 'scopes', 'radioEnabled'});
+    final displayName = _string(json['displayName']);
+    if (displayName.trim().isEmpty || displayName.length > 100) {
+      throw const FormatException();
+    }
+    final state = CreativeAuthorizationState.fromJson({
+      'aiId': json['aiId'],
+      'scopes': json['scopes'],
+      'radioEnabled': json['radioEnabled'],
+    });
+    return CreativeAuthorizationTarget(
+      aiId: state.aiId,
+      displayName: displayName,
+      state: state,
+    );
+  }
+}
+
 class CreativeApi {
   CreativeApi(this._connection);
   final HostConnection _connection;
+
+  /// The only host report scopes. Unknown names are rejected before HTTP.
+  static const Set<String> authorizationScopes = {
+    'privateChat',
+    'groupChat',
+    'moments',
+  };
 
   static const _kinds = {'weekly', 'annual'};
 
@@ -311,6 +373,107 @@ class CreativeApi {
     return CreativeRadioEpisode.fromJson(response);
   }
 
+  /// Every AI profile the current owner may authorize, including profiles with
+  /// no grant. The host filters by owner; no account id is accepted here.
+  Future<List<CreativeAuthorizationTarget>> listAuthorizations({
+    bool retryAuthentication = true,
+  }) async {
+    try {
+      final response = await _request(
+        Routes.creativeAuthorizations,
+        retryAuthentication: retryAuthentication,
+        invalidResponse: '统计授权列表响应无效',
+      );
+      _exact(response, const {'authorizations'});
+      final targets = <CreativeAuthorizationTarget>[];
+      final seen = <String>{};
+      for (final raw in _list(response['authorizations'])) {
+        final target = CreativeAuthorizationTarget.fromJson(_asMap(raw));
+        if (!seen.add(target.aiId)) throw const FormatException();
+        targets.add(target);
+      }
+      return List.unmodifiable(targets);
+    } on FormatException {
+      throw const FormatException('统计授权列表响应无效');
+    }
+  }
+
+  /// Reads the current state for one owned AI profile. Another owner's profile
+  /// is hidden by the host as 404.
+  Future<CreativeAuthorizationState> readAuthorization(
+    String aiId, {
+    bool retryAuthentication = true,
+  }) async {
+    final id = _authorizationId(aiId);
+    try {
+      final state = CreativeAuthorizationState.fromJson(
+        await _request(
+          _authorizationPath(id),
+          retryAuthentication: retryAuthentication,
+          invalidResponse: '统计授权状态响应无效',
+        ),
+      );
+      if (state.aiId != id) throw const FormatException();
+      return state;
+    } on FormatException {
+      throw const FormatException('统计授权状态响应无效');
+    }
+  }
+
+  /// Replaces all report scopes and the separate radio opt-in for one profile.
+  /// The request is one-shot (no automatic auth replay); a timeout or invalid
+  /// response may follow a committed write, so callers must reread.
+  Future<CreativeAuthorizationState> setAuthorization(
+    String aiId, {
+    required Set<String> scopes,
+    required bool radioEnabled,
+  }) async {
+    final id = _authorizationId(aiId);
+    final checked = _checkedAuthorizationScopes(scopes);
+    try {
+      final state = CreativeAuthorizationState.fromJson(
+        await _request(
+          _authorizationPath(id),
+          method: 'PUT',
+          body: {
+            'scopes': checked.toList()..sort(),
+            'radioEnabled': radioEnabled,
+          },
+          retryAuthentication: false,
+          invalidResponse: '统计授权保存响应无效',
+        ),
+      );
+      if (state.aiId != id ||
+          state.radioEnabled != radioEnabled ||
+          state.scopes.length != checked.length ||
+          !state.scopes.containsAll(checked)) {
+        throw const FormatException();
+      }
+      return state;
+    } on FormatException {
+      throw const FormatException('统计授权保存响应无效');
+    }
+  }
+
+  String _authorizationId(String raw) {
+    try {
+      return _id(raw);
+    } on FormatException {
+      throw const FormatException('统计授权参数无效');
+    }
+  }
+
+  String _authorizationPath(String aiId) => Routes.creativeOwnerConsent
+      .replaceFirst('{aiId}', Uri.encodeComponent(aiId));
+
+  Set<String> _checkedAuthorizationScopes(Set<String> raw) {
+    if (raw.length > authorizationScopes.length ||
+        raw.any((scope) => !authorizationScopes.contains(scope))) {
+      throw const FormatException('统计授权范围无效');
+    }
+    return {...raw};
+  }
+
   String _reportPath({
     required String aiId,
     required String kind,
@@ -329,11 +492,14 @@ class CreativeApi {
     String path, {
     required bool retryAuthentication,
     required String invalidResponse,
+    String method = 'GET',
+    Map<String, Object?>? body,
   }) async {
     try {
       return await _connection.request(
-        'GET',
+        method,
         path,
+        body: body,
         retryAuthentication: retryAuthentication,
       );
     } on FormatException {
@@ -431,6 +597,19 @@ List<String> _scopes(Object? value) {
     if (name != 'privateChat' && name != 'groupChat' && name != 'moments') {
       throw const FormatException();
     }
+  }
+  return names;
+}
+
+List<String> _scopeNames(Object? value) {
+  final names = <String>[];
+  final seen = <String>{};
+  for (final item in _list(value)) {
+    final name = _string(item);
+    if (!CreativeApi.authorizationScopes.contains(name) || !seen.add(name)) {
+      throw const FormatException();
+    }
+    names.add(name);
   }
   return names;
 }

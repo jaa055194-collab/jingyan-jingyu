@@ -1,26 +1,33 @@
 import 'dart:typed_data';
 
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
 import '../../net/creative_api.dart';
+import '../../net/host_connection.dart';
 import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import 'creative_report_detail.dart';
 
-/// Read-only creative surface for the merged host creative endpoints:
-/// relationship weekly/annual reports (CR-03) and late-night radio (CR-07).
+/// Creative surface for the merged host creative endpoints: relationship
+/// weekly/annual reports (CR-03), late-night radio (CR-07), and the owner's
+/// explicit report-scope/radio authorization.
 ///
-/// The screen never writes consent, never starts generation, never plays audio
-/// and never infers availability. When no host loader is wired (offline or an
-/// unbound shell) it reports an honest unknown state instead of inventing
-/// content. Empty host lists are reported as honest empty states, distinct from
+/// Reports and radio stay read-only. Only the authorization section may replace
+/// the owner's current scope/radio choice; it never starts generation, never
+/// plays audio and never infers availability. When no host loader is wired
+/// (offline or an unbound shell) it reports an honest unknown state instead of
+/// inventing content. Empty host lists are honest empty states, distinct from
 /// an unbound or failed load.
 class CreativeScreen extends StatefulWidget {
   const CreativeScreen({
     super.key,
     this.loadReports,
     this.loadRadio,
+    this.loadAuthorizationTargets,
+    this.readAuthorization,
+    this.saveAuthorization,
     this.sessionContext,
     this.sessionChanges,
     this.saveShareImage,
@@ -30,6 +37,20 @@ class CreativeScreen extends StatefulWidget {
   /// satisfy these once a connection is available; tests inject them directly.
   final Future<List<CreativeReportSummary>> Function()? loadReports;
   final Future<List<CreativeRadioEpisode>> Function()? loadRadio;
+
+  /// Owner-scoped current authorization for every owned AI profile, plus the
+  /// explicit read/write pair used to confirm a save. All three are required
+  /// before the section is offered; none ever runs against an unbound session.
+  final Future<List<CreativeAuthorizationTarget>> Function()?
+  loadAuthorizationTargets;
+  final Future<CreativeAuthorizationState> Function(String aiId)?
+  readAuthorization;
+  final Future<CreativeAuthorizationState> Function(
+    String aiId, {
+    required Set<String> scopes,
+    required bool radioEnabled,
+  })?
+  saveAuthorization;
 
   /// A non-null runtime identity for this authenticated, unlocked session.
   /// The shell notifies on changes so even transient interruptions invalidate
@@ -53,6 +74,21 @@ class _CreativeScreenState extends State<CreativeScreen> {
   bool _failed = false;
   final _expanded = <String>{};
 
+  List<CreativeAuthorizationTarget>? _authorizationTargets;
+  bool _authorizationLoading = false;
+  bool _authorizationFailed = false;
+  final _scopeDrafts = <String, Set<String>>{};
+  final _radioDrafts = <String, bool>{};
+  final _saveNotices = <String, String>{};
+  final _saveNoticeErrors = <String, bool>{};
+  String? _savingAiId;
+
+  static const _scopeLabels = {
+    'privateChat': '私聊',
+    'groupChat': '群聊',
+    'moments': '朋友圈',
+  };
+
   // Like device sessions, this view stays invalidated after leaving the
   // opening session. Reopening the tab must be an explicit user action.
   late final Object? _openingContext;
@@ -66,6 +102,7 @@ class _CreativeScreenState extends State<CreativeScreen> {
     _sessionChanges = widget.sessionChanges;
     _sessionChanges?.addListener(_onSessionChanged);
     _load();
+    _loadAuthorization();
   }
 
   @override
@@ -99,6 +136,14 @@ class _CreativeScreenState extends State<CreativeScreen> {
       _loading = false;
       _failed = false;
       _expanded.clear();
+      _authorizationTargets = null;
+      _authorizationLoading = false;
+      _authorizationFailed = false;
+      _scopeDrafts.clear();
+      _radioDrafts.clear();
+      _saveNotices.clear();
+      _saveNoticeErrors.clear();
+      _savingAiId = null;
     });
   }
 
@@ -138,6 +183,189 @@ class _CreativeScreenState extends State<CreativeScreen> {
         _failed = true;
       });
     }
+  }
+
+  bool get _authorizationBound =>
+      widget.loadAuthorizationTargets != null &&
+      widget.readAuthorization != null &&
+      widget.saveAuthorization != null;
+
+  Future<void> _refreshAll() async {
+    await Future.wait<void>([_load(), _loadAuthorization()]);
+  }
+
+  Future<void> _loadAuthorization() async {
+    if (!mounted || !_sessionMatches || !_authorizationBound) return;
+    if (_authorizationLoading) return;
+    setState(() {
+      _authorizationLoading = true;
+      _authorizationFailed = false;
+      _authorizationTargets = null;
+      _scopeDrafts.clear();
+      _radioDrafts.clear();
+      _saveNotices.clear();
+      _saveNoticeErrors.clear();
+    });
+    try {
+      final targets = await widget.loadAuthorizationTargets!();
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _authorizationTargets = List.unmodifiable(targets);
+        for (final target in targets) {
+          _scopeDrafts[target.aiId] = {...target.state.scopes};
+          _radioDrafts[target.aiId] = target.state.radioEnabled;
+        }
+        _authorizationLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _authorizationLoading = false;
+        _authorizationFailed = true;
+      });
+    }
+  }
+
+  bool _authorizationDirty(CreativeAuthorizationTarget target) {
+    final draft = _scopeDrafts[target.aiId];
+    final live = target.state.scopes;
+    final radio = _radioDrafts[target.aiId];
+    return draft == null ||
+        radio == null ||
+        radio != target.state.radioEnabled ||
+        draft.length != live.length ||
+        !draft.containsAll(live);
+  }
+
+  String _authorizationSummary(Set<String> scopes, bool radioEnabled) {
+    final labels = [
+      for (final entry in _scopeLabels.entries)
+        if (scopes.contains(entry.key)) entry.value,
+    ];
+    final reports = labels.isEmpty ? '未授权统计范围' : '已授权${labels.join('、')}';
+    return '$reports · ${radioEnabled ? '电台已授权' : '电台未授权'}';
+  }
+
+  void _toggleScope(String aiId, String scope, bool selected) {
+    if (_savingAiId != null) return;
+    setState(() {
+      final draft = _scopeDrafts.putIfAbsent(aiId, () => <String>{});
+      if (selected) {
+        draft.add(scope);
+      } else {
+        draft.remove(scope);
+      }
+      _saveNotices.remove(aiId);
+      _saveNoticeErrors.remove(aiId);
+    });
+  }
+
+  void _setRadio(String aiId, bool enabled) {
+    if (_savingAiId != null) return;
+    setState(() {
+      _radioDrafts[aiId] = enabled;
+      _saveNotices.remove(aiId);
+      _saveNoticeErrors.remove(aiId);
+    });
+  }
+
+  Future<void> _saveTarget(CreativeAuthorizationTarget target) async {
+    if (!_sessionMatches ||
+        !_authorizationBound ||
+        _savingAiId != null ||
+        !_authorizationDirty(target)) {
+      return;
+    }
+    final requested = {...?_scopeDrafts[target.aiId]};
+    final requestedRadio = _radioDrafts[target.aiId] ?? false;
+    setState(() {
+      _savingAiId = target.aiId;
+      _saveNotices.remove(target.aiId);
+      _saveNoticeErrors.remove(target.aiId);
+    });
+    try {
+      final echoed = await widget.saveAuthorization!(
+        target.aiId,
+        scopes: requested,
+        radioEnabled: requestedRadio,
+      );
+      if (!mounted || !_sessionMatches) return;
+      var confirmed = echoed;
+      String? warning;
+      if (!_sameAuthorization(
+        confirmed,
+        target.aiId,
+        requested,
+        requestedRadio,
+      )) {
+        warning = '授权结果与提交不一致，正在按宿主实际状态显示。';
+      }
+      try {
+        final live = await widget.readAuthorization!(target.aiId);
+        if (!mounted || !_sessionMatches) return;
+        confirmed = live;
+        if (!_sameAuthorization(live, target.aiId, requested, requestedRadio)) {
+          warning = '宿主已保存的授权与提交不一致，已显示当前实际状态。';
+        }
+      } catch (_) {
+        warning ??= '保存已提交，但未能回读当前状态；请手动刷新确认。';
+      }
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _authorizationTargets = List.unmodifiable([
+          for (final item in _authorizationTargets ?? const [])
+            if (item.aiId == target.aiId)
+              CreativeAuthorizationTarget(
+                aiId: item.aiId,
+                displayName: item.displayName,
+                state: confirmed,
+              )
+            else
+              item,
+        ]);
+        _scopeDrafts[target.aiId] = {...confirmed.scopes};
+        _radioDrafts[target.aiId] = confirmed.radioEnabled;
+        _saveNotices[target.aiId] = warning ?? '授权已保存。';
+        _saveNoticeErrors[target.aiId] = warning != null;
+        _savingAiId = null;
+      });
+    } catch (error) {
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _saveNotices[target.aiId] = _authorizationFailure(error);
+        _saveNoticeErrors[target.aiId] = true;
+        _savingAiId = null;
+      });
+    }
+  }
+
+  bool _sameAuthorization(
+    CreativeAuthorizationState state,
+    String aiId,
+    Set<String> scopes,
+    bool radioEnabled,
+  ) =>
+      state.aiId == aiId &&
+      state.radioEnabled == radioEnabled &&
+      state.scopes.length == scopes.length &&
+      state.scopes.containsAll(scopes);
+
+  String _authorizationFailure(Object error) {
+    if (error is HostRequestException) {
+      return switch (error.failure.code) {
+        FailureCode.unauthenticated => '登录状态已失效，请重新登录后再试。',
+        FailureCode.invalidArgument => '授权请求被宿主拒绝，未保存；请刷新后重试。',
+        FailureCode.forbidden => '没有权限修改这个 AI 的统计授权。',
+        FailureCode.notFound => '这个 AI 档案已不存在，请刷新列表。',
+        FailureCode.conflict => '授权状态已变化，请刷新后再试。',
+        FailureCode.rateLimited => '操作过于频繁，请稍后重试。',
+        _ => '宿主暂不可用，授权结果未确认；请检查连接后重试。',
+      };
+    }
+    if (error is FormatException) {
+      return '宿主返回的授权状态无法验证，未显示为已保存；请刷新后重试。';
+    }
+    return '授权保存失败，结果未确认；请检查连接后重试。';
   }
 
   static String _kindLabel(String kind) => kind == 'annual' ? '年报' : '周报';
@@ -202,7 +430,9 @@ class _CreativeScreenState extends State<CreativeScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        _loading ? '正在读取宿主创作数据…' : '只读展示；可下拉或点右侧刷新重新读取（无自动重试）。',
+                        _loading
+                            ? '正在读取宿主创作数据…'
+                            : '报告只读；统计授权可修改。可下拉或点右侧刷新（无自动重试）。',
                         style: text.bodySmall?.copyWith(color: palette.text3),
                       ),
                     ),
@@ -213,7 +443,7 @@ class _CreativeScreenState extends State<CreativeScreen> {
                       borderRadius: BorderRadius.circular(JyRadius.md),
                       child: TextButton.icon(
                         key: const Key('creative-refresh'),
-                        onPressed: _loading || !bound ? null : _load,
+                        onPressed: _loading || !bound ? null : _refreshAll,
                         icon: const Icon(Icons.refresh_rounded, size: 18),
                         label: const Text('刷新'),
                       ),
@@ -272,7 +502,7 @@ class _CreativeScreenState extends State<CreativeScreen> {
                   backgroundColor: palette.signalSoft,
                   foregroundColor: palette.onSignalSoft,
                 ),
-                onPressed: _load,
+                onPressed: _refreshAll,
                 child: const Text('手动重试'),
               ),
             ),
@@ -319,9 +549,21 @@ class _CreativeScreenState extends State<CreativeScreen> {
           ],
         ),
       ),
+      if (_authorizationBound) ...[
+        const JySectionHeader(title: '周报统计授权'),
+        _authorizationSection(context, text),
+        const SizedBox(height: JySpace.lg),
+      ],
       const JySectionHeader(title: '关系周报 / 年报'),
       if (reports.isEmpty)
-        _emptyCard(context, '暂无周报或年报。', const Key('creative-empty-reports'))
+        _emptyCard(
+          context,
+          '暂无周报或年报。',
+          const Key('creative-empty-reports'),
+          detail: _authorizationBound
+              ? '报告只统计你在上方授权的范围；授权后由宿主按计划生成。'
+              : '周报只统计本人授权的范围；授权需先在宿主侧完成。',
+        )
       else
         for (var i = 0; i < reports.length; i++)
           Padding(
@@ -342,7 +584,7 @@ class _CreativeScreenState extends State<CreativeScreen> {
       const SizedBox(height: JySpace.xl),
     ];
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _refreshAll,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [for (final child in children) _bounded(child)],
@@ -358,32 +600,211 @@ class _CreativeScreenState extends State<CreativeScreen> {
     ),
   );
 
-  Widget _emptyCard(BuildContext context, String message, Key key) {
+  Widget _emptyCard(
+    BuildContext context,
+    String message,
+    Key key, {
+    String? detail,
+  }) {
     final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
     return Padding(
       key: key,
       padding: const EdgeInsets.only(bottom: JySpace.md),
       child: JySlab(
         tone: JyTone.raised,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ExcludeSemantics(
-              child: Icon(
-                Icons.info_outline_rounded,
-                size: 18,
-                color: palette.text3,
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: ExcludeSemantics(
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: palette.text3,
+                ),
               ),
             ),
             const SizedBox(width: JySpace.sm),
             Expanded(
-              child: Text(
-                message,
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: palette.text2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message,
+                    style: text.bodyMedium?.copyWith(color: palette.text2),
+                  ),
+                  if (detail != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      detail,
+                      style: text.bodySmall?.copyWith(color: palette.text3),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _authorizationSection(BuildContext context, TextTheme text) {
+    final palette = JyPalette.of(context);
+    if (_authorizationLoading) {
+      return Padding(
+        key: const ValueKey('creative-authorization-loading'),
+        padding: const EdgeInsets.symmetric(vertical: JySpace.lg),
+        child: const JyBusyIndicator(label: '正在读取统计授权'),
+      );
+    }
+    if (_authorizationFailed) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: JySpace.md),
+        child: JyBanner(
+          message: '没能读取统计授权，请稍后重试；不会自动重试。',
+          key: const Key('creative-authorization-failed'),
+          onClose: null,
+        ),
+      );
+    }
+    final targets =
+        _authorizationTargets ?? const <CreativeAuthorizationTarget>[];
+    if (targets.isEmpty) {
+      return _emptyCard(
+        context,
+        '还没有可授权的 AI 档案。',
+        const Key('creative-authorization-empty'),
+        detail: '先创建并设置自己的 AI，再回来授权周报统计范围。',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: JySpace.sm),
+          child: Text(
+            '周报和年报只统计这里授权的范围；撤回后，后续报告不再读取对应数据。',
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+        ),
+        for (final target in targets)
+          Padding(
+            padding: const EdgeInsets.only(bottom: JySpace.md),
+            child: _authorizationCard(context, target, text),
+          ),
+      ],
+    );
+  }
+
+  Widget _authorizationCard(
+    BuildContext context,
+    CreativeAuthorizationTarget target,
+    TextTheme text,
+  ) {
+    final palette = JyPalette.of(context);
+    final draft = _scopeDrafts[target.aiId] ?? target.state.scopes;
+    final radio = _radioDrafts[target.aiId] ?? target.state.radioEnabled;
+    final saving = _savingAiId == target.aiId;
+    final disabled = _savingAiId != null;
+    final dirty = _authorizationDirty(target);
+    final notice = _saveNotices[target.aiId];
+    final noticeIsError = _saveNoticeErrors[target.aiId] ?? false;
+    return JySlab(
+      key: Key('creative-authorization-${target.aiId}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.insights_outlined,
+                  size: 20,
+                  color: palette.text2,
+                ),
+              ),
+              const SizedBox(width: JySpace.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      target.displayName,
+                      style: text.titleMedium?.copyWith(color: palette.text1),
+                    ),
+                    Text(
+                      '宿主当前：${_authorizationSummary(target.state.scopes, target.state.radioEnabled)}',
+                      key: Key('creative-auth-state-${target.aiId}'),
+                      style: text.bodySmall?.copyWith(color: palette.text3),
+                    ),
+                  ],
+                ),
+              ),
+              if (dirty)
+                Text(
+                  '未保存',
+                  style: text.labelSmall?.copyWith(color: palette.signal),
+                ),
+            ],
+          ),
+          const SizedBox(height: JySpace.sm),
+          Text('统计范围', style: text.labelMedium?.copyWith(color: palette.text2)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final entry in _scopeLabels.entries)
+                FilterChip(
+                  key: Key('creative-auth-scope-${entry.key}-${target.aiId}'),
+                  label: Text(entry.value),
+                  selected: draft.contains(entry.key),
+                  onSelected: disabled
+                      ? null
+                      : (selected) =>
+                            _toggleScope(target.aiId, entry.key, selected),
+                ),
+            ],
+          ),
+          const SizedBox(height: JySpace.xs),
+          SwitchListTile(
+            key: Key('creative-auth-radio-${target.aiId}'),
+            contentPadding: EdgeInsets.zero,
+            value: radio,
+            onChanged: disabled
+                ? null
+                : (value) => _setRadio(target.aiId, value),
+            title: const Text('深夜电台授权'),
+            subtitle: const Text('独立于周报范围；关闭即撤回电台生成授权。'),
+          ),
+          if (notice != null) ...[
+            const SizedBox(height: JySpace.xs),
+            JyBanner(
+              message: notice,
+              key: Key('creative-auth-notice-${target.aiId}'),
+              kind: noticeIsError ? JyBannerKind.error : JyBannerKind.success,
+            ),
+          ],
+          const SizedBox(height: JySpace.sm),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              key: Key('creative-auth-save-${target.aiId}'),
+              onPressed: dirty && !disabled ? () => _saveTarget(target) : null,
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('保存授权'),
+            ),
+          ),
+        ],
       ),
     );
   }

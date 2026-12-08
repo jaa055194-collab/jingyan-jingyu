@@ -512,9 +512,13 @@ abstract final class Routes {
   static const String lifecycleCleanupPreview =
       '$prefix/lifecycle/cleanup/preview';
 
-  /// Owner-only consent for report scopes and radio generation.
+  /// Owner-only read/replace consent for report scopes and radio generation.
   static const String creativeOwnerConsent =
       '$prefix/creative/authorizations/{aiId}';
+
+  /// Owner-only current authorization state for every owned AI profile.
+  static const String creativeAuthorizations =
+      '$prefix/creative/authorizations';
 
   /// CR-03 关系周报/年报（本人只读，按 owner 过滤）。
   static const String creativeReports = '$prefix/creative/reports';

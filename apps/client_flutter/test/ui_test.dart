@@ -61,6 +61,7 @@ class TestShellModel extends ShellViewModel {
   @override
   String? connectedAccountId;
   bool failConnect = false;
+  String connectError = '宿主尚未开放账户接入';
   int connectCalls = 0;
   bool? lastAllowInsecureHttp;
   Map<String, String>? suppliedCredentials;
@@ -84,7 +85,7 @@ class TestShellModel extends ShellViewModel {
       'deviceName': deviceName,
       'accountId': accountId,
     };
-    error = failConnect ? '宿主尚未开放账户接入' : null;
+    error = failConnect ? connectError : null;
     if (!failConnect) {
       connectedAccountId = accountId.isEmpty ? 'created-account-42' : accountId;
     }
@@ -585,6 +586,38 @@ void main() {
     await submitHostConnection(tester);
     expect(model.connectCalls, 0);
   });
+
+  for (final failure in ['账号或密码错误', '账户已锁定，请稍后再试']) {
+    testWidgets('host login failure ($failure) points to host admin reset', (
+      tester,
+    ) async {
+      final model = TestShellModel()
+        ..onboarded = false
+        ..failConnect = true
+        ..connectError = failure;
+      await tester.pumpWidget(WhaleChatApp(model: model));
+      await enterOnboardingField(
+        tester,
+        'host-address',
+        'https://host.example',
+      );
+      await enterOnboardingField(tester, 'host-invite', 'invite');
+      await fillNewAccountCredentials(tester);
+      expect(
+        find.byKey(const Key('login-password-reset-guidance')),
+        findsNothing,
+      );
+      await submitHostConnection(tester);
+      expect(find.text(failure), findsOneWidget);
+      expect(
+        find.byKey(const Key('login-password-reset-guidance')),
+        findsOneWidget,
+      );
+      expect(find.text('忘记密码请联系宿主管理员重置；客户端不提供自助重置。'), findsOneWidget);
+      expect(find.text('选择你的形象'), findsNothing);
+      expect(model.connectCalls, 1);
+    });
+  }
 
   testWidgets('host failure remains on connection step with actionable error', (
     tester,

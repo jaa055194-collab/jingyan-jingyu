@@ -293,7 +293,7 @@ class SettingsScreen extends StatelessWidget {
     // its route removal rather than the button's synchronous callback.
   }
 
-  /// Opens the existing read-only creative surface (CR-03/CR-07) from Settings.
+  /// Opens the creative surface (CR-03/CR-07) from Settings.
   ///
   /// The main "动态" tab now belongs to the FR-26/27 moments feed; reports stay
   /// reachable here without becoming a second implementation. Loaders reuse the
@@ -323,6 +323,9 @@ class SettingsScreen extends StatelessWidget {
             body: CreativeScreen(
               loadReports: api.listReports,
               loadRadio: api.listRadio,
+              loadAuthorizationTargets: api.listAuthorizations,
+              readAuthorization: api.readAuthorization,
+              saveAuthorization: api.setAuthorization,
               // CR-03 / REQ-118: save the rendered share card as a real PNG
               // through the same explicit destination picker as backups. This
               // is a local file save, not a moments/OS share intent.
@@ -628,7 +631,7 @@ class SettingsScreen extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   leading: const JyIconTile(icon: Icons.auto_awesome_outlined),
                   title: const Text('关系周报与电台'),
-                  subtitle: const Text('只读查看关系周报、年报与深夜电台'),
+                  subtitle: const Text('查看关系周报、年报与深夜电台；可管理统计授权'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _openCreativeReports(context),
                 ),

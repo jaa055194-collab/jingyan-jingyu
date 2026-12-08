@@ -34,6 +34,22 @@ void main() {
         ),
       );
 
+  Future<HostResponse> get(String aiId, {String? token}) => pipeline.handle(
+    HostRequest(
+      method: 'GET',
+      path: Routes.creativeOwnerConsent.replaceFirst('{aiId}', aiId),
+      headers: {if (token != null) 'authorization': 'Bearer $token'},
+    ),
+  );
+
+  Future<HostResponse> list({String? token}) => pipeline.handle(
+    HostRequest(
+      method: 'GET',
+      path: '/api/v1/creative/authorizations',
+      headers: {if (token != null) 'authorization': 'Bearer $token'},
+    ),
+  );
+
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('jingyu-creative-auth-routes-');
     database = await SqliteDatabase.open(
@@ -146,6 +162,98 @@ void main() {
         ),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'owner reads the current scopes and radio state without writing',
+    () async {
+      final initial = await get('profile1', token: 'owner1');
+      expect(initial.status, 200, reason: '${initial.json}');
+      expect(initial.json, {
+        'aiId': 'profile1',
+        'scopes': <Object?>[],
+        'radioEnabled': false,
+      });
+
+      await put('profile1', {
+        'scopes': ['privateChat', 'moments'],
+        'radioEnabled': true,
+      }, token: 'owner1');
+      final current = await get('profile1', token: 'owner1');
+      expect(current.status, 200, reason: '${current.json}');
+      expect(current.json, {
+        'aiId': 'profile1',
+        'scopes': ['moments', 'privateChat'],
+        'radioEnabled': true,
+      });
+
+      final unchanged = await get('profile1', token: 'owner1');
+      expect(unchanged.json, current.json);
+    },
+  );
+
+  test('read routes require authentication', () async {
+    expect((await get('profile1')).status, 401);
+    expect((await list()).status, 401);
+  });
+
+  test('read hides another owner and unknown profiles as 404', () async {
+    expect((await get('profile1', token: 'owner2')).status, 404);
+    expect((await get('missing-profile', token: 'owner1')).status, 404);
+    expect((await get('x' * 65, token: 'owner1')).status, 400);
+    expect(
+      await store.scopesFor(ownerAccountId: 'owner1', aiProfileId: 'profile1'),
+      isEmpty,
+    );
+  });
+
+  test(
+    'list returns only the current owner profiles with current state',
+    () async {
+      await addAccount('ai-account2', 'ai');
+      await database.execute(
+        'INSERT INTO ai_operator(ai_id, operator_id) VALUES(?,?)',
+        ['ai-account2', 'owner2'],
+      );
+      await database.execute(
+        'INSERT INTO ai_profile(id, account_id) VALUES(?,?)',
+        ['profile2', 'ai-account2'],
+      );
+      await put('profile1', {
+        'scopes': ['privateChat'],
+        'radioEnabled': false,
+      }, token: 'owner1');
+      await put('profile2', {
+        'scopes': ['groupChat'],
+        'radioEnabled': true,
+      }, token: 'owner2');
+
+      final own = await list(token: 'owner1');
+      expect(own.status, 200, reason: '${own.json}');
+      expect(own.json, {
+        'authorizations': [
+          {
+            'aiId': 'profile1',
+            'displayName': 'ai-account1',
+            'scopes': ['privateChat'],
+            'radioEnabled': false,
+          },
+        ],
+      });
+
+      final other = await list(token: 'owner2');
+      expect(other.status, 200, reason: '${other.json}');
+      expect(other.json, {
+        'authorizations': [
+          {
+            'aiId': 'profile2',
+            'displayName': 'ai-account2',
+            'scopes': ['groupChat'],
+            'radioEnabled': true,
+          },
+        ],
+      });
     },
   );
 

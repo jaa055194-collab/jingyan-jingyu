@@ -34,6 +34,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final password = TextEditingController();
   bool existingAccount = false;
   bool useHttp = false;
+  bool loginFailed = false;
   late int step = widget.initialStep.clamp(0, 2);
   String? sessionAccount;
 
@@ -135,10 +136,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       allowInsecureHttp: useHttp,
     );
     if (!mounted) return;
-    if (widget.model.error == null) {
-      password.clear();
-      setState(() => step = 1);
+    if (widget.model.error != null) {
+      setState(() => loginFailed = true);
+      return;
     }
+    password.clear();
+    setState(() {
+      loginFailed = false;
+      step = 1;
+    });
   }
 
   @override
@@ -452,11 +458,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       padding: const EdgeInsets.only(top: 16),
                       child: Semantics(
                         liveRegion: true,
-                        child: Text(
-                          model.error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              model.error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                            if (loginFailed) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                '忘记密码请联系宿主管理员重置；客户端不提供自助重置。',
+                                key: const Key('login-password-reset-guidance'),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: JyPalette.of(context).text2,
+                                    ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
