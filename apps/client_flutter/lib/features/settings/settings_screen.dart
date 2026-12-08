@@ -348,6 +348,36 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('退出登录？'),
+        content: const Text(
+          '会退出当前账号并回到连接页。退出后可重新填写宿主地址或换账号登录；本机已缓存内容按现有清理规则处理。',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('settings-logout-cancel'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('settings-logout-confirm'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('退出登录'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true &&
+        model.authenticated &&
+        !model.locked &&
+        !model.busy) {
+      await model.logout();
+    }
+  }
+
   Widget _accountCard(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
@@ -486,6 +516,24 @@ class SettingsScreen extends StatelessWidget {
           ),
           children: [
             _accountCard(context),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('settings-logout'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.logout_rounded),
+                  title: const Text('退出登录'),
+                  subtitle: const Text('退出后可重新填写宿主地址或换账号登录；本机已缓存内容按现有清理规则处理'),
+                  onTap: model.busy || !model.authenticated || model.locked
+                      ? null
+                      : () => _confirmLogout(context),
+                ),
+              ],
+            ),
             const JySectionHeader(title: '外观'),
             _appearance(context),
             const JySectionHeader(title: '通知'),

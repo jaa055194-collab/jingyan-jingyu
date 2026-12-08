@@ -33,7 +33,8 @@ class _Session extends TestShellModel {
     notifyListeners();
   }
 
-  void logout() {
+  @override
+  Future<void> logout() async {
     sessionAuthenticated = false;
     notifyListeners();
   }
