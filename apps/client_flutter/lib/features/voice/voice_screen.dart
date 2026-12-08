@@ -26,14 +26,32 @@ class VoiceScreen extends StatefulWidget {
   State<VoiceScreen> createState() => _VoiceScreenState();
 }
 
-enum _VoiceState { idle, loading, present, missing, denied, unknown }
+enum _VoiceState {
+  unbound,
+  idle,
+  inputRequired,
+  loading,
+  present,
+  missing,
+  denied,
+  malformed,
+  unavailable,
+}
 
 class _VoiceScreenState extends State<VoiceScreen> {
   static const double _contentMaxWidth = 720;
 
   final _input = TextEditingController();
-  _VoiceState _state = _VoiceState.idle;
+  late _VoiceState _state;
   VoiceProfileView? _profile;
+
+  @override
+  void initState() {
+    super.initState();
+    _state = widget.loadProfile == null
+        ? _VoiceState.unbound
+        : _VoiceState.idle;
+  }
 
   @override
   void dispose() {
@@ -44,9 +62,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<void> _read() async {
     final load = widget.loadProfile;
     final aiId = _input.text.trim();
-    if (load == null || aiId.isEmpty) {
+    if (load == null) {
       setState(() {
-        _state = _VoiceState.unknown;
+        _state = _VoiceState.unbound;
+        _profile = null;
+      });
+      return;
+    }
+    if (aiId.isEmpty) {
+      setState(() {
+        _state = _VoiceState.inputRequired;
         _profile = null;
       });
       return;
@@ -70,14 +95,20 @@ class _VoiceScreenState extends State<VoiceScreen> {
           FailureCode.notFound => _VoiceState.missing,
           FailureCode.forbidden ||
           FailureCode.unauthenticated => _VoiceState.denied,
-          _ => _VoiceState.unknown,
+          _ => _VoiceState.unavailable,
         };
+      });
+    } on FormatException {
+      if (!mounted) return;
+      setState(() {
+        _profile = null;
+        _state = _VoiceState.malformed;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _profile = null;
-        _state = _VoiceState.unknown;
+        _state = _VoiceState.unavailable;
       });
     }
   }
@@ -89,23 +120,33 @@ class _VoiceScreenState extends State<VoiceScreen> {
   }
 
   String _stateText() => switch (_state) {
+    _VoiceState.unbound => '未连接宿主：当前入口没有注入音色档案读取接口。',
     _VoiceState.idle => '输入 AI 档案 id 后读取；只读，不会签发票据或修改配置。',
+    _VoiceState.inputRequired => '请先输入 AI 档案 id，再进行读取。',
     _VoiceState.loading => '正在读取…',
     _VoiceState.present => '已读取音色档案（只读）。',
     _VoiceState.missing =>
       '未配置音色档案（宿主返回不存在）：该 AI 尚未在宿主音色工作台配置，'
           '不是权限问题。',
     _VoiceState.denied => '无权读取该音色档案（已登录但被拒绝）。',
-    _VoiceState.unknown =>
-      '状态未知：未连接宿主或响应无法验证。不会自动重试；'
+    _VoiceState.malformed =>
+      '状态未知：宿主响应无法验证。不会自动重试；'
+          '未知不代表已配置，也不代表未配置。',
+    _VoiceState.unavailable =>
+      '状态未知：宿主暂不可用或读取失败。不会自动重试；'
           '未知不代表已配置，也不代表未配置。',
   };
 
   ({IconData icon, Color color}) _stateLook(JyPalette palette) =>
       switch (_state) {
+        _VoiceState.unbound ||
         _VoiceState.idle => (
           icon: Icons.info_outline_rounded,
           color: palette.text3,
+        ),
+        _VoiceState.inputRequired => (
+          icon: Icons.edit_note_rounded,
+          color: palette.warning,
         ),
         _VoiceState.loading => (
           icon: Icons.hourglass_empty_rounded,
@@ -123,7 +164,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
           icon: Icons.lock_outline_rounded,
           color: palette.danger,
         ),
-        _VoiceState.unknown => (
+        _VoiceState.malformed ||
+        _VoiceState.unavailable => (
           icon: Icons.help_outline_rounded,
           color: palette.warning,
         ),

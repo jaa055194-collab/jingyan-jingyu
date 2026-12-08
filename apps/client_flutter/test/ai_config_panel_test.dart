@@ -1,7 +1,9 @@
 import 'package:client_flutter/features/ai_config/ai_config_panel.dart';
 import 'package:client_flutter/features/settings/developer_settings_screen.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/owner_ai_readiness_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_test.dart' show TestShellModel;
@@ -51,6 +53,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('ai-config-unknown')), findsOneWidget);
+    expect(find.textContaining('未连接宿主'), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsNothing);
+    expect(find.textContaining('宿主响应无法验证'), findsNothing);
     expect(find.textContaining('不会自动重试'), findsOneWidget);
     expect(find.textContaining('未知不代表未配置'), findsOneWidget);
   });
@@ -68,7 +73,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('ai-config-unknown')), findsOneWidget);
+    expect(find.textContaining('宿主响应无法验证'), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsNothing);
     expect(find.textContaining('secret-detail-xyz'), findsNothing);
+  });
+
+  testWidgets('transport failure is distinct from malformed response data', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiConfigPanel(
+          load: () async => throw const HostRequestException(
+            Failure(FailureCode.unavailable, 'secret-transport-xyz'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('ai-config-unknown')), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsOneWidget);
+    expect(find.textContaining('宿主响应无法验证'), findsNothing);
+    expect(find.textContaining('secret-transport-xyz'), findsNothing);
   });
 
   testWidgets('developer page entry opens the read-only panel', (

@@ -119,6 +119,42 @@ void main() {
       await f.cleanup();
     }
   });
+  test('removing an absent AI reports absence, not missing host support', () async {
+    final f = await Fixture.create();
+    f.secure = jsonEncode(f.session());
+    f.serve = (r) async {
+      await r.drain<void>();
+      if (r.method == 'DELETE' &&
+          r.uri.path.startsWith('/api/v1/accounts/me/ai/')) {
+        return f.reply(r, {'error': 'not_found'}, status: 404);
+      }
+      if (r.uri.path == Routes.ownAiAccounts) {
+        r.response.write(
+          '[{"accountId":"ai-created","displayName":"Nora","disabled":false}]',
+        );
+        await r.response.close();
+        return;
+      }
+      if (r.uri.path == Routes.hostInfo) {
+        return f.reply(r, {'error': 'forbidden'}, status: 403);
+      }
+      return f.reply(r, {'conversations': []});
+    };
+    final runtime = ClientRuntime();
+    try {
+      await initializeAndSettleRefresh(runtime);
+      runtime.reconnect?.cancel();
+      await runtime.loadOwnAi();
+      expect(runtime.ownAiAccounts, hasLength(1));
+      await runtime.removeOwnAi('ai-created');
+      expect(runtime.error, '无法移除该 AI：它不存在或已不在你名下。请刷新列表。');
+      expect(runtime.error, isNot(contains('宿主可能不支持')));
+    } finally {
+      runtime.dispose();
+      await f.cleanup();
+    }
+  });
+
   test(
     'final unauthorized replay clears own AI metadata and session eligibility',
     () async {

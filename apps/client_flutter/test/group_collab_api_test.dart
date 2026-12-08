@@ -422,6 +422,40 @@ void main() {
       );
       expect(classifyGroupToolFailure(const FormatException('x')),
           GroupToolFailure.malformed);
+      expect(
+        groupToolFailureMessage(
+          classifyGroupToolFailure(
+            const HostRequestException(Failure(FailureCode.rateLimited, 'x')),
+          ),
+        ),
+        '请求过于频繁，请稍后重试',
+      );
+      expect(
+        groupToolFailureMessage(
+          classifyGroupToolFailure(
+            const HostRequestException(
+              Failure(FailureCode.budgetExhausted, 'x'),
+            ),
+          ),
+        ),
+        '额度不足',
+      );
+      expect(
+        groupToolFailureMessage(
+          classifyGroupToolFailure(
+            const HostRequestException(Failure(FailureCode.internal, 'x')),
+          ),
+        ),
+        '宿主内部错误，请稍后重试',
+      );
+      expect(
+        groupToolFailureMessage(
+          classifyGroupToolFailure(
+            const HostRequestException(Failure(FailureCode.unavailable, 'x')),
+          ),
+        ),
+        '宿主暂不可用，请稍后重试',
+      );
     });
   });
 

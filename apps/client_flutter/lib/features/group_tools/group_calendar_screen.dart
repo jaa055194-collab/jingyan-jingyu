@@ -67,7 +67,14 @@ class GroupCalendarDraft {
   final String? sourceCommitmentId;
 }
 
-enum _CalendarFailure { denied, offline, malformed }
+enum _CalendarFailure {
+  denied,
+  offline,
+  rateLimited,
+  budgetExhausted,
+  internal,
+  malformed,
+}
 
 /// 群日历（FR-24，联动 FR-53 约定）。
 ///
@@ -201,8 +208,10 @@ class _GroupCalendarScreenState extends State<GroupCalendarScreen> {
       FailureCode.forbidden ||
       FailureCode.notFound => _CalendarFailure.denied,
       FailureCode.unavailable ||
-      FailureCode.rateLimited ||
-      FailureCode.internal => _CalendarFailure.offline,
+      FailureCode.modelUnavailable => _CalendarFailure.offline,
+      FailureCode.rateLimited => _CalendarFailure.rateLimited,
+      FailureCode.budgetExhausted => _CalendarFailure.budgetExhausted,
+      FailureCode.internal => _CalendarFailure.internal,
       _ => _CalendarFailure.malformed,
     };
   }
@@ -380,6 +389,10 @@ class _GroupCalendarScreenState extends State<GroupCalendarScreen> {
         icon: switch (failure) {
           _CalendarFailure.denied => Icons.lock_outline_rounded,
           _CalendarFailure.offline => Icons.cloud_off_rounded,
+          _CalendarFailure.rateLimited => Icons.schedule_rounded,
+          _CalendarFailure.budgetExhausted =>
+            Icons.account_balance_wallet_outlined,
+          _CalendarFailure.internal => Icons.error_outline_rounded,
           _CalendarFailure.malformed => Icons.report_gmailerrorred_outlined,
         },
         tone: failure == _CalendarFailure.denied
@@ -388,11 +401,17 @@ class _GroupCalendarScreenState extends State<GroupCalendarScreen> {
         title: switch (failure) {
           _CalendarFailure.denied => '无权查看群日历',
           _CalendarFailure.offline => '宿主暂不可用',
+          _CalendarFailure.rateLimited => '请求过于频繁，请稍后重试',
+          _CalendarFailure.budgetExhausted => '额度不足',
+          _CalendarFailure.internal => '宿主内部错误，请稍后重试',
           _CalendarFailure.malformed => '群日历响应无效',
         },
         detail: switch (failure) {
           _CalendarFailure.denied => '只有本群成员可以查看群日历。',
           _CalendarFailure.offline => '请检查与宿主的连接后重试。',
+          _CalendarFailure.rateLimited => '请稍后手动重试，本次未读取到日程。',
+          _CalendarFailure.budgetExhausted => '请检查账户额度后重试，本次未读取到日程。',
+          _CalendarFailure.internal => '请稍后手动重试，本次未读取到日程。',
           _CalendarFailure.malformed => '宿主返回了无法识别的数据，未展示任何内容。',
         },
         action: _canLoad
@@ -1019,6 +1038,8 @@ String _writeFailureMessage(HostRequestException error) {
     FailureCode.notFound => '目标不存在或已不可见。',
     FailureCode.conflict => '操作与当前状态冲突，请刷新后重试。',
     FailureCode.rateLimited => '请求过于频繁，请稍后重试。',
+    FailureCode.budgetExhausted => '额度不足',
+    FailureCode.internal => '宿主内部错误，请稍后重试',
     FailureCode.invalidArgument => '参数无效，请检查输入。',
     _ => '宿主暂不可用，请稍后重试。',
   };

@@ -177,10 +177,12 @@ class AiConfigPanel extends StatefulWidget {
   State<AiConfigPanel> createState() => _AiConfigPanelState();
 }
 
+enum _AiConfigUnknown { unbound, noOwnedAi, malformed, unavailable }
+
 class _AiConfigPanelState extends State<AiConfigPanel> {
   AiConfigSnapshot? _snapshot;
   bool _loading = true;
-  bool _unknown = false;
+  _AiConfigUnknown? _unknown;
   String? _selected;
 
   @override
@@ -190,7 +192,7 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
     if (forAccount != null) {
       if (widget.ownedAiAccountIds.isEmpty) {
         _loading = false;
-        _unknown = true;
+        _unknown = _AiConfigUnknown.noOwnedAi;
         return;
       }
       _selected = widget.ownedAiAccountIds.first;
@@ -203,7 +205,7 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
     setState(() {
       _selected = accountId;
       _snapshot = null;
-      _unknown = false;
+      _unknown = null;
       _loading = true;
     });
     _load();
@@ -219,14 +221,14 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
           if (!mounted) return;
           setState(() {
             _loading = false;
-            _unknown = true;
+            _unknown = _AiConfigUnknown.noOwnedAi;
           });
           return;
         }
         if (mounted) {
           setState(() {
             _loading = true;
-            _unknown = false;
+            _unknown = null;
           });
         }
         snapshot = await forAccount(id);
@@ -236,7 +238,7 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
           if (!mounted) return;
           setState(() {
             _loading = false;
-            _unknown = true;
+            _unknown = _AiConfigUnknown.unbound;
           });
           return;
         }
@@ -246,16 +248,18 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
       setState(() {
         _snapshot = snapshot;
         _loading = false;
-        _unknown = false;
+        _unknown = null;
       });
-    } catch (_) {
-      // Malformed/HTTP/transport failures are not configuration; stay unknown
-      // and never surface exception details.
+    } catch (error) {
+      // Keep an unbound entry, an invalid payload and a transport/server
+      // outage distinct; never surface exception details.
       if (!mounted) return;
       setState(() {
         _snapshot = null;
         _loading = false;
-        _unknown = true;
+        _unknown = error is FormatException
+            ? _AiConfigUnknown.malformed
+            : _AiConfigUnknown.unavailable;
       });
     }
   }
@@ -306,13 +310,26 @@ class _AiConfigPanelState extends State<AiConfigPanel> {
             padding: EdgeInsets.symmetric(vertical: JySpace.xl),
             child: Center(child: JyBusyIndicator(label: '正在读取配置体检')),
           ),
-        if (_unknown)
+        if (_unknown != null)
           StatusPanel(
             key: const Key('ai-config-unknown'),
             tone: StatusTone.error,
             icon: Icons.help_outline_rounded,
-            title: '状态未知：未连接宿主或读取失败；不会自动重试。',
-            detail: '未知不代表未配置，也不代表已配置。',
+            title: switch (_unknown!) {
+              _AiConfigUnknown.unbound => '状态未知：未连接宿主，当前入口没有读取接口。',
+              _AiConfigUnknown.noOwnedAi => '状态未知：没有可读取的自有 AI 档案。',
+              _AiConfigUnknown.malformed => '状态未知：宿主响应无法验证。',
+              _AiConfigUnknown.unavailable => '状态未知：宿主暂不可用，读取失败。',
+            },
+            detail: switch (_unknown!) {
+              _AiConfigUnknown.unbound =>
+                '不会自动重试。未知不代表未配置，也不代表已配置。',
+              _AiConfigUnknown.noOwnedAi =>
+                '请先在“我的 AI”创建或启用 AI，再重新打开本页。',
+              _AiConfigUnknown.malformed ||
+              _AiConfigUnknown.unavailable =>
+                '不会自动重试。未知不代表未配置，也不代表已配置。',
+            },
           ),
         if (_snapshot != null)
           for (final entry in _snapshot!.entries)

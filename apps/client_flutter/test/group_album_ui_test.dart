@@ -257,6 +257,39 @@ void main() {
     expect(find.byKey(const Key('album-malformed')), findsOneWidget);
   });
 
+  testWidgets('rate limiting, budget and internal failures stay distinct', (
+    tester,
+  ) async {
+    Future<void> pumpFailure(FailureCode code, Key key, String title) async {
+      await pumpAlbum(
+        tester,
+        loadItems: () async => throw HostRequestException(
+          Failure(code, 'upstream-secret'),
+        ),
+      );
+      expect(find.byKey(key), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(find.byKey(const Key('album-offline')), findsNothing);
+      expect(find.byKey(const Key('album-retry')), findsOneWidget);
+    }
+
+    await pumpFailure(
+      FailureCode.rateLimited,
+      const Key('album-rateLimited'),
+      '请求过于频繁，请稍后重试',
+    );
+    await pumpFailure(
+      FailureCode.budgetExhausted,
+      const Key('album-budgetExhausted'),
+      '额度不足',
+    );
+    await pumpFailure(
+      FailureCode.internal,
+      const Key('album-internal'),
+      '宿主内部错误，请稍后重试',
+    );
+  });
+
   testWidgets('refresh reloads from the host', (tester) async {
     var loads = 0;
     await pumpAlbum(

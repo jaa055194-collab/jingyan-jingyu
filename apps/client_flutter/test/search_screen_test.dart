@@ -301,6 +301,22 @@ void main() {
     await _pump(tester, _Recorder(), bound: false);
     expect(find.byKey(const Key('search-unbound')), findsOneWidget);
     expect(find.byKey(const Key('search-query')), findsNothing);
+    expect(find.textContaining('请先登录并解锁后使用'), findsOneWidget);
+    expect(find.textContaining('未接线'), findsNothing);
+  });
+
+  testWidgets('host invalid argument is actionable and not an outage', (
+    tester,
+  ) async {
+    final recorder = _Recorder()
+      ..throwThis = const HostRequestException(
+        Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    await _pump(tester, recorder);
+    await _submit(tester, '鲸落');
+    expect(find.byKey(const Key('search-invalid')), findsOneWidget);
+    expect(find.textContaining('搜索关键词或参数不合法，请修改后重试'), findsOneWidget);
+    expect(find.byKey(const Key('search-unavailable')), findsNothing);
   });
 
   testWidgets('a transport throw is not surfaced raw and is not a success', (

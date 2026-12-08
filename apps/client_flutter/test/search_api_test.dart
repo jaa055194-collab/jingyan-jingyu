@@ -188,7 +188,7 @@ void main() {
   });
 
   test('maps server failures and transport errors to unavailable', () async {
-    for (final code in [400, 429, 500, 503]) {
+    for (final code in [429, 500, 503]) {
       status = code;
       responseBody = const {'error': 'internal'};
       expect(
@@ -197,6 +197,10 @@ void main() {
         reason: '$code',
       );
     }
+    // A 400 is an actionable input rejection, not an outage.
+    status = 400;
+    responseBody = const {'error': 'invalid_argument'};
+    expect(await api.searchMessages('x'), isA<SearchInvalidArgument>());
     expect(
       await SearchApi(
         _ThrowingConnection(const SocketException('refused')),

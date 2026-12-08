@@ -1187,6 +1187,15 @@ enum GroupToolFailure {
   /// 宿主未连接或暂时不可用。
   unavailable,
 
+  /// 宿主或上游触发了请求限流。
+  rateLimited,
+
+  /// 请求所需的账户或模型额度已耗尽。
+  budgetExhausted,
+
+  /// 宿主已响应，但处理请求时发生内部错误。
+  internal,
+
   /// 写冲突：截止/已关闭/重复操作等。
   conflict,
 
@@ -1205,10 +1214,10 @@ GroupToolFailure classifyGroupToolFailure(Object error) {
       FailureCode.notFound => GroupToolFailure.denied,
       FailureCode.invalidArgument => GroupToolFailure.invalid,
       FailureCode.conflict => GroupToolFailure.conflict,
+      FailureCode.rateLimited => GroupToolFailure.rateLimited,
+      FailureCode.budgetExhausted => GroupToolFailure.budgetExhausted,
+      FailureCode.internal => GroupToolFailure.internal,
       FailureCode.unavailable ||
-      FailureCode.internal ||
-      FailureCode.rateLimited ||
-      FailureCode.budgetExhausted ||
       FailureCode.modelUnavailable => GroupToolFailure.unavailable,
     };
   }
@@ -1223,7 +1232,10 @@ GroupToolFailure classifyGroupToolFailure(Object error) {
 
 String groupToolFailureMessage(GroupToolFailure failure) => switch (failure) {
   GroupToolFailure.denied => '宿主拒绝或当前账号无权执行此操作',
-  GroupToolFailure.unavailable => '宿主未连接或暂时不可用，请稍后刷新',
+  GroupToolFailure.unavailable => '宿主暂不可用，请稍后重试',
+  GroupToolFailure.rateLimited => '请求过于频繁，请稍后重试',
+  GroupToolFailure.budgetExhausted => '额度不足',
+  GroupToolFailure.internal => '宿主内部错误，请稍后重试',
   GroupToolFailure.conflict => '该操作与宿主当前状态冲突（可能已结束或已变更）',
   GroupToolFailure.invalid => '请求参数被宿主拒绝，请检查输入',
   GroupToolFailure.malformed => '宿主响应无效，未采用任何结果',

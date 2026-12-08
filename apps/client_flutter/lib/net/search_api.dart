@@ -152,6 +152,11 @@ class SearchMalformed extends SearchOutcome {
   const SearchMalformed();
 }
 
+/// 宿主明确拒绝了搜索参数（400）：用户改关键词/参数即可，不是故障。
+class SearchInvalidArgument extends SearchOutcome {
+  const SearchInvalidArgument();
+}
+
 class SearchApi {
   SearchApi(this.connection);
 
@@ -220,6 +225,7 @@ class SearchApi {
       );
     } on HostRequestException catch (error) {
       return switch (error.failure.code) {
+        FailureCode.invalidArgument => const SearchInvalidArgument(),
         FailureCode.unauthenticated ||
         FailureCode.forbidden => const SearchUnauthenticated(),
         _ => const SearchUnavailable(),

@@ -103,7 +103,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('状态未知'), findsOneWidget);
+    expect(find.textContaining('宿主响应无法验证'), findsOneWidget);
+    expect(find.textContaining('未连接宿主'), findsNothing);
     expect(find.textContaining('secret-detail-xyz'), findsNothing);
+    expect(find.byKey(const Key('voice-profile')), findsNothing);
+  });
+
+  testWidgets('transport failure is distinct from a malformed response', (
+    tester,
+  ) async {
+    await pumpScreen(tester, (aiId) async {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, 'secret-transport-xyz'),
+      );
+    });
+    await tester.enterText(find.byKey(const Key('voice-ai-id')), 'profile-1');
+    await tester.tap(find.byKey(const Key('voice-read')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('宿主暂不可用'), findsOneWidget);
+    expect(find.textContaining('宿主响应无法验证'), findsNothing);
+    expect(find.textContaining('secret-transport-xyz'), findsNothing);
     expect(find.byKey(const Key('voice-profile')), findsNothing);
   });
 
@@ -116,6 +136,8 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(find.byKey(const Key('voice-ai-id')), findsOneWidget);
+    expect(find.textContaining('未连接宿主'), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsNothing);
   });
 
   testWidgets(

@@ -7,11 +7,11 @@ import '../../ui/ui.dart';
 
 /// Honest, read-only attachment metadata viewer.
 ///
-/// The host exposes no recent/conversation attachment list route, so this
-/// screen never lists or invents attachments: the developer enters an explicit
-/// attachment id and the exact host metadata is shown. Decrypted text is never
-/// requested or rendered. Not-found/unknown states are honest and there is no
-/// automatic retry.
+/// The host provides an attachment list route, but this screen intentionally
+/// stays single-item: the developer enters an explicit attachment id and the
+/// exact host metadata is shown; the list surface is the separate attachments
+/// list entry. Decrypted text is never requested or rendered. Not-found/unknown
+/// states are honest and there is no automatic retry.
 class AttachmentsScreen extends StatefulWidget {
   const AttachmentsScreen({super.key, this.readAttachment});
 
@@ -103,8 +103,8 @@ class _AttachmentsScreenState extends State<AttachmentsScreen> {
             ),
             children: <Widget>[
               const _Note(
-                '宿主未提供附件列表路由；按附件标识只读查看单条元数据（类型/大小/状态），'
-                '不显示、不存储文件内容或解密正文。',
+                '宿主已提供附件列表路由；本页只按附件标识只读查看单条元数据（类型/大小/状态），'
+                '如需列表请使用附件列表入口。不显示、不存储文件内容或解密正文。',
               ),
               const SizedBox(height: JySpace.lg),
               _QueryRow(

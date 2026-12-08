@@ -103,7 +103,7 @@ class MomentsScreen extends StatefulWidget {
   State<MomentsScreen> createState() => _MomentsScreenState();
 }
 
-enum _LoadFailure { denied, unavailable, malformed, failed }
+enum _LoadFailure { denied, unavailable, malformed, internal, failed }
 
 class _MomentsScreenState extends State<MomentsScreen> {
   static const int _pageSize = 20;
@@ -201,8 +201,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
       FailureCode.unauthenticated ||
       FailureCode.forbidden => _LoadFailure.denied,
       FailureCode.unavailable ||
-      FailureCode.rateLimited ||
-      FailureCode.internal => _LoadFailure.unavailable,
+      FailureCode.rateLimited => _LoadFailure.unavailable,
+      FailureCode.internal => _LoadFailure.internal,
       _ => _LoadFailure.failed,
     };
   }
@@ -249,6 +249,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
     _LoadFailure.denied => '未认证或无权限',
     _LoadFailure.unavailable => '暂时无法读取动态',
     _LoadFailure.malformed => '动态响应无效或过大',
+    _LoadFailure.internal => '宿主内部错误，请稍后重试',
     _LoadFailure.failed => '读取失败或结果未知',
   };
 
@@ -256,6 +257,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
     _LoadFailure.denied => '登录状态或账号权限已变化；请返回后重新打开动态。',
     _LoadFailure.unavailable => '宿主暂不可用；不会自动重试。',
     _LoadFailure.malformed => '未显示任何条目，避免把无效数据当真。',
+    _LoadFailure.internal => '宿主返回了内部错误；不会自动重试，请稍后手动刷新。',
     _LoadFailure.failed => '请稍后手动重试；不会自动重试。',
   };
 

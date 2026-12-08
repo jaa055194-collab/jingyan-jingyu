@@ -203,7 +203,7 @@ void main() {
     await tester.tap(find.byKey(const Key('chain-join')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chain-write-error')), findsOneWidget);
-    expect(find.textContaining('宿主未连接'), findsOneWidget);
+    expect(find.textContaining('宿主暂不可用'), findsOneWidget);
     expect(find.text('保留的内容'), findsOneWidget);
     expect(find.textContaining('upstream-private-detail'), findsNothing);
   });

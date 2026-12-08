@@ -25,6 +25,9 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: AttachmentsScreen()));
       expect(find.byKey(const Key('attachment-unbound')), findsOneWidget);
       expect(find.byKey(const Key('attachment-read')), findsOneWidget);
+      expect(find.textContaining('宿主已提供附件列表'), findsOneWidget);
+      expect(find.textContaining('附件列表入口'), findsOneWidget);
+      expect(find.textContaining('宿主未提供附件列表路由'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('attachment-read')))

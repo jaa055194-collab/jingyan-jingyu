@@ -57,6 +57,8 @@ void main() {
     await _pump(tester, null);
     expect(find.byKey(const Key('attachments-unbound')), findsOneWidget);
     expect(find.byKey(const Key('attachments-refresh')), findsNothing);
+    expect(find.textContaining('请先登录并解锁后使用'), findsOneWidget);
+    expect(find.textContaining('未接线'), findsNothing);
   });
 
   testWidgets('empty list is an honest empty state', (tester) async {

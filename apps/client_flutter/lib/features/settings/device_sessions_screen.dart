@@ -402,7 +402,7 @@ class _DeviceSessionsScreenState extends State<DeviceSessionsScreen> {
           const SizedBox(height: 8),
           if (!bound)
             const Text(
-              '当前入口未接线宿主连接：设备会话不可用（需装配 DeviceSessionsApi）。',
+              '请先登录并解锁后使用：设备会话需要已认证且在线的宿主连接。',
               key: Key('device-sessions-unbound'),
             ),
           Align(
