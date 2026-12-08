@@ -20,6 +20,7 @@ import '../net/owner_reply_preferences_api.dart';
 import '../net/owner_rule_greeting_api.dart';
 import '../net/owner_social_level_api.dart';
 import 'android_private_ai_chat_controller.dart';
+import 'android_private_ai_chat_port.dart';
 import 'runtime.dart';
 import 'shell_view_model.dart';
 import 'voice_media.dart';
@@ -170,6 +171,9 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<PrivateAiHostChatConfig> _readHostConfig() =>
+      widget.runtime.readOwnAiHostChatConfig(widget.ai.accountId);
+
   Future<void> _openVoiceCall() async {
     if (!chat.isCurrent || chat.busy) return;
     final runtime = widget.runtime;
@@ -285,6 +289,7 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
     onOpenWorkbench: _openWorkbench,
     document: _document,
     onDismissDocument: () => setState(() => _document = null),
+    readHostConfig: _readHostConfig,
   );
 }
 

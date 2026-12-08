@@ -72,6 +72,7 @@ class _Chat extends AndroidPrivateAiChatPort {
     changed();
     return true;
   }
+
   int? pendingCount;
   final localIndexes = <int>{};
   @override
@@ -151,6 +152,7 @@ Future<void> _open(
   VoidCallback? onOpenWorkbench,
   PluginDocumentPayload? document,
   VoidCallback? onDismissDocument,
+  Future<PrivateAiHostChatConfig> Function()? readHostConfig,
 }) async {
   addTearDown(chat.dispose);
   tester.view.devicePixelRatio = 1;
@@ -174,6 +176,7 @@ Future<void> _open(
         onOpenWorkbench: onOpenWorkbench,
         document: document,
         onDismissDocument: onDismissDocument,
+        readHostConfig: readHostConfig,
       ),
     ),
   );
@@ -358,6 +361,68 @@ void main() {
       ]);
       expect(_key('api-key'), findsNothing);
       expect(find.text('模型：实际模型'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'host provider, model and address are echoed read-only with an http warning',
+    (tester) async {
+      final chat = _Chat(configured: false);
+      await _open(
+        tester,
+        chat,
+        readHostConfig: () async => const PrivateAiHostChatConfig(
+          status: PrivateAiHostChatStatus.configured,
+          providerName: '宿主供应商 A',
+          model: 'host/chat-v1',
+          baseUrl: 'http://host.example.test/v1',
+          phoneEndpoint: null,
+        ),
+      );
+      await _menu(tester, 'model-settings');
+      expect(find.text('宿主模型配置（只读）'), findsOneWidget);
+      expect(find.text('宿主 Provider：宿主供应商 A'), findsOneWidget);
+      expect(find.text('宿主模型：host/chat-v1'), findsOneWidget);
+      expect(
+        find.text('宿主 API 地址：http://host.example.test/v1'),
+        findsOneWidget,
+      );
+      expect(find.text('宿主地址为 http，手机直连需 https，请手动填写'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextField, 'http://host.example.test/v1'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'host configuration read failures are explained instead of hidden',
+    (tester) async {
+      final chat = _Chat(configured: false);
+      await _open(
+        tester,
+        chat,
+        readHostConfig: () async =>
+            const PrivateAiHostChatConfig.unavailable('宿主离线，无法读取宿主模型配置。'),
+      );
+      await _menu(tester, 'model-settings');
+      expect(find.text('读取失败：宿主离线，无法读取宿主模型配置。'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a missing host chat binding is stated when returning host configuration',
+    (tester) async {
+      final chat = _Chat(configured: false);
+      await _open(
+        tester,
+        chat,
+        readHostConfig: () async =>
+            const PrivateAiHostChatConfig.notConfigured('宿主尚未为该 AI 绑定聊天模型。'),
+      );
+      await _menu(tester, 'model-settings');
+      expect(find.text('宿主模型配置（只读）'), findsOneWidget);
+      expect(find.text('宿主尚未为该 AI 绑定聊天模型。'), findsOneWidget);
     },
   );
 
@@ -760,7 +825,9 @@ void main() {
       await _open(tester, chat);
       await tester.tap(find.byKey(const Key('private-ai-mode-selector')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('private-ai-mode-development')));
+      await tester.ensureVisible(
+        find.byKey(const Key('private-ai-mode-development')),
+      );
       await tester.tap(find.byKey(const Key('private-ai-mode-development')));
       await tester.pumpAndSettle();
       expect(chat.mode, PrivateAiChatMode.chat);
@@ -775,8 +842,7 @@ void main() {
       var dismissed = 0;
       final document = PluginDocumentPayload(
         name: '项目汇报.docx',
-        mime:
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         bytes: Uint8List.fromList(const [80, 75, 3, 4]),
         previewTitle: '项目汇报',
         previewLines: const ['目标：安卓本地文档', '进展：生成与预览'],

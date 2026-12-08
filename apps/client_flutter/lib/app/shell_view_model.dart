@@ -12,6 +12,7 @@ import '../net/message_operations_api.dart'
 import '../net/message_reactions_api.dart';
 import '../net/mood_api.dart';
 import '../net/scheduled_messages_scope.dart';
+import 'android_private_ai_chat_port.dart';
 
 /// UI-only contract. The runtime owns persistence, network and platform access.
 abstract class ShellViewModel extends ChangeNotifier {
@@ -55,6 +56,13 @@ abstract class ShellViewModel extends ChangeNotifier {
     required bool enabled,
     required Object interactionContext,
   }) async {}
+
+  /// Read-only host chat-model metadata for the offline direct-chat settings.
+  /// The default is honest absence: a view-model double cannot fabricate a
+  /// provider and must not imply the host was read.
+  Future<PrivateAiHostChatConfig> readOwnAiHostChatConfig(
+    String aiAccountId,
+  ) async => const PrivateAiHostChatConfig.unavailable('当前入口未连接宿主模型配置读取。');
 
   /// Conversation id of the user's own AI partner direct chat, or null while
   /// it is unknown. The default takes the first account in [ownAiAccounts]

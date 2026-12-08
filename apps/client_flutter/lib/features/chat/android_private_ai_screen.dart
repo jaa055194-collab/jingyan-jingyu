@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/android_private_ai_chat_port.dart';
@@ -47,6 +49,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     this.onOpenWorkbench,
     this.document,
     this.onDismissDocument,
+    this.readHostConfig,
   });
 
   final AndroidPrivateAiChatPort chat;
@@ -58,6 +61,10 @@ class AndroidPrivateAiScreen extends StatelessWidget {
   final PluginDocumentPayload? document;
   final VoidCallback? onDismissDocument;
 
+  /// Read-only host provider projection for the local direct-chat settings.
+  /// Null keeps older callers source-compatible; production always wires it.
+  final Future<PrivateAiHostChatConfig> Function()? readHostConfig;
+
   @override
   Widget build(BuildContext context) => _PrivateAiSession(
     key: ObjectKey(chat),
@@ -66,6 +73,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     onOpenWorkbench: onOpenWorkbench,
     document: document,
     onDismissDocument: onDismissDocument,
+    readHostConfig: readHostConfig,
   );
 }
 
@@ -79,6 +87,7 @@ class _PrivateAiSession extends StatefulWidget {
     this.onOpenWorkbench,
     this.document,
     this.onDismissDocument,
+    this.readHostConfig,
   });
 
   final AndroidPrivateAiChatPort chat;
@@ -86,6 +95,7 @@ class _PrivateAiSession extends StatefulWidget {
   final VoidCallback? onOpenWorkbench;
   final PluginDocumentPayload? document;
   final VoidCallback? onDismissDocument;
+  final Future<PrivateAiHostChatConfig> Function()? readHostConfig;
 
   @override
   State<_PrivateAiSession> createState() => _PrivateAiSessionState();
@@ -281,6 +291,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
             _ChatMenu.model => _ModelSettings(
               chat: _chat,
               isCurrent: () => _current,
+              readHostConfig: widget.readHostConfig,
             ),
             _ChatMenu.streaming => _StreamingSettings(
               chat: _chat,
@@ -824,10 +835,7 @@ class _LocalDocumentCardState extends State<_LocalDocumentCard> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              document.previewTitle,
-              style: theme.textTheme.titleMedium,
-            ),
+            Text(document.previewTitle, style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
               '本机会话预览 · 未写入聊天记录',
@@ -982,7 +990,6 @@ class _ExchangeView extends StatelessWidget {
       ),
     );
   }
-
 }
 
 Widget _messageBubble(
@@ -1014,9 +1021,7 @@ Widget _messageBubble(
           Text(
             speaker,
             style: theme.textTheme.labelMedium?.copyWith(
-              color: sent
-                  ? colors.onPrimaryContainer
-                  : colors.onSurfaceVariant,
+              color: sent ? colors.onPrimaryContainer : colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 4),
@@ -1121,10 +1126,14 @@ class _StreamingSettingsState extends State<_StreamingSettings> {
           children: [
             const Text('打开后，AI 回答会边生成边显示，第一句通常更早出现；关闭则等整段生成完成后一次显示。'),
             const SizedBox(height: 8),
-            const Text('两种方式发送的内容完全相同，答案完整生成并通过校验后才保存到本机；网络或模型异常时仍按原样提示，不会留下半截回答。'),
+            const Text(
+              '两种方式发送的内容完全相同，答案完整生成并通过校验后才保存到本机；网络或模型异常时仍按原样提示，不会留下半截回答。',
+            ),
             const SizedBox(height: 8),
             Text(
-              chat.localConfigured ? '当前是手机本机模型，回答会在生成后一次显示。' : '默认关闭。只影响这台手机上的私聊显示方式，不影响模型、密钥或会话同步。',
+              chat.localConfigured
+                  ? '当前是手机本机模型，回答会在生成后一次显示。'
+                  : '默认关闭。只影响这台手机上的私聊显示方式，不影响模型、密钥或会话同步。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             SwitchListTile(
@@ -1183,10 +1192,15 @@ class _Notice extends StatelessWidget {
 }
 
 class _ModelSettings extends StatefulWidget {
-  const _ModelSettings({required this.chat, required this.isCurrent});
+  const _ModelSettings({
+    required this.chat,
+    required this.isCurrent,
+    this.readHostConfig,
+  });
 
   final AndroidPrivateAiChatPort chat;
   final bool Function() isCurrent;
+  final Future<PrivateAiHostChatConfig> Function()? readHostConfig;
 
   @override
   State<_ModelSettings> createState() => _ModelSettingsState();
@@ -1198,12 +1212,139 @@ class _ModelSettingsState extends State<_ModelSettings> {
   final _key = TextEditingController();
   var _saving = false;
   String? _urlError, _modelError, _error;
+  PrivateAiHostChatConfig? _hostConfig;
+  String? _hostError;
+  var _hostLoading = false;
 
   bool get _editable =>
       widget.isCurrent() &&
       widget.chat.initialized &&
       !widget.chat.busy &&
       !_saving;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.readHostConfig != null) unawaited(_loadHostConfig());
+  }
+
+  Future<void> _loadHostConfig() async {
+    final read = widget.readHostConfig;
+    if (read == null) return;
+    if (mounted) {
+      setState(() {
+        _hostLoading = true;
+        _hostError = null;
+      });
+    }
+    try {
+      final config = await read();
+      if (!mounted) return;
+      setState(() {
+        _hostConfig = config;
+        _hostLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hostError = '读取宿主模型配置失败，请检查宿主连接后重试。';
+        _hostLoading = false;
+      });
+    }
+  }
+
+  /// Read-only host projection. The local form below stays the only place a
+  /// key or an editable address lives; no host credential is ever displayed.
+  Widget _hostConfigSection(BuildContext context) {
+    if (widget.readHostConfig == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final config = _hostConfig;
+    final error = _hostError;
+    final warningStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.error,
+    );
+    final Widget body;
+    if (_hostLoading) {
+      body = const Text('正在读取宿主模型配置…');
+    } else if (error != null) {
+      body = Text(
+        error,
+        key: const Key('private-ai-host-config-error'),
+        style: warningStyle,
+      );
+    } else if (config == null) {
+      body = const Text('尚未读取宿主模型配置。');
+    } else if (!config.isConfigured) {
+      final notice = config.notice ?? '宿主模型配置不可用。';
+      body = Text(
+        config.status == PrivateAiHostChatStatus.unavailable
+            ? '读取失败：$notice'
+            : notice,
+        key: const Key('private-ai-host-config-error'),
+        style: config.status == PrivateAiHostChatStatus.unavailable
+            ? warningStyle
+            : null,
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('宿主 Provider：${config.providerName}'),
+          const SizedBox(height: 2),
+          Text('宿主模型：${config.model}'),
+          const SizedBox(height: 2),
+          Text('宿主 API 地址：${config.baseUrl}'),
+          if (config.phoneDirectHint case final hint?) ...[
+            const SizedBox(height: 4),
+            Text(
+              hint,
+              key: const Key('private-ai-host-http-hint'),
+              style: warningStyle,
+            ),
+          ],
+        ],
+      );
+    }
+    return Container(
+      key: const Key('private-ai-host-config'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('宿主模型配置（只读）', style: theme.textTheme.titleSmall),
+              ),
+              IconButton(
+                key: const Key('private-ai-host-config-refresh'),
+                tooltip: '重新读取宿主配置',
+                visualDensity: VisualDensity.compact,
+                onPressed: _hostLoading ? null : _loadHostConfig,
+                icon: const Icon(Icons.refresh, size: 20),
+              ),
+            ],
+          ),
+          body,
+          if (config?.isConfigured == true) ...[
+            const SizedBox(height: 4),
+            Text(
+              '这里只回显宿主配置，不会自动填入或保存到手机；下方仍使用本机填写的地址与密钥。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -1271,6 +1412,7 @@ class _ModelSettingsState extends State<_ModelSettings> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _hostConfigSection(context),
             const Text(_providerDisclosure),
             const SizedBox(height: 16),
             TextField(

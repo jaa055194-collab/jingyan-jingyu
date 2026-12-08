@@ -24,6 +24,7 @@ class AiHubScreen extends StatefulWidget {
     super.key,
     required this.model,
     this.onOpenOwnAiChat,
+    this.onOpenLocalPrivateChat,
     this.checkingOwnAiAccount,
     this.avatarRevision = 0,
     this.onOpenWorld,
@@ -32,8 +33,13 @@ class AiHubScreen extends StatefulWidget {
   final ShellViewModel model;
 
   /// Opens the canonical owner↔own-AI conversation in the chat destination.
-  /// Null hides that shortcut; the Android private-chat row stays available.
+  /// Null hides that shortcut; the offline local-direct future stays explicit.
   final Future<void> Function(BuildContext, String)? onOpenOwnAiChat;
+
+  /// Opens the Android local-direct chat route. The shell owns route creation
+  /// so this page only decides which mode is applicable. Null keeps older
+  /// callers source-compatible; the route push falls back to [model].
+  final void Function(ShellOwnedAi)? onOpenLocalPrivateChat;
 
   /// The AI whose chat entry is being checked by the shell, if any.
   final String? checkingOwnAiAccount;
@@ -55,6 +61,7 @@ class _AiHubScreenState extends State<AiHubScreen> {
   bool _lost = false;
   bool _refreshing = false;
   String? _refreshError;
+  String? _openingPrivateChatAccount;
 
   bool get _android => defaultTargetPlatform == TargetPlatform.android;
 
@@ -207,18 +214,69 @@ class _AiHubScreenState extends State<AiHubScreen> {
     return null;
   }
 
-  /// Pushes the existing Android private-chat route for [ai].
-  void _openPrivateChat(ShellOwnedAi ai, Object interaction) {
-    final shell = model;
-    if (shell is! ClientRuntime ||
-        !shell.authenticated ||
-        shell.locked ||
-        !identical(shell.ownAiDirectContext, interaction) ||
-        !shell.ownAiAccounts.any(
-          (row) => row.accountId == ai.accountId && !row.disabled,
-        )) {
+  bool _canOpenPrivateRoute(ShellOwnedAi ai, Object interaction) =>
+      mounted &&
+      _current &&
+      identical(model.ownAiDirectContext, interaction) &&
+      model.ownAiAccounts.any(
+        (row) => row.accountId == ai.accountId && !row.disabled,
+      );
+
+  /// Opens the explicit offline fallback. The host is never silently bypassed:
+  /// the user sees why the host session is unavailable and must choose local
+  /// direct chat.
+  Future<void> _offerOfflineMode(
+    ShellOwnedAi ai,
+    Object interaction,
+    String reason,
+  ) async {
+    if (!_canOpenPrivateRoute(ai, interaction)) return;
+    final openLocal = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('当前为离线模式：本机直连'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(reason),
+            const SizedBox(height: 12),
+            Text(
+              '离线模式：本机直连（自备密钥）',
+              style: Theme.of(dialogContext).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            const Text('将使用这台手机保存的 HTTPS 模型地址与 API 密钥，不会使用宿主密钥。'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: Key('android-ai-open-offline-${ai.accountId}'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('进入本机直连'),
+          ),
+        ],
+      ),
+    );
+    if (openLocal != true || !_canOpenPrivateRoute(ai, interaction)) return;
+    _openLocalPrivateChat(ai, interaction);
+  }
+
+  /// Opens the local direct-chat route. The shell wires this in production so
+  /// the route still owns its controller; tests can record the explicit choice.
+  void _openLocalPrivateChat(ShellOwnedAi ai, Object interaction) {
+    if (!_canOpenPrivateRoute(ai, interaction)) return;
+    final openLocal = widget.onOpenLocalPrivateChat;
+    if (openLocal != null) {
+      openLocal(ai);
       return;
     }
+    final shell = model;
+    if (shell is! ClientRuntime) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AndroidPrivateAiRoute(
@@ -228,6 +286,90 @@ class _AiHubScreenState extends State<AiHubScreen> {
         ),
       ),
     );
+  }
+
+  /// The primary private-chat entry: canonical host chat when this AI has a
+  /// host chat binding and an openable owner-direct conversation; otherwise an
+  /// explicit offline-mode confirmation before the local direct route opens.
+  Future<void> _openPrivateChat(ShellOwnedAi ai, Object interaction) async {
+    if (_openingPrivateChatAccount != null ||
+        !_canOpenPrivateRoute(ai, interaction)) {
+      return;
+    }
+    if (!model.online) {
+      await _offerOfflineMode(ai, interaction, '宿主未连接，无法打开宿主会话。');
+      return;
+    }
+    setState(() => _openingPrivateChatAccount = ai.accountId);
+    var currentInteraction = interaction;
+    try {
+      var state = model.ownAiDirectState(ai.accountId);
+      if (state.phase != ShellOwnAiDirectPhase.ready) {
+        // Resolve this AI's host profile and current consent on the explicit
+        // private-chat tap rather than requiring a separate refresh first.
+        await model.loadOwnAiDirectConsent(ai.accountId);
+        if (!mounted || !_current) return;
+        final refreshed = model.ownAiDirectContext;
+        if (refreshed == null ||
+            !model.ownAiAccounts.any(
+              (row) => row.accountId == ai.accountId && !row.disabled,
+            )) {
+          return;
+        }
+        currentInteraction = refreshed;
+        state = model.ownAiDirectState(ai.accountId);
+      }
+      final config = await model.readOwnAiHostChatConfig(ai.accountId);
+      if (!mounted || !_current || state.phase != ShellOwnAiDirectPhase.ready) {
+        await _offerOfflineMode(
+          ai,
+          currentInteraction,
+          '宿主模型配置或私聊授权状态已变化，请重新打开。',
+        );
+        return;
+      }
+      if (!config.isConfigured) {
+        await _offerOfflineMode(
+          ai,
+          currentInteraction,
+          config.notice ?? '宿主尚未配置可用的聊天模型。',
+        );
+        return;
+      }
+      if (state.enabled != true ||
+          state.conversationId?.isNotEmpty != true ||
+          state.profileId?.isNotEmpty != true) {
+        await _offerOfflineMode(
+          ai,
+          currentInteraction,
+          state.enabled == false ? '宿主的私聊授权尚未开启。' : '宿主尚未返回可打开的私聊会话。',
+        );
+        return;
+      }
+      final openHost = widget.onOpenOwnAiChat;
+      if (openHost == null) {
+        await _offerOfflineMode(ai, currentInteraction, '宿主会话入口当前不可用。');
+        return;
+      }
+      final entry = await model.checkOwnAiChatEntry(ai.accountId);
+      if (!mounted || !_current) return;
+      if (entry != OwnAiChatEntry.ready) {
+        await _offerOfflineMode(ai, currentInteraction, switch (entry) {
+          OwnAiChatEntry.busy => '宿主会话正在更新，请稍后再试。',
+          OwnAiChatEntry.notVisible => '此私聊在当前宿主会话列表中不可见。',
+          OwnAiChatEntry.consentChanged => '宿主的私聊授权已变化，请刷新后重试。',
+          OwnAiChatEntry.cancelled => '宿主会话已变更，请重新打开。',
+          OwnAiChatEntry.unavailable ||
+          OwnAiChatEntry.ready => '暂时无法核对宿主私聊，请检查连接后再试。',
+        });
+        return;
+      }
+      await openHost(context, ai.accountId);
+    } finally {
+      if (mounted) {
+        setState(() => _openingPrivateChatAccount = null);
+      }
+    }
   }
 
   @override
@@ -422,10 +564,13 @@ class _AiHubScreenState extends State<AiHubScreen> {
                       _android,
                   interaction: interaction,
                   checkingAccount: widget.checkingOwnAiAccount,
+                  openingPrivateChat:
+                      _openingPrivateChatAccount == ai.accountId,
                   onOpenChat: widget.onOpenOwnAiChat == null
                       ? null
                       : (context, id) => widget.onOpenOwnAiChat!(context, id),
                   onOpenPrivateChat: _openPrivateChat,
+                  onOpenLocalPrivateChat: _openLocalPrivateChat,
                   onOpenConfig: () => openAiConfigEditor(
                     context,
                     model,
@@ -455,8 +600,10 @@ class _AiRow extends StatelessWidget {
     required this.chatAvailable,
     required this.interaction,
     required this.checkingAccount,
+    required this.openingPrivateChat,
     required this.onOpenChat,
     required this.onOpenPrivateChat,
+    required this.onOpenLocalPrivateChat,
     required this.onOpenConfig,
     required this.onRemove,
   });
@@ -470,8 +617,10 @@ class _AiRow extends StatelessWidget {
   final bool chatAvailable;
   final Object? interaction;
   final String? checkingAccount;
+  final bool openingPrivateChat;
   final Future<void> Function(BuildContext, String)? onOpenChat;
   final void Function(ShellOwnedAi, Object) onOpenPrivateChat;
+  final void Function(ShellOwnedAi, Object) onOpenLocalPrivateChat;
   final VoidCallback onOpenConfig;
   final VoidCallback onRemove;
 
@@ -512,8 +661,10 @@ class _AiRow extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 title: const Text('私聊我的 AI'),
                 subtitle: Text(
-                  chatAvailable
-                      ? '直连模型服务；设置好后，宿主离线也能用'
+                  openingPrivateChat
+                      ? '正在核对宿主模型与会话…'
+                      : chatAvailable
+                      ? '使用宿主已配置模型'
                       : model.busy
                       ? '请等当前操作完成'
                       : '暂时无法打开',
@@ -532,6 +683,24 @@ class _AiRow extends StatelessWidget {
               enabled: canWrite,
               onTap: canWrite ? onOpenConfig : null,
             ),
+            if (android)
+              ListTile(
+                key: Key('android-ai-open-local-chat-${ai.accountId}'),
+                leading: const Icon(Icons.offline_bolt_outlined),
+                trailing: const Icon(Icons.chevron_right),
+                title: const Text('本机直连'),
+                subtitle: Text(
+                  chatAvailable
+                      ? '离线模式：本机直连（自备密钥）'
+                      : model.busy
+                      ? '请等当前操作完成'
+                      : '暂时无法打开',
+                ),
+                enabled: chatAvailable && interaction != null,
+                onTap: chatAvailable && interaction != null
+                    ? () => onOpenLocalPrivateChat(ai, interaction!)
+                    : null,
+              ),
           ] else
             Padding(
               padding: const EdgeInsets.fromLTRB(

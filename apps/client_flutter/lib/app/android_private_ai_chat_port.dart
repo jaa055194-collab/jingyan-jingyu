@@ -8,6 +8,68 @@ typedef PrivateAiExchange = ({String user, String assistant, int? seq});
 /// 声明并只在发送快照中临时追加，不写入人格或本机记录。
 enum PrivateAiChatMode { chat, work, development }
 
+/// Result of reading the host-side chat model metadata for one owner AI.
+///
+/// This is a read-only projection for the offline direct-chat settings. It
+/// never contains a credential: [baseUrl] is the stored provider address, not
+/// the key, and [phoneEndpoint] is only a URL shape the phone may dial.
+enum PrivateAiHostChatStatus { configured, notConfigured, unavailable }
+
+class PrivateAiHostChatConfig {
+  const PrivateAiHostChatConfig({
+    required this.status,
+    this.providerName,
+    this.model,
+    this.baseUrl,
+    this.phoneEndpoint,
+    this.notice,
+  });
+
+  const PrivateAiHostChatConfig.notConfigured(String this.notice)
+    : status = PrivateAiHostChatStatus.notConfigured,
+      providerName = null,
+      model = null,
+      baseUrl = null,
+      phoneEndpoint = null;
+
+  const PrivateAiHostChatConfig.unavailable(String this.notice)
+    : status = PrivateAiHostChatStatus.unavailable,
+      providerName = null,
+      model = null,
+      baseUrl = null,
+      phoneEndpoint = null;
+
+  final PrivateAiHostChatStatus status;
+  final String? providerName;
+  final String? model;
+  final String? baseUrl;
+
+  /// A full HTTPS `/chat/completions` URL derived from [baseUrl] when this
+  /// phone can dial it directly; null when it must be entered by hand.
+  final String? phoneEndpoint;
+
+  /// Why the host configuration is incomplete or could not be read. Always
+  /// present for [PrivateAiHostChatStatus.notConfigured] and
+  /// [PrivateAiHostChatStatus.unavailable]; never silent.
+  final String? notice;
+
+  bool get isConfigured => status == PrivateAiHostChatStatus.configured;
+
+  bool get isInsecureHttp {
+    final url = baseUrl;
+    return url != null && Uri.tryParse(url)?.scheme.toLowerCase() == 'http';
+  }
+
+  /// The explicit reason the host address cannot seed the phone direct-chat
+  /// form. Null when the configuration is not loaded or is dialable.
+  String? get phoneDirectHint {
+    if (!isConfigured || phoneEndpoint != null) return null;
+    return isInsecureHttp
+        ? '宿主地址为 http，手机直连需 https，请手动填写'
+        : '宿主地址无法用于手机直连，请手动填写 HTTPS 地址';
+  }
+}
+
 /// Android private-chat UI port. In particular, no credential is readable from
 /// the view model. Lifecycle and storage are owned by its route.
 abstract class AndroidPrivateAiChatPort extends ChangeNotifier {

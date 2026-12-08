@@ -1,3 +1,4 @@
+import 'package:client_flutter/app/android_private_ai_chat_port.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/ai_hub/ai_hub_screen.dart';
 import 'package:client_flutter/features/world/live2d_avatar_card.dart';
@@ -30,6 +31,9 @@ class _HubModel extends TestShellModel {
   bool savedCreateCloses = true;
   ShellOwnAiDirectState direct = const ShellOwnAiDirectState();
   int consents = 0;
+  OwnAiChatEntry chatEntry = OwnAiChatEntry.unavailable;
+  PrivateAiHostChatConfig hostConfig =
+      const PrivateAiHostChatConfig.unavailable('宿主配置尚未读取。');
 
   @override
   List<ShellOwnedAi> get ownAiAccounts => accounts;
@@ -88,6 +92,15 @@ class _HubModel extends TestShellModel {
     consents++;
     notifyListeners();
   }
+
+  @override
+  Future<OwnAiChatEntry> checkOwnAiChatEntry(String aiAccountId) async =>
+      chatEntry;
+
+  @override
+  Future<PrivateAiHostChatConfig> readOwnAiHostChatConfig(
+    String aiAccountId,
+  ) async => hostConfig;
 }
 
 Finder _key(String name) => find.byKey(Key(name));
@@ -97,6 +110,8 @@ Future<void> _pump(
   _HubModel model, {
   double width = 390,
   double textScale = 1,
+  Future<void> Function(BuildContext, String)? onOpenOwnAiChat,
+  void Function(ShellOwnedAi)? onOpenLocalPrivateChat,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 844);
@@ -112,8 +127,11 @@ Future<void> _pump(
         child: Scaffold(
           body: ListenableBuilder(
             listenable: model,
-            builder: (_, _) =>
-                AiHubScreen(model: model, onOpenOwnAiChat: (_, _) async {}),
+            builder: (_, _) => AiHubScreen(
+              model: model,
+              onOpenOwnAiChat: onOpenOwnAiChat ?? (_, _) async {},
+              onOpenLocalPrivateChat: onOpenLocalPrivateChat,
+            ),
           ),
         ),
       ),
@@ -357,6 +375,100 @@ void main() {
     await _to(tester, chat);
     expect(tester.widget<ListTile>(chat).onTap, isNotNull);
     expect(find.text('私聊我的 AI'), findsOneWidget);
+  });
+
+  testWidgets('host model is the default private chat, offline is explicit', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = _HubModel()
+      ..direct = const ShellOwnAiDirectState(
+        phase: ShellOwnAiDirectPhase.ready,
+        profileId: 'profile-a',
+        revision: 3,
+        enabled: true,
+        conversationId: 'conversation-a',
+      )
+      ..hostConfig = const PrivateAiHostChatConfig(
+        status: PrivateAiHostChatStatus.configured,
+        providerName: '宿主供应商',
+        model: 'host/chat-v1',
+        baseUrl: 'https://model.example.test/v1',
+        phoneEndpoint: 'https://model.example.test/v1/chat/completions',
+      )
+      ..chatEntry = OwnAiChatEntry.ready;
+    final openedHost = <String>[];
+    var openedLocal = 0;
+    await _pump(
+      tester,
+      model,
+      onOpenOwnAiChat: (_, id) async => openedHost.add(id),
+      onOpenLocalPrivateChat: (_) => openedLocal++,
+    );
+    final host = _key('android-ai-open-chat-ai-a');
+    await _to(tester, host);
+    expect(find.text('使用宿主已配置模型'), findsOneWidget);
+    expect(find.text('离线模式：本机直连（自备密钥）'), findsOneWidget);
+    expect(_key('android-ai-open-local-chat-ai-a'), findsOneWidget);
+
+    await tester.tap(host);
+    await tester.pumpAndSettle();
+    expect(openedHost, ['ai-a']);
+    expect(openedLocal, 0);
+    expect(find.text('当前为离线模式：本机直连'), findsNothing);
+  });
+
+  testWidgets('an offline host prompts before the local direct route', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = _HubModel()..online = false;
+    var openedLocal = 0;
+    await _pump(tester, model, onOpenLocalPrivateChat: (_) => openedLocal++);
+    final host = _key('android-ai-open-chat-ai-a');
+    await _to(tester, host);
+    await tester.tap(host);
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前为离线模式：本机直连'), findsOneWidget);
+    expect(find.textContaining('宿主未连接，无法打开宿主会话'), findsOneWidget);
+    final local = _key('android-ai-open-offline-ai-a');
+    expect(local, findsOneWidget);
+    await tester.tap(local);
+    await tester.pumpAndSettle();
+    expect(openedLocal, 1);
+  });
+
+  testWidgets('an unconfigured host chat model explains and offers local', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = _HubModel()
+      ..direct = const ShellOwnAiDirectState(
+        phase: ShellOwnAiDirectPhase.ready,
+        profileId: 'profile-a',
+        revision: 3,
+        enabled: true,
+        conversationId: 'conversation-a',
+      )
+      ..hostConfig = const PrivateAiHostChatConfig.notConfigured(
+        '宿主尚未为该 AI 绑定聊天模型。',
+      );
+    var openedLocal = 0;
+    await _pump(tester, model, onOpenLocalPrivateChat: (_) => openedLocal++);
+    final host = _key('android-ai-open-chat-ai-a');
+    await _to(tester, host);
+    await tester.tap(host);
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前为离线模式：本机直连'), findsOneWidget);
+    expect(find.text('宿主尚未为该 AI 绑定聊天模型。'), findsOneWidget);
+    await tester.tap(_key('android-ai-open-offline-ai-a'));
+    await tester.pumpAndSettle();
+    expect(openedLocal, 1);
   });
 
   testWidgets('fits 375dp at 1.3x text without overflow', (tester) async {
