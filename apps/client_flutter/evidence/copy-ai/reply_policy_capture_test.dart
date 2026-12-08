@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:client_flutter/features/ai_config/reply_policy_card.dart';
-import 'package:client_flutter/features/ai_config/skipped_messages_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/reply_policy_api.dart';
 import 'package:client_flutter/net/skipped_messages_api.dart';
@@ -18,7 +17,6 @@ import 'package:material_ui/material_ui.dart';
 /// initialized / no permission) and keeps a visible 重新读取 button.
 const _ai = 'profile-a';
 const _policyPath = '/api/v1/ai-profiles/profile-a/reply-policy';
-const _skippedPath = '/api/v1/ai-profiles/profile-a/skipped-messages';
 
 class _FakeConnection extends HostConnection {
   _FakeConnection() : super(Uri.parse('http://reply-ui.invalid'), 'synthetic');
