@@ -10,6 +10,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
 import 'generated_image_attachment.dart';
+import 'strict_json.dart';
 
 /// 一条动态的可见范围。服务端是唯一判定方；客户端只原样回传用户选择。
 enum MomentVisibility {
@@ -70,54 +71,66 @@ class Moment {
   static const int maxTopicLength = 30;
 
   factory Moment.fromJson(Object? value) {
-    final map = _object(value);
-    const baseKeys = {
-      'id',
-      'authorId',
-      'authorName',
-      'visibility',
-      'text',
-      'topics',
-      'seq',
-      'createdAt',
-      'likeCount',
-      'commentCount',
-      'likedByMe',
-    };
-    const imageKeys = {'attachmentId', 'generated', 'generatedLabel'};
-    final hasImageFields = map.keys.any(imageKeys.contains);
-    _exact(map, hasImageFields ? {...baseKeys, ...imageKeys} : baseKeys);
-    final text = _string(map['text']);
-    final visibility = MomentVisibility.tryParse(_string(map['visibility']));
-    final topics = _topics(map['topics']);
-    final createdAt = _utc(map['createdAt']);
-    final likedByMe = map['likedByMe'];
-    final attachmentId = map['attachmentId'];
-    final generated = map.containsKey('generated') ? map['generated'] : false;
-    final generatedLabel = map['generatedLabel'];
+    if (value is Map) {
+      const imageKeys = {'attachmentId', 'generated', 'generatedLabel'};
+      final present = imageKeys.where(value.containsKey).length;
+      if (present != 0 && present != imageKeys.length) {
+        throw const FormatException();
+      }
+    }
+    final fields = StrictJsonObject(
+      value,
+      requiredFields: const {
+        'id',
+        'authorId',
+        'authorName',
+        'visibility',
+        'text',
+        'topics',
+        'seq',
+        'createdAt',
+        'likeCount',
+        'commentCount',
+        'likedByMe',
+      },
+      optionalFields: const {
+        'attachmentId': null,
+        'generated': false,
+        'generatedLabel': null,
+      },
+    );
+    final text = _string(fields.requiredValue('text'));
+    final visibility = MomentVisibility.tryParse(
+      _string(fields.requiredValue('visibility')),
+    );
+    final topics = _topics(fields.requiredValue('topics'));
+    final createdAt = _utc(fields.requiredValue('createdAt'));
+    final likedByMe = fields.requiredBool('likedByMe');
+    final attachmentId = fields.optionalValue('attachmentId');
+    final generated = fields.optionalValue('generated');
+    final generatedLabel = fields.optionalValue('generatedLabel');
     if (text.trim().isEmpty ||
         text.length > maxTextLength ||
         visibility == null ||
-        likedByMe is! bool ||
         (attachmentId != null && attachmentId is! String) ||
         generated is! bool ||
         (generatedLabel != null && generatedLabel is! String) ||
         (generated
             ? attachmentId == null || generatedLabel == null
             : generatedLabel != null)) {
-      throw const FormatException();
+      fields.invalid();
     }
     return Moment(
-      id: _id(map['id']),
-      authorId: _id(map['authorId']),
-      authorName: _name(map['authorName']),
+      id: _id(fields.requiredValue('id')),
+      authorId: _id(fields.requiredValue('authorId')),
+      authorName: _name(fields.requiredValue('authorName')),
       visibility: visibility,
       text: text,
       topics: topics,
-      seq: _positiveInt(map['seq']),
+      seq: _positiveInt(fields.requiredValue('seq')),
       createdAt: createdAt,
-      likeCount: _nonNegativeInt(map['likeCount']),
-      commentCount: _nonNegativeInt(map['commentCount']),
+      likeCount: _nonNegativeInt(fields.requiredValue('likeCount')),
+      commentCount: _nonNegativeInt(fields.requiredValue('commentCount')),
       likedByMe: likedByMe,
       attachmentId: attachmentId == null ? null : _id(attachmentId),
       generated: generated,

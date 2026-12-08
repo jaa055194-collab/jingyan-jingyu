@@ -7,6 +7,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 /// Saveable provider view. Deliberately has **no** `api_key` field: the host
 /// only ever returns a masked `key_mask`, and this client never stores the key.
@@ -38,40 +39,33 @@ class ProviderConfigView {
   };
 
   factory ProviderConfigView.fromJson(Object? value) {
-    if (value is! Map) throw const FormatException('Provider 响应无效');
-    const requiredFields = {
-      'id',
-      'name',
-      'base_url',
-      'key_mask',
-      'enabled',
-      'capabilities',
-    };
-    const allFields = {...requiredFields, 'kind'};
-    final hasKind = value.containsKey('kind');
-    if (value.length != (hasKind ? allFields.length : requiredFields.length) ||
-        value.keys.any((key) => !allFields.contains(key))) {
-      throw const FormatException('Provider 响应无效');
-    }
-    final id = value['id'];
-    final name = value['name'];
-    final baseUrl = value['base_url'];
-    final keyMask = value['key_mask'];
-    final enabled = value['enabled'];
-    final capabilities = value['capabilities'];
-    final kind = hasKind ? value['kind'] : 'cloud';
-    if (id is! String ||
-        name is! String ||
-        baseUrl is! String ||
-        keyMask is! String ||
-        enabled is! bool ||
-        capabilities is! List ||
+    final fields = StrictJsonObject(
+      value,
+      requiredFields: const {
+        'id',
+        'name',
+        'base_url',
+        'key_mask',
+        'enabled',
+        'capabilities',
+      },
+      optionalFields: const {'kind': 'cloud'},
+      message: 'Provider 响应无效',
+    );
+    final id = fields.requiredString('id');
+    final name = fields.requiredString('name');
+    final baseUrl = fields.requiredString('base_url');
+    final keyMask = fields.requiredString('key_mask');
+    final enabled = fields.requiredBool('enabled');
+    final capabilities = fields.requiredValue('capabilities');
+    final kind = fields.optionalValue('kind');
+    if (capabilities is! List ||
         capabilities.any(
           (cap) => cap is! String || !knownCapabilities.contains(cap),
         ) ||
         kind is! String ||
         !const {'cloud', 'local'}.contains(kind)) {
-      throw const FormatException('Provider 响应无效');
+      fields.invalid();
     }
     validateId(id, kind: 'provider');
     return ProviderConfigView(

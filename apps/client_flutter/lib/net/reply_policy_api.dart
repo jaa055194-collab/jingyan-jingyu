@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 export 'package:jingyu_core/jingyu_core.dart' show ReplyPolicy;
 
@@ -26,36 +27,30 @@ final class ReplyPolicyState {
 
   /// 严格解析 `{policy, forceAfterSkips, revision, skippedSinceReply}`。
   factory ReplyPolicyState.fromJson(String aiId, Map<String, Object?> json) {
-    const fields = {
+    const requiredFields = {
       'policy',
       'forceAfterSkips',
       'revision',
       'skippedSinceReply',
     };
-    final policy = switch (json['policy']) {
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: requiredFields,
+      message: '回不回策略响应无效',
+    );
+    final policy = switch (fields.requiredValue('policy')) {
       'always' => ReplyPolicy.always,
       'judge' => ReplyPolicy.judge,
       _ => null,
-    };    final forceAfterSkips = json['forceAfterSkips'];
-    final revision = json['revision'];
-    final skipped = json['skippedSinceReply'];
-    if (json.length != fields.length ||
-        !fields.every(json.containsKey) ||
-        policy == null ||
-        forceAfterSkips is! bool ||
-        revision is! int ||
-        revision < 0 ||
-        skipped is! int ||
-        skipped < 0) {
-      throw const FormatException('回不回策略响应无效');
-    }
+    };
+    if (policy == null) fields.invalid();
     AiId.parse(aiId);
     return ReplyPolicyState(
       aiProfileId: aiId,
       policy: policy,
-      forceAfterSkips: forceAfterSkips,
-      revision: revision,
-      skippedSinceReply: skipped,
+      forceAfterSkips: fields.requiredBool('forceAfterSkips'),
+      revision: fields.requiredInt('revision', min: 0),
+      skippedSinceReply: fields.requiredInt('skippedSinceReply', min: 0),
     );
   }
 }

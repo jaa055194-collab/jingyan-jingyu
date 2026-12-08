@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 /// 当前聊天/预判后端：云端 flash 或本机小模型。
 enum LocalModelBackend { flash, local }
@@ -41,7 +42,7 @@ final class LocalModelStatus {
       !_control.hasMatch(value);
 
   factory LocalModelStatus.fromJson(Map<String, Object?> json) {
-    const fields = {
+    const requiredFields = {
       'backend',
       'configured',
       'installed',
@@ -51,52 +52,43 @@ final class LocalModelStatus {
       'lastChangedAt',
       'lastChangedBy',
     };
-    final backend = switch (json['backend']) {
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: requiredFields,
+      message: '本机小模型状态响应无效',
+    );
+    final backend = switch (fields.requiredString('backend')) {
       'flash' => LocalModelBackend.flash,
       'local' => LocalModelBackend.local,
       _ => null,
     };
-    final configured = json['configured'];
-    final installed = json['installed'];
-    final model = json['model'];
-    final displayName = json['displayName'];
-    final endpointMasked = json['endpointMasked'];
-    final lastChangedBy = json['lastChangedBy'];
-    final rawChangedAt = json['lastChangedAt'];
-    if (json.length != fields.length ||
-        !fields.every(json.containsKey) ||
-        backend == null ||
-        configured is! bool ||
-        installed is! bool ||
+    final configured = fields.requiredBool('configured');
+    final installed = fields.requiredBool('installed');
+    final model = fields.requiredNullableString('model');
+    final displayName = fields.requiredNullableString('displayName');
+    final endpointMasked = fields.requiredNullableString('endpointMasked');
+    final lastChangedBy = fields.requiredNullableString('lastChangedBy');
+    final lastChangedAt = fields.requiredNullableUtc('lastChangedAt');
+    if (backend == null ||
         (model != null && !_text(model, 256)) ||
         (displayName != null && !_text(displayName, 128)) ||
         (endpointMasked != null && !_text(endpointMasked, 512)) ||
         (lastChangedBy != null && !_text(lastChangedBy, 128)) ||
-        (rawChangedAt != null &&
-            (rawChangedAt is! String ||
-                !_isoUtc(rawChangedAt) ||
-                _control.hasMatch(rawChangedAt))) ||
-        (installed && (model == null || displayName == null || endpointMasked == null)) ||
+        (installed &&
+            (model == null || displayName == null || endpointMasked == null)) ||
         (backend == LocalModelBackend.local && !installed)) {
-      throw const FormatException('本机小模型状态响应无效');
+      fields.invalid();
     }
     return LocalModelStatus(
       backend: backend,
       configured: configured,
       installed: installed,
-      model: model as String?,
-      displayName: displayName as String?,
-      endpointMasked: endpointMasked as String?,
-      lastChangedAt: rawChangedAt == null
-          ? null
-          : DateTime.parse(rawChangedAt as String),
-      lastChangedBy: lastChangedBy as String?,
+      model: model,
+      displayName: displayName,
+      endpointMasked: endpointMasked,
+      lastChangedAt: lastChangedAt,
+      lastChangedBy: lastChangedBy,
     );
-  }
-
-  static bool _isoUtc(String raw) {
-    final at = DateTime.tryParse(raw);
-    return at != null && at.isUtc && at.toIso8601String() == raw;
   }
 }
 
@@ -130,7 +122,9 @@ class LocalModelApi {
 
   final HostConnection connection;
 
-  Future<LocalModelResult> readStatus({HostReadCancellation? cancellation}) async {
+  Future<LocalModelResult> readStatus({
+    HostReadCancellation? cancellation,
+  }) async {
     try {
       final data = await connection.getBoundedJson(
         Routes.modelProviderLocalStatus,
