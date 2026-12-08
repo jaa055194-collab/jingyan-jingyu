@@ -132,10 +132,26 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   static const _limit = 48;
   static const _userBytes = 4096;
   static const _assistantBytes = 8192;
+
+  /// 模型协议硬上限，与 `AndroidPrivateModelApi` 的请求校验保持一致（该传输
+  /// 文件不在本票改动范围）。本机保留上限是 [_limit]（48 轮）；发送窗口在此
+  /// 基础上再按协议的内容单位/请求体预算收敛，始终优先保留最新轮次。
+  static const maxProtocolTurns = 64;
+  static const _protocolMaxContentUnits = 256 * 1024;
+  static const _protocolMaxBodyBytes = 1024 * 1024;
+
+  /// 请求体字节估算预留余量，吸收与传输层 JSON 结构的细微差异，避免越界。
+  static const _bodyByteMargin = 64 * 1024;
+
+  /// 用户可保存的上下文轮数上限（0=不限制）。超过协议硬上限的设定仍按协议
+  /// 收敛并如实提示，不在此处拒绝。
+  static const _maxContextTurnsSetting = 999999;
+
   static final _random = Random.secure();
   bool _busy = false, _initialized = false, _invalid = false, _disposed = false;
   late bool _wasOnline;
   String? _notice;
+  String? _lastContextNotice;
   String? _pendingUser;
   String _pendingAssistant = '';
   var _saved = const _PrivateAiRecord();
@@ -177,6 +193,14 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   @override
   bool get streamEnabled => isCurrent && _saved.streamEnabled;
 
+  /// 用户自选的上下文轮数（本机持久化）：0=不限制，正整数=最近 N 轮。
+  @override
+  int get contextTurns => isCurrent ? _saved.contextTurns : 0;
+
+  /// 最近一次发送因协议上限收敛上下文的如实说明；null 表示未发生收敛。
+  @override
+  String? get lastContextNotice => isCurrent ? _lastContextNotice : null;
+
   @override
   PrivateAiChatMode get mode {
     if (!isCurrent || _mode == PrivateAiChatMode.chat) {
@@ -184,9 +208,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     }
     // 动态投影：附加提示已不可用（插件停用、卸载或配置失效）时读取即是对话
     // 模式；原始选择保留到 send 判定或 setMode 修正，getter 不改写状态。
-    return _promptFor(_mode) == null
-        ? PrivateAiChatMode.chat
-        : _mode;
+    return _promptFor(_mode) == null ? PrivateAiChatMode.chat : _mode;
   }
 
   @override
@@ -199,10 +221,9 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       return true;
     }
     if (_promptFor(mode) == null) {
-      _notice =
-          mode == PrivateAiChatMode.work
-              ? '工作模式暂不可用：请先安装并启用工作模式插件，并配置工作提示。'
-              : '开发模式暂不可用：请先安装并启用工作模式插件，并配置开发提示。';
+      _notice = mode == PrivateAiChatMode.work
+          ? '工作模式暂不可用：请先安装并启用工作模式插件，并配置工作提示。'
+          : '开发模式暂不可用：请先安装并启用工作模式插件，并配置开发提示。';
       notifyListeners();
       return false;
     }
@@ -259,6 +280,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       _saved = const _PrivateAiRecord();
       _pendingUser = null;
       _pendingAssistant = '';
+      _lastContextNotice = null;
       _mode = PrivateAiChatMode.chat;
       _closeModel();
       notifyListeners();
@@ -445,10 +467,24 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       if (hostPending.length == _limit) {
         return _reject('本机待同步记录已满。连接宿主并同步后可继续私聊。');
       }
-      final tail = record.exchanges.reversed.take(5).toList().reversed;
-      final history = [
-        for (final turn in tail) (user: turn.user, assistant: turn.assistant),
+      // 上下文窗口：按用户设定（0=不限制）取本机可用历史，再按协议硬上限
+      // 与内容预算从最新一轮往回收敛；发生收敛时如实记录，绝不静默声称“全部”。
+      final available = [
+        for (final turn in record.exchanges)
+          (user: turn.user, assistant: turn.assistant),
       ];
+      final window = contextWindowFor(
+        available: available,
+        requested: record.contextTurns,
+        persona: personaSnapshot,
+        text: text,
+      );
+      final history = window.turns;
+      _lastContextNotice = window.trimmed
+          ? '上下文超出模型协议上限：本次发送最近 ${history.length} 轮'
+                '（本机保存 ${available.length} 轮，设定 '
+                '${record.contextTurns == 0 ? '不限制' : '${record.contextTurns} 轮'}）。'
+          : null;
       // Show the outgoing turn before any model wait: the previous behavior
       // left the screen unchanged until the whole answer had arrived.
       _pendingUser = text;
@@ -487,7 +523,8 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
               _pendingAssistant = streamed.toString();
               // Repaint on a small cadence, not once per network chunk.
               final now = DateTime.now();
-              if (now.difference(lastPaint) >= const Duration(milliseconds: 40)) {
+              if (now.difference(lastPaint) >=
+                  const Duration(milliseconds: 40)) {
                 lastPaint = now;
                 notifyListeners();
               }
@@ -557,6 +594,14 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       failure: '无法保存流式回答设置。',
     );
   }
+
+  @override
+  Future<bool> setContextTurns(int turns) => _action(() async {
+    if (turns < 0 || turns > _maxContextTurnsSetting) {
+      return _reject('上下文轮数需为 0（不限制）或不超过 $_maxContextTurnsSetting 的正整数。');
+    }
+    return _save(_saved.withContextTurns(turns));
+  }, failure: '无法保存上下文轮数设置。');
 
   @override
   Future<void> sync() async {
@@ -645,6 +690,62 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       !text.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff) &&
       utf8.encode(text).length <= limit;
 
+  /// 构造发送给模型的上下文窗口：从最新一轮往回取，保持连续且最新优先。
+  /// [available] 按时间升序（最旧在前）；[requested] 为 0 表示不限制（取全部
+  /// 可用），正整数表示最近 N 轮。窗口先受 [maxProtocolTurns] 约束，再受协议
+  /// 内容单位与请求体字节预算约束。返回的 `trimmed` 为真表示协议预算迫使窗口
+  /// 小于用户期望（或可用量），调用方必须如实提示，不能静默声称发送了全部。
+  @visibleForTesting
+  static ({List<({String user, String assistant})> turns, bool trimmed})
+  contextWindowFor({
+    required List<({String user, String assistant})> available,
+    required int requested,
+    required String persona,
+    required String text,
+  }) {
+    final wanted = requested == 0
+        ? available.length
+        : min(requested, available.length);
+    final count = min(wanted, maxProtocolTurns);
+    final newestFirst = available.reversed.take(count).toList();
+    final kept = <({String user, String assistant})>[];
+    var units = persona.length + text.length;
+    for (final turn in newestFirst) {
+      final next = units + turn.user.length + turn.assistant.length;
+      if (next > _protocolMaxContentUnits) break;
+      kept.add(turn);
+      units = next;
+    }
+    var history = kept.reversed.toList();
+    while (history.isNotEmpty &&
+        _encodedBodyBytes(persona, text, history) >
+            _protocolMaxBodyBytes - _bodyByteMargin) {
+      history = history.sublist(1);
+    }
+    return (turns: history, trimmed: history.length < wanted);
+  }
+
+  /// 与传输层一致的请求体消息结构字节估算（仅用于窗口收敛，含安全余量）。
+  static int _encodedBodyBytes(
+    String persona,
+    String text,
+    List<({String user, String assistant})> history,
+  ) => utf8
+      .encode(
+        jsonEncode({
+          'messages': [
+            if (persona.trim().isNotEmpty)
+              {'role': 'system', 'content': persona},
+            for (final turn in history) ...[
+              {'role': 'user', 'content': turn.user},
+              {'role': 'assistant', 'content': turn.assistant},
+            ],
+            {'role': 'user', 'content': text},
+          ],
+        }),
+      )
+      .length;
+
   @override
   void dispose() {
     if (_disposed) return;
@@ -653,6 +754,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     _saved = const _PrivateAiRecord();
     _pendingUser = null;
     _pendingAssistant = '';
+    _lastContextNotice = null;
     _mode = PrivateAiChatMode.chat;
     _closeModel();
     super.dispose();
@@ -674,6 +776,7 @@ class _PrivateAiRecord {
     this.after = 0,
     this.exchanges = const [],
     this.localOnlyIds = const <String>{},
+    this.contextTurns = 0,
   });
 
   final String? profileId,
@@ -688,6 +791,9 @@ class _PrivateAiRecord {
   final bool streamEnabled;
   final int after;
   final List<_Exchange> exchanges;
+
+  /// 用户自选的上下文轮数（0=不限制）。随本机加密记录持久化；旧快照缺省为 0。
+  final int contextTurns;
 
   /// Ids created explicitly for local-only retention. Missing ids in legacy
   /// snapshots are host-pending, never local-only, so upgrades stay lossless.
@@ -706,9 +812,27 @@ class _PrivateAiRecord {
         after: after,
         exchanges: exchanges,
         syncEnabled: syncEnabled,
-      streamEnabled: streamEnabled,
+        streamEnabled: streamEnabled,
         localOnlyIds: localOnlyIds,
+        contextTurns: contextTurns,
       );
+
+  _PrivateAiRecord withContextTurns(int turns) => _PrivateAiRecord(
+    profileId: profileId,
+    personaName: personaName,
+    personaText: personaText,
+    personaVersion: personaVersion,
+    behaviorSnapshot: behaviorSnapshot,
+    model: model,
+    endpoint: endpoint,
+    key: key,
+    after: after,
+    exchanges: exchanges,
+    syncEnabled: syncEnabled,
+    streamEnabled: streamEnabled,
+    localOnlyIds: localOnlyIds,
+    contextTurns: turns,
+  );
 
   _PrivateAiRecord withSync(bool enabled) => _PrivateAiRecord(
     profileId: profileId,
@@ -725,6 +849,7 @@ class _PrivateAiRecord {
     // Enabling sync is the explicit opt-in for previously local-only rows.
     // Disabling it never reclassifies or drops rows already awaiting the host.
     localOnlyIds: enabled ? const <String>{} : localOnlyIds,
+    contextTurns: contextTurns,
   );
 
   _PrivateAiRecord withStream(bool enabled) => _PrivateAiRecord(
@@ -741,6 +866,7 @@ class _PrivateAiRecord {
     syncEnabled: syncEnabled,
     streamEnabled: enabled,
     localOnlyIds: localOnlyIds,
+    contextTurns: contextTurns,
   );
 
   _PrivateAiRecord withHistory(
@@ -794,6 +920,7 @@ class _PrivateAiRecord {
       syncEnabled: syncEnabled,
       streamEnabled: streamEnabled,
       localOnlyIds: keptLocalIds,
+      contextTurns: contextTurns,
     );
   }
 
@@ -811,6 +938,7 @@ class _PrivateAiRecord {
     'syncEnabled': syncEnabled,
     'streamEnabled': streamEnabled,
     'localOnlyIds': localOnlyIds.toList()..sort(),
+    'contextTurns': contextTurns,
     'exchanges': [
       for (final item in exchanges)
         {
@@ -873,6 +1001,15 @@ class _PrivateAiRecord {
         throw const FormatException();
       }
     }
+    // 旧快照没有该字段：缺省为 0（不限制）。有字段则必须是非负整数。
+    final contextTurns = data['contextTurns'];
+    if (contextTurns is! int? ||
+        (contextTurns != null &&
+            (contextTurns < 0 ||
+                contextTurns >
+                    AndroidPrivateAiChatController._maxContextTurnsSetting))) {
+      throw const FormatException();
+    }
     return _PrivateAiRecord(
       profileId: profile,
       personaName: data['personaName'] as String?,
@@ -887,6 +1024,7 @@ class _PrivateAiRecord {
       streamEnabled: streamEnabled as bool? ?? false,
       exchanges: rows,
       localOnlyIds: localIds,
+      contextTurns: contextTurns ?? 0,
     );
   }
 }

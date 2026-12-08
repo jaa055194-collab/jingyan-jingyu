@@ -229,6 +229,27 @@ abstract final class Routes {
   static const String aiOwnerAutoMemoryEntry =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}';
 
+  /// Owner confirmation of a pending T1 entry. Only the authenticated human
+  /// owner may call it; the model has no route to confirm its own memory.
+  static const String aiOwnerAutoMemoryConfirm =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/confirm';
+
+  /// Owner rejection of a pending T1 entry. Rejected entries never inject.
+  static const String aiOwnerAutoMemoryReject =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/reject';
+
+  /// Owner-only move of a captured T0/T1 entry into the private T2 layer.
+  /// There is no automatic T2 capture.
+  static const String aiOwnerAutoMemoryMarkPrivate =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/private';
+
+  /// Owner-only T2 manager. T2 never appears in the normal list, injection or
+  /// export; this route is the only readable surface.
+  static const String aiOwnerAutoMemoryPrivate =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/private';
+  static const String aiOwnerAutoMemoryPrivateEntry =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/private/{memoryId}';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。

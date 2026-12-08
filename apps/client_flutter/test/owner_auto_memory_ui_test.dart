@@ -58,6 +58,10 @@ class _AutoMemoryConnection extends HostConnection {
     'profile-a': _list(),
     'profile-b': _list(),
   };
+  final private = <String, Map<String, Object?>>{
+    'profile-a': _list(),
+    'profile-b': _list(),
+  };
   final calls = <(String method, String path, String raw)>[];
   int readStatus = 200;
   int writeStatus = 200;
@@ -78,7 +82,11 @@ class _AutoMemoryConnection extends HostConnection {
       );
     }
     final profile = _profileOf(path);
-    final src = _isSettings(path) ? settings[profile]! : entries[profile]!;
+    final src = _isSettings(path)
+        ? settings[profile]!
+        : path.endsWith('/private')
+        ? private[profile]!
+        : entries[profile]!;
     return Map<String, Object?>.from(src);
   }
 
@@ -126,6 +134,7 @@ class _AutoMemoryConnection extends HostConnection {
       current['enabled'] = enabled;
       current['revision'] = expected + 1;
       entries[profile]!['revision'] = expected + 1;
+      private[profile]!['revision'] = expected + 1;
       return Map<String, Object?>.from(current);
     }
     if (method == 'DELETE') {
@@ -148,6 +157,7 @@ class _AutoMemoryConnection extends HostConnection {
       current['entries'] = list;
       current['revision'] = expected + 1;
       settings[profile]!['revision'] = expected + 1;
+      private[profile]!['revision'] = expected + 1;
       return Map<String, Object?>.from(current);
     }
     throw StateError('unexpected auto memory route $method $path');

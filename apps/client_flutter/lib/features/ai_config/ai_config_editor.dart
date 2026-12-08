@@ -82,6 +82,7 @@ class AiConfigEditor extends StatefulWidget {
   });
 
   final AiConfigWriter? writer;
+
   final Future<String> Function(String aiAccountId)? resolveProfileId;
   final Future<DiagnosticsRead<ModelCatalog>> Function(String)? readCatalog;
 
