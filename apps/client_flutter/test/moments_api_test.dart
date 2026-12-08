@@ -40,6 +40,14 @@ Map<String, Object?> momentJson({
   'generatedLabel': generatedLabel,
 };
 
+Map<String, Object?> preImageMomentJson({
+  int seq = 1,
+  String text = '今天的晚霞很好看',
+}) => Map<String, Object?>.of(momentJson(seq: seq, text: text))
+  ..remove('attachmentId')
+  ..remove('generated')
+  ..remove('generatedLabel');
+
 Map<String, Object?> commentJson({
   String id = 'comment-1',
   String momentId = 'moment-1',
@@ -245,6 +253,36 @@ void main() {
       }
     },
   );
+
+  test('list accepts pre-image host rows', () async {
+    respond({
+      'moments': [preImageMomentJson()],
+      'hasMore': false,
+      'nextAfterSeq': 1,
+    });
+
+    final feed = await api.list();
+
+    expect(feed.moments.single.text, '今天的晚霞很好看');
+    expect(feed.moments.single.attachmentId, isNull);
+    expect(feed.moments.single.generated, isFalse);
+    expect(feed.moments.single.generatedLabel, isNull);
+  });
+
+  test('create accepts the pre-image host receipt', () async {
+    respond(preImageMomentJson(seq: 2, text: '新动态'));
+
+    final moment = await api.create(
+      text: '新动态',
+      visibility: MomentVisibility.all,
+    );
+
+    expect(moment.id, 'moment-1');
+    expect(moment.text, '新动态');
+    expect(moment.attachmentId, isNull);
+    expect(moment.generated, isFalse);
+    expect(moment.generatedLabel, isNull);
+  });
 
   test('create posts exactly one body and parses the host receipt', () async {
     respond(momentJson(seq: 2, text: '新动态'));
