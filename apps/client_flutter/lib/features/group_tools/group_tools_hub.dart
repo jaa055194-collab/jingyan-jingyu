@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
+import '../../net/group_ai_api.dart';
 import '../../net/group_collab_api.dart';
 import '../../ui/ui.dart';
+import 'group_ai_settings_screen.dart';
 import 'group_album_screen.dart' show openGroupAlbum;
 import 'group_calendar_screen.dart' show openGroupCalendar;
 import 'group_chains_screen.dart';
@@ -28,17 +30,31 @@ class GroupToolsHubSheet extends StatelessWidget {
     super.key,
     required this.conversationId,
     required this.onOpen,
+    this.onOpenGroupAi,
+    this.groupAiEditable = false,
     this.unavailableMessage,
   });
 
   final String conversationId;
   final ValueChanged<GroupToolKind> onOpen;
 
+  /// 打开「群 AI 配置」页；null 表示未接线，入口禁用但不隐藏。
+  final VoidCallback? onOpenGroupAi;
+
+  /// 当前账号是否群主；只影响入口副标题，编辑权限仍由页面和宿主复核。
+  final bool groupAiEditable;
+
   /// 非 null 时面板整体不可用；原文展示，不做任何网络请求。
   final String? unavailableMessage;
 
   static const List<
-    ({GroupToolKind kind, String key, String title, String detail, IconData icon})
+    ({
+      GroupToolKind kind,
+      String key,
+      String title,
+      String detail,
+      IconData icon,
+    })
   >
   entries = [
     (
@@ -118,9 +134,7 @@ class GroupToolsHubSheet extends StatelessWidget {
                     ExcludeSemantics(
                       child: Text(
                         '当前会话',
-                        style: text.labelSmall?.copyWith(
-                          color: palette.text3,
-                        ),
+                        style: text.labelSmall?.copyWith(color: palette.text3),
                       ),
                     ),
                 ],
@@ -170,6 +184,46 @@ class GroupToolsHubSheet extends StatelessWidget {
                       : null,
                 ),
               ),
+            const JySectionHeader(
+              key: Key('group-settings-title'),
+              title: '群设置',
+            ),
+            ListTile(
+              key: const Key('group-settings-ai'),
+              enabled: _available && onOpenGroupAi != null,
+              onTap: _available ? onOpenGroupAi : null,
+              shape: JyShapes.rounded(JyRadius.lg),
+              leading: JyIconTile(
+                icon: Icons.smart_toy_outlined,
+                color: _available && onOpenGroupAi != null
+                    ? palette.signal
+                    : palette.text3,
+              ),
+              title: Text(
+                '群 AI 配置',
+                style: text.titleSmall?.copyWith(
+                  color: _available && onOpenGroupAi != null
+                      ? palette.text1
+                      : palette.text3,
+                ),
+              ),
+              subtitle: Text(
+                groupAiEditable ? '群主设置每日上限、插话与主持' : '仅群主可修改，成员可查看',
+                style: text.bodySmall?.copyWith(
+                  color: _available && onOpenGroupAi != null
+                      ? palette.text2
+                      : palette.text3,
+                ),
+              ),
+              trailing: _available && onOpenGroupAi != null
+                  ? ExcludeSemantics(
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        color: palette.text3,
+                      ),
+                    )
+                  : null,
+            ),
           ],
         ),
       ),
@@ -203,6 +257,16 @@ Future<void> openGroupTools(
   final connection = runtime?.connection;
   final account = runtime?.connectedAccountId;
   final available = reason == null && runtime != null && connection != null;
+  final groupAiEditable =
+      runtime != null &&
+      account != null &&
+      runtime.conversations.any(
+        (conversation) =>
+            conversation.id == conversationId &&
+            conversation.kind == 'group' &&
+            conversation.ownerAccountId == account,
+      );
+  final groupAiApi = available ? GroupAiApi(connection) : null;
 
   bool stillCurrent() =>
       runtime != null &&
@@ -213,9 +277,8 @@ Future<void> openGroupTools(
 
   Future<void> push(Widget page) async {
     if (!stillCurrent()) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => page));
   }
 
   await showJySheet<void>(
@@ -224,6 +287,30 @@ Future<void> openGroupTools(
     builder: (sheetContext) => GroupToolsHubSheet(
       conversationId: conversationId,
       unavailableMessage: reason,
+      groupAiEditable: groupAiEditable,
+      onOpenGroupAi: groupAiApi == null
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              final api = groupAiApi;
+              unawaited(
+                push(
+                  GroupAiSettingsScreen(
+                    conversationId: conversationId,
+                    canEdit: groupAiEditable,
+                    loadSettings: () => api.readSettings(conversationId),
+                    saveSettings: ({required baseline, required draft}) =>
+                        api.saveSettings(
+                          conversationId,
+                          baseline: baseline,
+                          draft: draft,
+                        ),
+                    sessionCurrent: stillCurrent,
+                    sessionChanges: runtime,
+                  ),
+                ),
+              );
+            },
       onOpen: (kind) {
         Navigator.of(sheetContext).pop();
         if (!available) return;
@@ -270,20 +357,18 @@ Future<void> openGroupTools(
                   conversationId: conversationId,
                   listChains: () => api.list(conversationId),
                   readChain: (chainId) => api.read(conversationId, chainId),
-                  createChain:
-                      ({required title, note, closesAt}) => api.create(
-                        conversationId,
-                        title: title,
-                        note: note,
-                        closesAt: closesAt,
-                      ),
+                  createChain: ({required title, note, closesAt}) => api.create(
+                    conversationId,
+                    title: title,
+                    note: note,
+                    closesAt: closesAt,
+                  ),
                   writeEntry: (chainId, text) =>
                       api.writeEntry(conversationId, chainId, text),
                   deleteEntry: (chainId) =>
                       api.deleteEntry(conversationId, chainId),
                   closeChain: (chainId) => api.close(conversationId, chainId),
-                  deleteChain: (chainId) =>
-                      api.delete(conversationId, chainId),
+                  deleteChain: (chainId) => api.delete(conversationId, chainId),
                   currentAccountId: account,
                   sessionCurrent: stillCurrent,
                   sessionChanges: runtime,
@@ -307,23 +392,24 @@ Future<void> openGroupTools(
                             assigneeAccountId: assigneeAccountId,
                             dueAt: dueAt,
                           ),
-                  setTodoStatus: (todoId, {required done}) => api.setStatus(
-                    conversationId,
-                    todoId,
-                    done: done,
-                  ),
+                  setTodoStatus: (todoId, {required done}) =>
+                      api.setStatus(conversationId, todoId, done: done),
                   updateTodo:
-                      (todoId, {required title, note, assigneeAccountId, dueAt}) =>
-                          api.edit(
-                            conversationId,
-                            todoId,
-                            title: title,
-                            note: note,
-                            assigneeAccountId: assigneeAccountId,
-                            dueAt: dueAt,
-                          ),
-                  deleteTodo: (todoId) =>
-                      api.delete(conversationId, todoId),
+                      (
+                        todoId, {
+                        required title,
+                        note,
+                        assigneeAccountId,
+                        dueAt,
+                      }) => api.edit(
+                        conversationId,
+                        todoId,
+                        title: title,
+                        note: note,
+                        assigneeAccountId: assigneeAccountId,
+                        dueAt: dueAt,
+                      ),
+                  deleteTodo: (todoId) => api.delete(conversationId, todoId),
                   currentAccountId: account,
                   sessionCurrent: stillCurrent,
                   sessionChanges: runtime,
