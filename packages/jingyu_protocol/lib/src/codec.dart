@@ -80,6 +80,8 @@ Result<Frame> decodeFrameMap(Map<String, Object?> map) {
       _decodeSyncRequest(id: id.value, at: at, payload: payload),
     FrameType.syncChunk => _decodeSyncChunk(id: id.value, at: at, payload: payload),
     FrameType.error => _decodeError(id: id.value, at: at, payload: payload),
+    FrameType.aiReplyDelta =>
+      _decodeAiReplyDelta(id: id.value, at: at, payload: payload),
   };
 }
 
@@ -358,5 +360,56 @@ Result<Frame> _decodeError({
     at: at,
     code: code.value,
     requestId: requestId,
+  ));
+}
+
+Result<Frame> _decodeAiReplyDelta({
+  required String id,
+  required DateTime at,
+  required Map<String, Object?> payload,
+}) {
+  final conversationId = _requireField(
+      payload, 'conversationId', (v) => _asString(v, 'conversationId'));
+  final requestId =
+      _requireField(payload, 'requestId', (v) => _asString(v, 'requestId'));
+  final senderId =
+      _requireField(payload, 'senderId', (v) => _asString(v, 'senderId'));
+  final delta = _requireField(payload, 'delta', (v) => _asString(v, 'delta'));
+  final done = _requireField(payload, 'done', (v) => _asBool(v, 'done'));
+
+  if (conversationId is Err<String>) return Err<Frame>(conversationId.failure);
+  if (requestId is Err<String>) return Err<Frame>(requestId.failure);
+  if (senderId is Err<String>) return Err<Frame>(senderId.failure);
+  if (delta is Err<String>) return Err<Frame>(delta.failure);
+  if (done is Err<bool>) return Err<Frame>(done.failure);
+
+  // errorCode 可缺省或显式为 null；出现但不是字符串一律失败。
+  final errorCodeRaw = payload['errorCode'];
+  String? errorCode;
+  if (errorCodeRaw != null) {
+    final parsed = _asString(errorCodeRaw, 'errorCode');
+    if (parsed is Err<String>) return Err<Frame>(parsed.failure);
+    errorCode = parsed.value;
+  }
+
+  if (delta.value.length > maxAiReplyDeltaLength) {
+    return err<Frame>(FailureCode.invalidArgument, 'delta 超过长度上限');
+  }
+  if (requestId.value.length > maxAiReplyRequestIdLength) {
+    return err<Frame>(FailureCode.invalidArgument, 'requestId 超过长度上限');
+  }
+  if (errorCode != null && errorCode.length > maxAiReplyErrorCodeLength) {
+    return err<Frame>(FailureCode.invalidArgument, 'errorCode 超过长度上限');
+  }
+
+  return Ok<Frame>(AiReplyDeltaFrame(
+    id: id,
+    at: at,
+    conversationId: conversationId.value,
+    requestId: requestId.value,
+    senderId: senderId.value,
+    delta: delta.value,
+    done: done.value,
+    errorCode: errorCode,
   ));
 }

@@ -50,24 +50,28 @@ final class ModelRuntime {
     required String workerPath,
     Duration timeout = const Duration(seconds: 15),
     int maxResponseBytes = 4 * 1024 * 1024,
-  }) => ModelRuntime(
-    db: db,
-    cipher: cipher,
-    urlGuard: urlGuard,
-    clock: clock,
-    adapter: OpenAiCompatibleChatAdapter.withRequest(
-      ProcessHttpTransport(
-        executable: executable,
-        workerPath: workerPath,
-        timeout: timeout,
-        maxResponseBytes: maxResponseBytes,
-        autoUncompress: true,
-      ).request,
-    ),
-    allowLocalEndpoints: true,
-    localTransportTimeout: timeout,
-    localTransportMaxResponseBytes: maxResponseBytes,
-  );
+  }) {
+    final transport = ProcessHttpTransport(
+      executable: executable,
+      workerPath: workerPath,
+      timeout: timeout,
+      maxResponseBytes: maxResponseBytes,
+      autoUncompress: true,
+    );
+    return ModelRuntime(
+      db: db,
+      cipher: cipher,
+      urlGuard: urlGuard,
+      clock: clock,
+      adapter: OpenAiCompatibleChatAdapter.withRequests(
+        request: transport.request,
+        streamRequest: transport.streamRequest,
+      ),
+      allowLocalEndpoints: true,
+      localTransportTimeout: timeout,
+      localTransportMaxResponseBytes: maxResponseBytes,
+    );
+  }
 
   final Database _db;
   final ColumnCipher _cipher;
@@ -115,6 +119,61 @@ final class ModelRuntime {
     int? maxTokens,
     String? expectedProviderId,
     String? expectedModel,
+  }) => _dispatch(
+    ownerId: ownerId,
+    ai: ai,
+    turns: turns,
+    requestId: requestId,
+    layer: layer,
+    context: context,
+    maxTokens: maxTokens,
+    expectedProviderId: expectedProviderId,
+    expectedModel: expectedModel,
+    onDelta: null,
+  );
+
+  /// Streaming sibling of [chat]. The same owner budget configuration, local
+  /// adapter resolution and gateway pipeline apply; [onDelta] receives
+  /// incremental assistant text and settlement is unchanged at the end.
+  ///
+  /// A local (loopback) binding has no streaming transport in this slice: its
+  /// guarded in-process transport buffers, so the whole reply arrives as one
+  /// final delta.
+  Future<Result<ChatCompletion>> streamChat({
+    required String ownerId,
+    required AiId ai,
+    required List<ChatTurn> turns,
+    required String requestId,
+    required BudgetLayer layer,
+    required TrustedChatContext context,
+    int? maxTokens,
+    String? expectedProviderId,
+    String? expectedModel,
+    required void Function(String delta) onDelta,
+  }) => _dispatch(
+    ownerId: ownerId,
+    ai: ai,
+    turns: turns,
+    requestId: requestId,
+    layer: layer,
+    context: context,
+    maxTokens: maxTokens,
+    expectedProviderId: expectedProviderId,
+    expectedModel: expectedModel,
+    onDelta: onDelta,
+  );
+
+  Future<Result<ChatCompletion>> _dispatch({
+    required String ownerId,
+    required AiId ai,
+    required List<ChatTurn> turns,
+    required String requestId,
+    required BudgetLayer layer,
+    required TrustedChatContext context,
+    required int? maxTokens,
+    required String? expectedProviderId,
+    required String? expectedModel,
+    required void Function(String delta)? onDelta,
   }) async {
     final config = await BudgetConfiguration.forOwner(
       ownerId: ownerId,
@@ -125,7 +184,7 @@ final class ModelRuntime {
       return Err(failure);
     }
     final localAdapter = await _localAdapterFor(ownerId);
-    return ModelGateway.forOwner(
+    final gateway = ModelGateway.forOwner(
       ownerId: ownerId,
       db: _db,
       cipher: _cipher,
@@ -135,7 +194,20 @@ final class ModelRuntime {
           BudgetDay.fromClock(clock, offsetMinutes: config.value.offsetMinutes),
       adapter: _adapter,
       localAdapter: localAdapter,
-    ).chat(
+    );
+    if (onDelta == null) {
+      return gateway.chat(
+        ai,
+        turns,
+        requestId: requestId,
+        layer: layer,
+        context: context,
+        maxTokens: maxTokens,
+        expectedProviderId: expectedProviderId,
+        expectedModel: expectedModel,
+      );
+    }
+    return gateway.streamChat(
       ai,
       turns,
       requestId: requestId,
@@ -144,6 +216,7 @@ final class ModelRuntime {
       maxTokens: maxTokens,
       expectedProviderId: expectedProviderId,
       expectedModel: expectedModel,
+      onDelta: onDelta,
     );
   }
 }

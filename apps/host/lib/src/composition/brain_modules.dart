@@ -1,6 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../message_event_publisher.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -41,6 +42,7 @@ typedef BrainInputs = ({
   OwnerMemoryNotes memoryNotes,
   OwnerAutoMemory autoMemory,
   StickyNoteObserver stickyObserver,
+  MessageEventPublisher? publisher,
 });
 
 typedef BrainComposition = ({
@@ -102,6 +104,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     liveness: brainLiveness,
     replyDecision: replyDecision,
     chat: inputs.statelessChat,
+    publisher: inputs.publisher,
   );
   final s1Dispatch = OwnerS1Dispatch((
     resolve: admission.resolve,
@@ -142,6 +145,15 @@ BrainComposition composeBrain(BrainInputs inputs) {
           );
           if (result.isErr) {
             return (ok: false, duplicate: false, messageId: null, body: null);
+          }
+          if (!result.value.duplicate) {
+            try {
+              inputs.publisher?.publishMessageEvent(
+                result.value.message.toPayload(),
+              );
+            } catch (_) {
+              // Real-time fan-out is optional; polling remains the fallback.
+            }
           }
           return (
             ok: true,

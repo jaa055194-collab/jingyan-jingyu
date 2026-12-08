@@ -550,6 +550,33 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     String id,
   })?
   _pendingMention;
+
+  /// Local echo rows for sends that have not reached a canonical row yet. They
+  /// are shown at once and dropped by [_reconcileOptimisticSends] as soon as the
+  /// host's own row (acknowledgement, sync page or stream event) is cached.
+  final List<_OptimisticSend> _optimisticSends = [];
+
+  /// Canonical rows the host returned with a send acknowledgement, keyed by the
+  /// outbox clientMsgId that produced them.
+  final Map<String, MessageEventFrame> _acknowledgedRows = {};
+
+  /// Permanently failed sends whose row was queued again by an explicit retry;
+  /// the superseded failure row is no longer shown.
+  final Set<DroppedMessage> _supersededDrops = {};
+
+  /// Ephemeral AI reply previews streamed before the canonical AI row exists.
+  /// Insertion-ordered; preview text only, never persisted or re-sent.
+  final Map<String, _AiReplyDraft> _aiReplyDrafts = {};
+
+  /// Event-stream session state. [_streamEpoch] invalidates callbacks of a
+  /// connection that was replaced, closed or superseded by a reconnect.
+  Timer? _streamReconnect;
+  HostConnection? _streamConnection;
+  int _streamEpoch = 0;
+  int _streamAttempts = 0;
+  bool _streamConnecting = false;
+  bool _streamReady = false;
+  static int _optimisticSequence = 0;
   @override
   bool get ready => _ready;
   @override
@@ -1174,9 +1201,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   List<ShellMessage> get messages {
     if (_selected == null) return [];
     final selected = _selected!;
+    // A queued item is rendered from the outbox and a dropped one from the
+    // failure list, so a local echo only shows while neither represents it.
+    final queued = {
+      for (final item in shell.outbox.items) item.clientMsgId,
+    };
+    final dropped = {
+      for (final drop in shell.dropped) drop.item.clientMsgId,
+    };
     return [
       for (final message in shell.messagesFor(selected))
         _canonicalShellMessage(message),
+      for (final echo in _optimisticSends)
+        if (echo.conversationId == selected &&
+            (echo.clientMsgId == null ||
+                (!queued.contains(echo.clientMsgId) &&
+                    !dropped.contains(echo.clientMsgId))))
+          ShellMessage(
+            id: echo.clientMsgId ?? echo.localId,
+            text: _messageLabel(echo.kind, echo.body),
+            outgoing: true,
+            status: '发送中',
+            pending: true,
+            clientMsgId: echo.clientMsgId,
+          ),
       for (final item in shell.outbox.items.where(
         (e) => e.conversationId == selected,
       ))
@@ -1184,16 +1232,24 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           id: item.clientMsgId,
           text: _messageLabel(item.kind, item.body),
           outgoing: true,
-          status: '等待补传',
+          // An item that was already submitted is in flight, not waiting.
+          status: item.attempts > 0 ? '发送中' : '等待补传',
+          pending: true,
+          clientMsgId: item.clientMsgId,
         ),
       for (final drop in shell.dropped.where(
-        (e) => e.item.conversationId == selected,
+        (e) =>
+            e.item.conversationId == selected &&
+            !_supersededDrops.contains(e) &&
+            !queued.contains(e.item.clientMsgId),
       ))
         ShellMessage(
           id: drop.item.clientMsgId,
           text: _messageLabel(drop.item.kind, drop.item.body, fallback: ''),
           outgoing: true,
           status: '发送失败',
+          retryable: true,
+          clientMsgId: drop.item.clientMsgId,
         ),
       for (final attachment in _pendingAttachments.where(
         (e) => e.conversationId == selected,
@@ -1206,6 +1262,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           outgoing: true,
           status: attachment.failed ? '发送失败' : '等待补传',
         ),
+      for (final draft in _aiReplyDrafts.values)
+        if (draft.conversationId == selected)
+          ShellMessage(
+            id: 'ai-draft-${draft.requestId}',
+            text: draft.text.isEmpty ? '…' : draft.text,
+            outgoing: false,
+            status: 'AI 正在回复',
+            aiDraft: true,
+          ),
     ];
   }
 
@@ -2599,6 +2664,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   int get queuedCount => _controllersReady
       ? shell.outbox.items.length + _pendingAttachments.length
       : 0;
+
+  /// Only the sends that are still waiting for the network. An item that was
+  /// already submitted is in flight, so it must not read as an offline queue.
+  @override
+  int get queuedWaitingCount => _controllersReady
+      ? shell.outbox.items.where((item) => item.attempts == 0).length +
+            _pendingAttachments.length
+      : 0;
   @override
   String get draft => _draft;
   @override
@@ -2761,8 +2834,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (_earlyLockRequested) appLock.lock();
       _ready = true;
       if (connection != null && !locked) unawaited(_refresh());
+      _startEventStream();
       reconnect = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!locked && connection != null && !_busy) unawaited(_refresh());
+        // A stream that failed while the app was locked or backgrounded is
+        // retried here; the periodic refresh keeps delivering meanwhile.
+        _startEventStream();
       });
       // The slow refresh above covers every conversation; while the app is in
       // the foreground, read only the open conversation on a small timer so a
@@ -2944,6 +3021,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _pendingRenewal = null;
       connection?.updateAccessToken(rotated.accessToken);
       _submissionTransport?.updateAccessToken(rotated.accessToken);
+      // The stream authenticated with the previous token; reconnect with the
+      // rotated one instead of waiting for the host to close it.
+      _stopEventStream();
+      _startEventStream();
       return true;
     } catch (error) {
       if (_current(generation)) {
@@ -2981,13 +3062,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         if (transport == null || !_current(generation) || locked) {
           return const Err(Failure(FailureCode.unavailable, '离线'));
         }
-        return transport.submit(
+        final result = await transport.submitMessage(
           OutboxSubmission(item.conversationId, {
             'clientMsgId': item.clientMsgId,
             'kind': item.kind.wire,
             'body': item.body,
           }),
         );
+        // Keep the canonical row the host acknowledged, so the caller can merge
+        // it without a second read. An acknowledgement without a usable row is
+        // still an accepted send.
+        final row = result.valueOrNull;
+        if (row != null) _acknowledgedRows[item.clientMsgId] = row;
+        if (result.isOk) return const Ok(null);
+        return Err(result.failureOrNull!);
       },
       requestSync: (frame) async {
         if (transport != null) {
@@ -3277,6 +3365,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _submissionTransport = prepared.transport;
     storage = prepared.storage;
     _unconfirmedMessageWrites.clear();
+    _resetLocalSendState();
     shell = prepared.shell;
     consent = prepared.consent;
     _chatEntered = prepared.chatEntered;
@@ -3525,6 +3614,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (_disposed) return;
     _voiceFlutterResumed = state == AppLifecycleState.resumed;
     final voiceStopped = !_voiceFlutterResumed && _discardVoice();
+    if (_voiceFlutterResumed) {
+      _startEventStream();
+    } else {
+      // A backgrounded socket is suspended by the platform; the foreground read
+      // and the periodic refresh own delivery until the app is resumed.
+      _stopEventStream();
+    }
     if (_controllersReady && shouldLockForLifecycle(state)) {
       appLock.lock();
       unawaited(native.invoke<void>('lock'));
@@ -3649,6 +3745,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             checkActive: checkActive,
             nextAfterSeq: nextAfterSeq,
           );
+          // A row that arrived by any read replaces the local echo of the send
+          // it belongs to, so the two can never both be on screen.
+          _reconcileOptimisticSends(message.conversationId, sessionShell);
         },
         applyHistoryFloor: (firstVisibleSeq) {
           if (firstVisibleSeq > floor) floor = firstVisibleSeq;
@@ -4018,6 +4117,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _refreshWork = null;
       _publishSnapshot(prepared);
       connection = _newConnection(credentials, _generation);
+      _startEventStream();
       published = true;
       plugins = null;
       _online = false;
@@ -4961,6 +5061,440 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  // ---- 乐观回显（本地发送行）与对账 --------------------------------------
+
+  /// Adds the local echo of one send. The caller rebuilds the chat in the same
+  /// frame, so the user's own bubble is on screen before any checkpoint, flush
+  /// or history read happens.
+  _OptimisticSend _beginOptimisticSend(
+    String conversationId,
+    MessageKind kind,
+    Map<String, Object?> body,
+  ) {
+    final echo = _OptimisticSend(
+      localId: 'echo-${++_optimisticSequence}',
+      conversationId: conversationId,
+      kind: kind,
+      body: body,
+      baselineSeq: shell.lastSeqFor(conversationId),
+    );
+    _optimisticSends.add(echo);
+    return echo;
+  }
+
+  /// Drops every local echo of [conversationId] whose canonical row is cached.
+  /// A row that carries the outbox idempotency key matches exactly; otherwise
+  /// the oldest echo with the same sender, kind and body is the one that row
+  /// replaces.
+  void _reconcileOptimisticSends(
+    String conversationId, [
+    ClientShellController? sessionShell,
+  ]) {
+    final target = sessionShell ?? shell;
+    if (_optimisticSends.isEmpty) return;
+    // A permanently failed send is represented by its failure row from now on.
+    final dropped = {
+      for (final drop in target.dropped) drop.item.clientMsgId,
+    };
+    _optimisticSends.removeWhere(
+      (echo) => echo.clientMsgId != null && dropped.contains(echo.clientMsgId),
+    );
+    final rows = target.messagesFor(conversationId);
+    if (rows.isEmpty) return;
+    final self = connectedAccountId;
+    _optimisticSends.removeWhere((echo) {
+      if (echo.conversationId != conversationId) return false;
+      for (final row in rows) {
+        if (row.seq <= echo.baselineSeq) continue;
+        if (self == null || row.senderId != self) continue;
+        if (row.kind != echo.kind) continue;
+        final clientMsgId = _clientMsgIdOf(row);
+        if (clientMsgId != null) {
+          if (echo.clientMsgId != null && clientMsgId == echo.clientMsgId) {
+            return true;
+          }
+          continue;
+        }
+        if (_sameEchoBody(row.body, echo.body)) return true;
+      }
+      return false;
+    });
+  }
+
+  /// Merges the canonical rows the host returned with its send
+  /// acknowledgements, so an accepted send shows its real row without waiting
+  /// for the next history read.
+  Future<void> _applyAcknowledgedRows(
+    ClientShellController sessionShell,
+    int generation,
+  ) async {
+    if (_acknowledgedRows.isEmpty) return;
+    final rows = Map<String, MessageEventFrame>.of(_acknowledgedRows);
+    _acknowledgedRows.clear();
+    for (final row in rows.values) {
+      if (!_current(generation) || !identical(shell, sessionShell)) return;
+      try {
+        await sessionShell.acceptMessage(
+          row,
+          checkActive: () {
+            if (!_canSync(generation, _historySyncEpoch)) {
+              throw const _SyncInterrupted();
+            }
+          },
+        );
+      } catch (_) {
+        // The send stays accepted; the next sync reads the row back.
+      }
+      _reconcileOptimisticSends(row.conversationId);
+    }
+  }
+
+  static String? _clientMsgIdOf(MessageEventFrame row) {
+    final fromPayload = row.payload()['clientMsgId'];
+    if (fromPayload is String && fromPayload.isNotEmpty) return fromPayload;
+    final fromBody = row.body['clientMsgId'];
+    if (fromBody is String && fromBody.isNotEmpty) return fromBody;
+    return null;
+  }
+
+  static bool _sameEchoBody(
+    Map<String, Object?> canonical,
+    Map<String, Object?> echo,
+  ) {
+    final canonicalText = canonical['text'];
+    final echoText = echo['text'];
+    if (canonicalText is String && echoText is String) {
+      return canonicalText == echoText;
+    }
+    try {
+      return jsonEncode(canonical) == jsonEncode(echo);
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> retryFailedMessage(String clientMsgId) => _run(() async {
+    if (locked || !authenticated || clientMsgId.isEmpty) return;
+    final generation = _generation;
+    final sessionShell = shell;
+    DroppedMessage? drop;
+    for (final candidate in sessionShell.dropped) {
+      if (candidate.item.clientMsgId == clientMsgId &&
+          !_supersededDrops.contains(candidate)) {
+        drop = candidate;
+        break;
+      }
+    }
+    if (drop == null) return;
+    // The same clientMsgId keeps the host's idempotency key, so a retry can
+    // never create a second row for a message the host already accepted.
+    _supersededDrops.add(drop);
+    try {
+      await sessionShell.enqueueWithClientId(
+        drop.item.conversationId,
+        clientMsgId,
+        drop.item.kind,
+        drop.item.body,
+      );
+    } catch (_) {
+      _supersededDrops.remove(drop);
+      rethrow;
+    }
+    if (!_current(generation) || !identical(shell, sessionShell)) return;
+    notifyListeners();
+    if (_online && !locked) {
+      await sessionShell.flush();
+      await _applyAcknowledgedRows(sessionShell, generation);
+      _reconcileOptimisticSends(drop.item.conversationId);
+      notifyListeners();
+    }
+  });
+
+  // ---- 宿主事件流（message.event / ai.reply.delta）------------------------
+
+  /// Opens the host event stream for the current session when it is not already
+  /// connecting or ready. The 1.2 s foreground read and the 15 s refresh stay
+  /// in place as the fallback for an old host or a dropped stream.
+  void _startEventStream() {
+    if (_disposed || _streamConnecting || _streamReady) return;
+    if (!authenticated || locked || _switching || _sessionRejected) return;
+    final transport = connection;
+    if (transport == null) return;
+    final generation = _generation;
+    final epoch = ++_streamEpoch;
+    _streamConnecting = true;
+    unawaited(_connectEventStream(transport, epoch, generation));
+  }
+
+  bool _streamCurrent(
+    HostConnection transport,
+    int epoch,
+    int generation,
+  ) =>
+      !_disposed &&
+      generation == _generation &&
+      epoch == _streamEpoch &&
+      identical(connection, transport);
+
+  Future<void> _connectEventStream(
+    HostConnection transport,
+    int epoch,
+    int generation,
+  ) async {
+    try {
+      await transport.connectStream(
+        (frame) => _onStreamFrame(
+          transport,
+          epoch,
+          generation,
+          frame.id,
+          frame.type.wire,
+          frame.payload(),
+        ),
+        () => _onStreamClosed(transport, epoch, generation),
+        onUndecoded: (envelope) {
+          final type = envelope['type'];
+          if (type is! String) return;
+          final id = envelope['id'];
+          final payload = envelope['payload'];
+          _onStreamFrame(
+            transport,
+            epoch,
+            generation,
+            id is String ? id : '',
+            type,
+            payload is Map
+                ? Map<String, Object?>.from(payload)
+                : const <String, Object?>{},
+          );
+        },
+      );
+    } catch (_) {
+      _streamConnecting = false;
+      _scheduleStreamReconnect(transport, epoch, generation);
+      return;
+    }
+    if (!_streamCurrent(transport, epoch, generation)) {
+      _streamConnecting = false;
+      await transport.closeStream();
+      return;
+    }
+    _streamConnection = transport;
+    _streamConnecting = false;
+    final accountId = connectedAccountId;
+    final deviceId = _credentials?.deviceId;
+    if (accountId == null || deviceId == null) {
+      _stopEventStream();
+      return;
+    }
+    // The host delivers no event before it accepted this handshake.
+    transport.sendStreamFrame(
+      HelloFrame(
+        id: 'hello-${DateTime.now().microsecondsSinceEpoch}',
+        at: DateTime.now().toUtc(),
+        deviceId: deviceId,
+        accountId: accountId,
+        lastSeq: {
+          for (final conversation in _conversations)
+            conversation.id: shell.lastSeqFor(conversation.id),
+        },
+      ),
+    );
+  }
+
+  void _onStreamFrame(
+    HostConnection transport,
+    int epoch,
+    int generation,
+    String id,
+    String wire,
+    Map<String, Object?> payload,
+  ) {
+    if (!_streamCurrent(transport, epoch, generation)) return;
+    switch (wire) {
+      case 'ready':
+        _streamReady = true;
+        _streamAttempts = 0;
+      case 'ping':
+        // The host closes a connection that stays silent, so every ping is
+        // answered with its own id.
+        transport.sendStreamFrame(
+          PongFrame(
+            id: id.isEmpty
+                ? 'pong-${DateTime.now().microsecondsSinceEpoch}'
+                : id,
+            at: DateTime.now().toUtc(),
+          ),
+        );
+      case 'pong':
+        return;
+      case 'error':
+        _onStreamClosed(transport, epoch, generation);
+      case 'message.event':
+        unawaited(_applyStreamMessage(transport, generation, payload));
+      case 'ai.reply.delta':
+        _applyAiReplyDelta(payload);
+      default:
+        return;
+    }
+  }
+
+  void _onStreamClosed(
+    HostConnection transport,
+    int epoch,
+    int generation,
+  ) {
+    if (!_streamCurrent(transport, epoch, generation)) return;
+    _streamReady = false;
+    _streamConnecting = false;
+    _streamConnection = null;
+    _scheduleStreamReconnect(transport, epoch, generation);
+  }
+
+  void _scheduleStreamReconnect(
+    HostConnection transport,
+    int epoch,
+    int generation,
+  ) {
+    if (!_streamCurrent(transport, epoch, generation)) return;
+    _streamReconnect?.cancel();
+    // Bounded exponential backoff: 1 s, 2 s, 4 s … capped at 32 s. The
+    // foreground read and the periodic refresh keep delivering meanwhile.
+    final shift = _streamAttempts < 5 ? _streamAttempts : 5;
+    _streamAttempts++;
+    _streamReconnect = Timer(Duration(seconds: 1 << shift), () {
+      _streamReconnect = null;
+      if (!_streamCurrent(transport, epoch, generation)) return;
+      unawaited(transport.closeStream());
+      _startEventStream();
+    });
+  }
+
+  void _stopEventStream() {
+    _streamEpoch++;
+    _streamConnecting = false;
+    _streamReady = false;
+    _streamAttempts = 0;
+    _streamReconnect?.cancel();
+    _streamReconnect = null;
+    final transport = _streamConnection;
+    _streamConnection = null;
+    if (transport != null) unawaited(transport.closeStream());
+  }
+
+  /// Merges one pushed message like a sync row: seq order, dedupe and gap
+  /// repair all stay with the shell cursor. Conversations this session cannot
+  /// see are left to the periodic refresh.
+  Future<void> _applyStreamMessage(
+    HostConnection transport,
+    int generation,
+    Map<String, Object?> payload,
+  ) async {
+    final conversationId = payload['conversationId'];
+    if (conversationId is! String || conversationId.isEmpty) return;
+    if (!_current(generation) || !identical(connection, transport)) return;
+    if (conversationId != _selected &&
+        !_conversations.any((conversation) => conversation.id == conversationId)) {
+      return;
+    }
+    final MessageEventFrame message;
+    try {
+      message = transport.decodeMessage(payload);
+    } on FormatException {
+      return;
+    }
+    final sessionShell = shell;
+    try {
+      await sessionShell.acceptMessage(
+        message,
+        checkActive: () {
+          if (!_canSync(generation, _historySyncEpoch)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+    } catch (_) {
+      return;
+    }
+    if (!_current(generation)) return;
+    _reconcileOptimisticSends(conversationId);
+    _clearAiDraftsForRow(message);
+    notifyListeners();
+  }
+
+  /// Appends one streamed AI reply fragment to its preview bubble. A terminal
+  /// frame (done or error) removes the preview: the canonical row is the only
+  /// truth, and a host that never streams leaves no draft at all.
+  void _applyAiReplyDelta(Map<String, Object?> payload) {
+    final conversationId = payload['conversationId'];
+    final requestId = payload['requestId'];
+    final senderId = payload['senderId'];
+    final delta = payload['delta'];
+    final done = payload['done'];
+    if (conversationId is! String ||
+        requestId is! String ||
+        senderId is! String ||
+        delta is! String ||
+        done is! bool) {
+      return;
+    }
+    final key = '$conversationId|$requestId';
+    if (done || payload['errorCode'] != null) {
+      if (_aiReplyDrafts.remove(key) != null) notifyListeners();
+      return;
+    }
+    if (delta.isEmpty) return;
+    final now = DateTime.now();
+    _aiReplyDrafts.removeWhere(
+      (_, draft) => now.difference(draft.startedAt) > const Duration(minutes: 10),
+    );
+    while (_aiReplyDrafts.length >= 24) {
+      _aiReplyDrafts.remove(_aiReplyDrafts.keys.first);
+    }
+    final draft = _aiReplyDrafts.putIfAbsent(
+      key,
+      () => _AiReplyDraft(
+        conversationId: conversationId,
+        requestId: requestId,
+        senderId: senderId,
+        startedAt: now,
+      ),
+    );
+    if (!draft.append(delta)) return;
+    notifyListeners();
+  }
+
+  /// Removes the preview a canonical row replaces: exactly the one whose
+  /// request id the row carries, or the oldest preview of that sender.
+  void _clearAiDraftsForRow(MessageEventFrame row) {
+    if (_aiReplyDrafts.isEmpty) return;
+    final clientMsgId = _clientMsgIdOf(row);
+    final keys = [
+      for (final entry in _aiReplyDrafts.entries)
+        if (entry.value.conversationId == row.conversationId &&
+            (clientMsgId != null
+                ? entry.value.requestId == clientMsgId
+                : entry.value.senderId == row.senderId))
+          entry.key,
+    ];
+    if (keys.isEmpty) return;
+    if (clientMsgId == null && keys.length > 1) keys.removeRange(1, keys.length);
+    for (final key in keys) {
+      _aiReplyDrafts.remove(key);
+    }
+  }
+
+  /// Drops every local-only send state. Session changes, logout and disposal
+  /// must never leave an echo, an acknowledgement row or a preview behind.
+  void _resetLocalSendState() {
+    _optimisticSends.clear();
+    _acknowledgedRows.clear();
+    _supersededDrops.clear();
+    _aiReplyDrafts.clear();
+    _stopEventStream();
+  }
+
   @override
   Future<void> sendMessage() => _run(() async {
     if (locked || _selected == null || _draft.trim().isEmpty) return;
@@ -4986,14 +5520,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final selected = _selected!;
     final text = _draft;
     final draftRevision = _draftRevisions[selected] ?? 0;
+    // The user's own bubble appears in this frame: the local echo is added
+    // before the checkpoint, the flush and any history read.
+    final echo = _beginOptimisticSend(selected, MessageKind.text, {
+      'text': text,
+    });
     // Empty the composer in this frame, so typing during the checkpoint or the
     // flush starts a new draft instead of extending the sent text. The durable
     // draft is still consumed by the checkpoint itself.
     _draft = '';
     notifyListeners();
     try {
-      await sessionShell.enqueueTextDraft(selected, text);
+      echo.clientMsgId = await sessionShell.enqueueTextDraft(selected, text);
     } catch (_) {
+      _optimisticSends.remove(echo);
       _restoreUnsentDraft(generation, selected, text, draftRevision);
       rethrow;
     }
@@ -5008,6 +5548,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     if (_online && !locked) {
       final report = await sessionShell.flush();
+      // The acknowledgement may already carry the canonical row; merging it
+      // here replaces the echo without waiting for the history read below.
+      await _applyAcknowledgedRows(sessionShell, generation);
+      _reconcileOptimisticSends(selected);
+      notifyListeners();
       // A successful submit only acknowledges the send; the canonical row is
       // merged locally by a history sync. Read this conversation right away so
       // the just-sent row is present before the send returns, instead of
@@ -5137,6 +5682,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // As with an ordinary send, the composer empties now; a failure below
     // puts the text back unless something new was typed meanwhile.
     _draft = '';
+    // The mention bubble appears in this frame too; a queued item of the same
+    // intent already represents itself from the outbox.
+    final echo = sameIntent
+        ? null
+        : _beginOptimisticSend(conversationId, MessageKind.text, {
+            'text': expectedDraft,
+            'mentionAccountIds': <String>[target],
+          });
     notifyListeners();
     if (!sameIntent) {
       final previousIds = sessionShell.outbox.items
@@ -5159,6 +5712,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           target: target,
           id: id,
         );
+        echo?.clientMsgId = id;
         if (_current(generation)) _pendingMention = pending;
       } catch (_) {
         // enqueue retains its item when the durable checkpoint fails. Capture
@@ -5184,6 +5738,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             break;
           }
         }
+        // A retained outbox item represents the send; a clean failure has none.
+        if (echo != null) _optimisticSends.remove(echo);
         _restoreUnsentDraft(
           generation,
           conversationId,
@@ -5214,7 +5770,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       notifyListeners();
     }
     if (_pendingMention?.id == pending.id) _pendingMention = null;
-    if (_online && !locked && authenticated) await sessionShell.flush();
+    if (_online && !locked && authenticated) {
+      await sessionShell.flush();
+      await _applyAcknowledgedRows(sessionShell, generation);
+      _reconcileOptimisticSends(conversationId);
+      notifyListeners();
+    }
   });
 
   @override
@@ -5838,6 +6399,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ++_generation;
     _invalidateOwnAiDirect();
     _pendingMention = null;
+    _resetLocalSendState();
     unawaited(_clearAttachmentSelection());
     _credentials = null;
     _pendingRenewal = null;
@@ -5851,6 +6413,60 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     connection = null;
     _submissionTransport = null;
     super.dispose();
+  }
+}
+
+/// One local echo of a send that has not reached a canonical row yet. It is
+/// device-local presentation state only: nothing here is persisted, and the
+/// host row replaces it as soon as it is cached.
+class _OptimisticSend {
+  _OptimisticSend({
+    required this.localId,
+    required this.conversationId,
+    required this.kind,
+    required this.body,
+    required this.baselineSeq,
+  });
+
+  final String localId;
+  final String conversationId;
+  final MessageKind kind;
+  final Map<String, Object?> body;
+
+  /// The conversation's known head when the send started; only a canonical row
+  /// above it can be the row this echo is waiting for.
+  final int baselineSeq;
+
+  /// The outbox idempotency key, known once the durable checkpoint returned.
+  String? clientMsgId;
+}
+
+/// One streamed AI reply preview. Untrusted preview text only: it is never
+/// written to the local cache or the outbox and never re-sent anywhere.
+class _AiReplyDraft {
+  _AiReplyDraft({
+    required this.conversationId,
+    required this.requestId,
+    required this.senderId,
+    required this.startedAt,
+  });
+
+  static const int maxCharacters = 32768;
+
+  final String conversationId;
+  final String requestId;
+  final String senderId;
+  final DateTime startedAt;
+  final StringBuffer _text = StringBuffer();
+
+  String get text => _text.toString();
+
+  /// Appends one fragment; false when the bounded preview is already full.
+  bool append(String delta) {
+    if (delta.isEmpty) return false;
+    if (_text.length + delta.length > maxCharacters) return false;
+    _text.write(delta);
+    return true;
   }
 }
 

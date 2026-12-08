@@ -24,6 +24,23 @@ typedef StatelessChatPort = Future<Result<ChatCompletion>> Function({
   String? expectedModel,
 });
 
+/// Streaming sibling of [StatelessChatPort]; production uses
+/// ModelRuntime.streamChat. The port must apply the same admission, budget and
+/// usage settlement as the buffered port and may deliver deltas before the
+/// final validated result.
+typedef StatelessStreamChatPort = Future<Result<ChatCompletion>> Function({
+  required String ownerId,
+  required AiId ai,
+  required List<ChatTurn> turns,
+  required String requestId,
+  required BudgetLayer layer,
+  required TrustedChatContext context,
+  int? maxTokens,
+  String? expectedProviderId,
+  String? expectedModel,
+  required void Function(String delta) onDelta,
+});
+
 /// Bounded stateless owner text capability, NOT consent or a live ACL boundary.
 ///
 /// Trusted callers authenticate the owner, resolve the canonical direct ID and
@@ -42,6 +59,7 @@ final class StatelessOwnerChat {
     required ColumnCipher cipher,
     required Clock clock,
     required StatelessChatPort chat,
+    StatelessStreamChatPort? streamChat,
     this.maxInputBytes = 4096,
     this.maxOutputBytes = 8192,
     this.maxEncodedRequestBytes = 8192,
@@ -49,7 +67,8 @@ final class StatelessOwnerChat {
   }) : _db = db,
        _cipher = cipher,
        _clock = clock,
-       _chat = chat;
+       _chat = chat,
+       _streamChatPort = streamChat;
 
   factory StatelessOwnerChat.fromRuntime({
     required Database db,
@@ -65,6 +84,7 @@ final class StatelessOwnerChat {
     cipher: cipher,
     clock: clock,
     chat: runtime.chat,
+    streamChat: runtime.streamChat,
     maxInputBytes: maxInputBytes,
     maxOutputBytes: maxOutputBytes,
     maxEncodedRequestBytes: maxEncodedRequestBytes,
@@ -75,6 +95,7 @@ final class StatelessOwnerChat {
   final ColumnCipher _cipher;
   final Clock _clock;
   final StatelessChatPort _chat;
+  final StatelessStreamChatPort? _streamChatPort;
   final int maxInputBytes,
       maxOutputBytes,
       maxEncodedRequestBytes,
@@ -97,7 +118,150 @@ final class StatelessOwnerChat {
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
   }) async {
-    Result<ChatCompletion> invalid() => err(
+    final prepared = await _prepare(
+      ownerId: ownerId,
+      ai: ai,
+      conversationId: conversationId,
+      requestId: requestId,
+      system: system,
+      input: input,
+      expectedProviderId: expectedProviderId,
+      expectedModel: expectedModel,
+      maxTokens: maxTokens,
+      preferenceChoices: preferenceChoices,
+      memoryNotes: memoryNotes,
+      autoMemoryEntries: autoMemoryEntries,
+      predictionSlip: predictionSlip,
+      includeStoredPersona: includeStoredPersona,
+      dispatchAdmission: dispatchAdmission,
+    );
+    if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
+    final value = prepared.value;
+    return _finish(
+      await _chat(
+        ownerId: ownerId,
+        ai: ai,
+        turns: value.turns,
+        requestId: requestId,
+        layer: BudgetLayer.b2DeepChat,
+        context: value.context,
+        maxTokens: maxTokens,
+        expectedProviderId: expectedProviderId,
+        expectedModel: expectedModel,
+      ),
+    );
+  }
+
+  /// Streaming sibling of [chat] with identical input caps, persona/pair
+  /// rechecks and output validation. [onDelta] receives incremental assistant
+  /// text as an ephemeral preview and may fire before the final validation; the
+  /// returned [Result] stays the only publishable outcome.
+  ///
+  /// Without an injected streaming port the buffered port is used and the
+  /// validated text is delivered as a single final delta.
+  Future<Result<ChatCompletion>> streamChat({
+    required String ownerId,
+    required AiId ai,
+    required String conversationId,
+    required String requestId,
+    required String system,
+    required String input,
+    required String expectedProviderId,
+    required String expectedModel,
+    required int maxTokens,
+    required void Function(String delta) onDelta,
+    OwnerReplyChoices? preferenceChoices,
+    List<String>? memoryNotes,
+    List<String>? autoMemoryEntries,
+    String? predictionSlip,
+    bool includeStoredPersona = true,
+    ChatDispatchAdmission? dispatchAdmission,
+  }) async {
+    final prepared = await _prepare(
+      ownerId: ownerId,
+      ai: ai,
+      conversationId: conversationId,
+      requestId: requestId,
+      system: system,
+      input: input,
+      expectedProviderId: expectedProviderId,
+      expectedModel: expectedModel,
+      maxTokens: maxTokens,
+      preferenceChoices: preferenceChoices,
+      memoryNotes: memoryNotes,
+      autoMemoryEntries: autoMemoryEntries,
+      predictionSlip: predictionSlip,
+      includeStoredPersona: includeStoredPersona,
+      dispatchAdmission: dispatchAdmission,
+    );
+    if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
+    final value = prepared.value;
+    final port = _streamChatPort;
+    if (port != null) {
+      return _finish(
+        await port(
+          ownerId: ownerId,
+          ai: ai,
+          turns: value.turns,
+          requestId: requestId,
+          layer: BudgetLayer.b2DeepChat,
+          context: value.context,
+          maxTokens: maxTokens,
+          expectedProviderId: expectedProviderId,
+          expectedModel: expectedModel,
+          onDelta: onDelta,
+        ),
+      );
+    }
+    final result = _finish(
+      await _chat(
+        ownerId: ownerId,
+        ai: ai,
+        turns: value.turns,
+        requestId: requestId,
+        layer: BudgetLayer.b2DeepChat,
+        context: value.context,
+        maxTokens: maxTokens,
+        expectedProviderId: expectedProviderId,
+        expectedModel: expectedModel,
+      ),
+    );
+    if (result.isOk) onDelta(result.value.text);
+    return result;
+  }
+
+  /// Output is checked AFTER runtime completion/usage settlement, never
+  /// rolled back and never retried.
+  Result<ChatCompletion> _finish(Result<ChatCompletion> result) {
+    if (result case Err<ChatCompletion>()) return result;
+    if (!_wellFormed(result.value.text) ||
+        utf8.encode(result.value.text).length > maxOutputBytes) {
+      return err(
+        FailureCode.modelUnavailable,
+        'Provider completion unavailable',
+      );
+    }
+    return result;
+  }
+
+  Future<Result<_PreparedChat>> _prepare({
+    required String ownerId,
+    required AiId ai,
+    required String conversationId,
+    required String requestId,
+    required String system,
+    required String input,
+    required String expectedProviderId,
+    required String expectedModel,
+    required int maxTokens,
+    required OwnerReplyChoices? preferenceChoices,
+    required List<String>? memoryNotes,
+    required List<String>? autoMemoryEntries,
+    required String? predictionSlip,
+    required bool includeStoredPersona,
+    required ChatDispatchAdmission? dispatchAdmission,
+  }) async {
+    Result<_PreparedChat> invalid() => err(
       FailureCode.invalidArgument,
       'Invalid or oversized stateless chat input',
     );
@@ -158,7 +322,9 @@ final class StatelessOwnerChat {
       cipher: _cipher,
       clock: _clock,
     ).current(ai);
-    if (persona case Err<PersonaCard>(:final failure)) return Err(failure);
+    if (persona case Err<PersonaCard>(:final failure)) {
+      return Err(failure);
+    }
     final pair = await _db.query(
       '''
 SELECT d.id FROM direct_conversations d
@@ -266,6 +432,9 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
     if (totalBytes > maxInputBytes) {
       return invalid();
     }
+    // The encoded cap bounds the caller-controlled message payload. The adapter
+    // owns the fixed `stream`/`stream_options` fields, so buffered and streamed
+    // calls share one byte cap.
     final payload = jsonEncode({
       'model': expectedModel,
       'messages': [
@@ -275,33 +444,25 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       'max_tokens': maxTokens,
     });
     if (utf8.encode(payload).length > maxEncodedRequestBytes) return invalid();
-    final result = await _chat(
-      ownerId: ownerId,
-      ai: ai,
-      turns: turns,
-      requestId: requestId,
-      layer: BudgetLayer.b2DeepChat,
-      context: TrustedChatContext(
-        initiator: AccountId.parse(ownerId),
-        conversationKind: ChatConversationKind.private,
-        scopeKey: conversationId,
-        dispatchAdmission: dispatchAdmission,
+    return Ok(
+      _PreparedChat(
+        turns: turns,
+        context: TrustedChatContext(
+          initiator: AccountId.parse(ownerId),
+          conversationKind: ChatConversationKind.private,
+          scopeKey: conversationId,
+          dispatchAdmission: dispatchAdmission,
+        ),
       ),
-      maxTokens: maxTokens,
-      expectedProviderId: expectedProviderId,
-      expectedModel: expectedModel,
     );
-    if (result case Err<ChatCompletion>()) return result;
-    // Runtime already settled usage when it returned Ok: never retry/undo usage.
-    if (!_wellFormed(result.value.text) ||
-        utf8.encode(result.value.text).length > maxOutputBytes) {
-      return err(
-        FailureCode.modelUnavailable,
-        'Provider completion unavailable',
-      );
-    }
-    return result;
   }
+}
+
+final class _PreparedChat {
+  const _PreparedChat({required this.turns, required this.context});
+
+  final List<ChatTurn> turns;
+  final TrustedChatContext context;
 }
 
 /// Dart UTF8 encoding otherwise silently replaces lone UTF16 surrogates.

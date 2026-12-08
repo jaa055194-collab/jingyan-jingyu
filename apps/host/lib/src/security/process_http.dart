@@ -9,6 +9,28 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import 'guarded_http.dart';
 
+/// Streaming counterpart of [GuardedResponse].
+///
+/// The head (status code and headers) is validated before the caller sees it;
+/// body bytes then arrive incrementally instead of being buffered. A deadline,
+/// protocol violation, worker failure or oversized body is delivered as an
+/// error on [body], never as a partial success.
+final class GuardedStreamResponse {
+  GuardedStreamResponse({
+    required this.statusCode,
+    required Map<String, List<String>> headers,
+    required this.body,
+  }) : headers = Map.unmodifiable(
+         headers.map(
+           (key, values) => MapEntry(key, List<String>.unmodifiable(values)),
+         ),
+       );
+
+  final int statusCode;
+  final Map<String, List<String>> headers;
+  final Stream<List<int>> body;
+}
+
 /// [executable] and [workerPath] are trusted application configuration, never
 /// request data. Both paths must be absolute; deployment supplies the Dart SDK
 /// executable and its packaged worker source explicitly.
@@ -181,6 +203,46 @@ final class ProcessHttpTransport {
     }
   }
 
+  /// Streaming counterpart of [request]: the worker relays provider bytes frame
+  /// by frame instead of buffering them, so the head is returned as soon as it
+  /// arrives and the body streams afterwards.
+  ///
+  /// The same guards apply: the request envelope is unchanged, the child is
+  /// launched with the trusted `--stream` option only, redirects stay off and
+  /// per-frame plus total response sizes are bounded. Cancelling the returned
+  /// body stream, a deadline or any protocol violation kills and reaps the
+  /// child before the shared capacity slot is released.
+  Future<Result<GuardedStreamResponse>> streamRequest(
+    String method,
+    Uri uri, {
+    Map<String, String> headers = const {},
+    List<int>? body,
+  }) async {
+    if (_activeChildren >= _maxChildren) {
+      return err(FailureCode.unavailable, '出站进程容量已满');
+    }
+    // Base64 keeps binary bodies lossless. No request material appears in argv,
+    // an environment override, exception messages or child diagnostic output.
+    if ((body?.length ?? 0) > _maxIpcBytes ~/ 2) {
+      return err(FailureCode.unavailable, '请求超过进程通信限额');
+    }
+    final input = utf8.encode(
+      '${jsonEncode({'method': method, 'url': uri.toString(), 'headers': headers, 'body': body == null ? null : base64Encode(body), 'timeout': timeout.inMicroseconds, 'maxResponseBytes': maxResponseBytes})}\n',
+    );
+    if (input.length > _maxIpcBytes) {
+      return err(FailureCode.unavailable, '请求超过进程通信限额');
+    }
+    _activeChildren++;
+    return _StreamingChild(
+      executable: executable,
+      workerPath: workerPath,
+      autoUncompress: autoUncompress,
+      timeout: timeout,
+      maxResponseBytes: maxResponseBytes,
+      input: input,
+    ).start();
+  }
+
   Result<GuardedResponse> _decode(List<int> bytes) {
     try {
       final text = utf8.decode(bytes);
@@ -229,4 +291,324 @@ final class ProcessHttpTransport {
       return err(FailureCode.unavailable, '出站进程协议无效');
     }
   }
+}
+
+/// One streaming child process: a validated head frame, then bounded data
+/// frames, then an explicit end or failure frame.
+///
+/// Every terminal path (end frame, worker failure, protocol violation,
+/// deadline, consumer cancellation, unexpected exit) reaps the child and only
+/// then releases the shared capacity slot, exactly like the buffered path.
+final class _StreamingChild {
+  _StreamingChild({
+    required this.executable,
+    required this.workerPath,
+    required this.autoUncompress,
+    required this.timeout,
+    required this.maxResponseBytes,
+    required this.input,
+  });
+
+  final String executable;
+  final String workerPath;
+  final bool autoUncompress;
+  final Duration timeout;
+  final int maxResponseBytes;
+  final List<int> input;
+
+  /// A single stdout line, including its JSON envelope, must stay bounded.
+  static const _maxFrameLineBytes = 512 * 1024;
+  static const _maxFrameDataBytes = 256 * 1024;
+  static const _reapTimeout = Duration(seconds: 3);
+
+  final _head = Completer<Result<GuardedStreamResponse>>();
+  final _body = StreamController<List<int>>();
+  final _pending = <int>[];
+  Process? _process;
+  StreamSubscription<List<int>>? _outSubscription;
+  StreamSubscription<List<int>>? _errSubscription;
+  Timer? _deadline;
+  Future<void>? _reap;
+  var _stderrBytes = 0;
+  var _delivered = 0;
+  var _terminal = false;
+  var _exited = false;
+  var _released = false;
+  var _bodyClosed = false;
+
+  Future<Result<GuardedStreamResponse>> start() async {
+    final Process process;
+    try {
+      // Keep deployment credentials out of the child's ambient environment.
+      // Windows still needs SystemRoot when the Dart executable starts a script.
+      process = await Process.start(
+        executable,
+        [workerPath, if (autoUncompress) '--decode-gzip', '--stream'],
+        environment: {
+          if (Platform.isWindows && Platform.environment['SystemRoot'] != null)
+            'SystemRoot': Platform.environment['SystemRoot']!,
+        },
+        includeParentEnvironment: false,
+      );
+    } catch (_) {
+      _release();
+      return err(FailureCode.unavailable, '出站进程请求失败');
+    }
+    _process = process;
+    _body.onCancel = () => _shutdown(force: true);
+    unawaited(process.exitCode.then((_) => _onExit()));
+    _outSubscription = process.stdout.listen(
+      _onStdout,
+      onError: (Object _) => _fail(),
+      onDone: () {},
+    );
+    _errSubscription = process.stderr.listen(
+      (chunk) {
+        // Discard diagnostics entirely; keep only a bounded byte counter.
+        _stderrBytes += chunk.length;
+        if (_stderrBytes > ProcessHttpTransport._maxStderrBytes) _fail();
+      },
+      onError: (Object _) => _fail(),
+      onDone: () {},
+    );
+    _deadline = Timer(timeout, _fail);
+    try {
+      process.stdin.add(input);
+      await process.stdin.close();
+    } catch (_) {
+      _fail();
+    }
+    return _head.future;
+  }
+
+  void _onStdout(List<int> chunk) {
+    if (_terminal) return;
+    _pending.addAll(chunk);
+    var start = 0;
+    for (var index = 0; index < _pending.length; index++) {
+      if (_pending[index] != 0x0a) continue;
+      final line = _pending.sublist(start, index);
+      start = index + 1;
+      _onLine(line);
+      if (_terminal) break;
+    }
+    if (start > 0) _pending.removeRange(0, start);
+    if (!_terminal && _pending.length > _maxFrameLineBytes) _fail();
+  }
+
+  void _onLine(List<int> bytes) {
+    var end = bytes.length;
+    if (end > 0 && bytes[end - 1] == 0x0d) end--;
+    if (end == 0) return;
+    final Object? frame;
+    try {
+      frame = jsonDecode(utf8.decode(bytes.sublist(0, end)));
+    } catch (_) {
+      _fail();
+      return;
+    }
+    if (frame is! Map<String, dynamic>) {
+      _fail();
+      return;
+    }
+    switch (frame['t']) {
+      case 'head':
+        _onHead(frame);
+      case 'data':
+        _onData(frame);
+      case 'end':
+        _onEnd();
+      case 'fail':
+        _onWorkerFailure(frame);
+      default:
+        _fail();
+    }
+  }
+
+  void _onHead(Map<String, dynamic> frame) {
+    final statusCode = frame['statusCode'];
+    final headers = frame['headers'];
+    if (_head.isCompleted ||
+        frame.length != 3 ||
+        statusCode is! int ||
+        statusCode < 100 ||
+        statusCode > 599 ||
+        headers is! Map<String, dynamic>) {
+      _fail();
+      return;
+    }
+    final parsed = <String, List<String>>{};
+    for (final entry in headers.entries) {
+      final values = entry.value;
+      if (values is! List || !values.every((value) => value is String)) {
+        _fail();
+        return;
+      }
+      parsed[entry.key] = List<String>.from(values);
+    }
+    _head.complete(
+      Ok(
+        GuardedStreamResponse(
+          statusCode: statusCode,
+          headers: parsed,
+          body: _body.stream,
+        ),
+      ),
+    );
+  }
+
+  void _onData(Map<String, dynamic> frame) {
+    final encoded = frame['b'];
+    if (!_head.isCompleted || frame.length != 2 || encoded is! String) {
+      _fail();
+      return;
+    }
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(encoded);
+    } catch (_) {
+      _fail();
+      return;
+    }
+    if (bytes.length > _maxFrameDataBytes ||
+        bytes.length > maxResponseBytes - _delivered) {
+      _fail();
+      return;
+    }
+    _delivered += bytes.length;
+    _body.add(bytes);
+  }
+
+  void _onEnd() {
+    if (!_head.isCompleted) {
+      _fail();
+      return;
+    }
+    if (_terminal) return;
+    _terminal = true;
+    _deadline?.cancel();
+    unawaited(_closeBody());
+    unawaited(_shutdown(force: false));
+  }
+
+  void _onWorkerFailure(Map<String, dynamic> frame) {
+    final code = frame['code'];
+    if (_head.isCompleted ||
+        frame.length != 2 ||
+        (code != 'forbidden' && code != 'unavailable')) {
+      _fail();
+      return;
+    }
+    _terminal = true;
+    _deadline?.cancel();
+    _head.complete(
+      err(
+        code == 'forbidden' ? FailureCode.forbidden : FailureCode.unavailable,
+        '出站请求被拒绝或失败',
+      ),
+    );
+    unawaited(_closeBody());
+    unawaited(_shutdown(force: true));
+  }
+
+  void _fail() {
+    if (_terminal) return;
+    _terminal = true;
+    _deadline?.cancel();
+    if (!_head.isCompleted) {
+      _head.complete(err(FailureCode.unavailable, '出站进程请求失败或超时'));
+    } else {
+      _addBodyError();
+    }
+    unawaited(_closeBody());
+    unawaited(_shutdown(force: true));
+  }
+
+  void _onExit() {
+    _exited = true;
+    if (_terminal) return;
+    _terminal = true;
+    _deadline?.cancel();
+    if (!_head.isCompleted) {
+      _head.complete(err(FailureCode.unavailable, '出站进程请求失败'));
+    } else {
+      _addBodyError();
+    }
+    unawaited(_closeBody());
+    unawaited(_shutdown(force: false));
+  }
+
+  void _addBodyError() {
+    if (_bodyClosed) return;
+    _body.addError(const _StreamAborted());
+  }
+
+  Future<void> _closeBody() {
+    if (_bodyClosed) return Future<void>.value();
+    _bodyClosed = true;
+    return _body.close();
+  }
+
+  Future<void> _shutdown({required bool force}) {
+    final process = _process;
+    _deadline?.cancel();
+    if (process == null) {
+      _release();
+      return Future<void>.value();
+    }
+    if (force && !_exited) {
+      // Windows requires sigkill here: Dart's default signal did not terminate
+      // a child blocked inside a native TLS handshake in the lifecycle test.
+      try {
+        process.kill(ProcessSignal.sigkill);
+      } catch (_) {
+        // The child may already be gone; observed exit below decides.
+      }
+    }
+    return _reap ??= _awaitExit(process);
+  }
+
+  Future<void> _awaitExit(Process process) async {
+    try {
+      await process.exitCode.timeout(_reapTimeout);
+    } catch (_) {
+      try {
+        if (!_exited) process.kill(ProcessSignal.sigkill);
+      } catch (_) {
+        // Observed exit below decides.
+      }
+      try {
+        await process.exitCode.timeout(_reapTimeout);
+      } catch (_) {
+        // Retain capacity until exit is actually observed. Never report that
+        // resources were reclaimed merely because kill() was attempted.
+        unawaited(process.exitCode.then((_) => _release()));
+        return;
+      }
+    }
+    _release();
+  }
+
+  void _release() {
+    if (_released) return;
+    _released = true;
+    unawaited(_outSubscription?.cancel() ?? Future<void>.value());
+    unawaited(_errSubscription?.cancel() ?? Future<void>.value());
+    final process = _process;
+    if (process != null) {
+      unawaited(
+        process.stdin.close().then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    ProcessHttpTransport._activeChildren--;
+  }
+}
+
+/// In-band body failure. Deliberately opaque: it must never carry provider
+/// bytes, a URL or a credential.
+final class _StreamAborted implements Exception {
+  const _StreamAborted();
+
+  @override
+  String toString() => 'StreamAborted';
 }

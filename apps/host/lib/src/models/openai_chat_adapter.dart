@@ -1,14 +1,27 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../security/guarded_http.dart';
+import '../security/process_http.dart';
 import 'binding_params.dart';
 
 /// Trusted injection boundary with exactly the guarded transport request shape.
 /// Production callers should use [OpenAiCompatibleChatAdapter] with a transport.
 typedef GuardedChatRequest =
     Future<Result<GuardedResponse>> Function(
+      String method,
+      Uri uri, {
+      Map<String, String> headers,
+      List<int>? body,
+    });
+
+/// Trusted streaming injection boundary. The head is validated before it is
+/// returned; body bytes arrive incrementally and every transport, deadline or
+/// protocol failure is delivered as an error on the returned body stream.
+typedef GuardedChatStreamRequest =
+    Future<Result<GuardedStreamResponse>> Function(
       String method,
       Uri uri, {
       Map<String, String> headers,
@@ -56,18 +69,31 @@ final class BlankChatReply extends MeteredChatResponse {
   });
 }
 
-/// Single non-streaming OpenAI-compatible request. No retry, fallback, binding
-/// selection (including chat.fast), or product budget policy belongs here.
+/// Single OpenAI-compatible request, buffered or streamed. No retry, fallback,
+/// binding selection (including chat.fast), or product budget policy belongs
+/// here.
 final class OpenAiCompatibleChatAdapter {
   OpenAiCompatibleChatAdapter(GuardedHttpTransport transport)
-    : _request = transport.request;
+    : _request = transport.request,
+      _streamRequest = null;
 
   /// Trusted dependency injection; the callback must enforce guarded transport
   /// policy. Intended for offline tests and trusted composition only.
   OpenAiCompatibleChatAdapter.withRequest(GuardedChatRequest request)
-    : _request = request;
+    : _request = request,
+      _streamRequest = null;
+
+  /// Trusted dependency injection for both shapes. [streamRequest] must enforce
+  /// the same guarded transport policy as [request]; without it [streamChat]
+  /// degrades to the buffered path and delivers one final delta.
+  OpenAiCompatibleChatAdapter.withRequests({
+    required GuardedChatRequest request,
+    required GuardedChatStreamRequest streamRequest,
+  }) : _request = request,
+       _streamRequest = streamRequest;
 
   final GuardedChatRequest _request;
+  final GuardedChatStreamRequest? _streamRequest;
 
   /// Strict chat entry point: a reply is required even if usage is known.
   /// Shares the guarded request and parsing path with [chatWithUsage].
@@ -118,68 +144,28 @@ final class OpenAiCompatibleChatAdapter {
     Duration? timeout,
   }) async {
     final effectiveMaxTokens = maxTokens ?? params?.maxTokens;
-    if ((baseUrl.scheme != 'https' && baseUrl.scheme != 'http') ||
-        baseUrl.host.isEmpty ||
-        baseUrl.userInfo.isNotEmpty ||
-        baseUrl.authority.contains('@') ||
-        baseUrl.hasQuery ||
-        baseUrl.hasFragment ||
-        apiKey.isEmpty ||
-        RegExp(r'[\x00-\x20\x7f]').hasMatch(apiKey) ||
-        model.trim().isEmpty ||
-        model.trim() != model ||
-        RegExp(r'[\x00-\x1f\x7f]').hasMatch(model) ||
-        messages.isEmpty ||
-        messages.any(
-          (turn) =>
-              !const {'system', 'user', 'assistant'}.contains(turn.role) ||
-              turn.content.trim().isEmpty,
-        ) ||
-        (params != null && !params.isWithinBounds) ||
-        (timeout != null && timeout <= Duration.zero) ||
-        (effectiveMaxTokens != null && effectiveMaxTokens <= 0)) {
+    if (_invalid(
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+      model: model,
+      messages: messages,
+      effectiveMaxTokens: effectiveMaxTokens,
+      params: params,
+      timeout: timeout,
+    )) {
       return err(FailureCode.invalidArgument, 'Invalid chat request');
     }
 
     try {
       final path = baseUrl.path.replaceFirst(RegExp(r'/+$'), '');
       final endpoint = baseUrl.replace(path: '$path/chat/completions');
-      final requestMessages = [
-        for (final turn in messages)
-          {'role': turn.role, 'content': turn.content},
-      ];
-      final body = <String, Object?>{
-        'model': model,
-        'messages': requestMessages,
-        'stream': false,
-        'max_tokens': ?effectiveMaxTokens,
-        'temperature': ?params?.temperature,
-        'top_p': ?params?.topP,
-      };
-      if (params?.jsonMode == true) {
-        body['response_format'] = {'type': 'json_object'};
-      }
-      if (params?.thinking == false) {
-        // DeepSeek's documented hard switch; other OpenAI-compatible local
-        // servers (Qwen/llama.cpp) use enable_thinking:false. Qwen also honors
-        // the /no_think soft switch appended to the last user turn below.
-        if (model.toLowerCase().contains('deepseek')) {
-          body['thinking'] = {'type': 'disabled'};
-        } else {
-          body['enable_thinking'] = false;
-          if (model.toLowerCase().contains('qwen')) {
-            final lastUser = requestMessages.lastIndexWhere(
-              (message) => message['role'] == 'user',
-            );
-            if (lastUser >= 0) {
-              final content = requestMessages[lastUser]['content'] as String;
-              if (!content.trimRight().endsWith('/no_think')) {
-                requestMessages[lastUser]['content'] = '$content /no_think';
-              }
-            }
-          }
-        }
-      }
+      final body = _requestBody(
+        model: model,
+        messages: messages,
+        maxTokens: effectiveMaxTokens,
+        params: params,
+        stream: false,
+      );
       final pending = _request(
         'POST',
         endpoint,
@@ -275,6 +261,485 @@ final class OpenAiCompatibleChatAdapter {
     }
   }
 
+  /// Streaming sibling of [chatWithUsage] with the same validation contract.
+  ///
+  /// The request adds `"stream": true` and, when the provider accepts it,
+  /// `stream_options: {"include_usage": true}`. A provider that rejects the
+  /// option with a 4xx is retried exactly once without it. Deltas are
+  /// incremental assistant text only and are an ephemeral preview: they may be
+  /// delivered before the final validation, and the returned [Result] is the
+  /// only publishable outcome. Usage is never invented: a stream that ends
+  /// without validated provider usage fails as modelUnavailable so the gateway
+  /// keeps its unknown-usage settlement semantics.
+  ///
+  /// When no streaming transport is injected the buffered path stays
+  /// authoritative and the final text is delivered as one delta.
+  Future<Result<MeteredChatResponse>> streamChat({
+    required Uri baseUrl,
+    required String apiKey,
+    required String model,
+    required List<ChatTurn> messages,
+    int? maxTokens,
+    BindingParams? params,
+    Duration? timeout,
+    required void Function(String delta) onDelta,
+  }) async {
+    final effectiveMaxTokens = maxTokens ?? params?.maxTokens;
+    if (_invalid(
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+      model: model,
+      messages: messages,
+      effectiveMaxTokens: effectiveMaxTokens,
+      params: params,
+      timeout: timeout,
+    )) {
+      return err(FailureCode.invalidArgument, 'Invalid chat request');
+    }
+    final streamRequest = _streamRequest;
+    if (streamRequest == null) {
+      final buffered = await chatWithUsage(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        model: model,
+        messages: messages,
+        maxTokens: maxTokens,
+        params: params,
+        timeout: timeout,
+      );
+      if (buffered case Ok<MeteredChatResponse>(:final value)) {
+        if (value is ChatCompletion) onDelta(value.text);
+      }
+      return buffered;
+    }
+    try {
+      final path = baseUrl.path.replaceFirst(RegExp(r'/+$'), '');
+      final endpoint = baseUrl.replace(path: '$path/chat/completions');
+      final headers = {
+        'content-type': 'application/json',
+        'authorization': 'Bearer $apiKey',
+      };
+      final attempt = await _streamOnce(
+        request: streamRequest,
+        endpoint: endpoint,
+        headers: headers,
+        body: _requestBody(
+          model: model,
+          messages: messages,
+          maxTokens: effectiveMaxTokens,
+          params: params,
+          stream: true,
+          includeStreamUsage: true,
+        ),
+        timeout: timeout,
+        onDelta: onDelta,
+      );
+      if (!attempt.retryWithoutStreamOptions) return attempt.result;
+      return (await _streamOnce(
+        request: streamRequest,
+        endpoint: endpoint,
+        headers: headers,
+        body: _requestBody(
+          model: model,
+          messages: messages,
+          maxTokens: effectiveMaxTokens,
+          params: params,
+          stream: true,
+        ),
+        timeout: timeout,
+        onDelta: onDelta,
+      )).result;
+    } catch (_) {
+      // Exceptions, JSON fragments, URLs, and upstream error bodies may contain
+      // credentials or prompts. Never interpolate or retain them in a Failure.
+      return _unavailable();
+    }
+  }
+
+  Future<_StreamOutcome> _streamOnce({
+    required GuardedChatStreamRequest request,
+    required Uri endpoint,
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+    required Duration? timeout,
+    required void Function(String delta) onDelta,
+  }) async {
+    final pending = request(
+      'POST',
+      endpoint,
+      headers: headers,
+      body: utf8.encode(jsonEncode(body)),
+    );
+    final head = timeout == null ? await pending : await pending.timeout(timeout);
+    if (head case Err<GuardedStreamResponse>(:final failure)) {
+      return _StreamOutcome(
+        failure.code == FailureCode.forbidden
+            ? err(FailureCode.forbidden, 'Provider request blocked')
+            : _unavailable(),
+      );
+    }
+    final response = head.value;
+    final status = response.statusCode;
+    if (status != 200) {
+      // The error body is never parsed, logged or retained; stop the worker.
+      await _discard(response.body);
+      if (status == 401 || status == 403) {
+        return _StreamOutcome(
+          err(FailureCode.forbidden, 'Provider authorization failed'),
+        );
+      }
+      if (status == 429) {
+        return _StreamOutcome(
+          err(FailureCode.rateLimited, 'Provider rate limit reached'),
+        );
+      }
+      return _StreamOutcome(
+        _unavailable(),
+        retryWithoutStreamOptions: status >= 400 && status < 500,
+      );
+    }
+    final reader = _SseReader(onDelta: onDelta);
+    final finished = Completer<void>();
+    var aborted = false;
+    var rawBytes = 0;
+    var skipLeadingLf = false;
+    final line = <int>[];
+    void abort() {
+      aborted = true;
+      if (!finished.isCompleted) finished.complete();
+    }
+
+    void emitLine() {
+      final bytes = List<int>.of(line);
+      line.clear();
+      if (bytes.isEmpty) {
+        reader.addLine('');
+        return;
+      }
+      // A line never splits a UTF-8 sequence: LF and CR are ASCII.
+      reader.addLine(utf8.decode(bytes));
+    }
+
+    final subscription = response.body.listen(
+      (chunk) {
+        if (finished.isCompleted) return;
+        rawBytes += chunk.length;
+        if (rawBytes > _SseReader.maxRawBytes) {
+          abort();
+          return;
+        }
+        for (final unit in chunk) {
+          if (skipLeadingLf) {
+            skipLeadingLf = false;
+            if (unit == 0x0a) continue;
+          }
+          if (unit == 0x0d || unit == 0x0a) {
+            if (unit == 0x0d) skipLeadingLf = true;
+            try {
+              emitLine();
+            } catch (_) {
+              abort();
+              return;
+            }
+            continue;
+          }
+          line.add(unit);
+          if (line.length > _SseReader.maxLineBytes) {
+            abort();
+            return;
+          }
+        }
+      },
+      onError: (Object _) => abort(),
+      onDone: () {
+        if (finished.isCompleted) return;
+        try {
+          if (line.isNotEmpty) emitLine();
+        } catch (_) {
+          abort();
+          return;
+        }
+        if (!finished.isCompleted) finished.complete();
+      },
+    );
+    Timer? deadline;
+    if (timeout != null) {
+      deadline = Timer(timeout, abort);
+    }
+    try {
+      await finished.future;
+    } finally {
+      deadline?.cancel();
+      // Cancelling the relay kills the worker when the stream stopped early.
+      await subscription.cancel();
+    }
+    if (aborted) return _StreamOutcome(_unavailable());
+    return _StreamOutcome(reader.finish());
+  }
+
+  static Future<void> _discard(Stream<List<int>> body) async {
+    final subscription = body.listen((_) {}, onError: (Object _) {});
+    await subscription.cancel();
+  }
+
+  bool _invalid({
+    required Uri baseUrl,
+    required String apiKey,
+    required String model,
+    required List<ChatTurn> messages,
+    required int? effectiveMaxTokens,
+    required BindingParams? params,
+    required Duration? timeout,
+  }) =>
+      (baseUrl.scheme != 'https' && baseUrl.scheme != 'http') ||
+      baseUrl.host.isEmpty ||
+      baseUrl.userInfo.isNotEmpty ||
+      baseUrl.authority.contains('@') ||
+      baseUrl.hasQuery ||
+      baseUrl.hasFragment ||
+      apiKey.isEmpty ||
+      RegExp(r'[\x00-\x20\x7f]').hasMatch(apiKey) ||
+      model.trim().isEmpty ||
+      model.trim() != model ||
+      RegExp(r'[\x00-\x1f\x7f]').hasMatch(model) ||
+      messages.isEmpty ||
+      messages.any(
+        (turn) =>
+            !const {'system', 'user', 'assistant'}.contains(turn.role) ||
+            turn.content.trim().isEmpty,
+      ) ||
+      (params != null && !params.isWithinBounds) ||
+      (timeout != null && timeout <= Duration.zero) ||
+      (effectiveMaxTokens != null && effectiveMaxTokens <= 0);
+
+  Map<String, Object?> _requestBody({
+    required String model,
+    required List<ChatTurn> messages,
+    required int? maxTokens,
+    required BindingParams? params,
+    required bool stream,
+    bool includeStreamUsage = false,
+  }) {
+    final requestMessages = [
+      for (final turn in messages) {'role': turn.role, 'content': turn.content},
+    ];
+    final body = <String, Object?>{
+      'model': model,
+      'messages': requestMessages,
+      'stream': stream,
+      'max_tokens': ?maxTokens,
+      'temperature': ?params?.temperature,
+      'top_p': ?params?.topP,
+    };
+    if (stream && includeStreamUsage) {
+      body['stream_options'] = {'include_usage': true};
+    }
+    if (params?.jsonMode == true) {
+      body['response_format'] = {'type': 'json_object'};
+    }
+    if (params?.thinking == false) {
+      // DeepSeek's documented hard switch; other OpenAI-compatible local
+      // servers (Qwen/llama.cpp) use enable_thinking:false. Qwen also honors
+      // the /no_think soft switch appended to the last user turn below.
+      if (model.toLowerCase().contains('deepseek')) {
+        body['thinking'] = {'type': 'disabled'};
+      } else {
+        body['enable_thinking'] = false;
+        if (model.toLowerCase().contains('qwen')) {
+          final lastUser = requestMessages.lastIndexWhere(
+            (message) => message['role'] == 'user',
+          );
+          if (lastUser >= 0) {
+            final content = requestMessages[lastUser]['content'] as String;
+            if (!content.trimRight().endsWith('/no_think')) {
+              requestMessages[lastUser]['content'] = '$content /no_think';
+            }
+          }
+        }
+      }
+    }
+    return body;
+  }
+
   Result<T> _unavailable<T>() =>
       err(FailureCode.modelUnavailable, 'Provider chat unavailable');
+}
+
+final class _StreamOutcome {
+  const _StreamOutcome(this.result, {this.retryWithoutStreamOptions = false});
+
+  final Result<MeteredChatResponse> result;
+  final bool retryWithoutStreamOptions;
+}
+
+final class _StreamInvalid implements Exception {
+  const _StreamInvalid();
+}
+
+/// Incremental SSE reader for one OpenAI-compatible streamed completion.
+///
+/// It assembles assistant text, the last finish reason, tool/audio markers and
+/// the final usage chunk, then applies exactly the buffered validation rules:
+/// blank text with tool calls or a tool finish reason is unavailable, blank
+/// text otherwise conveys usage only, and missing or malformed usage never
+/// becomes an answer.
+final class _SseReader {
+  _SseReader({required void Function(String delta) onDelta})
+    : _onDelta = onDelta;
+
+  static const maxTextBytes = 1 << 20;
+  static const maxLineBytes = 1 << 18;
+  static const maxRawBytes = 8 << 20;
+
+  final void Function(String delta) _onDelta;
+  final _text = StringBuffer();
+  final _data = <String>[];
+  var _textBytes = 0;
+  var _done = false;
+  var _toolCalls = false;
+  var _functionCall = false;
+  var _audio = false;
+  Object? _finishReason;
+  int? _input;
+  int? _output;
+  int? _total;
+
+  void addLine(String line) {
+    if (line.length > maxLineBytes) throw const _StreamInvalid();
+    if (line.isEmpty) {
+      _dispatch();
+      return;
+    }
+    if (line.startsWith(':')) return; // comment or keep-alive
+    final separator = line.indexOf(':');
+    final field = separator < 0 ? line : line.substring(0, separator);
+    var value = separator < 0 ? '' : line.substring(separator + 1);
+    if (value.startsWith(' ')) value = value.substring(1);
+    // event:, id: and retry: carry no assistant content on this endpoint.
+    if (field == 'data') _data.add(value);
+  }
+
+  void _dispatch() {
+    if (_data.isEmpty) return;
+    final payload = _data.join('\n');
+    _data.clear();
+    if (payload.trim() == '[DONE]') {
+      _done = true;
+      return;
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(payload);
+    } on FormatException {
+      throw const _StreamInvalid();
+    }
+    if (decoded is! Map<String, dynamic>) throw const _StreamInvalid();
+    final usage = decoded['usage'];
+    if (usage != null) _readUsage(usage);
+    final choices = decoded['choices'];
+    // A frame that carries neither a choice nor usage is not a completion
+    // chunk at all; a usage-only frame is the documented final chunk.
+    if (choices == null) {
+      if (usage == null) throw const _StreamInvalid();
+      return;
+    }
+    if (choices is! List) throw const _StreamInvalid();
+    if (choices.isEmpty) return;
+    final choice = choices.first;
+    if (choice is! Map) throw const _StreamInvalid();
+    final finishReason = choice['finish_reason'];
+    if (finishReason != null) _finishReason = finishReason;
+    // Nothing after [DONE] may extend the answer, but a late usage frame is
+    // still the provider's own settlement and is honoured.
+    if (_done) return;
+    final delta = choice['delta'];
+    if (delta == null) return;
+    if (delta is! Map) throw const _StreamInvalid();
+    final role = delta['role'];
+    if (role != null && role != 'assistant') throw const _StreamInvalid();
+    final content = delta['content'];
+    if (content != null) {
+      if (content is! String) throw const _StreamInvalid();
+      if (content.isNotEmpty) {
+        _textBytes += utf8.encode(content).length;
+        if (_textBytes > maxTextBytes) throw const _StreamInvalid();
+        _text.write(content);
+        _onDelta(content);
+      }
+    }
+    final toolCalls = delta['tool_calls'];
+    if (toolCalls != null && (toolCalls is! List || toolCalls.isNotEmpty)) {
+      _toolCalls = true;
+    }
+    if (delta['function_call'] != null) _functionCall = true;
+    if (delta['audio'] != null) _audio = true;
+  }
+
+  void _readUsage(Object? usage) {
+    if (usage is! Map) throw const _StreamInvalid();
+    final input = usage['prompt_tokens'];
+    final output = usage['completion_tokens'];
+    final total = usage['total_tokens'];
+    if (input is! int ||
+        input < 0 ||
+        output is! int ||
+        output < 0 ||
+        total is! int ||
+        total < 0) {
+      throw const _StreamInvalid();
+    }
+    // BigInt prevents native integer overflow from validating a false total.
+    if (BigInt.from(input) + BigInt.from(output) != BigInt.from(total)) {
+      throw const _StreamInvalid();
+    }
+    _input = input;
+    _output = output;
+    _total = total;
+  }
+
+  Result<MeteredChatResponse> finish() {
+    Result<T> unavailable<T>() =>
+        err(FailureCode.modelUnavailable, 'Provider chat unavailable');
+    try {
+      // A final event without its terminating blank line still counts.
+      _dispatch();
+    } on _StreamInvalid {
+      return unavailable();
+    }
+    final input = _input;
+    final output = _output;
+    final total = _total;
+    // Never settle invented usage for a stream that reported none.
+    if (input == null || output == null || total == null) return unavailable();
+    final text = _text.toString();
+    if (text.trim().isEmpty) {
+      final finishReason = _finishReason;
+      if (_toolCalls ||
+          _functionCall ||
+          _audio ||
+          (finishReason != null &&
+              (finishReason is! String ||
+                  finishReason.isEmpty ||
+                  finishReason.trim() != finishReason ||
+                  finishReason == 'tool_calls' ||
+                  finishReason == 'function_call'))) {
+        return unavailable();
+      }
+      return Ok(
+        BlankChatReply._(
+          inputTokens: input,
+          outputTokens: output,
+          totalTokens: total,
+        ),
+      );
+    }
+    return Ok(
+      ChatCompletion(
+        text: text,
+        inputTokens: input,
+        outputTokens: output,
+        totalTokens: total,
+      ),
+    );
+  }
 }

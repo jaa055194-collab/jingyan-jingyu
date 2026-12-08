@@ -22,6 +22,9 @@ import 'src/composition/models_modules.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
 import 'src/config.dart';
+import 'message_event_publisher.dart';
+import 'src/messages/messages_module.dart';
+import 'src/stream/stream_hub.dart';
 import 'src/system/system_module.dart';
 import 'src/voice/doubao_voice_config.dart';
 import 'src/voice/voice_rooms.dart';
@@ -65,8 +68,10 @@ export 'src/creative/theater/theater_models.dart';
 export 'src/creative/theater/theater_module.dart';
 export 'src/creative/theater/theater_service.dart';
 export 'src/http_server.dart';
+export 'message_event_publisher.dart';
 export 'src/messages/message_store.dart';
 export 'src/messages/messages_module.dart';
+export 'src/stream/stream_hub.dart';
 export 'src/moments/moments_migration.dart';
 export 'src/moments/moments_module.dart';
 export 'src/moments/moments_service.dart';
@@ -96,7 +101,13 @@ export 'src/voice/voice_module.dart';
 
 /// 已装配好的宿主。
 class Host {
-  Host._(this.registry, this.pipeline, this.auth, {this.voiceStreams});
+  Host._(
+    this.registry,
+    this.pipeline,
+    this.auth, {
+    this.voiceStreams,
+    this.streams,
+  });
 
   final Registry registry;
   final Pipeline pipeline;
@@ -105,7 +116,13 @@ class Host {
   /// 语音实时会话（WebSocket）承载层；没有装配语音会话模块时为 null。
   final VoiceStreamServer? voiceStreams;
 
-  Future<List<Object>> shutdown() => registry.shutdown();
+  /// 普通消息与 AI 回复增量的实时事件流（`Routes.stream`）承载层。
+  final StreamHub? streams;
+
+  Future<List<Object>> shutdown() async {
+    await streams?.close();
+    return registry.shutdown();
+  }
 }
 
 /// 默认模块顺序是对外装配契约。领域服务由 composers 构造，这里只保留一个
@@ -114,6 +131,7 @@ List<HostModule> defaultModules(
   HostConfig config,
   Clock clock, {
   DoubaoVoiceVendorConfig? voiceVendor,
+  MessageEventPublisher? eventPublisher,
 }) {
   final vendor = prepareVoice(voiceVendor);
 
@@ -201,6 +219,7 @@ List<HostModule> defaultModules(
     memoryNotes: companion.memoryNotes,
     autoMemory: companion.autoMemory,
     stickyObserver: companion.stickyObserver,
+    publisher: eventPublisher,
   ));
   final life = composeLife((
     storage: platform.storage,
@@ -295,6 +314,9 @@ Future<Host> buildHost({
   void Function(String reason)? onVoiceConfigWarning,
 }) async {
   final registry = Registry();
+  // Late-bound publisher: composers run before the stream hub exists, while the
+  // hub is created after registry.boot(). The slot is a no-op until then.
+  final publisherSlot = MessageEventPublisherSlot();
   final DoubaoVoiceVendorConfig? voiceVendor = modules != null
       ? null
       : await DoubaoVoiceVendorConfig.load(
@@ -303,7 +325,13 @@ Future<Host> buildHost({
           onWarning: onVoiceConfigWarning,
         );
   final list =
-      modules ?? defaultModules(config, clock, voiceVendor: voiceVendor);
+      modules ??
+      defaultModules(
+        config,
+        clock,
+        voiceVendor: voiceVendor,
+        eventPublisher: publisherSlot,
+      );
   for (final module in list) {
     registry.register(module);
   }
@@ -323,5 +351,33 @@ Future<Host> buildHost({
   final voiceStreams = voiceHub == null
       ? null
       : VoiceStreamServer(hub: voiceHub, authenticate: authenticate);
-  return Host._(registry, pipeline, auth, voiceStreams: voiceStreams);
+  // 实时事件流：认证与 HTTP 管线同一个 Authenticator；可见性取社交模块登记的
+  // MembershipCheck，缺席时一律拒绝投递（fail closed）。
+  final membership = registry.services.maybeGet<MembershipCheck>();
+  final streams = StreamHub(
+    authenticate: authenticate,
+    canRead: membership == null
+        ? _denyAllConversations
+        : (accountId, conversationId) =>
+            membership.canRead(accountId, conversationId),
+    hostVersion: config.hostVersion,
+    clock: clock,
+  );
+  // 模块在发布时才解析该服务，因此启动后补登记即可；已登记（如测试替身）时不覆盖。
+  if (registry.services.maybeGet<MessageEventPublisher>() == null) {
+    registry.services.provide<MessageEventPublisher>(streams, owner: 'stream');
+  }
+  // The observer/composition slot starts forwarding previews and canonical AI
+  // rows only once the hub above exists.
+  publisherSlot.delegate = streams;
+  return Host._(
+    registry,
+    pipeline,
+    auth,
+    voiceStreams: voiceStreams,
+    streams: streams,
+  );
 }
+
+Future<bool> _denyAllConversations(String accountId, String conversationId) async =>
+    false;

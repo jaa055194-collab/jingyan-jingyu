@@ -114,6 +114,54 @@ final class ModelGateway {
     int? maxTokens,
     String? expectedProviderId,
     String? expectedModel,
+  }) => _dispatch(
+    ai,
+    turns,
+    requestId: requestId,
+    layer: layer,
+    context: context,
+    maxTokens: maxTokens,
+    expectedProviderId: expectedProviderId,
+    expectedModel: expectedModel,
+    onDelta: null,
+  );
+
+  /// Streaming sibling of [chat]. Budget, binding, URL guard, dispatch
+  /// admission and usage settlement are identical; [onDelta] receives
+  /// incremental assistant text while the request is in flight and the returned
+  /// [Result] stays the only publishable, fully validated outcome.
+  Future<Result<ChatCompletion>> streamChat(
+    AiId ai,
+    List<ChatTurn> turns, {
+    required String requestId,
+    required BudgetLayer layer,
+    required TrustedChatContext context,
+    int? maxTokens,
+    String? expectedProviderId,
+    String? expectedModel,
+    required void Function(String delta) onDelta,
+  }) => _dispatch(
+    ai,
+    turns,
+    requestId: requestId,
+    layer: layer,
+    context: context,
+    maxTokens: maxTokens,
+    expectedProviderId: expectedProviderId,
+    expectedModel: expectedModel,
+    onDelta: onDelta,
+  );
+
+  Future<Result<ChatCompletion>> _dispatch(
+    AiId ai,
+    List<ChatTurn> turns, {
+    required String requestId,
+    required BudgetLayer layer,
+    required TrustedChatContext context,
+    required int? maxTokens,
+    required String? expectedProviderId,
+    required String? expectedModel,
+    required void Function(String delta)? onDelta,
   }) async {
     if (maxTokens != null && maxTokens <= 0 ||
         (expectedProviderId == null) != (expectedModel == null) ||
@@ -216,17 +264,30 @@ final class ModelGateway {
     // production adapter rejects redirects and independently checks DNS/TLS.
     final requestTurns = List<ChatTurn>.unmodifiable(turns);
     final requestParams = binding.value.params;
-    Future<Result<MeteredChatResponse>> dispatch() => chatAdapter.chatWithUsage(
-      baseUrl: endpoint.value,
-      apiKey: recipient.apiKey,
-      model: model,
-      messages: requestTurns,
-      maxTokens: maxTokens,
-      params: requestParams,
-      timeout: requestParams.timeoutMs == null
-          ? null
-          : Duration(milliseconds: requestParams.timeoutMs!),
-    );
+    Future<Result<MeteredChatResponse>> dispatch() => onDelta == null
+        ? chatAdapter.chatWithUsage(
+            baseUrl: endpoint.value,
+            apiKey: recipient.apiKey,
+            model: model,
+            messages: requestTurns,
+            maxTokens: maxTokens,
+            params: requestParams,
+            timeout: requestParams.timeoutMs == null
+                ? null
+                : Duration(milliseconds: requestParams.timeoutMs!),
+          )
+        : chatAdapter.streamChat(
+            baseUrl: endpoint.value,
+            apiKey: recipient.apiKey,
+            model: model,
+            messages: requestTurns,
+            maxTokens: maxTokens,
+            params: requestParams,
+            timeout: requestParams.timeoutMs == null
+                ? null
+                : Duration(milliseconds: requestParams.timeoutMs!),
+            onDelta: onDelta,
+          );
 
     final begun = await _usage.beginRequest(
       ai,

@@ -96,3 +96,27 @@ compiler, which runs the same production/test Dart code:
 & '<absolute dart.exe>' analyze lib/src/models/stateless_owner_chat.dart test/stateless_owner_chat_test.dart test/stateless_owner_chat_runtime_test.dart
 & '<absolute dart.exe>' test --compiler source test/stateless_owner_chat_test.dart test/stateless_owner_chat_runtime_test.dart test/contextual_chat_test.dart -r expanded
 ```
+
+## Streaming sibling (latency P0)
+
+`streamChat(...)` accepts the same arguments plus `required void Function(String)
+onDelta`. Incremental assistant text is delivered as an **ephemeral preview**;
+it may arrive before final validation and must never be persisted, interpreted as
+authorized content, or shown as a completed reply. The returned
+`Result<ChatCompletion>` is the only publishable outcome and applies exactly the
+same input caps, persona/pair rechecks, provider/model pinning, budget/admission
+and final output validation as `chat()`.
+
+- Production uses `StatelessOwnerChat.fromRuntime`; `ModelRuntime.streamChat`
+  reuses the buffered call's budget/binding/URL-guard/admission/usage-settlement
+  code. The worker process relays provider SSE without buffering the whole body.
+- A missing streaming port (custom composition) degrades to the buffered call and
+  emits the validated text as one final delta; behavior and settlement are
+  unchanged.
+- Local/loopback providers still use the buffered transport (the in-process
+  guarded transport has no streaming path yet), so they also emit one delta.
+- `onDelta` must not throw; upstream treats a throwing callback as
+  modelUnavailable. The owner-DM observer wraps publication so a slow/absent
+  subscriber can never fail a reply.
+- A stream without validated provider usage fails as modelUnavailable; no usage
+  is invented and existing unknown-usage/reconciliation semantics are reused.

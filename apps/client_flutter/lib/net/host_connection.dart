@@ -305,8 +305,19 @@ class HostConnection {
   }
 
   Future<Result<void>> submit(OutboxSubmission item) async {
+    final result = await submitMessage(item);
+    if (result.isOk) return const Ok(null);
+    return Err(result.failureOrNull!);
+  }
+
+  /// The same submit, keeping the canonical row the host returns with its
+  /// acknowledgement. The acknowledgement only proves acceptance; the row lets
+  /// the caller merge the message locally without a second history read. A host
+  /// that answers without a usable row yields null and the caller falls back to
+  /// the ordinary sync.
+  Future<Result<MessageEventFrame?>> submitMessage(OutboxSubmission item) async {
     try {
-      await request(
+      final response = await request(
         'POST',
         Routes.messages.replaceAll(
           '{conversationId}',
@@ -314,7 +325,14 @@ class HostConnection {
         ),
         body: item.payload,
       );
-      return const Ok(null);
+      final raw = response['message'];
+      if (raw is! Map) return const Ok(null);
+      try {
+        return Ok(decodeMessage(Map<String, Object?>.from(raw)));
+      } on FormatException {
+        // An accepted send stays accepted; the next sync reads the row back.
+        return const Ok(null);
+      }
     } on HostRequestException catch (error) {
       if (error.failure.code == FailureCode.unauthenticated) {
         return const Err(Failure(FailureCode.unavailable, '需要重新验证登录，消息保留待发送'));
@@ -422,27 +440,79 @@ class HostConnection {
     }
   }
 
+  /// Opens the host event stream. [receive] gets every frame the shared strict
+  /// codec understands; [onUndecoded] gets the parsed envelope of a text frame
+  /// the codec rejects, so a frame type this build does not know yet can still
+  /// be handled by wire name without weakening the decoder itself.
   Future<void> connectStream(
     void Function(Frame) receive,
-    void Function() disconnected,
-  ) async {
+    void Function() disconnected, {
+    void Function(Map<String, Object?> envelope)? onUndecoded,
+  }) async {
     final uri = route(Routes.stream)
         .replace(scheme: base.scheme == 'https' ? 'wss' : 'ws');
-    socket = await WebSocket.connect(
+    final open = await WebSocket.connect(
       uri.toString(),
       headers: {HttpHeaders.authorizationHeader: 'Bearer $_token'},
     ).timeout(const Duration(seconds: 10));
-    socket!.pingInterval = const Duration(seconds: 20);
-    socket!.listen(
+    socket = open;
+    open.pingInterval = const Duration(seconds: 20);
+    open.listen(
       (raw) {
-        if (raw is String) {
-          final result = decodeFrame(raw);
-          if (result.isOk) receive(result.value);
+        if (raw is! String) return;
+        final result = decodeFrame(raw);
+        if (result.isOk) {
+          receive(result.value);
+          return;
         }
+        final envelope = _envelopeOf(raw);
+        if (envelope != null) onUndecoded?.call(envelope);
       },
       onDone: disconnected,
       onError: (Object _) => disconnected(),
     );
+  }
+
+  /// True while this connection's event stream is usable.
+  bool get streamOpen => socket?.readyState == WebSocket.open;
+
+  /// Sends one frame on the open event stream; a closed or broken stream drops
+  /// it, since the caller reconnects and re-syncs over HTTP instead.
+  void sendStreamFrame(Frame frame) {
+    final open = socket;
+    if (open == null || open.readyState != WebSocket.open) return;
+    try {
+      open.add(encodeFrame(frame));
+    } on Object {
+      // The disconnect callback owns recovery; a write race is not an error.
+    }
+  }
+
+  /// Closes only the event stream, keeping the HTTP session usable.
+  Future<void> closeStream() async {
+    final open = socket;
+    socket = null;
+    if (open == null) return;
+    try {
+      await open.close();
+    } on Object {
+      // An already broken socket needs no further teardown.
+    }
+  }
+
+  static Map<String, Object?>? _envelopeOf(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final envelope = Map<String, Object?>.from(decoded);
+      final type = envelope['type'];
+      final payload = envelope['payload'];
+      if (type is! String || type.isEmpty) return null;
+      if (payload != null && payload is! Map) return null;
+      return envelope;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<void> close() async {
