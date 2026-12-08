@@ -118,11 +118,14 @@ void openAiConfigEditor(
         ? null
         : (providerId) =>
               catalog.readModelCatalog(providerId, retryAuthentication: false),
+    readProviders: catalog == null
+        ? null
+        : () => catalog.readProviders(retryAuthentication: false),
     readPersonaHistory: history?.read,
     // v2.1：回不回开关、略过消息、人格卡 v2 读写、她的生活入口（仅追加可选注入）。
     replyPolicy: connection == null ? null : ReplyPolicyApi(connection),
     skippedMessages: connection == null ? null : SkippedMessagesApi(connection),
-    personaV2Load: personaV2Api?.loadV2,
+    personaV2Load: personaV2Api?.loadCard,
     personaV2Save: personaV2Api?.saveV2,
     onOpenLife: connection == null || runtime == null
         ? null

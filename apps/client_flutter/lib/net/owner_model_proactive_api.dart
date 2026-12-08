@@ -137,7 +137,8 @@ final class OwnerModelProactiveSettings {
       final actorRaw = json['actor'];
       final changedAtRaw = json['changedAt'];
       final reasonRaw = json['reason'];
-      const optionalFields = {'actor', 'changedAt', 'reason'};
+      final dailyLimitRaw = json['dailyLimit'];
+      const optionalFields = {'actor', 'changedAt', 'reason', 'dailyLimit'};
       if (!fields.every(json.containsKey) ||
           !json.keys.every(
             (key) => fields.contains(key) || optionalFields.contains(key),
@@ -172,7 +173,11 @@ final class OwnerModelProactiveSettings {
               (reasonRaw is! String ||
                   reasonRaw.length > 2000 ||
                   RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-                      .hasMatch(reasonRaw)))) {
+                      .hasMatch(reasonRaw))) ||
+          (dailyLimitRaw != null &&
+              (dailyLimitRaw is! int ||
+                  dailyLimitRaw < 1 ||
+                  dailyLimitRaw > 3))) {
         throw const FormatException();
       }
       DateTime? lastSentAt;
@@ -357,10 +362,8 @@ class OwnerModelProactiveApi {
 
   final HostConnection connection;
 
-  String _settingsPath(String aiId) => Routes.aiOwnerModelProactive.replaceFirst(
-    '{aiId}',
-    Uri.encodeComponent(AiId.parse(aiId).value),
-  );
+  String _settingsPath(String aiId) => Routes.aiOwnerModelProactive
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(aiId).value));
 
   Future<ProactiveResult> readSettings(String aiId) async {
     final String path;

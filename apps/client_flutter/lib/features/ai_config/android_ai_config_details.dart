@@ -188,6 +188,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
             _readNotice = '配置读取未完成，可手动重试。';
           }
         });
+        if (_bindings != null) _loadProviderDirectory();
       }
     }
   }

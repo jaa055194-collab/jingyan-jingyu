@@ -59,6 +59,7 @@ class AiConfigEditor extends StatefulWidget {
     this.writer,
     this.resolveProfileId,
     this.readCatalog,
+    this.readProviders,
     this.readPersonaHistory,
     this.replyPreferences,
     this.ruleGreeting,
@@ -84,6 +85,10 @@ class AiConfigEditor extends StatefulWidget {
   final Future<String> Function(String aiAccountId)? resolveProfileId;
   final Future<DiagnosticsRead<ModelCatalog>> Function(String)? readCatalog;
 
+  /// Read-only provider directory used to select an existing binding target.
+  final Future<DiagnosticsRead<List<ProviderConfigView>>> Function()?
+  readProviders;
+
   /// Read-only persona history for a profile already resolved by this editor.
   final PersonaHistoryLoader? readPersonaHistory;
 
@@ -100,8 +105,9 @@ class AiConfigEditor extends StatefulWidget {
   /// Android-only owner social level. It never grants proactive contact itself.
   final OwnerSocialLevelApi? socialLevel;
 
-  /// 人格卡 v2 的读取/保存回调（读 `layers.v2`，写 edit diff `{v2: ...}`）。
-  final Future<Map<String, Object?>?> Function(String profileId)? personaV2Load;
+  /// 人格卡读取/保存回调。旧调用方可返回 `layers.v2` Map；完整卡片读取也可
+  /// 直接返回 JSON 字符串，让旧版 p0/p1/p2 卡片仍可显示。
+  final Future<Object?> Function(String profileId)? personaV2Load;
   final Future<void> Function(String profileId, Map<String, Object?> v2)?
   personaV2Save;
 
@@ -175,6 +181,10 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
   bool _catalogLoading = false;
   String? _catalogNotice;
   List<String> _catalogModels = const [];
+  List<ProviderConfigView> _providerDirectory = const [];
+  bool _providersLoading = false;
+  String? _providersNotice;
+  int _providersGeneration = 0;
   String? _copiedModel;
   String? _importNotice;
   String? _importError;
@@ -339,6 +349,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     // API address or key reachable from the next editor.
     _drafts.clearAll();
     _resetCatalog();
+    _providerDirectory = const [];
+    _providersNotice = null;
+    _providersGeneration++;
     if (_isAndroidDetails) _clearAndroidDetails();
     for (final controller in _controllers) {
       controller.clear();
@@ -553,6 +566,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
         _profileId = profile;
         _resolving = false;
       });
+      _loadProviderDirectory();
     } catch (_) {
       if (!_checkSession() || generation != _profileGeneration) return;
       setState(() {
@@ -575,6 +589,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       _status = null;
       _profileId = null;
       _resetCatalog();
+      _providerDirectory = const [];
+      _providersNotice = null;
+      _providersGeneration++;
       _clearCopiedModel();
       // Imported or typed persona text belongs to one AI only; never carry it
       // into another AI where it could be written by the next explicit click.
@@ -614,6 +631,66 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
   void _changeBindingModel(String _) {
     if (!_checkSession()) return;
     setState(() => _copiedModel = null);
+  }
+
+  Future<void> _loadProviderDirectory() async {
+    final read = widget.readProviders;
+    if (read == null || !_ready || _providersLoading) return;
+    final generation = ++_providersGeneration;
+    setState(() {
+      _providersLoading = true;
+      _providersNotice = null;
+    });
+    DiagnosticsRead<List<ProviderConfigView>> result;
+    try {
+      result = await read();
+    } catch (_) {
+      result = const DiagnosticsRead.unavailable();
+    }
+    if (!mounted ||
+        generation != _providersGeneration ||
+        !_sessionMatches ||
+        _sessionLost) {
+      return;
+    }
+    setState(() {
+      _providersLoading = false;
+      if (result.status == DiagnosticsReadStatus.loaded) {
+        _providerDirectory = result.value ?? const [];
+        _providersNotice = _providerDirectory.isEmpty ? '暂无已保存的提供商。' : null;
+      } else {
+        _providersNotice = '提供商列表未能读取，请稍后重试。';
+      }
+    });
+  }
+
+  void _scheduleCatalogLoad() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ready || _bindProvider.text.trim().isEmpty) return;
+      _loadCatalog(_catalogGeneration);
+    });
+  }
+
+  void _selectProvider(String? providerId) {
+    if (providerId == null ||
+        !_ready ||
+        providerId == _bindProvider.text.trim()) {
+      return;
+    }
+    setState(() {
+      _bindProvider.text = providerId;
+      _resetCatalog();
+      _clearCopiedModel();
+    });
+    _scheduleCatalogLoad();
+  }
+
+  void _upsertProvider(ProviderConfigView provider) {
+    _providerDirectory = [
+      for (final existing in _providerDirectory)
+        if (existing.id != provider.id) existing,
+      provider,
+    ]..sort((a, b) => a.name.compareTo(b.name));
   }
 
   Future<void> _loadCatalog(int generation) async {
@@ -939,8 +1016,9 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       load: load == null
           ? null
           : () async {
-              final v2 = await load(profile);
-              return v2 == null ? null : jsonEncode({'v2': v2});
+              final value = await load(profile);
+              if (value == null) return null;
+              return value is String ? value : jsonEncode({'v2': value});
             },
       save: save == null
           ? null
@@ -1290,11 +1368,62 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       _section(
         '使用位置（聊天绑定）',
         [
+          if (widget.readProviders != null) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const Key('provider-directory-refresh'),
+                onPressed: _providersLoading || _busy
+                    ? null
+                    : _loadProviderDirectory,
+                icon: const Icon(Icons.refresh),
+                label: Text(_providersLoading ? '正在读取提供商…' : '刷新提供商列表'),
+              ),
+            ),
+            if (_providersNotice != null)
+              Text(
+                _providersNotice!,
+                key: const Key('provider-directory-status'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+          if (_providerDirectory.isNotEmpty)
+            InputDecorator(
+              decoration: const InputDecoration(labelText: '选择已保存的提供商'),
+              child: DropdownButton<String>(
+                key: const Key('binding-provider-select'),
+                value:
+                    _providerDirectory.any(
+                      (provider) => provider.id == _bindProvider.text.trim(),
+                    )
+                    ? _bindProvider.text.trim()
+                    : null,
+                isExpanded: true,
+                underline: const SizedBox.shrink(),
+                hint: const Text('选择提供商，无需手动填写 Provider ID'),
+                items: [
+                  for (final provider in _providerDirectory)
+                    DropdownMenuItem<String>(
+                      value: provider.id,
+                      child: Text(
+                        '${provider.name} · ${provider.id}${provider.enabled ? '' : '（已停用）'}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _ready ? _selectProvider : null,
+              ),
+            ),
           _field(
             'binding-provider',
             _bindProvider,
-            'Provider ID（保存 API 设置后自动填入）',
-            onChanged: _changeBindingProvider,
+            _providerDirectory.isEmpty
+                ? 'Provider ID（保存 API 设置后自动填入）'
+                : '当前 Provider ID（可从此处复制）',
+            readOnly: _providerDirectory.isNotEmpty,
+            onChanged: _providerDirectory.isEmpty
+                ? _changeBindingProvider
+                : null,
           ),
           _field(
             'binding-model',
@@ -1314,10 +1443,11 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
                       _catalogLoading
                   ? null
                   : () => _loadCatalog(catalogGeneration),
-              icon: const Icon(Icons.list_alt_outlined),
-              label: Text(_catalogLoading ? '读取模型目录中…' : '读取已保存 Provider 模型'),
+              icon: const Icon(Icons.wifi_tethering),
+              label: Text(_catalogLoading ? '正在测试并读取…' : '测试连接并读取模型'),
             ),
           ),
+          const Text('测试只读取模型目录；成功不代表聊天模型已获授权。'),
           if (_catalogNotice != null)
             Text(
               _catalogNotice!,
@@ -1380,7 +1510,8 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
         helpKey: 'help-binding',
         group: _WriteGroup.binding,
         help:
-            'Provider ID 会在保存 API 设置后自动填入，再填模型 ID 即可。'
+            '可刷新并选择已保存的提供商；保存 API 设置后也会自动填入。'
+            '选择提供商会自动读取模型目录，也可用测试按钮手动重读。'
             '聊天绑定需要 Provider ID 与模型 ID 同时提供；绑定到 chat 能力后该 AI 才能用于对话，'
             '未绑定不代表可用。',
       ),
@@ -1489,6 +1620,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     TextEditingController controller,
     String label, {
     bool obscure = false,
+    bool readOnly = false,
     int lines = 1,
     String? hint,
     ValueChanged<String>? onChanged,
@@ -1497,6 +1629,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     child: TextField(
       key: Key(key),
       controller: controller,
+      readOnly: readOnly,
       obscureText: obscure,
       minLines: 1,
       maxLines: obscure ? 1 : lines,
@@ -1538,6 +1671,8 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
       _provId.text = result.id;
       _bindProvider.text = result.id;
       _provApiKey.clear();
+      _upsertProvider(result);
+      _scheduleCatalogLoad();
       _connectionDirty = true;
       _saveConnectionDraft();
     },
@@ -1559,8 +1694,10 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
     'Provider 已更新（只显示掩码，不回显密钥）',
     profileGeneration: profileGeneration,
     modelMetadataMayChange: true,
-    onSuccess: (_) {
+    onSuccess: (result) {
       _provApiKey.clear();
+      _upsertProvider(result);
+      if (_bindProvider.text.trim() == result.id) _scheduleCatalogLoad();
       _connectionDirty = true;
       _saveConnectionDraft();
     },

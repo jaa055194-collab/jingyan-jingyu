@@ -198,7 +198,7 @@ function bytesToBase64(bytes) {
 
 function documentName(ir) {
   const raw = ir.kind === 'docx' ? ir.title : ir.kind === 'xlsx' ? ir.sheets[0].name : ir.slides[0].title;
-  const stem = raw.replace(/[\\/\u0000-\u001F]/gu, '').replace(/^\.+/u, '').trim().slice(0, 80) || '鲸言鲸语文档';
+  const stem = raw.replace(/[\\/:\u0000-\u001F\u007F]/gu, '').replace(/^\.+/u, '').trim().slice(0, 80) || '鲸言鲸语文档';
   return `${stem}.${ir.kind}`;
 }
 
@@ -216,6 +216,19 @@ function previewLines(ir) {
   ]);
 }
 
+function boundedPreviewLines(ir) {
+  const bounded = [];
+  let total = 0;
+  for (const line of previewLines(ir)) {
+    if (bounded.length >= 200 || total >= 16000) break;
+    const remaining = 16000 - total;
+    const clipped = line.slice(0, remaining);
+    bounded.push(clipped);
+    total += clipped.length;
+  }
+  return bounded;
+}
+
 function bridgePayload(current) {
   const mime = {
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -224,8 +237,8 @@ function bridgePayload(current) {
   }[current.ir.kind];
   return {
     name: documentName(current.ir), mime, dataBase64: bytesToBase64(current.bytes),
-    previewTitle: current.ir.kind === 'docx' ? current.ir.title : current.ir.kind === 'xlsx' ? current.ir.sheets[0].name : current.ir.slides[0].title,
-    previewLines: previewLines(current.ir),
+    previewTitle: (current.ir.kind === 'docx' ? current.ir.title : current.ir.kind === 'xlsx' ? current.ir.sheets[0].name : current.ir.slides[0].title).slice(0, 256),
+    previewLines: boundedPreviewLines(current.ir),
   };
 }
 
@@ -234,10 +247,14 @@ async function saveArtifact() {
   if (!current || !sdk) return;
   saveButton.disabled = true;
   try {
+    if (current.bytes.length > 40 * 1024) {
+      status.textContent = '文档超过 40 KiB，请精简内容后再保存。';
+      return;
+    }
     const saved = await sdk.request('document.save', bridgePayload(current));
     status.textContent = saved === true ? '已通过系统保存对话框保存文档。' : '已取消保存，内存草案仍保留。';
   } catch (_) {
-    status.textContent = '当前宿主不支持或未授予文档保存；请升级配套 App 并检查插件权限。';
+    status.textContent = '文档保存失败，请稍后重试；内存草案仍保留。';
   } finally {
     if (artifact === current) saveButton.disabled = false;
   }
@@ -248,6 +265,10 @@ async function presentArtifact() {
   if (!current || !sdk) return;
   presentButton.disabled = true;
   try {
+    if (current.bytes.length > 40 * 1024) {
+      status.textContent = '文档超过 40 KiB，请精简内容后再预览。';
+      return;
+    }
     const presented = await sdk.request('document.present', bridgePayload(current));
     if (presented === true) {
       status.textContent = '已交给当前私聊进行本机会话预览。';
@@ -256,7 +277,7 @@ async function presentArtifact() {
       status.textContent = '当前没有可接收预览的私聊；请先由私聊打开工作台。';
     }
   } catch (_) {
-    status.textContent = '当前宿主不支持或未授权会话预览；文档不会上传或写入聊天记录。';
+    status.textContent = '会话预览失败，请稍后重试；内存草案仍保留。';
   } finally {
     if (artifact === current) presentButton.disabled = false;
   }

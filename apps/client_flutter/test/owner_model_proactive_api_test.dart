@@ -134,6 +134,21 @@ void main() {
     },
   );
 
+  test('accepts current host dailyLimit and change metadata', () async {
+    response = {
+      ...payload(),
+      'dailyLimit': 3,
+      'actor': 'owner',
+      'changedAt': '2026-12-08T00:00:00.000Z',
+      'reason': '主人调整主动消息设置',
+    };
+    final result = await api.readSettings(_ai);
+    expect(result, isA<ProactiveSettingsLoaded>());
+    final state = (result as ProactiveSettingsLoaded).state;
+    expect(state.actor, ProactiveActor.owner);
+    expect(state.reason, '主人调整主动消息设置');
+  });
+
   test(
     'malformed schedule, gate and timestamp responses fail closed',
     () async {
@@ -368,7 +383,10 @@ void main() {
         intervalMinutes: 1440,
       );
       expect(result, isA<ProactiveUnavailable>());
-      expect((result as ProactiveUnavailable).problem, ProactiveProblem.unknown);
+      expect(
+        (result as ProactiveUnavailable).problem,
+        ProactiveProblem.unknown,
+      );
     }
     response = {'revision': 1, 'blocked': false};
     final result = await api.writeGlobalStop(
