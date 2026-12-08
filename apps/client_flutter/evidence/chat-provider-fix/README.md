@@ -25,3 +25,17 @@
 - After：`plugin-document-after-390x844-light.png`
 
 同一份含冒号、超长标题和 201 行预览的文档；修复前被误报“当前宿主不支持”，修复后按实际桥接失败显示可恢复提示。
+
+## 提供商目录与模型目录测试
+
+- Before：`provider-selection-before-390x844-light.png`
+- After：`provider-selection-after-390x844-light.png`
+
+修复后可直接选择宿主已保存的提供商，选择时自动读取模型目录；测试按钮只验证目录读取，不把成功夸大为模型已获授权。
+
+## 旧版人格卡读取
+
+- Before：`persona-legacy-before-390x844-light.png`
+- After：`persona-legacy-after-390x844-light.png`
+
+修复前旧版人格卡被当成“未返回人格卡”；修复后完整显示旧版 p0/p1/p2 内容，并可继续导入或编辑 v2。

@@ -1,3 +1,4 @@
+import 'package:client_flutter/features/ai_config/persona_card_v2.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/persona_v2_api.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,14 +27,14 @@ Map<String, Object?> v2Json({String policy = 'judge', int closeness = 3}) => {
     'places': ['咖啡馆'],
     'small_things': ['猫又来了'],
   },
-  'proactive': {'closeness': closeness, 'remember_when': ['下雨天']},
+  'proactive': {
+    'closeness': closeness,
+    'remember_when': ['下雨天'],
+  },
   'reply': {'policy': policy, 'force_after_skips': true},
 };
 
-Map<String, Object?> cardJson({
-  int version = 3,
-  Map<String, Object?>? v2,
-}) {
+Map<String, Object?> cardJson({int version = 3, Map<String, Object?>? v2}) {
   final layerMap = <String, Object?>{
     'p0': {'name': 'Nora'},
     'p1': {'tone': 'gentle'},
@@ -49,7 +50,8 @@ Map<String, Object?> cardJson({
 }
 
 class _FakeConnection extends HostConnection {
-  _FakeConnection() : super(Uri.parse('http://persona-v2.invalid'), 'synthetic');
+  _FakeConnection()
+    : super(Uri.parse('http://persona-v2.invalid'), 'synthetic');
 
   Map<String, Object?> card = cardJson(v2: v2Json());
   int getStatus = 200;
@@ -58,17 +60,14 @@ class _FakeConnection extends HostConnection {
   Map<String, Object?> Function(Map<String, Object?> body)? patchReply;
 
   Never _throw(int code) => throw HostRequestException(
-    Failure(
-      switch (code) {
-        400 => FailureCode.invalidArgument,
-        401 => FailureCode.unauthenticated,
-        403 => FailureCode.forbidden,
-        404 => FailureCode.notFound,
-        409 => FailureCode.conflict,
-        _ => FailureCode.unavailable,
-      },
-      'synthetic',
-    ),
+    Failure(switch (code) {
+      400 => FailureCode.invalidArgument,
+      401 => FailureCode.unauthenticated,
+      403 => FailureCode.forbidden,
+      404 => FailureCode.notFound,
+      409 => FailureCode.conflict,
+      _ => FailureCode.unavailable,
+    }, 'synthetic'),
   );
 
   @override
@@ -91,7 +90,10 @@ class _FakeConnection extends HostConnection {
       final reply = patchReply;
       if (reply != null) return reply(body!);
       final diff = body!['diff']! as Map<String, Object?>;
-      return cardJson(version: (card['version']! as int) + 1, v2: diff['v2'] as Map<String, Object?>);
+      return cardJson(
+        version: (card['version']! as int) + 1,
+        v2: diff['v2'] as Map<String, Object?>,
+      );
     }
     throw HostRequestException(
       const Failure(FailureCode.invalidArgument, 'synthetic'),
@@ -119,6 +121,16 @@ void main() {
 
     host.card = cardJson();
     expect(await api.loadV2(_profile), isNull);
+  });
+
+  test('loadCard preserves a legacy card for display instead of treating it as absent', () async {
+    host.card = cardJson();
+    final raw = await api.loadCard(_profile);
+    expect(raw, isNotNull);
+    final document = PersonaCardV2Document.parseText(raw);
+    expect(document.legacy, isNotNull);
+    expect(document.hasV2, isFalse);
+    expect(host.calls.single.$2, _path);
   });
 
   test('load maps missing persona, invalid v2 and malformed cards', () async {
@@ -162,18 +174,18 @@ void main() {
     final body = host.calls.last.$3!;
     expect(body['expectedVersion'], 3);
     expect(body['reason'], '人格卡 v2 编辑');
-    expect(
-      body['diff'],
-      {'v2': PersonaCardV2.fromJson(next).toJson()},
-    );
+    expect(body['diff'], {'v2': PersonaCardV2.fromJson(next).toJson()});
   });
 
-  test('saving identical v2 content is idempotent and sends no PATCH', () async {
-    host.card = cardJson(version: 5, v2: v2Json());
-    await api.saveV2(_profile, v2Json());
-    expect(host.calls, hasLength(1));
-    expect(host.calls.single.$1, 'GET');
-  });
+  test(
+    'saving identical v2 content is idempotent and sends no PATCH',
+    () async {
+      host.card = cardJson(version: 5, v2: v2Json());
+      await api.saveV2(_profile, v2Json());
+      expect(host.calls, hasLength(1));
+      expect(host.calls.single.$1, 'GET');
+    },
+  );
 
   test('saving onto a legacy card writes the whole v2 block', () async {
     host.card = cardJson(version: 2);

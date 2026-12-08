@@ -3,6 +3,7 @@ import 'package:client_flutter/features/ai_config/ai_config_editor.dart';
 import 'package:client_flutter/features/settings/developer_settings_screen.dart';
 import 'package:client_flutter/net/ai_config_write_api.dart';
 import 'package:client_flutter/net/host_connection.dart';
+import 'package:client_flutter/net/model_diagnostics_api.dart';
 import 'package:client_flutter/ui/jy_palette.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -132,13 +133,21 @@ class _ErrorWriter extends _FakeWriter {
   }
 }
 
-Future<void> _pump(WidgetTester tester, AiConfigWriter? writer) async {
+Future<void> _pump(
+  WidgetTester tester,
+  AiConfigWriter? writer, {
+  Future<DiagnosticsRead<List<ProviderConfigView>>> Function()? readProviders,
+  Future<DiagnosticsRead<ModelCatalog>> Function(String providerId)?
+  readCatalog,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: AiConfigEditor(
         writer: writer,
         resolveProfileId: (account) async => 'profile-1',
         ownedAiAccountIds: const ['ai-1'],
+        readProviders: readProviders,
+        readCatalog: readCatalog,
       ),
     ),
   );
@@ -222,6 +231,86 @@ void main() {
     expect(writer.last['providerId'], 'prov-1');
     expect(writer.last['model'], 'deepseek-chat');
   });
+
+  testWidgets('saving a provider automatically tests its model catalog', (
+    tester,
+  ) async {
+    final writer = _FakeWriter();
+    final catalogCalls = <String>[];
+    await _pump(
+      tester,
+      writer,
+      readCatalog: (providerId) async {
+        catalogCalls.add(providerId);
+        return DiagnosticsRead.loaded(ModelCatalog(['deepseek-chat']));
+      },
+    );
+    await _to(tester, const Key('provider-name'));
+    await tester.enterText(find.byKey(const Key('provider-name')), 'DeepSeek');
+    await tester.enterText(
+      find.byKey(const Key('provider-base-url')),
+      'https://provider.example/v1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('provider-api-key')),
+      'synthetic-key',
+    );
+    await _to(tester, const Key('provider-create'));
+    await tester.tap(find.byKey(const Key('provider-create')));
+    await tester.pumpAndSettle();
+    expect(catalogCalls, ['prov-1']);
+    expect(find.textContaining('目录 · 1 个模型'), findsOneWidget);
+    await _to(tester, const Key('binding-provider'));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('binding-provider')))
+          .controller!
+          .text,
+      'prov-1',
+    );
+  });
+
+  testWidgets(
+    'saved providers are selectable and load their catalog on choice',
+    (tester) async {
+      ProviderConfigView provider(String id, String name) => ProviderConfigView(
+        id: id,
+        name: name,
+        baseUrl: 'https://provider.example/v1',
+        keyMask: '****abcd',
+        enabled: true,
+        capabilities: const ['chat'],
+      );
+      final catalogCalls = <String>[];
+      await _pump(
+        tester,
+        _FakeWriter(),
+        readProviders: () async => DiagnosticsRead.loaded([
+          provider('prov-a', 'A'),
+          provider('prov-b', 'B'),
+        ]),
+        readCatalog: (providerId) async {
+          catalogCalls.add(providerId);
+          return DiagnosticsRead.loaded(ModelCatalog(['model-$providerId']));
+        },
+      );
+      await _to(tester, const Key('binding-provider-select'));
+      expect(find.byKey(const Key('binding-provider-select')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('binding-provider-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('B · prov-b').last);
+      await tester.pumpAndSettle();
+      expect(catalogCalls, ['prov-b']);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.byKey(const Key('binding-provider-select')),
+            )
+            .value,
+        'prov-b',
+      );
+    },
+  );
 
   testWidgets('persona initialize sends three nonempty layers', (tester) async {
     final writer = _FakeWriter();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import 'ai_config_write_api.dart';
 import 'host_connection.dart';
 
 /// One read-only diagnostics read. Every read reports its own honest state; a
@@ -180,7 +181,9 @@ class ModelDiagnosticsApi {
   static const _maxModels = 1000;
   static const _maxModelIdLength = 256;
 
-  Set<String> get _layers => {for (final layer in BudgetLayer.values) layer.name};
+  Set<String> get _layers => {
+    for (final layer in BudgetLayer.values) layer.name,
+  };
 
   /// `GET /model-providers/{providerId}/models` → `{models:[{id}]}`.
   ///
@@ -218,6 +221,31 @@ class ModelDiagnosticsApi {
         ids.add(id);
       }
       return DiagnosticsRead.loaded(ModelCatalog(ids));
+    });
+  }
+
+  /// `GET /model-providers` → the owner's saved providers. This is a read-only
+  /// directory used to choose a binding target; no provider credential is read.
+  Future<DiagnosticsRead<List<ProviderConfigView>>> readProviders({
+    bool retryAuthentication = true,
+  }) async {
+    return _read(() async {
+      final rows = await connection.requestList(
+        'GET',
+        Routes.modelProviders,
+        retryAuthentication: retryAuthentication,
+      );
+      if (rows.length > 1000) _bad();
+      final providers = <ProviderConfigView>[];
+      final seen = <String>{};
+      for (final row in rows) {
+        final provider = ProviderConfigView.fromJson(row);
+        if (!seen.add(provider.id)) _bad();
+        providers.add(provider);
+      }
+      return DiagnosticsRead.loaded(
+        List<ProviderConfigView>.unmodifiable(providers),
+      );
     });
   }
 

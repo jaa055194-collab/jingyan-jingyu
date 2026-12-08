@@ -8,7 +8,13 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'host_connection.dart';
 
 /// 人格卡 v2 读取/保存的错误分类。异常消息只带分类，不回显人格内容。
-enum PersonaV2Problem { refused, personaMissing, unavailable, conflict, unknown }
+enum PersonaV2Problem {
+  refused,
+  personaMissing,
+  unavailable,
+  conflict,
+  unknown,
+}
 
 final class PersonaV2Exception implements Exception {
   const PersonaV2Exception(this.problem);
@@ -19,10 +25,15 @@ final class PersonaV2Exception implements Exception {
 }
 
 final class _PersonaCardSnapshot {
-  const _PersonaCardSnapshot({required this.version, required this.v2Json});
+  const _PersonaCardSnapshot({
+    required this.version,
+    required this.v2Json,
+    required this.layersJson,
+  });
 
   final int version;
   final Map<String, Object?>? v2Json;
+  final Map<String, Object?> layersJson;
 }
 
 /// 人格卡 v2 的读取/保存客户端。
@@ -38,6 +49,11 @@ class PersonaV2Api {
 
   Future<Map<String, Object?>?> loadV2(String profileId) async =>
       (await _read(profileId)).v2Json;
+
+  /// Loads the complete card for the editor, including legacy p0/p1/p2 cards.
+  /// A legacy card is a real saved document, not a missing-persona response.
+  Future<String> loadCard(String profileId) async =>
+      jsonEncode((await _read(profileId)).layersJson);
 
   Future<void> saveV2(String profileId, Map<String, Object?> v2) async {
     final canonical = _validateV2(v2);
@@ -142,7 +158,11 @@ class PersonaV2Api {
     if (v2 != null && utf8.encode(jsonEncode(v2)).length > 64 * 1024) {
       throw const FormatException('人格卡 v2 超过 64 KiB');
     }
-    return _PersonaCardSnapshot(version: version, v2Json: v2);
+    return _PersonaCardSnapshot(
+      version: version,
+      v2Json: v2,
+      layersJson: Map<String, Object?>.from(rawLayers),
+    );
   }
 
   /// 本地预校验：与宿主同源的共享 [PersonaCardV2] 校验 + 64 KiB 上限。

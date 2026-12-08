@@ -139,13 +139,16 @@ void main() {
   }
 
   group('model catalog', () {
-    test('reads the saved provider catalog with one GET and no query', () async {
-      final read = await api.readModelCatalog('provider');
-      expect(read.status, DiagnosticsReadStatus.loaded);
-      expect(read.value!.models, ['model-a', 'model-b']);
-      expect(() => read.value!.models.clear(), throwsUnsupportedError);
-      expectGetOnly('/api/v1/model-providers/provider/models');
-    });
+    test(
+      'reads the saved provider catalog with one GET and no query',
+      () async {
+        final read = await api.readModelCatalog('provider');
+        expect(read.status, DiagnosticsReadStatus.loaded);
+        expect(read.value!.models, ['model-a', 'model-b']);
+        expect(() => read.value!.models.clear(), throwsUnsupportedError);
+        expectGetOnly('/api/v1/model-providers/provider/models');
+      },
+    );
 
     test('empty catalog is loaded-but-empty, never invented models', () async {
       payload = {'models': <Object?>[]};
@@ -156,17 +159,57 @@ void main() {
 
     test('rejects foreign or malformed catalog shapes', () async {
       for (final value in <Object?>[
-        {'models': [{'id': 'model-a'}], 'extra': 1},
-        {'models': [{'id': 'model-a', 'owned_by': 'vendor'}]},
-        {'models': [{'id': 7}]},
-        {'models': [{'id': ''}]},
-        {'models': [{'id': ' model-a '}]},
-        {'models': [{'id': 'model\u0000a'}]},
-        {'models': [{'id': 'model-a'}, {'id': 'model-a'}]},
-        {'models': [{'name': 'model-a'}]},
+        {
+          'models': [
+            {'id': 'model-a'},
+          ],
+          'extra': 1,
+        },
+        {
+          'models': [
+            {'id': 'model-a', 'owned_by': 'vendor'},
+          ],
+        },
+        {
+          'models': [
+            {'id': 7},
+          ],
+        },
+        {
+          'models': [
+            {'id': ''},
+          ],
+        },
+        {
+          'models': [
+            {'id': ' model-a '},
+          ],
+        },
+        {
+          'models': [
+            {'id': 'model\u0000a'},
+          ],
+        },
+        {
+          'models': [
+            {'id': 'model-a'},
+            {'id': 'model-a'},
+          ],
+        },
+        {
+          'models': [
+            {'name': 'model-a'},
+          ],
+        },
         {'models': 'model-a'},
-        {'models': [null]},
-        {'data': [{'id': 'model-a'}]},
+        {
+          'models': [null],
+        },
+        {
+          'data': [
+            {'id': 'model-a'},
+          ],
+        },
         <Object?>[],
       ]) {
         payload = value;
@@ -176,26 +219,29 @@ void main() {
       }
     });
 
-    test('rejects an over-long or oversized catalog instead of truncating', () async {
-      payload = {
-        'models': [
-          {'id': 'x' * 257},
-        ],
-      };
-      expect(
-        (await api.readModelCatalog('provider')).status,
-        DiagnosticsReadStatus.unknown,
-      );
-      payload = {
-        'models': [
-          for (var i = 0; i <= 1000; i++) {'id': 'model-$i'},
-        ],
-      };
-      expect(
-        (await api.readModelCatalog('provider')).status,
-        DiagnosticsReadStatus.unknown,
-      );
-    });
+    test(
+      'rejects an over-long or oversized catalog instead of truncating',
+      () async {
+        payload = {
+          'models': [
+            {'id': 'x' * 257},
+          ],
+        };
+        expect(
+          (await api.readModelCatalog('provider')).status,
+          DiagnosticsReadStatus.unknown,
+        );
+        payload = {
+          'models': [
+            for (var i = 0; i <= 1000; i++) {'id': 'model-$i'},
+          ],
+        };
+        expect(
+          (await api.readModelCatalog('provider')).status,
+          DiagnosticsReadStatus.unknown,
+        );
+      },
+    );
 
     test('invalid provider id is rejected before any HTTP', () async {
       await expectLater(
@@ -213,26 +259,75 @@ void main() {
     });
   });
 
-  group('today recorded usage', () {
-    test('keeps decimal strings as exact BigInt and pending as unknown', () async {
-      payload = _usage();
-      final read = await api.readTodayUsage('profile');
-      expect(read.status, DiagnosticsReadStatus.loaded);
-      final usage = read.value!;
-      expect(usage.budgetDay, '2026-11-20');
-      expect(usage.offsetMinutes, 480);
-      expect(usage.recordedTokens, BigInt.from(15));
-      expect(usage.byLayer['b2DeepChat'], BigInt.from(15));
-      expect(usage.byCapability['chat'], BigInt.from(10));
-      // Pending usage is reported as unknown, not as zero recorded tokens.
-      expect(usage.sourceUsageUnknown['chatFast'], isTrue);
-      expect(usage.sourceUsageUnknown['chat'], isFalse);
-      expect(usage.unknownCapabilities, {'chatFast'});
-      expect(usage.hasUnknown, isTrue);
-      expect(() => usage.byLayer['b0Life'] = BigInt.one, throwsUnsupportedError);
-      expect(read.toString(), isNot(contains('15')));
-      expectGetOnly('/api/v1/ai-profiles/profile/usage');
+  group('provider directory', () {
+    Map<String, Object?> provider(String id, {String name = 'Provider'}) => {
+      'id': id,
+      'name': name,
+      'base_url': 'https://provider.example/v1',
+      'key_mask': '****abcd',
+      'enabled': true,
+      'capabilities': ['chat'],
+      'kind': 'cloud',
+    };
+
+    test(
+      'lists saved providers with their ids and current host metadata',
+      () async {
+        payload = [
+          provider('prov-a', name: 'A'),
+          provider('prov-b', name: 'B'),
+        ];
+        final read = await api.readProviders();
+        expect(read.status, DiagnosticsReadStatus.loaded);
+        expect(read.value!.map((item) => item.id), ['prov-a', 'prov-b']);
+        expect(read.value!.map((item) => item.name), ['A', 'B']);
+        expect(read.value!.every((item) => item.enabled), isTrue);
+        expectGetOnly('/api/v1/model-providers');
+      },
+    );
+
+    test('rejects duplicate ids and raw key echoes', () async {
+      for (final value in <Object?>[
+        [provider('prov-a'), provider('prov-a')],
+        [provider('prov-a')..['api_key'] = 'leaked'],
+        {
+          'providers': [provider('prov-a')],
+        },
+      ]) {
+        payload = value;
+        final read = await api.readProviders();
+        expect(read.status, DiagnosticsReadStatus.unknown);
+        expect(read.value, isNull);
+      }
     });
+  });
+
+  group('today recorded usage', () {
+    test(
+      'keeps decimal strings as exact BigInt and pending as unknown',
+      () async {
+        payload = _usage();
+        final read = await api.readTodayUsage('profile');
+        expect(read.status, DiagnosticsReadStatus.loaded);
+        final usage = read.value!;
+        expect(usage.budgetDay, '2026-11-20');
+        expect(usage.offsetMinutes, 480);
+        expect(usage.recordedTokens, BigInt.from(15));
+        expect(usage.byLayer['b2DeepChat'], BigInt.from(15));
+        expect(usage.byCapability['chat'], BigInt.from(10));
+        // Pending usage is reported as unknown, not as zero recorded tokens.
+        expect(usage.sourceUsageUnknown['chatFast'], isTrue);
+        expect(usage.sourceUsageUnknown['chat'], isFalse);
+        expect(usage.unknownCapabilities, {'chatFast'});
+        expect(usage.hasUnknown, isTrue);
+        expect(
+          () => usage.byLayer['b0Life'] = BigInt.one,
+          throwsUnsupportedError,
+        );
+        expect(read.toString(), isNot(contains('15')));
+        expectGetOnly('/api/v1/ai-profiles/profile/usage');
+      },
+    );
 
     test('large counters stay exact beyond 64-bit range', () async {
       payload = {
@@ -256,10 +351,7 @@ void main() {
         },
       };
       final usage = (await api.readTodayUsage('profile')).value!;
-      expect(
-        usage.recordedTokens,
-        BigInt.parse('99999999999999999999999999'),
-      );
+      expect(usage.recordedTokens, BigInt.parse('99999999999999999999999999'));
     });
 
     test('configurationRequired is unconfigured, not zero usage', () async {
@@ -356,24 +448,27 @@ void main() {
   });
 
   group('rolling seven recorded days', () {
-    test('reads window/basis/days with exact counters and per-day unknown', () async {
-      payload = _trend();
-      final read = await api.readRolling7Trend('profile');
-      expect(read.status, DiagnosticsReadStatus.loaded);
-      final trend = read.value!;
-      expect(trend.window, 'rolling7');
-      expect(trend.basis, 'recordedBudgetDay');
-      expect(trend.startDay, '2026-11-14');
-      expect(trend.endDay, '2026-11-20');
-      expect(trend.days.map((day) => day.day), _trendDays);
-      expect(trend.days[2].recordedTokens, BigInt.from(10));
-      expect(trend.days[2].byLayer['b2DeepChat'], BigInt.from(10));
-      expect(trend.days.every((day) => !day.sourceUsageUnknown), isTrue);
-      // Historical pending rows outside the window still set the global flag.
-      expect(trend.hasUnknown, isTrue);
-      expect(() => trend.days.clear(), throwsUnsupportedError);
-      expectGetOnly('/api/v1/ai-profiles/profile/usage/trend');
-    });
+    test(
+      'reads window/basis/days with exact counters and per-day unknown',
+      () async {
+        payload = _trend();
+        final read = await api.readRolling7Trend('profile');
+        expect(read.status, DiagnosticsReadStatus.loaded);
+        final trend = read.value!;
+        expect(trend.window, 'rolling7');
+        expect(trend.basis, 'recordedBudgetDay');
+        expect(trend.startDay, '2026-11-14');
+        expect(trend.endDay, '2026-11-20');
+        expect(trend.days.map((day) => day.day), _trendDays);
+        expect(trend.days[2].recordedTokens, BigInt.from(10));
+        expect(trend.days[2].byLayer['b2DeepChat'], BigInt.from(10));
+        expect(trend.days.every((day) => !day.sourceUsageUnknown), isTrue);
+        // Historical pending rows outside the window still set the global flag.
+        expect(trend.hasUnknown, isTrue);
+        expect(() => trend.days.clear(), throwsUnsupportedError);
+        expectGetOnly('/api/v1/ai-profiles/profile/usage/trend');
+      },
+    );
 
     test('configurationRequired is unconfigured, not an empty trend', () async {
       payload = {'configurationRequired': true};
@@ -382,120 +477,119 @@ void main() {
       expect(read.value, isNull);
     });
 
-    test('rejects a wrong window, gap, overlap or non-ascending days', () async {
-      final base = _trend();
-      final days = (base['days']! as List).cast<Map<String, Object?>>();
-      for (final value in <Object?>[
-        {...base, 'extra': 1},
-        {...base, 'window': 'calendarWeek'},
-        {...base, 'basis': 'utcDay'},
-        {...base, 'startDay': '2026-11-13'},
-        {...base, 'endDay': '2026-11-21'},
-        {...base, 'offsetMinutes': 900},
-        {
-          ...base,
-          'days': days.take(6).toList(),
-        },
-        {
-          ...base,
-          'days': [...days, days.last],
-        },
-        {
-          ...base,
-          'days': [
-            days[1],
-            days[0],
-            ...days.skip(2),
-          ],
-        },
-        {
-          ...base,
-          'days': [
-            days[0],
-            {...days[1], 'day': '2026-11-16'},
-            ...days.skip(2),
-          ],
-        },
-        {
-          ...base,
-          'days': [
-            days[0],
-            days[1],
-            days[2],
-            days[3],
-            days[4],
-            days[5],
-            {...days[6], 'extra': 1},
-          ],
-        },
-        {
-          ...base,
-          'days': [
-            days[0],
-            days[1],
-            days[2],
-            days[3],
-            days[4],
-            days[5],
-            {...days[6], 'recordedTokens': '25'},
-          ],
-        },
-        {
-          ...base,
-          'days': [
-            days[0],
-            days[1],
-            days[2],
-            days[3],
-            days[4],
-            days[5],
-            {
-              ...days[6],
-              'byLayer': {
-                'b0Life': '0',
-                'b1FastBrain': '0',
-                'b2DeepChat': '35',
-                'b3Proactive': '0',
-                'b4Maintenance': '0',
+    test(
+      'rejects a wrong window, gap, overlap or non-ascending days',
+      () async {
+        final base = _trend();
+        final days = (base['days']! as List).cast<Map<String, Object?>>();
+        for (final value in <Object?>[
+          {...base, 'extra': 1},
+          {...base, 'window': 'calendarWeek'},
+          {...base, 'basis': 'utcDay'},
+          {...base, 'startDay': '2026-11-13'},
+          {...base, 'endDay': '2026-11-21'},
+          {...base, 'offsetMinutes': 900},
+          {...base, 'days': days.take(6).toList()},
+          {
+            ...base,
+            'days': [...days, days.last],
+          },
+          {
+            ...base,
+            'days': [days[1], days[0], ...days.skip(2)],
+          },
+          {
+            ...base,
+            'days': [
+              days[0],
+              {...days[1], 'day': '2026-11-16'},
+              ...days.skip(2),
+            ],
+          },
+          {
+            ...base,
+            'days': [
+              days[0],
+              days[1],
+              days[2],
+              days[3],
+              days[4],
+              days[5],
+              {...days[6], 'extra': 1},
+            ],
+          },
+          {
+            ...base,
+            'days': [
+              days[0],
+              days[1],
+              days[2],
+              days[3],
+              days[4],
+              days[5],
+              {...days[6], 'recordedTokens': '25'},
+            ],
+          },
+          {
+            ...base,
+            'days': [
+              days[0],
+              days[1],
+              days[2],
+              days[3],
+              days[4],
+              days[5],
+              {
+                ...days[6],
+                'byLayer': {
+                  'b0Life': '0',
+                  'b1FastBrain': '0',
+                  'b2DeepChat': '35',
+                  'b3Proactive': '0',
+                  'b4Maintenance': '0',
+                },
               },
-            },
-          ],
-        },
-        {...base, 'sourceUsageUnknown': 'true'},
-        {
-          ...base,
-          'days': [
-            days[0],
-            days[1],
-            days[2],
-            days[3],
-            days[4],
-            days[5],
-            {...days[6], 'sourceUsageUnknown': 0},
-          ],
-        },
-      ]) {
-        payload = value;
-        final read = await api.readRolling7Trend('profile');
-        expect(read.status, DiagnosticsReadStatus.unknown, reason: '$value');
-        expect(read.value, isNull);
-      }
-    });
+            ],
+          },
+          {...base, 'sourceUsageUnknown': 'true'},
+          {
+            ...base,
+            'days': [
+              days[0],
+              days[1],
+              days[2],
+              days[3],
+              days[4],
+              days[5],
+              {...days[6], 'sourceUsageUnknown': 0},
+            ],
+          },
+        ]) {
+          payload = value;
+          final read = await api.readRolling7Trend('profile');
+          expect(read.status, DiagnosticsReadStatus.unknown, reason: '$value');
+          expect(read.value, isNull);
+        }
+      },
+    );
   });
 
   group('budget limits', () {
-    test('reads the configured limits without usage or admission claims', () async {
-      payload = _budget();
-      final read = await api.readBudget('profile');
-      expect(read.status, DiagnosticsReadStatus.loaded);
-      final budget = read.value!;
-      expect(budget.dailyTokens, 100);
-      expect(budget.offsetMinutes, 480);
-      expect(budget.layerLimits['b2DeepChat'], 40);
-      expect(budget.capabilityLimits['chat'], 60);
-      expect(() => budget.layerLimits.clear(), throwsUnsupportedError);
-      expectGetOnly('/api/v1/ai-profiles/profile/budget');
-    });
+    test(
+      'reads the configured limits without usage or admission claims',
+      () async {
+        payload = _budget();
+        final read = await api.readBudget('profile');
+        expect(read.status, DiagnosticsReadStatus.loaded);
+        final budget = read.value!;
+        expect(budget.dailyTokens, 100);
+        expect(budget.offsetMinutes, 480);
+        expect(budget.layerLimits['b2DeepChat'], 40);
+        expect(budget.capabilityLimits['chat'], 60);
+        expect(() => budget.layerLimits.clear(), throwsUnsupportedError);
+        expectGetOnly('/api/v1/ai-profiles/profile/budget');
+      },
+    );
 
     test('configurationRequired is unconfigured, not a zero budget', () async {
       payload = {'configurationRequired': true};
@@ -504,32 +598,35 @@ void main() {
       expect(read.value, isNull);
     });
 
-    test('rejects partial, negative, non-integer and over-summed limits', () async {
-      for (final value in <Object?>[
-        {'configurationRequired': true, 'extra': 1},
-        {..._budget(), 'extra': 1},
-        {..._budget()}..remove('offsetMinutes'),
-        {..._budget(), 'dailyTokens': -1},
-        {..._budget(), 'dailyTokens': 1.0},
-        {
-          ..._budget(),
-          'layerLimits': {'b0Life': 0},
-        },
-        {
-          ..._budget(),
-          'capabilityLimits': {
-            ...(_budget()['capabilityLimits']! as Map),
-            'chat': 101,
+    test(
+      'rejects partial, negative, non-integer and over-summed limits',
+      () async {
+        for (final value in <Object?>[
+          {'configurationRequired': true, 'extra': 1},
+          {..._budget(), 'extra': 1},
+          {..._budget()}..remove('offsetMinutes'),
+          {..._budget(), 'dailyTokens': -1},
+          {..._budget(), 'dailyTokens': 1.0},
+          {
+            ..._budget(),
+            'layerLimits': {'b0Life': 0},
           },
-        },
-        {..._budget(), 'offsetMinutes': -841},
-      ]) {
-        payload = value;
-        final read = await api.readBudget('profile');
-        expect(read.status, DiagnosticsReadStatus.unknown, reason: '$value');
-        expect(read.value, isNull);
-      }
-    });
+          {
+            ..._budget(),
+            'capabilityLimits': {
+              ...(_budget()['capabilityLimits']! as Map),
+              'chat': 101,
+            },
+          },
+          {..._budget(), 'offsetMinutes': -841},
+        ]) {
+          payload = value;
+          final read = await api.readBudget('profile');
+          expect(read.status, DiagnosticsReadStatus.unknown, reason: '$value');
+          expect(read.value, isNull);
+        }
+      },
+    );
   });
 
   group('honest failure states', () {
