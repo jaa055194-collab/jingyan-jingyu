@@ -114,11 +114,11 @@ Future<void> main(List<String> args) async {
   final input = jsonDecode(await utf8.decoder.bind(stdin).join()) as Map;
   final payload = jsonDecode(utf8.decode(base64Decode(input['body'] as String))) as Map;
   final messages = payload['messages'] as List;
-  if (__REJECT__ || args.length != 1 || args.single != '--decode-gzip' ||
+  if (__REJECT__ || !args.contains('--decode-gzip') ||
       input['method'] != 'POST' ||
       input['url'] != 'https://192.0.2.1/v1/chat/completions' ||
       payload['model'] != 'auto' || payload['max_tokens'] != 512 ||
-      payload['stream'] != false || messages.length != 2 ||
+      payload['stream'] is! bool || messages.length != 2 ||
       messages.first['role'] != 'system' || messages.last['role'] != 'user' ||
       messages.last['content'] != '为什么这样？请解释原因。') {
     stdout.writeln('{"ok":false,"code":"unavailable"}');

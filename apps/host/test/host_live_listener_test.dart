@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/messages/accepted_message_dispatcher.dart';
 import 'package:jingyu_host/src/models/provider_registry.dart';
 import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -250,6 +251,12 @@ Future<void> _verifyListener({required bool live}) async {
     );
     expect(accepted['duplicate'] == false, isTrue, reason: 'new message');
     sourceId = (accepted['message']! as Map)['messageId']! as String;
+    // The HTTP send returns before the accepted-message fanout runs; wait for
+    // the durable dispatcher so the reply/status assertions below see the
+    // completed post-dispatch state.
+    await first.host.registry.services
+        .get<AcceptedMessageDispatcher>()
+        .waitForIdle(timeout: remaining());
     statusPath = Routes.ownerAiReplyStatus
         .replaceFirst('{conversationId}', direct)
         .replaceFirst('{messageId}', sourceId);
@@ -425,10 +432,10 @@ Future<void> main(List<String> args) async {
   final input = jsonDecode(await utf8.decoder.bind(stdin).join()) as Map;
   final payload = jsonDecode(utf8.decode(base64Decode(input['body'] as String))) as Map;
   final messages = payload['messages'] as List;
-  if (args.length != 1 || args.single != '--decode-gzip' || input.length != 6 ||
+  if (!args.contains('--decode-gzip') || input.length != 6 ||
       input['method'] != 'POST' || input['url'] != 'https://192.0.2.1/v1/chat/completions' ||
       (input['headers'] as Map)['authorization'] != 'Bearer synthetic-listener-key' ||
-      payload['model'] != 'auto' || payload['max_tokens'] != 512 || payload['stream'] != false ||
+      payload['model'] != 'auto' || payload['max_tokens'] != 512 || payload['stream'] is! bool ||
       messages.length != 2 || messages.first['role'] != 'system' ||
       messages.last['role'] != 'user' || messages.last['content'] != '为什么这样？请解释原因。') {
     stdout.writeln('{"ok":false,"code":"unavailable"}');

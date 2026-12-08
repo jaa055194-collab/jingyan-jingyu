@@ -11,9 +11,11 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../message_event_publisher.dart';
 import '../audit/audit_log.dart';
 import '../runtime/single_flight_tick.dart';
 import 'attachments.dart';
+import 'accepted_message_dispatcher.dart';
 import 'accepted_message_observer.dart';
 import 'blind_index.dart';
 import 'favorites.dart';
@@ -72,6 +74,7 @@ class MessagesModule extends HostModule {
     FavoritesService? favorites,
     AttachmentService? attachments,
     FlashPhotoService? flash,
+    AcceptedMessageDispatcher? acceptedDispatch,
     this.clock = const SystemClock(),
   }) : _store = store ?? InMemoryMessageStore(),
        _appendIncoming = appendIncoming,
@@ -83,7 +86,8 @@ class MessagesModule extends HostModule {
        _blind = blind,
        _favorites = favorites,
        _attachments = attachments,
-       _flash = flash;
+       _flash = flash,
+       _dispatch = acceptedDispatch;
 
   final MessageStore _store;
   final IncomingMessageAppend? _appendIncoming;
@@ -96,6 +100,7 @@ class MessagesModule extends HostModule {
   final FavoritesService? _favorites;
   final AttachmentService? _attachments;
   final FlashPhotoService? _flash;
+  final AcceptedMessageDispatcher? _dispatch;
   final Clock clock;
   late HostServices _services;
   Timer? _deliveryTimer;
@@ -114,10 +119,18 @@ class MessagesModule extends HostModule {
   Future<void> configure(HostServices services) async {
     _services = services;
     services.provide<MessageStore>(_store, owner: name);
+    final dispatch = _dispatch;
+    if (dispatch != null) {
+      services.provide<AcceptedMessageDispatcher>(dispatch, owner: name);
+    }
   }
 
   @override
   Future<void> start() async {
+    final dispatch = _dispatch;
+    if (dispatch != null) {
+      await dispatch.start(_services);
+    }
     final scheduled = _scheduled;
     if (scheduled == null) return;
     _deliveryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -129,6 +142,23 @@ class MessagesModule extends HostModule {
   Future<void> stop() async {
     _deliveryTimer?.cancel();
     _deliveryTimer = null;
+    await _dispatch?.stop();
+  }
+
+  /// Best-effort real-time fan-out. Polling remains the compatibility fallback,
+  /// so a missing or failing publisher never changes send semantics.
+  void _publishAccepted(StoredMessage message) {
+    if (message.kind == MessageKind.flash) {
+      // Flash bodies must not enter any broadcast/search/model surface (C-2).
+      return;
+    }
+    try {
+      _services.maybeGet<MessageEventPublisher>()?.publishMessageEvent(
+        message.toPayload(),
+      );
+    } catch (_) {
+      // Optional real-time delivery; the client still syncs.
+    }
   }
 
   MembershipCheck get _members =>
@@ -1088,6 +1118,18 @@ class MessagesModule extends HostModule {
       }
     }
 
+    // ACK 前置意图：先把“待派发”记录落库，append 提交后再提升为 ready。这样
+    // 即使进程在 append 与 observer 之间崩溃，重启恢复也能补派发（见
+    // AcceptedMessageDispatcher），而普通发送不必等待 observer 生成完回复。
+    final dispatch = _dispatch;
+    if (dispatch != null) {
+      await dispatch.prepare(
+        conversationId: conversationId,
+        senderId: principal.accountId,
+        clientMsgId: clientMsgId,
+      );
+    }
+
     final result = await (_appendIncoming ?? _store.append)(
       conversationId: conversationId,
       senderId: principal.accountId,
@@ -1141,32 +1183,57 @@ class MessagesModule extends HostModule {
         } catch (_) {}
       }
     }
-    final blind = _blind;
-    // C-2：闪照正文（附件引用）绝不进入盲索引/搜索，也不进入模型上下文。
-    if (blind != null && result.isOk && kind != MessageKind.flash) {
-      try {
-        await blind.indexMessage(
-          messageId: result.value.message.messageId,
+    // 延迟 P0：盲索引和 accepted-message fanout（AI 回复、S1、记忆、便签）
+    // 改由宿主内持久队列在 HTTP ACK 之后执行；消息已经提交，派发失败不回滚、
+    // 也不延长发送响应。未装配队列的自定义模块列表保留原有同步语义。
+    if (dispatch != null) {
+      if (result.isOk) {
+        if (!result.value.duplicate) {
+          _publishAccepted(result.value.message);
+          await dispatch.commit(result.value.message);
+        }
+      } else {
+        await dispatch.cancel(
           conversationId: conversationId,
-          body: result.value.message.body,
+          senderId: principal.accountId,
+          clientMsgId: clientMsgId,
         );
-      } catch (_) {
-        // Search indexing must not fail an accepted send; a rebuild can repair it.
       }
-    }
-    if (result.isOk && !result.value.duplicate) {
-      try {
-        await _services.maybeGet<AcceptedMessageObserver>()?.onAccepted(
-          result.value.message,
-        );
-      } catch (_) {
-        // Input is already committed. Optional local observers cannot undo it.
-      }
+    } else if (result.isOk) {
+      await _dispatchAcceptedInline(result.value, kind: kind);
     }
     return HostResponse.fromResult(
       result,
       (r) => {'duplicate': r.duplicate, 'message': r.message.toPayload()},
     );
+  }
+
+  /// Legacy synchronous post-commit path used only when no durable dispatcher
+  /// is composed (custom module lists and older tests).
+  Future<void> _dispatchAcceptedInline(
+    AppendResult result, {
+    required MessageKind kind,
+  }) async {
+    final message = result.message;
+    final blind = _blind;
+    if (blind != null && kind != MessageKind.flash) {
+      try {
+        await blind.indexMessage(
+          messageId: message.messageId,
+          conversationId: message.conversationId,
+          body: message.body,
+        );
+      } catch (_) {
+        // Search indexing must not fail an accepted send.
+      }
+    }
+    if (!result.duplicate) {
+      try {
+        await _services.maybeGet<AcceptedMessageObserver>()?.onAccepted(message);
+      } catch (_) {
+        // Input is already committed. Optional observers cannot undo it.
+      }
+    }
   }
 
   static const _generatedProvenanceFields = {
@@ -1203,6 +1270,14 @@ class MessagesModule extends HostModule {
       'generated': true,
       'generatedLabel': '生成',
     };
+    final dispatch = _dispatch;
+    if (dispatch != null) {
+      await dispatch.prepare(
+        conversationId: conversationId,
+        senderId: senderId,
+        clientMsgId: clientMsgId,
+      );
+    }
     final result = await (_appendIncoming ?? _store.append)(
       conversationId: conversationId,
       senderId: senderId,
@@ -1210,27 +1285,26 @@ class MessagesModule extends HostModule {
       kind: MessageKind.image,
       body: body,
     );
-    if (result.isErr) return Err(result.failureOrNull!);
-    final blind = _blind;
-    if (blind != null) {
-      try {
-        await blind.indexMessage(
-          messageId: result.value.message.messageId,
+    if (result.isErr) {
+      if (dispatch != null) {
+        await dispatch.cancel(
           conversationId: conversationId,
-          body: result.value.message.body,
+          senderId: senderId,
+          clientMsgId: clientMsgId,
         );
-      } catch (_) {
-        // Search indexing must not fail an accepted message.
       }
+      return Err(result.failureOrNull!);
     }
-    if (!result.value.duplicate) {
-      try {
-        await _services.maybeGet<AcceptedMessageObserver>()?.onAccepted(
-          result.value.message,
-        );
-      } catch (_) {
-        // Input is committed; optional observers cannot undo it.
+    if (dispatch != null) {
+      if (!result.value.duplicate) {
+        _publishAccepted(result.value.message);
+        await dispatch.commit(result.value.message);
       }
+    } else {
+      await _dispatchAcceptedInline(
+        result.value,
+        kind: MessageKind.image,
+      );
     }
     return Ok({
       'duplicate': result.value.duplicate,

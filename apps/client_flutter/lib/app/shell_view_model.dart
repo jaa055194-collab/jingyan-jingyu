@@ -120,6 +120,11 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get conversationsLoaded => true;
   List<ShellMessage> get messages;
   int get queuedCount;
+
+  /// Sends that are still waiting for the network. An item already submitted is
+  /// in flight and must not read as an offline queue; the default keeps older
+  /// view-model doubles source-compatible by falling back to [queuedCount].
+  int get queuedWaitingCount => queuedCount;
   String get draft;
   bool get aiConsentGranted;
   bool get appLockEnabled;
@@ -197,6 +202,12 @@ abstract class ShellViewModel extends ChangeNotifier {
     required String expectedDraft,
     required String aiAccountId,
   });
+
+  /// Queues one permanently failed send again under its original clientMsgId,
+  /// so the host's idempotency key keeps a retry from duplicating the row. The
+  /// superseded failed row disappears; a retry that fails again shows a new
+  /// failure state. Older view-model doubles cannot retry and keep the no-op.
+  Future<void> retryFailedMessage(String clientMsgId) async {}
   Future<void> setAiConsent(bool allowed);
 
   /// Open the picker and stage a selection without uploading it.
@@ -535,6 +546,10 @@ class ShellMessage {
     this.viewOnceOpenedLocal = false,
     this.transcript,
     this.transcriptPending = false,
+    this.pending = false,
+    this.retryable = false,
+    this.clientMsgId,
+    this.aiDraft = false,
   });
   final String id;
   final String text;
@@ -584,6 +599,22 @@ class ShellMessage {
 
   /// One explicit transcription request is in flight for this row.
   final bool transcriptPending;
+
+  /// Local echo of a send the host has not confirmed yet: the row is shown at
+  /// once and is replaced by the canonical row when it arrives. It is never a
+  /// canonical message and carries no host identity.
+  final bool pending;
+
+  /// A permanently failed send whose row can be queued again under the same
+  /// [clientMsgId]; the pane offers an explicit retry for it.
+  final bool retryable;
+
+  /// The outbox idempotency key of a local row (pending echo or failed send).
+  final String? clientMsgId;
+
+  /// Ephemeral AI reply preview streamed before the canonical AI row exists.
+  /// Untrusted preview text only: it is never persisted, copied or re-sent.
+  final bool aiDraft;
 
   bool get canEdit => operationEligible && outgoing && canCopy;
 

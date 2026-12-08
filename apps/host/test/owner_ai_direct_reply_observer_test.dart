@@ -9,6 +9,7 @@ import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts_migration.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
+import 'package:jingyu_host/message_event_publisher.dart';
 import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -59,6 +60,8 @@ void main() {
     Future<bool> Function(OwnerAiDirectGrant)? admit,
     Future<Result<ResolvedBinding>> Function(OwnerAiDirectGrant)? binding,
     SqliteMessageStore? store,
+    StatelessOwnerChat? chatOverride,
+    MessageEventPublisher? publisher,
   }) => OwnerAiDirectReplyObserver(
     database: db,
     cipher: cipher,
@@ -72,8 +75,9 @@ void main() {
           return allowS1;
         },
     resolveBinding: binding ?? (_) async => Ok(pinned),
-    chat: runtime ? chat : null,
+    chat: runtime ? (chatOverride ?? chat) : null,
     attempts: attempts ?? const OwnerReplyAttempts(),
+    publisher: publisher,
   );
   Future<StoredMessage> send({
     String text = '为什么这样？',
@@ -692,6 +696,181 @@ void main() {
     expect((await rows()).length, 1);
     expect((await attempt(source))!.status, OwnerReplyAttemptStatus.failed);
   });
+
+  test('buffered fallback publishes one preview delta and the canonical row', () async {
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '为什么这样？');
+    await compose(publisher: publisher).onAccepted(source);
+    final deltas = publisher.deltas;
+    expect(deltas, hasLength(2));
+    expect(deltas.first.delta, 'Synthetic answer');
+    expect(deltas.first.done, isFalse);
+    expect(deltas.first.requestId, isNotEmpty);
+    expect(deltas.last.delta, '');
+    expect(deltas.last.done, isTrue);
+    expect(deltas.last.errorCode, isNull);
+    expect(publisher.messages, hasLength(1));
+    final canonical = publisher.messages.single;
+    expect((canonical['body'] as Map<String, Object?>)['text'],
+        'Synthetic answer');
+    expect(canonical['senderId'], 'ai');
+    expect(canonical['kind'], 'text');
+  });
+
+  test('streaming port publishes incremental deltas then the canonical row', () async {
+    final publisher = _RecordingPublisher();
+    final streamChat = StatelessOwnerChat(
+      db: db,
+      cipher: cipher,
+      clock: clock,
+      chat:
+          ({
+            required ownerId,
+            required ai,
+            required turns,
+            required requestId,
+            required layer,
+            required context,
+            maxTokens,
+            expectedProviderId,
+            expectedModel,
+          }) async => fail('buffered port must not be used when streaming exists'),
+      streamChat:
+          ({
+            required ownerId,
+            required ai,
+            required turns,
+            required requestId,
+            required layer,
+            required context,
+            maxTokens,
+            expectedProviderId,
+            expectedModel,
+            required onDelta,
+          }) async {
+            onDelta('Synt');
+            onDelta('hetic ');
+            onDelta('answer');
+            return const Ok(
+              ChatCompletion(
+                text: 'Synthetic answer',
+                inputTokens: 2,
+                outputTokens: 3,
+                totalTokens: 5,
+              ),
+            );
+          },
+    );
+    final source = await send(text: '为什么这样？');
+    await compose(publisher: publisher, chatOverride: streamChat)
+        .onAccepted(source);
+    final chunks = publisher.deltas
+        .where((delta) => !delta.done)
+        .map((delta) => delta.delta)
+        .toList();
+    expect(chunks, ['Synt', 'hetic ', 'answer']);
+    expect(publisher.deltas.last.done, isTrue);
+    expect(publisher.messages, hasLength(1));
+    expect(
+      (publisher.messages.single['body'] as Map<String, Object?>)['text'],
+      'Synthetic answer',
+    );
+    // Every preview chunk belongs to the same attempt request id.
+    expect(publisher.deltas.map((delta) => delta.requestId).toSet(), hasLength(1));
+    expect(publisher.deltas.map((delta) => delta.conversationId).toSet(),
+        {direct});
+    expect(publisher.deltas.map((delta) => delta.senderId).toSet(), {'ai'});
+  });
+
+  test('failed streaming call ends the preview with a safe error code', () async {
+    final publisher = _RecordingPublisher();
+    final streamChat = StatelessOwnerChat(
+      db: db,
+      cipher: cipher,
+      clock: clock,
+      chat:
+          ({
+            required ownerId,
+            required ai,
+            required turns,
+            required requestId,
+            required layer,
+            required context,
+            maxTokens,
+            expectedProviderId,
+            expectedModel,
+          }) async => fail('buffered port must not be used'),
+      streamChat:
+          ({
+            required ownerId,
+            required ai,
+            required turns,
+            required requestId,
+            required layer,
+            required context,
+            maxTokens,
+            expectedProviderId,
+            expectedModel,
+            required onDelta,
+          }) async {
+            onDelta('partial');
+            return const Err(
+              Failure(FailureCode.modelUnavailable, 'provider down'),
+            );
+          },
+    );
+    final source = await send(text: '为什么这样？');
+    await compose(publisher: publisher, chatOverride: streamChat)
+        .onAccepted(source);
+    expect(publisher.deltas.first.delta, 'partial');
+    expect(publisher.deltas.last.done, isTrue);
+    expect(publisher.deltas.last.errorCode, 'modelUnavailable');
+    expect(publisher.messages, isEmpty);
+    expect((await attempt(source))!.status, OwnerReplyAttemptStatus.failed);
+  });
+
+  test('S1 curated reply publishes the canonical row without a preview', () async {
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '你好');
+    await compose(publisher: publisher).onAccepted(source);
+    expect(publisher.deltas, isEmpty);
+    expect(publisher.messages, hasLength(1));
+    expect(
+      (publisher.messages.single['body'] as Map<String, Object?>)['source'],
+      's1',
+    );
+  });
+}
+
+class _RecordingPublisher implements MessageEventPublisher {
+  final List<Map<String, Object?>> messages = <Map<String, Object?>>[];
+  final List<
+      ({String conversationId, String requestId, String senderId, String delta,
+        bool done, String? errorCode})> deltas = [];
+
+  @override
+  void publishMessageEvent(Map<String, Object?> messagePayload) {
+    messages.add(messagePayload);
+  }
+
+  @override
+  void publishAiReplyDelta({
+    required String conversationId,
+    required String requestId,
+    required String senderId,
+    required String delta,
+    required bool done,
+    String? errorCode,
+  }) {
+    deltas.add((
+      conversationId: conversationId,
+      requestId: requestId,
+      senderId: senderId,
+      delta: delta,
+      done: done,
+      errorCode: errorCode,
+    ));
+  }
 }
 
 class _FailCompleted extends OwnerReplyAttempts {

@@ -1790,7 +1790,8 @@ class _ChatPaneState extends State<ChatPane> {
               ),
             ),
           ),
-        if (model.queuedCount > 0) _QueueStrip(count: model.queuedCount),
+        if (model.queuedWaitingCount > 0)
+          _QueueStrip(count: model.queuedWaitingCount),
         Expanded(
           child: messages.isEmpty
               // 空会话是这一页的焦点（v3 5.1），不是一块卡片；文案与旧面板
@@ -2128,10 +2129,13 @@ class _ChatPaneState extends State<ChatPane> {
             constraints: BoxConstraints(maxWidth: bubbleMax),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: ShapeDecoration(
+              // A local echo is the same bubble, visibly not yet confirmed.
               color: recalled
                   ? palette.raised
                   : outgoing
-                  ? palette.signal
+                  ? (message.pending
+                        ? palette.signal.withValues(alpha: 0.62)
+                        : palette.signal)
                   : palette.raised,
               shape: _bubbleShape(
                 mine: outgoing,
@@ -2401,18 +2405,19 @@ class _ChatPaneState extends State<ChatPane> {
     required JyPalette palette,
   }) {
     if (message.recalled) return null;
+    final model = env.model;
     final String status = message.status.trim();
     final bool showStatus = status.isNotEmpty && status != '已发送';
     final bool showEdited = message.edited;
+    final bool showRetry = message.retryable && message.clientMsgId != null;
     final bool showActions =
         env.operationsContext != null &&
         (message.canCopy ||
             message.canEdit ||
             message.canRecall ||
             (message.operationEligible &&
-                (env.model.supportsChatPins ||
-                    env.model.supportsMessageReactions)));
-    if (!showStatus && !showEdited && !showActions) return null;
+                (model.supportsChatPins || model.supportsMessageReactions)));
+    if (!showStatus && !showEdited && !showActions && !showRetry) return null;
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Wrap(
@@ -2427,6 +2432,28 @@ class _ChatPaneState extends State<ChatPane> {
               style: textTheme.bodySmall?.copyWith(
                 color: _statusColor(palette, status),
               ),
+            ),
+          if (message.aiDraft)
+            // A static marker on purpose: the preview is already animated by
+            // the streaming text itself, and an endless spinner would keep the
+            // pane from ever settling.
+            Icon(
+              Icons.more_horiz,
+              key: Key('ai-draft-progress-${message.id}'),
+              size: 16,
+              color: palette.text3,
+            ),
+          if (showRetry)
+            TextButton(
+              key: Key('message-retry-${message.id}'),
+              onPressed: model.busy
+                  ? null
+                  : () => model.retryFailedMessage(message.clientMsgId!),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(JySpace.touchTarget, 32),
+                padding: const EdgeInsets.symmetric(horizontal: JySpace.sm),
+              ),
+              child: const Text('重试'),
             ),
           if (showEdited)
             Text(
@@ -2814,6 +2841,8 @@ Color _statusColor(JyPalette palette, String status) {
   if (status.contains('等待') ||
       status.contains('补传') ||
       status.contains('重试') ||
+      status.contains('发送中') ||
+      status.contains('正在回复') ||
       status.contains('离线')) {
     return palette.warning;
   }

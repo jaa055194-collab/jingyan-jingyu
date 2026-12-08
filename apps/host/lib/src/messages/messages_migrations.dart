@@ -156,4 +156,24 @@ CREATE TABLE attachment_upload_chunks (
 ALTER TABLE favorites ADD COLUMN tags TEXT;
 ALTER TABLE favorites ADD COLUMN note TEXT;
 '''),
+  Migration(218, 'durable accepted message dispatch queue', '''
+CREATE TABLE accepted_message_jobs (
+  conversation_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  client_msg_id TEXT NOT NULL CHECK(length(client_msg_id) BETWEEN 1 AND 64),
+  message_id TEXT,
+  state TEXT NOT NULL CHECK(state IN ('pending','ready','done')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT NOT NULL,
+  lease_until TEXT,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  failure_code TEXT,
+  PRIMARY KEY(conversation_id, sender_id, client_msg_id)
+);
+CREATE INDEX idx_accepted_message_jobs_due
+  ON accepted_message_jobs(state, next_attempt_at);
+CREATE INDEX idx_accepted_message_jobs_pending
+  ON accepted_message_jobs(state, created_at);
+'''),
 ];

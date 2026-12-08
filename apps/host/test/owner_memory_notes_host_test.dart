@@ -14,6 +14,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 const _owner = 'memory-owner';
 const _other = 'memory-other';
 const _ai = 'memory-ai';
@@ -548,15 +550,18 @@ final class _Fixture {
     String conversation,
     String clientId, {
     required String question,
-  }) async => ok(
-    'POST',
-    Routes.messages.replaceFirst('{conversationId}', conversation),
-    body: {
-      'clientMsgId': clientId,
-      'kind': 'text',
-      'body': {'text': question},
-    },
-  );
+  }) async {
+    await ok(
+      'POST',
+      Routes.messages.replaceFirst('{conversationId}', conversation),
+      body: {
+        'clientMsgId': clientId,
+        'kind': 'text',
+        'body': {'text': question},
+      },
+    );
+    await waitForDispatchIdle(host);
+  }
   Future<List<Map<String, Object?>>> sync(String id) async =>
       ((await ok(
                 'GET',
@@ -598,7 +603,7 @@ Future<void> main(List<String> args) async {
   final payload = jsonDecode(utf8.decode(base64Decode(req['body'] as String))) as Map;
   final turns = payload['messages'] as List;
   File('${File.fromUri(Platform.script).parent.path}/worker_seen.json').writeAsStringSync(jsonEncode(turns));
-  if (req['method'] != 'POST' || payload['model'] != 'fixture-model' || payload['max_tokens'] != 512 || payload['stream'] != false) {
+  if (req['method'] != 'POST' || payload['model'] != 'fixture-model' || payload['max_tokens'] != 512 || payload['stream'] is! bool) {
     stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
   }
   var text = 'ordinary';

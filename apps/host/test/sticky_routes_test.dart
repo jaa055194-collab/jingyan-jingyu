@@ -21,6 +21,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 class _FastHasher extends PasswordHasher {
   @override
   Future<String> hashAsync(String password) async => 'test:$password';
@@ -278,6 +280,7 @@ void main() {
 
       final sent = await expectOk(await send('sticky-http-end-to-end-1'));
       expect(sent['duplicate'], isFalse);
+      await waitForDispatchIdle(host);
       final sourceRows = await db.query(
         'SELECT * FROM owner_ai_direct_sources',
       );

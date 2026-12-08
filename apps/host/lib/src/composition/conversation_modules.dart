@@ -1,6 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../brain/owner_ai_direct_incoming.dart';
+import '../messages/accepted_message_dispatcher.dart';
 import '../messages/attachments.dart';
 import '../messages/attachments_module.dart';
 import '../messages/blind_index.dart';
@@ -240,6 +241,14 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     clock: clock,
   );
   final journeys = WorldJourneyService(presence: presence, clock: clock);
+  // Latency P0: run post-ACK indexing and the accepted-message fanout from a
+  // durable host-local queue instead of inside the send response.
+  final acceptedDispatch = AcceptedMessageDispatcher(
+    database: storage.database,
+    clock: clock,
+    messages: messages,
+    blindIndex: blindIndex,
+  );
   final messagesModule = MessagesModule(
     store: messages,
     appendIncoming: ownerIncoming.append,
@@ -252,6 +261,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     favorites: favorites,
     attachments: attachments,
     flash: flashPhotos,
+    acceptedDispatch: acceptedDispatch,
     clock: clock,
   );
   final imageDelivery = GeneratedImageDeliveryService(

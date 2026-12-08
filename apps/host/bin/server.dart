@@ -60,5 +60,10 @@ Future<void> main() async {
     ProcessSignal.sigterm.watch().listen((_) => shutdown());
   }
 
-  await serve(server, host.pipeline, voiceStreams: host.voiceStreams);
+  await serve(
+    server,
+    host.pipeline,
+    voiceStreams: host.voiceStreams,
+    streams: host.streams,
+  );
 }

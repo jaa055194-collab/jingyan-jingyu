@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../message_event_publisher.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -48,6 +49,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.replyDecision,
     this.mergeWaiter,
     this.promptAssembler = const PersonaPromptAssembler(),
+    this.publisher,
   });
 
   final Database database;
@@ -92,6 +94,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// 模式下替换 system；legacy 路径继续使用构造时注入的 system 文本。
   final PersonaPromptAssembler promptAssembler;
 
+  /// Optional real-time sink for the streamed preview and the canonical AI row.
+  /// Null keeps the legacy buffered reply path and publishes nothing.
+  final MessageEventPublisher? publisher;
+
   static const _rules = RulesS1Responder();
 
   /// A rendered domain card above this size is skipped rather than risk the
@@ -106,6 +112,49 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   @override
   Future<void> onAccepted(StoredMessage incoming) async {
     OwnerReplyAttemptClaim? claim;
+    // Per-invocation preview state. The observer instance is shared, so these
+    // must never live on the instance.
+    MessageEventPublisher? previewPublisher;
+    String? previewConversationId;
+    String? previewRequestId;
+    String? previewSenderId;
+    var previewStarted = false;
+    StoredMessage? appendedMessage;
+    void previewChunk(String delta) {
+      final sink = previewPublisher;
+      if (sink == null || delta.isEmpty) return;
+      previewStarted = true;
+      try {
+        sink.publishAiReplyDelta(
+          conversationId: previewConversationId!,
+          requestId: previewRequestId!,
+          senderId: previewSenderId!,
+          delta: delta,
+          done: false,
+        );
+      } catch (_) {
+        // The preview is cosmetic; it can never fail a reply.
+      }
+    }
+
+    void endPreview({String? errorCode}) {
+      final sink = previewPublisher;
+      if (sink == null || !previewStarted) return;
+      previewStarted = false;
+      try {
+        sink.publishAiReplyDelta(
+          conversationId: previewConversationId!,
+          requestId: previewRequestId!,
+          senderId: previewSenderId!,
+          delta: '',
+          done: true,
+          errorCode: errorCode,
+        );
+      } catch (_) {
+        // Cosmetic only.
+      }
+    }
+
     try {
       // v2.1 连发合并等待：leader 收齐一批后处理一次；跟随消息已并入批，
       // 内容不丢，也不会重复生成回复。
@@ -174,6 +223,13 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       final text = source.text;
       final curated = source.curated;
       final meme = source.meme;
+      final sink = publisher;
+      if (sink != null) {
+        previewPublisher = sink;
+        previewConversationId = grant.conversationId;
+        previewRequestId = claim!.requestId;
+        previewSenderId = grant.aiAccountId;
+      }
       // v2.1 §4：always=每句都回；judge=按条子回/不回；不回必留可见记录。
       // 预判失败/超时/空/坏 JSON 都当作“无条子”，fail-open 直接回。
       ReplyDecision? decision;
@@ -384,23 +440,46 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           String systemText,
           String? slip,
           bool includePersona,
-        ) => chat!.chat(
-          ownerId: grant.ownerAccountId,
-          ai: AiId.parse(grant.aiProfileId),
-          conversationId: grant.conversationId,
-          requestId: claim!.requestId,
-          system: systemText,
-          input: source.inputText,
-          expectedProviderId: resolvedBinding.providerId,
-          expectedModel: resolvedBinding.model,
-          maxTokens: maxTokens,
-          preferenceChoices: use?.choices,
-          memoryNotes: notes?.notes,
-          autoMemoryEntries: semantic?.entries ?? auto?.entries,
-          predictionSlip: slip,
-          includeStoredPersona: includePersona,
-          dispatchAdmission: needsAdmission ? admission : null,
-        );
+        ) {
+          final port = chat!;
+          if (publisher == null) {
+            return port.chat(
+              ownerId: grant.ownerAccountId,
+              ai: AiId.parse(grant.aiProfileId),
+              conversationId: grant.conversationId,
+              requestId: claim!.requestId,
+              system: systemText,
+              input: source.inputText,
+              expectedProviderId: resolvedBinding.providerId,
+              expectedModel: resolvedBinding.model,
+              maxTokens: maxTokens,
+              preferenceChoices: use?.choices,
+              memoryNotes: notes?.notes,
+              autoMemoryEntries: semantic?.entries ?? auto?.entries,
+              predictionSlip: slip,
+              includeStoredPersona: includePersona,
+              dispatchAdmission: needsAdmission ? admission : null,
+            );
+          }
+          return port.streamChat(
+            ownerId: grant.ownerAccountId,
+            ai: AiId.parse(grant.aiProfileId),
+            conversationId: grant.conversationId,
+            requestId: claim!.requestId,
+            system: systemText,
+            input: source.inputText,
+            expectedProviderId: resolvedBinding.providerId,
+            expectedModel: resolvedBinding.model,
+            maxTokens: maxTokens,
+            preferenceChoices: use?.choices,
+            memoryNotes: notes?.notes,
+            autoMemoryEntries: semantic?.entries ?? auto?.entries,
+            predictionSlip: slip,
+            includeStoredPersona: includePersona,
+            dispatchAdmission: needsAdmission ? admission : null,
+            onDelta: previewChunk,
+          );
+        }
         if (domain.unfamiliar) {
           // A known-but-packless domain answers honestly without a model call;
           // no token is spent and no fabricated facts are produced.
@@ -428,6 +507,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           }
           if (result.isErr) {
             // Runtime owns settlement/unknown usage; do not modify its ledger.
+            endPreview(errorCode: result.failureOrNull!.code.name);
             await _terminal(
               claim!,
               OwnerReplyAttemptStatus.failed,
@@ -490,6 +570,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         );
         // Returning Err would commit preceding writes/sequence allocation.
         if (appended.isErr) throw const _Rollback();
+        appendedMessage = appended.value.message;
         final decisions = replyDecision;
         if (decisions != null) {
           // A reply resets the consecutive-skip streak, so "连续 3 条被略过"
@@ -509,8 +590,21 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           reply: appended.value.message.messageId,
         );
       });
+      final replied = appendedMessage;
+      if (replied != null) {
+        // Publish the canonical row before ending the preview so the client can
+        // swap draft -> canonical without a visible gap. Both calls are
+        // best-effort and never change the stored reply.
+        try {
+          publisher?.publishMessageEvent(replied.toPayload());
+        } catch (_) {}
+        endPreview();
+      } else {
+        endPreview(errorCode: 'conflict');
+      }
     } catch (_) {
       // No source/provider-error prose is logged or stored in safe status.
+      endPreview(errorCode: 'internal');
       if (claim != null) {
         try {
           await _terminal(

@@ -285,6 +285,28 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     }
   }
 
+  /// Recovery-only lookup by the canonical send idempotency key.
+  ///
+  /// Used by the durable dispatch queue to promote an intent whose HTTP request
+  /// crashed between append and promotion. Authorization belongs to the caller.
+  Future<Result<StoredMessage>> readByClientMsgId({
+    required String conversationId,
+    required String senderId,
+    required String clientMsgId,
+  }) async {
+    final rows = await _database.query(
+      '''
+SELECT * FROM messages
+WHERE conversation_id = ? AND sender_id = ? AND client_msg_id = ?
+''',
+      [conversationId, senderId, clientMsgId],
+    );
+    if (rows.isEmpty) {
+      return err(FailureCode.notFound, 'message not found');
+    }
+    return _read(rows.single);
+  }
+
   @override
   Future<Result<SyncPage>> since({
     required String conversationId,

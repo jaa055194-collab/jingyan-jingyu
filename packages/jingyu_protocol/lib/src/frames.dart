@@ -24,7 +24,13 @@ enum FrameType {
   ack('message.ack'),
   syncRequest('sync.request'),
   syncChunk('sync.chunk'),
-  error('error');
+  error('error'),
+
+  /// AI 回复增量（宿主 → 客户端）。
+  ///
+  /// 仅追加的帧类型：`protocolVersion` 不变；不认识它的旧客户端解析失败后
+  /// 按"未知帧"忽略即可。
+  aiReplyDelta('ai.reply.delta');
 
   const FrameType(this.wire);
 
@@ -332,6 +338,68 @@ class ErrorFrame extends Frame {
   Map<String, Object?> payload() => {
         'code': code,
         if (requestId != null) 'requestId': requestId,
+      };
+}
+
+/// `ai.reply.delta` 单帧增量文本上限（UTF-16 码元）。
+///
+/// 宿主按模型分片转发，超过上限的增量必须拆帧；解码端一律拒绝超限帧，
+/// 不做截断（截断会静默丢正文）。
+const int maxAiReplyDeltaLength = 32768;
+
+/// `ai.reply.delta` 的 `requestId` 上限（UTF-16 码元）。
+const int maxAiReplyRequestIdLength = 128;
+
+/// `ai.reply.delta` 的 `errorCode` 上限（UTF-16 码元）。
+const int maxAiReplyErrorCodeLength = 64;
+
+/// 宿主下发的 AI 回复增量（仅追加帧类型）。
+///
+/// 语义：
+/// * `requestId` 标识一次回复尝试；同一 `requestId` 的增量按序拼接成完整回复；
+/// * `done: false` 是增量片；`done: true` 是终止帧，`delta` 为空串，可带
+///   `errorCode` 表示该次回复失败（客户端据此渲染失败态）；
+/// * `senderId` 是产生回复的账号（AI 账号），与消息事件的 `senderId` 同义；
+/// * 帧 `id` 由发送方自定，宿主用 `requestId`。
+class AiReplyDeltaFrame extends Frame {
+  const AiReplyDeltaFrame({
+    required super.id,
+    required super.at,
+    required this.conversationId,
+    required this.requestId,
+    required this.senderId,
+    required this.delta,
+    required this.done,
+    this.errorCode,
+  });
+
+  final String conversationId;
+
+  /// 一次回复尝试的标识；增量按它聚合。
+  final String requestId;
+
+  final String senderId;
+
+  /// 本帧增量文本；终止帧为空串。
+  final String delta;
+
+  /// 是否为终止帧。
+  final bool done;
+
+  /// 终止帧可带的错误码；成功终止时为 null。
+  final String? errorCode;
+
+  @override
+  FrameType get type => FrameType.aiReplyDelta;
+
+  @override
+  Map<String, Object?> payload() => {
+        'conversationId': conversationId,
+        'requestId': requestId,
+        'senderId': senderId,
+        'delta': delta,
+        'done': done,
+        if (errorCode != null) 'errorCode': errorCode,
       };
 }
 
