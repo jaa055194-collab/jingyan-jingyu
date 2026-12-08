@@ -4618,6 +4618,85 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       });
 
   @override
+  Future<String?> openDirectConversation(String accountId) async {
+    if (!authenticated ||
+        _sessionRejected ||
+        connection == null ||
+        locked ||
+        !_online ||
+        _switching) {
+      throw const DirectChatOpenException('请先解锁并连接宿主，私聊需要在线完成');
+    }
+    final generation = _generation;
+    final sessionConnection = connection!;
+    // Finish any already-running list refresh before publishing the new
+    // direct row, mirroring createGroup: the append must not land in a list
+    // snapshot that is about to be replaced.
+    await _refreshWork;
+    bool stale() =>
+        !_current(generation) ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !authenticated ||
+        !identical(connection, sessionConnection);
+    if (stale()) return null;
+    final Map<String, Object?> row;
+    try {
+      row = await sessionConnection.request(
+        'POST',
+        Routes.directConversations,
+        body: {'accountId': accountId},
+        retryAuthentication: false,
+      );
+    } on HostRequestException catch (error) {
+      // A logout, lock or account switch during the request makes the outcome
+      // irrelevant to this session; stay silent like the other stale guards.
+      if (stale()) return null;
+      throw switch (error.failure.code) {
+        FailureCode.unauthenticated ||
+        FailureCode.forbidden => const DirectChatOpenException(
+          '未认证或无权限与该好友私聊；不会自动重试',
+        ),
+        FailureCode.invalidArgument ||
+        FailureCode.notFound ||
+        FailureCode.conflict => const DirectChatOpenException(
+          '宿主未受理此私聊；请确认对方仍是好友后重试',
+        ),
+        _ => const DirectChatOpenException('私聊打开结果未确认；请刷新会话后重试'),
+      };
+    } on FormatException {
+      if (stale()) return null;
+      throw const DirectChatOpenException('私聊打开响应无效；请刷新会话后重试');
+    } catch (_) {
+      if (stale()) return null;
+      throw const DirectChatOpenException('私聊打开结果未确认；请刷新会话后重试');
+    }
+    if (stale()) return null;
+    if (row['id'] is! String ||
+        (row['id'] as String).isEmpty ||
+        row['kind'] != 'direct') {
+      throw const DirectChatOpenException('私聊打开响应无效；请刷新会话后重试');
+    }
+    final mapped = mapConversations(groups: null, directs: [row]);
+    if (mapped.length != 1) {
+      throw const DirectChatOpenException('私聊打开响应无效；请刷新会话后重试');
+    }
+    final conversation = mapped.single;
+    // The host is authoritative for the open; an already-known conversation
+    // keeps its existing row instead of being appended twice.
+    if (_conversations.any((known) => known.id == conversation.id)) {
+      return conversation.id;
+    }
+    _conversations = [
+      ..._conversations,
+      conversation,
+    ]..sort((left, right) => left.title.compareTo(right.title));
+    notifyListeners();
+    return conversation.id;
+  }
+
+  @override
   Future<void> selectConversation(String id) async {
     if (_selected != id) {
       _discardVoice();

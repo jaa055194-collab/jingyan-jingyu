@@ -293,6 +293,51 @@ class _ShellHomeState extends State<_ShellHome> {
     }
   }
 
+  /// Opens (or creates) the direct chat with a friend picked on the contacts
+  /// tab, then reuses the same selection/navigation as the conversation list:
+  /// select the conversation and switch to the chat destination. Returns the
+  /// conversation id so the page can tell success from a stale attempt; the
+  /// runtime's readable failures propagate to the page's own reporting.
+  Future<String?> openFriendDirectChat(String accountId) async {
+    final model = widget.model;
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    if (!mounted ||
+        owner == null ||
+        session == null ||
+        !model.authenticated ||
+        model.locked ||
+        !model.online) {
+      return null;
+    }
+    final id = await model.openDirectConversation(accountId);
+    if (id == null) return null;
+    // The conversation must still belong to the session that opened it before
+    // the shell leaves the contacts tab.
+    if (!mounted ||
+        !identical(widget.model, model) ||
+        model.connectedAccountId != owner ||
+        model.ownAiSessionContext != session ||
+        !model.authenticated ||
+        model.locked) {
+      return null;
+    }
+    await model.selectConversation(id);
+    if (mounted &&
+        identical(widget.model, model) &&
+        model.connectedAccountId == owner &&
+        model.ownAiSessionContext == session &&
+        model.selectedConversationId == id) {
+      setState(() {
+        destination = 0;
+        settings = false;
+        mobileChat = true;
+        _chatOpenRevision++;
+      });
+    }
+    return id;
+  }
+
   /// Opens the personal page (avatar, local name and signature) as a normal
   /// route above the shell, from the title-bar avatar or the settings card.
   void openProfile() {
@@ -594,6 +639,12 @@ class _ShellHomeState extends State<_ShellHome> {
       requestContext: requestContext,
       requestChanges: Listenable.merge([model, navigation]),
       navigationGeneration: () => navigation.generation,
+      // The direct-chat open goes through the runtime itself (one transport,
+      // generation-guarded); the page reports its readable failures.
+      openDirectChat:
+          model.authenticated && !model.locked && model.online
+          ? openFriendDirectChat
+          : null,
     );
   }
 
