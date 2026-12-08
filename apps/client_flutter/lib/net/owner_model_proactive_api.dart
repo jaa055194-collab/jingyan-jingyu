@@ -586,11 +586,25 @@ class OwnerModelProactiveApi {
         },
         retryAuthentication: false,
       );
-      final next = OwnerModelProactiveSettings.fromJson(aiId, data);
-      if (next.revision <= current.revision) {
+      // The revert receipt is a history-style record with only the schedule
+      // fields (host owner_model_proactive.dart:633-644); the full settings
+      // view with the eligibility gates comes from a fresh GET. Parsing the
+      // receipt as the settings DTO would fail on every successful revert.
+      if (data['revision'] is! int ||
+          (data['revision'] as int) != current.revision + 1) {
         return const ProactiveUnavailable(ProactiveProblem.unknown);
       }
-      return ProactiveSettingsReverted(next);
+      final fresh = await readSettings(aiId);
+      return switch (fresh) {
+        ProactiveSettingsLoaded(:final state) when state.revision >= current.revision + 1 =>
+          ProactiveSettingsReverted(state),
+        ProactiveSettingsLoaded() =>
+          const ProactiveUnavailable(ProactiveProblem.unknown),
+        ProactiveUnavailable(:final problem) when problem == ProactiveProblem.refused =>
+          const ProactiveUnavailable(ProactiveProblem.unknown),
+        ProactiveUnavailable() => fresh,
+        _ => const ProactiveUnavailable(ProactiveProblem.unknown),
+      };
     } on HostRequestException catch (error) {
       return ProactiveUnavailable(_problem(error, writing: true));
     } on FormatException {

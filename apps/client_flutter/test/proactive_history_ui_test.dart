@@ -182,8 +182,8 @@ void main() {
     expect(find.text('确认改回版本 1？'), findsOneWidget);
     expect(host.writes.where((write) => write.$1 == 'POST'), isEmpty);
     await _tap(t, 'owner-model-proactive-revert-confirm');
-    final revert = host.writes.last;
-    expect(revert.$1, 'POST');
+    // The revert POST is followed by a fresh settings GET; find the write.
+    final revert = host.writes.where((write) => write.$1 == 'POST').last;
     expect(revert.$2, _revertPath);
     expect(revert.$3, {'targetRevision': 1, 'expectedRevision': 3});
     expect(find.textContaining('已改回版本 1'), findsOneWidget);

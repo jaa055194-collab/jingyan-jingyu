@@ -78,6 +78,10 @@ class _FakeConnection extends HostConnection {
 
   final calls = <(String method, String path, Map<String, Object?>? body)>[];
   Map<String, Object?> response = settingsJson();
+
+  /// Queued responses, consumed in order before falling back to [response].
+  /// Lets one test script a write receipt followed by a fresh read.
+  final responses = <Map<String, Object?>>[];
   int status = 200;
 
   Never _throwHttp(int code) => throw HostRequestException(
@@ -106,6 +110,7 @@ class _FakeConnection extends HostConnection {
     calls.add((method, path, body));
     expect(retryAuthentication, isFalse);
     if (status != 200) _throwHttp(status);
+    if (responses.isNotEmpty) return responses.removeAt(0);
     return response;
   }
 }
@@ -208,14 +213,31 @@ void main() {
     }
   });
 
-  test('revert sends target and expected revisions then returns new state',
+  test('revert validates the receipt then returns the fresh settings',
       () async {
-    host.response = settingsJson(
-      revision: 5,
-      actor: 'owner',
-      changedAt: '2026-11-30T03:00:00.000Z',
-      reason: '一键改回',
-    );
+    // The host revert receipt is a history-style record with only the
+    // schedule fields; the full view comes from the follow-up GET.
+    host.responses
+      ..add({
+        'revision': 5,
+        'localMinute': 540,
+        'offsetMinutes': null,
+        'quietStartMinute': 1380,
+        'quietEndMinute': 480,
+        'intervalMinutes': 1440,
+        'dailyLimit': 3,
+        'actor': 'owner',
+        'changedAt': '2026-11-30T03:00:00.000Z',
+        'reason': '一键改回',
+      })
+      ..add(
+        settingsJson(
+          revision: 5,
+          actor: 'owner',
+          changedAt: '2026-11-30T03:00:00.000Z',
+          reason: '一键改回',
+        ),
+      );
     final current = OwnerModelProactiveSettings.fromJson(
       _ai,
       settingsJson(revision: 4),
@@ -223,12 +245,15 @@ void main() {
     final result = await api.revert(_ai, current: current, targetRevision: 2);
     expect(result, isA<ProactiveSettingsReverted>());
     expect((result as ProactiveSettingsReverted).state.revision, 5);
-    expect(host.calls.single.$1, 'POST');
-    expect(host.calls.single.$2, _revertPath);
-    expect(host.calls.single.$3, {
+    expect(host.calls, hasLength(2));
+    expect(host.calls[0].$1, 'POST');
+    expect(host.calls[0].$2, _revertPath);
+    expect(host.calls[0].$3, {
       'targetRevision': 2,
       'expectedRevision': 4,
     });
+    expect(host.calls[1].$1, 'GET');
+    expect(host.calls[1].$2, _settingsPath);
   });
 
   test('revert preflight and conflict mapping', () async {
