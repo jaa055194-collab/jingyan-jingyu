@@ -146,6 +146,14 @@
 - 上游：<https://github.com/flutter/flutter/blob/master/packages/flutter/test/services/fake_platform_views.dart>
 - 改编位置：`apps/client_flutter/test/live2d_native_fake.dart`，仅为测试代码，不进安装包。文件头保留原版权与许可声明。
 
+### Kurolace Memory Models（随宿主内置，不联网下载）
+
+- 实现：`apps/host/lib/src/ai/memory/kurolace_{assets,runtime,tokenizer}.dart` 的 Dart ONNX 封装与 BERT WordPiece 分词；推理由 `onnxruntime_core` + `onnxruntime_binaries` 在宿主进程内完成，模型文件随 `apps/host/assets/kurolace/` 分发。
+- 模型：`kurolace-embed-small-zh-v1.1`（512d 粗排，`model_quantized.onnx` 23,991,106 字节，SHA-256 `68e29cf60aadf478ef8fd4479d53e050149614ecce6db5aeca2363a7b8bc5c3f`）；`kurolace-reranker-tiny-zh-v1`（精排，`model_quantized.onnx` 24,271,371 字节，SHA-256 `cfb9a598cdf921019b8a49457b40d8f67b8ab46ec2ff7fa2bbc874c0ef2e9961`）。两份 `vocab.txt` 均为 109,540 字节，SHA-256 `45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c`。
+- 代码/文档许可证：Apache-2.0（Copyright (c) 2026 Kurolace contributors）；全文随模型放在 `apps/host/assets/kurolace/licenses/Kurolace-Apache-2.0.txt`。上游：<https://github.com/bxybfy-hash/kurolace-memory-models>；权重镜像来源：<https://huggingface.co/kurolace/kurolace-embed-small-zh-v1.1>、<https://huggingface.co/kurolace/kurolace-reranker-tiny-zh-v1>。
+- 权重附加限制：上游 README 明确模型权重仅供学习、研究与个人项目交流；商业部署前须自行核验其上游公开数据集（PsyQA/SoulChat/NaturalConv/LCQMC/LCCC 等）的许可。本项目按所有者确认的非商业个人项目范围内置；如用途变化，须先重新核验并取得相应许可。
+- 隐私：只在用户显式开启该 AI 的“Kurolace 语义检索”开关后才加载模型；仅对已获授权、active 的本人私聊 T0/T1 记忆做排序，不写入模型文件、不下载、不记录正文或向量；失败自动回退最新优先。
+
 ## 说明
 
 - Dart 包与 Android 依赖均以依赖方式使用，未修改其源代码；PurismCore 运行时原样分发，未作修改。

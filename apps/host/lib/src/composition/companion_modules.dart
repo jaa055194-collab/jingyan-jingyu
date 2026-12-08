@@ -6,12 +6,16 @@ import '../ai/companion/companion_module.dart';
 import '../ai/companion/diary.dart';
 import '../ai/companion/image_approval.dart';
 import '../ai/companion/proposal_inbox.dart';
+import '../ai/memory/kurolace_assets.dart';
+import '../ai/memory/kurolace_runtime.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_auto_memory_module.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_memory_notes_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
+import '../brain/semantic_memory.dart';
+import '../brain/semantic_memory_module.dart';
 import '../creative/sticky/sticky_module.dart';
 import '../creative/sticky/sticky_observer.dart';
 import '../creative/sticky/sticky_service.dart';
@@ -33,10 +37,12 @@ typedef CompanionComposition = ({
   OwnerReplyPreferences preferences,
   OwnerMemoryNotes memoryNotes,
   OwnerAutoMemory autoMemory,
+  OwnerSemanticMemory semanticMemory,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
   OwnerAutoMemoryModule ownerAutoMemoryModule,
+  OwnerSemanticMemoryModule ownerSemanticMemoryModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -61,6 +67,16 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
+  );
+  final kurolaceRoot = resolveKurolaceAssetRoot();
+  final semanticMemory = OwnerSemanticMemory(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    ranker: KurolaceRuntime(
+      embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
+      rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
+    ).rank,
   );
   final aboutMeService = AboutMeService(
     database: storage.database,
@@ -149,6 +165,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     preferences: ownerReplyPreferences,
     memoryNotes: ownerMemoryNotes,
     autoMemory: ownerAutoMemory,
+    semanticMemory: semanticMemory,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -160,6 +177,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerAutoMemoryModule: OwnerAutoMemoryModule(
       ownerAutoMemory,
+      inputs.auth.authenticate,
+    ),
+    ownerSemanticMemoryModule: OwnerSemanticMemoryModule(
+      semanticMemory,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(

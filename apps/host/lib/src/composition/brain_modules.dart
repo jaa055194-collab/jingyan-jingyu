@@ -15,6 +15,7 @@ import '../brain/owner_ai_reply_status_module.dart';
 import '../brain/owner_direct_admission.dart';
 import '../brain/owner_reply_liveness.dart';
 import '../brain/owner_s1_dispatch.dart';
+import '../brain/semantic_memory.dart';
 import '../creative/sticky/sticky_observer.dart';
 import '../messages/accepted_message_fanout.dart';
 import '../messages/blind_index.dart';
@@ -40,6 +41,7 @@ typedef BrainInputs = ({
   OwnerReplyPreferences preferences,
   OwnerMemoryNotes memoryNotes,
   OwnerAutoMemory autoMemory,
+  OwnerSemanticMemory? semanticMemory,
   StickyNoteObserver stickyObserver,
 });
 
@@ -99,6 +101,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     preferences: inputs.preferences,
     memoryNotes: inputs.memoryNotes,
     autoMemory: inputs.autoMemory,
+    semanticMemory: inputs.semanticMemory,
     liveness: brainLiveness,
     replyDecision: replyDecision,
     chat: inputs.statelessChat,

@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Bundled third-party model terms
+
+`apps/host/assets/kurolace/` bundles the Kurolace Memory Models. Their upstream
+weight terms limit use to study, research and personal projects; commercial
+deployment requires independently verifying the upstream dataset licenses. This
+notice is separate from, and does not change, the MIT grant above. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for hashes and license texts.
