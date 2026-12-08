@@ -39,6 +39,24 @@ Map<String, Object?> _summary({
   if (withReport) 'report': _report(),
 };
 
+Map<String, Object?> _authorization({
+  String aiId = 'ai-profile',
+  List<Object?> scopes = const ['moments', 'privateChat'],
+  bool radioEnabled = true,
+  String displayName = '小鲸',
+}) => {
+  'aiId': aiId,
+  'displayName': displayName,
+  'scopes': scopes,
+  'radioEnabled': radioEnabled,
+};
+
+Map<String, Object?> _authorizationState({
+  String aiId = 'ai-profile',
+  List<Object?> scopes = const ['moments', 'privateChat'],
+  bool radioEnabled = true,
+}) => {'aiId': aiId, 'scopes': scopes, 'radioEnabled': radioEnabled};
+
 Map<String, Object?> _episode() => {
   'aiId': 'ai-profile',
   'dateKey': '2026-11-16',
@@ -148,6 +166,167 @@ void main() {
       await expectLater(api.listReports(), throwsFormatException);
     });
   }
+
+  test(
+    'authorization list uses exact GET and parses owner-scoped states',
+    () async {
+      final requests = await serveOnce({
+        'authorizations': [_authorization()],
+      });
+      final targets = await api.listAuthorizations();
+      expect(requests.single.$1, 'GET');
+      expect(requests.single.$2, '/api/v1/creative/authorizations');
+      expect(requests.single.$3, 'Bearer fixture-token');
+      expect(requests.single.$4, isEmpty);
+      expect(targets, hasLength(1));
+      expect(targets.single.aiId, 'ai-profile');
+      expect(targets.single.displayName, '小鲸');
+      expect(targets.single.state.scopes, {'moments', 'privateChat'});
+      expect(targets.single.state.radioEnabled, isTrue);
+    },
+  );
+
+  test('authorization state read uses exact encoded GET path', () async {
+    final requests = await serveOnce(_authorizationState());
+    final state = await api.readAuthorization('ai-profile');
+    expect(requests.single.$1, 'GET');
+    expect(requests.single.$2, '/api/v1/creative/authorizations/ai-profile');
+    expect(requests.single.$3, 'Bearer fixture-token');
+    expect(requests.single.$4, isEmpty);
+    expect(state.aiId, 'ai-profile');
+    expect(state.scopes, {'moments', 'privateChat'});
+    expect(state.radioEnabled, isTrue);
+  });
+
+  test(
+    'authorization write sends exact PUT body and verifies the echo',
+    () async {
+      final requests = await serveOnce(
+        _authorizationState(
+          scopes: const ['groupChat', 'privateChat'],
+          radioEnabled: false,
+        ),
+      );
+      final state = await api.setAuthorization(
+        'ai-profile',
+        scopes: const {'privateChat', 'groupChat'},
+        radioEnabled: false,
+      );
+      expect(requests.single.$1, 'PUT');
+      expect(requests.single.$2, '/api/v1/creative/authorizations/ai-profile');
+      expect(requests.single.$3, 'Bearer fixture-token');
+      expect(jsonDecode(requests.single.$4), {
+        'scopes': ['groupChat', 'privateChat'],
+        'radioEnabled': false,
+      });
+      expect(state.scopes, {'privateChat', 'groupChat'});
+      expect(state.radioEnabled, isFalse);
+    },
+  );
+
+  test('invalid authorization input never issues HTTP', () async {
+    var count = 0;
+    server.listen((request) async {
+      count++;
+      await request.drain<void>();
+      request.response.statusCode = 500;
+      await request.response.close();
+    });
+    for (final aiId in ['', 'bad/id', 'x' * 65]) {
+      await expectLater(
+        api.readAuthorization(aiId),
+        throwsA(
+          predicate(
+            (error) =>
+                error is FormatException &&
+                error.source == null &&
+                !error.toString().contains('bad/id'),
+          ),
+        ),
+      );
+    }
+    for (final scopes in [
+      <String>{'allMessages'},
+      <String>{'privateChat', 'privateChat '},
+      <String>{'privateChat', 'groupChat', 'moments', 'extra'},
+    ]) {
+      await expectLater(
+        api.setAuthorization('ai-profile', scopes: scopes, radioEnabled: false),
+        throwsFormatException,
+      );
+    }
+    expect(count, 0);
+  });
+
+  test(
+    'malformed authorization responses fail safely without payload',
+    () async {
+      final malformed = <Object?>[
+        {},
+        {'authorizations': 'nope'},
+        {
+          'authorizations': [
+            {..._authorization(), 'extra': _secret},
+          ],
+        },
+        {
+          'authorizations': [
+            {..._authorization(), 'aiId': 'bad/id'},
+          ],
+        },
+        {
+          'authorizations': [
+            {..._authorization(), 'displayName': '   '},
+          ],
+        },
+        {
+          'authorizations': [
+            {
+              ..._authorization(),
+              'scopes': ['allMessages'],
+            },
+          ],
+        },
+        {
+          'authorizations': [
+            {
+              ..._authorization(),
+              'scopes': ['privateChat', 'privateChat'],
+            },
+          ],
+        },
+        {
+          'authorizations': [
+            {..._authorization(), 'radioEnabled': 'yes'},
+          ],
+        },
+        {
+          'authorizations': [_authorization(), _authorization()],
+        },
+      ];
+      var index = 0;
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.write(jsonEncode(malformed[index++]));
+        await request.response.close();
+      });
+      for (var i = 0; i < malformed.length; i++) {
+        await expectLater(
+          api.listAuthorizations(),
+          throwsA(
+            predicate(
+              (error) =>
+                  error is FormatException &&
+                  error.source == null &&
+                  !error.toString().contains(_secret),
+            ),
+          ),
+          reason: 'payload $i',
+        );
+      }
+      expect(index, malformed.length);
+    },
+  );
 
   test(
     'getReport uses exact encoded path and parses full annual report',

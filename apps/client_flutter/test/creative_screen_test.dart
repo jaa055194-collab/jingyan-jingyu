@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:client_flutter/features/creative/creative_screen.dart';
 import 'package:client_flutter/net/creative_api.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 CreativeReportSummary _summary({
@@ -43,6 +45,27 @@ CreativeReport _report({
   milestones: kind == 'annual' ? const ['2026-08-15 一起看海'] : [],
   busiestDay: kind == 'annual' ? '2026-08-15' : null,
   sourceScopes: empty ? [] : const ['privateChat', 'moments'],
+);
+
+CreativeAuthorizationState _authState({
+  String aiId = 'ai-profile',
+  Set<String> scopes = const {'privateChat', 'moments'},
+  bool radioEnabled = true,
+}) => CreativeAuthorizationState(
+  aiId: aiId,
+  scopes: scopes,
+  radioEnabled: radioEnabled,
+);
+
+CreativeAuthorizationTarget _authTarget({
+  String aiId = 'ai-profile',
+  String displayName = '小鲸',
+  Set<String> scopes = const {'privateChat', 'moments'},
+  bool radioEnabled = true,
+}) => CreativeAuthorizationTarget(
+  aiId: aiId,
+  displayName: displayName,
+  state: _authState(aiId: aiId, scopes: scopes, radioEnabled: radioEnabled),
 );
 
 CreativeRadioEpisode _episode({
@@ -281,6 +304,290 @@ void main() {
     expect(find.byKey(const Key('creative-empty-radio')), findsOneWidget);
     expect(find.textContaining('创作内容需要接入宿主连接后显示'), findsNothing);
     expect(find.byKey(const Key('creative-retry')), findsNothing);
+  });
+
+  testWidgets(
+    'authorization section shows each owned AI and its host current state',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 960));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CreativeScreen(
+            loadReports: () async => [],
+            loadRadio: () async => [],
+            loadAuthorizationTargets: () async => [
+              _authTarget(),
+              _authTarget(
+                aiId: 'ai-second',
+                displayName: '小狐',
+                scopes: const {},
+                radioEnabled: false,
+              ),
+            ],
+            readAuthorization: (_) async => throw StateError('not read'),
+            saveAuthorization: (
+              aiId, {
+              required scopes,
+              required radioEnabled,
+            }) async => throw StateError('not saved'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('周报统计授权'), findsOneWidget);
+      expect(find.text('小鲸'), findsOneWidget);
+      expect(find.text('小狐'), findsOneWidget);
+      expect(find.text('宿主当前：已授权私聊、朋友圈 · 电台已授权'), findsOneWidget);
+      expect(find.text('宿主当前：未授权统计范围 · 电台未授权'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(
+                const Key('creative-auth-scope-privateChat-ai-profile'),
+              ),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(const Key('creative-auth-scope-groupChat-ai-profile')),
+            )
+            .selected,
+        isFalse,
+      );
+      expect(find.textContaining('宿主不支持'), findsNothing);
+      expect(find.text('还没有可授权的 AI 档案。'), findsNothing);
+    },
+  );
+
+  testWidgets('authorization controls fit 375 px with 2x text', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: CreativeScreen(
+              loadReports: () async => [],
+              loadRadio: () async => [],
+              loadAuthorizationTargets: () async => [
+                _authTarget(
+                  displayName: '很长的小鲸伙伴名字',
+                  scopes: const {'privateChat', 'groupChat', 'moments'},
+                ),
+              ],
+              readAuthorization: (_) async => throw StateError('not read'),
+              saveAuthorization: (
+                aiId, {
+                required scopes,
+                required radioEnabled,
+              }) async => throw StateError('not saved'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('周报统计授权'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(
+      find.byKey(const Key('creative-auth-save-ai-profile')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('深夜电台授权'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('grant and revoke save exact scopes then reread host state', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final writes = <(Set<String>, bool)>[];
+    var reads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CreativeScreen(
+          loadReports: () async => [],
+          loadRadio: () async => [],
+          loadAuthorizationTargets: () async => [
+            _authTarget(scopes: const {'privateChat'}, radioEnabled: false),
+          ],
+          saveAuthorization:
+              (aiId, {required scopes, required radioEnabled}) async {
+                writes.add((scopes, radioEnabled));
+                return _authState(
+                  aiId: aiId,
+                  scopes: scopes,
+                  radioEnabled: radioEnabled,
+                );
+              },
+          readAuthorization: (aiId) async {
+            reads++;
+            final last = writes.last;
+            return _authState(
+              aiId: aiId,
+              scopes: last.$1,
+              radioEnabled: last.$2,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const Key('creative-auth-scope-groupChat-ai-profile')),
+    );
+    await tester.tap(find.byKey(const Key('creative-auth-radio-ai-profile')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('creative-auth-save-ai-profile')),
+    );
+    await tester.tap(find.byKey(const Key('creative-auth-save-ai-profile')));
+    await tester.pumpAndSettle();
+    expect(writes.single.$1, {'privateChat', 'groupChat'});
+    expect(writes.single.$2, isTrue);
+    expect(reads, 1);
+    expect(find.text('宿主当前：已授权私聊、群聊 · 电台已授权'), findsOneWidget);
+    expect(find.text('授权已保存。'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('creative-auth-scope-privateChat-ai-profile')),
+    );
+    await tester.tap(
+      find.byKey(const Key('creative-auth-scope-groupChat-ai-profile')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('creative-auth-save-ai-profile')));
+    await tester.pumpAndSettle();
+    expect(writes.last.$1, isEmpty);
+    expect(writes.last.$2, isTrue);
+    expect(find.text('宿主当前：未授权统计范围 · 电台已授权'), findsOneWidget);
+  });
+
+  testWidgets('readback mismatch is disclosed and host state wins', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CreativeScreen(
+          loadReports: () async => [],
+          loadRadio: () async => [],
+          loadAuthorizationTargets: () async => [
+            _authTarget(scopes: const {}, radioEnabled: false),
+          ],
+          saveAuthorization:
+              (aiId, {required scopes, required radioEnabled}) async =>
+                  _authState(
+                    aiId: aiId,
+                    scopes: const {'privateChat'},
+                    radioEnabled: false,
+                  ),
+          readAuthorization: (aiId) async =>
+              _authState(aiId: aiId, scopes: const {}, radioEnabled: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('creative-auth-scope-privateChat-ai-profile')),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('creative-auth-save-ai-profile')),
+    );
+    await tester.tap(find.byKey(const Key('creative-auth-save-ai-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('宿主已保存的授权与提交不一致，已显示当前实际状态。'), findsOneWidget);
+    expect(find.text('宿主当前：未授权统计范围 · 电台未授权'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('creative-auth-scope-privateChat-ai-profile')),
+          )
+          .selected,
+      isFalse,
+    );
+  });
+
+  testWidgets('failed save keeps the draft and names the conflict', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CreativeScreen(
+          loadReports: () async => [],
+          loadRadio: () async => [],
+          loadAuthorizationTargets: () async => [
+            _authTarget(scopes: const {}, radioEnabled: false),
+          ],
+          saveAuthorization:
+              (aiId, {required scopes, required radioEnabled}) async =>
+                  throw const HostRequestException(
+                    Failure(FailureCode.conflict, 'changed'),
+                  ),
+          readAuthorization: (_) async => throw StateError('not read'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('creative-auth-scope-privateChat-ai-profile')),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('creative-auth-save-ai-profile')),
+    );
+    await tester.tap(find.byKey(const Key('creative-auth-save-ai-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('授权状态已变化，请刷新后再试。'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilterChip>(
+            find.byKey(const Key('creative-auth-scope-privateChat-ai-profile')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(find.text('宿主当前：未授权统计范围 · 电台未授权'), findsOneWidget);
+  });
+
+  testWidgets('authorization load failure is honest and has no fake controls', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CreativeScreen(
+          loadReports: () async => [],
+          loadRadio: () async => [],
+          loadAuthorizationTargets: () async =>
+              throw StateError('PRIVATE-AUTH-UPSTREAM'),
+          readAuthorization: (_) async => throw StateError('not read'),
+          saveAuthorization: (
+            aiId, {
+            required scopes,
+            required radioEnabled,
+          }) async => throw StateError('not saved'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('creative-authorization-failed')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('PRIVATE-AUTH-UPSTREAM'), findsNothing);
+    expect(find.byType(SwitchListTile), findsNothing);
   });
 
   testWidgets(

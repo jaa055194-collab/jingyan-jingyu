@@ -29,24 +29,33 @@ class _CannedConnection extends HostConnection {
   }) async {
     expect(method, 'GET');
     expect(body, isNull);
-    expect(path, anyOf('/api/v1/creative/reports', '/api/v1/creative/radio'));
+    expect(
+      path,
+      anyOf(
+        '/api/v1/creative/reports',
+        '/api/v1/creative/radio',
+        '/api/v1/creative/authorizations',
+      ),
+    );
     paths.add(path);
     if (path == '/api/v1/creative/reports') await waitForReports;
-    return path == '/api/v1/creative/reports'
-        ? {
-            'reports': [
-              {
-                'aiId': 'ai-profile',
-                'kind': 'weekly',
-                'periodKey': '2026-11-15',
-                'status': 'generated',
-                'report': _report(),
-              },
-            ],
-          }
-        : {
-            'episodes': [_episode()],
-          };
+    return switch (path) {
+      '/api/v1/creative/reports' => {
+        'reports': [
+          {
+            'aiId': 'ai-profile',
+            'kind': 'weekly',
+            'periodKey': '2026-11-15',
+            'status': 'generated',
+            'report': _report(),
+          },
+        ],
+      },
+      '/api/v1/creative/radio' => {
+        'episodes': [_episode()],
+      },
+      _ => {'authorizations': <Object?>[]},
+    };
   }
 }
 
@@ -222,6 +231,7 @@ void main() {
         expect(find.text('这一周我们聊了很多。'), findsOneWidget);
         expect(connection.paths, [
           '/api/v1/creative/reports',
+          '/api/v1/creative/authorizations',
           '/api/v1/creative/radio',
         ]);
         expect(tester.takeException(), isNull);
@@ -257,7 +267,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('这一周我们聊了很多。'), findsNothing);
         expect(find.text('周报 · 2026-11-15'), findsNothing);
-        expect(connection.paths, hasLength(2), reason: 'no implicit reload');
+        expect(connection.paths, hasLength(3), reason: 'no implicit reload');
       },
     );
   }
@@ -278,13 +288,19 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(entry);
         await tester.pump();
-        expect(connection.paths, ['/api/v1/creative/reports']);
+        expect(connection.paths, [
+          '/api/v1/creative/reports',
+          '/api/v1/creative/authorizations',
+        ]);
         model.interrupt(interruption);
         await tester.pump();
         gate.complete();
         await tester.pumpAndSettle();
         expect(find.text('周报 · 2026-11-15'), findsNothing);
-        expect(connection.paths, ['/api/v1/creative/reports']);
+        expect(connection.paths, [
+          '/api/v1/creative/reports',
+          '/api/v1/creative/authorizations',
+        ]);
         expect(tester.takeException(), isNull);
       },
     );
