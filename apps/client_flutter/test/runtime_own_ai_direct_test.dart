@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:client_flutter/app/android_private_ai_chat_port.dart';
 import 'package:client_flutter/app/android_private_ai_route.dart';
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
@@ -218,6 +219,119 @@ Future<void> _set(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+
+  Future<void> serveReadiness(
+    _ConsentFixture f,
+    HttpRequest request, {
+    required String baseUrl,
+    required bool binding,
+  }) async {
+    final native = f.native;
+    final profile = Routes.aiProfile.replaceFirst('{aiId}', 'profile-distinct');
+    if (request.uri.path == profile) {
+      return native.reply(request, {
+        'profileId': 'profile-distinct',
+        'accountId': 'ai-account',
+        'ownerAccountId': 'alice',
+      });
+    }
+    if (request.uri.path ==
+        Routes.aiBindings.replaceFirst('{aiId}', 'profile-distinct')) {
+      request.response.statusCode = 200;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode([
+          if (binding)
+            {
+              'owner_id': 'alice',
+              'ai_profile_id': 'profile-distinct',
+              'capability': 'chat',
+              'provider_id': 'provider-bound',
+              'model': 'host/chat-v1',
+            },
+        ]),
+      );
+      await request.response.close();
+      return;
+    }
+    if (request.uri.path ==
+        Routes.modelProvider.replaceFirst('{providerId}', 'provider-bound')) {
+      return native.reply(request, {
+        'id': 'provider-bound',
+        'name': '宿主供应商',
+        'base_url': baseUrl,
+        'key_mask': '****abcd',
+        'enabled': true,
+        'capabilities': ['chat'],
+        'kind': 'cloud',
+      });
+    }
+    return f.serve(request);
+  }
+
+  test('host chat config echoes the bound provider', () async {
+    final f = await _ConsentFixture.create();
+    final runtime = await f.runtime();
+    try {
+      f.native.serve = (request) => serveReadiness(
+        f,
+        request,
+        baseUrl: 'https://model.example.test/v1',
+        binding: true,
+      );
+      final secure = await runtime.readOwnAiHostChatConfig('ai-account');
+      expect(secure.status, PrivateAiHostChatStatus.configured);
+      expect(secure.providerName, '宿主供应商');
+      expect(secure.model, 'host/chat-v1');
+      expect(secure.baseUrl, 'https://model.example.test/v1');
+      expect(
+        secure.phoneEndpoint,
+        'https://model.example.test/v1/chat/completions',
+      );
+      expect(secure.phoneDirectHint, isNull);
+    } finally {
+      await f.dispose(runtime);
+    }
+  });
+
+  test('host chat config flags an http provider address', () async {
+    final f = await _ConsentFixture.create();
+    final runtime = await f.runtime();
+    try {
+      f.native.serve = (request) => serveReadiness(
+        f,
+        request,
+        baseUrl: 'http://host.example.test/v1',
+        binding: true,
+      );
+      final insecure = await runtime.readOwnAiHostChatConfig('ai-account');
+      expect(insecure.status, PrivateAiHostChatStatus.configured);
+      expect(insecure.baseUrl, 'http://host.example.test/v1');
+      expect(insecure.phoneEndpoint, isNull);
+      expect(insecure.phoneDirectHint, '宿主地址为 http，手机直连需 https，请手动填写');
+    } finally {
+      await f.dispose(runtime);
+    }
+  });
+
+  test('host chat config reports a missing chat binding', () async {
+    final f = await _ConsentFixture.create();
+    final runtime = await f.runtime();
+    try {
+      f.native.serve = (request) => serveReadiness(
+        f,
+        request,
+        baseUrl: 'https://model.example.test/v1',
+        binding: false,
+      );
+      final config = await runtime.readOwnAiHostChatConfig('ai-account');
+      expect(config.status, PrivateAiHostChatStatus.notConfigured);
+      expect(config.notice, contains('绑定聊天模型'));
+      expect(config.phoneDirectHint, isNull);
+    } finally {
+      await f.dispose(runtime);
+    }
+  });
 
   test(
     'shortcut rejects host-revoked consent even if history is visible',
@@ -1001,12 +1115,11 @@ void main() {
         runtime = await f.runtime();
         originalContext = runtime.ownAiDirectContext!;
         if (const bool.fromEnvironment('CAPTURE_PRIVATE_AI_SESSION')) {
-          await (FontLoader('Microsoft YaHei')
-                ..addFont(
-                  File(
-                    r'C:\Windows\Fonts\msyh.ttc',
-                  ).readAsBytes().then((bytes) => ByteData.sublistView(bytes)),
-                ))
+          await (FontLoader('Microsoft YaHei')..addFont(
+                File(r'C:\Windows\Fonts\msyh.ttc')
+                    .readAsBytes()
+                    .then((bytes) => ByteData.sublistView(bytes)),
+              ))
               .load();
         }
         await tester.pumpWidget(

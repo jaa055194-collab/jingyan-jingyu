@@ -27,6 +27,7 @@ import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/profile/profile_preferences.dart';
 import '../features/world/world_offline.dart';
 import '../net/account_auth.dart';
+import '../net/android_private_model_api.dart';
 import '../net/attachment_api.dart';
 import '../net/attachment_send_flow.dart';
 import '../net/attachment_upload_api.dart';
@@ -43,12 +44,14 @@ import '../net/moments_api.dart';
 import '../net/mood_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
+import '../net/owner_ai_readiness_api.dart';
 import '../net/scheduled_messages_scope.dart';
 import '../net/sticky_api.dart';
 import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
 import '../net/world_api.dart';
 import '../platform/native_platform.dart';
+import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
 import 'shell_view_model.dart';
 
@@ -280,6 +283,142 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       !authenticated || locked || _switching || _disposed
       ? const ShellOwnAiDirectState()
       : _ownAiDirect[aiAccountId] ?? const ShellOwnAiDirectState();
+
+  /// Read-only provider/model inspection for the offline direct-chat settings.
+  ///
+  /// This uses the same canonical profile identity and readiness endpoints as
+  /// the private AI route, but performs no consent or model write. Provider
+  /// credentials never leave the host; only the display name, model id and the
+  /// stored base URL are projected, plus whether that URL is a complete HTTPS
+  /// `/chat/completions` endpoint this phone can dial. Every failure returns
+  /// user-readable copy instead of an empty panel.
+  @override
+  Future<PrivateAiHostChatConfig> readOwnAiHostChatConfig(
+    String aiAccountId,
+  ) async {
+    final session = connection;
+    final owner = connectedAccountId;
+    if (!authenticated || locked || _switching || _disposed) {
+      return const PrivateAiHostChatConfig.unavailable(
+        '宿主未连接或应用已锁定，无法读取宿主模型配置。',
+      );
+    }
+    if (!_online) {
+      return const PrivateAiHostChatConfig.unavailable('宿主离线，无法读取宿主模型配置。');
+    }
+    if (session == null || owner == null || !_activeOwnAi(aiAccountId)) {
+      return const PrivateAiHostChatConfig.unavailable(
+        '该 AI 不在当前账号名下或已停用，无法读取宿主模型配置。',
+      );
+    }
+    final generation = _generation;
+    bool current() =>
+        _current(generation) &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_disposed &&
+        identical(connection, session) &&
+        connectedAccountId == owner &&
+        _activeOwnAi(aiAccountId);
+    try {
+      final identity = await OwnerAiDirectApi(session).registerOrResolve(
+        aiAccountId,
+        expectedOwnerAccountId: owner,
+        retryAuthentication: false,
+      );
+      if (!current()) {
+        return const PrivateAiHostChatConfig.unavailable(
+          '会话已变更，请重新打开私聊后再读取宿主模型配置。',
+        );
+      }
+      final readiness = OwnerAiReadinessApi(session);
+      final bindings = await readiness.readBindings(
+        identity,
+        retryAuthentication: false,
+      );
+      if (!current()) {
+        return const PrivateAiHostChatConfig.unavailable(
+          '会话已变更，请重新打开私聊后再读取宿主模型配置。',
+        );
+      }
+      if (bindings.status == ConfigurationReadStatus.unconfigured) {
+        return const PrivateAiHostChatConfig.notConfigured('宿主尚未为该 AI 绑定聊天模型。');
+      }
+      if (bindings.status != ConfigurationReadStatus.configurationPresent) {
+        return _hostChatConfigFailure(bindings.status, '聊天模型绑定');
+      }
+      final binding = bindings.value
+          ?.where((row) => row.capability == 'chat')
+          .firstOrNull;
+      if (binding == null) {
+        return const PrivateAiHostChatConfig.notConfigured('宿主尚未为该 AI 绑定聊天模型。');
+      }
+      final provider = await readiness.readProvider(
+        identity,
+        binding.providerId,
+        retryAuthentication: false,
+      );
+      if (!current()) {
+        return const PrivateAiHostChatConfig.unavailable(
+          '会话已变更，请重新打开私聊后再读取宿主模型配置。',
+        );
+      }
+      if (provider.status != ConfigurationReadStatus.configurationPresent ||
+          provider.value == null) {
+        return _hostChatConfigFailure(provider.status, '聊天模型 Provider');
+      }
+      final metadata = provider.value!;
+      if (!metadata.enabled) {
+        return PrivateAiHostChatConfig.notConfigured(
+          '宿主聊天模型 Provider「${metadata.name}」已停用，请先在宿主启用。',
+        );
+      }
+      return PrivateAiHostChatConfig(
+        status: PrivateAiHostChatStatus.configured,
+        providerName: metadata.name,
+        model: binding.model,
+        baseUrl: metadata.baseUrl,
+        phoneEndpoint: _phoneChatEndpoint(metadata.baseUrl),
+      );
+    } catch (_) {
+      return const PrivateAiHostChatConfig.unavailable(
+        '读取宿主模型配置失败，请检查宿主连接后重试。',
+      );
+    }
+  }
+
+  static PrivateAiHostChatConfig _hostChatConfigFailure(
+    ConfigurationReadStatus status,
+    String subject,
+  ) => switch (status) {
+    ConfigurationReadStatus.unconfigured =>
+      PrivateAiHostChatConfig.notConfigured('宿主尚未配置$subject。'),
+    ConfigurationReadStatus.personaMissing ||
+    ConfigurationReadStatus.ownershipUnknown =>
+      PrivateAiHostChatConfig.unavailable('尚未确认该 AI 的宿主档案归属，无法读取$subject。'),
+    ConfigurationReadStatus.denied => PrivateAiHostChatConfig.unavailable(
+      '宿主拒绝了$subject读取，请检查登录与权限。',
+    ),
+    ConfigurationReadStatus.configurationPresent =>
+      PrivateAiHostChatConfig.unavailable('$subject读取结果无效，请稍后重试。'),
+    ConfigurationReadStatus.unknown => PrivateAiHostChatConfig.unavailable(
+      '读取$subject失败，未能确认原因；请检查宿主连接后重试。',
+    ),
+  };
+
+  static String? _phoneChatEndpoint(String baseUrl) {
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isEmpty) return null;
+    final candidate = trimmed.endsWith('/chat/completions')
+        ? trimmed
+        : '$trimmed/chat/completions';
+    try {
+      return AndroidPrivateModelApi.parseEndpoint(candidate).toString();
+    } on FormatException {
+      return null;
+    }
+  }
 
   @override
   Object? get ownAiSessionContext => authenticated ? _generation : null;
@@ -4664,10 +4803,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // irrelevant to this session; stay silent like the other stale guards.
       if (stale()) return null;
       throw switch (error.failure.code) {
-        FailureCode.unauthenticated ||
-        FailureCode.forbidden => const DirectChatOpenException(
-          '未认证或无权限与该好友私聊；不会自动重试',
-        ),
+        FailureCode.unauthenticated || FailureCode.forbidden =>
+          const DirectChatOpenException('未认证或无权限与该好友私聊；不会自动重试'),
         FailureCode.invalidArgument ||
         FailureCode.notFound ||
         FailureCode.conflict => const DirectChatOpenException(
@@ -4698,10 +4835,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (_conversations.any((known) => known.id == conversation.id)) {
       return conversation.id;
     }
-    _conversations = [
-      ..._conversations,
-      conversation,
-    ]..sort((left, right) => left.title.compareTo(right.title));
+    _conversations = [..._conversations, conversation]
+      ..sort((left, right) => left.title.compareTo(right.title));
     notifyListeners();
     return conversation.id;
   }

@@ -160,6 +160,7 @@ Future<void> _open(
 Future<void> _tap(WidgetTester tester, String key) async {
   final button = find.byKey(Key(key));
   await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
   await tester.tap(button);
   await tester.pumpAndSettle();
 }
@@ -173,6 +174,7 @@ void main() {
     expect(find.text('我的 AI'), findsOneWidget);
     final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
     await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
 
@@ -232,6 +234,7 @@ void main() {
       await _open(tester, runtime, TargetPlatform.android);
       final entry = find.byKey(const Key('android-ai-open-config-ai-b'));
       await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
       // Invalidate after render, before a queued tap can use the old row.
       runtime.interaction = Object();
       await tester.tap(entry);

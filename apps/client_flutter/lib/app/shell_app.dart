@@ -13,6 +13,7 @@ import '../net/host_connection.dart';
 import '../net/moments_api.dart';
 import '../net/notification_api.dart';
 import 'runtime.dart';
+import 'android_private_ai_route.dart';
 import 'shell_view_model.dart';
 import 'voice_media.dart';
 import 'module_catalog.dart';
@@ -422,6 +423,33 @@ class _ShellHomeState extends State<_ShellHome> {
     );
   }
 
+  /// Opens the Android local-direct chat for [ai]. This is the explicit offline
+  /// mode path: it never writes owner-direct consent and never changes the
+  /// canonical host conversation.
+  void openLocalPrivateChat(ShellOwnedAi ai) {
+    final model = widget.model;
+    if (model is! ClientRuntime ||
+        !mounted ||
+        !model.authenticated ||
+        model.locked ||
+        !model.ownAiAccounts.any(
+          (row) => row.accountId == ai.accountId && !row.disabled,
+        )) {
+      return;
+    }
+    final interaction = model.ownAiDirectContext;
+    if (interaction == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AndroidPrivateAiRoute(
+          runtime: model,
+          ai: ai,
+          interaction: interaction,
+        ),
+      ),
+    );
+  }
+
   /// The chat-page Live2D avatar card, only where the Live2D view is hosted.
   Widget? _chatAvatar({required bool active}) =>
       defaultTargetPlatform == TargetPlatform.android
@@ -452,6 +480,7 @@ class _ShellHomeState extends State<_ShellHome> {
     return AiHubScreen(
       model: widget.model,
       onOpenOwnAiChat: openOwnAiChat,
+      onOpenLocalPrivateChat: openLocalPrivateChat,
       checkingOwnAiAccount: _openingOwnAiAccount,
       avatarRevision: _avatarRevision,
       onOpenWorld: () => setState(() {
@@ -641,8 +670,7 @@ class _ShellHomeState extends State<_ShellHome> {
       navigationGeneration: () => navigation.generation,
       // The direct-chat open goes through the runtime itself (one transport,
       // generation-guarded); the page reports its readable failures.
-      openDirectChat:
-          model.authenticated && !model.locked && model.online
+      openDirectChat: model.authenticated && !model.locked && model.online
           ? openFriendDirectChat
           : null,
     );
