@@ -40,6 +40,25 @@ Map<String, Object?> momentJson({
   'generatedLabel': generatedLabel,
 };
 
+/// A pre-AC-12 host response: no attachment id and no generated-image markers.
+Map<String, Object?> legacyMomentJson({
+  String id = 'moment-1',
+  int seq = 1,
+  String text = '今天的晚霞很好看',
+}) => {
+  'id': id,
+  'authorId': 'owner',
+  'authorName': '小鲸',
+  'visibility': 'friends',
+  'text': text,
+  'topics': const ['旅行'],
+  'seq': seq,
+  'createdAt': '2026-11-20T08:00:00.000Z',
+  'likeCount': 0,
+  'commentCount': 0,
+  'likedByMe': false,
+};
+
 Map<String, Object?> commentJson({
   String id = 'comment-1',
   String momentId = 'moment-1',
@@ -262,6 +281,74 @@ void main() {
       'visibility': 'all',
       'topics': ['旅行', '晚霞'],
     });
+  });
+
+  test('list decodes a pre-AC-12 host feed without generated metadata', () async {
+    // Older hosts return only the base moment fields; the feed must still render
+    // instead of failing the whole page as "动态响应无效或过大".
+    respond({
+      'moments': [legacyMomentJson(), legacyMomentJson(id: 'moment-2', seq: 2)],
+      'hasMore': false,
+      'nextAfterSeq': 2,
+    });
+    final feed = await api.list();
+    expect(feed.moments, hasLength(2));
+    final moment = feed.moments.first;
+    expect(moment.id, 'moment-1');
+    expect(moment.text, '今天的晚霞很好看');
+    expect(moment.topics, ['旅行']);
+    expect(moment.generated, isFalse);
+    expect(moment.attachmentId, isNull);
+    expect(moment.generatedLabel, isNull);
+    expect(feed.nextAfterSeq, 2);
+  });
+
+  test('list accepts attachment metadata without generated markers', () async {
+    // Intermediate hosts may know about attachments but not generated images.
+    final row = legacyMomentJson()..['attachmentId'] = 'attachment-1';
+    respond({
+      'moments': [row],
+      'hasMore': false,
+      'nextAfterSeq': 1,
+    });
+    final moment = (await api.list()).moments.single;
+    expect(moment.attachmentId, 'attachment-1');
+    expect(moment.generated, isFalse);
+    expect(moment.generatedLabel, isNull);
+  });
+
+  test('create decodes a pre-AC-12 host receipt', () async {
+    respond(legacyMomentJson(seq: 2, text: '新动态'));
+    final moment = await api.create(
+      text: '新动态',
+      visibility: MomentVisibility.all,
+      topics: ['旅行'],
+    );
+    expect(moment.seq, 2);
+    expect(moment.text, '新动态');
+    expect(moment.generated, isFalse);
+    expect(moment.attachmentId, isNull);
+    expect(requests.single.$1, 'POST');
+    expect(jsonDecode(requests.single.$4), {
+      'text': '新动态',
+      'visibility': 'all',
+      'topics': ['旅行'],
+    });
+  });
+
+  test('generated metadata is still validated when present', () async {
+    // A host that does emit the new markers must keep the provenance invariants:
+    // generated rows need both an attachment and a label.
+    respond({
+      'moments': [
+        legacyMomentJson()
+          ..['generated'] = true
+          ..['attachmentId'] = 'attachment-1',
+      ],
+      'hasMore': false,
+      'nextAfterSeq': null,
+    });
+    await expectLater(api.list(), throwsFormatException);
   });
 
   test(

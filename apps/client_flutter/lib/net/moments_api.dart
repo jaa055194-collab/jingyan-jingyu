@@ -30,7 +30,8 @@ enum MomentVisibility {
 }
 
 /// 服务端返回的一条动态。严格解析：字段集合、类型、上下界全部校验，
-/// 任何缺失/多余字段都按无效响应拒绝，不猜测也不做部分解析。
+/// 缺失必填字段或出现未知字段都按无效响应拒绝，不猜测也不做部分解析。
+/// 唯一的例外是后加的附件/生成图元数据（见 [Moment.fromJson]）。
 class Moment {
   const Moment({
     required this.id,
@@ -70,7 +71,13 @@ class Moment {
 
   factory Moment.fromJson(Object? value) {
     final map = _object(value);
-    _exact(map, const {
+    // Pre-AC-12 hosts return only the base moment fields: attachment metadata and
+    // the generated-image markers were added later. Those three keys are optional
+    // metadata, so an older host's response decodes as an ordinary text moment
+    // (generated=false, no attachment, no generated label) instead of failing the
+    // whole feed or publish receipt. Every other field stays required, unknown
+    // keys are still rejected, and present values are still fully validated.
+    const requiredKeys = {
       'id',
       'authorId',
       'authorName',
@@ -82,17 +89,21 @@ class Moment {
       'likeCount',
       'commentCount',
       'likedByMe',
-      'attachmentId',
-      'generated',
-      'generatedLabel',
-    });
+    };
+    const optionalKeys = {'attachmentId', 'generated', 'generatedLabel'};
+    if (!requiredKeys.every(map.containsKey) ||
+        map.keys.any(
+          (key) => !requiredKeys.contains(key) && !optionalKeys.contains(key),
+        )) {
+      throw const FormatException();
+    }
     final text = _string(map['text']);
     final visibility = MomentVisibility.tryParse(_string(map['visibility']));
     final topics = _topics(map['topics']);
     final createdAt = _utc(map['createdAt']);
     final likedByMe = map['likedByMe'];
     final attachmentId = map['attachmentId'];
-    final generated = map['generated'];
+    final generated = map['generated'] ?? false;
     final generatedLabel = map['generatedLabel'];
     if (text.trim().isEmpty ||
         text.length > maxTextLength ||
