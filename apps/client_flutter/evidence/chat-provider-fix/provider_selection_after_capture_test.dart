@@ -53,6 +53,13 @@ class _Writer implements AiConfigWriter {
   }) async {}
 
   @override
+  Future<void> setChatFastBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) async {}
+
+  @override
   Future<void> setImageBinding(
     String aiProfileId, {
     required String providerId,

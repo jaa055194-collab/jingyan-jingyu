@@ -188,6 +188,13 @@ class _RecordingWriter implements AiConfigWriter {
   }) => throw UnimplementedError();
 
   @override
+  Future<void> setChatFastBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) => throw UnimplementedError();
+
+  @override
   Future<void> setImageBinding(
     String aiProfileId, {
     required String providerId,
@@ -304,6 +311,6 @@ void main() {
     await tester.pumpAndSettle();
     await capture('section');
 
-        expect(find.byKey(const Key('image-chat-unprompted')), findsOneWidget);
+    expect(find.byKey(const Key('image-chat-unprompted')), findsOneWidget);
   });
 }

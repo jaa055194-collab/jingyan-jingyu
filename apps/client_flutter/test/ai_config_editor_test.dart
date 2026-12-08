@@ -91,6 +91,16 @@ class _FakeWriter implements AiConfigWriter {
   }
 
   @override
+  Future<void> setChatFastBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) async {
+    calls.add('setChatFastBinding');
+    last = {'profile': aiProfileId, 'providerId': providerId, 'model': model};
+  }
+
+  @override
   Future<void> setImageBinding(
     String aiProfileId, {
     required String providerId,

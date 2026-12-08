@@ -188,6 +188,13 @@ class _RecordingWriter implements AiConfigWriter {
   }) => throw UnimplementedError();
 
   @override
+  Future<void> setChatFastBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) => throw UnimplementedError();
+
+  @override
   Future<void> setImageBinding(
     String aiProfileId, {
     required String providerId,
@@ -328,9 +335,9 @@ void main() {
     expect(host.imageBindingProviderId, 'image-provider');
     expect(host.imageBindingModel, 'doubao-seedream-4-0');
     expect(
-      tester.widget<SwitchListTile>(
-        find.byKey(const Key('image-enabled')),
-      ).onChanged,
+      tester
+          .widget<SwitchListTile>(find.byKey(const Key('image-enabled')))
+          .onChanged,
       isNotNull,
     );
   });

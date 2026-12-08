@@ -289,6 +289,44 @@ void main() {
     expect(requests, isEmpty);
   });
 
+  test('chatFast binding uses the exact capability route and rejects bad model input', () async {
+    responseJson = {
+      'owner_id': 'owner',
+      'ai_profile_id': 'profile',
+      'capability': 'chatFast',
+      'provider_id': 'fast-provider',
+      'model': 'fast-model-x',
+    };
+    await api.setChatFastBinding(
+      'profile',
+      providerId: 'fast-provider',
+      model: 'fast-model-x',
+    );
+    final request = requests.single;
+    expect(request.$1, 'PUT');
+    expect(
+      request.$2,
+      Routes.aiBinding
+          .replaceFirst('{aiId}', 'profile')
+          .replaceFirst('{capability}', 'chatFast'),
+    );
+    expect(request.$3, {
+      'providerId': 'fast-provider',
+      'model': 'fast-model-x',
+    });
+
+    requests.clear();
+    await expectLater(
+      api.setChatFastBinding(
+        'profile',
+        providerId: 'fast-provider',
+        model: ' bad model ',
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(requests, isEmpty);
+  });
+
   test(
     'imageGen binding and budget use exact paths and validated bodies',
     () async {

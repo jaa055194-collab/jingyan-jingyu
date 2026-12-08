@@ -86,8 +86,8 @@ class ProviderConfigView {
 }
 
 /// Write-side contract for the AI run-config hub. Read-only readiness metadata
-/// is separate ([OwnerAiReadinessApi]); this interface only performs the four
-/// explicit configuration writes and never surfaces secrets.
+/// is separate ([OwnerAiReadinessApi]); this interface only performs explicit
+/// configuration writes and never surfaces secrets.
 abstract interface class AiConfigWriter {
   Future<ProviderConfigView> createProvider({
     required String name,
@@ -123,6 +123,12 @@ abstract interface class AiConfigWriter {
   });
 
   Future<void> setChatBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  });
+
+  Future<void> setChatFastBinding(
     String aiProfileId, {
     required String providerId,
     required String model,
@@ -412,6 +418,40 @@ class AiConfigWriteApi implements AiConfigWriter {
     if (json.length != fields.length ||
         json.keys.any((key) => !fields.contains(key)) ||
         json['capability'] != 'chat' ||
+        json['ai_profile_id'] != aiProfileId ||
+        json['provider_id'] != providerId ||
+        json['model'] != model) {
+      throw const FormatException('绑定响应无效');
+    }
+  });
+
+  @override
+  Future<void> setChatFastBinding(
+    String aiProfileId, {
+    required String providerId,
+    required String model,
+  }) => _guard(() async {
+    AiId.parse(aiProfileId);
+    validateId(providerId, kind: 'provider');
+    _label(model, 'model');
+    final json = await connection.request(
+      'PUT',
+      Routes.aiBinding
+          .replaceFirst('{aiId}', Uri.encodeComponent(aiProfileId))
+          .replaceFirst('{capability}', 'chatFast'),
+      body: {'providerId': providerId, 'model': model},
+      retryAuthentication: retryAuthentication,
+    );
+    const fields = {
+      'owner_id',
+      'ai_profile_id',
+      'capability',
+      'provider_id',
+      'model',
+    };
+    if (json.length != fields.length ||
+        json.keys.any((key) => !fields.contains(key)) ||
+        json['capability'] != 'chatFast' ||
         json['ai_profile_id'] != aiProfileId ||
         json['provider_id'] != providerId ||
         json['model'] != model) {
