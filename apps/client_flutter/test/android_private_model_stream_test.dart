@@ -73,29 +73,28 @@ void main() {
       final transport = _LoopbackTransport(server);
       final api = AndroidPrivateModelApi();
       addTearDown(api.close);
-      expect(
-        await transport.run(() => _stream(api, server).toList()),
-        ['完整'],
-      );
+      expect(await transport.run(() => _stream(api, server).toList()), ['完整']);
     });
 
-    test('a server that ignores stream:true still yields its validated body', () async {
-      final server = await _serve((request) async {
-        await request.drain<void>();
-        request.response.headers.contentType = ContentType.json;
-        request.response.write(
-          '{"choices":[{"message":{"role":"assistant","content":"整段回答"}}]}',
-        );
-        await request.response.close();
-      });
-      final transport = _LoopbackTransport(server);
-      final api = AndroidPrivateModelApi();
-      addTearDown(api.close);
-      expect(
-        await transport.run(() => _stream(api, server).toList()),
-        ['整段回答'],
-      );
-    });
+    test(
+      'a server that ignores stream:true still yields its validated body',
+      () async {
+        final server = await _serve((request) async {
+          await request.drain<void>();
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            '{"choices":[{"message":{"role":"assistant","content":"整段回答"}}]}',
+          );
+          await request.response.close();
+        });
+        final transport = _LoopbackTransport(server);
+        final api = AndroidPrivateModelApi();
+        addTearDown(api.close);
+        expect(await transport.run(() => _stream(api, server).toList()), [
+          '整段回答',
+        ]);
+      },
+    );
 
     test('rejects truncation, blank text, tool calls and credential echoes', () async {
       final server = await _serve((request) async {
@@ -135,7 +134,8 @@ void main() {
       for (final route in ['truncated', 'blank', 'tools', 'echo', 'broken']) {
         await expectLater(
           transport.run(
-            () => _stream(api, server, path: '/$route/chat/completions').toList(),
+            () =>
+                _stream(api, server, path: '/$route/chat/completions').toList(),
           ),
           throwsA(_failure(AndroidPrivateModelFailure.invalidResponse)),
           reason: route,
@@ -143,7 +143,8 @@ void main() {
       }
       await expectLater(
         transport.run(
-          () => _stream(api, server, path: '/limited/chat/completions').toList(),
+          () =>
+              _stream(api, server, path: '/limited/chat/completions').toList(),
         ),
         throwsA(_failure(AndroidPrivateModelFailure.rejected)),
       );
@@ -207,6 +208,35 @@ void main() {
         throwsA(_failure(AndroidPrivateModelFailure.closed)),
       );
     });
+
+    test('6+ 轮历史原样进入流式请求体（传输层不截断）', () async {
+      final bodies = <Map<String, Object?>>[];
+      final server = await _serve((request) async {
+        bodies.add(jsonDecode(await utf8.decoder.bind(request).join()));
+        await _sse(request.response, [
+          'data: {"choices":[{"delta":{"content":"收到"},"finish_reason":"stop"}]}\n\n',
+          'data: [DONE]\n\n',
+        ]);
+      });
+      final transport = _LoopbackTransport(server);
+      final api = AndroidPrivateModelApi();
+      addTearDown(api.close);
+      final history = [
+        for (var turn = 1; turn <= 7; turn++)
+          (user: '问题$turn', assistant: '回答$turn'),
+      ];
+      final deltas = await transport.run(
+        () => _stream(api, server, history: history).toList(),
+      );
+      expect(deltas, ['收到']);
+      final messages = bodies.single['messages'] as List;
+      // system 人格 + 7×2 历史 + 当前用户消息 = 16。
+      expect(messages, hasLength(16));
+      expect(messages[1], {'role': 'user', 'content': '问题1'});
+      expect(messages[2], {'role': 'assistant', 'content': '回答1'});
+      expect(messages[14], {'role': 'assistant', 'content': '回答7'});
+      expect(messages.last, {'role': 'user', 'content': '当前私聊'});
+    });
   });
 }
 
@@ -224,13 +254,16 @@ Stream<String> _stream(
   HttpServer server, {
   String path = '/custom/v1/chat/completions',
   String text = '当前私聊',
+  List<({String user, String assistant})> history = const [
+    (user: '前一轮', assistant: '前一轮回答'),
+  ],
 }) => api.replyStream(
   endpoint: 'https://127.0.0.1:${server.port}$path',
   model: 'local-model',
   apiKey: _key,
   persona: '你是这次选择的人格',
   text: text,
-  history: const [(user: '前一轮', assistant: '前一轮回答')],
+  history: history,
 );
 
 Future<HttpServer> _serve(Future<void> Function(HttpRequest) handler) async {

@@ -85,6 +85,27 @@ class _Chat extends AndroidPrivateAiChatPort {
   final sends = <String>[];
   final syncChoices = <bool>[];
   int syncCalls = 0;
+  int contextTurnsValue = 0;
+  final contextTurnsChoices = <int>[];
+  bool rejectContextTurns = false;
+  @override
+  int get contextTurns => contextTurnsValue;
+  @override
+  String? lastContextNotice;
+  @override
+  Future<bool> setContextTurns(int turns) async {
+    contextTurnsChoices.add(turns);
+    if (rejectContextTurns) {
+      notice = '无法保存上下文轮数设置。';
+      changed();
+      return false;
+    }
+    contextTurnsValue = turns;
+    notice = null;
+    changed();
+    return true;
+  }
+
   bool rejectSave = false;
   Completer<bool>? sendResult;
 
@@ -332,7 +353,7 @@ void main() {
       await _open(tester, chat);
       await _menu(tester, 'model-settings');
       final dialog = find.byType(AlertDialog);
-      for (final disclosure in ['最近最多 5 轮', '不含群聊或与他人的消息', '宿主离线', '仍需网络']) {
+      for (final disclosure in ['上下文轮数', '不含群聊或与他人的消息', '宿主离线', '仍需网络']) {
         expect(
           find.descendant(
             of: dialog,
@@ -341,6 +362,8 @@ void main() {
           findsWidgets,
         );
       }
+      // 旧的固定五轮口径已从所有可见文案中移除。
+      expect(find.textContaining('最近最多 5 轮'), findsNothing);
       await _enter(tester, 'endpoint', _endpoint);
       await _enter(tester, 'model', '实际模型');
       await _enter(tester, 'api-key', _keyDraft);
@@ -867,6 +890,91 @@ void main() {
       expect(dismissed, 1);
       expect(chat.sends, isEmpty);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('上下文轮数设置', () {
+    testWidgets('可保存 0/正整数并拒绝非法输入', (tester) async {
+      final chat = _Chat();
+      await _open(tester, chat);
+      await _menu(tester, 'context-turns');
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.textContaining('0 表示不限制')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.textContaining('协议硬上限 64 轮'),
+        ),
+        findsOneWidget,
+      );
+      // 默认 0（不限制）。
+      expect(_field(tester, 'context-turns-field').controller!.text, '0');
+
+      await _enter(tester, 'context-turns-field', '2');
+      await _tap(tester, 'context-turns-save');
+      expect(chat.contextTurnsChoices, [2]);
+      expect(chat.contextTurns, 2);
+
+      // 重新打开显示已保存值。
+      await _menu(tester, 'context-turns');
+      expect(_field(tester, 'context-turns-field').controller!.text, '2');
+
+      // 非法输入不保存。
+      await _enter(tester, 'context-turns-field', 'abc');
+      await _tap(tester, 'context-turns-save');
+      expect(chat.contextTurnsChoices, [2]);
+      expect(
+        _field(tester, 'context-turns-field').decoration!.errorText,
+        isNotEmpty,
+      );
+      await _enter(tester, 'context-turns-field', '-1');
+      await _tap(tester, 'context-turns-save');
+      expect(chat.contextTurnsChoices, [2]);
+
+      // 0 合法。
+      await _enter(tester, 'context-turns-field', '0');
+      await _tap(tester, 'context-turns-save');
+      expect(chat.contextTurnsChoices, [2, 0]);
+      expect(chat.contextTurns, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('保存失败显示提示且不声称已保存', (tester) async {
+      final chat = _Chat()..rejectContextTurns = true;
+      await _open(tester, chat);
+      await _menu(tester, 'context-turns');
+      await _enter(tester, 'context-turns-field', '5');
+      await _tap(tester, 'context-turns-save');
+      expect(chat.contextTurnsChoices, [5]);
+      expect(chat.contextTurns, 0);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('无法保存上下文轮数设置'),
+        ),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('协议截断提示如实显示在对话页', (tester) async {
+      final chat = _Chat()
+        ..lastContextNotice = '上下文超出模型协议上限：本次发送最近 21 轮（本机保存 24 轮，设定 不限制）。';
+      await _open(tester, chat);
+      expect(
+        find.byKey(const Key('private-ai-context-notice')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('上下文超出模型协议上限'), findsOneWidget);
+    });
+
+    testWidgets('欢迎说明展示当前上下文轮数设定', (tester) async {
+      final chat = _Chat()..contextTurnsValue = 3;
+      await _open(tester, chat);
+      await _menu(tester, 'welcome');
+      expect(find.textContaining('当前上下文轮数：最近 3 轮'), findsOneWidget);
     });
   });
 }

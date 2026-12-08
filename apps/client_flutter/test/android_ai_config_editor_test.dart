@@ -41,6 +41,11 @@ class _Host extends HostConnection {
   _Host() : super(Uri.parse('http://localhost'), 'fixture');
 
   final requests = <(String, String, Map<String, Object?>?, bool)>[];
+  final bindingRows = <Map<String, Object?>>[
+    _binding('chat', 'chat-provider', 'reef/chat/model-v3'),
+    _binding('chatFast', 'fast-provider', 'reef/fast/model-v1'),
+    _binding('imageGen', 'image-provider', 'reef/image/model-v1'),
+  ];
   final bindingReadStarted = Completer<void>();
   Completer<void>? holdBindings;
   Completer<void>? holdPatch;
@@ -123,6 +128,8 @@ class _Host extends HostConnection {
       ('GET', '$_profile/image-generation') => _imageSettings(),
       ('GET', '$_profile/image-generation/friend-grants') => {'grants': []},
       ('PUT', '$_profile/image-generation') => _putImageSettings(body!),
+      ('PUT', '$_profile/bindings/chat') => _putBinding('chat', body!),
+      ('PUT', '$_profile/bindings/chatFast') => _putBinding('chatFast', body!),
       ('GET', '/api/v1/model-providers/chat-provider') =>
         providerUnavailable
             ? _unavailable()
@@ -199,6 +206,18 @@ class _Host extends HostConnection {
     return _imageSettings();
   }
 
+  Map<String, Object?> _putBinding(
+    String capability,
+    Map<String, Object?> body,
+  ) {
+    final provider = body['providerId'] as String;
+    final model = body['model'] as String;
+    bindingRows.removeWhere((row) => row['capability'] == capability);
+    final row = _binding(capability, provider, model);
+    bindingRows.add(row);
+    return row;
+  }
+
   Map<String, Object?> _provider(String id, String cap, String url) => {
     'id': id,
     'name': 'Fixture $id',
@@ -228,14 +247,14 @@ class _Host extends HostConnection {
     }
     if (!bindingReadStarted.isCompleted) bindingReadStarted.complete();
     await holdBindings?.future;
-    return [
-      _binding('chat', 'chat-provider', 'reef/chat/model-v3'),
-      _binding('chatFast', 'fast-provider', 'reef/fast/model-v1'),
-      _binding('imageGen', 'image-provider', 'reef/image/model-v1'),
-    ];
+    return bindingRows;
   }
 
-  Map<String, Object?> _binding(String cap, String provider, String model) => {
+  static Map<String, Object?> _binding(
+    String cap,
+    String provider,
+    String model,
+  ) => {
     'owner_id': 'owner',
     'ai_profile_id': 'profile-selected',
     'capability': cap,
@@ -400,6 +419,56 @@ void main() {
       expect(host.requests.every((r) => !r.$4), isTrue);
     },
   );
+
+  testWidgets('fast and slow brain models are editable from AI settings', (
+    tester,
+  ) async {
+    final host = _Host();
+    await _pump(tester, host);
+    await _tap(tester, 'android-ai-config-read');
+    final models = _key('android-ai-config-models');
+    expect(
+      find.descendant(of: models, matching: find.text('慢脑模型')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: models, matching: find.text('快脑模型')),
+      findsOneWidget,
+    );
+
+    await _tap(tester, 'brain-fast-edit');
+    await _enter(tester, 'brain-binding-provider', 'fast-provider');
+    await _enter(tester, 'brain-binding-model', 'reef/fast/model-v2');
+    await _tap(tester, 'brain-binding-save');
+    final fastRequest = host.requests
+        .where((r) => r.$1 == 'PUT' && r.$2 == '$_profile/bindings/chatFast')
+        .single;
+    expect(fastRequest.$3, {
+      'providerId': 'fast-provider',
+      'model': 'reef/fast/model-v2',
+    });
+    expect(fastRequest.$4, isFalse);
+    expect(
+      find.descendant(of: models, matching: find.text('reef/fast/model-v2')),
+      findsOneWidget,
+    );
+
+    await _tap(tester, 'brain-chat-edit');
+    await _enter(tester, 'brain-binding-provider', 'chat-provider');
+    await _enter(tester, 'brain-binding-model', 'reef/chat/model-v4');
+    await _tap(tester, 'brain-binding-save');
+    final chatRequest = host.requests
+        .where((r) => r.$1 == 'PUT' && r.$2 == '$_profile/bindings/chat')
+        .single;
+    expect(chatRequest.$3, {
+      'providerId': 'chat-provider',
+      'model': 'reef/chat/model-v4',
+    });
+    expect(
+      find.descendant(of: models, matching: find.text('reef/chat/model-v4')),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'image generation settings show binding, hard fields and exact toggle',

@@ -56,22 +56,32 @@ final class OwnerAutoMemoryModule extends HostModule {
     } on FormatException {
       return _invalid();
     }
-    if (kind == 'settingsRead' || kind == 'list') {
+    if (kind == 'settingsRead' || kind == 'list' || kind == 'privateList') {
       final length = request.headers['content-length'];
       if (request.body != null ||
           (length != null && int.tryParse(length) != 0) ||
           request.headers.containsKey('transfer-encoding')) {
         return _invalid();
       }
+      if (kind == 'settingsRead') {
+        return _response(
+          await autoMemory.readSettings(
+            owner: owner,
+            device: current.deviceId,
+            bearer: bearer,
+            ai: ai,
+          ),
+        );
+      }
       return _response(
-        kind == 'settingsRead'
-            ? await autoMemory.readSettings(
+        kind == 'list'
+            ? await autoMemory.listEntries(
                 owner: owner,
                 device: current.deviceId,
                 bearer: bearer,
                 ai: ai,
               )
-            : await autoMemory.listEntries(
+            : await autoMemory.listPrivate(
                 owner: owner,
                 device: current.deviceId,
                 bearer: bearer,
@@ -100,23 +110,60 @@ final class OwnerAutoMemoryModule extends HostModule {
         ),
       );
     }
-    if (kind == 'delete') {
+    if (kind == 'delete' ||
+        kind == 'confirm' ||
+        kind == 'reject' ||
+        kind == 'markPrivate' ||
+        kind == 'privateDelete') {
       final memoryId = request.pathParams['memoryId'];
       if (body.length != 1 ||
           memoryId == null ||
           !_validRevision(body['expectedRevision'])) {
         return _invalid();
       }
-      return _response(
-        await autoMemory.deleteEntry(
+      final revision = body['expectedRevision'] as int;
+      return _response(switch (kind) {
+        'delete' => await autoMemory.deleteEntry(
           owner: owner,
           device: current.deviceId,
           bearer: bearer,
           ai: ai,
           memoryId: memoryId,
-          expectedRevision: body['expectedRevision'] as int,
+          expectedRevision: revision,
         ),
-      );
+        'confirm' => await autoMemory.confirmEntry(
+          owner: owner,
+          device: current.deviceId,
+          bearer: bearer,
+          ai: ai,
+          memoryId: memoryId,
+          expectedRevision: revision,
+        ),
+        'reject' => await autoMemory.rejectEntry(
+          owner: owner,
+          device: current.deviceId,
+          bearer: bearer,
+          ai: ai,
+          memoryId: memoryId,
+          expectedRevision: revision,
+        ),
+        'markPrivate' => await autoMemory.markPrivate(
+          owner: owner,
+          device: current.deviceId,
+          bearer: bearer,
+          ai: ai,
+          memoryId: memoryId,
+          expectedRevision: revision,
+        ),
+        _ => await autoMemory.deletePrivateEntry(
+          owner: owner,
+          device: current.deviceId,
+          bearer: bearer,
+          ai: ai,
+          memoryId: memoryId,
+          expectedRevision: revision,
+        ),
+      });
     }
     if (kind == 'clear') {
       if (body.length != 1 || !_validRevision(body['expectedRevision'])) {
@@ -154,13 +201,30 @@ final class OwnerAutoMemoryModule extends HostModule {
       (r) => _handle(r, kind: 'settingsWrite'),
     );
     router.get(Routes.aiOwnerAutoMemory, (r) => _handle(r, kind: 'list'));
+    router.get(
+      Routes.aiOwnerAutoMemoryPrivate,
+      (r) => _handle(r, kind: 'privateList'),
+    );
+    router.post(
+      Routes.aiOwnerAutoMemoryConfirm,
+      (r) => _handle(r, kind: 'confirm'),
+    );
+    router.post(
+      Routes.aiOwnerAutoMemoryReject,
+      (r) => _handle(r, kind: 'reject'),
+    );
+    router.post(
+      Routes.aiOwnerAutoMemoryMarkPrivate,
+      (r) => _handle(r, kind: 'markPrivate'),
+    );
     router.delete(
       Routes.aiOwnerAutoMemoryEntry,
       (r) => _handle(r, kind: 'delete'),
     );
     router.delete(
-      Routes.aiOwnerAutoMemory,
-      (r) => _handle(r, kind: 'clear'),
+      Routes.aiOwnerAutoMemoryPrivateEntry,
+      (r) => _handle(r, kind: 'privateDelete'),
     );
+    router.delete(Routes.aiOwnerAutoMemory, (r) => _handle(r, kind: 'clear'));
   }
 }

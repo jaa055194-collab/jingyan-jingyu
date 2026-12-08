@@ -127,6 +127,23 @@ void main() {
     expect(fixture.remoteCalls, 0);
     expect(chat.exchanges, isEmpty);
   });
+
+  test('本机模型默认收到超过 5 轮的完整历史', () async {
+    final backend = _FakeLocalBackend(selected: true);
+    final fixture = _Fixture(backend: backend);
+    final chat = fixture.open();
+    addTearDown(chat.dispose);
+    await chat.initialize();
+    await chat.loadHostProfile();
+    for (var turn = 1; turn <= 6; turn++) {
+      expect(await chat.send('local turn $turn'), isTrue);
+    }
+    expect(await chat.send('local turn 7'), isTrue);
+    final history = backend.histories.last;
+    expect(history, hasLength(6));
+    expect(history.first.user, 'local turn 1');
+    expect(history.last.user, 'local turn 6');
+  });
 }
 
 final class _Fixture {
@@ -172,6 +189,7 @@ final class _FakeLocalBackend implements DeviceLocalChatBackend {
   final bool fail;
   var calls = 0;
   var ensureCalls = 0;
+  final histories = <List<({String user, String assistant})>>[];
   Future<void> Function()? onEnsure;
 
   @override
@@ -191,6 +209,7 @@ final class _FakeLocalBackend implements DeviceLocalChatBackend {
   }) async {
     if (!selected) return null;
     calls++;
+    histories.add(history);
     if (fail) throw const LocalModelChatUnavailable();
     return 'local reply';
   }

@@ -7,13 +7,19 @@ import '../plugins/plugin_document.dart';
 
 const _profileDisclosure = '需要连接宿主，未登记时会建立档案；不会开启宿主私聊授权。';
 const _providerDisclosure =
-    '发送时，手机会把当前输入、所选本人 AI 的人格、最近最多 5 轮本机私聊直接发往所填的模型服务，不含群聊或与他人的消息。'
+    '发送时，手机会把当前输入、所选本人 AI 的人格，以及按“上下文轮数”设置选取的本机私聊历史直接发往所填的模型服务，不含群聊或与他人的消息。'
     '宿主离线也能直连；本机不运行大模型，仍需网络访问模型服务。';
 
 String _providerDisclosureFor(AndroidPrivateAiChatPort chat) =>
     chat.localConfigured
-    ? '发送时，当前输入、所选本人 AI 的人格与最近最多 5 轮本机私聊只在手机内置 llama.cpp 中处理，不发送到远程模型服务。'
+    ? '发送时，当前输入、所选本人 AI 的人格与按“上下文轮数”设置选取的本机私聊历史只在手机内置 llama.cpp 中处理，不发送到远程模型服务。'
     : _providerDisclosure;
+
+/// 当前上下文轮数设定的用户可读摘要（与“上下文轮数”设置页一致）。
+String _contextTurnsSummary(AndroidPrivateAiChatPort chat) =>
+    chat.contextTurns == 0
+    ? '不限制（发送本机保存的全部可用历史，仍受模型协议上限约束）'
+    : '最近 ${chat.contextTurns} 轮';
 const _retentionDisclosure =
     '本机总共保留最近 48 轮记录；超出后，较早的仅本机记录会移除，不会移除待同步记录。'
     '待同步满 48 轮会暂停发送，直至完成上传。开启同步即同意上传当前仅本机记录。';
@@ -77,7 +83,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
   );
 }
 
-enum _ChatMenu { welcome, model, streaming, persona, sync }
+enum _ChatMenu { welcome, model, streaming, persona, sync, context }
 
 class _PrivateAiSession extends StatefulWidget {
   const _PrivateAiSession({
@@ -302,6 +308,10 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
               chat: _chat,
               isCurrent: () => _current,
             ),
+            _ChatMenu.context => _ContextTurnsSettings(
+              chat: _chat,
+              isCurrent: () => _current,
+            ),
           };
         },
       ),
@@ -324,6 +334,8 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
           const Text('这是 Android 专属的本人 AI 私聊：只与你自己已登记的 AI 对话，不进入群聊，也不会发给其他人。'),
           const SizedBox(height: 8),
           Text(_providerDisclosureFor(_chat)),
+          const SizedBox(height: 8),
+          Text('当前上下文轮数：${_contextTurnsSummary(_chat)}。'),
           const SizedBox(height: 8),
           const Text(
             'API 密钥只在本机加密保存。本机保留最近 48 轮；仅本机记录超额时移除较早项，待同步记录不会自动移除。开启同步即同意上传当前对话记录，不含密钥。',
@@ -437,6 +449,12 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                 enabled: _chat.initialized && !_working,
                 child: const Text('会话同步'),
               ),
+              PopupMenuItem(
+                key: const Key('private-ai-context-turns'),
+                value: _ChatMenu.context,
+                enabled: _chat.initialized && !_working,
+                child: const Text('上下文轮数'),
+              ),
             ],
           ),
       ],
@@ -530,6 +548,15 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                             Text(
                               '本机待同步 $pending 轮（上限约 48）；达到上限后会暂停发送，不会丢失记录。',
                               style: theme.textTheme.bodySmall,
+                            ),
+                          if (_chat.lastContextNotice
+                              case final String contextNotice)
+                            Text(
+                              contextNotice,
+                              key: const Key('private-ai-context-notice'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           if (exchanges.isEmpty ||
                               reason != null && !_working) ...[
@@ -1578,6 +1605,112 @@ class _SyncSettingsState extends State<_SyncSettings> {
               }
             : null,
         child: const Text('立即同步'),
+      ),
+    ],
+  );
+}
+
+/// 上下文轮数设置：0=不限制（仍受协议硬上限约束），正整数=只发送最近 N 轮。
+/// 只保存在本机该 AI 的加密记录中；不联网校验，不改变模型、密钥或同步授权。
+class _ContextTurnsSettings extends StatefulWidget {
+  const _ContextTurnsSettings({required this.chat, required this.isCurrent});
+
+  final AndroidPrivateAiChatPort chat;
+  final bool Function() isCurrent;
+
+  @override
+  State<_ContextTurnsSettings> createState() => _ContextTurnsSettingsState();
+}
+
+class _ContextTurnsSettingsState extends State<_ContextTurnsSettings> {
+  late final _field = TextEditingController(
+    text: '${widget.chat.contextTurns}',
+  );
+  var _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !widget.isCurrent() || widget.chat.busy) return;
+    final raw = _field.text.trim();
+    final turns = int.tryParse(raw);
+    if (!RegExp(r'^\d{1,6}$').hasMatch(raw) || turns == null) {
+      setState(() => _error = '请输入 0（不限制）或不超过 999999 的正整数。');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _saving = true;
+    });
+    var saved = false;
+    try {
+      saved = await widget.chat.setContextTurns(turns);
+    } catch (_) {
+      // 端口自行给出脱敏提示；不把异常正文带入此界面。
+    }
+    if (!mounted || !widget.isCurrent()) return;
+    if (saved && ModalRoute.of(context)?.isCurrent != false) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = widget.chat.notice ?? '未保存上下文轮数设置，请重试。';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    title: const Text('上下文轮数'),
+    content: SizedBox(
+      width: 440,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('设置发送给模型的历史轮数：0 表示不限制，正整数 N 表示只发送最近 N 轮。'),
+          const SizedBox(height: 8),
+          Text('当前：${_contextTurnsSummary(widget.chat)}。'),
+          const SizedBox(height: 8),
+          const Text(
+            '协议硬上限 64 轮，本机最多保留 48 轮。选择不限制或超过 64 轮时，实际发送不超过最近 64 轮，并优先保留最新对话；超出协议内容预算时同样从最新一轮收敛，并在对话页如实提示。',
+          ),
+          const SizedBox(height: 8),
+          const Text('设置只保存在本机该 AI 的加密记录中，不联网，不改变模型、密钥或同步授权。'),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('private-ai-context-turns-field'),
+            controller: _field,
+            enabled: widget.isCurrent() && !widget.chat.busy && !_saving,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: '上下文轮数（0=不限制）',
+              hintText: '0 或正整数',
+              errorText: _error,
+              errorMaxLines: 3,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        key: const Key('private-ai-context-turns-save'),
+        onPressed: widget.isCurrent() && !widget.chat.busy && !_saving
+            ? _save
+            : null,
+        child: Text(_saving ? '正在保存…' : '保存'),
       ),
     ],
   );
