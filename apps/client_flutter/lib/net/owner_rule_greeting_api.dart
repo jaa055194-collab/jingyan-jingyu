@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 enum GreetingProblem { refused, malformed, unavailable, conflict, unknown }
 
@@ -77,103 +78,74 @@ final class OwnerRuleGreetingSettings {
     String aiId,
     Map<String, Object?> json,
   ) {
-    try {
-      AiId.parse(aiId);
-      const fields = {
-        'revision',
-        'enabled',
-        'localMinute',
-        'offsetMinutes',
-        'quietStartMinute',
-        'quietEndMinute',
-        'globalBlocked',
-        'globalRevision',
-        'socialLevel',
-        'chatRevision',
-        'budgetReady',
-        'lastSentAt',
-      };
-      final revision = json['revision'];
-      final enabled = json['enabled'];
-      final local = json['localMinute'];
-      final offset = json['offsetMinutes'];
-      final quietStart = json['quietStartMinute'];
-      final quietEnd = json['quietEndMinute'];
-      final blocked = json['globalBlocked'];
-      final globalRevision = json['globalRevision'];
-      final socialLevel = json['socialLevel'];
-      final chatRevision = json['chatRevision'];
-      final budgetReady = json['budgetReady'];
-      final lastSentRaw = json['lastSentAt'];
-      if (json.length != fields.length ||
-          !fields.every(json.containsKey) ||
-          revision is! int ||
-          revision < 0 ||
-          enabled is! bool ||
-          !_minute(local) ||
-          (offset != null && !_offset(offset)) ||
-          !_minute(quietStart) ||
-          !_minute(quietEnd) ||
-          quietStart == quietEnd ||
-          blocked is! bool ||
-          globalRevision is! int ||
-          globalRevision < 0 ||
-          (socialLevel != null &&
-              (socialLevel is! String ||
-                  !const {
-                    'L0',
-                    'L1',
-                    'L2',
-                    'L3',
-                    'L4',
-                  }.contains(socialLevel))) ||
-          (chatRevision != null &&
-              (chatRevision is! int || chatRevision < 1)) ||
-          budgetReady is! bool ||
-          (lastSentRaw != null && lastSentRaw is! String)) {
-        throw const FormatException();
-      }
-      DateTime? lastSentAt;
-      if (lastSentRaw != null) {
-        final raw = lastSentRaw as String;
-        lastSentAt = DateTime.tryParse(raw);
-        if (lastSentAt == null ||
-            !lastSentAt.isUtc ||
-            lastSentAt.toIso8601String() != raw) {
-          throw const FormatException();
-        }
-      }
-      if (enabled &&
-          (offset == null ||
-              blocked ||
-              !const {'L3', 'L4'}.contains(socialLevel) ||
-              chatRevision == null)) {
-        throw const FormatException();
-      }
-      return OwnerRuleGreetingSettings(
-        aiProfileId: aiId,
-        revision: revision,
-        enabled: enabled,
-        localMinute: local as int,
-        offsetMinutes: offset as int?,
-        quietStartMinute: quietStart as int,
-        quietEndMinute: quietEnd as int,
-        globalBlocked: blocked,
-        globalRevision: globalRevision,
-        socialLevel: socialLevel as String?,
-        chatRevision: chatRevision as int?,
-        budgetReady: budgetReady,
-        lastSentAt: lastSentAt,
-      );
-    } on FormatException {
-      throw const FormatException('Greeting settings response invalid');
+    const requiredFields = {
+      'revision',
+      'enabled',
+      'localMinute',
+      'offsetMinutes',
+      'quietStartMinute',
+      'quietEndMinute',
+      'globalBlocked',
+      'globalRevision',
+      'socialLevel',
+      'chatRevision',
+      'budgetReady',
+      'lastSentAt',
+    };
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: requiredFields,
+      message: 'Greeting settings response invalid',
+    );
+    AiId.parse(aiId);
+    final revision = fields.requiredInt('revision', min: 0);
+    final enabled = fields.requiredBool('enabled');
+    final local = fields.requiredInt('localMinute', min: 0, max: 1439);
+    final offset = fields.requiredNullableInt(
+      'offsetMinutes',
+      min: -840,
+      max: 840,
+    );
+    final quietStart = fields.requiredInt(
+      'quietStartMinute',
+      min: 0,
+      max: 1439,
+    );
+    final quietEnd = fields.requiredInt('quietEndMinute', min: 0, max: 1439);
+    final blocked = fields.requiredBool('globalBlocked');
+    final globalRevision = fields.requiredInt('globalRevision', min: 0);
+    final socialLevel = fields.requiredNullableString('socialLevel');
+    if (socialLevel != null &&
+        !const {'L0', 'L1', 'L2', 'L3', 'L4'}.contains(socialLevel)) {
+      fields.invalid();
     }
+    final chatRevision = fields.requiredNullableInt('chatRevision', min: 1);
+    final budgetReady = fields.requiredBool('budgetReady');
+    final lastSentAt = fields.requiredNullableUtc('lastSentAt');
+    if (quietStart == quietEnd ||
+        (enabled &&
+            (offset == null ||
+                blocked ||
+                !const {'L3', 'L4'}.contains(socialLevel) ||
+                chatRevision == null))) {
+      fields.invalid();
+    }
+    return OwnerRuleGreetingSettings(
+      aiProfileId: aiId,
+      revision: revision,
+      enabled: enabled,
+      localMinute: local,
+      offsetMinutes: offset,
+      quietStartMinute: quietStart,
+      quietEndMinute: quietEnd,
+      globalBlocked: blocked,
+      globalRevision: globalRevision,
+      socialLevel: socialLevel,
+      chatRevision: chatRevision,
+      budgetReady: budgetReady,
+      lastSentAt: lastSentAt,
+    );
   }
-
-  static bool _minute(Object? value) =>
-      value is int && value >= 0 && value < 1440;
-  static bool _offset(Object? value) =>
-      value is int && value >= -840 && value <= 840;
 }
 
 final class GlobalGreetingStop {
@@ -183,15 +155,15 @@ final class GlobalGreetingStop {
   final bool blocked;
 
   factory GlobalGreetingStop.fromJson(Map<String, Object?> json) {
-    final revision = json['revision'];
-    final blocked = json['blocked'];
-    if (json.length != 2 ||
-        revision is! int ||
-        revision < 0 ||
-        blocked is! bool) {
-      throw const FormatException('Greeting stop response invalid');
-    }
-    return GlobalGreetingStop(revision: revision, blocked: blocked);
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: const {'revision', 'blocked'},
+      message: 'Greeting stop response invalid',
+    );
+    return GlobalGreetingStop(
+      revision: fields.requiredInt('revision', min: 0),
+      blocked: fields.requiredBool('blocked'),
+    );
   }
 }
 

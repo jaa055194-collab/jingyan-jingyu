@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 enum OwnerReplyLength { brief, detailed }
 
@@ -32,22 +33,19 @@ final class OwnerReplyTarget {
       text.trim().isNotEmpty && text.length <= max && !_hidden.hasMatch(text);
 
   factory OwnerReplyTarget._decode(Object value) {
-    if (value is! Map<String, Object?> || value.length != 4) {
-      throw const FormatException();
-    }
-    final provider = value['providerId'];
-    final model = value['model'];
-    final origin = value['origin'];
-    final token = value['token'];
-    if (provider is! String ||
-        !_label(provider, 128) ||
-        model is! String ||
+    final fields = StrictJsonObject(
+      value,
+      requiredFields: const {'providerId', 'model', 'origin', 'token'},
+    );
+    final provider = fields.requiredString('providerId');
+    final model = fields.requiredString('model');
+    final origin = fields.requiredString('origin');
+    final token = fields.requiredString('token');
+    if (!_label(provider, 128) ||
         !_label(model, 256) ||
-        origin is! String ||
         !_label(origin, 512) ||
-        token is! String ||
         !_tokenPattern.hasMatch(token)) {
-      throw const FormatException();
+      fields.invalid();
     }
     final uri = Uri.tryParse(origin);
     if (uri == null ||
@@ -57,7 +55,7 @@ final class OwnerReplyTarget {
         uri.port < 1 ||
         uri.port > 65535 ||
         uri.origin != origin) {
-      throw const FormatException();
+      fields.invalid();
     }
     return OwnerReplyTarget._(provider, model, origin, token);
   }
@@ -91,32 +89,34 @@ final class OwnerReplyPreferences {
     String profile,
     Map<String, Object?> data,
   ) {
-    const keys = {'revision', 'enabled', 'length', 'format', 'target'};
-    final revision = data['revision'];
-    final enabled = data['enabled'];
-    if (data.length != keys.length ||
-        !keys.every(data.containsKey) ||
-        revision is! int ||
-        revision < 0 ||
-        enabled is! bool) {
-      throw const FormatException();
-    }
-    final length = switch (data['length']) {
+    final fields = StrictJsonObject(
+      data,
+      requiredFields: const {
+        'revision',
+        'enabled',
+        'length',
+        'format',
+        'target',
+      },
+    );
+    final revision = fields.requiredInt('revision', min: 0);
+    final enabled = fields.requiredBool('enabled');
+    final length = switch (fields.requiredNullableString('length')) {
       null => null,
       'brief' => OwnerReplyLength.brief,
       'detailed' => OwnerReplyLength.detailed,
-      _ => throw const FormatException(),
+      _ => fields.invalid(),
     };
-    final format = switch (data['format']) {
+    final format = switch (fields.requiredNullableString('format')) {
       null => null,
       'paragraphs' => OwnerReplyFormat.paragraphs,
       'bullets' => OwnerReplyFormat.bullets,
-      _ => throw const FormatException(),
+      _ => fields.invalid(),
     };
-    final raw = data['target'];
+    final raw = fields.requiredValue('target');
     final target = raw == null ? null : OwnerReplyTarget._decode(raw);
     if (enabled && (target == null || (length == null && format == null))) {
-      throw const FormatException();
+      fields.invalid();
     }
     return OwnerReplyPreferences._(
       profile,

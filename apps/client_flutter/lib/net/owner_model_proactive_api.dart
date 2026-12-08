@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
 
 enum ProactiveProblem { refused, malformed, unavailable, conflict, unknown }
 
@@ -104,148 +105,108 @@ final class OwnerModelProactiveSettings {
     String aiId,
     Map<String, Object?> json,
   ) {
-    try {
-      AiId.parse(aiId);
-      const fields = {
-        'revision',
-        'enabled',
-        'localMinute',
-        'offsetMinutes',
-        'quietStartMinute',
-        'quietEndMinute',
-        'intervalMinutes',
-        'globalBlocked',
-        'globalRevision',
-        'socialLevel',
-        'chatRevision',
-        'budgetReady',
-        'lastSentAt',
-      };
-      final revision = json['revision'];
-      final enabled = json['enabled'];
-      final local = json['localMinute'];
-      final offset = json['offsetMinutes'];
-      final quietStart = json['quietStartMinute'];
-      final quietEnd = json['quietEndMinute'];
-      final interval = json['intervalMinutes'];
-      final blocked = json['globalBlocked'];
-      final globalRevision = json['globalRevision'];
-      final socialLevel = json['socialLevel'];
-      final chatRevision = json['chatRevision'];
-      final budgetReady = json['budgetReady'];
-      final lastSentRaw = json['lastSentAt'];
-      final actorRaw = json['actor'];
-      final changedAtRaw = json['changedAt'];
-      final reasonRaw = json['reason'];
-      final dailyLimitRaw = json['dailyLimit'];
-      const optionalFields = {'actor', 'changedAt', 'reason', 'dailyLimit'};
-      if (!fields.every(json.containsKey) ||
-          !json.keys.every(
-            (key) => fields.contains(key) || optionalFields.contains(key),
-          ) ||
-          (actorRaw == null) != (changedAtRaw == null) ||
-          revision is! int ||
-          revision < 0 ||
-          enabled is! bool ||
-          !_minute(local) ||
-          (offset != null && !_offset(offset)) ||
-          !_minute(quietStart) ||
-          !_minute(quietEnd) ||
-          quietStart == quietEnd ||
-          !_interval(interval) ||
-          blocked is! bool ||
-          globalRevision is! int ||
-          globalRevision < 0 ||
-          (socialLevel != null &&
-              (socialLevel is! String ||
-                  !const {
-                    'L0',
-                    'L1',
-                    'L2',
-                    'L3',
-                    'L4',
-                  }.contains(socialLevel))) ||
-          (chatRevision != null &&
-              (chatRevision is! int || chatRevision < 1)) ||
-          budgetReady is! bool ||
-          (lastSentRaw != null && lastSentRaw is! String) ||
-          (reasonRaw != null &&
-              (reasonRaw is! String ||
-                  reasonRaw.length > 2000 ||
-                  RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
-                      .hasMatch(reasonRaw))) ||
-          (dailyLimitRaw != null &&
-              (dailyLimitRaw is! int ||
-                  dailyLimitRaw < 1 ||
-                  dailyLimitRaw > 3))) {
-        throw const FormatException();
-      }
-      DateTime? lastSentAt;
-      if (lastSentRaw != null) {
-        final raw = lastSentRaw as String;
-        lastSentAt = DateTime.tryParse(raw);
-        if (lastSentAt == null ||
-            !lastSentAt.isUtc ||
-            lastSentAt.toIso8601String() != raw) {
-          throw const FormatException();
-        }
-      }
-      ProactiveActor? actor;
-      if (actorRaw != null) {
-        actor = switch (actorRaw) {
-          'owner' => ProactiveActor.owner,
-          'self' => ProactiveActor.self,
-          _ => null,
-        };
-        if (actor == null) throw const FormatException();
-      }
-      DateTime? changedAt;
-      if (changedAtRaw != null) {
-        final parsed = DateTime.tryParse(changedAtRaw as String);
-        if (parsed == null ||
-            !parsed.isUtc ||
-            parsed.toIso8601String() != changedAtRaw) {
-          throw const FormatException();
-        }
-        changedAt = parsed;
-      }
-      if (enabled &&
-          (offset == null ||
-              blocked ||
-              !const {'L3', 'L4'}.contains(socialLevel) ||
-              chatRevision == null)) {
-        throw const FormatException();
-      }
-      return OwnerModelProactiveSettings(
-        aiProfileId: aiId,
-        revision: revision,
-        enabled: enabled,
-        localMinute: local as int,
-        offsetMinutes: offset as int?,
-        quietStartMinute: quietStart as int,
-        quietEndMinute: quietEnd as int,
-        intervalMinutes: interval as int,
-        globalBlocked: blocked,
-        globalRevision: globalRevision,
-        socialLevel: socialLevel as String?,
-        chatRevision: chatRevision as int?,
-        budgetReady: budgetReady,
-        lastSentAt: lastSentAt,
-        actor: actor,
-        changedAt: changedAt,
-        reason: reasonRaw as String?,
-      );
-    } on FormatException {
-      throw const FormatException('Proactive settings response invalid');
+    const requiredFields = {
+      'revision',
+      'enabled',
+      'localMinute',
+      'offsetMinutes',
+      'quietStartMinute',
+      'quietEndMinute',
+      'intervalMinutes',
+      'globalBlocked',
+      'globalRevision',
+      'socialLevel',
+      'chatRevision',
+      'budgetReady',
+      'lastSentAt',
+    };
+    const optionalFields = {
+      'actor': null,
+      'changedAt': null,
+      'reason': null,
+      'dailyLimit': null,
+    };
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: requiredFields,
+      optionalFields: optionalFields,
+      message: 'Proactive settings response invalid',
+    );
+    AiId.parse(aiId);
+    final revision = fields.requiredInt('revision', min: 0);
+    final enabled = fields.requiredBool('enabled');
+    final local = fields.requiredInt('localMinute', min: 0, max: 1439);
+    final offset = fields.requiredNullableInt(
+      'offsetMinutes',
+      min: -840,
+      max: 840,
+    );
+    final quietStart = fields.requiredInt(
+      'quietStartMinute',
+      min: 0,
+      max: 1439,
+    );
+    final quietEnd = fields.requiredInt('quietEndMinute', min: 0, max: 1439);
+    final interval = fields.requiredInt('intervalMinutes', min: 60, max: 10080);
+    final blocked = fields.requiredBool('globalBlocked');
+    final globalRevision = fields.requiredInt('globalRevision', min: 0);
+    final socialLevel = fields.requiredNullableString('socialLevel');
+    if (socialLevel != null &&
+        !const {'L0', 'L1', 'L2', 'L3', 'L4'}.contains(socialLevel)) {
+      fields.invalid();
     }
+    final chatRevision = fields.requiredNullableInt('chatRevision', min: 1);
+    final budgetReady = fields.requiredBool('budgetReady');
+    final lastSentAt = fields.requiredNullableUtc('lastSentAt');
+    final actorRaw = fields.optionalString('actor');
+    final changedAt = fields.optionalUtc('changedAt');
+    if ((actorRaw == null) != (changedAt == null)) fields.invalid();
+    ProactiveActor? actor;
+    if (actorRaw != null) {
+      actor = switch (actorRaw) {
+        'owner' => ProactiveActor.owner,
+        'self' => ProactiveActor.self,
+        _ => null,
+      };
+      if (actor == null) fields.invalid();
+    }
+    final reason = fields.optionalString('reason');
+    if (reason != null &&
+        (reason.length > 2000 ||
+            RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
+                .hasMatch(reason))) {
+      fields.invalid();
+    }
+    // dailyLimit 当前只做边界校验，不进入展示模型。
+    fields.optionalInt('dailyLimit', min: 1, max: 3);
+    if (quietStart == quietEnd ||
+        (enabled &&
+            (offset == null ||
+                blocked ||
+                !const {'L3', 'L4'}.contains(socialLevel) ||
+                chatRevision == null))) {
+      fields.invalid();
+    }
+    return OwnerModelProactiveSettings(
+      aiProfileId: aiId,
+      revision: revision,
+      enabled: enabled,
+      localMinute: local,
+      offsetMinutes: offset,
+      quietStartMinute: quietStart,
+      quietEndMinute: quietEnd,
+      intervalMinutes: interval,
+      globalBlocked: blocked,
+      globalRevision: globalRevision,
+      socialLevel: socialLevel,
+      chatRevision: chatRevision,
+      budgetReady: budgetReady,
+      lastSentAt: lastSentAt,
+      actor: actor,
+      changedAt: changedAt,
+      reason: reason,
+    );
   }
-
-  static bool _minute(Object? value) =>
-      value is int && value >= 0 && value < 1440;
-  static bool _offset(Object? value) =>
-      value is int && value >= -840 && value <= 840;
-  static bool _interval(Object? value) =>
-      value is int && value >= 60 && value <= 10080;
 }
 
 final class GlobalProactiveStop {
@@ -255,15 +216,15 @@ final class GlobalProactiveStop {
   final bool blocked;
 
   factory GlobalProactiveStop.fromJson(Map<String, Object?> json) {
-    final revision = json['revision'];
-    final blocked = json['blocked'];
-    if (json.length != 2 ||
-        revision is! int ||
-        revision < 0 ||
-        blocked is! bool) {
-      throw const FormatException('Proactive stop response invalid');
-    }
-    return GlobalProactiveStop(revision: revision, blocked: blocked);
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: const {'revision', 'blocked'},
+      message: 'Proactive stop response invalid',
+    );
+    return GlobalProactiveStop(
+      revision: fields.requiredInt('revision', min: 0),
+      blocked: fields.requiredBool('blocked'),
+    );
   }
 }
 
@@ -596,11 +557,14 @@ class OwnerModelProactiveApi {
       }
       final fresh = await readSettings(aiId);
       return switch (fresh) {
-        ProactiveSettingsLoaded(:final state) when state.revision >= current.revision + 1 =>
+        ProactiveSettingsLoaded(:final state)
+            when state.revision >= current.revision + 1 =>
           ProactiveSettingsReverted(state),
-        ProactiveSettingsLoaded() =>
-          const ProactiveUnavailable(ProactiveProblem.unknown),
-        ProactiveUnavailable(:final problem) when problem == ProactiveProblem.refused =>
+        ProactiveSettingsLoaded() => const ProactiveUnavailable(
+          ProactiveProblem.unknown,
+        ),
+        ProactiveUnavailable(:final problem)
+            when problem == ProactiveProblem.refused =>
           const ProactiveUnavailable(ProactiveProblem.unknown),
         ProactiveUnavailable() => fresh,
         _ => const ProactiveUnavailable(ProactiveProblem.unknown),
