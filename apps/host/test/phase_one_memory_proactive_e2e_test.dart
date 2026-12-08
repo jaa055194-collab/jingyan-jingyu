@@ -11,6 +11,8 @@ import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 /// End-to-end acceptance for the two phase-one hard gates over a real host:
 ///
 /// 1. chat-history auto-memory: default off, opt-in, owner-private only,
@@ -263,6 +265,7 @@ void main() {
       // pending T1 and is never injected.
       await _send(client, conversation, ownerToken, 'm1', _remember);
       await _send(client, conversation, ownerToken, 'm2', _casual);
+      await waitForDispatchIdle(host);
       final captured = await client.call(
         'GET',
         _autoEntries,
@@ -302,6 +305,7 @@ void main() {
       // The next B2 reply carries the active memory as its own labeled segment
       // and never the pending one.
       await _send(client, conversation, ownerToken, 'm3', _ask);
+      await waitForDispatchIdle(host);
       final memoryTurns = client.readChatTurns();
       expect(memoryTurns.first['role'], 'system');
       expect(
@@ -342,6 +346,7 @@ void main() {
       );
       expect(revoke['enabled'], false);
       await _send(client, conversation, ownerToken, 'm4', _afterRevoke);
+      await waitForDispatchIdle(host);
       final afterRevokeRead = await client.call(
         'GET',
         _autoEntries,
