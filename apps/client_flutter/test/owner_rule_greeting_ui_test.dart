@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:client_flutter/features/ai_config/ai_config_problem_line.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/ai_config_finders.dart';
@@ -235,6 +237,51 @@ void main() {
     expect(greetingKey('owner-rule-greeting-state'), findsNothing);
     expect(host.writes, isEmpty);
   });
+
+  testWidgets(
+    'read failures name the real cause and keep a retry entry',
+    (t) async {
+      await openGreetingSettings(t, runtime);
+      await openGreetingEditor(t);
+      await revealGreetingCard(t);
+      expect(host.calls, [('POST', greetingRegister)]);
+
+      String failureNote() =>
+          t.widget<Text>(greetingKey('owner-rule-greeting-unavailable')).data!;
+
+      // 4xx means the profile is missing/hidden or unauthorized — the route
+      // itself is mounted by default, so "host may not support this" is never
+      // an honest explanation.
+      host.beforeSettingsRead = (_) async =>
+          throw const HostRequestException(
+            Failure(FailureCode.forbidden, 'synthetic'),
+          );
+      await tapGreeting(t, read);
+      expect(
+        failureNote(),
+        contains('该 AI 档案不存在、不可见或当前账号无权限'),
+      );
+      expect(failureNote(), contains('我的 AI'));
+      expect(failureNote(), isNot(contains('宿主可能不支持')));
+      expect(greetingKey(read), findsOneWidget);
+
+      // A parse failure is a host/client version mismatch, not an outage.
+      host.beforeSettingsRead = (_) async =>
+          throw const FormatException('bad response');
+      await tapGreeting(t, read);
+      expect(failureNote(), contains('宿主响应无法解析'));
+
+      // Only transport/5xx failures are "cannot read right now".
+      host.beforeSettingsRead = (_) async => throw StateError('closed');
+      await tapGreeting(t, read);
+      expect(failureNote(), contains('暂时无法读取'));
+
+      host.beforeSettingsRead = null;
+      await tapGreeting(t, read);
+      expect(find.text('未授权规则问候'), findsOneWidget);
+      expect(greetingKey('owner-rule-greeting-unavailable'), findsNothing);
+    },
+  );
 
   for (final width in [375.0, 768.0, 1280.0]) {
     testWidgets('schedule and review fit at $width logical pixels', (t) async {

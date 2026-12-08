@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/owner_rule_greeting_fixture.dart';
@@ -102,6 +104,42 @@ void main() {
     expect(greetingKey('owner-rule-greeting-global-unknown'), findsNothing);
     expect(host.writes, hasLength(1));
   });
+
+  testWidgets(
+    'account stop read failures name the real cause and stay retryable',
+    (t) async {
+      final banner = greetingKey('owner-rule-greeting-global-unavailable');
+      Finder note(String text) =>
+          find.descendant(of: banner, matching: find.textContaining(text));
+
+      // The account-wide route is mounted by default, so a 4xx is an
+      // authentication/permission problem, not an unsupported host.
+      host.beforeGlobalRead = () async => throw const HostRequestException(
+        Failure(FailureCode.forbidden, 'synthetic'),
+      );
+      await openGreetingSettings(t, runtime);
+      await openGreetingGlobal(t);
+      expect(banner, findsOneWidget);
+      expect(note('未认证或没有权限'), findsOneWidget);
+      expect(note('宿主可能不支持'), findsNothing);
+      expect(stop, findsNothing);
+      expect(greetingKey('owner-rule-greeting-global-read'), findsOneWidget);
+
+      host.beforeGlobalRead = () async =>
+          throw const FormatException('bad response');
+      await tapGreeting(t, 'owner-rule-greeting-global-read');
+      expect(note('宿主响应无法解析'), findsOneWidget);
+
+      host.beforeGlobalRead = () async => throw StateError('closed');
+      await tapGreeting(t, 'owner-rule-greeting-global-read');
+      expect(note('暂时无法读取'), findsOneWidget);
+
+      host.beforeGlobalRead = null;
+      await tapGreeting(t, 'owner-rule-greeting-global-read');
+      expect(stop, findsOneWidget);
+      expect(banner, findsNothing);
+    },
+  );
 
   testWidgets('old stop confirmation is rejected after same-owner relogin', (
     t,

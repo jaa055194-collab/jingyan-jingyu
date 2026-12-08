@@ -38,6 +38,12 @@ class _FakeConnection extends HostConnection {
   Map<String, Object?> status = statusJson();
   final writes = <(String method, String path, Map<String, Object?>? body)>[];
 
+  /// Injected read failure: [HostRequestException] for 4xx/5xx,
+  /// [FormatException] for an unparseable response, [StateError] for
+  /// transport-level failures.
+  Object? statusReadError;
+  Object? switchError;
+
   @override
   Future<Map<String, Object?>> getBoundedJson(
     String path, {
@@ -45,6 +51,8 @@ class _FakeConnection extends HostConnection {
     HostReadCancellation? cancellation,
   }) async {
     expect(path, '/api/v1/model-providers/local/status');
+    final error = statusReadError;
+    if (error != null) throw error;
     return status;
   }
 
@@ -63,6 +71,8 @@ class _FakeConnection extends HostConnection {
         status = installedJson();
         return status;
       case ('POST', '/api/v1/model-providers/local/switch'):
+        final error = switchError;
+        if (error != null) throw error;
         status = installedJson(backend: 'local');
         return status;
       case ('DELETE', '/api/v1/model-providers/local'):
@@ -174,5 +184,67 @@ void main() {
     expect(find.byKey(const Key('local-model-offline')), findsOneWidget);
     expect(find.textContaining('连接宿主后'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+  });
+
+  for (final (name, expected) in [
+    ('refused', '没有可用的 AI 档案'),
+    ('malformed', '宿主响应无法解析'),
+    ('unavailable', '暂时无法读取'),
+  ]) {
+    testWidgets('$name status read names the real cause and stays retryable', (
+      t,
+    ) async {
+      // 4xx is "no usable AI profile yet", a parse failure is a version
+      // mismatch, and only transport failures are "cannot read right now".
+      host.statusReadError = switch (name) {
+        'refused' => HostRequestException(
+          const Failure(FailureCode.notFound, 'synthetic'),
+        ),
+        'malformed' => const FormatException('bad response'),
+        _ => StateError('closed'),
+      };
+      await _pump(t, host);
+      expect(find.byKey(const Key('local-model-unavailable')), findsOneWidget);
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(find.textContaining('宿主可能不支持'), findsNothing);
+      expect(find.byKey(const Key('local-model-retry')), findsOneWidget);
+      if (name == 'refused') expect(find.textContaining('我的 AI'), findsWidgets);
+      host.statusReadError = null;
+      await _tap(t, 'local-model-retry');
+      expect(find.textContaining('当前后端：云端 flash'), findsOneWidget);
+      expect(find.byKey(const Key('local-model-unavailable')), findsNothing);
+    });
+  }
+
+  testWidgets('switch conflict towards local reports the missing local model', (
+    t,
+  ) async {
+    host.status = installedJson();
+    await _pump(t, host);
+    host.switchError = HostRequestException(
+      const Failure(FailureCode.conflict, 'synthetic'),
+    );
+    await _tap(t, 'local-model-switch-toggle');
+    await _tap(t, 'local-model-switch');
+    await _tap(t, 'local-model-switch-confirm');
+    expect(find.textContaining('不能切到本机模型'), findsOneWidget);
+    expect(find.textContaining('尚未登记或当前不可用'), findsOneWidget);
+    expect(find.textContaining('回退绑定'), findsNothing);
+  });
+
+  testWidgets('switch conflict back to flash reports the missing fallback', (
+    t,
+  ) async {
+    host.status = installedJson(backend: 'local');
+    await _pump(t, host);
+    host.switchError = HostRequestException(
+      const Failure(FailureCode.conflict, 'synthetic'),
+    );
+    await _tap(t, 'local-model-switch-toggle');
+    await _tap(t, 'local-model-switch');
+    await _tap(t, 'local-model-switch-confirm');
+    expect(find.textContaining('不能切回云端 flash'), findsOneWidget);
+    expect(find.textContaining('没有可用的回退绑定'), findsOneWidget);
+    expect(find.textContaining('尚未登记或当前不可用'), findsNothing);
   });
 }

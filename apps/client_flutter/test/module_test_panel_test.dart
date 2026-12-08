@@ -46,6 +46,14 @@ void main() {
     expect(world.availabilityLabel, '已实现');
     expect(world.description, contains('3D 街区已接入 Android'));
     expect(world.description, contains('形象模型集成范围'));
+    // The host mounts /friends and /notifications by default, so contacts and
+    // inbox are real modules now, not "host not wired" placeholders.
+    final contacts = findModule('contacts');
+    final inbox = findModule('inbox');
+    expect(contacts!.availability, ModuleAvailability.available);
+    expect(contacts.description, isNot(contains('未接入')));
+    expect(inbox!.availability, ModuleAvailability.available);
+    expect(inbox.description, isNot(contains('未接入')));
     expect(findModule('unknown-module'), isNull);
     expect(appModules.map((m) => m.id).toSet().length, appModules.length);
   });
@@ -100,11 +108,12 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: ModuleTestPanel())),
     );
-    // Available modules: honest scope note (five modules are available).
-    expect(find.textContaining('不代表模型可用或已授权'), findsNWidgets(5));
-    // Placeholder modules get their own one-line explanation; none is
-    // unavailable now that the world module's 3D street is wired.
-    expect(find.textContaining('占位：入口存在'), findsNWidgets(2));
+    // Available modules: honest scope note (all seven modules are available
+    // now that contacts and inbox use the host's default routes).
+    expect(find.textContaining('不代表模型可用或已授权'), findsNWidgets(7));
+    // No placeholder or unavailable modules remain: contacts/inbox moved to
+    // available, and the world module's 3D street is wired.
+    expect(find.textContaining('占位：入口存在'), findsNothing);
     expect(find.textContaining('未接入：渲染/能力尚未接入外壳'), findsNothing);
     for (final module in appModules) {
       expect(

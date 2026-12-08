@@ -41,8 +41,8 @@ const List<AppModule> appModules = <AppModule>[
   AppModule(
     id: 'contacts',
     title: '联系人',
-    description: '好友与关系（宿主联系人接口未接入）',
-    availability: ModuleAvailability.placeholder,
+    description: '好友与关系（宿主 /friends 路由已默认装配，数据实时读取）',
+    availability: ModuleAvailability.available,
   ),
   AppModule(
     id: 'moments',
@@ -53,8 +53,8 @@ const List<AppModule> appModules = <AppModule>[
   AppModule(
     id: 'inbox',
     title: '收件箱',
-    description: '邀请与通知（宿主未接入）',
-    availability: ModuleAvailability.placeholder,
+    description: '邀请与通知（宿主 /notifications 路由已默认装配）',
+    availability: ModuleAvailability.available,
   ),
   AppModule(
     id: 'world',

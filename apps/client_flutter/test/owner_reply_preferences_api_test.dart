@@ -122,7 +122,7 @@ void main() {
       ]) {
         payload = invalid;
         final result = await api.read('profile-a');
-        expect(result.problem, OwnerReplyPreferenceProblem.unavailable);
+        expect(result.problem, OwnerReplyPreferenceProblem.malformed);
         expect(result.state, isNull);
       }
     },

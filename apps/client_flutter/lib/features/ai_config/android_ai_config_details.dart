@@ -721,7 +721,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('聊天里主动发图'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         SwitchListTile(
           key: const Key('image-diary-illustration'),
@@ -732,7 +732,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('日记配图'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         SwitchListTile(
           key: const Key('image-moment-illustration'),
@@ -743,7 +743,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('朋友圈配图'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         SwitchListTile(
           key: const Key('image-sticker-generation'),
@@ -754,7 +754,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('生成表情包'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         SwitchListTile(
           key: const Key('image-selfie-share'),
@@ -765,7 +765,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('主动自拍分享'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         SwitchListTile(
           key: const Key('image-proactive-to-owner'),
@@ -776,7 +776,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 )
               : null,
           title: const Text('主动发给主人'),
-          subtitle: const Text('开关已保存；对应宿主流程尚未接入'),
+          subtitle: const Text('保存后由宿主按开关与条件生成；发送给好友仍需逐位授权'),
         ),
         ListTile(
           key: const Key('image-to-friends'),

@@ -108,7 +108,12 @@ void main() {
       payload(force: false)..['forceAfterSkips'] = 'yes',
     ]) {
       host.response = invalid;
-      expect(await api.read(_ai), isA<ReplyPolicyUnavailable>());
+      final result = await api.read(_ai);
+      expect(result, isA<ReplyPolicyUnavailable>());
+      expect(
+        (result as ReplyPolicyUnavailable).problem,
+        ReplyPolicyProblem.malformed,
+      );
     }
   });
 

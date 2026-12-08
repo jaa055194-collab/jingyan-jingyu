@@ -635,7 +635,8 @@ void main() {
       (401, DiagnosticsReadStatus.denied),
       (403, DiagnosticsReadStatus.denied),
       (503, DiagnosticsReadStatus.unavailable),
-      (429, DiagnosticsReadStatus.unavailable),
+      // Provider upstream 429 is rate limiting, not an unreachable host.
+      (429, DiagnosticsReadStatus.rateLimited),
       // HostConnection classifies an unlabelled 5xx as `unavailable`; this
       // adapter keeps that and never upgrades it to a configuration claim.
       (500, DiagnosticsReadStatus.unavailable),

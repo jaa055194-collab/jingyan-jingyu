@@ -45,7 +45,7 @@ class _OwnerRuleGreetingStopScreenState
   GlobalGreetingStop? _review;
   bool _busy = false;
   bool _retired = false;
-  bool _readFailed = false;
+  GreetingProblem? _readProblem;
   GreetingProblem? _writeProblem;
 
   bool get _current => mounted && !_retired && widget.isCurrent();
@@ -88,14 +88,16 @@ class _OwnerRuleGreetingStopScreenState
     setState(() {
       _busy = true;
       _state = null;
-      _readFailed = false;
+      _readProblem = null;
     });
     final result = await widget.api.readGlobalStop();
     if (!_current) return;
     setState(() {
       _busy = false;
       if (!_canRequest || result is! GlobalGreetingStopLoaded) {
-        _readFailed = true;
+        _readProblem = result is GreetingUnavailable
+            ? result.problem
+            : GreetingProblem.unavailable;
       } else {
         _state = result.state;
         _writeProblem = null;
@@ -142,6 +144,16 @@ class _OwnerRuleGreetingStopScreenState
     ),
   );
 
+  /// Read failures say what actually failed: the account-wide route is mounted
+  /// by default, so "host may not support this" is never an honest message.
+  static String _readProblemText(GreetingProblem problem) => switch (problem) {
+    GreetingProblem.refused =>
+      '宿主拒绝了读取：当前账号未认证或没有权限读取账户级停止状态。请重新连接宿主后重试。',
+    GreetingProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    _ => '暂时无法读取，请检查宿主连接后重试。',
+  };
+
   @override
   Widget build(BuildContext context) {
     final state = _state;
@@ -182,8 +194,8 @@ class _OwnerRuleGreetingStopScreenState
                     ),
                     _ => _note('宿主拒绝更改。请检查权限并重新读取。', 'refused'),
                   },
-                if (_readFailed)
-                  _note('无法验证账户级停止状态。宿主可能不支持此设置，或当前无法访问。', 'unavailable'),
+                if (_readProblem case final problem?)
+                  _note(_readProblemText(problem), 'unavailable'),
                 if (state != null && review == null)
                   SwitchListTile(
                     key: const Key('owner-rule-greeting-global-stop'),

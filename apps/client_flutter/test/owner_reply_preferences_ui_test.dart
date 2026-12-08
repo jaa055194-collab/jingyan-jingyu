@@ -250,11 +250,54 @@ void main() {
         preferenceKey('owner-reply-preferences-unavailable'),
         findsOneWidget,
       );
+      expect(
+        find.textContaining('宿主响应无法解析'),
+        findsOneWidget,
+        reason: 'a malformed response is a version mismatch, not an outage',
+      );
       host.read = null;
       await tapPreference(t, _read);
       expect(t.widget<Text>(preferenceKey(_state)).data, '已授权自动使用');
       expect(preferenceKey('owner-reply-preferences-saved'), findsNothing);
       expect(host.writes.length, 1);
+    },
+  );
+
+  testWidgets(
+    'refused and unreachable preference reads are named and retryable',
+    (t) async {
+      await openPreferencesEditor(t, runtime);
+      // A 4xx means the profile is missing/hidden or unauthorized; the route
+      // is mounted by default, so "host does not offer this" is a false claim.
+      host.read = (_) async => throw const HostRequestException(
+        Failure(FailureCode.forbidden, 'synthetic'),
+      );
+      await tapPreference(t, _read);
+      final refused = t.widget<Text>(
+        preferenceKey('owner-reply-preferences-unavailable'),
+      );
+      expect(refused.data, contains('该 AI 档案不存在、不可见，或当前账号未获授权'));
+      expect(refused.data, isNot(contains('宿主未提供')));
+      expect(preferenceKey(_read), findsOneWidget);
+
+      host.read = (_) async => throw TimeoutException('opaque test timeout');
+      await tapPreference(t, _read);
+      expect(
+        t
+            .widget<Text>(
+              preferenceKey('owner-reply-preferences-unavailable'),
+            )
+            .data,
+        contains('暂时无法读取'),
+      );
+
+      host.read = null;
+      await tapPreference(t, _read);
+      expect(t.widget<Text>(preferenceKey(_state)).data, '未授权自动使用');
+      expect(
+        preferenceKey('owner-reply-preferences-unavailable'),
+        findsNothing,
+      );
     },
   );
 

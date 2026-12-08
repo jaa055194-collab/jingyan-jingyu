@@ -768,6 +768,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'provider rate limiting is shown as its own state, not host outage',
+    (tester) async {
+      await tester.pumpWidget(
+        _screen(
+          _Loaders(
+            catalog: (_) async => const DiagnosticsRead.rateLimited(),
+            usage: (_) async => const DiagnosticsRead.rateLimited(),
+            trend: (_) async => const DiagnosticsRead.rateLimited(),
+            budget: (_) async => const DiagnosticsRead.rateLimited(),
+          ),
+          providers: const ['provider-one'],
+          profiles: const ['profile-one'],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final section in const ['catalog', 'usage', 'trend', 'budget']) {
+        await _tap(tester, 'diagnostics-$section-load');
+        expect(
+          find.byKey(Key('diagnostics-$section-rate-limited')),
+          findsOneWidget,
+          reason: section,
+        );
+        final line = find.byKey(
+          Key('diagnostics-$section-rate-limited'),
+          skipOffstage: false,
+        );
+        expect(
+          find.descendant(
+            of: line,
+            matching: find.textContaining('Provider 限流，请稍后重试'),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+          reason: section,
+        );
+        // It is not folded into "host cannot provide it right now".
+        expect(
+          find.byKey(Key('diagnostics-$section-unavailable')),
+          findsNothing,
+          reason: section,
+        );
+      }
+    },
+  );
+
   testWidgets('pending usage is shown as unknown, never as zero recorded', (
     tester,
   ) async {

@@ -52,7 +52,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
   int? _revertTarget;
   bool _globalReview = false;
   bool _busy = false;
-  bool _readFailed = false;
+  ProactiveProblem? _readProblem;
   ProactiveProblem? _writeProblem;
   String? _notice;
 
@@ -144,7 +144,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     _history = null;
     _revertTarget = null;
     _writeProblem = null;
-    _readFailed = false;
+    _readProblem = null;
   }
 
   void _anchor() {
@@ -172,7 +172,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     setState(() {
       _busy = true;
       _state = null;
-      _readFailed = false;
+      _readProblem = null;
       _notice = null;
       _globalReview = false;
     });
@@ -181,7 +181,9 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     setState(() {
       _busy = false;
       if (!_canRequest || result is! ProactiveSettingsLoaded) {
-        _readFailed = true;
+        _readProblem = result is ProactiveUnavailable
+            ? result.problem
+            : ProactiveProblem.unavailable;
         return;
       }
       final fresh = result.state;
@@ -433,6 +435,17 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     ),
   );
 
+  /// Read failures are split by the API's Problem enum: the proactive-contact
+  /// settings route is mounted by default, so a 4xx or parse failure is never
+  /// "host may not support this setting".
+  static String _readProblemText(ProactiveProblem problem) => switch (problem) {
+    ProactiveProblem.refused =>
+      '宿主拒绝了读取：该 AI 档案不存在、不可见或当前账号无权限。请先在「我的 AI」确认该 AI 已创建/登记后重试。',
+    ProactiveProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    _ => '暂时无法读取，请检查宿主连接后重试。',
+  };
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -475,15 +488,11 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   ),
                   _ => _note('宿主拒绝更改。请检查权限并重新读取。', 'refused', error: true),
                 },
-              if (_readFailed)
-                _note(
-                  '无法验证宿主状态。宿主可能不支持该设置，或当前无法访问。',
-                  'unavailable',
-                  error: true,
-                ),
+              if (_readProblem case final problem?)
+                _note(_readProblemText(problem), 'unavailable', error: true),
               if (state == null &&
                   !_busy &&
-                  !_readFailed &&
+                  _readProblem == null &&
                   _writeProblem == null)
                 const Text('尚未读取宿主授权状态。'),
               if (approval == null && state == null)

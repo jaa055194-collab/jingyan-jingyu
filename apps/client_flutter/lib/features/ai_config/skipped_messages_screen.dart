@@ -101,11 +101,20 @@ class _SkippedMessagesScreenState extends State<SkippedMessagesScreen> {
     }
     final problem = _problem;
     if (problem != null) {
+      // The skipped-messages route is mounted by default: 4xx means the
+      // persona is not initialized or this account lacks permission, a parse
+      // failure means a host/client version mismatch, and only transport or
+      // 5xx failures mean "cannot reach the host right now".
       final message = switch (problem) {
-        SkippedMessagesProblem.refused => '无权读取略过记录，或该 AI 不可见。',
+        SkippedMessagesProblem.refused =>
+          '人格尚未初始化，或当前账号没有权限读取该 AI 的略过记录。请先在「AI 运行配置」初始化人格后重试。',
+        SkippedMessagesProblem.malformed =>
+          '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
         SkippedMessagesProblem.conflict => '宿主状态冲突；请重新读取。',
-        SkippedMessagesProblem.unknown => '提交结果未知，可能已生效。请重新读取；不会自动重试。',
-        SkippedMessagesProblem.unavailable => '无法读取略过记录；宿主可能不支持或当前不可访问。',
+        SkippedMessagesProblem.unknown =>
+          '提交结果未知，可能已生效。请重新读取；不会自动重试。',
+        SkippedMessagesProblem.unavailable =>
+          '暂时无法读取，请检查宿主连接后重试。',
       };
       return ListView(
         padding: const EdgeInsets.all(JySpace.lg),

@@ -32,13 +32,17 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
   LocalModelStatus? _status;
   bool _loading = true;
   bool _busy = false;
-  bool _readFailed = false;
+  LocalModelProblem? _readProblem;
   LocalModelProblem? _problem;
   String? _notice;
   bool _wantLocal = false;
   bool _confirmSwitch = false;
   bool _confirmSetup = false;
   bool _confirmUninstall = false;
+
+  /// Direction of the last attempted backend switch; a conflict means
+  /// different things for "to local" and "back to flash".
+  LocalModelBackend? _switchAttempt;
 
   @override
   void initState() {
@@ -59,9 +63,10 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
     if (api == null || _busy) return;
     setState(() {
       _loading = true;
-      _readFailed = false;
+      _readProblem = null;
       _problem = null;
       _notice = null;
+      _switchAttempt = null;
     });
     final result = await api.readStatus();
     if (!mounted) return;
@@ -70,7 +75,9 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
       if (result is LocalModelLoaded) {
         _remember(result.status);
       } else {
-        _readFailed = true;
+        _readProblem = result is LocalModelUnavailable
+            ? result.problem
+            : LocalModelProblem.unavailable;
       }
     });
   }
@@ -82,8 +89,9 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
     if (port != null) _port.text = '$port';
     _model.text = status.model ?? _model.text;
     _displayName.text = status.displayName ?? _displayName.text;
-    _readFailed = false;
+    _readProblem = null;
     _problem = null;
+    _switchAttempt = null;
   }
 
   int? _portOf(LocalModelStatus status) {
@@ -137,6 +145,7 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
   Future<void> _setup() async {
     final port = _portValue;
     if (!_setupValid || port == null) return;
+    _switchAttempt = null;
     await _run(
       () => widget.api!.setup(
         endpointPort: port,
@@ -148,6 +157,7 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
   }
 
   Future<void> _switch() async {
+    _switchAttempt = _wantLocal ? LocalModelBackend.local : LocalModelBackend.flash;
     await _run(
       () => widget.api!.switchBackend(
         _wantLocal ? LocalModelBackend.local : LocalModelBackend.flash,
@@ -157,6 +167,7 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
   }
 
   Future<void> _uninstall() async {
+    _switchAttempt = null;
     await _run(
       widget.api!.uninstall,
       success: '本机模型已卸载；绑定已按宿主回退规则处理。',
@@ -172,11 +183,33 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
     ),
   );
 
+  /// Read failures are split by the API's Problem enum. The local-model
+  /// routes are mounted by default, so a 4xx means there is no usable AI
+  /// profile yet — not "host may not support this".
+  String _readProblemText(LocalModelProblem problem) => switch (problem) {
+    LocalModelProblem.refused =>
+      '宿主拒绝了读取：没有可用的 AI 档案，或当前账号无权限。请先在「我的 AI」创建/登记 AI 后重试。',
+    LocalModelProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    _ => '暂时无法读取，请检查宿主连接后重试。',
+  };
+
   String _problemText(LocalModelProblem problem) => switch (problem) {
-    LocalModelProblem.refused => '宿主拒绝操作。请检查权限与填写内容后重新读取。',
-    LocalModelProblem.conflict => '本机模型尚未登记或当前不可用；不能切到 local。',
-    LocalModelProblem.unknown => '提交结果未知，可能已生效。请重新读取；不会自动重试。',
-    LocalModelProblem.unavailable => '无法读取本机模型状态；宿主可能不支持或当前不可访问。',
+    LocalModelProblem.refused =>
+      '宿主拒绝操作：没有可用的 AI 档案、无权限，或填写内容被拒绝。请先在「我的 AI」创建/登记 AI，并检查填写内容后重试。',
+    LocalModelProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    LocalModelProblem.conflict => switch (_switchAttempt) {
+      LocalModelBackend.local =>
+        '不能切到本机模型：本机模型尚未登记或当前不可用。请先在下方安装/登记本机模型、确认本机服务已启动后重试。',
+      LocalModelBackend.flash =>
+        '不能切回云端 flash：宿主当前没有可用的回退绑定。请重新读取状态后重试，或先卸载本机模型。',
+      _ => '宿主状态冲突；请重新读取后重试。',
+    },
+    LocalModelProblem.unknown =>
+      '提交结果未知，可能已生效。请重新读取；不会自动重试。',
+    LocalModelProblem.unavailable =>
+      '暂时无法连接宿主，请检查宿主连接后重试。',
   };
 
   @override
@@ -196,6 +229,7 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
       );
     }
     final status = _status;
+    final readProblem = _readProblem;
     final canRequest = !_busy;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -214,13 +248,13 @@ class _LocalModelSettingsScreenState extends State<LocalModelSettingsScreen> {
               padding: EdgeInsets.symmetric(vertical: JySpace.xl),
               child: Center(child: JyBusyIndicator(label: '正在读取本机小模型状态')),
             ),
-          if (!_loading && _readFailed)
+          if (!_loading && readProblem != null)
             _note(
-              '无法读取本机小模型状态。宿主可能不支持，或当前无法访问。',
+              _readProblemText(readProblem),
               'local-model-unavailable',
               error: true,
             ),
-          if (!_loading && _readFailed)
+          if (!_loading && readProblem != null)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(

@@ -730,6 +730,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
         DiagnosticsReadStatus.notFound => '未找到已保存的 Provider',
         DiagnosticsReadStatus.denied => '无权限读取目录',
         DiagnosticsReadStatus.unavailable => '目录暂不可读',
+        DiagnosticsReadStatus.rateLimited => 'Provider 限流，请稍后重试',
         DiagnosticsReadStatus.unconfigured => '目录未配置',
         DiagnosticsReadStatus.unknown => '无法验证目录',
       };

@@ -454,6 +454,12 @@ class _ModelDiagnosticsScreenState extends State<ModelDiagnosticsScreen> {
           tone: _StateTone.danger,
           text: '宿主暂时无法提供模型目录（例如未配置模型传输或上游不可用）；不会自动重试。',
         );
+      case DiagnosticsReadStatus.rateLimited:
+        return const _StateLine(
+          key: Key('diagnostics-catalog-rate-limited'),
+          tone: _StateTone.danger,
+          text: 'Provider 限流，请稍后重试；不会自动重试。',
+        );
       case DiagnosticsReadStatus.unknown:
         return const _StateLine(
           key: Key('diagnostics-catalog-unknown'),
@@ -627,6 +633,12 @@ class _ModelDiagnosticsScreenState extends State<ModelDiagnosticsScreen> {
           tone: _StateTone.danger,
           text: '宿主暂时无法提供用量（服务或连接不可用）；不会自动重试。',
         );
+      case DiagnosticsReadStatus.rateLimited:
+        return const _StateLine(
+          key: Key('diagnostics-usage-rate-limited'),
+          tone: _StateTone.danger,
+          text: 'Provider 限流，请稍后重试；不会自动重试。',
+        );
       case DiagnosticsReadStatus.unknown:
         return const _StateLine(
           key: Key('diagnostics-usage-unknown'),
@@ -749,6 +761,12 @@ class _ModelDiagnosticsScreenState extends State<ModelDiagnosticsScreen> {
           tone: _StateTone.danger,
           text: '宿主暂时无法提供趋势（服务或连接不可用）；不会自动重试。',
         );
+      case DiagnosticsReadStatus.rateLimited:
+        return const _StateLine(
+          key: Key('diagnostics-trend-rate-limited'),
+          tone: _StateTone.danger,
+          text: 'Provider 限流，请稍后重试；不会自动重试。',
+        );
       case DiagnosticsReadStatus.unknown:
         return const _StateLine(
           key: Key('diagnostics-trend-unknown'),
@@ -868,6 +886,12 @@ class _ModelDiagnosticsScreenState extends State<ModelDiagnosticsScreen> {
           key: Key('diagnostics-budget-unavailable'),
           tone: _StateTone.danger,
           text: '宿主暂时无法提供预算（服务或连接不可用）；不会自动重试。',
+        );
+      case DiagnosticsReadStatus.rateLimited:
+        return const _StateLine(
+          key: Key('diagnostics-budget-rate-limited'),
+          tone: _StateTone.danger,
+          text: 'Provider 限流，请稍后重试；不会自动重试。',
         );
       case DiagnosticsReadStatus.unknown:
         return const _StateLine(

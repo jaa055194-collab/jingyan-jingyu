@@ -60,7 +60,7 @@ final class ReplyPolicyState {
   }
 }
 
-enum ReplyPolicyProblem { refused, unavailable, conflict, unknown }
+enum ReplyPolicyProblem { refused, malformed, unavailable, conflict, unknown }
 
 sealed class ReplyPolicyResult {
   const ReplyPolicyResult();
@@ -113,7 +113,7 @@ class ReplyPolicyApi {
     } on HostRequestException catch (error) {
       return ReplyPolicyUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const ReplyPolicyUnavailable(ReplyPolicyProblem.unavailable);
+      return const ReplyPolicyUnavailable(ReplyPolicyProblem.malformed);
     } on IOException {
       return const ReplyPolicyUnavailable(ReplyPolicyProblem.unavailable);
     } on TimeoutException {
