@@ -164,11 +164,14 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       ReplyDecision? decision;
       final decisions = replyDecision;
       if (decisions != null) {
+        // B1 prediction and the B2 reply settle different layers in the same
+        // owner/AI usage ledger, whose request IDs are unique across layers.
+        // Sharing the reply ID would make the B2 request a conflicted replay.
         final evaluated = await decisions.evaluate(
           ownerId: grant.ownerAccountId,
           ai: AiId.parse(grant.aiProfileId),
           conversationId: grant.conversationId,
-          requestId: claim!.requestId,
+          requestId: '${claim!.requestId}_predict',
           text: text,
           recentLines: source.recentLines,
         );

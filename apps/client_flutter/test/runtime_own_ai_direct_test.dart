@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:client_flutter/app/android_private_ai_route.dart';
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'runtime_auth_test.dart'
     show Fixture, initializeAndSettleRefresh, nativeLogout;
@@ -987,5 +988,109 @@ void main() {
     } finally {
       await f.dispose(runtime);
     }
+  });
+
+  testWidgets(
+    'private AI chat survives lifecycle epoch refresh and directory reload',
+    (tester) async {
+      late final _ConsentFixture f;
+      late final ClientRuntime runtime;
+      late final Object originalContext;
+      await tester.runAsync(() async {
+        f = await _ConsentFixture.create();
+        runtime = await f.runtime();
+        originalContext = runtime.ownAiDirectContext!;
+        if (const bool.fromEnvironment('CAPTURE_PRIVATE_AI_SESSION')) {
+          await (FontLoader('Microsoft YaHei')
+                ..addFont(
+                  File(
+                    r'C:\Windows\Fonts\msyh.ttc',
+                  ).readAsBytes().then((bytes) => ByteData.sublistView(bytes)),
+                ))
+              .load();
+        }
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: const bool.fromEnvironment('CAPTURE_PRIVATE_AI_SESSION')
+                ? ThemeData(fontFamily: 'Microsoft YaHei')
+                : null,
+            home: AndroidPrivateAiRoute(
+              runtime: runtime,
+              ai: runtime.ownAiAccounts.single,
+              interaction: originalContext,
+            ),
+          ),
+        );
+        await tester.pump();
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        await tester.pump();
+
+        runtime.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await tester.pump();
+        runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+      });
+      if (const bool.fromEnvironment('CAPTURE_PRIVATE_AI_SESSION')) {
+        await expectLater(
+          find.byType(AndroidPrivateAiRoute),
+          matchesGoldenFile('goldens/private-ai-lifecycle.png'),
+        );
+      }
+      await tester.runAsync(() async {
+        try {
+          expect(
+            identical(runtime.ownAiDirectContext, originalContext),
+            isFalse,
+          );
+          expect(find.textContaining('会话已失效'), findsNothing);
+          expect(find.byKey(const Key('private-ai-draft')), findsOneWidget);
+
+          await runtime.loadOwnAi();
+          await tester.pump();
+          expect(find.textContaining('会话已失效'), findsNothing);
+          expect(find.byKey(const Key('private-ai-draft')), findsOneWidget);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await f.dispose(runtime);
+        }
+      });
+    },
+  );
+
+  testWidgets('private AI chat still invalidates on an engaged app lock', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final f = await _ConsentFixture.create();
+      final runtime = await f.runtime();
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AndroidPrivateAiRoute(
+              runtime: runtime,
+              ai: runtime.ownAiAccounts.single,
+              interaction: runtime.ownAiDirectContext!,
+            ),
+          ),
+        );
+        await tester.pump();
+        await runtime.setAppLock(true, '1234');
+        await tester.pump();
+        expect(find.textContaining('会话已失效'), findsNothing);
+
+        runtime.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await tester.pump();
+        expect(runtime.locked, isTrue);
+        expect(find.textContaining('会话已失效'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await f.dispose(runtime);
+      }
+    });
   });
 }

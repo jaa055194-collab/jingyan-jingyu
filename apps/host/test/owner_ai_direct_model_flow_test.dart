@@ -5,14 +5,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/ai/prediction/reply_decision.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
+import 'package:jingyu_host/src/brain/brain_migrations.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_incoming.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts_migration.dart';
+import 'package:jingyu_host/src/brain/owner_reply_liveness.dart';
 import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -58,6 +61,7 @@ const _migrations = [
   ...usageMigrations,
   budgetTimezoneMigration,
   ...personaMigrations,
+  ...brainMigrations,
 ];
 const _question = '为什么这样？请解释原因。';
 const _nextQuestion = '为什么会不同？请解释原因。';
@@ -67,6 +71,9 @@ const _normalChoice = {
 };
 const _blankChoice = {
   'message': {'role': 'assistant', 'content': ' \t\n'},
+};
+const _predictionChoice = {
+  'message': {'role': 'assistant', 'content': '{"should_reply": true}'},
 };
 const _reportedUsage = {
   'prompt_tokens': 7,
@@ -82,6 +89,7 @@ void main() {
   late OwnerAiDirectIncoming incoming;
   late OwnerAiDirectConsent consent;
   late OwnerAiDirectReplyObserver observer;
+  late ModelRuntime runtime;
   late String direct, provider;
   final clock = FakeClock(DateTime.utc(2026, 11, 17));
   final ai = AiId.parse(
@@ -101,7 +109,7 @@ void main() {
     messages = SqliteMessageStore(database: db, cipher: cipher, clock: clock);
     incoming = OwnerAiDirectIncoming(database: db, messages: messages);
     consent = OwnerAiDirectConsent(database: db, clock: clock);
-    final runtime = ModelRuntime(
+    runtime = ModelRuntime(
       db: db,
       cipher: cipher,
       clock: clock,
@@ -119,14 +127,16 @@ void main() {
         expect(uri.toString(), 'https://offline.example/v1/chat/completions');
         final payload = (jsonDecode(utf8.decode(body!)) as Map)
             .cast<String, Object?>();
-        expect(payload['model'], 'pinned-s2');
-        expect(payload['max_tokens'], 32);
+        final isPrediction = payload['model'] == 'pinned-fast';
+        expect(payload['model'], isPrediction ? 'pinned-fast' : 'pinned-s2');
+        expect(payload['max_tokens'], isPrediction ? 200 : 32);
         expect(payload['stream'], isFalse);
         received = (payload['messages']! as List)
             .map((turn) => (turn as Map).cast<String, Object?>())
             .toList();
         entered?.complete();
         await release?.future;
+        final choice = isPrediction ? _predictionChoice : responseChoice;
         return Ok(
           GuardedResponse(
             statusCode: responseStatus,
@@ -135,7 +145,7 @@ void main() {
               jsonEncode(
                 responseStatus == 200
                     ? {
-                        'choices': [responseChoice],
+                        'choices': [choice],
                         'usage': ?responseUsage,
                       }
                     : {
@@ -167,6 +177,64 @@ void main() {
         clock: clock,
         runtime: runtime,
       ),
+    );
+  }
+
+  OwnerAiDirectReplyObserver buildObserver({
+    OwnerReplyDecisionService? decisions,
+    OwnerReplyLiveness? live,
+  }) => OwnerAiDirectReplyObserver(
+    database: db,
+    cipher: cipher,
+    messages: messages,
+    system: 'Trusted system.',
+    maxTokens: 32,
+    admitS1: (_) async =>
+        throw StateError('Complex fixture must use S2 only'),
+    resolveBinding: (grant) => BindingMatrix.forOwner(
+      grant.ownerAccountId,
+      db,
+    ).resolve(AiId.parse(grant.aiProfileId), ProviderCapability.chat),
+    chat: StatelessOwnerChat.fromRuntime(
+      db: db,
+      cipher: cipher,
+      clock: clock,
+      runtime: runtime,
+    ),
+    liveness: live,
+    replyDecision: decisions,
+  );
+
+  Future<void> configureBudget({bool includeFast = false}) async {
+    expect(
+      (await BudgetConfiguration.forOwner(
+            ownerId: 'owner',
+            db: db,
+            clock: clock,
+          ).configure(
+            ai,
+            UsageBudget(
+              dailyTokens: includeFast ? 1000 : 100,
+              layerLimits: {
+                for (final layer in BudgetLayer.values)
+                  layer: layer == BudgetLayer.b2DeepChat ||
+                          (includeFast && layer == BudgetLayer.b1FastBrain)
+                      ? 100
+                      : 0,
+              },
+              capabilityLimits: {
+                for (final cap in ProviderCapability.values)
+                  cap: cap == ProviderCapability.chat ||
+                          (includeFast &&
+                              cap == ProviderCapability.chatFast)
+                      ? 100
+                      : 0,
+              },
+            ),
+            offsetMinutes: 480,
+          ))
+          .isOk,
+      isTrue,
     );
   }
 
@@ -239,29 +307,7 @@ void main() {
         p2: {'mood': 'calm'},
       ),
     );
-    expect(
-      (await BudgetConfiguration.forOwner(
-            ownerId: 'owner',
-            db: db,
-            clock: clock,
-          ).configure(
-            ai,
-            UsageBudget(
-              dailyTokens: 100,
-              layerLimits: {
-                for (final layer in BudgetLayer.values)
-                  layer: layer == BudgetLayer.b2DeepChat ? 100 : 0,
-              },
-              capabilityLimits: {
-                for (final cap in ProviderCapability.values)
-                  cap: cap == ProviderCapability.chat ? 100 : 0,
-              },
-            ),
-            offsetMinutes: 480,
-          ))
-          .isOk,
-      isTrue,
-    );
+    await configureBudget();
     // Synthetic fixture credential only. No external config, user key or network.
     provider =
         (await ProviderRegistry.forOwner(
@@ -274,7 +320,10 @@ void main() {
               name: 'Offline fixture',
               baseUrl: 'https://offline.example/v1',
               apiKey: 'synthetic-flow-key',
-              capabilities: {ProviderCapability.chat},
+              capabilities: {
+                ProviderCapability.chat,
+                ProviderCapability.chatFast,
+              },
             ))
             .value
             .id;
@@ -352,6 +401,76 @@ void main() {
       expect(
         await db.query('SELECT * FROM owner_reply_attempts'),
         hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'prediction and S2 use distinct usage request IDs',
+    () async {
+      await configureBudget(includeFast: true);
+      expect(
+        (await BindingMatrix.forOwner('owner', db).set(
+          ai,
+          ProviderCapability.chatFast,
+          providerId: provider,
+          model: 'pinned-fast',
+        )).isOk,
+        isTrue,
+      );
+      final liveness = OwnerReplyLiveness(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+        sleep: (_) async {},
+      );
+      final decisions = OwnerReplyDecisionService.forHost(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+        runtime: runtime,
+        mergeWait: false,
+      );
+      observer = buildObserver(decisions: decisions, live: liveness);
+      responseStatus = 200;
+      responseChoice = _normalChoice;
+      responseUsage = _reportedUsage;
+      providerCalls = 0;
+      final source = (await send(
+        clientMsgId: 'owner-prediction-v1',
+        text: '在吗？',
+      )).message;
+      await observer.onAccepted(source);
+
+      final synced = await sync();
+      expect(synced, hasLength(3));
+      expect(synced[1]['body'], {
+        'text': OwnerReplyLiveness.paddingText,
+        'source': 's1',
+        'activityRefs': [],
+      });
+      expect(synced[2]['body'], {
+        'text': _answer,
+        'source': 's2',
+        'activityRefs': [],
+      });
+      expect(providerCalls, 2);
+
+      final completed = (await attempt(source))!;
+      expect(completed.status, OwnerReplyAttemptStatus.completed);
+      expect(completed.replyId, synced[2]['messageId']);
+      final ledger = await db.query('SELECT * FROM usage_ledger');
+      expect(ledger, hasLength(2));
+      expect(
+        ledger.map((row) => row['request_id'] as String),
+        {
+          '${completed.claim.requestId}_predict',
+          completed.claim.requestId,
+        },
+      );
+      expect(
+        ledger.map((row) => (row['layer'], row['capability'])),
+        {('b1FastBrain', 'chatFast'), ('b2DeepChat', 'chat')},
       );
     },
   );
