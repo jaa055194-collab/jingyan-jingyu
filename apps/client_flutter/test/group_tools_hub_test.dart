@@ -1,5 +1,6 @@
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/group_tools/group_ai_settings_screen.dart';
 import 'package:client_flutter/features/group_tools/group_polls_screen.dart';
 import 'package:client_flutter/features/group_tools/group_tools_hub.dart';
 import 'package:client_flutter/net/host_connection.dart';
@@ -14,8 +15,14 @@ class _FakeConnection extends HostConnection {
   _FakeConnection() : super(Uri.parse('http://127.0.0.1:9'), 'token');
 
   final requests = <String>[];
-  Map<String, Object?> body = const {
-    'items': <Object?>[],
+  Map<String, Object?> body = const {'items': <Object?>[]};
+  Map<String, Object?> groupAiSettings = const {
+    'dailyCap': 10,
+    'maxPerRound': 1,
+    'minIntervalSeconds': 30,
+    'autonomousInterjection': false,
+    'interjectionGapSeconds': 600,
+    'hosting': false,
   };
 
   @override
@@ -25,8 +32,26 @@ class _FakeConnection extends HostConnection {
     required int maxResponseBytes,
     HostReadCancellation? cancellation,
   }) async {
-    requests.add('GET $path?${query.entries.map((entry) => '${entry.key}=${entry.value}').join('&')}');
+    requests.add(
+      'GET $path?${query.entries.map((entry) => '${entry.key}=${entry.value}').join('&')}',
+    );
     return body;
+  }
+
+  @override
+  Future<Map<String, Object?>> request(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    Map<String, String>? query,
+    bool retryAuthentication = true,
+    bool allowEmptySuccess = false,
+  }) async {
+    requests.add('$method $path');
+    if (method == 'GET' && path == '/api/v1/conversations/conv-1/ai-settings') {
+      return Map<String, Object?>.of(groupAiSettings);
+    }
+    throw StateError('unexpected request: $method $path');
   }
 }
 
@@ -41,7 +66,10 @@ class _HubRuntime extends ClientRuntime {
   bool signedIn = true;
   bool lockedNow = false;
   bool onlineNow = true;
+  List<ShellConversation> fixtureConversations = const [];
 
+  @override
+  List<ShellConversation> get conversations => fixtureConversations;
   @override
   String? get connectedAccountId => signedIn ? 'alice' : null;
   @override
@@ -86,9 +114,7 @@ Future<void> pumpHarness(
 }
 
 void main() {
-  testWidgets('sheet lists all six entries with contract keys', (
-    tester,
-  ) async {
+  testWidgets('sheet lists all six entries with contract keys', (tester) async {
     final opened = <GroupToolKind>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -106,10 +132,7 @@ void main() {
     for (final entry in GroupToolsHubSheet.entries) {
       expect(find.byKey(Key(entry.key)), findsOneWidget, reason: entry.key);
     }
-    expect(
-      find.byKey(const Key('group-tools-unavailable')),
-      findsNothing,
-    );
+    expect(find.byKey(const Key('group-tools-unavailable')), findsNothing);
     for (final kind in GroupToolKind.values) {
       await tester.tap(
         find.byKey(
@@ -138,10 +161,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('group-tools-unavailable')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('group-tools-unavailable')), findsOneWidget);
     expect(find.textContaining('宿主未连接'), findsOneWidget);
     for (final entry in GroupToolsHubSheet.entries) {
       final tile = tester.widget<ListTile>(find.byKey(Key(entry.key)));
@@ -150,7 +170,41 @@ void main() {
       await tester.tap(find.byKey(Key(entry.key)), warnIfMissed: false);
       await tester.pump();
     }
+    final groupAi = tester.widget<ListTile>(
+      find.byKey(const Key('group-settings-ai')),
+    );
+    expect(groupAi.enabled, isFalse);
+    expect(groupAi.onTap, isNull);
     expect(opened, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('group settings exposes the group AI entry to members', (
+    tester,
+  ) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GroupToolsHubSheet(
+            conversationId: 'conv-1',
+            onOpen: (_) {},
+            onOpenGroupAi: () => opened++,
+            groupAiEditable: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('group-settings-title')), findsOneWidget);
+    expect(find.text('群设置'), findsOneWidget);
+    expect(find.byKey(const Key('group-settings-ai')), findsOneWidget);
+    expect(find.text('群 AI 配置'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -169,17 +223,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fresh runtime without a session opens an honest unavailable sheet', (
-    tester,
-  ) async {
-    final runtime = ClientRuntime();
-    await pumpHarness(tester, runtime);
-    await tester.tap(find.byKey(const Key('open-group-tools')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('group-tools-unavailable')), findsOneWidget);
-    expect(find.textContaining('请先登录宿主账户'), findsOneWidget);
-    expect(find.byType(GroupPollsScreen), findsNothing);
-  });
+  testWidgets(
+    'fresh runtime without a session opens an honest unavailable sheet',
+    (tester) async {
+      final runtime = ClientRuntime();
+      await pumpHarness(tester, runtime);
+      await tester.tap(find.byKey(const Key('open-group-tools')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('group-tools-unavailable')), findsOneWidget);
+      expect(find.textContaining('请先登录宿主账户'), findsOneWidget);
+      expect(find.byType(GroupPollsScreen), findsNothing);
+    },
+  );
 
   testWidgets('locked runtime opens an honest unavailable sheet', (
     tester,
@@ -223,6 +278,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('owner opens group AI settings from the group settings section', (
+    tester,
+  ) async {
+    final connection = _FakeConnection();
+    final runtime = _HubRuntime(connection)
+      ..fixtureConversations = const [
+        ShellConversation(
+          id: 'conv-1',
+          title: '群聊',
+          kind: 'group',
+          ownerAccountId: 'alice',
+        ),
+      ];
+    await pumpHarness(tester, runtime);
+    await tester.tap(find.byKey(const Key('open-group-tools')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GroupAiSettingsScreen), findsOneWidget);
+    expect(find.byKey(const Key('group-ai-daily-cap')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('group-ai-daily-cap')))
+          .enabled,
+      isTrue,
+    );
+    expect(
+      connection.requests.single,
+      'GET /api/v1/conversations/conv-1/ai-settings',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('locking after the pushed page opened hides its content', (
     tester,
   ) async {
@@ -236,10 +327,7 @@ void main() {
     runtime.lockedNow = true;
     runtime.notifyListeners();
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('polls-session-invalidated')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('polls-session-invalidated')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
