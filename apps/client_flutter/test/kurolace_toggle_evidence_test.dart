@@ -44,6 +44,20 @@ Map<String, Object?> _entries() => {
   ],
 };
 
+Map<String, Object?> _privateEntries() => {
+  'revision': 1,
+  'maxEntries': 50,
+  'entries': [
+    {
+      'id': 'mem-private',
+      'text': '记住私密旧账',
+      'tier': 't2',
+      'status': 'active',
+      'createdAt': '2026-01-01T09:02:00.000Z',
+    },
+  ],
+};
+
 class _EvidenceConnection extends HostConnection {
   _EvidenceConnection() : super(Uri.parse('http://fixture.invalid'), 'fixture');
 
@@ -66,6 +80,8 @@ class _EvidenceConnection extends HostConnection {
             'defaults': true,
             'updatedAt': null,
           }
+        : path.endsWith('/owner-auto-memory/private')
+        ? _privateEntries()
         : _entries();
   }
 
@@ -113,6 +129,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final connection = _EvidenceConnection();
     addTearDown(connection.close);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
     const boundary = Key('kurolace-evidence');
     await tester.pumpWidget(
       RepaintBoundary(
@@ -123,6 +141,7 @@ void main() {
           home: Scaffold(
             body: SafeArea(
               child: SingleChildScrollView(
+                controller: scroll,
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
@@ -157,6 +176,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('auto-memory-semantic-read')));
     }
+    await tester.pumpAndSettle();
+    scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await expectLater(
