@@ -29,8 +29,9 @@ enum MomentVisibility {
   }
 }
 
-/// 服务端返回的一条动态。严格解析：字段集合、类型、上下界全部校验，
-/// 任何缺失/多余字段都按无效响应拒绝，不猜测也不做部分解析。
+/// 服务端返回的一条动态。基础字段严格解析；AC-12 的三个配图字段作为一组
+/// 可选扩展，完整缺失时按无配图处理，以兼容尚未升级的旧版宿主。字段集合、
+/// 类型与上下界仍全部校验，未知字段或不完整的配图扩展都按无效响应拒绝。
 class Moment {
   const Moment({
     required this.id,
@@ -70,7 +71,7 @@ class Moment {
 
   factory Moment.fromJson(Object? value) {
     final map = _object(value);
-    _exact(map, const {
+    const baseKeys = {
       'id',
       'authorId',
       'authorName',
@@ -82,17 +83,17 @@ class Moment {
       'likeCount',
       'commentCount',
       'likedByMe',
-      'attachmentId',
-      'generated',
-      'generatedLabel',
-    });
+    };
+    const imageKeys = {'attachmentId', 'generated', 'generatedLabel'};
+    final hasImageFields = map.keys.any(imageKeys.contains);
+    _exact(map, hasImageFields ? {...baseKeys, ...imageKeys} : baseKeys);
     final text = _string(map['text']);
     final visibility = MomentVisibility.tryParse(_string(map['visibility']));
     final topics = _topics(map['topics']);
     final createdAt = _utc(map['createdAt']);
     final likedByMe = map['likedByMe'];
     final attachmentId = map['attachmentId'];
-    final generated = map['generated'];
+    final generated = map.containsKey('generated') ? map['generated'] : false;
     final generatedLabel = map['generatedLabel'];
     if (text.trim().isEmpty ||
         text.length > maxTextLength ||
