@@ -2,6 +2,10 @@ part of 'ai_config_editor.dart';
 
 const _personaLayers = {'p0': 'P0 · 核心', 'p1': 'P1 · 风格', 'p2': 'P2 · 情绪'};
 
+/// Model ids are machine identifiers, not prose: reject control characters
+/// before the write instead of relying only on the host to reject them.
+final _imageBindingModelControl = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+
 /// Android-only presentation. Profile selection, the original session guard
 /// and the existing settings controls stay in the shared editor.
 mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
@@ -16,6 +20,10 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
   String? _imageNotice;
   bool _imageNoticeError = false;
   bool _imageBusy = false;
+  // The binding form stays route-local and does not participate in drafts.
+  // Plain strings avoid another controller lifecycle on the shared editor.
+  String _imageBindingProviderId = '';
+  String _imageBindingModel = '';
   ConfigurationReadStatus? _personaReadStatus;
   OwnerPersonaCard? _savedPersona;
   _AndroidPersonaDraft? _draft;
@@ -258,6 +266,101 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
       if (!_androidRequestCurrent(generation)) return;
       setState(() {
         _imageNotice = error is FormatException ? error.message : '生图设置保存未确认。';
+        _imageNoticeError = true;
+        _imageBusy = false;
+      });
+    }
+  }
+
+  void _selectImageBindingProvider(String? value) {
+    if (value == null ||
+        _imageBusy ||
+        value == _imageBindingProviderId ||
+        !_androidRequestCurrent(_profileGeneration)) {
+      return;
+    }
+    setState(() => _imageBindingProviderId = value);
+  }
+
+  void _changeImageBindingModel(String value) {
+    if (_imageBusy || !_checkSession()) return;
+    setState(() => _imageBindingModel = value);
+  }
+
+  bool get _imageBindingModelValid {
+    final model = _imageBindingModel.trim();
+    return model.isNotEmpty && !_imageBindingModelControl.hasMatch(model);
+  }
+
+  Future<void> _saveImageBinding() async {
+    final generation = _profileGeneration;
+    final writer = widget.writer;
+    final profile = _profileId;
+    if (!_androidRequestCurrent(generation) ||
+        !_ready ||
+        writer == null ||
+        profile == null ||
+        _imageBusy) {
+      return;
+    }
+    final providerId = _imageBindingProviderId.trim();
+    final model = _imageBindingModel.trim();
+    if (providerId.isEmpty) {
+      setState(() {
+        _imageNotice = '请选择生图 Provider。';
+        _imageNoticeError = true;
+      });
+      return;
+    }
+    if (model.isEmpty) {
+      setState(() {
+        _imageNotice = '请填写生图模型 ID。';
+        _imageNoticeError = true;
+      });
+      return;
+    }
+    if (_imageBindingModelControl.hasMatch(model)) {
+      setState(() {
+        _imageNotice = '模型 ID 不能包含控制字符。';
+        _imageNoticeError = true;
+      });
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _imageBusy = true;
+      _imageNotice = null;
+      _imageNoticeError = false;
+    });
+    try {
+      await writer.setImageBinding(
+        profile,
+        providerId: providerId,
+        model: model,
+      );
+      if (!_androidRequestCurrent(generation)) return;
+      // The writer has confirmed the write, but the switches and current
+      // model/address must come from a fresh readiness read, not local cache.
+      await _readAndroid();
+      final readGeneration = _profileGeneration;
+      if (!_androidRequestCurrent(readGeneration) ||
+          _profileId == null ||
+          _imageSettings == null) {
+        return;
+      }
+      setState(() {
+        _imageNotice = '生图绑定已保存；现在可以开启「允许生图」';
+        _imageNoticeError = false;
+        _imageBusy = false;
+      });
+    } catch (error) {
+      if (!_androidRequestCurrent(generation)) return;
+      setState(() {
+        _imageNotice = switch (error) {
+          HostRequestException() => _failureText(error),
+          FormatException() => error.message,
+          _ => '生图绑定保存未确认。',
+        };
         _imageNoticeError = true;
         _imageBusy = false;
       });
@@ -673,7 +776,88 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
         (provider.value?.enabled ?? false);
     final editable = settings != null && providerReady && !_imageBusy;
     final theme = Theme.of(context).textTheme;
+    final imageProviders = _providerDirectory
+        .where((provider) => provider.capabilities.contains('imageGen'))
+        .toList();
+    final selectedImageProvider =
+        imageProviders.any((provider) => provider.id == _imageBindingProviderId)
+        ? _imageBindingProviderId
+        : null;
+    final canSaveImageBinding =
+        _ready &&
+        widget.writer != null &&
+        _profileId != null &&
+        !_imageBusy &&
+        selectedImageProvider != null &&
+        _imageBindingModelValid;
     final children = <Widget>[
+      if (_bindings != null) ...[
+        Text('生图模型绑定', style: theme.titleSmall),
+        const SizedBox(height: 4),
+        if (_providersLoading)
+          const Text('正在读取提供商…')
+        else if (imageProviders.isEmpty)
+          const Text('请先在下方高级配置里创建支持 imageGen 的 Provider。')
+        else ...[
+          InputDecorator(
+            decoration: const InputDecoration(labelText: '生图 Provider'),
+            child: DropdownButton<String>(
+              key: const Key('image-binding-provider'),
+              value: selectedImageProvider,
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              hint: const Text('选择支持生图的 Provider'),
+              items: [
+                for (final provider in imageProviders)
+                  DropdownMenuItem<String>(
+                    value: provider.id,
+                    child: Text(
+                      '${provider.name} · ${provider.id}'
+                      '${provider.enabled ? '' : '（已停用）'}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _imageBusy ? null : _selectImageBindingProvider,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              key: const Key('image-binding-model'),
+              enabled: !_imageBusy,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: '生图模型 ID（必填）',
+                hintText: '例如 doubao-seedream-4-0',
+              ),
+              onChanged: _changeImageBindingModel,
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton(
+              key: const Key('image-binding-save'),
+              onPressed: canSaveImageBinding ? _saveImageBinding : null,
+              child: _SavingLabel(
+                saving: _imageBusy,
+                label: _imageBusy ? '保存中' : '保存生图绑定',
+              ),
+            ),
+          ),
+          if (_imageBindingModel.isNotEmpty && !_imageBindingModelValid)
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                '模型 ID 不能包含控制字符。',
+                style: theme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+        ],
+      ],
       if (settings == null) ...[
         Text(_imageNotice ?? '尚未读取生图设置。'),
         if (_imageNotice != null)

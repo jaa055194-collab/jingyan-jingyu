@@ -3309,6 +3309,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   HostConnection? _submissionTransport;
 
+  @override
+  Future<void> logout() async {
+    if (_disposed) return;
+    if (_initialSessionRestore) {
+      _earlyLogoutRequested = true;
+      return;
+    }
+    await _logout();
+  }
+
   Future<void> _logout() async {
     _discardVoice();
     _invalidateSharedTextContext(discard: true);

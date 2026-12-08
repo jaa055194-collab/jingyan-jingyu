@@ -142,6 +142,11 @@ abstract class ShellViewModel extends ChangeNotifier {
   Future<void> setAllowInsecureHttp(bool value) async {}
   String? get roomPreview;
   String? get connectedAccountId => null;
+
+  /// Ends the current host session and returns to host connection onboarding.
+  /// The default keeps older UI-only doubles source-compatible.
+  Future<void> logout() async {}
+
   Future<void> connectHost(
     String address,
     String invite, {
