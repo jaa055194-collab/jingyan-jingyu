@@ -26,6 +26,7 @@ import '../voice/voice_call_list_screen.dart';
 import '../voice/voice_workbench_launcher.dart';
 import '../world/world_status_screen.dart';
 import 'ai_config_route.dart';
+import 'model_hub_route.dart';
 import 'settings_screen.dart';
 
 /// Diagnostic and configuration entries moved off the short Settings page.
@@ -322,6 +323,14 @@ class DeveloperSettingsScreen extends StatelessWidget {
           const JySectionHeader(title: '修改配置'),
           JyGroup(
             children: [
+              _entry(
+                context,
+                key: const Key('open-model-hub'),
+                icon: Icons.hub_outlined,
+                title: '模型接入',
+                subtitle: '查看 Provider 与当前绑定，分别配置 chat、chatFast 和 imageGen',
+                onTap: () => openModelHub(context, model),
+              ),
               _entry(
                 context,
                 key: const Key('open-ai-config-write'),
