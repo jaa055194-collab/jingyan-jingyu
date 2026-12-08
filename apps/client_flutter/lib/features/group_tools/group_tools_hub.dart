@@ -305,6 +305,10 @@ Future<void> openGroupTools(
                           baseline: baseline,
                           draft: draft,
                         ),
+                    readMuted: (accountId) =>
+                        api.readMuted(conversationId, accountId),
+                    setMuted: (accountId, {required muted}) =>
+                        api.setMuted(conversationId, accountId, muted: muted),
                     sessionCurrent: stillCurrent,
                     sessionChanges: runtime,
                   ),

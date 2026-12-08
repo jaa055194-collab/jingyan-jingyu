@@ -377,8 +377,27 @@ class GroupAiApi {
     return _mutate(path, {'seconds': seconds});
   }
 
-  /// Requires the group owner; the host is authoritative. The route has no
-  /// read counterpart, so the client cannot show the current mute state.
+  /// Requires the group owner. Reads the host's explicit mute row; an absent
+  /// row means not muted and is never inferred locally.
+  Future<bool> readMuted(String conversationId, String accountId) async {
+    final String path;
+    try {
+      path = _perAiPath(Routes.groupAiMute, conversationId, accountId);
+    } on FormatException {
+      throw const FormatException('群 AI 静音参数无效');
+    }
+    final json = await connection.request(
+      'GET',
+      path,
+      retryAuthentication: false,
+    );
+    if (json.length != 1 || json['muted'] is! bool) {
+      throw const FormatException('群 AI 静音响应无效');
+    }
+    return json['muted'] as bool;
+  }
+
+  /// Requires the group owner; the host is authoritative.
   Future<GroupAiMutationResult> setMuted(
     String conversationId,
     String accountId, {

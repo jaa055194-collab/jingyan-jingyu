@@ -114,6 +114,28 @@ void main() {
     expect(local.cancelCalls, 1);
     api.close();
   });
+
+  test('6+ 轮历史原样传给本机后端（传输层不截断）', () async {
+    final local = _FakeLocalBackend(selected: true, answer: '本机回复');
+    final api = AndroidPrivateModelApi(localBackend: local);
+    final history = [
+      for (var turn = 1; turn <= 7; turn++)
+        (user: '问$turn', assistant: '答$turn'),
+    ];
+    final answer = await api.reply(
+      endpoint: 'https://example.com/chat/completions',
+      model: 'remote-model',
+      apiKey: 'remote-key',
+      persona: 'persona',
+      text: '当前',
+      history: history,
+    );
+    expect(answer, '本机回复');
+    expect(local.lastHistory, hasLength(7));
+    expect(local.lastHistory.first.user, '问1');
+    expect(local.lastHistory.last.user, '问7');
+    api.close();
+  });
 }
 
 final class _FakeLocalBackend implements DeviceLocalChatBackend {

@@ -240,6 +240,27 @@ class GroupAiPolicy {
     return const Ok(null);
   });
 
+  /// Group-owner read of one AI's persisted mute row. No row is not muted;
+  /// identity and authority follow the same checks as [setMuted].
+  Future<Result<bool>> getMuted(AccountId ai, ConversationId group) =>
+      _db.transaction((tx) async {
+        if (!_validId(ai.value) || !_validId(group.value)) {
+          return err<bool>(FailureCode.invalidArgument, 'Invalid input');
+        }
+        if (!await _groupOwner(tx, group.value)) {
+          return err<bool>(FailureCode.forbidden, 'Not authorized');
+        }
+        if (!await _activeCanonicalAi(tx, ai.value) ||
+            !await _member(tx, group.value, ai.value)) {
+          return err<bool>(FailureCode.notFound, 'Not found');
+        }
+        final rows = await tx.query(
+          'SELECT muted FROM group_ai_mutes WHERE group_id=? AND ai_id=?',
+          [group.value, ai.value],
+        );
+        return Ok(rows.isNotEmpty && rows.single['muted'] == 1);
+      });
+
   Future<Result<void>> mayPost(
     ConversationId group, {
     required String roundId,

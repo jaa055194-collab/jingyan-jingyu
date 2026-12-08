@@ -63,11 +63,22 @@ class _VoiceWorkbenchLauncherScreenState
           builder: (_) => VoiceWorkbenchScreen(
             aiId: profileId,
             api: api,
-            previewPlayback: (bytes, mime) async {
-              // 试听只由用户点击触发；这里复用 runtime 的单一播放槽，长度有界。
-              if (bytes.isEmpty || bytes.length > 2 * 1024 * 1024) return;
-              await runtime.playVoiceBytes(Uint8List.fromList(bytes));
-            },
+            previewPlayback: runtime.supportsVoicePlayback
+                ? (bytes, mime) async {
+                    // 试听只由用户点击触发；复用 runtime 的单一播放槽。
+                    if (bytes.isEmpty || bytes.length > 2 * 1024 * 1024) {
+                      throw const FormatException('预览音频无效');
+                    }
+                    final started = await runtime.playVoiceBytes(
+                      Uint8List.fromList(bytes),
+                    );
+                    if (!started) {
+                      // runtime 返回 false 表示平台/前台/播放槽不允许播放。
+                      // 必须让页面看到失败，不能把“没播放”显示成已交付。
+                      throw StateError('playback not started');
+                    }
+                  }
+                : null,
             onBack: () => Navigator.of(context).maybePop(),
           ),
         ),
@@ -116,7 +127,7 @@ class _VoiceWorkbenchLauncherScreenState
                   const SizedBox(height: JySpace.sm),
                   Text(
                     '真实厂商的“上传录音→克隆音色”和到期保活策略未知；页面只按宿主实际能力显示，'
-                    '不会把未配置说成可用。',
+                    '不会把未配置说成可用。仅 Android 有本机播放通道；其他平台只生成摘要。',
                     key: const Key('voice-workbench-launcher-notice'),
                     style: text.bodySmall?.copyWith(color: palette.text2),
                   ),
@@ -205,4 +216,29 @@ class _VoiceWorkbenchLauncherScreenState
       ),
     );
   }
+}
+
+/// 设置页的一等音色入口。设置文件由 Lead 接线；入口即使未连接也打开选择页，
+/// 由选择页诚实展示未连接、无本人 AI 或无法解析档案的状态。
+class VoiceWorkbenchSettingsEntry extends StatelessWidget {
+  const VoiceWorkbenchSettingsEntry({super.key, required this.model});
+
+  final ShellViewModel model;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    key: const Key('settings-voice-workbench'),
+    contentPadding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
+    dense: true,
+    visualDensity: VisualDensity.compact,
+    leading: const JyIconTile(icon: Icons.graphic_eq_outlined),
+    title: const Text('音色工作台'),
+    subtitle: const Text('绑定已有音色、调整参数、A/B 试听与回滚；克隆和到期能力按宿主实际状态显示'),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => VoiceWorkbenchLauncherScreen(model: model),
+      ),
+    ),
+  );
 }

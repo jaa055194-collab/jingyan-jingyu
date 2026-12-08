@@ -68,9 +68,70 @@ final class ResolvedBinding {
   };
 }
 
+/// Owner-wide default binding for one capability. It applies only when an AI
+/// has no explicit override; it never mutates or replaces that override.
+final class AccountDefaultView {
+  const AccountDefaultView({
+    required this.capability,
+    required this.providerId,
+    required this.model,
+  });
+  final ProviderCapability capability;
+  final String providerId;
+  final String model;
+
+  Map<String, Object?> toJson() => {
+    'capability': capability.name,
+    'provider_id': providerId,
+    'model': model,
+  };
+}
+
+/// One ordered main-text fallback candidate. It is configuration, not a
+/// credential and not a binding replacement.
+final class ChatFallbackView {
+  const ChatFallbackView({
+    required this.position,
+    required this.providerId,
+    required this.model,
+  });
+  final int position;
+  final String providerId;
+  final String model;
+
+  Map<String, Object?> toJson() => {
+    'position': position,
+    'provider_id': providerId,
+    'model': model,
+  };
+}
+
+final class ChatFallbackInput {
+  const ChatFallbackInput({required this.providerId, required this.model});
+  final String providerId;
+  final String model;
+}
+
+/// Resolved chat routing preference. [primary] is the explicit AI binding or
+/// the account default. Fallbacks are considered only when the primary
+/// provider is unavailable before any provider request is handed off; a
+/// mid-flight failure is never retried or silently re-billed.
+final class ChatModelPlan {
+  ChatModelPlan({
+    required this.primary,
+    required List<ResolvedBinding> fallbacks,
+  }) : fallbacks = List.unmodifiable(fallbacks);
+
+  final ResolvedBinding primary;
+  final List<ResolvedBinding> fallbacks;
+
+  List<ResolvedBinding> get candidates =>
+      List.unmodifiable([primary, ...fallbacks]);
+}
+
 /// Owner scope comes from the authenticated principal. Admin has no bypass.
-/// This slice stores one binding per capability. Ordered main-chat fallback
-/// chains remain unimplemented; chatFast and voice never fall back.
+/// Explicit bindings override account defaults; fallback chains are ordered and
+/// apply only to main text chat. chatFast and voice never fall back.
 final class BindingMatrix {
   BindingMatrix.forOwner(String ownerId, Database db)
     : _ownerId = validateId(ownerId, kind: 'owner'),
@@ -154,6 +215,210 @@ FROM model_bindings WHERE owner_id = ? AND ai_profile_id = ? AND capability = ?
         : Ok(_view(rows.single, await _params(tx, ai, capability)));
   }
 
+  static bool _validModel(String model) =>
+      model.isNotEmpty &&
+      model.trim() == model &&
+      !RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(model);
+
+  AccountDefaultView _accountDefault(Map<String, Object?> row) =>
+      AccountDefaultView(
+        capability: ProviderCapability.values.byName(
+          row['capability'] as String,
+        ),
+        providerId: row['provider_id'] as String,
+        model: row['model'] as String,
+      );
+
+  ChatFallbackView _chatFallback(Map<String, Object?> row) => ChatFallbackView(
+    position: row['position'] as int,
+    providerId: row['provider_id'] as String,
+    model: row['model'] as String,
+  );
+
+  /// All configured account defaults, in stable capability order. Provider
+  /// availability is deliberately not applied here: disabled targets stay
+  /// visible so the matrix can render "模型不可用" instead of dropping them.
+  Future<Result<List<AccountDefaultView>>> accountDefaults() async => Ok([
+    for (final row in await _db.query(
+      'SELECT capability, provider_id, model FROM model_account_defaults '
+      'WHERE owner_id = ? ORDER BY capability',
+      [_ownerId],
+    ))
+      _accountDefault(row),
+  ]);
+
+  Future<Result<AccountDefaultView>> setAccountDefault(
+    ProviderCapability capability, {
+    required String providerId,
+    required String model,
+  }) => _db.transaction((tx) async {
+    if (!_validModel(model)) {
+      return err(FailureCode.invalidArgument, 'Invalid model');
+    }
+    final available = await _providerAvailable(tx, providerId, capability);
+    if (available case Err<void>(:final failure)) return Err(failure);
+    await tx.execute(
+      '''
+INSERT INTO model_account_defaults (owner_id, capability, provider_id, model)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(owner_id, capability)
+DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model
+''',
+      [_ownerId, capability.name, providerId, model],
+    );
+    return Ok(
+      AccountDefaultView(
+        capability: capability,
+        providerId: providerId,
+        model: model,
+      ),
+    );
+  });
+
+  Future<Result<void>> clearAccountDefault(
+    ProviderCapability capability,
+  ) async {
+    await _db.execute(
+      'DELETE FROM model_account_defaults WHERE owner_id = ? AND capability = ?',
+      [_ownerId, capability.name],
+    );
+    return const Ok(null);
+  }
+
+  /// Explicit binding first, then the account default. Missing means neither is
+  /// configured; disabled providers are not replaced here.
+  Future<BindingView?> _effectiveView(
+    Tx tx,
+    AiId ai,
+    ProviderCapability capability,
+  ) async {
+    final explicit = await tx.query(
+      '''
+SELECT owner_id, ai_profile_id, capability, provider_id, model
+FROM model_bindings WHERE owner_id = ? AND ai_profile_id = ? AND capability = ?
+''',
+      [_ownerId, ai.value, capability.name],
+    );
+    if (explicit.isNotEmpty) {
+      return _view(explicit.single, await _params(tx, ai, capability));
+    }
+    final defaults = await tx.query(
+      'SELECT capability, provider_id, model FROM model_account_defaults '
+      'WHERE owner_id = ? AND capability = ?',
+      [_ownerId, capability.name],
+    );
+    if (defaults.isEmpty) return null;
+    final row = defaults.single;
+    return BindingView(
+      ownerId: _ownerId,
+      aiProfileId: ai,
+      capability: capability,
+      providerId: row['provider_id'] as String,
+      model: row['model'] as String,
+      params: BindingParams.defaultsFor(capability),
+    );
+  }
+
+  Future<List<ChatFallbackView>> _fallbacks(Tx tx, AiId ai) async => [
+    for (final row in await tx.query(
+      'SELECT position, provider_id, model FROM model_chat_fallbacks '
+      'WHERE owner_id = ? AND ai_profile_id = ? ORDER BY position',
+      [_ownerId, ai.value],
+    ))
+      _chatFallback(row),
+  ];
+
+  /// Ordered fallback configuration for the AI's main chat binding.
+  Future<Result<List<ChatFallbackView>>> chatFallbacks(AiId ai) =>
+      _withAi(ai, (tx, _) async => Ok(await _fallbacks(tx, ai)));
+
+  /// Atomically replaces the chain. Duplicate provider/model pairs are rejected
+  /// rather than silently deduplicated. Voice capabilities cannot appear.
+  Future<Result<List<ChatFallbackView>>> setChatFallbacks(
+    AiId ai,
+    List<ChatFallbackInput> chain,
+  ) => _withAi(ai, (tx, _) async {
+    if (chain.length > 8) {
+      return err(
+        FailureCode.invalidArgument,
+        'At most 8 chat fallbacks are allowed',
+      );
+    }
+    final seen = <String>{};
+    for (final entry in chain) {
+      if (!_validModel(entry.model)) {
+        return err(FailureCode.invalidArgument, 'Invalid fallback model');
+      }
+      if (!seen.add('${entry.providerId}\u0000${entry.model}')) {
+        return err(FailureCode.invalidArgument, 'Duplicate fallback');
+      }
+      final available = await _providerAvailable(
+        tx,
+        entry.providerId,
+        ProviderCapability.chat,
+      );
+      if (available case Err<void>(:final failure)) return Err(failure);
+    }
+    await tx.execute(
+      'DELETE FROM model_chat_fallbacks WHERE owner_id = ? AND ai_profile_id = ?',
+      [_ownerId, ai.value],
+    );
+    for (var position = 0; position < chain.length; position++) {
+      final entry = chain[position];
+      await tx.execute(
+        '''
+INSERT INTO model_chat_fallbacks
+(owner_id, ai_profile_id, position, provider_id, model)
+VALUES (?, ?, ?, ?, ?)
+''',
+        [_ownerId, ai.value, position, entry.providerId, entry.model],
+      );
+    }
+    return Ok(await _fallbacks(tx, ai));
+  });
+
+  /// Raw ordered chat preference for the trusted gateway. This intentionally
+  /// does not pre-apply provider availability: the gateway can fall back before
+  /// handing a request to any provider, while `resolve()` keeps its strict
+  /// "provider unavailable" behavior for callers that need one binding.
+  Future<Result<ChatModelPlan>> resolveChatPlan(AiId ai) =>
+      _withAi(ai, (tx, account) async {
+        final primary = await _effectiveView(tx, ai, ProviderCapability.chat);
+        if (primary == null) {
+          return err(FailureCode.notFound, 'Chat binding not found');
+        }
+        final rows = await tx.query(
+          'SELECT provider_id, model FROM model_chat_fallbacks '
+          'WHERE owner_id = ? AND ai_profile_id = ? ORDER BY position',
+          [_ownerId, ai.value],
+        );
+        return Ok(
+          ChatModelPlan(
+            primary: ResolvedBinding(
+              ownerId: _ownerId,
+              aiProfileId: ai,
+              aiAccountId: account,
+              capability: ProviderCapability.chat,
+              providerId: primary.providerId,
+              model: primary.model,
+              params: primary.params,
+            ),
+            fallbacks: [
+              for (final row in rows)
+                ResolvedBinding(
+                  ownerId: _ownerId,
+                  aiProfileId: ai,
+                  aiAccountId: account,
+                  capability: ProviderCapability.chat,
+                  providerId: row['provider_id'] as String,
+                  model: row['model'] as String,
+                  params: BindingParams.defaultsFor(ProviderCapability.chat),
+                ),
+            ],
+          ),
+        );
+      });
+
   Future<Result<void>> _providerAvailable(
     Tx tx,
     String providerId,
@@ -214,9 +479,7 @@ max_tokens = excluded.max_tokens, timeout_ms = excluded.timeout_ms
     required String model,
     BindingParams? params,
   }) => _withAi(ai, (tx, _) async {
-    if (model.trim().isEmpty ||
-        model.trim() != model ||
-        RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(model)) {
+    if (!_validModel(model)) {
       return err(FailureCode.invalidArgument, 'Invalid model');
     }
     if (params != null && !params.isWithinBounds) {
@@ -251,9 +514,10 @@ DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model
     AiId ai,
     ProviderCapability capability,
   ) => _withAi(ai, (tx, account) async {
-    final binding = await _get(tx, ai, capability);
-    if (binding case Err<BindingView>(:final failure)) return Err(failure);
-    final view = binding.value;
+    final view = await _effectiveView(tx, ai, capability);
+    if (view == null) {
+      return err(FailureCode.notFound, 'Binding not found');
+    }
     final available = await _providerAvailable(tx, view.providerId, capability);
     if (available case Err<void>(:final failure)) {
       // A missing referenced provider also means unavailable; never mutate the

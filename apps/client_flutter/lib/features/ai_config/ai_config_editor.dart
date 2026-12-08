@@ -15,6 +15,7 @@ import '../../net/model_diagnostics_api.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_auto_memory_api.dart';
+import '../../net/owner_semantic_memory_api.dart';
 import '../../net/owner_memory_notes_api.dart';
 import '../../net/owner_model_proactive_api.dart';
 import '../../net/owner_reply_preferences_api.dart';
@@ -28,6 +29,7 @@ import '../chat/image_generation_workbench.dart';
 import 'ai_config_draft_store.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
+import 'owner_semantic_memory_section.dart';
 import 'owner_memory_notes_section.dart';
 import 'owner_model_proactive_card.dart';
 import 'owner_reply_preferences_section.dart';
@@ -65,6 +67,7 @@ class AiConfigEditor extends StatefulWidget {
     this.ruleGreeting,
     this.memoryNotes,
     this.autoMemory,
+    this.semanticMemory,
     this.modelProactive,
     this.socialLevel,
     this.replyPolicy,
@@ -82,6 +85,7 @@ class AiConfigEditor extends StatefulWidget {
   });
 
   final AiConfigWriter? writer;
+
   final Future<String> Function(String aiAccountId)? resolveProfileId;
   final Future<DiagnosticsRead<ModelCatalog>> Function(String)? readCatalog;
 
@@ -98,6 +102,9 @@ class AiConfigEditor extends StatefulWidget {
 
   /// Default-off auto chat-history memory for the owner's own private chat.
   final OwnerAutoMemoryApi? autoMemory;
+
+  /// Default-off Kurolace semantic rerank over already authorized memories.
+  final OwnerSemanticMemoryApi? semanticMemory;
 
   /// Default-off model-driven proactive contact to the owner's own private chat.
   final OwnerModelProactiveApi? modelProactive;
@@ -485,6 +492,39 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             !_sessionLost &&
             _sessionMatches &&
             identical(api, widget.autoMemory) &&
+            _selected == selected &&
+            _profileId == profile &&
+            _profileGeneration == generation,
+        canContactHost: () => session.model.online && !_busy,
+      ),
+    );
+  }
+
+  Widget? _ownerSemanticMemory(int generation) {
+    final api = widget.semanticMemory;
+    final selected = _selected;
+    final profile = _profileId;
+    final session = _session;
+    if (api == null || selected == null || profile == null || session == null) {
+      return null;
+    }
+    return ListenableBuilder(
+      listenable: session.model,
+      builder: (_, _) => OwnerSemanticMemorySection(
+        key: ValueKey((api, generation, selected, profile)),
+        api: api,
+        profile: profile,
+        aiLabel:
+            session.model.ownAiAccounts
+                .where((ai) => ai.accountId == selected)
+                .firstOrNull
+                ?.displayName ??
+            selected,
+        isCurrent: () =>
+            mounted &&
+            !_sessionLost &&
+            _sessionMatches &&
+            identical(api, widget.semanticMemory) &&
             _selected == selected &&
             _profileId == profile &&
             _profileGeneration == generation,
@@ -1276,6 +1316,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
           ?_ownerRuleGreeting(profileGeneration),
           ?_ownerMemoryNotes(profileGeneration),
           ?_ownerAutoMemory(profileGeneration),
+          ?_ownerSemanticMemory(profileGeneration),
           ?_ownerModelProactive(profileGeneration),
           ..._advancedSections(profileGeneration).skip(2),
         ],

@@ -9,6 +9,7 @@ import 'brain_content.dart';
 import 'brain_liveness_settings.dart';
 import 'domain_packs.dart';
 import 'meme_library.dart';
+import 'meme_store.dart';
 import 'pacing.dart';
 import 'router.dart';
 
@@ -72,9 +73,12 @@ final class OwnerReplyLiveness {
   }) : _database = database,
        _cipher = cipher,
        _clock = clock,
-       _settings = settings ?? BrainLivenessSettings(database: database, clock: clock),
+       _settings =
+           settings ?? BrainLivenessSettings(database: database, clock: clock),
        _memes = memes ?? MemeLibrary(memes: builtinGeneralMemes()),
-       _packs = List<DomainPack>.unmodifiable(domainPacks ?? builtinDomainPacks()),
+       _packs = List<DomainPack>.unmodifiable(
+         domainPacks ?? builtinDomainPacks(),
+       ),
        _pacing =
            pacing ??
            HumanPacing(
@@ -92,6 +96,14 @@ final class OwnerReplyLiveness {
   final List<DomainPack> _packs;
   final HumanPacing _pacing;
   final Future<void> Function(Duration delay) _sleep;
+  MemeLibraryStore? _memeStore;
+
+  /// Connects the persisted FR-47 layers after the brain module has constructed
+  /// its store. Null keeps the adapter on shipped general memes only, which is
+  /// the behavior of standalone tests and older assemblies.
+  void attachMemeStore(MemeLibraryStore store) {
+    _memeStore = store;
+  }
 
   /// Neutral S1 padding text. Curated only: no facts, promises or user content.
   static const String paddingText = '嗯……';
@@ -99,8 +111,7 @@ final class OwnerReplyLiveness {
   /// Longest S1 piece this adapter will replay (FR-46: <= 30 code points).
   static const int maxS1Chars = 30;
 
-  static Future<void> _realSleep(Duration delay) =>
-      Future<void>.delayed(delay);
+  static Future<void> _realSleep(Duration delay) => Future<void>.delayed(delay);
 
   /// Effective per-AI switches; defaults come from product rules, not absence.
   Future<BrainLivenessSwitches> settings(String owner, AiId ai) =>
@@ -111,14 +122,37 @@ final class OwnerReplyLiveness {
   /// Returns null when nothing matches so the caller can fall back to the
   /// curated rule responder (and, if that is also empty, stay silent instead of
   /// forcing a joke).
-  S1Reply? memeReply(String text, {required bool inGroup}) {
+  Future<S1Reply?> memeReply(
+    String text, {
+    required String owner,
+    required AiId ai,
+    required bool inGroup,
+    Tx? tx,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return null;
-    final Meme? meme = _memes.find(
-      trimmed,
-      now: _clock.now(),
-      occasion: inGroup ? 'group' : 'private',
-    );
+    final persisted = <Meme>[];
+    final store = _memeStore;
+    if (store != null) {
+      try {
+        final result = await store.activeForReply(
+          ownerAccountId: owner,
+          ai: ai,
+          tx: tx,
+        );
+        if (result.isOk) persisted.addAll(result.value);
+      } on Object {
+        // S1 must never fail a reply because the optional persisted layer is
+        // temporarily unavailable; fall back to shipped general memes.
+      }
+    }
+    final occasion = inGroup ? 'group' : 'private';
+    final Meme? persistedMatch = MemeLibrary(
+      memes: persisted,
+    ).find(trimmed, now: _clock.now(), occasion: occasion);
+    final Meme? meme =
+        persistedMatch ??
+        _memes.find(trimmed, now: _clock.now(), occasion: occasion);
     if (meme == null) return null;
     final runes = meme.reply.runes.toList(growable: false);
     final reply = runes.length <= maxS1Chars

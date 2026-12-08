@@ -229,6 +229,32 @@ abstract final class Routes {
   static const String aiOwnerAutoMemoryEntry =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}';
 
+  /// Owner confirmation of a pending T1 entry. Only the authenticated human
+  /// owner may call it; the model has no route to confirm its own memory.
+  static const String aiOwnerAutoMemoryConfirm =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/confirm';
+
+  /// Owner rejection of a pending T1 entry. Rejected entries never inject.
+  static const String aiOwnerAutoMemoryReject =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/reject';
+
+  /// Owner-only move of a captured T0/T1 entry into the private T2 layer.
+  /// There is no automatic T2 capture.
+  static const String aiOwnerAutoMemoryMarkPrivate =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/{memoryId}/private';
+
+  /// Owner-only T2 manager. T2 never appears in the normal list, injection or
+  /// export; this route is the only readable surface.
+  static const String aiOwnerAutoMemoryPrivate =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/private';
+  static const String aiOwnerAutoMemoryPrivateEntry =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/private/{memoryId}';
+
+  /// Default-off owner switch for bundled Kurolace semantic re-ranking of the
+  /// already-authorized auto-memory subset. GET reads, PUT compares revision.
+  static const String aiOwnerAutoMemorySemantic =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/semantic';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
@@ -305,6 +331,22 @@ abstract final class Routes {
   /// Saved provider model catalog discovery; normal body limits, no chat.
   static const String modelProviderModels =
       '$prefix/model-providers/{providerId}/models';
+
+  /// FR-58 account-level default bindings; an explicit per-AI binding wins.
+  static const String accountModelDefaults =
+      '$prefix/accounts/me/model-defaults';
+  static const String accountModelDefault =
+      '$prefix/accounts/me/model-defaults/{capability}';
+
+  /// FR-58 ordered fallback chain for the main chat binding; voice never falls
+  /// back and image/audio providers cannot auto-switch.
+  static const String aiChatFallbacks =
+      '$prefix/ai-profiles/{aiId}/bindings/chat/fallbacks';
+
+  /// Provider-card manual/discovered catalog and declared capability badges.
+  static const String modelProviderCatalog =
+      '$prefix/model-providers/{providerId}/catalog';
+
   static const String aiProfileRegister = '$prefix/ai-profiles/register';
   static const String aiProfile = '$prefix/ai-profiles/{aiId}';
   static const String aiBindings = '$prefix/ai-profiles/{aiId}/bindings';
@@ -345,6 +387,17 @@ abstract final class Routes {
   /// Owner-scoped S1 padding and human pacing switches for the owner's own AI
   /// automatic private-chat replies (FR-46). GET reads, PUT compare-and-sets.
   static const String aiBrainLiveness = '$prefix/ai-profiles/{aiId}/liveness';
+
+  /// FR-47 meme library: general is built-in read-only, circle is shared by the
+  /// host circle, and personal is scoped to one owner/AI pair.
+  static const String aiMemes = '$prefix/ai-profiles/{aiId}/memes';
+  static const String aiMeme = '$prefix/ai-profiles/{aiId}/memes/{memeId}';
+
+  /// FR-47 AI-proposed memes remain pending until the owner approves them.
+  static const String aiMemeProposals =
+      '$prefix/ai-profiles/{aiId}/meme-proposals';
+  static const String aiMemeProposalDecision =
+      '$prefix/ai-profiles/{aiId}/meme-proposals/{proposalId}/decision';
 
   /// Read-only current life state plus the recent rule heartbeat log (FR-42).
   /// It is an expression surface for clients; it never starts model work and no

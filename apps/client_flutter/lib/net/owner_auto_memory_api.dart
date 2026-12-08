@@ -100,12 +100,17 @@ final class OwnerAutoMemoryEntry {
   factory OwnerAutoMemoryEntry.fromJson(
     Object? value, {
     required int maxEntryBytes,
+    bool privateEntry = false,
   }) {
     if (value is! Map<String, Object?> ||
         value.length != 5 ||
-        !{'id', 'text', 'tier', 'status', 'createdAt'}.every(
-          value.containsKey,
-        )) {
+        !{
+          'id',
+          'text',
+          'tier',
+          'status',
+          'createdAt',
+        }.every(value.containsKey)) {
       throw const FormatException();
     }
     final id = value['id'];
@@ -126,7 +131,7 @@ final class OwnerAutoMemoryEntry {
         entryText.isEmpty ||
         utf8.encode(entryText).length > maxEntryBytes ||
         _hidden.hasMatch(entryText) ||
-        (tier != 't0' && tier != 't1') ||
+        (privateEntry ? tier != 't2' : (tier != 't0' && tier != 't1')) ||
         (status != 'active' && status != 'pending')) {
       throw const FormatException();
     }
@@ -208,8 +213,9 @@ final class OwnerAutoMemoryList {
 
   factory OwnerAutoMemoryList.fromJson(
     String profile,
-    Map<String, Object?> data,
-  ) {
+    Map<String, Object?> data, {
+    bool privateEntries = false,
+  }) {
     const fields = {'revision', 'maxEntries', 'entries'};
     final revision = data['revision'];
     final maxEntries = data['maxEntries'];
@@ -231,6 +237,7 @@ final class OwnerAutoMemoryList {
       final entry = OwnerAutoMemoryEntry.fromJson(
         raw,
         maxEntryBytes: OwnerAutoMemoryApi.maxEntryBytes,
+        privateEntry: privateEntries,
       );
       if (!ids.add(entry.id)) {
         throw const FormatException('Duplicate auto memory entry');
@@ -273,19 +280,25 @@ class OwnerAutoMemoryApi {
     Uri.encodeComponent(AiId.parse(profile).value),
   );
 
-  String _entry(String profile, String memoryId) =>
-      Routes.aiOwnerAutoMemoryEntry
-          .replaceFirst(
-            '{aiId}',
-            Uri.encodeComponent(AiId.parse(profile).value),
-          )
-          .replaceFirst('{memoryId}', Uri.encodeComponent(_checkId(memoryId)));
+  String _entry(String profile, String memoryId) => Routes
+      .aiOwnerAutoMemoryEntry
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(profile).value))
+      .replaceFirst('{memoryId}', Uri.encodeComponent(_checkId(memoryId)));
 
-  String _settings(String profile) =>
-      Routes.aiOwnerAutoMemorySettings.replaceFirst(
-        '{aiId}',
-        Uri.encodeComponent(AiId.parse(profile).value),
-      );
+  String _settings(String profile) => Routes.aiOwnerAutoMemorySettings
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(profile).value));
+
+  String _entryAction(String profile, String memoryId, String route) => route
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(profile).value))
+      .replaceFirst('{memoryId}', Uri.encodeComponent(_checkId(memoryId)));
+
+  String _private(String profile) => Routes.aiOwnerAutoMemoryPrivate
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(profile).value));
+
+  String _privateEntry(String profile, String memoryId) => Routes
+      .aiOwnerAutoMemoryPrivateEntry
+      .replaceFirst('{aiId}', Uri.encodeComponent(AiId.parse(profile).value))
+      .replaceFirst('{memoryId}', Uri.encodeComponent(_checkId(memoryId)));
 
   static String _checkId(String value) {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value)) {
@@ -302,9 +315,7 @@ class OwnerAutoMemoryApi {
     try {
       path = _settings(profile);
     } on FormatException {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     try {
       final data = await connection.getBoundedJson(
@@ -344,9 +355,7 @@ class OwnerAutoMemoryApi {
     try {
       path = _collection(profile);
     } on FormatException {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     try {
       final data = await connection.getBoundedJson(
@@ -378,6 +387,48 @@ class OwnerAutoMemoryApi {
     }
   }
 
+  /// Owner-only T2 list. This is the only client read surface for T2; those
+  /// entries never appear in [readEntries], model injection or export.
+  Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> readPrivateEntries(
+    String profile, {
+    HostReadCancellation? cancellation,
+  }) async {
+    final String path;
+    try {
+      path = _private(profile);
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    try {
+      final data = await connection.getBoundedJson(
+        path,
+        maxResponseBytes: _maxResponseBytes,
+        cancellation: cancellation,
+      );
+      return OwnerAutoMemoryResult.loaded(
+        OwnerAutoMemoryList.fromJson(profile, data, privateEntries: true),
+      );
+    } on HostRequestException catch (error) {
+      return OwnerAutoMemoryResult.failed(_problem(error, writing: false));
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(
+        OwnerAutoMemoryProblem.unavailable,
+      );
+    } on TimeoutException {
+      return const OwnerAutoMemoryResult.failed(
+        OwnerAutoMemoryProblem.unavailable,
+      );
+    } on IOException {
+      return const OwnerAutoMemoryResult.failed(
+        OwnerAutoMemoryProblem.unavailable,
+      );
+    } on StateError {
+      return const OwnerAutoMemoryResult.failed(
+        OwnerAutoMemoryProblem.unavailable,
+      );
+    }
+  }
+
   Future<OwnerAutoMemoryResult<OwnerAutoMemorySettings>> setEnabled(
     String profile, {
     required OwnerAutoMemorySettings current,
@@ -386,9 +437,7 @@ class OwnerAutoMemoryApi {
     if (current.profileId != profile ||
         current.enabled == enabled ||
         (enabled && current.target == null)) {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     final token = enabled ? current.target!._token : null;
     return _writeSettings(
@@ -417,17 +466,13 @@ class OwnerAutoMemoryApi {
         .where((entry) => entry.id == memoryId)
         .firstOrNull;
     if (current.profileId != profile || before == null) {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     final String path;
     try {
       path = _entry(profile, memoryId);
     } on FormatException {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     return _writeList(
       profile,
@@ -451,14 +496,130 @@ class OwnerAutoMemoryApi {
     );
   }
 
+  /// Owner confirmation of a pending T1. Only the host's authenticated owner
+  /// route can activate it; this client never confirms on behalf of the model.
+  Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> confirmEntry(
+    String profile, {
+    required OwnerAutoMemoryList current,
+    required String memoryId,
+  }) async {
+    final before = current.entries
+        .where((entry) => entry.id == memoryId)
+        .firstOrNull;
+    if (current.profileId != profile ||
+        before == null ||
+        before.status != 'pending') {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    final String path;
+    try {
+      path = _entryAction(profile, memoryId, Routes.aiOwnerAutoMemoryConfirm);
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    return _writeList(
+      profile,
+      current,
+      method: 'POST',
+      path: path,
+      body: {'expectedRevision': current.revision},
+      verify: (saved) {
+        final after = saved.entries
+            .where((entry) => entry.id == memoryId)
+            .firstOrNull;
+        return saved.revision == current.revision + 1 &&
+            saved.entries.length == current.entries.length &&
+            after?.status == 'active' &&
+            after?.tier == before.tier;
+      },
+    );
+  }
+
+  /// Owner rejection of a pending T1. Rejected entries never inject.
+  Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> rejectEntry(
+    String profile, {
+    required OwnerAutoMemoryList current,
+    required String memoryId,
+  }) async {
+    final before = current.entries
+        .where((entry) => entry.id == memoryId)
+        .firstOrNull;
+    if (current.profileId != profile ||
+        before == null ||
+        before.status != 'pending') {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    final String path;
+    try {
+      path = _entryAction(profile, memoryId, Routes.aiOwnerAutoMemoryReject);
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    return _writeList(
+      profile,
+      current,
+      method: 'POST',
+      path: path,
+      body: {'expectedRevision': current.revision},
+      verify: (saved) {
+        final expectedIds = current.entries
+            .where((entry) => entry.id != memoryId)
+            .map((entry) => entry.id)
+            .toSet();
+        return saved.revision == current.revision + 1 &&
+            saved.entries.length == current.entries.length - 1 &&
+            saved.entries
+                .map((entry) => entry.id)
+                .toSet()
+                .containsAll(expectedIds) &&
+            !saved.entries.any((entry) => entry.id == memoryId);
+      },
+    );
+  }
+
+  /// Owner-only move of an existing captured entry into T2. The response is
+  /// the private list; T2 is never part of the normal manager list.
+  Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> markPrivate(
+    String profile, {
+    required OwnerAutoMemoryList current,
+    required String memoryId,
+  }) async {
+    if (current.profileId != profile ||
+        !current.entries.any((entry) => entry.id == memoryId)) {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    final String path;
+    try {
+      path = _entryAction(
+        profile,
+        memoryId,
+        Routes.aiOwnerAutoMemoryMarkPrivate,
+      );
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    return _writeList(
+      profile,
+      current,
+      method: 'POST',
+      path: path,
+      body: {'expectedRevision': current.revision},
+      privateEntries: true,
+      verify: (saved) {
+        final after = saved.entries
+            .where((entry) => entry.id == memoryId)
+            .firstOrNull;
+        return saved.revision == current.revision + 1 && after?.tier == 't2';
+      },
+    );
+  }
+
   Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> clear(
     String profile, {
     required OwnerAutoMemoryList current,
   }) async {
     if (current.profileId != profile || current.entries.isEmpty) {
-      return const OwnerAutoMemoryResult.failed(
-        OwnerAutoMemoryProblem.refused,
-      );
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
     }
     return _writeList(
       profile,
@@ -468,6 +629,38 @@ class OwnerAutoMemoryApi {
       body: {'expectedRevision': current.revision},
       verify: (saved) =>
           saved.revision == current.revision + 1 && saved.entries.isEmpty,
+    );
+  }
+
+  /// Owner-only delete of one T2 entry. Returns the private list.
+  Future<OwnerAutoMemoryResult<OwnerAutoMemoryList>> deletePrivateEntry(
+    String profile, {
+    required OwnerAutoMemoryList current,
+    required String memoryId,
+  }) async {
+    final before = current.entries
+        .where((entry) => entry.id == memoryId)
+        .firstOrNull;
+    if (current.profileId != profile || before == null) {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    final String path;
+    try {
+      path = _privateEntry(profile, memoryId);
+    } on FormatException {
+      return const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.refused);
+    }
+    return _writeList(
+      profile,
+      current,
+      method: 'DELETE',
+      path: path,
+      body: {'expectedRevision': current.revision},
+      privateEntries: true,
+      verify: (saved) =>
+          saved.revision == current.revision + 1 &&
+          saved.entries.length == current.entries.length - 1 &&
+          !saved.entries.any((entry) => entry.id == memoryId),
     );
   }
 
@@ -510,6 +703,7 @@ class OwnerAutoMemoryApi {
     required String path,
     required Map<String, Object?> body,
     required bool Function(OwnerAutoMemoryList saved) verify,
+    bool privateEntries = false,
   }) async {
     try {
       final data = await connection.request(
@@ -518,7 +712,11 @@ class OwnerAutoMemoryApi {
         body: body,
         retryAuthentication: false,
       );
-      final saved = OwnerAutoMemoryList.fromJson(profile, data);
+      final saved = OwnerAutoMemoryList.fromJson(
+        profile,
+        data,
+        privateEntries: privateEntries,
+      );
       return verify(saved)
           ? OwnerAutoMemoryResult.loaded(saved)
           : const OwnerAutoMemoryResult.failed(OwnerAutoMemoryProblem.unknown);
@@ -544,6 +742,9 @@ class OwnerAutoMemoryApi {
     FailureCode.forbidden ||
     FailureCode.notFound => OwnerAutoMemoryProblem.refused,
     FailureCode.conflict => OwnerAutoMemoryProblem.conflict,
-    _ => writing ? OwnerAutoMemoryProblem.unknown : OwnerAutoMemoryProblem.unavailable,
+    _ =>
+      writing
+          ? OwnerAutoMemoryProblem.unknown
+          : OwnerAutoMemoryProblem.unavailable,
   };
 }

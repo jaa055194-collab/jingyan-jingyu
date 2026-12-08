@@ -44,7 +44,11 @@ final class OwnerAutoMemoryEntry {
 /// label and [entries] as its bounded contents. Never merge this segment with
 /// the system prompt, persona, `untrusted_owner_memory_notes`, or another AI.
 final class OwnerAutoMemoryUse {
-  const OwnerAutoMemoryUse._(this._target, this._settingsRevision, this.entries);
+  const OwnerAutoMemoryUse._(
+    this._target,
+    this._settingsRevision,
+    this.entries,
+  );
 
   /// User-role memory segment kind for the owner's own B2 direct reply.
   static const kind = 'untrusted_owner_memory';
@@ -56,10 +60,7 @@ final class OwnerAutoMemoryUse {
   /// Recommended B2 user-role segment. The composition root must emit this as
   /// its own `user` turn after the system prompt and before the live owner
   /// text, never merged with the persona or the notes segment.
-  Map<String, Object?> toJson() => {
-    'kind': kind,
-    'entries': entries,
-  };
+  Map<String, Object?> toJson() => {'kind': kind, 'entries': entries};
 
   bool matchesRecipient(String providerId, String model, String baseUrl) =>
       providerId == _target.providerId &&
@@ -174,17 +175,104 @@ final class OwnerAutoMemory implements AcceptedMessageObserver {
     ),
   );
 
+  /// Owner confirmation of a pending T1 entry. The model has no route here and
+  /// [MemoryStore.transition] additionally refuses `isModelActor` confirmation,
+  /// so a model can never activate its own memory. A confirmed T1 becomes
+  /// active and is injectable for later accepted sources.
+  Future<Result<Map<String, Object?>>> confirmEntry({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+    required String memoryId,
+    required int expectedRevision,
+  }) => _entries(
+    owner: owner,
+    device: device,
+    bearer: bearer,
+    ai: ai,
+    write: (
+      kind: _WriteKind.confirm,
+      memoryId: memoryId,
+      expectedRevision: expectedRevision,
+    ),
+  );
+
+  /// Owner rejection of a pending T1 entry. Rejected entries leave the visible
+  /// set and are never injected.
+  Future<Result<Map<String, Object?>>> rejectEntry({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+    required String memoryId,
+    required int expectedRevision,
+  }) => _entries(
+    owner: owner,
+    device: device,
+    bearer: bearer,
+    ai: ai,
+    write: (
+      kind: _WriteKind.reject,
+      memoryId: memoryId,
+      expectedRevision: expectedRevision,
+    ),
+  );
+
+  /// Owner-only T2 manager. T2 has no automatic capture path: the owner must
+  /// explicitly mark an existing captured T0/T1 entry private. T2 never appears
+  /// in the normal list, is never injected and is never exported.
+  Future<Result<Map<String, Object?>>> listPrivate({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+  }) => _private(owner: owner, device: device, bearer: bearer, ai: ai);
+
+  Future<Result<Map<String, Object?>>> markPrivate({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+    required String memoryId,
+    required int expectedRevision,
+  }) => _private(
+    owner: owner,
+    device: device,
+    bearer: bearer,
+    ai: ai,
+    write: (
+      kind: _PrivateWriteKind.mark,
+      memoryId: memoryId,
+      expectedRevision: expectedRevision,
+    ),
+  );
+
+  Future<Result<Map<String, Object?>>> deletePrivateEntry({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+    required String memoryId,
+    required int expectedRevision,
+  }) => _private(
+    owner: owner,
+    device: device,
+    bearer: bearer,
+    ai: ai,
+    write: (
+      kind: _PrivateWriteKind.delete,
+      memoryId: memoryId,
+      expectedRevision: expectedRevision,
+    ),
+  );
+
   Future<Result<Map<String, Object?>>> _settings({
     required String owner,
     required String device,
     required String bearer,
     required AiId ai,
-    ({
-      int expectedRevision,
-      bool enabled,
-      String? expectedTargetToken,
-    })?
-    write,
+    ({int expectedRevision, bool enabled, String? expectedTargetToken})? write,
   }) => database.transaction((tx) async {
     final denied = await _callerFailure(tx, owner, device, bearer);
     if (denied != null) return Err(denied);
@@ -225,13 +313,10 @@ VALUES(?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
 revision=excluded.revision,enabled=excluded.enabled,target_token=excluded.target_token''',
       [owner, ai.value, next, enabled ? 1 : 0, enabled ? target!.token : null],
     );
-    await _audit(
-      tx,
-      owner,
-      'owner_auto_memory.settings',
-      ai.value,
-      {'enabled': enabled, 'revision': next},
-    );
+    await _audit(tx, owner, 'owner_auto_memory.settings', ai.value, {
+      'enabled': enabled,
+      'revision': next,
+    });
     return Ok(_renderSettings(next, await _settingsRow(tx, owner, ai), target));
   });
 
@@ -259,17 +344,111 @@ revision=excluded.revision,enabled=excluded.enabled,target_token=excluded.target
     final entries = await _listEntries(tx, owner, ai.value);
     if (entries == null) return _storageUnavailable();
     final now = clock.now().toUtc();
-    if (write.kind == _WriteKind.delete) {
-      final entry = entries.where((e) => e.id == write.memoryId).firstOrNull;
-      if (entry == null) return _entryNotFound();
-      if (!await _transitionEntry(tx, owner, ai.value, entry, now)) {
-        return err(FailureCode.conflict, 'Auto memory entry changed');
-      }
-    } else {
+    if (write.kind == _WriteKind.clear) {
       for (final entry in entries) {
         if (!await _transitionEntry(tx, owner, ai.value, entry, now)) {
           return err(FailureCode.conflict, 'Auto memory entry changed');
         }
+      }
+    } else {
+      final entry = entries.where((e) => e.id == write.memoryId).firstOrNull;
+      if (entry == null) return _entryNotFound();
+      final target = switch (write.kind) {
+        _WriteKind.delete =>
+          entry.status == MemoryStatus.active
+              ? MemoryStatus.deleted
+              : MemoryStatus.rejected,
+        _WriteKind.confirm => MemoryStatus.active,
+        _WriteKind.reject => MemoryStatus.rejected,
+        _WriteKind.clear => MemoryStatus.deleted,
+      };
+      // Only pending entries can be confirmed or rejected; T0 is already active
+      // and an active T1 is not a confirmation candidate.
+      if (write.kind == _WriteKind.confirm || write.kind == _WriteKind.reject) {
+        if (entry.status != MemoryStatus.pending) {
+          return err(FailureCode.conflict, 'Auto memory entry is not pending');
+        }
+      }
+      if (!await _transitionEntry(tx, owner, ai.value, entry, now, target)) {
+        return err(FailureCode.conflict, 'Auto memory entry changed');
+      }
+    }
+    final next = revision + 1;
+    await _bump(tx, owner, ai.value, next);
+    final action = switch (write.kind) {
+      _WriteKind.delete => 'owner_auto_memory.delete',
+      _WriteKind.clear => 'owner_auto_memory.clear',
+      _WriteKind.confirm => 'owner_auto_memory.confirm',
+      _WriteKind.reject => 'owner_auto_memory.reject',
+    };
+    await _audit(tx, owner, action, ai.value, {
+      'revision': next,
+      if (write.memoryId != null) 'memoryId': write.memoryId,
+    });
+    return _renderEntries(tx, owner, ai.value, next);
+  });
+
+  /// Owner-only private (T2) manager. This is the only path into T2: the owner
+  /// explicitly marks a captured T0/T1 entry private. There is deliberately no
+  /// automatic T2 capture, no model route, no injection and no export.
+  Future<Result<Map<String, Object?>>> _private({
+    required String owner,
+    required String device,
+    required String bearer,
+    required AiId ai,
+    ({_PrivateWriteKind kind, String? memoryId, int expectedRevision})? write,
+  }) => database.transaction((tx) async {
+    final denied = await _callerFailure(tx, owner, device, bearer);
+    if (denied != null) return Err(denied);
+    if (await _ownedAi(tx, owner, ai) == null) return _notFound();
+    final saved = await _settingsRow(tx, owner, ai);
+    final revision = saved?['revision'] as int? ?? 0;
+    if (write == null) {
+      return _renderPrivate(tx, owner, ai.value, revision);
+    }
+    if (write.expectedRevision < 0) {
+      return err(FailureCode.invalidArgument, 'Invalid auto memory revision');
+    }
+    if (write.expectedRevision != revision) {
+      return err(FailureCode.conflict, 'Auto memory revision changed');
+    }
+    final now = clock.now().toUtc();
+    if (write.kind == _PrivateWriteKind.mark) {
+      final entries = await _listEntries(tx, owner, ai.value);
+      if (entries == null) return _storageUnavailable();
+      final entry = entries.where((e) => e.id == write.memoryId).firstOrNull;
+      if (entry == null) return _entryNotFound();
+      final updated = await tx.execute(
+        "UPDATE encrypted_memory SET tier='t2' WHERE id=? AND owning_operator_id=? AND ai_profile_id=? AND scope_key=? AND status=? AND tier IN ('t0','t1')",
+        [
+          entry.id,
+          owner,
+          ai.value,
+          _scopeKey(owner, ai.value),
+          entry.status.name,
+        ],
+      );
+      if (updated != 1) {
+        return err(FailureCode.conflict, 'Auto memory entry changed');
+      }
+      await tx.execute(
+        '''
+INSERT INTO audit_log(at,actor_id,action,target_kind,target_id,meta)
+VALUES(?,?,'memory.private','memory',?,?)''',
+        [
+          now.toIso8601String(),
+          owner,
+          entry.id,
+          jsonEncode({'from': entry.tier.name, 'to': MemoryTier.t2.name}),
+        ],
+      );
+    } else {
+      final entries = await _listPrivate(tx, owner, ai.value);
+      if (entries == null) return _storageUnavailable();
+      final entry = entries.where((e) => e.id == write.memoryId).firstOrNull;
+      if (entry == null) return _entryNotFound();
+      if (!await _transitionEntry(tx, owner, ai.value, entry, now)) {
+        return err(FailureCode.conflict, 'Auto memory entry changed');
       }
     }
     final next = revision + 1;
@@ -277,16 +456,13 @@ revision=excluded.revision,enabled=excluded.enabled,target_token=excluded.target
     await _audit(
       tx,
       owner,
-      write.kind == _WriteKind.delete
-          ? 'owner_auto_memory.delete'
-          : 'owner_auto_memory.clear',
+      write.kind == _PrivateWriteKind.mark
+          ? 'owner_auto_memory.private'
+          : 'owner_auto_memory.private_delete',
       ai.value,
-      {
-        'revision': next,
-        if (write.kind == _WriteKind.delete) 'memoryId': write.memoryId,
-      },
+      {'revision': next, 'memoryId': write.memoryId},
     );
-    return _renderEntries(tx, owner, ai.value, next);
+    return _renderPrivate(tx, owner, ai.value, next);
   });
 
   /// Post-commit capture. Never throws: a capture failure must not fail the
@@ -418,7 +594,11 @@ WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
     if (stamp == null) return null;
     final target = await OwnerAutoMemoryTarget.targetInTx(tx, grant);
     if (target == null || stamp['target_token'] != target.token) return null;
-    final texts = await _injectable(tx, grant.ownerAccountId, grant.aiProfileId);
+    final texts = await _injectable(
+      tx,
+      grant.ownerAccountId,
+      grant.aiProfileId,
+    );
     if (texts == null || texts.isEmpty) return null;
     final selected = <String>[];
     var bytes = 0;
@@ -489,6 +669,21 @@ WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
     });
   }
 
+  Future<Result<Map<String, Object?>>> _renderPrivate(
+    Tx tx,
+    String owner,
+    String ai,
+    int revision,
+  ) async {
+    final entries = await _listPrivate(tx, owner, ai);
+    if (entries == null) return _storageUnavailable();
+    return Ok({
+      'revision': revision,
+      'maxEntries': maxEntries,
+      'entries': entries.map((e) => e.toJson()).toList(),
+    });
+  }
+
   Future<List<OwnerAutoMemoryEntry>?> _listEntries(
     Tx tx,
     String owner,
@@ -502,6 +697,32 @@ WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
 ORDER BY created_at DESC,id DESC''',
       [owner, ai, _scopeKey(owner, ai)],
     );
+    return _decryptRows(rows, owner, ai);
+  }
+
+  /// Owner-only T2 view. Never used by the normal manager, model retrieval or
+  /// any export path; only this service's private route returns these rows.
+  Future<List<OwnerAutoMemoryEntry>?> _listPrivate(
+    Tx tx,
+    String owner,
+    String ai,
+  ) async {
+    final rows = await tx.query(
+      '''
+SELECT id,scope_key,tier,status,encrypted_body,created_at FROM encrypted_memory
+WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
+ AND status IN ('active','pending') AND tier='t2'
+ORDER BY created_at DESC,id DESC''',
+      [owner, ai, _scopeKey(owner, ai)],
+    );
+    return _decryptRows(rows, owner, ai);
+  }
+
+  Future<List<OwnerAutoMemoryEntry>?> _decryptRows(
+    List<Map<String, Object?>> rows,
+    String owner,
+    String ai,
+  ) async {
     final result = <OwnerAutoMemoryEntry>[];
     for (final row in rows) {
       final id = row['id']! as String;
@@ -554,13 +775,16 @@ ORDER BY created_at DESC,id DESC''',
     String owner,
     String ai,
     OwnerAutoMemoryEntry entry,
-    DateTime at,
-  ) async {
+    DateTime at, [
+    MemoryStatus? target,
+  ]) async {
     // MemoryPolicy.canTransition forbids pending -> deleted, so a pending
     // entry is rejected by the owner instead. Both leave the visible set.
-    final to = entry.status == MemoryStatus.active
-        ? MemoryStatus.deleted
-        : MemoryStatus.rejected;
+    final to =
+        target ??
+        (entry.status == MemoryStatus.active
+            ? MemoryStatus.deleted
+            : MemoryStatus.rejected);
     // This path runs inside the caller's transaction (MemoryStore.transition
     // would open a nested one), so the same state machine is enforced here and
     // the store's "model cannot confirm" rule holds by construction: this
@@ -734,4 +958,6 @@ SELECT conversation_id FROM owner_ai_direct_grants g WHERE owner_account_id=? AN
       err(FailureCode.internal, 'Auto memory storage unavailable');
 }
 
-enum _WriteKind { delete, clear }
+enum _WriteKind { delete, clear, confirm, reject }
+
+enum _PrivateWriteKind { mark, delete }

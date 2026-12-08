@@ -17,6 +17,7 @@ class _Fixture {
   bool loseReceipt = false;
   Map<String, Object?>? stored;
   final sent = <(String, String, String)>[];
+  final histories = <List<({String user, String assistant})>>[];
   final server = <PrivateAiSyncExchange>[];
   final pushes = <(String, String, String)>[];
   Completer<String>? reply;
@@ -44,6 +45,7 @@ class _Fixture {
     generate: (endpoint, model, key, persona, text, history) async {
       expect(key, 'fixture-provider-secret');
       sent.add((endpoint, model, persona));
+      histories.add(history);
       return await reply?.future ?? 'hello back';
     },
     closeModel: () => cancels++,
@@ -295,7 +297,8 @@ void main() {
     test('工作模式在人格之后追加 workPrompt，且不改写人格记录', () async {
       final rig = await _workModesRig();
       addTearDown(rig.dispose);
-      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
       final chat = await fixture.setup();
       addTearDown(chat.dispose);
       expect(chat.setMode(PrivateAiChatMode.work), isTrue);
@@ -311,7 +314,8 @@ void main() {
     test('开发模式追加 developmentPrompt 而不是 workPrompt', () async {
       final rig = await _workModesRig();
       addTearDown(rig.dispose);
-      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
       final chat = await fixture.setup();
       addTearDown(chat.dispose);
       expect(chat.setMode(PrivateAiChatMode.development), isTrue);
@@ -323,7 +327,8 @@ void main() {
     test('切回对话模式后追加提示被移除', () async {
       final rig = await _workModesRig();
       addTearDown(rig.dispose);
-      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
       final chat = await fixture.setup();
       addTearDown(chat.dispose);
       expect(chat.setMode(PrivateAiChatMode.work), isTrue);
@@ -424,7 +429,8 @@ void main() {
     test('会话失效后模式回到 chat', () async {
       final rig = await _workModesRig();
       addTearDown(rig.dispose);
-      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
       final chat = await fixture.setup();
       addTearDown(chat.dispose);
       expect(chat.setMode(PrivateAiChatMode.work), isTrue);
@@ -437,7 +443,8 @@ void main() {
     test('模式不持久化：重开控制器回到 chat', () async {
       final rig = await _workModesRig();
       addTearDown(rig.dispose);
-      final fixture = _Fixture()..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
+      final fixture = _Fixture()
+        ..modePrompt = (mode) => workModePromptFor(rig.controller, mode);
       final chat = await fixture.setup();
       expect(chat.setMode(PrivateAiChatMode.work), isTrue);
       expect(await chat.send('带技能'), isTrue);
@@ -474,4 +481,189 @@ void main() {
       expect(chat.exchanges.single.assistant, 'late answer');
     });
   });
+
+  group('上下文轮数（用户自选，0=不限制）', () {
+    test('默认不限制：超过 5 轮的历史全部进入远程请求', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      for (var turn = 1; turn <= 7; turn++) {
+        expect(await chat.send('turn $turn'), isTrue);
+      }
+      expect(await chat.send('turn 8'), isTrue);
+      final history = fixture.histories.last;
+      expect(history, hasLength(7));
+      expect(history.first.user, 'turn 1');
+      expect(history.last.user, 'turn 7');
+    });
+
+    test('设为 2 只发送最近 2 轮', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      for (var turn = 1; turn <= 7; turn++) {
+        expect(await chat.send('turn $turn'), isTrue);
+      }
+      expect(await chat.setContextTurns(2), isTrue);
+      expect(chat.contextTurns, 2);
+      expect(await chat.send('turn 8'), isTrue);
+      final history = fixture.histories.last;
+      expect(history, hasLength(2));
+      expect(history.first.user, 'turn 6');
+      expect(history.last.user, 'turn 7');
+    });
+
+    test('设为 0 发送完整可用历史（覆盖先前的 2）', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      for (var turn = 1; turn <= 7; turn++) {
+        expect(await chat.send('turn $turn'), isTrue);
+      }
+      expect(await chat.setContextTurns(2), isTrue);
+      expect(await chat.send('turn 8'), isTrue);
+      expect(fixture.histories.last, hasLength(2));
+      expect(await chat.setContextTurns(0), isTrue);
+      expect(chat.contextTurns, 0);
+      expect(await chat.send('turn 9'), isTrue);
+      final history = fixture.histories.last;
+      expect(history, hasLength(8));
+      expect(history.first.user, 'turn 1');
+      expect(history.last.user, 'turn 8');
+      // 未发生协议收敛，不显示截断提示。
+      expect(chat.lastContextNotice, isNull);
+    });
+
+    test('设定持久化到本机记录，重开后仍按所选发送', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      for (var turn = 1; turn <= 7; turn++) {
+        expect(await chat.send('turn $turn'), isTrue);
+      }
+      expect(await chat.setContextTurns(2), isTrue);
+      expect(fixture.stored?['contextTurns'], 2);
+      chat.dispose();
+      final reopened = fixture.open();
+      addTearDown(reopened.dispose);
+      await reopened.initialize();
+      expect(reopened.contextTurns, 2);
+      expect(await reopened.send('after reopen'), isTrue);
+      final history = fixture.histories.last;
+      expect(history, hasLength(2));
+      expect(history.first.user, 'turn 6');
+      expect(history.last.user, 'turn 7');
+    });
+
+    test('旧快照没有上下文轮数字段时默认不限制', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      for (var turn = 1; turn <= 7; turn++) {
+        expect(await chat.send('turn $turn'), isTrue);
+      }
+      chat.dispose();
+      fixture.stored!.remove('contextTurns');
+      final legacy = fixture.open();
+      addTearDown(legacy.dispose);
+      await legacy.initialize();
+      expect(legacy.contextTurns, 0);
+      expect(await legacy.send('legacy send'), isTrue);
+      expect(fixture.histories.last, hasLength(7));
+    });
+
+    test('非法设定被拒绝且不改变已保存值', () async {
+      final fixture = _Fixture();
+      final chat = await fixture.setup();
+      addTearDown(chat.dispose);
+      expect(await chat.setContextTurns(3), isTrue);
+      expect(await chat.setContextTurns(-1), isFalse);
+      expect(chat.notice, contains('上下文轮数'));
+      expect(chat.contextTurns, 3);
+      expect(await chat.setContextTurns(1000000), isFalse);
+      expect(chat.contextTurns, 3);
+    });
+
+    test('内容单位超出协议预算时按最新优先截断并如实提示', () async {
+      final fixture = _Fixture();
+      fixture.stored = _seededRecord(24);
+      final chat = fixture.open();
+      addTearDown(chat.dispose);
+      await chat.initialize();
+      expect(chat.contextTurns, 0);
+      expect(await chat.send('继续'), isTrue);
+      final history = fixture.histories.last;
+      // 24 轮长文本 > 256KiB 内容单位预算，只能携带最近 21 轮。
+      expect(history, hasLength(21));
+      expect(history.first.user, endsWith('第4轮'));
+      expect(history.last.user, endsWith('第24轮'));
+      expect(chat.lastContextNotice, isNotNull);
+      expect(chat.lastContextNotice, contains('协议上限'));
+      expect(chat.lastContextNotice, contains('21'));
+    });
+
+    test('64 轮协议硬上限：窗口最多 64 轮且保留最新', () {
+      final available = [
+        for (var turn = 1; turn <= 80; turn++)
+          (user: 'u$turn', assistant: 'a$turn'),
+      ];
+      final unlimited = AndroidPrivateAiChatController.contextWindowFor(
+        available: available,
+        requested: 0,
+        persona: 'p',
+        text: 't',
+      );
+      expect(unlimited.turns, hasLength(64));
+      expect(unlimited.turns.first.user, 'u17');
+      expect(unlimited.turns.last.user, 'u80');
+      expect(unlimited.trimmed, isTrue);
+      final over = AndroidPrivateAiChatController.contextWindowFor(
+        available: available,
+        requested: 100,
+        persona: 'p',
+        text: 't',
+      );
+      expect(over.turns, hasLength(64));
+      expect(over.trimmed, isTrue);
+      final five = AndroidPrivateAiChatController.contextWindowFor(
+        available: available,
+        requested: 5,
+        persona: 'p',
+        text: 't',
+      );
+      expect(five.turns, hasLength(5));
+      expect(five.turns.first.user, 'u76');
+      expect(five.turns.last.user, 'u80');
+      expect(five.trimmed, isFalse);
+      final few = AndroidPrivateAiChatController.contextWindowFor(
+        available: available.take(3).toList(),
+        requested: 0,
+        persona: 'p',
+        text: 't',
+      );
+      expect(few.turns, hasLength(3));
+      expect(few.trimmed, isFalse);
+    });
+  });
 }
+
+/// 构造一份带 [count] 轮已同步长文本历史的本机快照，用于触发协议内容预算收敛。
+Map<String, Object?> _seededRecord(int count) => {
+  'version': 1,
+  'profileId': 'nora-profile',
+  'personaName': 'Nora (P0)',
+  'personaText': 'P1: be warm',
+  'personaVersion': 7,
+  'model': 'demo-chat',
+  'endpoint': 'https://provider.example/v1/chat/completions',
+  'key': 'fixture-provider-secret',
+  'after': count,
+  'syncEnabled': false,
+  'exchanges': [
+    for (var index = 1; index <= count; index++)
+      {
+        'id': 'row-$index',
+        'user': '${'问' * 3990}第$index轮',
+        'assistant': '答' * 8000,
+        'seq': index,
+      },
+  ],
+};

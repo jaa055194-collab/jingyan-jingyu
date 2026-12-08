@@ -26,6 +26,7 @@ import 'owner_reply_attempts.dart';
 import 'owner_reply_liveness.dart';
 import 'router.dart';
 import 's1_responder.dart';
+import 'semantic_memory.dart';
 
 /// At-most-once ownerTextOnly replies. No history, retry, provider fallback or
 /// observer registration. Trusted root supplies budget admission and model pinning.
@@ -42,6 +43,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.preferences,
     this.memoryNotes,
     this.autoMemory,
+    this.semanticMemory,
     this.liveness,
     this.attempts = const OwnerReplyAttempts(),
     this.replyDecision,
@@ -69,6 +71,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Optional independently authorized auto chat-history memory. Default off and
   /// owner-private only; null keeps the ordinary reply path unchanged.
   final OwnerAutoMemory? autoMemory;
+
+  /// Optional default-off Kurolace ranking of the already-authorized auto-memory
+  /// candidates. A null result leaves the exact latest-first entries unchanged.
+  final OwnerSemanticMemory? semanticMemory;
 
   /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the optional
   /// S1 padding line, the 1-4s pacing delay and a single-turn domain card.
@@ -173,12 +179,21 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         // replace/decide the reply without a model; otherwise the existing
         // fixed greeting table stays authoritative.
         final S1Reply? curated = simple ? _rules.curatedReply(text) : null;
-        final S1Reply? meme = simple
-            ? liveness?.memeReply(text, inGroup: false)
+        final S1Reply? meme = simple && liveness != null
+            ? await liveness!.memeReply(
+                text,
+                owner: grant.ownerAccountId,
+                ai: AiId.parse(grant.aiProfileId),
+                inGroup: false,
+                tx: tx,
+              )
             : null;
         // With the v2 reply chain enabled every accepted text gets an attempt:
         // silent simple drops are what the always/judge switch replaces.
-        if (replyDecision == null && simple && curated == null && meme == null) {
+        if (replyDecision == null &&
+            simple &&
+            curated == null &&
+            meme == null) {
           return null;
         }
         final request =
@@ -244,6 +259,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       OwnerReplyPreferenceUse? preferenceUse;
       OwnerMemoryNoteUse? memoryUse;
       OwnerAutoMemoryUse? autoMemoryUse;
+      SemanticMemoryUse? semanticUse;
       String output;
       if (useS1) {
         // Admission owns the real B1 hard-stop check. Never invent token usage.
@@ -303,6 +319,15 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         preferenceUse = use;
         memoryUse = notes;
         autoMemoryUse = auto;
+        semanticUse = auto == null || semanticMemory == null
+            ? null
+            : await semanticMemory!.rank(
+                owner: grant.ownerAccountId,
+                ai: AiId.parse(grant.aiProfileId),
+                sourceMessageId: incoming.messageId,
+              );
+        final semantic = semanticUse;
+        final semanticService = semanticMemory;
         final needsAdmission = use != null || notes != null || auto != null;
         Future<bool> admission(
           Tx tx, {
@@ -317,7 +342,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             (use == null || use.matchesRecipient(providerId, model, baseUrl)) &&
             (notes == null ||
                 notes.matchesRecipient(providerId, model, baseUrl)) &&
-            (auto == null || auto.matchesRecipient(providerId, model, baseUrl)) &&
+            (auto == null ||
+                auto.matchesRecipient(providerId, model, baseUrl)) &&
             await _fresh(tx, incoming, grant, text, binding) &&
             (use == null ||
                 await preferences!.isFreshInTx(
@@ -339,6 +365,13 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   grant,
                   incoming.messageId,
                   auto,
+                )) &&
+            (semantic == null ||
+                await semanticService!.isFreshInTx(
+                  tx,
+                  grant.ownerAccountId,
+                  grant.aiProfileId,
+                  semantic,
                 ));
 
         // M07 liveness (FR-46/47): an optional neutral S1 padding line is sent
@@ -422,7 +455,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               maxTokens: maxTokens,
               preferenceChoices: use?.choices,
               memoryNotes: notes?.notes,
-              autoMemoryEntries: auto?.entries,
+              autoMemoryEntries: semantic?.entries ?? auto?.entries,
               predictionSlip: slip,
               includeStoredPersona: includePersona,
               dispatchAdmission: needsAdmission ? admission : null,
@@ -440,7 +473,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             maxTokens: maxTokens,
             preferenceChoices: use?.choices,
             memoryNotes: notes?.notes,
-            autoMemoryEntries: auto?.entries,
+            autoMemoryEntries: semantic?.entries ?? auto?.entries,
             predictionSlip: slip,
             includeStoredPersona: includePersona,
             dispatchAdmission: needsAdmission ? admission : null,
@@ -467,8 +500,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               result = await dispatch(system, predictionSlip, true);
             }
             if (result.isErr &&
-                result.failureOrNull!.code ==
-                    FailureCode.invalidArgument &&
+                result.failureOrNull!.code == FailureCode.invalidArgument &&
                 predictionSlip != null) {
               result = await dispatch(system, null, true);
             }
@@ -508,6 +540,13 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   grant,
                   incoming.messageId,
                   autoMemoryUse,
+                )) ||
+            (semanticUse != null &&
+                !await semanticMemory!.isFreshInTx(
+                  tx,
+                  grant.ownerAccountId,
+                  grant.aiProfileId,
+                  semanticUse,
                 ))) {
           await _finish(
             tx,
@@ -581,7 +620,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   }
 
   /// Leader-side merged input: every text in the batch plus prior owner lines for
-/// the prediction prompt. Followers already returned in [ReplyMergeWaiter].
+  /// the prediction prompt. Followers already returned in [ReplyMergeWaiter].
   Future<_MergedInput> _mergedInput(
     Tx tx,
     StoredMessage incoming,

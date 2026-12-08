@@ -29,6 +29,9 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
   _AndroidPersonaDraft? _draft;
   String? _personaNotice;
   bool _personaError = false;
+  String? _brainNotice;
+  bool _brainNoticeError = false;
+  bool _brainBusy = false;
 
   @override
   void _clearAndroidDetails() {
@@ -44,6 +47,9 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
     _draft = null;
     _personaReadStatus = null;
     _personaNotice = null;
+    _brainNotice = null;
+    _brainNoticeError = false;
+    _brainBusy = false;
     _readNotice = null;
   }
 
@@ -665,6 +671,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                       ..._advancedSections(generation),
                       ?_ownerMemoryNotes(generation),
                       ?_ownerAutoMemory(generation),
+                      ?_ownerSemanticMemory(generation),
                     ],
                   ),
                 ],
@@ -696,20 +703,26 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                 : '模型绑定暂不可读。',
           )
         else ...[
-          _modelRow('聊天模型', chat),
-          if (fast != null) ...[
-            const Divider(height: 24),
-            _modelRow('快脑模型', fast),
-          ],
+          _brainModelRow('慢脑模型', chat, 'chat', 'brain-chat-edit'),
+          const Divider(height: 24),
+          _brainModelRow('快脑模型', fast, 'chatFast', 'brain-fast-edit'),
         ],
+        if (_brainNotice case final notice?)
+          AiConfigNoticeLine(notice, problem: _brainNoticeError),
       ]),
     );
   }
 
-  Widget _modelRow(String label, OwnerModelBinding? model) {
+  Widget _brainModelRow(
+    String label,
+    OwnerModelBinding? model,
+    String capability,
+    String editKey,
+  ) {
     final provider = _providers[model?.providerId];
     final metadata = provider?.value;
     final text = Theme.of(context).textTheme;
+    final canEdit = _ready && !_busy && !_brainBusy && widget.writer != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -729,8 +742,84 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
             ),
           if (metadata?.enabled == false) const Text('服务商已停用'),
         ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            key: Key(editKey),
+            onPressed: canEdit
+                ? () => _editBrainBinding(capability, model)
+                : null,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('修改模型'),
+          ),
+        ),
       ],
     );
+  }
+
+  Future<void> _editBrainBinding(
+    String capability,
+    OwnerModelBinding? current,
+  ) async {
+    if (!_ready || _busy || _brainBusy) return;
+    final result = await showDialog<({String providerId, String model})>(
+      context: context,
+      builder: (_) => _BrainBindingDialog(
+        title: capability == 'chat' ? '修改慢脑模型' : '修改快脑模型',
+        initialProvider: current?.providerId ?? '',
+        initialModel: current?.model ?? '',
+      ),
+    );
+    if (result == null || !_checkSession()) return;
+    await _saveBrainBinding(capability, result.providerId, result.model);
+  }
+
+  Future<void> _saveBrainBinding(
+    String capability,
+    String providerId,
+    String model,
+  ) async {
+    final generation = _profileGeneration;
+    if (!_androidRequestCurrent(generation) || !_ready || _brainBusy) return;
+    setState(() {
+      _brainBusy = true;
+      _brainNotice = null;
+      _brainNoticeError = false;
+    });
+    try {
+      if (capability == 'chat') {
+        await widget.writer!.setChatBinding(
+          _profileId!,
+          providerId: providerId,
+          model: model,
+        );
+      } else {
+        await widget.writer!.setChatFastBinding(
+          _profileId!,
+          providerId: providerId,
+          model: model,
+        );
+      }
+      if (!_androidRequestCurrent(generation)) return;
+      await _readAndroid();
+      if (!_androidRequestCurrent(_profileGeneration)) return;
+      setState(() {
+        _brainNotice = '模型绑定已保存；已重新读取。';
+        _brainNoticeError = false;
+        _brainBusy = false;
+      });
+    } catch (error) {
+      if (!_androidRequestCurrent(generation)) return;
+      setState(() {
+        _brainNotice = switch (error) {
+          HostRequestException() => _failureText(error),
+          FormatException() => error.message,
+          _ => '模型绑定保存未确认。',
+        };
+        _brainNoticeError = true;
+        _brainBusy = false;
+      });
+    }
   }
 
   ImageGenerationSettings _imageWith(
@@ -1412,4 +1501,113 @@ class _AndroidPersonaDraft {
     }
     return result;
   }
+}
+
+class _BrainBindingDialog extends StatefulWidget {
+  const _BrainBindingDialog({
+    required this.title,
+    required this.initialProvider,
+    required this.initialModel,
+  });
+
+  final String title;
+  final String initialProvider;
+  final String initialModel;
+
+  @override
+  State<_BrainBindingDialog> createState() => _BrainBindingDialogState();
+}
+
+class _BrainBindingDialogState extends State<_BrainBindingDialog> {
+  late final TextEditingController _provider;
+  late final TextEditingController _model;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _provider = TextEditingController(text: widget.initialProvider);
+    _model = TextEditingController(text: widget.initialModel);
+  }
+
+  @override
+  void dispose() {
+    _provider.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final provider = _provider.text.trim();
+    final model = _model.text.trim();
+    if (provider.isEmpty ||
+        provider.length > 128 ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(provider)) {
+      setState(() => _error = '请输入有效的 Provider ID（字母、数字、下划线或短横线）。');
+      return;
+    }
+    if (model.isEmpty ||
+        model.length > 256 ||
+        model != model.trim() ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(model)) {
+      setState(() => _error = '请输入有效的模型 ID，不能包含控制字符或首尾空格。');
+      return;
+    }
+    Navigator.pop(context, (providerId: provider, model: model));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          key: const Key('brain-binding-provider'),
+          controller: _provider,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Provider ID',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('brain-binding-model'),
+          controller: _model,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: '模型 ID',
+            hintText: '例如 gpt-4o-mini',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        const SizedBox(height: 8),
+        const Text('保存后重新读取宿主配置，确认绑定已生效。'),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        key: const Key('brain-binding-save'),
+        onPressed: _save,
+        child: const Text('保存绑定'),
+      ),
+    ],
+  );
 }

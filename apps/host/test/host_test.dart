@@ -258,6 +258,7 @@ void main() {
         'owner_reply_preferences',
         'owner_memory_notes',
         'owner_auto_memory',
+        'owner_semantic_memory',
         'companion',
         'sticky_notes',
         'brain',
