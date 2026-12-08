@@ -129,7 +129,13 @@ final class OwnerReplyPreferences {
   }
 }
 
-enum OwnerReplyPreferenceProblem { refused, unavailable, conflict, unknown }
+enum OwnerReplyPreferenceProblem {
+  refused,
+  malformed,
+  unavailable,
+  conflict,
+  unknown,
+}
 
 final class OwnerReplyPreferenceResult {
   const OwnerReplyPreferenceResult._(this.state, this.problem);
@@ -250,7 +256,13 @@ class OwnerReplyPreferencesApi {
     } on IOException {
       return failed;
     } on FormatException {
-      return failed;
+      // 读取时解析失败是宿主响应问题，不是「暂不可用」；写入时保持 unknown，
+      // 因为写请求可能已生效、结果无法验证。
+      return writing
+          ? failed
+          : const OwnerReplyPreferenceResult._failure(
+              OwnerReplyPreferenceProblem.malformed,
+            );
     } on StateError {
       return failed;
     }

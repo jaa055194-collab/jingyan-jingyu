@@ -36,7 +36,7 @@ class ReplyPolicyCard extends StatefulWidget {
 class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
   ReplyPolicyState? _state;
   bool _busy = false;
-  bool _readFailed = false;
+  ReplyPolicyProblem? _readProblem;
   ReplyPolicyProblem? _writeProblem;
   String? _notice;
   bool _draftAlways = false;
@@ -50,7 +50,7 @@ class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
     setState(() {
       _busy = true;
       _state = null;
-      _readFailed = false;
+      _readProblem = null;
       _writeProblem = null;
       _notice = null;
       _confirming = false;
@@ -62,7 +62,9 @@ class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
       if (result is ReplyPolicyLoaded) {
         _remember(result.state);
       } else {
-        _readFailed = true;
+        _readProblem = result is ReplyPolicyUnavailable
+            ? result.problem
+            : ReplyPolicyProblem.unavailable;
       }
     });
   }
@@ -72,7 +74,7 @@ class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
     _draftAlways = state.policy == ReplyPolicy.always;
     _draftForce = state.forceAfterSkips;
     _writeProblem = null;
-    _readFailed = false;
+    _readProblem = null;
   }
 
   void _changeDraft({bool? always, bool? force}) {
@@ -149,6 +151,18 @@ class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
     ReplyPolicy.judge => '她自己判断',
   };
 
+  /// Read failures are split by the API's Problem enum. The reply-policy
+  /// route is mounted by default, so a 4xx means the persona is not
+  /// initialized yet or the caller has no permission — never "host may not
+  /// support this setting".
+  static String _readProblemText(ReplyPolicyProblem problem) => switch (problem) {
+    ReplyPolicyProblem.refused =>
+      '无法读取回不回策略：人格尚未初始化，或当前账号没有权限。请先在「AI 运行配置」初始化人格后重试。',
+    ReplyPolicyProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    _ => '暂时无法读取，请检查宿主连接后重试。',
+  };
+
   Widget _note(String text, String key, {bool error = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: JySpace.xs),
     child: AiConfigNoticeLine(
@@ -203,20 +217,29 @@ class _ReplyPolicyCardState extends State<ReplyPolicyCard> {
                   error: true,
                 ),
               },
-            if (_readFailed)
+            if (_readProblem case final problem?)
               _note(
-                '无法读取回不回策略。宿主可能不支持该设置，或当前无法访问。',
+                _readProblemText(problem),
                 'reply-policy-unavailable',
                 error: true,
               ),
-            if (state == null && !_busy && !_readFailed && _writeProblem == null)
+            if (state == null &&
+                !_busy &&
+                _readProblem == null &&
+                _writeProblem == null)
               const Text('尚未读取宿主回不回设置。'),
-            if (state == null && !_busy && !_readFailed && _writeProblem == null)
+            // A read or write failure must never dead-end: with no state on
+            // screen the only way forward is reading again.
+            if (state == null && !_busy)
               TextButton.icon(
                 key: const Key('reply-policy-read'),
                 onPressed: canRequest ? _read : null,
                 icon: const Icon(Icons.refresh),
-                label: const Text('读取当前回不回设置'),
+                label: Text(
+                  _readProblem != null || _writeProblem != null
+                      ? '重新读取'
+                      : '读取当前回不回设置',
+                ),
               ),
             if (state != null) ...[
               _note(

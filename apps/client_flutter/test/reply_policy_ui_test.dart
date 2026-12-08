@@ -44,13 +44,23 @@ class _FakeConnection extends HostConnection {
   final policyWrites = <Map<String, Object?>>[];
   final clearCalls = <String>[];
 
+  /// Injected read failures: a [HostRequestException] for 4xx/5xx, a
+  /// [FormatException] for an unparseable host response, or a [StateError]
+  /// for a transport-level failure.
+  Object? policyReadError;
+  Object? skippedReadError;
+
   @override
   Future<Map<String, Object?>> getBoundedJson(
     String path, {
     required int maxResponseBytes,
     HostReadCancellation? cancellation,
   }) async {
-    if (path == _policyPath) return policy;
+    if (path == _policyPath) {
+      final error = policyReadError;
+      if (error != null) throw error;
+      return policy;
+    }
     throw HostRequestException(
       const Failure(FailureCode.notFound, 'synthetic'),
     );
@@ -68,6 +78,8 @@ class _FakeConnection extends HostConnection {
         const Failure(FailureCode.notFound, 'synthetic'),
       );
     }
+    final error = skippedReadError;
+    if (error != null) throw error;
     return {'items': skipped, 'total': skipped.length};
   }
 
@@ -232,4 +244,78 @@ void main() {
     expect(find.byKey(const Key('skipped-messages-problem')), findsOneWidget);
     expect(find.byKey(const Key('skipped-messages-retry')), findsOneWidget);
   });
+
+  for (final (name, expected) in [
+    ('refused', '人格尚未初始化'),
+    ('malformed', '宿主响应无法解析'),
+    ('unavailable', '暂时无法读取'),
+  ]) {
+    testWidgets(
+      '$name policy read names the real cause and keeps a retry button',
+      (tester) async {
+        await _pumpCard(tester, host);
+        // A 4xx is a refusal (persona not initialized / no permission), a
+        // parse failure is a version mismatch, and only transport failures
+        // are "cannot read right now". None is "host may not support this".
+        host.policyReadError = switch (name) {
+          'refused' => HostRequestException(
+            const Failure(FailureCode.forbidden, 'synthetic'),
+          ),
+          'malformed' => const FormatException('bad response'),
+          _ => StateError('closed'),
+        };
+        await _tap(tester, 'reply-policy-read');
+        expect(find.byKey(const Key('reply-policy-unavailable')), findsOneWidget);
+        expect(find.textContaining(expected), findsOneWidget);
+        expect(find.textContaining('宿主可能不支持'), findsNothing);
+        // No dead end: the read button is still there and offers a retry.
+        expect(find.text('重新读取'), findsOneWidget);
+        expect(
+          tester
+              .widget<TextButton>(find.byKey(const Key('reply-policy-read')))
+              .onPressed,
+          isNotNull,
+        );
+        host.policyReadError = null;
+        await _tap(tester, 'reply-policy-read');
+        expect(find.textContaining('当前策略：她自己判断'), findsOneWidget);
+        expect(find.byKey(const Key('reply-policy-unavailable')), findsNothing);
+      },
+    );
+  }
+
+  for (final (name, expected) in [
+    ('refused', '人格尚未初始化'),
+    ('malformed', '宿主响应无法解析'),
+    ('unavailable', '暂时无法读取'),
+  ]) {
+    testWidgets('$name skipped-messages read stays honest and retryable', (
+      tester,
+    ) async {
+      host.skippedReadError = switch (name) {
+        'refused' => HostRequestException(
+          const Failure(FailureCode.notFound, 'synthetic'),
+        ),
+        'malformed' => const FormatException('bad response'),
+        _ => StateError('closed'),
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SkippedMessagesScreen(
+            api: SkippedMessagesApi(host),
+            profileId: _ai,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('skipped-messages-problem')), findsOneWidget);
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(find.textContaining('宿主可能不支持'), findsNothing);
+      expect(find.byKey(const Key('skipped-messages-retry')), findsOneWidget);
+      host.skippedReadError = null;
+      await _tap(tester, 'skipped-messages-retry');
+      expect(find.textContaining('共 1 条'), findsOneWidget);
+      expect(find.byKey(const Key('skipped-messages-problem')), findsNothing);
+    });
+  }
 }

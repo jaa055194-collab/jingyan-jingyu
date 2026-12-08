@@ -303,9 +303,17 @@ class _OwnerReplyPreferencesSectionState
                 },
               if (_readProblem case final problem?)
                 _note(
-                  problem == OwnerReplyPreferenceProblem.refused
-                      ? '宿主未提供此档案的回复偏好或未授权访问。'
-                      : '无法读取并验证宿主状态。',
+                  // The reply-preferences route is mounted by default. A 4xx
+                  // means the profile is missing/hidden or unauthorized, a
+                  // parse failure means a version mismatch, and only
+                  // transport/5xx means "cannot reach the host right now".
+                  switch (problem) {
+                    OwnerReplyPreferenceProblem.refused =>
+                      '该 AI 档案不存在、不可见，或当前账号未获授权。请先在「我的 AI」确认档案后重试。',
+                    OwnerReplyPreferenceProblem.malformed =>
+                      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+                    _ => '暂时无法读取，请检查宿主连接后重试。',
+                  },
                   'owner-reply-preferences-unavailable',
                   error: true,
                 ),

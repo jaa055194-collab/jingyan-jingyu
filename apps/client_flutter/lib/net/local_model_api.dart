@@ -100,7 +100,7 @@ final class LocalModelStatus {
   }
 }
 
-enum LocalModelProblem { refused, unavailable, conflict, unknown }
+enum LocalModelProblem { refused, malformed, unavailable, conflict, unknown }
 
 sealed class LocalModelResult {
   const LocalModelResult();
@@ -141,7 +141,7 @@ class LocalModelApi {
     } on HostRequestException catch (error) {
       return LocalModelUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const LocalModelUnavailable(LocalModelProblem.unavailable);
+      return const LocalModelUnavailable(LocalModelProblem.malformed);
     } on IOException {
       return const LocalModelUnavailable(LocalModelProblem.unavailable);
     } on TimeoutException {

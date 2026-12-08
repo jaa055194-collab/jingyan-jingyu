@@ -115,7 +115,7 @@ final class SkippedMessagePage {
   }
 }
 
-enum SkippedMessagesProblem { refused, unavailable, conflict, unknown }
+enum SkippedMessagesProblem { refused, malformed, unavailable, conflict, unknown }
 
 sealed class SkippedMessagesResult {
   const SkippedMessagesResult();
@@ -175,7 +175,7 @@ class SkippedMessagesApi {
       return SkippedMessagesUnavailable(_problem(error));
     } on FormatException {
       return const SkippedMessagesUnavailable(
-        SkippedMessagesProblem.unavailable,
+        SkippedMessagesProblem.malformed,
       );
     } on IOException {
       return const SkippedMessagesUnavailable(

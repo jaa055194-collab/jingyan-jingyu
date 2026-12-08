@@ -131,7 +131,12 @@ void main() {
       },
     ]) {
       host.response = invalid;
-      expect(await api.read(_ai), isA<SkippedMessagesUnavailable>());
+      final result = await api.read(_ai);
+      expect(result, isA<SkippedMessagesUnavailable>());
+      expect(
+        (result as SkippedMessagesUnavailable).problem,
+        SkippedMessagesProblem.malformed,
+      );
     }
   });
 

@@ -6,7 +6,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
 
-enum ProactiveProblem { refused, unavailable, conflict, unknown }
+enum ProactiveProblem { refused, malformed, unavailable, conflict, unknown }
 
 /// 主动消息设置的变更来源：主人或她自己。
 enum ProactiveActor { owner, self }
@@ -384,7 +384,7 @@ class OwnerModelProactiveApi {
     } on HostRequestException catch (error) {
       return ProactiveUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+      return const ProactiveUnavailable(ProactiveProblem.malformed);
     } on IOException {
       return const ProactiveUnavailable(ProactiveProblem.unavailable);
     } on TimeoutException {
@@ -482,7 +482,7 @@ class OwnerModelProactiveApi {
     } on HostRequestException catch (error) {
       return ProactiveUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+      return const ProactiveUnavailable(ProactiveProblem.malformed);
     } on IOException {
       return const ProactiveUnavailable(ProactiveProblem.unavailable);
     } on TimeoutException {
@@ -546,7 +546,7 @@ class OwnerModelProactiveApi {
     } on HostRequestException catch (error) {
       return ProactiveUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const ProactiveUnavailable(ProactiveProblem.unavailable);
+      return const ProactiveUnavailable(ProactiveProblem.malformed);
     } on IOException {
       return const ProactiveUnavailable(ProactiveProblem.unavailable);
     } on TimeoutException {

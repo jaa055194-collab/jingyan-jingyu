@@ -149,14 +149,21 @@ void main() {
         {...payload(), 'unexpected': true},
       ]) {
         response = invalid;
+        final result = await api.readSettings(_ai);
+        expect(result, isA<GreetingUnavailable>(), reason: '$invalid');
         expect(
-          await api.readSettings(_ai),
-          isA<GreetingUnavailable>(),
+          (result as GreetingUnavailable).problem,
+          GreetingProblem.malformed,
           reason: '$invalid',
         );
       }
       response = {'revision': 0, 'blocked': false, 'unexpected': true};
-      expect(await api.readGlobalStop(), isA<GreetingUnavailable>());
+      final stop = await api.readGlobalStop();
+      expect(stop, isA<GreetingUnavailable>());
+      expect(
+        (stop as GreetingUnavailable).problem,
+        GreetingProblem.malformed,
+      );
     },
   );
 

@@ -170,14 +170,21 @@ void main() {
         {...payload(), 'unexpected': true},
       ]) {
         response = invalid;
+        final result = await api.readSettings(_ai);
+        expect(result, isA<ProactiveUnavailable>(), reason: '$invalid');
         expect(
-          await api.readSettings(_ai),
-          isA<ProactiveUnavailable>(),
+          (result as ProactiveUnavailable).problem,
+          ProactiveProblem.malformed,
           reason: '$invalid',
         );
       }
       response = {'revision': 0, 'blocked': false, 'unexpected': true};
-      expect(await api.readGlobalStop(), isA<ProactiveUnavailable>());
+      final stop = await api.readGlobalStop();
+      expect(stop, isA<ProactiveUnavailable>());
+      expect(
+        (stop as ProactiveUnavailable).problem,
+        ProactiveProblem.malformed,
+      );
     },
   );
 

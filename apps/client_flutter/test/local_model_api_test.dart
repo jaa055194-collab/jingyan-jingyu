@@ -136,7 +136,13 @@ void main() {
       installedJson()..['model'] = '',
     ]) {
       host.response = invalid;
-      expect(await api.readStatus(), isA<LocalModelUnavailable>());
+      final result = await api.readStatus();
+      expect(result, isA<LocalModelUnavailable>(), reason: '$invalid');
+      expect(
+        (result as LocalModelUnavailable).problem,
+        LocalModelProblem.malformed,
+        reason: '$invalid',
+      );
     }
   });
 

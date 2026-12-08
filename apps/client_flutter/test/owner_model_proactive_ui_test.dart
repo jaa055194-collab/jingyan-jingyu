@@ -48,6 +48,11 @@ class _ProactiveConnection extends HostConnection {
   Map<String, Object?> settings = settingsJson();
   Map<String, Object?> global = {'revision': 0, 'blocked': false};
 
+  /// Injected settings read failure: [HostRequestException] for 4xx/5xx,
+  /// [FormatException] for an unparseable response, [StateError] for a
+  /// transport-level failure.
+  Object? readError;
+
   static const conflict = HostRequestException(
     Failure(FailureCode.conflict, 'synthetic private detail'),
   );
@@ -85,7 +90,11 @@ class _ProactiveConnection extends HostConnection {
       return global;
     }
     expect(path, _settingsPath);
-    if (method == 'GET') return _snapshot();
+    if (method == 'GET') {
+      final error = readError;
+      if (error != null) throw error;
+      return _snapshot();
+    }
     expect(method, 'PUT');
     writes.add((path, Map.unmodifiable(body!)));
     final enabled = body['enabled']! as bool;
@@ -289,4 +298,36 @@ void main() {
       expect(host.writes.single.$2, {'expectedRevision': 0, 'blocked': true});
     },
   );
+
+  for (final (name, expected) in [
+    ('refused', '该 AI 档案不存在、不可见或当前账号无权限'),
+    ('malformed', '宿主响应无法解析'),
+    ('unavailable', '暂时无法读取'),
+  ]) {
+    testWidgets('$name settings read names the real cause and stays retryable', (
+      t,
+    ) async {
+      await _pump(t, host);
+      host.readError = switch (name) {
+        'refused' => HostRequestException(
+          const Failure(FailureCode.forbidden, 'synthetic'),
+        ),
+        'malformed' => const FormatException('bad response'),
+        _ => StateError('closed'),
+      };
+      await _tap(t, 'owner-model-proactive-read');
+      expect(
+        _key('owner-model-proactive-unavailable'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(expected), findsOneWidget);
+      expect(find.textContaining('宿主可能不支持'), findsNothing);
+      // The read button stays available after a failure.
+      expect(_key('owner-model-proactive-read'), findsOneWidget);
+      host.readError = null;
+      await _tap(t, 'owner-model-proactive-read');
+      expect(find.text('未授权模型主动联系'), findsOneWidget);
+      expect(_key('owner-model-proactive-unavailable'), findsNothing);
+    });
+  }
 }

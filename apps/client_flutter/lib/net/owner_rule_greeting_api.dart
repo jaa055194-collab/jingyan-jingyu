@@ -6,7 +6,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
 
-enum GreetingProblem { refused, unavailable, conflict, unknown }
+enum GreetingProblem { refused, malformed, unavailable, conflict, unknown }
 
 sealed class GreetingResult {
   const GreetingResult();
@@ -224,7 +224,7 @@ class OwnerRuleGreetingApi {
     } on HostRequestException catch (error) {
       return GreetingUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const GreetingUnavailable(GreetingProblem.unavailable);
+      return const GreetingUnavailable(GreetingProblem.malformed);
     } on IOException {
       return const GreetingUnavailable(GreetingProblem.unavailable);
     } on TimeoutException {
@@ -317,7 +317,7 @@ class OwnerRuleGreetingApi {
     } on HostRequestException catch (error) {
       return GreetingUnavailable(_problem(error, writing: false));
     } on FormatException {
-      return const GreetingUnavailable(GreetingProblem.unavailable);
+      return const GreetingUnavailable(GreetingProblem.malformed);
     } on IOException {
       return const GreetingUnavailable(GreetingProblem.unavailable);
     } on TimeoutException {

@@ -39,7 +39,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
   OwnerRuleGreetingSettings? _state;
   _Review? _review;
   bool _busy = false;
-  bool _readFailed = false;
+  GreetingProblem? _readProblem;
   GreetingProblem? _writeProblem;
   String? _notice;
 
@@ -114,7 +114,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     _start.text = _time(state.quietStartMinute);
     _end.text = _time(state.quietEndMinute);
     _writeProblem = null;
-    _readFailed = false;
+    _readProblem = null;
   }
 
   // A review replaces the form. Keep the relevant controls on-screen when the
@@ -144,7 +144,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     setState(() {
       _busy = true;
       _state = null;
-      _readFailed = false;
+      _readProblem = null;
       _notice = null;
     });
     final result = await widget.api.readSettings(widget.profileId);
@@ -152,7 +152,9 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     setState(() {
       _busy = false;
       if (!_canRequest || result is! GreetingSettingsLoaded) {
-        _readFailed = true;
+        _readProblem = result is GreetingUnavailable
+            ? result.problem
+            : GreetingProblem.unavailable;
         return;
       }
       final fresh = result.state;
@@ -268,6 +270,17 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     ),
   );
 
+  /// Read failures are split by the API's Problem enum: the greeting settings
+  /// route is mounted by default, so a 4xx or parse failure is never
+  /// "host may not support this setting".
+  static String _readProblemText(GreetingProblem problem) => switch (problem) {
+    GreetingProblem.refused =>
+      '宿主拒绝了读取：该 AI 档案不存在、不可见或当前账号无权限。请先在「我的 AI」确认该 AI 已创建/登记后重试。',
+    GreetingProblem.malformed =>
+      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    _ => '暂时无法读取，请检查宿主连接后重试。',
+  };
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -308,15 +321,11 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                   ),
                   _ => _note('宿主拒绝更改。请检查权限并重新读取。', 'refused', error: true),
                 },
-              if (_readFailed)
-                _note(
-                  '无法验证宿主状态。宿主可能不支持该设置，或当前无法访问。',
-                  'unavailable',
-                  error: true,
-                ),
+              if (_readProblem case final problem?)
+                _note(_readProblemText(problem), 'unavailable', error: true),
               if (state == null &&
                   !_busy &&
-                  !_readFailed &&
+                  _readProblem == null &&
                   _writeProblem == null)
                 const Text('尚未读取宿主授权状态。'),
               if (approval == null)

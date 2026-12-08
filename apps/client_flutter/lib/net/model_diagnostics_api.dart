@@ -26,6 +26,10 @@ enum DiagnosticsReadStatus {
   /// The host or transport could not serve the read right now.
   unavailable,
 
+  /// The upstream provider is rate-limiting the host's catalog/usage reads
+  /// (429 from the provider, re-reported by the host as `rateLimited`).
+  rateLimited,
+
   /// The response was malformed or the read outcome is otherwise unknown.
   unknown,
 }
@@ -44,6 +48,9 @@ class DiagnosticsRead<T> {
       value = null;
   const DiagnosticsRead.unavailable()
     : status = DiagnosticsReadStatus.unavailable,
+      value = null;
+  const DiagnosticsRead.rateLimited()
+    : status = DiagnosticsReadStatus.rateLimited,
       value = null;
   const DiagnosticsRead.unknown()
     : status = DiagnosticsReadStatus.unknown,
@@ -429,9 +436,11 @@ class ModelDiagnosticsApi {
         FailureCode.notFound => const DiagnosticsRead.notFound(),
         FailureCode.unauthenticated ||
         FailureCode.forbidden => const DiagnosticsRead.denied(),
+        // Provider upstream 429 arrives as its own host failure code; it is
+        // not the host being unreachable and must not be folded together.
+        FailureCode.rateLimited => const DiagnosticsRead.rateLimited(),
         FailureCode.unavailable ||
         FailureCode.modelUnavailable ||
-        FailureCode.rateLimited ||
         FailureCode.budgetExhausted => const DiagnosticsRead.unavailable(),
         _ => const DiagnosticsRead.unknown(),
       };
