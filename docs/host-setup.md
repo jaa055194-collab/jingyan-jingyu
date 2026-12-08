@@ -111,6 +111,8 @@ dart run tool/voice_smoke.dart --data-dir $data
 
 **本切片不打包、不下载推理运行时或权重。** 本机模型方案要求你在宿主同一台机器上自行运行一个 OpenAI 兼容的本地服务（例如 Ollama 或 llama.cpp server），由宿主通过 `127.0.0.1:<登记端口>/v1` 调用。设置页只登记端口、模型名与显示名，并显示脱敏端点；不显示/不保存明文密钥（本地服务通常不需要 key，宿主存公共占位 `local`）。
 
+**例外：Kurolace 语义检索权重是随宿主内置的**（`apps/host/assets/kurolace/`，约 48 MB；开关默认关闭，开启后才加载）。部署时要把该目录随 `apps/host` 一起复制；如果放在别处，用 `JY_KUROLACE_ASSET_DIR` 指向它。不要把权重放进用户数据目录或从网络临时下载；启动与关闭状态都不加载模型。许可和 SHA-256 见 [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) 与该目录的 `README.md`。商业分发前必须先核验上游数据集许可。
+
 - 出站地址检查的唯一例外：只放行字面量 `127.0.0.1` + 当前 owner 已启用登记端口 + `/v1`；`localhost`、其它 `127.0.0.0/8`、`::1`、`https`、带 query/fragment、重定向一律拒绝。cloud 请求路径与既有 worker 完全不变。其他本机/内网地址仍按 NFR-05 拒绝。
 - 切换/卸载：切到本机模型时保存切换前的绑定作为 fallback；卸载会删除登记并回退 fallback，无 fallback 时清除绑定（状态明确显示未配置），不会留下坏绑定。
 - 已知限制：`installed` 只表示“已登记且 provider enabled”，不主动探活本机服务；本地路由当前操作该 owner 最早注册的 AI 档案（多 AI 后续扩展）；本机模型目录发现仍走云 worker 通道。

@@ -200,6 +200,7 @@ List<HostModule> defaultModules(
     preferences: companion.preferences,
     memoryNotes: companion.memoryNotes,
     autoMemory: companion.autoMemory,
+    semanticMemory: companion.semanticMemory,
     stickyObserver: companion.stickyObserver,
   ));
   final life = composeLife((
@@ -257,6 +258,7 @@ List<HostModule> defaultModules(
     companion.ownerReplyPreferencesModule,
     companion.ownerMemoryNotesModule,
     companion.ownerAutoMemoryModule,
+    companion.ownerSemanticMemoryModule,
     companion.companionModule,
     companion.stickyNoteModule,
     brain.brainLivenessModule,

@@ -1,5 +1,6 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/brain/semantic_memory_module.dart';
 import 'package:jingyu_host/src/storage/storage_module.dart';
 import 'package:test/test.dart';
 
@@ -30,6 +31,7 @@ void main() {
       'owner_reply_preferences',
       'owner_memory_notes',
       'owner_auto_memory',
+      'owner_semantic_memory',
       'companion',
       'sticky_notes',
       'brain',
@@ -53,6 +55,14 @@ void main() {
       'theater',
       'lifecycle',
     ]);
+    expect(
+      modules
+          .whereType<OwnerSemanticMemoryModule>()
+          .single
+          .semanticMemory
+          .ranker,
+      isNotNull,
+    );
     expect(
       modules.whereType<StorageModule>().single.migrations.map(
         (migration) => migration.version,
@@ -121,6 +131,7 @@ void main() {
         620,
         621,
         312,
+        622,
         609,
         610,
         614,

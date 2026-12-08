@@ -250,6 +250,11 @@ abstract final class Routes {
   static const String aiOwnerAutoMemoryPrivateEntry =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/private/{memoryId}';
 
+  /// Default-off owner switch for bundled Kurolace semantic re-ranking of the
+  /// already-authorized auto-memory subset. GET reads, PUT compares revision.
+  static const String aiOwnerAutoMemorySemantic =
+      '$prefix/ai-profiles/{aiId}/owner-auto-memory/semantic';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
