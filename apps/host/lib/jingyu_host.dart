@@ -31,6 +31,10 @@ import 'src/voice/voice_rooms.dart';
 import 'src/voice/voice_stream.dart';
 
 export 'src/brain/brain_content.dart';
+export 'src/app_update/app_release.dart';
+export 'src/app_update/app_release_response.dart';
+export 'src/app_update/app_update_module.dart';
+export 'src/app_update/directory_app_release_store.dart';
 export 'src/brain/brain_liveness_settings.dart';
 export 'src/brain/brain_module.dart';
 export 'src/brain/owner_reply_liveness.dart';
@@ -300,6 +304,8 @@ List<HostModule> defaultModules(
     creative.museumModule,
     creative.theaterModule,
     lifecycle,
+    // 应用内更新：只读安装包目录，放在末尾，不影响既有模块顺序与启动时序。
+    platform.appUpdateModule,
   ];
 }
 

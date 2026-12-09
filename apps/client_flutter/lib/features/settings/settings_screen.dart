@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +19,9 @@ import '../../net/owner_rule_greeting_api.dart';
 import '../../net/time_capsules_api.dart';
 import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
+import '../app_update/app_update_controller.dart';
+import '../app_update/app_update_gateway.dart';
+import '../app_update/app_update_screen.dart';
 import '../capsules/time_capsules_screen.dart';
 import '../brain/meme_library_screen.dart';
 import '../companion/companion_home_screen.dart';
@@ -501,6 +505,26 @@ class SettingsScreen extends StatelessWidget {
     await model.setReduceMotion(false);
   }
 
+  /// 应用内更新只在已连接、已解锁的 Android 客户端上可用；
+  /// 其余情况更新页如实说明不可用，不伪造检查结果。
+  AppUpdatePort? _appUpdatePort() {
+    final runtime = model;
+    if (runtime is! ClientRuntime ||
+        !runtime.authenticated ||
+        runtime.locked ||
+        !Platform.isAndroid) {
+      return null;
+    }
+    final connection = runtime.connection;
+    if (connection == null) return null;
+    return AppUpdateController(
+      gateway: HostAppUpdateGateway(
+        connection: connection,
+        platform: NativePlatform(),
+      ),
+    );
+  }
+
   Widget _appearance(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
@@ -891,6 +915,28 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: const Text('由设备平台能力决定是否可用'),
                   value: model.autoStart,
                   onChanged: model.busy ? null : model.setAutoStart,
+                ),
+              ],
+            ),
+            const JySectionHeader(title: '关于'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('open-app-update'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.system_update_alt),
+                  title: const Text('应用更新'),
+                  subtitle: const Text('从服务器拉取最新安装包，校验后安装'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AppUpdateScreen(port: _appUpdatePort()),
+                    ),
+                  ),
                 ),
               ],
             ),

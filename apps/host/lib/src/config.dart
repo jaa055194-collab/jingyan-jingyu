@@ -17,6 +17,7 @@ class HostConfig {
     this.modelWorkerPath,
     this.hostAccountId,
     this.hostDeviceId,
+    this.appReleaseDir,
   });
 
   /// 监听地址。部署时改为 LAN/tailnet 地址；不得监听公网（FR-10）。
@@ -38,6 +39,15 @@ class HostConfig {
   /// 未配置任一项时，不授予宿主机能力；不从地址、平台或请求参数推断。
   final String? hostAccountId;
   final String? hostDeviceId;
+
+  /// 应用内更新：安装包目录（环境变量 `JINGYU_APP_RELEASE_DIR`）。
+  ///
+  /// 只读目录，宿主只负责扫描与下载，不负责上传。缺省为
+  /// `<dataDir>/app-releases`；目录不存在时更新清单返回 `available: false`。
+  final String? appReleaseDir;
+
+  /// 实际使用的安装包目录。
+  String get appReleasesDirectory => appReleaseDir ?? '$dataDir/app-releases';
 
   /// Source-server startup only. The entry point supplies [script] and
   /// [resolvedExecutable] from `Platform`; neither comes from a request.
@@ -84,7 +94,8 @@ class HostConfig {
 
   /// 从环境变量读取：`JINGYU_BIND`、`JINGYU_PORT`、`JINGYU_DATA_DIR`，
   /// 可选的模型工作进程路径，以及 `JINGYU_HOST_ACCOUNT_ID` /
-  /// `JINGYU_HOST_DEVICE_ID` 身份对。
+  /// `JINGYU_HOST_DEVICE_ID` 身份对；`JINGYU_APP_RELEASE_DIR` 指定应用内
+  /// 更新读取的安装包目录。
   factory HostConfig.fromEnvironment(Map<String, String> env) {
     final portRaw = env['JINGYU_PORT'];
     final port = portRaw == null ? 8787 : int.tryParse(portRaw);
@@ -99,6 +110,7 @@ class HostConfig {
       modelWorkerPath: env['JINGYU_MODEL_WORKER_PATH'],
       hostAccountId: env['JINGYU_HOST_ACCOUNT_ID'],
       hostDeviceId: env['JINGYU_HOST_DEVICE_ID'],
+      appReleaseDir: env['JINGYU_APP_RELEASE_DIR'],
     );
   }
 }

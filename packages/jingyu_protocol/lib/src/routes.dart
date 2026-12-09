@@ -18,6 +18,13 @@ abstract final class Routes {
   /// Android 部署核对用的公开协议与功能模块清单，不含管理或服务详情。
   static const String hostCompatibility = '$prefix/host/compatibility';
 
+  /// 应用内更新：服务器上最新 Android 安装包清单（版本号、大小、SHA-256 与下载路径）。
+  static const String appUpdate = '$prefix/app/update';
+
+  /// 应用内更新：按清单返回的文件名下载安装包（二进制响应）。
+  static const String appUpdateDownload =
+      '$prefix/app/update/download/{fileName}';
+
   /// 登录（换取设备 token）。
   static const String authLogin = '$prefix/auth/login';
 

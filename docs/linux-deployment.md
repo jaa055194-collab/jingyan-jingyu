@@ -424,6 +424,11 @@ sudo chown -R jingyu:jingyu /var/lib/jingyu-host
 sudo systemctl start jingyu-host
 ```
 
+**Android 客户端升级**：宿主升级后，把新 APK 放进安装包目录即可让客户端在
+"设置 → 应用更新"里自助更新，不需要再逐台传包。目录由 `JINGYU_APP_RELEASE_DIR`
+指定（默认 `<数据目录>/app-releases`），文件名约定与发布步骤见
+[应用内更新](app-update.md)。
+
 ## 10. 验收清单
 
 逐项执行并留输出（`<...>` 换成实际值）。W-9 的默认备份、巡检告警与月度 drill 必须在真实 systemd 主机上验收；Windows 开发机只能做静态检查。
