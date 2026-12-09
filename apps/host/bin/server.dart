@@ -23,7 +23,7 @@ Future<void> main() async {
     onVoiceConfigWarning: (reason) =>
         stderr.writeln('Voice runtime disabled: $reason'),
     onError: (error, stack) =>
-        stderr.writeln('unhandled: ${error.runtimeType}'),
+        stderr.writeln('unhandled: $error\n$stack'),
   );
   final server = await HttpServer.bind(config.bindAddress, config.port);
   if (host.registry.services.maybeGet<ModelRuntime>() != null) {

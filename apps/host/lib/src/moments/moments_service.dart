@@ -156,6 +156,18 @@ WHERE a.id=? AND a.disabled=0 AND (a.kind='human' OR EXISTS (
   }
 
   Future<int> _nextSeq(Tx tx) async {
+    // 外部重建的库可能缺少计数器行（见迁移 313）：先在同一事务内按既有
+    // 动态的最大 seq 自愈回填，保证发布不再因缺行抛 StateError；行已存在
+    // 时该 INSERT 不生效，UPDATE+SELECT 与原行为完全一致。按 MAX(seq)+1
+    // 回填维持序号单调，不与 moments.seq 的 UNIQUE 约束冲突。守卫用无 FROM
+    // 的标量子查询形式——聚合列 + WHERE 的写法在 WHERE 为假时仍输出一行，
+    // 会在健康库上撞主键。发布事务以 BEGIN IMMEDIATE 开始，先查后插跨
+    // 进程也是串行的。
+    await tx.execute(
+      "INSERT INTO moment_seq(id, next_seq) "
+      "SELECT 'moment', COALESCE((SELECT MAX(seq) FROM moments), 0) + 1 "
+      "WHERE NOT EXISTS (SELECT 1 FROM moment_seq WHERE id = 'moment')",
+    );
     await tx.execute(
       "UPDATE moment_seq SET next_seq = next_seq + 1 WHERE id = 'moment'",
     );

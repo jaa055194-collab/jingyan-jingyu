@@ -72,3 +72,20 @@ ALTER TABLE moments ADD COLUMN generated INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE moments ADD COLUMN generated_label TEXT;
 ''',
 );
+
+/// 修复迁移：外部重建的数据库（如按账号裁剪重建时按 `moment_` 前缀跳过
+/// 数据表）可能把唯一的 `moment_seq` 计数器行删掉，而 `schema_migrations`
+/// 仍记录 310 已应用，原始种子 INSERT 永不重跑；此后每次发布都在
+/// `_nextSeq` 抛 StateError（500），客户端离线队列无法排空。按既有动态的
+/// 最大 seq 回填计数器，保持单调且不与 UNIQUE 约束冲突；已有行不动。
+/// 守卫用无 FROM 的标量子查询形式：WHERE 为假时聚合 SELECT 仍会输出一行，
+/// 会让 INSERT 在健康库上撞主键，故不能用聚合列 + WHERE 的写法。
+const momentsSeqRepairMigration = Migration(
+  313,
+  'restore missing moment_seq counter row',
+  '''
+INSERT INTO moment_seq(id, next_seq)
+SELECT 'moment', COALESCE((SELECT MAX(seq) FROM moments), 0) + 1
+WHERE NOT EXISTS (SELECT 1 FROM moment_seq WHERE id = 'moment');
+''',
+);
