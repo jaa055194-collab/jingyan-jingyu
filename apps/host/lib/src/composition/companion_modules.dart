@@ -24,6 +24,7 @@ import '../moments/moments_service.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'composition_inputs.dart';
 import 'image_approval_applier.dart';
+import 'media_ports.dart';
 
 typedef CompanionInputs = ({
   StoragePorts storage,
@@ -69,14 +70,24 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     clock: clock,
   );
   final kurolaceRoot = resolveKurolaceAssetRoot();
+  final kurolaceRanker = KurolaceRuntime(
+    embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
+    rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
+  ).rank;
   final semanticMemory = OwnerSemanticMemory(
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
-    ranker: KurolaceRuntime(
-      embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
-      rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
-    ).rank,
+    // 旧路径：内置 Kurolace；contextualRanker 提供时优先（有 embedding 绑定走
+    // Provider 向量检索，无绑定/失败回退 Kurolace，均不可用则保持最新优先）。
+    ranker: kurolaceRanker,
+    contextualRanker: embeddingRankFor(
+      database: storage.database,
+      cipher: storage.cipher,
+      urlGuard: storage.urlGuard,
+      clock: clock,
+      localFallback: kurolaceRanker,
+    ),
   );
   final aboutMeService = AboutMeService(
     database: storage.database,

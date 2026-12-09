@@ -11,6 +11,18 @@ import '../storage/database.dart';
 typedef MemorySemanticRanker =
     Future<List<int>> Function(String query, List<String> candidates);
 
+/// Contextual ranking boundary used when the owner/AI configured a provider
+/// `embedding` binding. `rank()` already has the trusted owner/AI identity, so
+/// this additive seam only forwards it; it is never sourced from message text.
+/// Failure/absence keeps the existing latest-first behavior.
+typedef ContextualMemorySemanticRanker =
+    Future<List<int>> Function(
+      String owner,
+      AiId ai,
+      String query,
+      List<String> candidates,
+    );
+
 final class SemanticMemoryUse {
   SemanticMemoryUse._(
     this.owner,
@@ -40,12 +52,21 @@ final class OwnerSemanticMemory {
     required this.cipher,
     required this.clock,
     this.ranker,
+    this.contextualRanker,
   });
 
   final Database database;
   final ColumnCipher cipher;
   final Clock clock;
+
+  /// Legacy local ranker (bundled Kurolace). Unchanged when no contextual
+  /// ranker is supplied.
   final MemorySemanticRanker? ranker;
+
+  /// Optional provider-embedding ranker honoring the per-AI `embedding` binding.
+  /// When present it takes precedence over [ranker]; a thrown error preserves
+  /// the original latest-first fallback.
+  final ContextualMemorySemanticRanker? contextualRanker;
 
   static const maxInjectedEntries = 5;
   static const maxInjectedBytes = 1024;
@@ -127,7 +148,8 @@ VALUES(?,?,?,?,?,?)''',
     required String sourceMessageId,
   }) async {
     final engine = ranker;
-    if (engine == null) return null;
+    final contextual = contextualRanker;
+    if (engine == null && contextual == null) return null;
     final prepared = await database.transaction((tx) async {
       final settings = await _settingsRow(tx, owner, ai);
       if (settings?['semantic_enabled'] != 1) return null;
@@ -191,7 +213,9 @@ ORDER BY created_at DESC,id DESC''',
     });
     if (prepared == null) return null;
     try {
-      final ranked = await engine(prepared.query, prepared.candidates);
+      final ranked = contextual != null
+          ? await contextual(owner, ai, prepared.query, prepared.candidates)
+          : await engine!(prepared.query, prepared.candidates);
       final seen = <int>{};
       final order = <int>[
         for (final index in ranked)

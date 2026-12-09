@@ -58,6 +58,7 @@ PlatformComposition composePlatform(PlatformInputs inputs) {
       database: storage.database,
       cipher: storage.cipher,
       auditLog: storage.auditLog,
+      urlGuard: urlGuard,
     ),
     auth: AuthPorts(accounts),
     urlGuard: urlGuard,

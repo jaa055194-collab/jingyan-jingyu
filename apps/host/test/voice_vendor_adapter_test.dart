@@ -96,6 +96,37 @@ VoiceVendorConfigResolver _resolver(
 
 const _aiValue = 'ai1';
 
+/// 16-bit mono PCM WAV，`frames` 帧；只用于字节层断言，不播放。
+List<int> _wavBytes({int sampleRate = 16000, int frames = 1600}) {
+  final dataSize = frames * 2;
+  final bytes = <int>[
+    ...'RIFF'.codeUnits,
+    ..._le32(36 + dataSize),
+    ...'WAVE'.codeUnits,
+    ...'fmt '.codeUnits,
+    ..._le32(16),
+    ..._le16(1),
+    ..._le16(1),
+    ..._le32(sampleRate),
+    ..._le32(sampleRate * 2),
+    ..._le16(2),
+    ..._le16(16),
+    ...'data'.codeUnits,
+    ..._le32(dataSize),
+  ];
+  bytes.addAll(List<int>.filled(dataSize, 0));
+  return bytes;
+}
+
+List<int> _le16(int value) => [value & 0xFF, (value >> 8) & 0xFF];
+
+List<int> _le32(int value) => [
+  value & 0xFF,
+  (value >> 8) & 0xFF,
+  (value >> 16) & 0xFF,
+  (value >> 24) & 0xFF,
+];
+
 bool _containsBytes(List<int> haystack, List<int> needle) {
   for (var i = 0; i + needle.length <= haystack.length; i++) {
     var match = true;
@@ -154,6 +185,78 @@ void main() {
         expect(payload['voice'], 'v-100');
         expect(payload['response_format'], 'mp3');
         expect(payload['speed'], 1.25);
+      },
+    );
+
+    test(
+      'returns the real vendor bytes with the response-format MIME',
+      () async {
+        server.audio = const <int>[0xFF, 0xFB, 0x90, 0x64, 0x00];
+        final adapter = OpenAiCompatibleTtsAdapter(
+          request: _loopbackTransport(),
+          resolveConfig: _resolver(server),
+        );
+        final result = await adapter.synthesize(
+          provider: 'openai',
+          model: 'tts-1',
+          voiceId: 'v-100',
+          text: '你好',
+          params: const {'response_format': 'mp3'},
+        );
+        expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+        expect(
+          result.value.audio,
+          server.audio,
+          reason:
+              'playback needs the vendor audio bytes, not only an opaque ref',
+        );
+        expect(result.value.mimeType, 'audio/mpeg');
+      },
+    );
+
+    test('wav response keeps bytes and reports the parsed duration', () async {
+      server.audio = _wavBytes(frames: 1600);
+      final adapter = OpenAiCompatibleTtsAdapter(
+        request: _loopbackTransport(),
+        resolveConfig: _resolver(server),
+      );
+      final result = await adapter.synthesize(
+        provider: 'openai',
+        model: 'tts-1',
+        voiceId: 'v-100',
+        text: '你好',
+        params: const {'response_format': 'wav'},
+      );
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      expect(result.value.audio, server.audio);
+      expect(result.value.mimeType, 'audio/wav');
+      expect(result.value.duration, const Duration(milliseconds: 100));
+    });
+
+    test(
+      'unsupported response formats fail before any vendor request',
+      () async {
+        // 播放链只承诺 mp3/wav（SpeechArtifact/客户端 MIME 白名单）；其它格式
+        // 不能在出站前假装可用，否则会把不可播放内容标成 spoken。
+        final adapter = OpenAiCompatibleTtsAdapter(
+          request: _loopbackTransport(),
+          resolveConfig: _resolver(server),
+        );
+        for (final format in const ['opus', 'pcm', 'flac', 'aac']) {
+          final result = await adapter.synthesize(
+            provider: 'openai',
+            model: 'tts-1',
+            voiceId: 'v-100',
+            text: 'hi',
+            params: {'response_format': format},
+          );
+          expect(
+            result.failureOrNull?.code,
+            FailureCode.invalidArgument,
+            reason: format,
+          );
+        }
+        expect(server.requests, isEmpty);
       },
     );
 
@@ -303,7 +406,7 @@ void main() {
   });
 
   group('ASR adapter', () {
-    test('posts multipart transcription and parses text', () async {
+    test('sniffs WAV bytes and posts a real audio/wav file', () async {
       server.jsonBody = jsonEncode({'text': 'hello world'});
       final adapter = OpenAiCompatibleAsrAdapter(
         request: _loopbackTransport(),
@@ -311,7 +414,8 @@ void main() {
         provider: 'openai',
         model: 'whisper-1',
       );
-      final result = await adapter.transcribe(audio: const [9, 8, 7, 6]);
+      final wav = _wavBytes();
+      final result = await adapter.transcribe(audio: wav);
       expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
       expect(result.value.text, 'hello world');
       final captured = server.requests.single;
@@ -324,8 +428,49 @@ void main() {
       final text = latin1.decode(captured.body!);
       expect(text.contains('name="model"'), isTrue);
       expect(text.contains('whisper-1'), isTrue);
-      expect(text.contains('name="file"; filename="audio.m4a"'), isTrue);
-      expect(_containsBytes(captured.body!, const [9, 8, 7, 6]), isTrue);
+      expect(text.contains('filename="audio.wav"'), isTrue);
+      expect(text.contains('Content-Type: audio/wav'), isTrue);
+      expect(_containsBytes(captured.body!, wav), isTrue);
+    });
+
+    test('labels m4a and mp3 inputs by their real byte signature', () async {
+      server.jsonBody = jsonEncode({'text': 'ok'});
+      final adapter = OpenAiCompatibleAsrAdapter(
+        request: _loopbackTransport(),
+        resolveConfig: _resolver(server),
+        provider: 'openai',
+        model: 'whisper-1',
+      );
+      final m4a = <int>[
+        0x00,
+        0x00,
+        0x00,
+        0x18,
+        ...'ftypM4A '.codeUnits,
+        ...List<int>.filled(16, 0),
+      ];
+      await adapter.transcribe(audio: m4a);
+      var text = latin1.decode(server.requests.last.body!);
+      expect(text.contains('filename="audio.m4a"'), isTrue);
+      expect(text.contains('Content-Type: audio/m4a'), isTrue);
+
+      const mp3 = <int>[0x49, 0x44, 0x33, 0x04, 0x00, 0x00];
+      await adapter.transcribe(audio: mp3);
+      text = latin1.decode(server.requests.last.body!);
+      expect(text.contains('filename="audio.mp3"'), isTrue);
+      expect(text.contains('Content-Type: audio/mpeg'), isTrue);
+    });
+
+    test('rejects unsupported audio before any vendor request', () async {
+      final adapter = OpenAiCompatibleAsrAdapter(
+        request: _loopbackTransport(),
+        resolveConfig: _resolver(server),
+        provider: 'openai',
+        model: 'whisper-1',
+      );
+      final result = await adapter.transcribe(audio: const <int>[9, 8, 7, 6]);
+      expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(server.requests, isEmpty);
     });
 
     test('vendor failure returns safe unavailable error', () async {
@@ -336,7 +481,7 @@ void main() {
         provider: 'openai',
         model: 'whisper-1',
       );
-      final result = await adapter.transcribe(audio: const [1, 2]);
+      final result = await adapter.transcribe(audio: _wavBytes());
       expect(result.failureOrNull?.code, FailureCode.unavailable);
       expect(result.toString().contains('sk-asr-secret'), isFalse);
     });

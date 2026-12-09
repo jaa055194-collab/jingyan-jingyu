@@ -20,6 +20,10 @@ class _FakeAccess implements ModelAccessPort {
         ModelCapability.chat,
         ModelCapability.chatFast,
         ModelCapability.imageGen,
+        ModelCapability.vision,
+        ModelCapability.tts,
+        ModelCapability.asr,
+        ModelCapability.embedding,
       },
       kind: ModelProviderKind.cloud,
     ),
@@ -312,7 +316,7 @@ void main() {
     },
   );
 
-  testWidgets('unconnected capabilities are explicit unavailable states', (
+  testWidgets('wired capability tabs expose defaults and per-AI bindings', (
     tester,
   ) async {
     final api = _FakeAccess();
@@ -320,12 +324,30 @@ void main() {
     for (final capability in ['vision', 'tts', 'asr', 'embedding']) {
       await _tapKey(tester, 'model-access-tab-$capability');
       expect(
-        find.byKey(Key('capability-unavailable-$capability')),
+        find.byKey(Key('account-default-row-$capability')),
         findsOneWidget,
         reason: capability,
       );
-      expect(find.textContaining('当前版本未接入'), findsOneWidget);
-      expect(find.textContaining('不会保存绑定'), findsOneWidget);
+      expect(
+        find.byKey(Key('binding-edit-profile-a-$capability')),
+        findsOneWidget,
+        reason: capability,
+      );
+      expect(find.textContaining('当前版本未接入'), findsNothing);
+
+      await _tapKey(tester, 'binding-edit-profile-a-$capability');
+      expect(find.byKey(const Key('binding-editor')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('binding-model')),
+        'model-$capability',
+      );
+      await tester.tap(find.byKey(const Key('binding-save')));
+      await tester.pumpAndSettle();
+      expect(
+        api.saved,
+        contains('binding:profile-a:$capability:provider-a:model-$capability'),
+        reason: capability,
+      );
     }
   });
 
@@ -375,7 +397,7 @@ void main() {
 
       await _tapKey(tester, 'model-access-tab-matrix');
       expect(find.byKey(const Key('matrix-row-profile-a')), findsOneWidget);
-      expect(find.text('未接入'), findsWidgets);
+      expect(find.text('未配置'), findsWidgets);
       await _tapKey(tester, 'matrix-cell-profile-a-chat');
       expect(find.byKey(const Key('binding-editor')), findsOneWidget);
       expect(

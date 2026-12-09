@@ -68,6 +68,39 @@ VoiceVendorConfigResolver _config(String baseUrl, String apiKey) =>
       VoiceVendorConfig(baseUrl: baseUrl, apiKey: apiKey),
     );
 
+/// 16 kHz / 单声道 / 16-bit 的合成 WAV（仅字节层断言，不播放）。
+final List<int> _wavBytes = _buildWav();
+
+List<int> _buildWav({int frames = 1600}) {
+  final dataSize = frames * 2;
+  final bytes = <int>[
+    ...'RIFF'.codeUnits,
+    ..._le32(36 + dataSize),
+    ...'WAVE'.codeUnits,
+    ...'fmt '.codeUnits,
+    ..._le32(16),
+    ..._le16(1),
+    ..._le16(1),
+    ..._le32(16000),
+    ..._le32(32000),
+    ..._le16(2),
+    ..._le16(16),
+    ...'data'.codeUnits,
+    ..._le32(dataSize),
+  ];
+  bytes.addAll(List<int>.filled(dataSize, 0));
+  return bytes;
+}
+
+List<int> _le16(int value) => [value & 0xFF, (value >> 8) & 0xFF];
+
+List<int> _le32(int value) => [
+  value & 0xFF,
+  (value >> 8) & 0xFF,
+  (value >> 16) & 0xFF,
+  (value >> 24) & 0xFF,
+];
+
 void main() {
   // 合成、非真实凭据；仅用于证明它不会出现在错误/结果/请求体里。
   const vendorSecret = 'sk-synthetic-vendor-secret';
@@ -120,7 +153,8 @@ void main() {
         model: 'whisper-1',
       );
 
-      final result = await adapter.transcribe(audio: const <int>[9, 8, 7, 6]);
+      // 真实通话链传 WAV（RIFF/WAVE）：multipart 必须按真实格式发送。
+      final result = await adapter.transcribe(audio: _wavBytes);
 
       expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
       expect(result.value.text, 'hello world');
@@ -131,10 +165,11 @@ void main() {
       expect(call.headers['authorization'], 'Bearer $vendorSecret');
       final bodyText = latin1.decode(call.body!);
       expect(bodyText.contains('whisper-1'), isTrue);
-      expect(bodyText.contains('filename="audio.m4a"'), isTrue);
+      expect(bodyText.contains('filename="audio.wav"'), isTrue);
+      expect(bodyText.contains('Content-Type: audio/wav'), isTrue);
       // 凭据只在 header，绝不在正文。
       expect(bodyText.contains(vendorSecret), isFalse);
-      expect(call.body!, containsAllInOrder(const <int>[9, 8, 7, 6]));
+      expect(call.body!, containsAllInOrder(_wavBytes));
     });
 
     test(
@@ -162,7 +197,7 @@ void main() {
           resolveConfig: _config('https://vendor.example/v1', vendorSecret),
           provider: 'openai',
           model: 'whisper-1',
-        ).transcribe(audio: const <int>[1, 2]);
+        ).transcribe(audio: _wavBytes);
         expect(asr.failureOrNull?.code, FailureCode.unavailable);
         expect(asr.toString().contains(vendorSecret), isFalse);
       },

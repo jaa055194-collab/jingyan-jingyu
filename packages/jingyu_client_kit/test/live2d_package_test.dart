@@ -1105,4 +1105,63 @@ void main() {
       expect(result.warnings.map(describe), bundle.warnings.map(describe));
     });
   });
+
+  group('validateLive2DPackage: foreign-format diagnosis', () {
+    // Synthetic minimal MMD-style bundle: a PMX model plus mixed textures and
+    // a readme, no Live2D manifest or MOC3. No real model bytes are used.
+    List<ArchiveFile> mmdEntries({String model = 'mmd/model.pmx'}) => [
+          _bytesFile(model, [0x50, 0x4D, 0x58, 0x20, 0, 0, 0, 0]),
+          _bytesFile('mmd/tex.png', _pngHeader(64, 64)),
+          _bytesFile('mmd/tex.bmp', [0x42, 0x4D, 0, 0]),
+          _bytesFile('mmd/tex.tga', [0, 0, 2, 0]),
+          _textFile('readme.txt', 'synthetic test fixture'),
+        ];
+
+    test('names MMD when a manifest-less package holds PMX/PMD/VMD files', () {
+      final r = validateLive2DPackage(_zip(mmdEntries()));
+      expect(r.ok, isFalse);
+      final issue = r.issues.single;
+      expect(issue.code, Live2DPackageIssueCode.missingModel3);
+      expect(issue.message, contains('MMD'));
+      expect(issue.message, contains('.pmx'));
+    });
+
+    test('detects MMD extensions case-insensitively', () {
+      final r = validateLive2DPackage(_zip(mmdEntries(model: 'mmd/MODEL.PMX')));
+      expect(r.issues.single.code, Live2DPackageIssueCode.missingModel3);
+      expect(r.issues.single.message, contains('MMD'));
+    });
+
+    test('calls a manifest-less package with .moc3 incomplete, not MMD', () {
+      final r = validateLive2DPackage(_zip([
+        _bytesFile('model/avatar.moc3', _moc3()),
+        _bytesFile('model/tex0.png', _pngHeader(64, 64)),
+      ]));
+      expect(r.ok, isFalse);
+      final issue = r.issues.single;
+      expect(issue.code, Live2DPackageIssueCode.missingModel3);
+      expect(issue.message, contains('.moc3'));
+      expect(issue.message, isNot(contains('MMD')));
+    });
+
+    test('keeps the plain message when no known format is detected', () {
+      final r = validateLive2DPackage(_zip([
+        _textFile('notes.txt', 'nothing model-like'),
+        _bytesFile('tex.png', _pngHeader(64, 64)),
+      ]));
+      expect(r.issues.single.code, Live2DPackageIssueCode.missingModel3);
+      expect(r.issues.single.message, 'no *.model3.json manifest found');
+    });
+
+    test('prepareLive2DPreview carries the diagnosis in its rejection', () {
+      expect(
+        () => prepareLive2DPreview(_zip(mmdEntries())),
+        throwsA(isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('missingModel3'), contains('MMD')),
+        )),
+      );
+    });
+  });
 }

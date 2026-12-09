@@ -172,6 +172,36 @@ class _TestVision implements VisionUnderstanding {
   }
 }
 
+/// 记录收到的是客户端已脱敏帧的上下文假实现（模型接入绑定路径）。
+class _ContextualTestVision implements ContextualVisionUnderstanding {
+  _ContextualTestVision({this.summary = '上下文画面描述。'});
+
+  String summary;
+  int calls = 0;
+  AccountId? owner;
+  AiId? ai;
+
+  @override
+  Future<Result<VisionDescription>> describe({
+    required List<int> imageBytes,
+    required String mime,
+  }) async =>
+      err<VisionDescription>(FailureCode.modelUnavailable, '视觉理解缺少调用上下文');
+
+  @override
+  Future<Result<VisionDescription>> describeFor({
+    required AccountId ownerAccountId,
+    required AiId ai,
+    required List<int> imageBytes,
+    required String mime,
+  }) async {
+    calls++;
+    owner = ownerAccountId;
+    this.ai = ai;
+    return Ok<VisionDescription>(VisionDescription(summary: summary));
+  }
+}
+
 /// 记录下行帧的假 WebSocket。
 class _FakeVoiceSocket implements VoiceSocket {
   final StreamController<Object?> _controller =
@@ -988,6 +1018,22 @@ void main() {
         f.brain.requests.last['visionSummary'],
         '画面里有一杯咖啡和一台笔记本电脑。',
       );
+      await session.socket.endPeer();
+      await session.done;
+    });
+
+    test('contextual vision port receives the call owner/AI', () async {
+      final vision = _ContextualTestVision(summary: '上下文画面描述。');
+      f = await _createFixture(vision: vision);
+      final session = await _answerCall(f, 'c1');
+      _sendVision(session.socket, _png());
+      await f.idle('c1');
+      expect(vision.calls, 1);
+      expect(vision.owner, AccountId.parse(_owner));
+      expect(vision.ai, _aiId);
+      final frame = _payload(session.socket, VoiceHostFrameType.vision);
+      expect(frame['summary'], '上下文画面描述。');
+      expect(frame['evidence'], 'visual_unverified');
       await session.socket.endPeer();
       await session.done;
     });
