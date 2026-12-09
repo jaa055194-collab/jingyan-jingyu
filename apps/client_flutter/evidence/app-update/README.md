@@ -49,10 +49,11 @@ flutter test --no-pub --update-goldens evidence/app-update/screen_capture_test.d
 - 以上截图来自真实应用组件的渲染（widget 捕获），不是设计稿。
 - 宿主侧清单/下载路由有真实 HTTP 服务器测试（`apps/host/test/app_update_module_test.dart`），
   客户端下载校验有真实 HTTP 测试（`apps/client_flutter/test/app_update_api_test.dart`）。
-- **Android 端 Kotlin/清单改动未能在本开发机完成整机编译**：Gradle 的
-  `:app:compileDebugKotlin` 任务在本机反复停滞（网络重置 + 资源受限），三次尝试
-  （含 `--offline`、`--no-daemon`、in-process Kotlin 编译）均未产出 APK。
-  `androidx.core.content.FileProvider` 已确认在编译类路径上
-  （`flutter_embedding_debug` 的 POM 依赖 `androidx.core:core`，本机缓存 1.13.1）。
-  Android 编译与真机安装路径由 CI 的 release 构建与后续真机验收覆盖；
-  本 PR 不声称已完成真机端到端验证。
+- **Android 端未产出整机 APK**：Gradle 的 `:app:compileDebugKotlin` 任务在本机反复停滞
+  （网络重置 + 资源受限），`--offline`、`--no-daemon`、in-process Kotlin 三种方式均未完成。
+  作为替代，新增的 `AppUpdateInstaller.kt` 已用本机缓存的 Kotlin 2.4.20 编译器
+  **独立编译通过**（classpath：android-36 `android.jar` + `androidx.core:core:1.13.1`
+  + kotlin-stdlib，产出 `AppUpdateInstaller.class`），确认 `FileProvider`、
+  `canRequestPackageInstalls`、`ACTION_MANAGE_UNKNOWN_APP_SOURCES` 等 API 与导入全部可解析。
+  `MainActivity.kt` 的改动只是对该类方法的委托调用。整机 APK 构建与真机安装路径
+  仍由 CI 的 release 构建与后续真机验收覆盖；本 PR 不声称已完成真机端到端验证。
