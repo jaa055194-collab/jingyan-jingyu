@@ -14,6 +14,10 @@ import 'support/offline_phase_fixture.dart';
 const _owner = 'alice';
 const _friend = 'bob';
 
+/// The one conversation that makes every refresh run the runtime's
+/// per-conversation history-sync loop.
+const _syncGroup = 'sync-group';
+
 /// Counts read-aloud playback attempts. The offline phase must not reach any
 /// audio path; an overridden counter is the cheapest honest witness in a
 /// headless test (the native channel fake never plays sound either).
@@ -65,6 +69,19 @@ Map<String, Object?> _momentJson({
   'generatedLabel': null,
 };
 
+/// Route for one conversation's difference sync; the runtime builds this exact
+/// path from [Routes.sync].
+String _syncPath(String conversationId) => Routes.sync.replaceAll(
+  '{conversationId}',
+  Uri.encodeComponent(conversationId),
+);
+
+/// Route for one conversation's outbox message POST.
+String _messagesPath(String conversationId) => Routes.messages.replaceAll(
+  '{conversationId}',
+  Uri.encodeComponent(conversationId),
+);
+
 /// Synthetic host for the moments phase. It can be switched offline without
 /// closing the socket, which is what lets one test relaunch the runtime against
 /// the same device snapshot while the host answers 503.
@@ -73,6 +90,21 @@ class _MomentsHost {
 
   final Fixture fixture;
   bool online = true;
+
+  /// When set, the host publishes exactly one group conversation, so every
+  /// refresh also runs the per-conversation history-sync loop.
+  String? conversationId;
+
+  /// Called when a per-conversation sync page is served, before the reply.
+  /// A test can use it to interrupt the in-flight refresh (for example by
+  /// engaging the app lock), which makes `_syncConversation` return false via
+  /// its `_SyncInterrupted` path — the branch that used to return from
+  /// `_performRefresh` before the offline-queue replay ran.
+  void Function()? onConversationSync;
+
+  /// Every request in arrival order, as `(method, path)`. The ordering test
+  /// reads this to prove outbox → offline replay → history sync.
+  final requests = <(String, String)>[];
 
   /// Server-side feed, newest first.
   final feed = <Map<String, Object?>>[
@@ -110,6 +142,7 @@ class _MomentsHost {
   Future<void> serve(HttpRequest request) async {
     final method = request.method;
     final path = request.uri.path;
+    requests.add((method, path));
     String? body;
     if (method == 'POST' || method == 'PUT') {
       body = await utf8.decoder.bind(request).join();
@@ -119,11 +152,27 @@ class _MomentsHost {
     if (!online) {
       return replyJson(request, {'error': 'unavailable'}, status: 503);
     }
+    final conversation = conversationId;
+    if (method == 'GET' &&
+        conversation != null &&
+        path == _syncPath(conversation)) {
+      onConversationSync?.call();
+      return replyJson(request, {
+        'messages': <Object?>[],
+        'hasMore': false,
+        'firstVisibleSeq': 1,
+      });
+    }
     if (method == 'GET' && path == Routes.hostInfo) {
       return replyJson(request, {'error': 'forbidden'}, status: 403);
     }
     if (method == 'GET' && path == Routes.conversations) {
-      return replyJson(request, {'conversations': <Object?>[]});
+      return replyJson(request, {
+        'conversations': [
+          if (conversation != null)
+            {'id': conversation, 'name': 'Group', 'historyVisibility': 'all'},
+        ],
+      });
     }
     if (method == 'GET' && path == Routes.directConversations) {
       return replyJson(request, {'conversations': <Object?>[]});
@@ -157,6 +206,16 @@ class _MomentsHost {
       posts.add(json);
       if (clientId is String) postsByClientId[clientId] = row;
       return replyJson(request, row);
+    }
+    if (method == 'POST' &&
+        conversation != null &&
+        path == _messagesPath(conversation)) {
+      // Acceptance is enough for the outbox; the canonical row is read back
+      // by the following conversation sync (which answers with an empty page).
+      return replyJson(request, <String, Object?>{});
+    }
+    if (method == 'POST' && path.endsWith('/ack')) {
+      return replyJson(request, {'acknowledgedSeq': 0});
     }
     if (method == 'DELETE' && path.startsWith(Routes.moments)) {
       request.response.statusCode = 200;
@@ -262,6 +321,152 @@ void main() {
         expect(second.voiceCalls, 0, reason: 'offline phase must stay silent');
       } finally {
         second.dispose();
+      }
+    },
+  );
+
+  test(
+    'an interrupted per-conversation sync does not starve the moments replay',
+    timeout: const Timeout(Duration(minutes: 2)),
+    () async {
+      final host = await _MomentsHost.start();
+      host.conversationId = _syncGroup;
+      final runtime = _CountingRuntime();
+      try {
+        await _openAndRefresh(runtime);
+        expect(runtime.online, isTrue);
+
+        // The harness has no seam that makes `_syncConversation` return false
+        // directly: a host HTTP/protocol failure would throw out of
+        // `_performRefresh` and mark the shell offline, which is a different
+        // path. The closest existing mechanism (used by
+        // runtime_joined_group_sync_test.dart) is a transient app lock while a
+        // sync page is in flight: `checkActive` throws `_SyncInterrupted`,
+        // `_syncConversation` returns false, and the old
+        // `if (!completed) return;` skipped the offline-queue replay. This test
+        // simulates that interruption, not a host 403/malformed page.
+        await runtime.setAppLock(true, '1234');
+        expect(runtime.appLockEnabled, isTrue);
+        expect(runtime.locked, isFalse);
+
+        // Queue one publish while the host is unreachable.
+        host.online = false;
+        await runtime.refreshConversations();
+        expect(runtime.online, isFalse);
+        final repository = runtime.offlineMoments;
+        expect(repository, isNotNull);
+        final pending = await repository!.create(
+          text: '离线发布',
+          visibility: MomentVisibility.self,
+        );
+        expect(repository.pendingCount, 1);
+        expect(host.posts, isEmpty);
+
+        // Reconnecting reaches the list/outbox work, then the sync page locks
+        // the app before it answers, so `_syncConversation` returns incomplete
+        // and the refresh returns early right after the loop.
+        var syncInterruptions = 0;
+        host.onConversationSync = () {
+          syncInterruptions++;
+          runtime.appLock.lock();
+        };
+        host.online = true;
+        await runtime.refreshConversations();
+
+        expect(syncInterruptions, greaterThanOrEqualTo(1));
+        expect(
+          runtime.locked,
+          isTrue,
+          reason: 'the simulated in-flight interruption is an engaged app lock',
+        );
+        expect(
+          runtime.online,
+          isTrue,
+          reason: 'the session stayed online; only the conversation sync broke',
+        );
+        // Before the fix the replay sat after the loop, so the early return
+        // starved it and the queued moment stayed pending forever.
+        expect(host.posts, hasLength(1));
+        expect(host.posts.single['clientMomentId'], pending.id);
+        expect(repository.pendingCount, 0);
+        expect(repository.isPending(pending.id), isFalse);
+      } finally {
+        runtime.dispose();
+      }
+    },
+  );
+
+  test(
+    'offline replay runs after the outbox drain and before conversation sync',
+    timeout: const Timeout(Duration(minutes: 2)),
+    () async {
+      final host = await _MomentsHost.start();
+      host.conversationId = _syncGroup;
+      final runtime = _CountingRuntime();
+      try {
+        await _openAndRefresh(runtime);
+        expect(runtime.online, isTrue);
+        await runtime.selectConversation(_syncGroup);
+
+        host.online = false;
+        await runtime.refreshConversations();
+        expect(runtime.online, isFalse);
+
+        final repository = runtime.offlineMoments!;
+        final pending = await repository.create(
+          text: '离线发布',
+          visibility: MomentVisibility.self,
+        );
+        expect(repository.pendingCount, 1);
+        runtime.updateDraft('离线消息');
+        await runtime.sendMessage();
+        expect(
+          runtime.queuedCount,
+          1,
+          reason: 'the chat message is queued in the durable outbox',
+        );
+
+        host.requests.clear();
+        host.online = true;
+        await runtime.refreshConversations();
+
+        // Ordering contract: the message outbox drains first, then the
+        // account-scoped offline replay, and only then the per-conversation
+        // history sync. A single conversation's slow or failing sync therefore
+        // can no longer delay or starve the replay.
+        final outboxPost = host.requests.indexWhere(
+          (request) =>
+              request.$1 == 'POST' && request.$2 == _messagesPath(_syncGroup),
+        );
+        final replayPost = host.requests.indexWhere(
+          (request) => request.$1 == 'POST' && request.$2 == Routes.moments,
+        );
+        final historySync = host.requests.indexWhere(
+          (request) =>
+              request.$1 == 'GET' && request.$2 == _syncPath(_syncGroup),
+        );
+        expect(
+          outboxPost,
+          greaterThanOrEqualTo(0),
+          reason: 'the queued chat message must be drained by the outbox flush',
+        );
+        expect(
+          replayPost,
+          greaterThan(outboxPost),
+          reason: 'offline replay must run after the message outbox drained',
+        );
+        expect(
+          historySync,
+          greaterThan(replayPost),
+          reason: 'offline replay must run before per-conversation sync',
+        );
+
+        expect(runtime.online, isTrue);
+        expect(runtime.queuedCount, 0);
+        expect(repository.pendingCount, 0);
+        expect(host.posts.single['clientMomentId'], pending.id);
+      } finally {
+        runtime.dispose();
       }
     },
   );
