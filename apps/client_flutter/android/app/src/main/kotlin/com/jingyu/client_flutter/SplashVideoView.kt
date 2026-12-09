@@ -125,9 +125,10 @@ internal class SplashVideoView(
         pending.clear()
     }
 
+    /** Starts the main film, or the loop when the main film has already ended. */
     private fun startMain() {
         if (disposed || surface == null) return
-        play(MAIN_ASSET, looping = false)
+        if (ended) play(LOOP_ASSET, looping = true) else play(MAIN_ASSET, looping = false)
     }
 
     private fun play(asset: String, looping: Boolean) {
