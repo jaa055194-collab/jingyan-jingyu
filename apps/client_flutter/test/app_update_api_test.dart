@@ -136,6 +136,8 @@ void main() {
         {...manifest, 'publishedAt': 'not-a-date'},
         {...manifest, 'downloadPath': 'https://evil.example/x.apk'},
         {...manifest, 'downloadPath': '/api/v1/app/update/download/../../x'},
+        // 下载路径与声明的文件名不一致：拒绝，避免被引向另一个安装包。
+        {...manifest, 'downloadPath': '/api/v1/app/update/download/jingyu-9.9.9%2B99.apk'},
       ];
       for (final body in bad) {
         manifest = body;

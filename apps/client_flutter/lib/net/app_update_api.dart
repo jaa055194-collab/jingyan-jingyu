@@ -92,6 +92,15 @@ class AppUpdateApi {
     }
     final published = DateTime.tryParse(publishedAt);
     if (published == null) throw const FormatException('更新清单无效');
+    // 下载路径必须正好指向清单声明的那个文件，避免清单内部不一致把客户端
+    // 引向另一个安装包。宿主用同一路由常量与编码规则生成该路径。
+    final expectedPath = Routes.appUpdateDownload.replaceAll(
+      '{fileName}',
+      Uri.encodeComponent(fileName),
+    );
+    if (downloadPath != expectedPath) {
+      throw const FormatException('更新清单无效');
+    }
     return AppUpdateRelease(
       fileName: fileName,
       versionName: versionName,
