@@ -175,5 +175,53 @@ void main() {
 
       expect(find.text('film'), findsNothing);
     });
+
+    testWidgets('the film waits for start-up, which loads the played flag', (
+      tester,
+    ) async {
+      final model = TestShellModel()
+        ..ready = false
+        ..splashVideoSeen = false;
+      await tester.pumpWidget(
+        WhaleChatApp(
+          model: model,
+          splashBuilder: (onEnter) => const Text('film'),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(ShellSplash), findsOneWidget);
+      expect(find.text('film'), findsNothing);
+
+      model.ready = true;
+      model.notifyListeners();
+      await tester.pump();
+      expect(find.byType(ShellSplash), findsNothing);
+      expect(find.text('film'), findsOneWidget);
+    });
+
+    testWidgets('once started, the film stays while a system dialog is in '
+        'front', (tester) async {
+      final model = TestShellModel()..splashVideoSeen = false;
+      await tester.pumpWidget(
+        WhaleChatApp(
+          model: model,
+          splashBuilder: (onEnter) => const Text('film'),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('film'), findsOneWidget);
+
+      await tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.inactive,
+      );
+      await tester.pump();
+      expect(find.text('film'), findsOneWidget);
+
+      await tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      await tester.pump();
+      expect(find.text('film'), findsOneWidget);
+    });
   });
 }

@@ -1,10 +1,14 @@
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 import 'splash_video_controller.dart';
 
-/// The first-launch film, full screen: the main film once, then the silent
-/// loop, until the user taps. A tap before the main film has ended is ignored.
+/// The first-launch film: the main film once, then the silent loop, until the
+/// user taps. A tap before the main film has ended is ignored.
+///
+/// The film is 9:16 and is letterboxed on taller screens, so the system bars
+/// sit over the black bars; the screen does not change the system UI mode, which
+/// would put a system "full screen" notice on top of the film.
 ///
 /// The film itself is the native `jingyu/splash_video` platform view. Tests
 /// pass a [controller] and a [videoBuilder] instead.
@@ -45,7 +49,6 @@ class _SplashVideoScreenState extends State<SplashVideoScreen>
     super.initState();
     _controller.addListener(_onController);
     WidgetsBinding.instance.addObserver(this);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   @override
@@ -53,9 +56,6 @@ class _SplashVideoScreenState extends State<SplashVideoScreen>
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_onController);
     _channel?.setMethodCallHandler(null);
-    if (!_entered) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
     if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
@@ -85,7 +85,6 @@ class _SplashVideoScreenState extends State<SplashVideoScreen>
   void _enter() {
     if (_entered || !_controller.tap()) return;
     _entered = true;
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     widget.onEnter();
   }
 

@@ -2,7 +2,6 @@ package com.jingyu.client_flutter
 
 import android.content.Context
 import android.graphics.Matrix
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -177,15 +176,15 @@ internal class SplashVideoView(
 
     /** Letterboxes the film inside the view (the film is 9:16, the box may differ). */
     private fun fit() {
-        val width = videoWidth
-        val height = videoHeight
-        if (width <= 0 || height <= 0 || texture.width <= 0 || texture.height <= 0) return
+        val width = videoWidth.toFloat()
+        val height = videoHeight.toFloat()
+        val viewWidth = texture.width.toFloat()
+        val viewHeight = texture.height.toFloat()
+        if (width <= 0f || height <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
+        val scale = minOf(viewWidth / width, viewHeight / height)
         val matrix = Matrix()
-        matrix.setRectToRect(
-            RectF(0f, 0f, width.toFloat(), height.toFloat()),
-            RectF(0f, 0f, texture.width.toFloat(), texture.height.toFloat()),
-            Matrix.ScaleToFit.FIT_CENTER,
-        )
+        matrix.setScale(scale, scale)
+        matrix.postTranslate((viewWidth - width * scale) / 2f, (viewHeight - height * scale) / 2f)
         texture.setTransform(matrix)
     }
 

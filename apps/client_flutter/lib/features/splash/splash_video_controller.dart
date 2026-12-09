@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 class SplashVideoController extends ChangeNotifier {
   SplashVideoController({
     this.hintDelay = const Duration(seconds: 6),
-    this.safetyLimit = const Duration(seconds: 20),
+    this.safetyLimit = const Duration(seconds: 45),
   }) {
     _safety = Timer(safetyLimit, () {
       if (_ended) return;
@@ -24,8 +24,9 @@ class SplashVideoController extends ChangeNotifier {
   final Duration hintDelay;
 
   /// How long to wait for the main film's end before a tap is accepted anyway.
-  /// The film is 14.8 s; a device that never reports its end must not hold the
-  /// user on the start screen.
+  /// The film is 14.8 s; a slow device that plays it at half speed still
+  /// finishes in 30 s, and a device that never reports its end must not hold
+  /// the user on the start screen.
   final Duration safetyLimit;
 
   bool _ended = false;
