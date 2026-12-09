@@ -51,6 +51,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
   bool _historyLoading = false;
   int? _revertTarget;
   bool _globalReview = false;
+  _Schedule? _saveDraft;
   bool _busy = false;
   ProactiveProblem? _readProblem;
   ProactiveProblem? _writeProblem;
@@ -143,6 +144,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     _interval.text = '${state.intervalMinutes}';
     _history = null;
     _revertTarget = null;
+    _saveDraft = null;
     _writeProblem = null;
     _readProblem = null;
   }
@@ -175,6 +177,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       _readProblem = null;
       _notice = null;
       _globalReview = false;
+      _saveDraft = null;
     });
     final result = await widget.api.readSettings(widget.profileId);
     if (!_current) return;
@@ -212,6 +215,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
   Future<void> _write(
     OwnerModelProactiveSettings expected, {
     _Review? approval,
+    _Schedule? schedule,
   }) async {
     if (!_canRequest || _busy || !identical(expected, _state)) return;
     final enabled = approval != null;
@@ -222,33 +226,44 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
           !expected.budgetReady) {
         return;
       }
+    } else if (schedule != null) {
+      // Draft save while unauthorized: the host only checks the revision CAS,
+      // so the enable gates (budget, level, pair) must not block it.
+      if (expected.enabled || _review != null || _saveDraft != schedule) {
+        return;
+      }
     } else if (!expected.enabled || _review != null) {
       return;
     }
-    final schedule = approval?.schedule ?? _saved(expected);
+    final target = approval?.schedule ?? schedule ?? _saved(expected);
     setState(() {
       _busy = true;
       _state = null;
       _review = null;
       _notice = null;
       _globalReview = false;
+      _saveDraft = null;
     });
     final result = await widget.api.writeSettings(
       widget.profileId,
       current: expected,
       enabled: enabled,
-      localMinute: schedule.local,
-      offsetMinutes: schedule.offset,
-      quietStartMinute: schedule.start,
-      quietEndMinute: schedule.end,
-      intervalMinutes: schedule.interval,
+      localMinute: target.local,
+      offsetMinutes: target.offset,
+      quietStartMinute: target.start,
+      quietEndMinute: target.end,
+      intervalMinutes: target.interval,
     );
     if (!_current) return;
     setState(() {
       _busy = false;
       if (result is ProactiveSettingsWritten) {
         _remember(result.state);
-        _notice = enabled ? '授权已保存；不保证发送。' : '已关闭此 AI 的授权；原时间与频率设置已保留。';
+        _notice = enabled
+            ? '授权已保存；不保证发送。'
+            : schedule != null
+            ? '设置已保存；授权状态不变。'
+            : '已关闭此 AI 的授权；原时间与频率设置已保留。';
       } else {
         _writeProblem = result is ProactiveUnavailable
             ? result.problem
@@ -271,6 +286,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       _review = null;
       _globalReview = false;
       _notice = null;
+      _saveDraft = null;
     });
     final result = await widget.api.writeGlobalStop(
       current: GlobalProactiveStop(
@@ -612,8 +628,54 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                         onPressed: canRequest ? () => _write(state) : null,
                         child: const Text('关闭授权（保留设置）'),
                       ),
+                    if (!state.enabled)
+                      OutlinedButton(
+                        key: const Key('owner-model-proactive-save'),
+                        onPressed:
+                            canRequest &&
+                                draft != null &&
+                                draft != _saved(state)
+                            ? () => setState(() => _saveDraft = draft)
+                            : null,
+                        child: const Text('保存设置（保持未授权）'),
+                      ),
                   ],
                 ),
+                if (_saveDraft case final pending?) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '确认保存主动联系设置',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '每日 ${_time(pending.local)}（UTC${_signed(pending.offset!)}）\n静默 ${_time(pending.start)}–${_time(pending.end)}${pending.start > pending.end ? '（跨午夜）' : ''}\n最短间隔 ${pending.interval} 分钟',
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('仅保存时间与频率；授权状态保持未授权，不会开启主动联系。'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        key: const Key('owner-model-proactive-save-cancel'),
+                        onPressed: () => setState(() => _saveDraft = null),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        key: const Key('owner-model-proactive-save-confirm'),
+                        onPressed:
+                            canRequest &&
+                                _draft == pending &&
+                                identical(_state, state)
+                            ? () => _write(state, schedule: pending)
+                            : null,
+                        child: const Text('确认保存'),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 const Divider(),
                 Text(

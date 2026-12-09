@@ -330,4 +330,109 @@ void main() {
       expect(_key('owner-model-proactive-unavailable'), findsNothing);
     });
   }
+
+  testWidgets(
+    'unauthorized draft saves with confirmation while budget is down',
+    (t) async {
+      host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+      await _pump(t, host);
+      await _tap(t, 'owner-model-proactive-read');
+      expect(find.text('未授权模型主动联系'), findsOneWidget);
+      // Enabling stays withheld by the budget gate.
+      expect(
+        t.widget<FilledButton>(_key('owner-model-proactive-review')).onPressed,
+        isNull,
+      );
+      await _enter(t, 'owner-model-proactive-interval', '144');
+      await _tap(t, 'owner-model-proactive-save');
+      expect(find.text('确认保存主动联系设置'), findsOneWidget);
+      expect(host.writes, isEmpty);
+      await _tap(t, 'owner-model-proactive-save-confirm');
+      expect(host.writes.single.$1, _settingsPath);
+      expect(host.writes.single.$2, {
+        'expectedRevision': 0,
+        'enabled': false,
+        'localMinute': 540,
+        'offsetMinutes': 480,
+        'quietStartMinute': 1380,
+        'quietEndMinute': 480,
+        'intervalMinutes': 144,
+        'expectedChatRevision': null,
+        'expectedGlobalRevision': null,
+      });
+      // Saving the schedule must not grant the permission.
+      expect(find.text('未授权模型主动联系'), findsOneWidget);
+      expect(find.text('设置已保存；授权状态不变。'), findsOneWidget);
+      expect(
+        t
+            .widget<TextField>(_key('owner-model-proactive-interval'))
+            .controller!
+            .text,
+        '144',
+      );
+    },
+  );
+
+  testWidgets('save draft confirmation cancels or stale-edits without writing', (
+    t,
+  ) async {
+    host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+    await _pump(t, host);
+    await _tap(t, 'owner-model-proactive-read');
+    await _enter(t, 'owner-model-proactive-interval', '144');
+    await _tap(t, 'owner-model-proactive-save');
+    // Editing after arming invalidates the captured confirmation.
+    await _enter(t, 'owner-model-proactive-interval', '150');
+    expect(
+      t
+          .widget<FilledButton>(_key('owner-model-proactive-save-confirm'))
+          .onPressed,
+      isNull,
+    );
+    await _tap(t, 'owner-model-proactive-save-cancel');
+    expect(find.text('确认保存主动联系设置'), findsNothing);
+    expect(host.writes, isEmpty);
+  });
+
+  testWidgets('save draft needs a valid changed form and stays off when enabled', (
+    t,
+  ) async {
+    host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+    await _pump(t, host);
+    await _tap(t, 'owner-model-proactive-read');
+    // Unchanged draft: nothing to save.
+    expect(
+      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
+      isNull,
+    );
+    await _enter(t, 'owner-model-proactive-interval', '59');
+    expect(
+      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
+      isNull,
+    );
+    await _enter(t, 'owner-model-proactive-interval', '144');
+    expect(
+      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('authorized card keeps the budget gate and has no draft save', (
+    t,
+  ) async {
+    host.settings = settingsJson(
+      enabled: true,
+      offsetMinutes: 480,
+      budgetReady: false,
+    );
+    await _pump(t, host);
+    await _tap(t, 'owner-model-proactive-read');
+    expect(find.text('已授权模型主动联系'), findsOneWidget);
+    expect(
+      t.widget<FilledButton>(_key('owner-model-proactive-review')).onPressed,
+      isNull,
+    );
+    expect(_key('owner-model-proactive-save'), findsNothing);
+    expect(_key('owner-model-proactive-disable'), findsOneWidget);
+  });
 }
