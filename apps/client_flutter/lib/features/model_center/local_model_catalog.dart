@@ -26,7 +26,7 @@ const localModelCatalog = <LocalModelSpec>[
     id: 'qwen2.5-0.5b-q4km',
     displayName: 'Qwen2.5 0.5B Instruct (Q4_K_M)',
     url:
-        'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
+        'https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
         '9217f5db79a29953eb74d5343926648285ec7e67/'
         'qwen2.5-0.5b-instruct-q4_k_m.gguf',
     sizeBytes: 491400032,

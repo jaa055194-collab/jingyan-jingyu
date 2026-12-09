@@ -1,6 +1,8 @@
 import 'package:client_flutter/features/brain/meme_library_screen.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/meme_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 MemeItem item({
@@ -263,6 +265,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('meme-library-failed')), findsOneWidget);
+      expect(find.text('梗库响应无效'), findsOneWidget);
       expect(find.textContaining('不会自动重试'), findsOneWidget);
       expect(calls, 1);
       await tester.tap(find.byKey(const Key('meme-library-retry')));
@@ -277,4 +280,111 @@ void main() {
       changes.dispose();
     },
   );
+
+  testWidgets(
+    'a host without meme routes points at the host, not the network',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemeLibraryScreen(
+            loadProfiles: () async => const [
+              MemeAiProfile(id: 'profile', displayName: '小鲸'),
+            ],
+            loadMemes: (_) async {
+              calls++;
+              throw const HostRequestException(
+                Failure(FailureCode.notFound, 'upstream-secret'),
+              );
+            },
+            loadProposals: (_) async => [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('meme-library-failed')), findsOneWidget);
+      expect(find.text('宿主还没有梗库接口'), findsOneWidget);
+      expect(
+        find.text('当前宿主版本较旧，未提供梗库接口；请更新宿主后再试。'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('检查连接'), findsNothing);
+      expect(find.textContaining('upstream-secret'), findsNothing);
+      expect(calls, 1);
+      await tester.tap(find.byKey(const Key('meme-library-retry')));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('宿主还没有梗库接口'), findsOneWidget);
+      expect(find.byKey(const Key('meme-library-retry')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a down host keeps the transient copy and only retries manually',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemeLibraryScreen(
+            loadProfiles: () async => const [
+              MemeAiProfile(id: 'profile', displayName: '小鲸'),
+            ],
+            loadMemes: (_) async {
+              calls++;
+              throw const HostRequestException(
+                Failure(FailureCode.unavailable, 'offline'),
+              );
+            },
+            loadProposals: (_) async => [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('meme-library-failed')), findsOneWidget);
+      expect(find.text('暂时无法读取梗库'), findsOneWidget);
+      expect(find.text('读取宿主失败，不会自动重试。请检查连接后手动重试。'), findsOneWidget);
+      expect(find.textContaining('宿主还没有梗库接口'), findsNothing);
+      expect(find.textContaining('offline'), findsNothing);
+      expect(calls, 1);
+      await tester.tap(find.byKey(const Key('meme-library-retry')));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('暂时无法读取梗库'), findsOneWidget);
+    },
+  );
+
+  testWidgets('typed read failures render the case-specific copy', (
+    tester,
+  ) async {
+    Future<void> pump(Object error) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemeLibraryScreen(
+            key: UniqueKey(),
+            loadProfiles: () async => const [
+              MemeAiProfile(id: 'profile', displayName: '小鲸'),
+            ],
+            loadMemes: (_) async => throw error,
+            loadProposals: (_) async => [],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(const MemeLibraryReadException(MemeLibraryReadFailure.outdatedHost));
+    expect(find.text('宿主还没有梗库接口'), findsOneWidget);
+    expect(
+      find.text('当前宿主版本较旧，未提供梗库接口；请更新宿主后再试。'),
+      findsOneWidget,
+    );
+
+    await pump(const MemeLibraryReadException(MemeLibraryReadFailure.unavailable));
+    expect(find.text('暂时无法读取梗库'), findsOneWidget);
+    expect(find.text('读取宿主失败，不会自动重试。请检查连接后手动重试。'), findsOneWidget);
+
+    await pump(const MemeLibraryReadException(MemeLibraryReadFailure.malformed));
+    expect(find.text('梗库响应无效'), findsOneWidget);
+    expect(find.textContaining('不会自动重试'), findsOneWidget);
+  });
 }

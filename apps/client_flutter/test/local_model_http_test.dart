@@ -35,9 +35,12 @@ void main() {
 
   test('permits only bounded HTTPS Hugging Face redirect targets', () {
     // Break caught: redirecting a model request to loopback, HTTP or userinfo.
-    final base = Uri.parse(localModelCatalog.single.url);
+    final entry = Uri.parse(localModelCatalog.single.url);
+    // The pinned entry lives on the mirror, and the mirror is intentionally not
+    // a redirect-target allowlist entry: relative resolution must still land on
+    // an allowlisted upstream host.
     final allowed = validateCatalogRedirect(
-      base,
+      entry.replace(host: 'huggingface.co'),
       '/download/file.gguf?signature=abc',
     );
     expect(
@@ -46,7 +49,7 @@ void main() {
     );
 
     final cdn = validateCatalogRedirect(
-      base,
+      entry,
       'https://cas-bridge.xethub.hf.co/file?signature=abc',
     );
     expect(cdn.host, 'cas-bridge.xethub.hf.co');
@@ -59,11 +62,31 @@ void main() {
       'https://example.com/file',
     ]) {
       expect(
-        () => validateCatalogRedirect(base, rejected),
+        () => validateCatalogRedirect(entry, rejected),
         throwsA(isA<ModelDownloadException>()),
         reason: rejected,
       );
     }
+  });
+
+  test('accepts the mirror entry and its signed cas-bridge redirect', () {
+    // Break caught: the mainland mirror's 302 to the signed CDN host being
+    // rejected before any pinned byte flows, so 下载模型 never finished.
+    final entry = Uri.parse(localModelCatalog.single.url);
+    expect(entry.host, 'hf-mirror.com');
+
+    final cdn = validateCatalogRedirect(
+      entry,
+      'https://cas-bridge.xethub.hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/'
+      'resolve/9217f5db79a29953eb74d5343926648285ec7e67/'
+      'qwen2.5-0.5b-instruct-q4_k_m.gguf'
+      '?X-Amz-Signature=abc&X-Amz-Credential=def',
+    );
+
+    expect(cdn.scheme, 'https');
+    expect(cdn.host, 'cas-bridge.xethub.hf.co');
+    expect(cdn.port, 443);
+    expect(cdn.userInfo, isEmpty);
   });
 
   test('absolute deadline stops a slow-drip response body', () async {

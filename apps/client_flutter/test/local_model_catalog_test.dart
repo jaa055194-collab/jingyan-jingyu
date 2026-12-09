@@ -2,7 +2,7 @@ import 'package:client_flutter/features/model_center/local_model_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _immutableUrl =
-    'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
+    'https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/'
     '9217f5db79a29953eb74d5343926648285ec7e67/'
     'qwen2.5-0.5b-instruct-q4_k_m.gguf';
 

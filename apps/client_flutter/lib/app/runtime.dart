@@ -3860,26 +3860,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (!_canSync(generation, epoch)) return;
       await sessionShell.flush();
 
-      for (final conversation in conversations) {
-        if (!_canSync(generation, epoch)) return;
-        final completed = await _syncConversation(
-          sessionConnection,
-          sessionShell,
-          SyncRequestFrame(
-            id: 'refresh-${conversation.id}',
-            at: DateTime.now().toUtc(),
-            conversationId: conversation.id,
-            afterSeq: sessionShell.lastSeqFor(conversation.id),
-          ),
-          generation,
-          epoch,
-        );
-        if (!completed) return;
-      }
-
-      // Replay the account-scoped offline queues once the message outbox has
-      // drained and canonical history is synced, so the replay never delays
-      // this refresh's chat convergence. These flushes are contained here: a
+      // Replay the account-scoped offline queues once the session is confirmed
+      // online and the message outbox has drained, and before the
+      // per-conversation history sync: replay must not delay this refresh's
+      // chat convergence, but one conversation's interrupted sync must not
+      // starve these queues either. These flushes are contained here: a
       // transient or corrupt local queue is not evidence that the host is
       // offline, so it must never reach the outer catch that clears [_online].
       // The local references are captured and re-checked so a logout/lock/
@@ -3939,6 +3924,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // Pending badges and cache timestamps are read from the repositories, so
       // the shell needs a rebuild as soon as the replay finishes.
       if (_current(generation)) notifyListeners();
+
+      for (final conversation in conversations) {
+        if (!_canSync(generation, epoch)) return;
+        final completed = await _syncConversation(
+          sessionConnection,
+          sessionShell,
+          SyncRequestFrame(
+            id: 'refresh-${conversation.id}',
+            at: DateTime.now().toUtc(),
+            conversationId: conversation.id,
+            afterSeq: sessionShell.lastSeqFor(conversation.id),
+          ),
+          generation,
+          epoch,
+        );
+        if (!completed) return;
+      }
 
       // One bounded own-AI directory read per session. The street cache only
       // keeps self + own-AI villas, so a first login must know its own AI

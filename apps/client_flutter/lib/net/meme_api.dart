@@ -348,6 +348,31 @@ final class MemeDraft {
   }
 }
 
+/// Why [MemeLibraryApi.listMemes] could not return the library.
+///
+/// [outdatedHost] is a capability gap, not an outage: a deployed host that
+/// predates FR-47 answers 404 for the meme routes, so updating the host is the
+/// fix. [unavailable] is a transient transport/host failure, and [malformed] is
+/// a response this client refuses to treat as library content.
+enum MemeLibraryReadFailure { outdatedHost, unavailable, malformed }
+
+/// Typed read failure for the meme library, so the surface can show truthful
+/// copy (update the host vs. check the connection vs. invalid response) instead
+/// of one generic "读取宿主失败". Write helpers keep the file's existing
+/// `FormatException` convention.
+final class MemeLibraryReadException implements Exception {
+  const MemeLibraryReadException(this.reason);
+
+  final MemeLibraryReadFailure reason;
+
+  @override
+  String toString() => switch (reason) {
+    MemeLibraryReadFailure.outdatedHost => '宿主未提供梗库接口',
+    MemeLibraryReadFailure.unavailable => '暂时无法读取梗库',
+    MemeLibraryReadFailure.malformed => '梗库响应无效',
+  };
+}
+
 class MemeLibraryApi {
   const MemeLibraryApi(this.connection);
 
@@ -389,14 +414,22 @@ class MemeLibraryApi {
         retryAuthentication: false,
       );
       return _parseItems(response);
+    } on HostRequestException catch (error) {
+      // Only a 404 proves the capability is missing; every other host failure
+      // stays a transient read failure. Never auto-retry either way.
+      throw MemeLibraryReadException(
+        error.failure.code == FailureCode.notFound
+            ? MemeLibraryReadFailure.outdatedHost
+            : MemeLibraryReadFailure.unavailable,
+      );
     } on FormatException {
-      throw const FormatException('梗库响应无效');
+      throw const MemeLibraryReadException(MemeLibraryReadFailure.malformed);
     } on IOException {
-      throw const FormatException('暂时无法读取梗库');
+      throw const MemeLibraryReadException(MemeLibraryReadFailure.unavailable);
     } on TimeoutException {
-      throw const FormatException('暂时无法读取梗库');
+      throw const MemeLibraryReadException(MemeLibraryReadFailure.unavailable);
     } on StateError {
-      throw const FormatException('暂时无法读取梗库');
+      throw const MemeLibraryReadException(MemeLibraryReadFailure.unavailable);
     }
   }
 
