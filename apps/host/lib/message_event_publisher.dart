@@ -18,14 +18,19 @@ abstract interface class MessageEventPublisher {
   /// Publishes one canonical accepted message row.
   void publishMessageEvent(Map<String, Object?> messagePayload);
 
-  /// Publishes one incremental chunk of an ephemeral AI reply preview.
+  /// Publishes one frame of an ephemeral AI reply preview.
   ///
   /// [requestId] is the deterministic owner-reply attempt request id, which is
   /// also the eventual canonical AI message's `clientMsgId`; clients use it to
-  /// reconcile the preview with the stored row. [done] marks the final preview
-  /// update; a failed stream sends one `done:true` frame with [errorCode] and
-  /// clients discard the preview. The preview text is untrusted UI data and is
-  /// never persisted.
+  /// reconcile the preview with the stored row. The producer sends one start
+  /// frame (`delta: ''`, `done: false`, no [errorCode]) as soon as the reply is
+  /// decided, so the wait is visible before the first token and every attempt
+  /// ends with exactly one terminal frame. [done] marks that terminal preview
+  /// update: a successful attempt sends `done:true` without [errorCode] and the
+  /// canonical row replaces the preview, while a failed attempt sends one
+  /// `done:true` frame with [errorCode] and clients keep the failed preview
+  /// visible instead of discarding it (there is no re-dispatch route). The
+  /// preview text is untrusted UI data and is never persisted.
   void publishAiReplyDelta({
     required String conversationId,
     required String requestId,

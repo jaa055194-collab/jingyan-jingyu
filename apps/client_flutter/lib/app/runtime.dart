@@ -568,6 +568,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// Insertion-ordered; preview text only, never persisted or re-sent.
   final Map<String, _AiReplyDraft> _aiReplyDrafts = {};
 
+  /// One-shot sweep that drops a preview whose terminal frame never arrived.
+  Timer? _aiDraftStaleTimer;
+
   /// Event-stream session state. [_streamEpoch] invalidates callbacks of a
   /// connection that was replaced, closed or superseded by a reconnect.
   Timer? _streamReconnect;
@@ -1263,15 +1266,31 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           status: attachment.failed ? '发送失败' : '等待补传',
         ),
       for (final draft in _aiReplyDrafts.values)
-        if (draft.conversationId == selected)
-          ShellMessage(
-            id: 'ai-draft-${draft.requestId}',
-            text: draft.text.isEmpty ? '…' : draft.text,
-            outgoing: false,
-            status: 'AI 正在回复',
-            aiDraft: true,
-          ),
+        if (draft.conversationId == selected) _aiDraftShellMessage(draft),
     ];
+  }
+
+  /// One ephemeral AI reply preview row: waiting, streaming or failed.
+  ShellMessage _aiDraftShellMessage(_AiReplyDraft draft) {
+    final id = 'ai-draft-${draft.requestId}';
+    if (draft.failed) {
+      final reason = _aiReplyFailureReason(draft.failureCode);
+      return ShellMessage(
+        id: id,
+        text: draft.text.isEmpty ? reason : draft.text,
+        outgoing: false,
+        status: draft.text.isEmpty ? '回复失败' : '回复失败：$reason',
+        aiDraft: true,
+        aiDraftFailed: true,
+      );
+    }
+    return ShellMessage(
+      id: id,
+      text: draft.pending ? '…' : draft.text,
+      outgoing: false,
+      status: draft.pending ? 'AI 正在思考' : 'AI 正在回复',
+      aiDraft: true,
+    );
   }
 
   ShellMessage _canonicalShellMessage(MessageEventFrame message) {
@@ -5423,9 +5442,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  /// Appends one streamed AI reply fragment to its preview bubble. A terminal
-  /// frame (done or error) removes the preview: the canonical row is the only
-  /// truth, and a host that never streams leaves no draft at all.
+  /// Applies one streamed AI reply frame to its preview bubble.
+  ///
+  /// The host announces a decided reply with an empty start frame, streams
+  /// deltas, then ends the attempt exactly once: `done` without an error code
+  /// means the canonical row replaces the preview, while an error code keeps
+  /// the preview visible as a failed reply (the host never re-dispatches it).
   void _applyAiReplyDelta(Map<String, Object?> payload) {
     final conversationId = payload['conversationId'];
     final requestId = payload['requestId'];
@@ -5440,11 +5462,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     final key = '$conversationId|$requestId';
-    if (done || payload['errorCode'] != null) {
+    final errorCode = payload['errorCode'];
+    if (done && errorCode == null) {
       if (_aiReplyDrafts.remove(key) != null) notifyListeners();
       return;
     }
-    if (delta.isEmpty) return;
     final now = DateTime.now();
     _aiReplyDrafts.removeWhere(
       (_, draft) => now.difference(draft.startedAt) > const Duration(minutes: 10),
@@ -5452,6 +5474,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     while (_aiReplyDrafts.length >= 24) {
       _aiReplyDrafts.remove(_aiReplyDrafts.keys.first);
     }
+    final created = !_aiReplyDrafts.containsKey(key);
     final draft = _aiReplyDrafts.putIfAbsent(
       key,
       () => _AiReplyDraft(
@@ -5461,8 +5484,61 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         startedAt: now,
       ),
     );
+    if (created) {
+      // A new attempt supersedes an earlier failure of the same conversation.
+      _removeOtherFailedAiDrafts(conversationId, key);
+      if (errorCode == null) _scheduleAiDraftStaleSweep();
+    }
+    if (errorCode != null) {
+      // A failure can arrive before the first delta: the preview is created
+      // here so the reason is never silently dropped.
+      draft.fail(errorCode is String ? errorCode : '');
+      _removeOtherFailedAiDrafts(conversationId, key);
+      notifyListeners();
+      return;
+    }
+    if (delta.isEmpty) {
+      // The host's start frame: the waiting row appears before the first token.
+      if (created) notifyListeners();
+      return;
+    }
     if (!draft.append(delta)) return;
     notifyListeners();
+  }
+
+  /// Drops the failed previews of one conversation except [keepKey]: the host
+  /// has no re-dispatch route, so a stale failure must not linger beside a
+  /// newer attempt.
+  void _removeOtherFailedAiDrafts(String conversationId, String keepKey) {
+    _aiReplyDrafts.removeWhere(
+      (key, draft) =>
+          key != keepKey &&
+          draft.conversationId == conversationId &&
+          draft.failed,
+    );
+  }
+
+  /// Safety net for a preview that never receives its terminal frame (for
+  /// example a dropped event stream): a waiting row must not stay forever.
+  /// The sweep looks at the last frame, not at the start, so a long reply that
+  /// keeps streaming is never dropped mid-stream.
+  void _scheduleAiDraftStaleSweep() {
+    _aiDraftStaleTimer?.cancel();
+    _aiDraftStaleTimer = Timer(const Duration(minutes: 3), () {
+      _aiDraftStaleTimer = null;
+      final now = DateTime.now();
+      final before = _aiReplyDrafts.length;
+      _aiReplyDrafts.removeWhere(
+        (_, draft) =>
+            !draft.failed &&
+            now.difference(draft.lastActivityAt) > const Duration(minutes: 3),
+      );
+      if (_aiReplyDrafts.length != before) notifyListeners();
+      // A preview that is still receiving frames stays; keep watching it.
+      if (_aiReplyDrafts.values.any((draft) => !draft.failed)) {
+        _scheduleAiDraftStaleSweep();
+      }
+    });
   }
 
   /// Removes the preview a canonical row replaces: exactly the one whose
@@ -5492,6 +5568,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _acknowledgedRows.clear();
     _supersededDrops.clear();
     _aiReplyDrafts.clear();
+    _aiDraftStaleTimer?.cancel();
+    _aiDraftStaleTimer = null;
     _stopEventStream();
   }
 
@@ -6449,7 +6527,7 @@ class _AiReplyDraft {
     required this.requestId,
     required this.senderId,
     required this.startedAt,
-  });
+  }) : lastActivityAt = startedAt;
 
   static const int maxCharacters = 32768;
 
@@ -6459,16 +6537,56 @@ class _AiReplyDraft {
   final DateTime startedAt;
   final StringBuffer _text = StringBuffer();
 
+  /// When the latest frame of this attempt was applied. The stale sweep uses
+  /// it instead of [startedAt], so a long reply that keeps streaming stays.
+  DateTime lastActivityAt;
+
+  /// Safe failure code of the terminal frame, or null while the attempt runs.
+  String? _failureCode;
+
   String get text => _text.toString();
+
+  String? get failureCode => _failureCode;
+
+  /// The attempt ended with a failure: the preview stays visible, because the
+  /// host never re-dispatches a failed reply.
+  bool get failed => _failureCode != null;
+
+  /// No text and no failure yet: the host only announced the attempt.
+  bool get pending => _text.length == 0 && !failed;
+
+  /// Records the terminal failure code; the buffered text is kept as is.
+  void fail(String code) {
+    _failureCode = code;
+    lastActivityAt = DateTime.now();
+  }
 
   /// Appends one fragment; false when the bounded preview is already full.
   bool append(String delta) {
     if (delta.isEmpty) return false;
     if (_text.length + delta.length > maxCharacters) return false;
     _text.write(delta);
+    lastActivityAt = DateTime.now();
     return true;
   }
 }
+
+/// Safe user-facing copy for one terminal AI reply failure code. The host never
+/// re-dispatches a failed reply, so this is the only place the user learns why
+/// nothing arrived; an unknown or missing code never shows raw host text.
+String _aiReplyFailureReason(String? code) => switch (code) {
+  'modelUnavailable' => '模型服务暂时不可用',
+  'unavailable' => '服务暂时不可用',
+  'rateLimited' => '调用太频繁，请稍后再试',
+  'budgetExhausted' => 'AI 的用量额度已用完',
+  'unauthenticated' => '登录已失效，AI 无法回复',
+  'forbidden' => 'AI 没有权限回复这条消息',
+  'conflict' => '这条消息已在处理中',
+  'invalidArgument' => '这条消息无法处理',
+  'notFound' => '找不到这条消息',
+  'internal' => 'AI 回复出错',
+  _ => 'AI 回复没有完成',
+};
 
 class _VoiceRecording {
   const _VoiceRecording({

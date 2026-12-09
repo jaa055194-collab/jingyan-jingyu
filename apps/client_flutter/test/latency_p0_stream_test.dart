@@ -125,7 +125,24 @@ void main() {
     expect(runtime.messages.single.aiDraft, isFalse);
   });
 
-  test('a terminal delta frame or an error removes the preview', () async {
+  test('a start frame shows one waiting row before the first token', () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_direct);
+    runtime.setChatVisible(false);
+    await _waitFor(() => host.hellos.isNotEmpty);
+
+    host.sendRaw(_delta('req-thinking', 'ai-1', '', done: false));
+    await _waitFor(() => runtime.messages.any((row) => row.aiDraft));
+    expect(runtime.messages, hasLength(1));
+    final row = runtime.messages.single;
+    expect(row.text, '…');
+    expect(row.status, 'AI 正在思考');
+    expect(row.aiDraft, isTrue);
+    expect(row.aiDraftFailed, isFalse);
+  });
+
+  test('a terminal frame without an error removes the preview', () async {
     final host = await _Host.start();
     final runtime = await host.open();
     await runtime.selectConversation(_direct);
@@ -136,14 +153,84 @@ void main() {
     await _waitFor(() => runtime.messages.any((row) => row.aiDraft));
     host.sendRaw(_delta('req-done', 'ai-1', '', done: true));
     await _waitFor(() => !runtime.messages.any((row) => row.aiDraft));
+    expect(runtime.messages, isEmpty);
+  });
+
+  test('deltas then an error frame keep a failed row with the partial text',
+      () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_direct);
+    runtime.setChatVisible(false);
+    await _waitFor(() => host.hellos.isNotEmpty);
 
     host.sendRaw(_delta('req-error', 'ai-1', '半句', done: false));
     await _waitFor(() => runtime.messages.any((row) => row.aiDraft));
     host.sendRaw(
-      _delta('req-error', 'ai-1', '', done: true, errorCode: 'internal'),
+      _delta(
+        'req-error',
+        'ai-1',
+        '',
+        done: true,
+        errorCode: 'modelUnavailable',
+      ),
     );
-    await _waitFor(() => !runtime.messages.any((row) => row.aiDraft));
-    expect(runtime.messages, isEmpty);
+    await _waitFor(
+      () => runtime.messages.any((row) => row.aiDraftFailed),
+    );
+    expect(runtime.messages, hasLength(1));
+    final row = runtime.messages.single;
+    expect(row.text, '半句');
+    expect(row.status, '回复失败：模型服务暂时不可用');
+    expect(row.aiDraft, isTrue);
+    // The host never re-dispatches a failed reply, so no retry is offered.
+    expect(row.retryable, isFalse);
+    expect(runtime.shell.outbox.items, isEmpty);
+  });
+
+  test('an error frame with no prior delta shows the reason as its text',
+      () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_direct);
+    runtime.setChatVisible(false);
+    await _waitFor(() => host.hellos.isNotEmpty);
+
+    host.sendRaw(
+      _delta(
+        'req-empty',
+        'ai-1',
+        '',
+        done: true,
+        errorCode: 'modelUnavailable',
+      ),
+    );
+    await _waitFor(() => runtime.messages.any((row) => row.aiDraftFailed));
+    expect(runtime.messages, hasLength(1));
+    final row = runtime.messages.single;
+    expect(row.text, '模型服务暂时不可用');
+    expect(row.status, '回复失败');
+    expect(row.aiDraft, isTrue);
+  });
+
+  test('a new attempt removes the previous failed draft', () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_direct);
+    runtime.setChatVisible(false);
+    await _waitFor(() => host.hellos.isNotEmpty);
+
+    host.sendRaw(
+      _delta('req-old', 'ai-1', '', done: true, errorCode: 'internal'),
+    );
+    await _waitFor(() => runtime.messages.any((row) => row.aiDraftFailed));
+    host.sendRaw(_delta('req-new', 'ai-1', '', done: false));
+    await _waitFor(
+      () => runtime.messages.any((row) => row.status == 'AI 正在思考'),
+    );
+    expect(runtime.messages, hasLength(1));
+    expect(runtime.messages.single.aiDraftFailed, isFalse);
+    expect(runtime.messages.single.id, 'ai-draft-req-new');
   });
 
   test('a dropped stream reconnects with backoff and polling keeps working',

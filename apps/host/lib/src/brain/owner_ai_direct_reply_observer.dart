@@ -137,6 +137,25 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       }
     }
 
+    void startPreview() {
+      final sink = previewPublisher;
+      if (sink == null) return;
+      // Marked started before the publish: the frame is cosmetic, but the
+      // terminal frame must follow on every later path even if this one fails.
+      previewStarted = true;
+      try {
+        sink.publishAiReplyDelta(
+          conversationId: previewConversationId!,
+          requestId: previewRequestId!,
+          senderId: previewSenderId!,
+          delta: '',
+          done: false,
+        );
+      } catch (_) {
+        // The preview is cosmetic; it can never fail a reply.
+      }
+    }
+
     void endPreview({String? errorCode}) {
       final sink = previewPublisher;
       if (sink == null || !previewStarted) return;
@@ -252,6 +271,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           return;
         }
       }
+      // The reply is decided: announce the attempt before any generation work,
+      // so the client shows the wait and every path below can end the preview.
+      startPreview();
       // The s1/s2 label is canonical: curated/meme replies are S1, model output
       // is S2. A simple message without a curated reply now goes to the model.
       final useS1 = curated != null || meme != null;
@@ -264,6 +286,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       if (useS1) {
         // Admission owns the real B1 hard-stop check. Never invent token usage.
         if (!await admitS1(grant)) {
+          endPreview(errorCode: FailureCode.budgetExhausted.name);
           await _terminal(
             claim!,
             OwnerReplyAttemptStatus.failed,
@@ -274,6 +297,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         output = meme?.text ?? curated!.text;
       } else {
         if (chat == null || system.trim().isEmpty || maxTokens <= 0) {
+          endPreview(errorCode: FailureCode.modelUnavailable.name);
           await _terminal(
             claim!,
             OwnerReplyAttemptStatus.failed,
@@ -283,6 +307,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         }
         final resolved = await resolveBinding(grant); // Outside Tx.
         if (resolved.isErr) {
+          endPreview(errorCode: resolved.failureOrNull!.code.name);
           await _terminal(
             claim!,
             OwnerReplyAttemptStatus.failed,
@@ -306,6 +331,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           return _PreparedPreference(use, memory, auto);
         });
         if (prepared == null) {
+          endPreview(errorCode: FailureCode.conflict.name);
           await _terminal(
             claim!,
             OwnerReplyAttemptStatus.discarded,

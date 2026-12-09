@@ -2433,10 +2433,11 @@ class _ChatPaneState extends State<ChatPane> {
                 color: _statusColor(palette, status),
               ),
             ),
-          if (message.aiDraft)
+          if (message.aiDraft && !message.aiDraftFailed)
             // A static marker on purpose: the preview is already animated by
             // the streaming text itself, and an endless spinner would keep the
-            // pane from ever settling.
+            // pane from ever settling. A failed preview is finished, so it
+            // shows its reason only.
             Icon(
               Icons.more_horiz,
               key: Key('ai-draft-progress-${message.id}'),
