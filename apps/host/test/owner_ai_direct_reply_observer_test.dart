@@ -5,6 +5,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
+import 'package:jingyu_host/src/ai/prediction/reply_decision.dart';
+import 'package:jingyu_host/src/ai/prediction/reply_prediction.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts_migration.dart';
@@ -62,6 +64,7 @@ void main() {
     SqliteMessageStore? store,
     StatelessOwnerChat? chatOverride,
     MessageEventPublisher? publisher,
+    OwnerReplyDecisionService? decisions,
   }) => OwnerAiDirectReplyObserver(
     database: db,
     cipher: cipher,
@@ -77,6 +80,7 @@ void main() {
     resolveBinding: binding ?? (_) async => Ok(pinned),
     chat: runtime ? (chatOverride ?? chat) : null,
     attempts: attempts ?? const OwnerReplyAttempts(),
+    replyDecision: decisions,
     publisher: publisher,
   );
   Future<StoredMessage> send({
@@ -702,10 +706,13 @@ void main() {
     final source = await send(text: '为什么这样？');
     await compose(publisher: publisher).onAccepted(source);
     final deltas = publisher.deltas;
-    expect(deltas, hasLength(2));
-    expect(deltas.first.delta, 'Synthetic answer');
+    expect(deltas, hasLength(3));
+    expect(deltas.first.delta, '');
     expect(deltas.first.done, isFalse);
-    expect(deltas.first.requestId, isNotEmpty);
+    expect(deltas.first.errorCode, isNull);
+    expect(deltas[1].delta, 'Synthetic answer');
+    expect(deltas[1].done, isFalse);
+    expect(deltas[1].requestId, isNotEmpty);
     expect(deltas.last.delta, '');
     expect(deltas.last.done, isTrue);
     expect(deltas.last.errorCode, isNull);
@@ -765,10 +772,11 @@ void main() {
     await compose(publisher: publisher, chatOverride: streamChat)
         .onAccepted(source);
     final chunks = publisher.deltas
-        .where((delta) => !delta.done)
+        .where((delta) => !delta.done && delta.delta.isNotEmpty)
         .map((delta) => delta.delta)
         .toList();
     expect(chunks, ['Synt', 'hetic ', 'answer']);
+    expect(publisher.deltas.first.delta, '');
     expect(publisher.deltas.last.done, isTrue);
     expect(publisher.messages, hasLength(1));
     expect(
@@ -822,24 +830,94 @@ void main() {
     final source = await send(text: '为什么这样？');
     await compose(publisher: publisher, chatOverride: streamChat)
         .onAccepted(source);
-    expect(publisher.deltas.first.delta, 'partial');
+    expect(publisher.deltas.first.delta, '');
+    expect(publisher.deltas.first.done, isFalse);
+    expect(
+      publisher.deltas.map((delta) => delta.delta),
+      containsAllInOrder(['', 'partial', '']),
+    );
     expect(publisher.deltas.last.done, isTrue);
     expect(publisher.deltas.last.errorCode, 'modelUnavailable');
     expect(publisher.messages, isEmpty);
     expect((await attempt(source))!.status, OwnerReplyAttemptStatus.failed);
   });
 
-  test('S1 curated reply publishes the canonical row without a preview', () async {
+  test('a decided reply publishes a start frame before any delta', () async {
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '为什么这样？');
+    await compose(publisher: publisher).onAccepted(source);
+    final start = publisher.deltas.first;
+    expect(start.delta, '');
+    expect(start.done, isFalse);
+    expect(start.errorCode, isNull);
+    expect(start.conversationId, direct);
+    expect(start.senderId, 'ai');
+    expect(start.requestId, (await attempt(source))!.claim.requestId);
+    // Exactly one terminal frame closes the attempt it opened.
+    expect(publisher.deltas.where((delta) => delta.done), hasLength(1));
+  });
+
+  test('a failure before the first delta still ends the preview', () async {
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '为什么这样？');
+    // No runtime port: the attempt fails before any token is produced.
+    await compose(runtime: false, publisher: publisher).onAccepted(source);
+    expect(publisher.deltas, hasLength(2));
+    expect(publisher.deltas.first.done, isFalse);
+    expect(publisher.deltas.last.done, isTrue);
+    expect(publisher.deltas.last.delta, '');
+    expect(publisher.deltas.last.errorCode, 'modelUnavailable');
+    expect(publisher.messages, isEmpty);
+    expect((await attempt(source))!.status, OwnerReplyAttemptStatus.failed);
+  });
+
+  test('a skipped reply publishes no frame at all', () async {
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '为什么这样？');
+    await compose(
+      publisher: publisher,
+      decisions: OwnerReplyDecisionService.forHost(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+        predictions: _SkipPrediction(),
+        mergeWait: false,
+      ),
+    ).onAccepted(source);
+    expect(publisher.deltas, isEmpty);
+    expect(publisher.messages, isEmpty);
+    expect(calls, 0);
+    expect((await attempt(source))!.status, OwnerReplyAttemptStatus.discarded);
+  });
+
+  test('S1 curated reply publishes the start frame and the canonical row', () async {
     final publisher = _RecordingPublisher();
     final source = await send(text: '你好');
     await compose(publisher: publisher).onAccepted(source);
-    expect(publisher.deltas, isEmpty);
+    expect(publisher.deltas, hasLength(2));
+    expect(publisher.deltas.first.delta, '');
+    expect(publisher.deltas.first.done, isFalse);
+    expect(publisher.deltas.last.done, isTrue);
+    expect(publisher.deltas.last.errorCode, isNull);
     expect(publisher.messages, hasLength(1));
     expect(
       (publisher.messages.single['body'] as Map<String, Object?>)['source'],
       's1',
     );
   });
+}
+
+/// judge 模式下条子说不回：观察者只写可见略过记录，不产生任何预览帧。
+final class _SkipPrediction implements ReplyPredictionSource {
+  @override
+  Future<ReplyPrediction?> predict({
+    required String ownerId,
+    required AiId ai,
+    required String conversationId,
+    required String requestId,
+    required String text,
+    List<String> recentLines = const [],
+  }) async => const ReplyPrediction(shouldReply: false, whyNot: '只是纯表情');
 }
 
 class _RecordingPublisher implements MessageEventPublisher {

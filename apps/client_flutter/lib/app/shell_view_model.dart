@@ -550,6 +550,7 @@ class ShellMessage {
     this.retryable = false,
     this.clientMsgId,
     this.aiDraft = false,
+    this.aiDraftFailed = false,
   });
   final String id;
   final String text;
@@ -615,6 +616,11 @@ class ShellMessage {
   /// Ephemeral AI reply preview streamed before the canonical AI row exists.
   /// Untrusted preview text only: it is never persisted, copied or re-sent.
   final bool aiDraft;
+
+  /// The preview's attempt ended with a host failure: the row stays visible
+  /// with its reason and shows no progress marker. The host never re-dispatches
+  /// a failed reply, so there is no retry to offer.
+  final bool aiDraftFailed;
 
   bool get canEdit => operationEligible && outgoing && canCopy;
 

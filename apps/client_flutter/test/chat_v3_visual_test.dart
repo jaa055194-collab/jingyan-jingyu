@@ -11,8 +11,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ui_test.dart' show TestShellModel;
 
-DateTime _minutesAgo(int minutes) =>
-    DateTime.now().subtract(Duration(minutes: minutes));
+/// A same-day fixture time, anchored to local noon instead of "now". Plain
+/// "minutes ago" straddles midnight during the first 40 minutes of a day and
+/// puts a day boundary between two rows that must stay joined or capsule-free
+/// (a real time-of-day failure in CI at 00:38 UTC, unrelated to any source
+/// change).
+DateTime _minutesAgo(int minutes) {
+  final now = DateTime.now();
+  return DateTime(
+    now.year,
+    now.month,
+    now.day,
+    12,
+  ).subtract(Duration(minutes: minutes));
+}
 
 /// A direct chat with timestamps, for capsules and grouping.
 class _ChatModel extends TestShellModel {

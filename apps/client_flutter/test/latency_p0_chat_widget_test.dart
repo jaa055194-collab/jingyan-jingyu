@@ -33,6 +33,13 @@ class _PendingModel extends TestShellModel {
         aiDraft: true,
       ),
       ShellMessage(
+        id: 'ai-draft-req-2',
+        text: '半句',
+        status: '回复失败：模型服务暂时不可用',
+        aiDraft: true,
+        aiDraftFailed: true,
+      ),
+      ShellMessage(
         id: 'c-2',
         text: '发送失败的消息',
         outgoing: true,
@@ -113,6 +120,47 @@ void main() {
           .widget<Text>(find.byKey(const Key('message-status-ai-draft-req-1')))
           .data,
       'AI 正在回复',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failed AI reply draft shows its reason and no progress marker',
+      (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(392, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = _PendingModel();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: model,
+            builder: (_, _) => ChatPane(model: model),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('半句'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('message-status-ai-draft-req-2')))
+          .data,
+      '回复失败：模型服务暂时不可用',
+    );
+    expect(
+      find.byKey(const Key('ai-draft-progress-ai-draft-req-2')),
+      findsNothing,
+    );
+    // A streaming draft keeps its marker; only a finished failure drops it.
+    expect(
+      find.byKey(const Key('ai-draft-progress-ai-draft-req-1')),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
