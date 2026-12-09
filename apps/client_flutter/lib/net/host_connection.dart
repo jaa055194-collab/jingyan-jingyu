@@ -107,6 +107,39 @@ class HostConnection {
     cancellation: cancellation,
   );
 
+  /// One authenticated GET whose raw response body is handed to the caller.
+  ///
+  /// The in-app updater streams this body straight to disk, so it must not be
+  /// JSON-decoded, redirected or replayed with a renewed token. A non-200
+  /// response is drained and mapped to a [HostRequestException] with the same
+  /// failure classification the JSON routes use.
+  Future<HttpClientResponse> openDownload(String path) async {
+    final request = await client
+        .openUrl('GET', route(path))
+        .timeout(const Duration(seconds: 15));
+    request
+      ..followRedirects = false
+      ..headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token')
+      ..headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    final response = await request.close().timeout(const Duration(seconds: 15));
+    if (response.statusCode == HttpStatus.ok) return response;
+    final code = switch (response.statusCode) {
+      400 => FailureCode.invalidArgument,
+      401 => FailureCode.unauthenticated,
+      403 => FailureCode.forbidden,
+      404 => FailureCode.notFound,
+      _ => FailureCode.unavailable,
+    };
+    try {
+      await response.drain<void>();
+    } on Object {
+      // The failure classification matters; the body does not.
+    }
+    throw HostRequestException(
+      Failure(code, '安装包下载失败 (${response.statusCode})'),
+    );
+  }
+
   Future<Map<String, Object?>> _getBoundedJson(
     String path, {
     String method = 'GET',

@@ -281,6 +281,7 @@ void main() {
         'museum',
         'theater',
         'lifecycle',
+        'app_update',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

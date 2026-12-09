@@ -83,6 +83,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
             if (::channel.isInitialized) channel.invokeMethod(method, payload)
         }
     }
+    private val appUpdateInstaller by lazy { AppUpdateInstaller(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -111,6 +112,12 @@ private const val REQUEST_RECORD_AUDIO = 1203
                     "getDataDirectory" -> result.success(filesDir.absolutePath)
                     "getLocalModelDirectory" -> result.success(localModelDirectory().absolutePath)
                     "getLocalModelFreeSpace" -> result.success(StatFs(localModelDirectory().absolutePath).availableBytes)
+                    "getAppVersion" -> result.success(appUpdateInstaller.version())
+                    "getAppUpdateDirectory" -> result.success(appUpdateInstaller.downloadDirectory().absolutePath)
+                    "getAppUpdateFreeSpace" -> result.success(appUpdateInstaller.freeSpaceBytes())
+                    "canInstallPackages" -> result.success(appUpdateInstaller.canInstallPackages())
+                    "openInstallPackagesSettings" -> result.success(appUpdateInstaller.openInstallSettings())
+                    "installApk" -> result.success(appUpdateInstaller.install(call.argument<String>("path") ?: ""))
                     "getLive2DPreviewDirectory" -> result.success(Live2DZipCache.previewDirectory(cacheDir).absolutePath)
                     "pickLive2DZip" -> pickLive2DZip(result)
                     "readPrivateAiVault", "writePrivateAiVault", "removePrivateAiVault" ->

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
+import 'app_update/app_release_response.dart';
 import 'stream/stream_hub.dart';
 import 'voice/voice_stream.dart';
 
@@ -80,14 +81,65 @@ Future<void> _handle(HttpRequest request, Pipeline pipeline) async {
     ));
     await _write(response, result);
   } catch (_) {
-    await _write(response, const HostResponse(500, json: {'error': 'internal'}));
+    // 下载已开始流式发送时，状态码与正文已部分写出；此时只能尽力关闭，
+    // 不能再追加一个 500 响应。
+    try {
+      await _write(response, const HostResponse(500, json: {'error': 'internal'}));
+    } catch (_) {}
   }
 }
 
 Future<void> _write(HttpResponse response, HostResponse result) async {
+  final filePath = result.headers[appReleaseFileHeader];
+  if (filePath != null) {
+    await _writeFile(response, result, filePath);
+    return;
+  }
   response.statusCode = result.status;
   response.headers.contentType = ContentType.json;
   result.headers.forEach(response.headers.set);
   response.write(result.encodeBody());
   await response.close();
+}
+
+/// 流式发送安装包：内部响应头（含服务器路径）在写出前剥掉，客户端只看到
+/// 标准下载头。发送已开始后若读盘失败，只能关闭连接，不能再改状态码。
+Future<void> _writeFile(
+  HttpResponse response,
+  HostResponse result,
+  String filePath,
+) async {
+  final file = File(filePath);
+  try {
+    if (!await file.exists()) {
+      await _write(response, const HostResponse(404, json: {'error': 'not_found'}));
+      return;
+    }
+    final length = await file.length();
+    final name = result.headers[appReleaseFileNameHeader] ?? 'update.apk';
+    response.statusCode = 200;
+    response.headers.contentType = ContentType.parse(
+      result.headers['content-type'] ?? appReleaseMimeType,
+    );
+    response.headers.contentLength = length;
+    response.headers.set(
+      'content-disposition',
+      'attachment; filename="${_asciiFileName(name)}"',
+    );
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    response.headers.set('x-content-type-options', 'nosniff');
+    await response.addStream(file.openRead());
+  } catch (_) {
+    // 已经写出部分正文时无法再返回错误状态；关闭连接让客户端按不完整下载处理。
+  }
+  await response.close();
+}
+
+/// Content-Disposition 只允许可见 ASCII；不符合约定的名字退回固定文件名。
+String _asciiFileName(String name) {
+  final safe = name.replaceAll(RegExp(r'[^ -~]'), '_');
+  if (safe.isEmpty || safe.contains('"') || safe.contains(r'\')) {
+    return 'update.apk';
+  }
+  return safe;
 }

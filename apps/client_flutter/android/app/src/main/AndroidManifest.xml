@@ -8,6 +8,9 @@
     <!-- 阶段七 1v1 通话：麦克风采集（VAD 分句）与按需画面理解。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 应用内更新：把从宿主下载并校验过的安装包交给系统安装程序（仍需用户在
+         系统设置里授权"安装未知应用"，并在系统安装界面确认）。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
@@ -52,6 +55,17 @@
         <service android:name=".KeepAliveService" android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".CallTimeoutReceiver" android:exported="false" />
+        <!-- 应用内更新：只把 app 私有下载目录里的安装包以 content:// URI
+             交给系统安装程序；不导出、不授予写权限。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/app_update_file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -67,6 +81,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- 应用内更新：系统 APK 安装程序在 Android 11+ 的包可见性下需要声明。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/vnd.android.package-archive"/>
         </intent>
     </queries>
 </manifest>

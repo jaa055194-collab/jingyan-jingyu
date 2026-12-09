@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内更新：只共享 app 私有目录下的 app-updates/ 子目录。
+     external-files-path 是常规下载位置；files-path 覆盖无外部存储时的回退。 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path name="app_updates" path="app-updates/" />
+    <files-path name="app_updates_internal" path="app-updates/" />
+</paths>

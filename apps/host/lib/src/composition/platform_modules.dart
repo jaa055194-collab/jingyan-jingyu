@@ -4,6 +4,8 @@ import '../accounts/accounts_module.dart';
 import '../accounts/accounts_sql_store.dart';
 import '../accounts/db_authenticator.dart';
 import '../accounts/password_hasher.dart';
+import '../app_update/app_update_module.dart';
+import '../app_update/directory_app_release_store.dart';
 import '../audit/admin_audit_module.dart';
 import '../audit/admin_audit_reader.dart';
 import '../config.dart';
@@ -32,6 +34,7 @@ typedef PlatformComposition = ({
   AccountsModule accountsModule,
   AdminAuditModule adminAuditModule,
   AdminUsageModule adminUsageModule,
+  AppUpdateModule appUpdateModule,
 });
 
 /// Composes only platform capabilities and their real modules. The account
@@ -71,6 +74,9 @@ PlatformComposition composePlatform(PlatformInputs inputs) {
     ),
     adminUsageModule: AdminUsageModule(
       reader: AdminUsageReader(database: storage.database, clock: inputs.clock),
+    ),
+    appUpdateModule: AppUpdateModule(
+      store: DirectoryAppReleaseStore(inputs.config.appReleasesDirectory),
     ),
   );
 }

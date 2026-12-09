@@ -153,6 +153,66 @@ class NativePlatform implements NativeLockAuth {
     return bytes;
   }
 
+  /// 已安装版本（Android 包管理器读取），用于与服务器上的安装包比较。
+  Future<InstalledAppVersion> appVersion() async {
+    final raw = await invoke<Object?>('getAppVersion');
+    if (raw is! Map) throw const FormatException('本机版本无效');
+    final name = raw['versionName'];
+    final code = raw['versionCode'];
+    if (name is! String || code is! int || code < 1) {
+      throw const FormatException('本机版本无效');
+    }
+    return InstalledAppVersion(versionName: name, versionCode: code);
+  }
+
+  /// App-private 下载目录：应用内更新只把安装包写在这里。
+  Future<Directory> appUpdateDirectory() async {
+    final raw = await invoke<String>('getAppUpdateDirectory');
+    if (raw == null ||
+        raw.contains('\u0000') ||
+        !Uri.file(raw).isAbsolute ||
+        !Directory(raw).isAbsolute) {
+      throw const FormatException('下载目录无效');
+    }
+    return Directory(raw);
+  }
+
+  /// 下载目录所在分区的可用字节数。
+  Future<int> appUpdateFreeSpace() async {
+    final bytes = await invoke<int>('getAppUpdateFreeSpace');
+    if (bytes == null || bytes < 0) {
+      throw const FormatException('本机可用空间无效');
+    }
+    return bytes;
+  }
+
+  /// Android 8+ 的"安装未知应用"授权；未授权时安装程序会被系统拒绝。
+  Future<bool> canInstallPackages() async =>
+      await invoke<bool>('canInstallPackages') == true;
+
+  /// 打开本应用的"安装未知应用"设置页；返回是否成功打开。
+  Future<bool> openInstallPackagesSettings() async =>
+      await invoke<bool>('openInstallPackagesSettings') == true;
+
+  /// 用系统安装程序安装已下载的安装包。返回结果而不是布尔值：
+  /// 未授权、找不到安装程序与已调起安装是三种必须区分的状态。
+  Future<ApkInstallLaunch> installApk(File file) async {
+    if (!file.isAbsolute || !file.path.endsWith('.apk')) {
+      throw const FormatException('安装包路径无效');
+    }
+    final raw = await invoke<String>('installApk', {'path': file.path});
+    switch (raw) {
+      case 'started':
+        return ApkInstallLaunch.started;
+      case 'permission_required':
+        return ApkInstallLaunch.permissionRequired;
+      case 'unavailable':
+        return ApkInstallLaunch.unavailable;
+      default:
+        throw const FormatException('安装结果无效');
+    }
+  }
+
   @override
   Future<bool> enrollPin(String pin) async {
     await invoke<void>('configurePin', {'pin': pin});
@@ -292,4 +352,29 @@ class PickedAttachment {
 
   /// True for a picker-owned cache copy that the app must delete after use.
   final bool temporary;
+}
+
+/// 已安装应用版本（Android PackageManager）。
+class InstalledAppVersion {
+  const InstalledAppVersion({
+    required this.versionName,
+    required this.versionCode,
+  });
+
+  final String versionName;
+  final int versionCode;
+
+  String get label => '$versionName ($versionCode)';
+}
+
+/// 调起系统安装程序的结果。
+enum ApkInstallLaunch {
+  /// 已把安装包交给系统安装程序，用户需在系统界面确认。
+  started,
+
+  /// 需要先在本应用的"安装未知应用"设置里授权。
+  permissionRequired,
+
+  /// 系统没有可用的安装程序，或文件不可读。
+  unavailable,
 }

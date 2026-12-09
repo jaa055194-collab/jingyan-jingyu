@@ -54,6 +54,7 @@ void main() {
       'museum',
       'theater',
       'lifecycle',
+      'app_update',
     ]);
     expect(
       modules
