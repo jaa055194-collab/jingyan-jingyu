@@ -1,5 +1,7 @@
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../net/host_connection.dart';
 import '../../net/meme_api.dart';
 import '../../ui/ui.dart';
 
@@ -18,7 +20,10 @@ final class MemeAiProfile {
 /// entries are isolated to one owner/AI pair. AI proposals are shown only in a
 /// separate pending section and cannot become memes without the owner's explicit
 /// confirmation. Without host bindings the surface stays an honest unbound
-/// state instead of inventing content.
+/// state instead of inventing content. A failed read distinguishes a host that
+/// predates the meme routes (update the host) from a transient outage and from
+/// an invalid response; every case fails closed and retries only on an explicit
+/// user action.
 class MemeLibraryScreen extends StatefulWidget {
   const MemeLibraryScreen({
     super.key,
@@ -55,13 +60,18 @@ class MemeLibraryScreen extends StatefulWidget {
   State<MemeLibraryScreen> createState() => _MemeLibraryScreenState();
 }
 
+/// The honest flavours of a failed 梗库 read. The fail-closed contract is the
+/// same for all of them: show no content, offer a manual retry, never retry
+/// automatically. Only the diagnosis and the actionable copy differ.
+enum _MemeLoadFailure { outdatedHost, unavailable, malformed }
+
 class _MemeLibraryScreenState extends State<MemeLibraryScreen> {
   List<MemeAiProfile>? _profiles;
   String? _selectedProfile;
   List<MemeItem>? _items;
   List<MemeProposal>? _proposals;
   bool _loading = false;
-  bool _failed = false;
+  _MemeLoadFailure? _failure;
   bool _busy = false;
   bool _sessionInvalid = false;
   String? _notice;
@@ -117,17 +127,54 @@ class _MemeLibraryScreenState extends State<MemeLibraryScreen> {
       _items = null;
       _proposals = null;
       _loading = false;
-      _failed = false;
+      _failure = null;
       _busy = false;
       _notice = null;
     });
   }
 
+  /// Classifies one failed load into copy the owner can act on. The API layer
+  /// already maps the host answer into [MemeLibraryReadException]; the raw
+  /// types remain here because profile discovery (and any loader wired
+  /// directly) can still surface them.
+  _MemeLoadFailure _classify(Object error) {
+    if (error is MemeLibraryReadException) {
+      return switch (error.reason) {
+        MemeLibraryReadFailure.outdatedHost => _MemeLoadFailure.outdatedHost,
+        MemeLibraryReadFailure.unavailable => _MemeLoadFailure.unavailable,
+        MemeLibraryReadFailure.malformed => _MemeLoadFailure.malformed,
+      };
+    }
+    if (error is HostRequestException) {
+      // A 404 from any owner/meme read is a missing capability; every other
+      // host code is a transient failure, never a stale-host diagnosis.
+      return error.failure.code == FailureCode.notFound
+          ? _MemeLoadFailure.outdatedHost
+          : _MemeLoadFailure.unavailable;
+    }
+    if (error is FormatException) return _MemeLoadFailure.malformed;
+    // IOException/TimeoutException/StateError and unknown loader errors are
+    // transient; the connection copy is the honest one for them.
+    return _MemeLoadFailure.unavailable;
+  }
+
+  static String _failureTitle(_MemeLoadFailure failure) => switch (failure) {
+    _MemeLoadFailure.outdatedHost => '宿主还没有梗库接口',
+    _MemeLoadFailure.unavailable => '暂时无法读取梗库',
+    _MemeLoadFailure.malformed => '梗库响应无效',
+  };
+
+  static String _failureDetail(_MemeLoadFailure failure) => switch (failure) {
+    _MemeLoadFailure.outdatedHost => '当前宿主版本较旧，未提供梗库接口；请更新宿主后再试。',
+    _MemeLoadFailure.unavailable => '读取宿主失败，不会自动重试。请检查连接后手动重试。',
+    _MemeLoadFailure.malformed => '宿主返回的数据无法识别，未显示任何条目；不会自动重试，请稍后手动重试。',
+  };
+
   Future<void> _load() async {
     if (!_bound || !_sessionMatches || _loading) return;
     setState(() {
       _loading = true;
-      _failed = false;
+      _failure = null;
       _notice = null;
     });
     try {
@@ -161,11 +208,11 @@ class _MemeLibraryScreenState extends State<MemeLibraryScreen> {
         _proposals = List<MemeProposal>.unmodifiable(proposals);
         _loading = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || !_sessionMatches) return;
       setState(() {
         _loading = false;
-        _failed = true;
+        _failure = _classify(error);
         _items = null;
         _proposals = null;
       });
@@ -361,6 +408,7 @@ class _MemeLibraryScreenState extends State<MemeLibraryScreen> {
     final theme = Theme.of(context);
     final profiles = _profiles;
     final items = _items;
+    final failure = _failure;
     return Scaffold(
       appBar: AppBar(
         title: const Text('梗库'),
@@ -392,12 +440,12 @@ class _MemeLibraryScreenState extends State<MemeLibraryScreen> {
               title: '登录状态已变化',
               detail: '登录或锁定状态已变化，请返回设置后重新打开梗库。',
             )
-          : _failed && items == null
+          : failure != null && items == null
           ? _MemeState(
               key: const Key('meme-library-failed'),
               icon: Icons.cloud_off,
-              title: '暂时无法读取梗库',
-              detail: '读取宿主失败，不会自动重试。请检查连接后手动重试。',
+              title: _failureTitle(failure),
+              detail: _failureDetail(failure),
               action: FilledButton.icon(
                 key: const Key('meme-library-retry'),
                 onPressed: _load,

@@ -40,6 +40,16 @@ Map<String, Object?> proposalJson({String status = 'pending'}) => {
   'decidedAt': status == 'pending' ? null : '2026-12-08T01:00:00.000Z',
 };
 
+/// One typed read failure with an exact reason, without matching the private
+/// message the host may have sent.
+Matcher throwsMemeReadFailure(MemeLibraryReadFailure reason) => throwsA(
+  isA<MemeLibraryReadException>().having(
+    (error) => error.reason,
+    'reason',
+    reason,
+  ),
+);
+
 void main() {
   late HttpServer server;
   late HostConnection connection;
@@ -138,8 +148,42 @@ void main() {
         },
       ]) {
         responses.add(payload);
-        await expectLater(api.listMemes('profile'), throwsFormatException);
+        await expectLater(
+          api.listMemes('profile'),
+          throwsMemeReadFailure(MemeLibraryReadFailure.malformed),
+        );
       }
+    },
+  );
+
+  test(
+    'a host without the meme routes is reported as outdated, not down',
+    () async {
+      responses.add(404);
+      await expectLater(
+        api.listMemes('profile'),
+        throwsMemeReadFailure(MemeLibraryReadFailure.outdatedHost),
+      );
+      expect(requests.single, ('GET', path(), 'Bearer fixture-token', ''));
+    },
+  );
+
+  test(
+    'host and transport failures stay transient, never outdated',
+    () async {
+      responses.add(503);
+      await expectLater(
+        api.listMemes('profile'),
+        throwsMemeReadFailure(MemeLibraryReadFailure.unavailable),
+      );
+      // A refused connection is the network-level failure the surface must not
+      // call an outdated host either.
+      await server.close(force: true);
+      await expectLater(
+        api.listMemes('profile'),
+        throwsMemeReadFailure(MemeLibraryReadFailure.unavailable),
+      );
+      expect(requests, hasLength(1));
     },
   );
 
@@ -160,7 +204,10 @@ void main() {
       'counts': <String, int>{},
       'apiKey': 'must-not-pass',
     });
-    await expectLater(api.listMemes('profile'), throwsFormatException);
+    await expectLater(
+      api.listMemes('profile'),
+      throwsMemeReadFailure(MemeLibraryReadFailure.malformed),
+    );
     expect(requests, hasLength(3));
   });
 
