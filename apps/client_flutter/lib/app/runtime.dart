@@ -2715,6 +2715,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   bool get reduceMotion => preferences['reduceMotion'] == true;
 
+  /// Device-level: the first-launch film plays once per install, so signing
+  /// out never brings it back.
+  @override
+  bool get splashVideoSeen => preferences['splashVideoPlayed'] == true;
+  @override
+  Future<void> markSplashVideoSeen() =>
+      _applyPreference('splashVideoPlayed', true);
+
   @override
   bool get allowInsecureHttp => preferences['allowInsecureHttp'] == true;
   @override

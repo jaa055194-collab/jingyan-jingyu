@@ -41,6 +41,7 @@
 | 分享面板 | `JySlab(tone: raised)` + `JyIconTile` | 替换现在的 Container，Key 挂在最外层 |
 | 分享对话框 | `showJyDialog` | builder 照旧返回 AlertDialog；提交中的转圈换 `JyBusyIndicator(label: '正在加入草稿')` |
 | 启动中 | `JyPresenceOrb` + `JyBusyIndicator(label: '正在启动')` | 替换居中转圈；光核静态，循环只在指示器里 |
+| 首次打开 | `SplashVideoScreen`（原生 `jingyu/splash_video` 视图） | 安装后首次打开播放一次开屏影片，播完点击进入登录/注册；已播标记 `splashVideoPlayed` 存设备级偏好；影片无法播放时显示文字字标并可点击进入 |
 | 模块空页 | `StatusPanel(fill: true)` | foundation 负责；module-status-<id> 胶囊保留 |
 | 减少动效 | `JyMotionScope` | 放在 MaterialApp.builder，见第 6 节 |
 - 不用 JyStackDeck：外壳没有同类卡片。Key、tooltip、语义都留在 Material 控件本身。

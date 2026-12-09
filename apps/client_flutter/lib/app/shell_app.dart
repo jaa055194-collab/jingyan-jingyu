@@ -18,6 +18,7 @@ import 'shell_view_model.dart';
 import 'voice_media.dart';
 import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
@@ -40,8 +41,16 @@ import '../features/share/shared_text_panel.dart';
 import 'app_theme.dart';
 
 class WhaleChatApp extends StatefulWidget {
-  const WhaleChatApp({super.key, required this.model});
+  const WhaleChatApp({
+    super.key,
+    required this.model,
+    this.splashBuilder,
+  });
   final ShellViewModel model;
+
+  /// Stands in for the first-launch film in tests; the app shows the real
+  /// film when this is null.
+  final Widget Function(VoidCallback onEnter)? splashBuilder;
 
   @override
   State<WhaleChatApp> createState() => _WhaleChatAppState();
@@ -81,7 +90,13 @@ class _WhaleChatAppState extends State<WhaleChatApp> {
         // Above the Navigator, so routes, dialogs and sheets also see it.
         child: JyMotionScope(reduce: model.reduceMotion, child: child!),
       ),
-      home: !model.ready
+      // The first-launch film comes before everything else, including start-up:
+      // it plays once on the first launch and until the user taps, and it does
+      // not wait for the runtime to be ready.
+      home: !model.splashVideoSeen
+          ? (widget.splashBuilder?.call(model.markSplashVideoSeen) ??
+                SplashVideoScreen(onEnter: model.markSplashVideoSeen))
+          : !model.ready
           ? const ShellSplash()
           : model.locked
           ? UnlockScreen(model: model)
