@@ -98,10 +98,7 @@ class FakeTtsAdapter implements TtsAdapter {
       'params': params,
     });
     if (!available) {
-      return err<SpeechArtifact>(
-        FailureCode.modelUnavailable,
-        '厂商 TTS 不可用',
-      );
+      return err<SpeechArtifact>(FailureCode.modelUnavailable, '厂商 TTS 不可用');
     }
     return Ok<SpeechArtifact>(
       SpeechArtifact(
@@ -126,8 +123,7 @@ class UnavailableTtsAdapter implements TtsAdapter {
     required String voiceId,
     required String text,
     required Map<String, Object?> params,
-  }) async =>
-      err<SpeechArtifact>(FailureCode.modelUnavailable, 'TTS 适配器未配置');
+  }) async => err<SpeechArtifact>(FailureCode.modelUnavailable, 'TTS 适配器未配置');
 }
 
 /// 可控 ASR 假适配器。
@@ -181,8 +177,7 @@ class SpeechOutcome {
     Uint8List? audio,
     String mimeType = 'audio/mpeg',
     Duration duration = Duration.zero,
-  }) =>
-      SpeechOutcome._(
+  }) => SpeechOutcome._(
         text: text,
         provider: provider,
         voiceId: voiceId,
@@ -197,8 +192,7 @@ class SpeechOutcome {
     required String provider,
     required String voiceId,
     required String downgradeReason,
-  }) =>
-      SpeechOutcome._(
+  }) => SpeechOutcome._(
         text: text,
         provider: provider,
         voiceId: voiceId,
@@ -234,9 +228,7 @@ class SpeechOutcome {
 /// 一次转写结果。[degraded] 为 true 时不阻塞音频播放。
 class AsrOutcome {
   const AsrOutcome.success(Transcript this.transcript) : degraded = false;
-  const AsrOutcome.degraded()
-      : transcript = null,
-        degraded = true;
+  const AsrOutcome.degraded() : transcript = null, degraded = true;
 
   final Transcript? transcript;
   final bool degraded;
@@ -287,6 +279,40 @@ class VoiceProfileDefaults {
   final Map<String, Object?> params;
 }
 
+/// 语音厂商适配器绑定接缝：composition 解析该 AI 的 `tts`/`asr` 绑定与凭据后
+/// 注入；未注入时保持旧的音色档案 + 本机默认厂商行为。
+///
+/// 语义：绑定存在即以绑定为准（provider/model 来自绑定矩阵）；绑定缺失返回
+/// `Ok(null)` 走旧路径；解析失败返回 `Err`，语音**不跨厂商 fallback**。
+final class TtsAdapterBinding {
+  const TtsAdapterBinding({
+    required this.providerId,
+    required this.model,
+    required this.adapter,
+  });
+
+  final String providerId;
+  final String model;
+  final TtsAdapter adapter;
+}
+
+final class AsrAdapterBinding {
+  const AsrAdapterBinding({
+    required this.providerId,
+    required this.model,
+    required this.adapter,
+  });
+
+  final String providerId;
+  final String model;
+  final AsrAdapter adapter;
+}
+
+typedef TtsBindingResolver =
+    Future<Result<TtsAdapterBinding?>> Function(AiId ai);
+typedef AsrBindingResolver =
+    Future<Result<AsrAdapterBinding?>> Function(AiId ai);
+
 /// 语音网关：统一 TTS/ASR 入口 + 客户端短期票据 + 本机默认音色绑定。
 class VoiceGateway {
   VoiceGateway({
@@ -296,6 +322,8 @@ class VoiceGateway {
     Clock clock = const SystemClock(),
     Duration ticketTtl = const Duration(minutes: 5),
     this.defaultBinding,
+    this.ttsBindingResolver,
+    this.asrBindingResolver,
   })  : _profiles = profiles,
         _tts = tts,
         _asr = asr,
@@ -310,6 +338,10 @@ class VoiceGateway {
 
   /// 仅本机显式配置时提供；否则为 null（保持既有"无档案即失败"语义）。
   final VoiceProfileDefaults? defaultBinding;
+
+  /// 可选模型接入绑定接缝；null = 完全保持旧行为（测试/旧装配）。
+  final TtsBindingResolver? ttsBindingResolver;
+  final AsrBindingResolver? asrBindingResolver;
 
   final Map<String, VoiceTicket> _tickets = <String, VoiceTicket>{};
   int _ticketSeq = 0;
@@ -339,62 +371,47 @@ class VoiceGateway {
 
   /// 用某 AI 的音色档案合成一句话。
   ///
-  /// 厂商故障/限流时返回 [SpeechOutcome.textOnly]（仍为 Ok），文字照常发出，
-  /// `voice_id` 与 `provider` 保持档案原值，绝不静默换音色。
+  /// 若 composition 注入了 TTS 绑定接缝且该 AI 已绑定模型接入 Provider：
+  /// provider/model 以显式绑定为准（FR-58 用户显式选择，不是 fallback），
+  /// voice_id/params 仍来自该 AI 的固定音色档案。未绑定（`Ok(null)`）时保持
+  /// 旧行为：档案 provider/model + 本机默认适配器。
+  ///
+  /// 任何厂商故障/限流只降文字（[SpeechOutcome.textOnly]，仍为 Ok），
+  /// `voice_id` 与 `provider` 保持本次选择，绝不静默换音色或跨厂商 fallback。
   Future<Result<SpeechOutcome>> speak({
     required AiId ai,
     required String text,
   }) async {
+    final resolvedBinding = ttsBindingResolver == null
+        ? const Ok<TtsAdapterBinding?>(null)
+        : await ttsBindingResolver!(ai);
+    if (resolvedBinding case Err<TtsAdapterBinding?>(:final failure)) {
+      // 绑定存在但 Provider 停用/不可用：不跨厂商 fallback。
+      return Err<SpeechOutcome>(failure);
+    }
+    final binding = resolvedBinding.valueOrNull;
     final profileResult = await _profileFor(ai);
     if (profileResult.isErr) {
       final failure = profileResult.failureOrNull!;
+      if (binding != null && failure.code == FailureCode.notFound) {
+        // 有绑定但没有音色档案：没有可用的固定 voice_id，不凭空发明。
+        return err<SpeechOutcome>(FailureCode.modelUnavailable, '音色未配置');
+      }
       return err<SpeechOutcome>(failure.code, failure.message);
     }
     final profile = profileResult.value;
     if (text.trim().isEmpty) {
       return err<SpeechOutcome>(FailureCode.invalidArgument, 'text 不能为空');
     }
-    try {
-      final synthesized = await _tts.synthesize(
-        provider: profile.provider,
-        model: profile.model,
+    return _synthesize(
+      adapter: binding?.adapter ?? _tts,
+      provider: binding?.providerId ?? profile.provider,
+      model: binding?.model ?? profile.model,
         voiceId: profile.voiceId,
-        text: text,
         params: profile.params,
-      );
-      if (synthesized.isErr) {
-        return Ok<SpeechOutcome>(
-          SpeechOutcome.textOnly(
-            text: text,
-            provider: profile.provider,
-            voiceId: profile.voiceId,
-            downgradeReason: synthesized.failureOrNull!.code.name,
-          ),
-        );
-      }
-      return Ok<SpeechOutcome>(
-        SpeechOutcome.spoken(
           text: text,
-          provider: profile.provider,
-          voiceId: profile.voiceId,
-          audioRef: synthesized.value.ref,
-          audio: synthesized.value.audio,
-          mimeType: synthesized.value.mimeType,
-          duration: synthesized.value.duration,
-        ),
-      );
-    } catch (_) {
-      // 适配器抛错也按降级处理：只降文字，不换音色。
-      return Ok<SpeechOutcome>(
-        SpeechOutcome.textOnly(
-          text: text,
-          provider: profile.provider,
-          voiceId: profile.voiceId,
-          downgradeReason: FailureCode.modelUnavailable.name,
-        ),
       );
     }
-  }
 
   /// 用调用方显式给定的档案合成（工作台 A/B 预览用）。
   ///
@@ -408,20 +425,39 @@ class VoiceGateway {
     if (text.trim().isEmpty) {
       return err<SpeechOutcome>(FailureCode.invalidArgument, 'text 不能为空');
     }
-    try {
-      final synthesized = await _tts.synthesize(
+    return _synthesize(
+      adapter: _tts,
         provider: profile.provider,
         model: profile.model,
         voiceId: profile.voiceId,
-        text: text,
         params: profile.params,
+      text: text,
+    );
+  }
+
+  /// 合成 + 失败降级的唯一实现，保证两条路径语义一致。
+  Future<Result<SpeechOutcome>> _synthesize({
+    required TtsAdapter adapter,
+    required String provider,
+    required String model,
+    required String voiceId,
+    required Map<String, Object?> params,
+    required String text,
+  }) async {
+    try {
+      final synthesized = await adapter.synthesize(
+        provider: provider,
+        model: model,
+        voiceId: voiceId,
+        text: text,
+        params: params,
       );
       if (synthesized.isErr) {
         return Ok<SpeechOutcome>(
           SpeechOutcome.textOnly(
             text: text,
-            provider: profile.provider,
-            voiceId: profile.voiceId,
+            provider: provider,
+            voiceId: voiceId,
             downgradeReason: synthesized.failureOrNull!.code.name,
           ),
         );
@@ -429,8 +465,8 @@ class VoiceGateway {
       return Ok<SpeechOutcome>(
         SpeechOutcome.spoken(
           text: text,
-          provider: profile.provider,
-          voiceId: profile.voiceId,
+          provider: provider,
+          voiceId: voiceId,
           audioRef: synthesized.value.ref,
           audio: synthesized.value.audio,
           mimeType: synthesized.value.mimeType,
@@ -438,11 +474,12 @@ class VoiceGateway {
         ),
       );
     } catch (_) {
+      // 适配器抛错也按降级处理：只降文字，不换音色。
       return Ok<SpeechOutcome>(
         SpeechOutcome.textOnly(
           text: text,
-          provider: profile.provider,
-          voiceId: profile.voiceId,
+          provider: provider,
+          voiceId: voiceId,
           downgradeReason: FailureCode.modelUnavailable.name,
         ),
       );
@@ -450,15 +487,40 @@ class VoiceGateway {
   }
 
   /// 转写一段音频。转写失败不阻塞通话/播放，返回降级结果（仍为 Ok）。
+  ///
+  /// 若注入了 ASR 绑定接缝且该 AI 已绑定 Provider：使用绑定的适配器；
+  /// `Ok(null)` 时保持默认（本机厂商）适配器；解析失败只降级，不跨厂商 fallback。
   Future<Result<AsrOutcome>> transcribe({
     required AiId ai,
     required List<int> audio,
-  }) => transcribeAudio(audio: audio);
+  }) async {
+    final resolver = asrBindingResolver;
+    if (resolver == null) return transcribeAudio(audio: audio);
+    final Result<AsrAdapterBinding?> resolved;
+    try {
+      resolved = await resolver(ai);
+    } catch (_) {
+      return const Ok<AsrOutcome>(AsrOutcome.degraded());
+    }
+    if (resolved.isErr) {
+      // 绑定存在但解析失败（Provider 停用/配置损坏）：只降级，不换厂商。
+      return const Ok<AsrOutcome>(AsrOutcome.degraded());
+    }
+    final binding = resolved.valueOrNull;
+    if (binding == null) return transcribeAudio(audio: audio);
+    return _transcribeWith(adapter: binding.adapter, audio: audio);
+  }
 
   /// 不绑定具体 AI 的音色无关转写（音色只影响 TTS；ASR 用本机厂商配置）。
-  Future<Result<AsrOutcome>> transcribeAudio({required List<int> audio}) async {
+  Future<Result<AsrOutcome>> transcribeAudio({required List<int> audio}) =>
+      _transcribeWith(adapter: _asr, audio: audio);
+
+  Future<Result<AsrOutcome>> _transcribeWith({
+    required AsrAdapter adapter,
+    required List<int> audio,
+  }) async {
     try {
-      final result = await _asr.transcribe(audio: audio);
+      final result = await adapter.transcribe(audio: audio);
       if (result.isErr) {
         return Ok<AsrOutcome>(const AsrOutcome.degraded());
       }

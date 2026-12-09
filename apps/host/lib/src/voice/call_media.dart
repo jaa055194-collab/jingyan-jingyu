@@ -529,7 +529,10 @@ class CallMediaService implements VoiceSessionHandler {
       runtime,
       encodeVoiceControlFrame(
         type: VoiceHostFrameType.interrupted,
-        payload: <String, Object?>{'seq': seq, 'marker': callInterruptionMarker},
+        payload: <String, Object?>{
+          'seq': seq,
+          'marker': callInterruptionMarker,
+        },
       ),
     );
   }
@@ -605,10 +608,10 @@ class CallMediaService implements VoiceSessionHandler {
       await _sendError(runtime, FailureCode.invalidArgument.name);
       return;
     }
-    // 1) ASR：失败只提示不可用并继续会话。
+    // 1) ASR：失败只提示不可用并继续会话。优先使用该 AI 的 asr 绑定。
     Result<AsrOutcome> asr;
     try {
-      asr = await _voice.transcribeAudio(audio: bytes);
+      asr = await _voice.transcribe(ai: runtime.ai, audio: bytes);
     } catch (_) {
       asr = const Ok<AsrOutcome>(AsrOutcome.degraded());
     }
@@ -820,7 +823,16 @@ class CallMediaService implements VoiceSessionHandler {
     }
     Result<VisionDescription> described;
     try {
-      described = await vision.describe(imageBytes: bytes, mime: mime);
+      // 有模型接入绑定的真实实现走上下文端口（owner/AI 来自本通话会话）；
+      // 既有实现/假实现继续走无上下文 `describe`，零改动。
+      described = vision is ContextualVisionUnderstanding
+          ? await vision.describeFor(
+              ownerAccountId: AccountId.parse(runtime.principal.accountId),
+              ai: runtime.ai,
+              imageBytes: bytes,
+              mime: mime,
+            )
+          : await vision.describe(imageBytes: bytes, mime: mime);
     } catch (_) {
       described = err<VisionDescription>(
         FailureCode.modelUnavailable,

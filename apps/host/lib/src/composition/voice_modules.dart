@@ -9,13 +9,13 @@ import '../voice/doubao_tts_adapter.dart';
 import '../voice/doubao_voice_config.dart';
 import '../voice/sqlite_calls.dart';
 import '../voice/sqlite_voice_profiles.dart';
-import '../voice/vision_understanding.dart';
 import '../voice/voice_gateway.dart';
 import '../voice/voice_module.dart';
 import '../voice/voice_ownership.dart';
 import '../voice/voice_rooms.dart';
 import '../voice/voice_sessions_module.dart';
 import 'composition_inputs.dart';
+import 'media_ports.dart';
 
 typedef VoiceVendorComposition = ({
   TtsAdapter? tts,
@@ -83,6 +83,20 @@ VoiceComposition composeVoice(VoiceInputs inputs) {
     asr: inputs.vendor.asr ?? const UnavailableAsrAdapter(),
     clock: clock,
     defaultBinding: inputs.vendor.defaultVoice,
+    // 模型接入页写入的 per-AI tts/asr 绑定：有绑定即走 Provider 真适配器；
+    // 未绑定保持本机厂商/音色档案旧路径；失败不跨厂商 fallback。
+    ttsBindingResolver: ttsBindingResolverFor(
+      database: storage.database,
+      cipher: storage.cipher,
+      urlGuard: storage.urlGuard,
+      clock: clock,
+    ),
+    asrBindingResolver: asrBindingResolverFor(
+      database: storage.database,
+      cipher: storage.cipher,
+      urlGuard: storage.urlGuard,
+      clock: clock,
+    ),
   );
   final voiceCalls = SqliteCallService(
     database: storage.database,
@@ -105,7 +119,13 @@ VoiceComposition composeVoice(VoiceInputs inputs) {
     messages: inputs.messages,
     cipher: storage.cipher,
     brain: callBrain,
-    vision: buildVisionUnderstanding(),
+    // 视觉理解：真实消费者是通话 `call.vision`；绑定/凭据/URL 防护在请求时解析。
+    vision: visionUnderstandingFor(
+      database: storage.database,
+      cipher: storage.cipher,
+      urlGuard: storage.urlGuard,
+      clock: clock,
+    ),
   );
   Future<String?> voiceRoomDisplayName(String accountId) async {
     final rows = await storage.database.query(

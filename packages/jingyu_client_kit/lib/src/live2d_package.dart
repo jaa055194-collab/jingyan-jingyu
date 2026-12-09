@@ -64,7 +64,9 @@ Live2DPreviewBundle prepareLive2DPreview(
     bytes, limits: limits, preview: output, maxPreviewBytes: maxPreviewBytes,
   );
   if (!result.ok) {
-    throw FormatException('Live2D preview rejected: ${result.issues.first.code.name}');
+    final issue = result.issues.first;
+    throw FormatException(
+        'Live2D preview rejected: ${issue.code.name}: ${issue.message}');
   }
   return Live2DPreviewBundle._(output, result.groups, result.warnings);
 }
@@ -525,6 +527,32 @@ List<Live2DModelGroup> _readGroups(Object? raw) {
   return List.unmodifiable(groups);
 }
 
+/// Why a package has no manifest: a foreign model format (MMD) is a different
+/// problem than a Live2D package that lost its manifest, so the message names
+/// what the entry extensions show. Only sanitized entry names are read, never
+/// file content; the issue code stays [Live2DPackageIssueCode.missingModel3].
+String _missingModel3Message(Iterable<String> names) {
+  const base = 'no *.model3.json manifest found';
+  final extensions = <String>{};
+  for (final name in names) {
+    final dot = name.lastIndexOf('.');
+    if (dot >= 0) extensions.add(name.substring(dot + 1).toLowerCase());
+  }
+  if (extensions.contains('moc3')) {
+    return '$base; found .moc3 without a manifest: '
+        'incomplete or corrupted Live2D package';
+  }
+  final mmd = [
+    for (final ext in const ['pmx', 'pmd', 'vmd'])
+      if (extensions.contains(ext)) '.$ext',
+  ];
+  if (mmd.isNotEmpty) {
+    return '$base; found MMD (MikuMikuDance) files (${mmd.join(', ')}): '
+        'not a Live2D model package';
+  }
+  return base;
+}
+
 /// Validate a local Live2D package. Pure function: deterministic for one input.
 Live2DPackageValidation validateLive2DPackage(
   Uint8List bytes, {
@@ -705,8 +733,8 @@ Live2DPackageValidation _validateLive2DPackage(
       .toList()
     ..sort();
   if (model3Paths.isEmpty) {
-    issues.add(const Live2DPackageIssue(Live2DPackageIssueCode.missingModel3,
-        'no *.model3.json manifest found'));
+    issues.add(Live2DPackageIssue(Live2DPackageIssueCode.missingModel3,
+        _missingModel3Message(entries.keys)));
     return fail();
   }
   if (model3Paths.length > 1) {

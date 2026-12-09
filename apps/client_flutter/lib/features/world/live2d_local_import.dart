@@ -76,8 +76,8 @@ Future<Live2DImportSession?> openLocalLive2DZip({
       throw const Live2DImportFailure('模型包不能超过 160 MiB。');
     }
     throw const Live2DImportFailure('无法打开系统文件选择器。');
-  } on FormatException {
-    throw const Live2DImportFailure('模型包格式有误，或超出本机预览限制。');
+  } on FormatException catch (error) {
+    throw Live2DImportFailure(_formatFailureMessage(error.message));
   } finally {
     final input = temporaryZip;
     try {
@@ -91,13 +91,35 @@ Future<Live2DImportSession?> openLocalLive2DZip({
   }
 }
 
+/// A preflight rejection names its issue code, and a missingModel3 diagnosis
+/// says whether the entries look like a foreign format (MMD) or a Live2D
+/// package that lost its manifest. Keep those apart from other format and
+/// limit failures so the user knows what to change. The kit's diagnosis text
+/// is pinned by tests on both sides (live2d_package_test.dart and
+/// live2d_local_import_format_test.dart).
+String _formatFailureMessage(String message) {
+  if (message.startsWith('Live2D preview rejected: missingModel3')) {
+    if (message.contains('MMD (MikuMikuDance)')) {
+      return '这不是 Live2D 模型包：检测到 MMD（MikuMikuDance）模型文件。'
+          '请改用包含 *.model3.json 与 .moc3 的 Live2D 模型包；'
+          '本应用不支持 MMD，也不会转换格式。';
+    }
+    if (message.contains('.moc3')) {
+      return 'Live2D 模型包不完整或已损坏：找到 .moc3，但缺少 *.model3.json 清单。'
+          '请重新导出或更换模型包。';
+    }
+    return '这不是 Live2D 模型包：未找到 *.model3.json 清单。'
+        '请选用 Live2D 导出的完整模型包。';
+  }
+  return '模型包格式有误，或超出本机预览限制。';
+}
+
 /// Prepares and stages the ZIP at [path] in a worker isolate, and returns
 /// the stage with the model3 groups that feed the mapping suggestions.
 Future<(Live2DPreviewStage, List<Live2DModelGroup>)> _prepareAndStage(
   String path,
   String directory,
-) =>
-    Isolate.run(() async {
+) => Isolate.run(() async {
       final file = File(path);
       if (await file.length() > _maxArchiveBytes) {
         throw const Live2DImportFailure('模型包不能超过 160 MiB。');

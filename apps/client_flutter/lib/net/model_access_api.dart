@@ -8,9 +8,11 @@ import 'model_diagnostics_api.dart';
 import 'own_ai_api.dart';
 import 'wire_shape.dart';
 
-/// Capabilities the host understands. Only chat, chatFast and imageGen have a
-/// real consumer in this client build; the rest must be rendered as unavailable
-/// rather than as working settings.
+/// Capabilities the host understands. All seven have real host consumers in
+/// this build: chat/chatFast/imageGen as before; vision feeds the call visual
+/// path, tts/asr feed the voice gateway (calls, read-aloud, voice rooms), and
+/// embedding feeds owner semantic-memory ranking. Bindings are therefore
+/// editable; unconfigured/disabled states are rendered honestly, never faked.
 enum ModelCapability {
   chat,
   chatFast,
@@ -32,8 +34,7 @@ enum ModelCapability {
     embedding => '嵌入',
   };
 
-  bool get connectedHere =>
-      this == chat || this == chatFast || this == imageGen;
+  bool get connectedHere => true;
 
   static ModelCapability? tryParse(Object? value) {
     if (value is! String) return null;

@@ -41,10 +41,10 @@ enum ModelAccessTab {
   };
 }
 
-/// FR-57/58 model access page. It is intentionally honest about the host
-/// surface it actually has: chat, chat.fast and image generation have consumers;
-/// vision, TTS, ASR and embedding are displayed as not wired and offer no
-/// controls that would imply otherwise.
+/// FR-57/58 model access page. Every capability now has a real host consumer
+/// (chat/chatFast/imageGen, call vision, voice TTS/ASR, semantic-memory
+/// embedding), so all tabs expose account defaults and per-AI bindings.
+/// Unconfigured or disabled providers are shown honestly, never as working.
 class ModelAccessScreen extends StatefulWidget {
   const ModelAccessScreen({
     super.key,
@@ -125,8 +125,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
       } catch (error) {
         defaults = const {};
         final reason = _friendly(error).replaceFirst(RegExp(r'。$'), '');
-        defaultsProblem =
-            '账号默认模型暂不可读：$reason；每个 AI 的显式绑定仍可单独配置。';
+        defaultsProblem = '账号默认模型暂不可读：$reason；每个 AI 的显式绑定仍可单独配置。';
       }
       final profiles = await api.loadAiProfiles();
       final catalogs = <String, ProviderCatalog>{};
@@ -546,30 +545,32 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
   Widget _tabContent() => switch (_tab) {
     ModelAccessTab.overview => _overview(),
     ModelAccessTab.text => _textTab(),
-    ModelAccessTab.vision => _unconnectedTab(
+    ModelAccessTab.vision => _capabilityTab(
       ModelCapability.vision,
-      '视觉理解',
-      '宿主尚未把视觉请求接入聊天、图片解读或文件识别。Provider 可以声明视觉能力，'
-          '但当前版本没有消费者，因此不会保存绑定或显示“可用”。',
+      icon: Icons.visibility_outlined,
+      detail:
+          '通话“让她看”的画面理解读取此绑定：未绑定或厂商失败时通话保持纯语音，'
+          '并如实标注画面不可用；描述只作本轮临时上下文，不落历史。',
     ),
     ModelAccessTab.image => _imageTab(),
-    ModelAccessTab.tts => _unconnectedTab(
+    ModelAccessTab.tts => _capabilityTab(
       ModelCapability.tts,
-      '语音合成',
-      '宿主当前的语音能力来自独立的音色工作台与语音供应商，不读取模型接入页的 TTS 绑定。'
-          '为避免假装生效，本页不提供 TTS 绑定写入。',
+      icon: Icons.record_voice_over_outlined,
+      detail:
+          '语音合成（通话、朗读、语音房点名）读取此绑定的 Provider 与模型；'
+          '固定音色与参数仍在音色工作台管理。厂商失败只降文字，不跨厂商 fallback。',
     ),
-    ModelAccessTab.asr => _unconnectedTab(
+    ModelAccessTab.asr => _capabilityTab(
       ModelCapability.asr,
-      '语音识别',
-      '宿主当前的语音转写来自独立的语音模块，不读取模型接入页的 ASR 绑定。'
-          '本页不提供 ASR 绑定写入。',
+      icon: Icons.hearing_outlined,
+      detail: '通话语音转写读取此绑定；未绑定时沿用本机语音厂商配置。',
     ),
-    ModelAccessTab.embedding => _unconnectedTab(
+    ModelAccessTab.embedding => _capabilityTab(
       ModelCapability.embedding,
-      '嵌入',
-      '梗库检索与记忆向量尚未接入通用 embedding 绑定。'
-          '本页不提供嵌入绑定写入，避免把未接线能力展示成可用。',
+      icon: Icons.hub_outlined,
+      detail:
+          '记忆语义检索读取此绑定（需在 AI 设置开启语义记忆）；'
+          '未绑定或失败时回退内置本地排序，再不行保持最新优先。',
     ),
     ModelAccessTab.matrix => _matrix(),
   };
@@ -610,8 +611,8 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
             const SizedBox(height: JySpace.sm),
             Text(
               '${_providers.length} 个 Provider（$enabled 个启用）· '
-              '${_profiles.length} 个 AI。文本与生图已接入宿主调用；'
-              '视觉、语音和嵌入当前只显示诚实未接入状态。',
+              '${_profiles.length} 个 AI。文本、生图、视觉、语音与嵌入均已接入宿主调用；'
+              '未配置或 Provider 停用会如实标注，不伪造连接。',
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: JyPalette.of(context).text2),
             ),
@@ -957,12 +958,11 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  capability == ModelCapability.chatFast
-                      ? 'S1 快速分类（chat.fast）'
-                      : 'S2 主对话（chat）',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+                Text(switch (capability) {
+                  ModelCapability.chat => 'S2 主对话（chat）',
+                  ModelCapability.chatFast => 'S1 快速分类（chat.fast）',
+                  _ => capability.label,
+                }, style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: 2),
                 Text(
                   value == null
@@ -1191,31 +1191,26 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
     );
   }
 
-  Widget _unconnectedTab(
-    ModelCapability capability,
-    String title,
-    String detail,
-  ) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        JySpace.pageNarrow,
-        JySpace.lg,
-        JySpace.pageNarrow,
-        JySpace.xl,
+  Widget _capabilityTab(
+    ModelCapability capability, {
+    required IconData icon,
+    required String detail,
+  }) {
+    return _pageBody([
+      _SectionIntro(
+        icon: icon,
+        title: '${capability.label}（已接入）',
+        detail: detail,
       ),
-      child: StatusPanel(
-        key: Key('capability-unavailable-${capability.wire}'),
-        icon: Icons.link_off,
-        title: '$title · 当前版本未接入',
-        detail:
-            '$detail\n\n因此本页不会保存绑定，也不会显示虚假的连接或用量。'
-            '如果 Provider 声明了该能力，它只作为目录信息展示。',
-        action: TextButton(
-          onPressed: () => setState(() => _tab = ModelAccessTab.overview),
-          child: const Text('返回概览'),
-        ),
-      ),
-    );
+      const JySectionHeader(title: '账号默认'),
+      if (_defaultsProblem case final problem?) _HonestNote(text: problem),
+      _defaultRow(capability),
+      JySectionHeader(title: '每个 AI 的${capability.label}绑定'),
+      if (_profiles.isEmpty)
+        const _HonestNote(text: '没有可配置的 AI：已停用的 AI 不在此显示。')
+      else
+        for (final profile in _profiles) _bindingList(profile, [capability]),
+    ]);
   }
 
   Widget _matrix() {
@@ -1224,8 +1219,8 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
         icon: Icons.grid_on_outlined,
         title: 'AI × 能力矩阵',
         detail:
-            '行是 AI，列是能力。只有文本、快速分类和生图可以写入；'
-            '其余能力显示“未接入”，不会给出可点击的假配置。',
+            '行是 AI，列是能力。七类能力都有宿主消费者，均可写入；'
+            '未配置显示“未配置”，Provider 停用显示“模型不可用”，不伪造连接。',
       ),
       const JySectionHeader(title: '账号默认'),
       if (_defaultsProblem case final problem?) _HonestNote(text: problem),
@@ -1235,11 +1230,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
           spacing: JySpace.sm,
           runSpacing: JySpace.sm,
           children: [
-            for (final capability in const [
-              ModelCapability.chat,
-              ModelCapability.chatFast,
-              ModelCapability.imageGen,
-            ])
+            for (final capability in ModelCapability.values)
               _MatrixCell(
                 key: Key('matrix-account-default-${capability.wire}'),
                 capability: capability,
@@ -1249,18 +1240,6 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
                           '${_defaults[capability]!.model}',
                 connected: true,
                 onTap: () => _editDefault(capability),
-              ),
-            for (final capability in const [
-              ModelCapability.vision,
-              ModelCapability.tts,
-              ModelCapability.asr,
-              ModelCapability.embedding,
-            ])
-              _MatrixCell(
-                key: Key('matrix-account-default-${capability.wire}'),
-                capability: capability,
-                value: '未接入',
-                connected: false,
               ),
           ],
         ),
@@ -1328,7 +1307,6 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
       _defaults[capability]?.providerId;
 
   String _matrixValue(AiProfileTarget profile, ModelCapability capability) {
-    if (!capability.connectedHere) return '未接入';
     final provider = _matrixProvider(profile, capability);
     if (provider == null) return '未配置';
     final explicit = _profileData[profile.profileId]?.bindings[capability];

@@ -207,6 +207,105 @@ void main() {
     expect(await f.rank(source.messageId, throwRanking: true), isNull);
   });
 
+  test('contextual ranker receives owner/AI/query/candidates', () async {
+    await f.enable();
+    await f.consent();
+    final source = await f.accept('q-context', '你还记得我喜欢什么花吗');
+    await f.addMemory('m-flower', '记住我喜欢桂花', tier: 't0', status: 'active');
+    await f.addMemory('m-cat', '记住我的猫叫年糕', tier: 't0', status: 'active', at: 1);
+
+    final calls =
+        <({String owner, AiId ai, String query, List<String> candidates})>[];
+    final contextual = OwnerSemanticMemory(
+      database: f.db,
+      cipher: f.cipher,
+      clock: f.clock,
+      contextualRanker: (owner, ai, query, candidates) async {
+        calls.add((
+          owner: owner,
+          ai: ai,
+          query: query,
+          candidates: List<String>.of(candidates),
+        ));
+        // 反转候选，证明结果确实来自上下文排序器。
+        return [for (var i = candidates.length - 1; i >= 0; i--) i];
+      },
+    );
+    final result = await contextual.rank(
+      owner: _owner,
+      ai: AiId.parse(_profile),
+      sourceMessageId: source.messageId,
+    );
+    expect(result, isNotNull);
+    // 候选按最新优先进入（m-cat 较新）；上下文排序器反转后桂花在前。
+    expect(result!.entries, ['记住我喜欢桂花', '记住我的猫叫年糕']);
+    final call = calls.single;
+    expect(call.owner, _owner);
+    expect(call.ai, AiId.parse(_profile));
+    expect(call.query, '你还记得我喜欢什么花吗');
+    expect(call.candidates, ['记住我的猫叫年糕', '记住我喜欢桂花']);
+  });
+
+  test(
+    'contextual ranker precedes the legacy ranker; absent keeps legacy',
+    () async {
+      await f.enable();
+      await f.consent();
+      final source = await f.accept('q-precedence', '你还记得我喜欢什么花吗');
+      await f.addMemory('m-flower', '记住我喜欢桂花', tier: 't0', status: 'active');
+      await f.addMemory(
+        'm-cat',
+        '记住我的猫叫年糕',
+        tier: 't0',
+        status: 'active',
+        at: 1,
+      );
+
+      // 既有 ranker（_rank）把“桂花”放第一；contextual 故意保持最新优先，必须生效。
+      final contextual = OwnerSemanticMemory(
+        database: f.db,
+        cipher: f.cipher,
+        clock: f.clock,
+        ranker: _rank,
+        contextualRanker: (owner, ai, query, candidates) async => [
+          for (var i = 0; i < candidates.length; i++) i,
+        ],
+      );
+      final result = await contextual.rank(
+        owner: _owner,
+        ai: AiId.parse(_profile),
+        sourceMessageId: source.messageId,
+      );
+      expect(result!.entries, ['记住我的猫叫年糕', '记住我喜欢桂花']);
+
+      // 不提供 contextualRanker 时，旧 ranker 行为完全不变（桂花优先）。
+      final legacy = await f.rank(source.messageId);
+      expect(legacy!.entries, ['记住我喜欢桂花', '记住我的猫叫年糕']);
+    },
+  );
+
+  test('contextual ranker failure keeps the latest-first fallback', () async {
+    await f.enable();
+    await f.consent();
+    final source = await f.accept('q-context-fail', '你还记得我喜欢什么花吗');
+    await f.addMemory('m-flower', '记住我喜欢桂花', tier: 't0', status: 'active');
+    await f.addMemory('m-cat', '记住我的猫叫年糕', tier: 't0', status: 'active', at: 1);
+    final failing = OwnerSemanticMemory(
+      database: f.db,
+      cipher: f.cipher,
+      clock: f.clock,
+      contextualRanker: (owner, ai, query, candidates) async {
+        throw StateError('embedding unavailable');
+      },
+    );
+    final result = await failing.rank(
+      owner: _owner,
+      ai: AiId.parse(_profile),
+      sourceMessageId: source.messageId,
+    );
+    expect(result, isNull);
+  });
+
   test(
     'module maps anonymous, non-owner, strict and conflict statuses',
     () async {
