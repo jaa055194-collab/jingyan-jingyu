@@ -54,6 +54,7 @@ Future<void> _tap(WidgetTester tester, String id) async {
 Future<void> _pump(
   WidgetTester tester, {
   String? initialJson,
+  Future<String?> Function()? load,
   Future<void> Function(String json)? save,
 }) async {
   await tester.pumpWidget(
@@ -61,7 +62,8 @@ Future<void> _pump(
       home: Scaffold(
         body: SingleChildScrollView(
           child: PersonaV2Card(
-            initialJson: initialJson ?? v2OnlyJson(),
+            initialJson: initialJson ?? (load == null ? v2OnlyJson() : null),
+            load: load,
             save: save,
             aiLabel: '示例 A',
           ),
@@ -174,5 +176,37 @@ void main() {
     await _tap(tester, 'persona-v2-save');
     await _tap(tester, 'persona-v2-confirm');
     expect(find.textContaining('示例对话需 5–20 段'), findsOneWidget);
+  });
+
+  testWidgets('host card with multi-line legacy values loads, not fails', (
+    tester,
+  ) async {
+    // The host accepts line breaks in layer values; the card must read such a
+    // stored persona instead of reporting "读取失败".
+    final hostCard = jsonEncode({
+      'p0': {'name': '米粒'},
+      'p1': {'style': '短句'},
+      'p2': {'mood': '今天有点累\n想早点睡'},
+      'v2': v2Json(),
+    });
+    await _pump(tester, load: () async => hostCard);
+    expect(find.byKey(const Key('persona-v2-error')), findsNothing);
+    expect(find.textContaining('已读取人格卡'), findsOneWidget);
+    expect(find.textContaining('旧版三层 P0 1 项'), findsWidgets);
+    expect(find.byKey(const Key('persona-v2-sample-0-user')), findsOneWidget);
+
+    await _tap(tester, 'persona-v2-json');
+    expect(
+      tester.widget<TextField>(_key('persona-v2-json-input')).controller!.text,
+      contains('想早点睡'),
+    );
+  });
+
+  testWidgets('host read failure still shows the honest error', (tester) async {
+    await _pump(tester, load: () async => throw StateError('offline'));
+    expect(
+      find.textContaining('人格卡读取失败或响应无法验证'),
+      findsOneWidget,
+    );
   });
 }

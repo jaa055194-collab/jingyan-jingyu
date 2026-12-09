@@ -443,13 +443,10 @@ void main() {
       await observer.onAccepted(source);
 
       final synced = await sync();
-      expect(synced, hasLength(3));
+      // The prediction pass and the S2 answer produce exactly one AI message;
+      // no standalone S1 padding line is stored any more.
+      expect(synced, hasLength(2));
       expect(synced[1]['body'], {
-        'text': OwnerReplyLiveness.paddingText,
-        'source': 's1',
-        'activityRefs': [],
-      });
-      expect(synced[2]['body'], {
         'text': _answer,
         'source': 's2',
         'activityRefs': [],
@@ -458,7 +455,7 @@ void main() {
 
       final completed = (await attempt(source))!;
       expect(completed.status, OwnerReplyAttemptStatus.completed);
-      expect(completed.replyId, synced[2]['messageId']);
+      expect(completed.replyId, synced[1]['messageId']);
       final ledger = await db.query('SELECT * FROM usage_ledger');
       expect(ledger, hasLength(2));
       expect(

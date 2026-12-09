@@ -118,14 +118,13 @@ Future<void> _verifyListener({required bool live}) async {
     );
     final synced = await listener.call('GET', syncPath);
     final messages = synced['messages']! as List;
-    // Stage one liveness adds one neutral S1 padding line before the S2 call.
+    // The owner's message and exactly one S2 reply: no standalone filler line.
     expect(
       messages.length,
-      3,
-      reason: 'owner message, S1 padding line and one S2 reply',
+      2,
+      reason: 'owner message and one S2 reply',
     );
     final source = (messages.first as Map).cast<String, Object?>();
-    final padding = (messages[1] as Map).cast<String, Object?>();
     final assistant = (messages.last as Map).cast<String, Object?>();
     expect(
       source['messageId'] == sourceId &&
@@ -134,20 +133,7 @@ Future<void> _verifyListener({required bool live}) async {
       isTrue,
     );
     expect(
-      padding['senderId'] == _aiAccount && padding['seq'] == 2,
-      isTrue,
-    );
-    expect(
-      padding['body'],
-      {
-        'text': OwnerReplyLiveness.paddingText,
-        'source': 's1',
-        'activityRefs': <String>[],
-      },
-      reason: 'padding is a neutral canned S1 reaction, not model output',
-    );
-    expect(
-      assistant['senderId'] == _aiAccount && assistant['seq'] == 3,
+      assistant['senderId'] == _aiAccount && assistant['seq'] == 2,
       isTrue,
     );
     expect(

@@ -85,6 +85,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
   String? _error;
   List<ModelProviderView> _providers = const [];
   Map<ModelCapability, AccountDefaultBinding> _defaults = const {};
+  String? _defaultsProblem;
   List<AiProfileTarget> _profiles = const [];
   Map<String, _ProfileData> _profileData = const {};
   Map<String, ProviderCatalog> _catalogs = const {};
@@ -115,7 +116,18 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
     });
     try {
       final providers = await api.loadProviders();
-      final defaults = await api.loadAccountDefaults();
+      // One unreadable section must not hide the whole page: account defaults
+      // are optional inheritance, while per-AI bindings stay configurable.
+      Map<ModelCapability, AccountDefaultBinding> defaults;
+      String? defaultsProblem;
+      try {
+        defaults = await api.loadAccountDefaults();
+      } catch (error) {
+        defaults = const {};
+        final reason = _friendly(error).replaceFirst(RegExp(r'。$'), '');
+        defaultsProblem =
+            '账号默认模型暂不可读：$reason；每个 AI 的显式绑定仍可单独配置。';
+      }
       final profiles = await api.loadAiProfiles();
       final catalogs = <String, ProviderCatalog>{};
       final catalogProblems = <String, String>{};
@@ -160,6 +172,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
       setState(() {
         _providers = providers;
         _defaults = defaults;
+        _defaultsProblem = defaultsProblem;
         _profiles = profiles;
         _catalogs = catalogs;
         _catalogProblems = catalogProblems;
@@ -625,7 +638,11 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
         ],
       const JySectionHeader(title: '预算与用量'),
       if (_profiles.isEmpty)
-        const _HonestNote(text: '尚未创建 AI。创建后可在这里看到按 AI、能力和预算层的今日用量。')
+        const _HonestNote(
+          text:
+              '没有可配置的 AI：已停用的 AI 不在此显示。'
+              '创建后可在这里看到按 AI、能力和预算层的今日用量。',
+        )
       else
         for (final profile in _profiles) _usageCard(profile),
       const SizedBox(height: JySpace.sm),
@@ -908,6 +925,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
             'fallback 只在主 Provider 于请求发出前不可用时切换，不自动改绑。',
       ),
       const JySectionHeader(title: '账号默认'),
+      if (_defaultsProblem case final problem?) _HonestNote(text: problem),
       for (final capability in const [
         ModelCapability.chat,
         ModelCapability.chatFast,
@@ -915,7 +933,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
         _defaultRow(capability),
       const JySectionHeader(title: '每个 AI 的文本绑定'),
       if (_profiles.isEmpty)
-        const _HonestNote(text: '尚未创建 AI。')
+        const _HonestNote(text: '没有可配置的 AI：已停用的 AI 不在此显示。')
       else
         for (final profile in _profiles) ...[
           _bindingList(profile, [ModelCapability.chat]),
@@ -1119,10 +1137,11 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
             '仍由现有生图设置管理；未绑定或未开启时工具保持不可见。',
       ),
       const JySectionHeader(title: '账号默认'),
+      if (_defaultsProblem case final problem?) _HonestNote(text: problem),
       _defaultRow(ModelCapability.imageGen),
       const JySectionHeader(title: '每个 AI 的生图绑定'),
       if (_profiles.isEmpty)
-        const _HonestNote(text: '尚未创建 AI。')
+        const _HonestNote(text: '没有可配置的 AI：已停用的 AI 不在此显示。')
       else
         for (final profile in _profiles)
           JySlab(
@@ -1209,6 +1228,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
             '其余能力显示“未接入”，不会给出可点击的假配置。',
       ),
       const JySectionHeader(title: '账号默认'),
+      if (_defaultsProblem case final problem?) _HonestNote(text: problem),
       JySlab(
         tone: JyTone.raised,
         child: Wrap(
@@ -1247,7 +1267,7 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
       ),
       const JySectionHeader(title: '每个 AI'),
       if (_profiles.isEmpty)
-        const _HonestNote(text: '尚未创建 AI。')
+        const _HonestNote(text: '没有可配置的 AI：已停用的 AI 不在此显示。')
       else
         for (final profile in _profiles) ...[
           JySlab(

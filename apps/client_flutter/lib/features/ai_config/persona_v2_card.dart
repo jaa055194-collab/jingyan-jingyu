@@ -131,7 +131,10 @@ class _PersonaV2CardState extends State<PersonaV2Card> {
   void _parseInto(String raw, {required bool fromHost}) {
     final PersonaCardV2Document document;
     try {
-      document = PersonaCardV2Document.parseText(raw);
+      // Host reads use the host's own layer rules; imports stay import-grade.
+      document = fromHost
+          ? PersonaCardV2Document.parseHostText(raw)
+          : PersonaCardV2Document.parseText(raw);
     } on FormatException catch (error) {
       setState(() {
         _loading = false;
@@ -302,11 +305,18 @@ class _PersonaV2CardState extends State<PersonaV2Card> {
     }
   }
 
+  /// Rebuilds the document with a new v2 block, keeping whatever legacy layers
+  /// were read (including host layers that only pass host-grade validation).
+  PersonaCardV2Document _withV2(PersonaCardV2? v2) => PersonaCardV2Document(
+    legacy: _document?.legacy,
+    hostLayers: _document?.hostLayers,
+    v2: v2,
+  );
+
   String? _currentJson() {
     final (v2, problem) = _buildV2();
     if (problem != null) return null;
-    final document = PersonaCardV2Document(legacy: _document?.legacy, v2: v2);
-    return document.toJsonText();
+    return _withV2(v2).toJsonText();
   }
 
   void _openJson() {
@@ -355,9 +365,11 @@ class _PersonaV2CardState extends State<PersonaV2Card> {
       });
       return;
     }
-    final document = PersonaCardV2Document(legacy: _document?.legacy, v2: v2);
+    final document = _withV2(v2);
     final json = document.toJsonText();
-    if (utf8.encode(json).length > personaV2MaxBytes) {
+    // The host enforces its 64 KiB bound on the compact JSON it stores, so the
+    // client pre-check must measure the same bytes (not the pretty preview).
+    if (utf8.encode(jsonEncode(document.toJson())).length > personaV2MaxBytes) {
       setState(() {
         _error = '整张人格卡超过 64 KiB，无法保存。';
         _confirmSave = false;

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:client_flutter/features/ai_config/persona_card_v2.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/persona_v2_api.dart';
@@ -235,5 +237,97 @@ void main() {
       ),
     );
     expect(host.calls, isEmpty);
+  });
+
+  test('host cards with line breaks in legacy values read and save', () async {
+    host.card = {
+      ...cardJson(v2: v2Json()),
+      'layers': {
+        'p0': {'name': 'Nora'},
+        'p1': {'tone': 'gentle'},
+        'p2': {'mood': '今天有点累\n想早点睡'},
+        'v2': v2Json(),
+      },
+    };
+    expect(await api.loadV2(_profile), isNotNull);
+    final raw = await api.loadCard(_profile);
+    expect(raw, contains('想早点睡'));
+    await api.saveV2(_profile, v2Json(policy: 'always'));
+    expect(host.calls.last.$1, 'PATCH');
+    expect((host.calls.last.$3!['diff']! as Map).keys, ['v2']);
+  });
+
+  test('legacy cards above import limits stay readable', () async {
+    host.card = {
+      ...cardJson(),
+      'layers': {
+        'p0': {for (var i = 0; i < 33; i++) 'k$i': 'v$i'},
+        'p1': {'tone': 'gentle'},
+        'p2': {'mood': 'calm'},
+      },
+    };
+    expect(await api.loadV2(_profile), isNull);
+    final raw = await api.loadCard(_profile);
+    final document = PersonaCardV2Document.parseHostText(raw);
+    expect(document.legacy, isNull);
+    expect(document.hostLayers, isNotNull);
+    expect(document.hasLegacy, isTrue);
+    expect(document.summary, contains('P0 33 项'));
+  });
+
+  test('host layers that the host itself would reject still fail', () async {
+    host.card = {
+      ...cardJson(),
+      'layers': {
+        'p0': {'name': 'Nora'},
+        'p1': {'tone': 'gentle'},
+        'p2': {'mood': 42},
+      },
+    };
+    await expectLater(
+      api.loadCard(_profile),
+      throwsA(
+        isA<PersonaV2Exception>().having(
+          (error) => error.problem,
+          'problem',
+          PersonaV2Problem.unknown,
+        ),
+      ),
+    );
+  });
+
+  test('API and card readers accept and reject the same host layers', () async {
+    Map<String, Object?> layers(Map<String, Object?> p2) => {
+      'p0': {'name': 'Nora'},
+      'p1': {'tone': 'gentle'},
+      'p2': p2,
+    };
+    // Host-stored values may carry tabs / line breaks / CR.
+    for (final p2 in <Map<String, Object?>>[
+      {'mood': '今天有点累\n想早点睡'},
+      {'mood': 'tab\there'},
+      {'mood': 'cr\rhere'},
+    ]) {
+      host.card = {...cardJson(), 'layers': layers(p2)};
+      final raw = await api.loadCard(_profile);
+      expect(PersonaCardV2Document.parseHostText(raw).hasLegacy, isTrue);
+    }
+    // But not control characters, blank values or non-string values.
+    for (final p2 in <Map<String, Object?>>[
+      {'bad\u0001key': 'x'},
+      {'mood': 'x\u0001y'},
+      {'mood': ''},
+      {'mood': 42},
+    ]) {
+      host.card = {...cardJson(), 'layers': layers(p2)};
+      await expectLater(
+        api.loadCard(_profile),
+        throwsA(isA<PersonaV2Exception>()),
+      );
+      expect(
+        () => PersonaCardV2Document.parseHostText(jsonEncode(layers(p2))),
+        throwsFormatException,
+      );
+    }
   });
 }

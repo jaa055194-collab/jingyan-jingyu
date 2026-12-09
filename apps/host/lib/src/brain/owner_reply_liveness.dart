@@ -53,9 +53,12 @@ final class DomainTurnContext {
 ///
 /// This adapter adds only the pieces that are safe without new consent:
 /// * a curated meme hit answers a simple message through S1 (no model);
-/// * a complex message may get a neutral S1 padding line, a 1-4s pacing delay
-///   and a bounded, single-turn domain card injected into the S2 context;
+/// * a complex message may get a 1-4s pacing delay and a bounded, single-turn
+///   domain card injected into the S2 context;
 /// * every piece stays offline/rule-based except the existing S2 model call.
+///
+/// The former neutral S1 padding line is not part of this adapter any more:
+/// the owner reply path sends exactly one message per turn.
 ///
 /// It never generates facts, memories or promises itself. Persistence of user
 /// memes, semantic/embedding matching and the proposal inbox are separate
@@ -105,17 +108,10 @@ final class OwnerReplyLiveness {
     _memeStore = store;
   }
 
-  /// Neutral S1 padding text. Curated only: no facts, promises or user content.
-  static const String paddingText = '嗯……';
-
   /// Longest S1 piece this adapter will replay (FR-46: <= 30 code points).
   static const int maxS1Chars = 30;
 
   static Future<void> _realSleep(Duration delay) => Future<void>.delayed(delay);
-
-  /// Effective per-AI switches; defaults come from product rules, not absence.
-  Future<BrainLivenessSwitches> settings(String owner, AiId ai) =>
-      _settings.effective(owner, ai);
 
   /// Curated meme replay for a message the router already classified `simple`.
   ///
@@ -163,8 +159,8 @@ final class OwnerReplyLiveness {
 
   /// Waits the 1-4s human pacing delay for [text] when the AI has it enabled.
   ///
-  /// Called after the optional padding line, immediately before the S2 model
-  /// call. A disabled switch returns immediately; tests inject [sleep].
+  /// Called immediately before the S2 model call. A disabled switch returns
+  /// immediately; tests inject [sleep].
   Future<void> waitBeforeS2(String owner, AiId ai, String text) async {
     final switches = await _settings.effective(owner, ai);
     if (!switches.pacingEnabled) return;

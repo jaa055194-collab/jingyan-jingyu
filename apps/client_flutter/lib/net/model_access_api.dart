@@ -610,6 +610,11 @@ final class ModelAccessApi implements ModelAccessPort {
     final accounts = await OwnAiApi(connection).list();
     final targets = <AiProfileTarget>[];
     for (final account in accounts) {
+      // The owner's AI list also carries disabled (removed/disabled) accounts
+      // for management. The host refuses to register those (404), so asking
+      // for them would blank the whole page. They have no operable profile and
+      // no model bindings to configure here; skip them instead of failing.
+      if (account.disabled) continue;
       final json = await connection.request(
         'POST',
         Routes.aiProfileRegister,

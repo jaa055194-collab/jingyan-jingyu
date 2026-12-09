@@ -550,15 +550,14 @@ VALUES(?,?,?,?,?,?,?,1)''',
         );
         await f.send(conversation, 'unknown-budget');
         expect(f.workerMarker.existsSync(), false);
-        // The neutral pre-dispatch S1 padding line may already be published when
-        // the B2 gate fail-closes; the S2 reply itself is never dispatched.
+        // The B2 gate fail-closes before dispatch: no AI message is published
+        // at all, neither a filler line nor the S2 reply.
         final messages = await f.sync(conversation);
-        expect(messages, hasLength(2));
-        expect(messages.last['body'], {
-          'text': OwnerReplyLiveness.paddingText,
-          'source': 's1',
-          'activityRefs': <String>[],
-        });
+        expect(messages, hasLength(1));
+        expect(
+          (messages.single['body']! as Map)['text'],
+          '为什么这样？请解释原因。',
+        );
         expect(
           await f.db.query(
             'SELECT request_id,source_usage_unknown FROM usage_ledger',
@@ -583,12 +582,11 @@ BEGIN UPDATE providers SET base_url='https://192.0.2.1/other-account'; END''',
         await f.send(conversation, 'stale-budget');
         expect(f.workerMarker.existsSync(), false);
         final messages = await f.sync(conversation);
-        expect(messages, hasLength(2));
-        expect(messages.last['body'], {
-          'text': OwnerReplyLiveness.paddingText,
-          'source': 's1',
-          'activityRefs': <String>[],
-        });
+        expect(messages, hasLength(1));
+        expect(
+          (messages.single['body']! as Map)['text'],
+          '为什么这样？请解释原因。',
+        );
         expect(await f.db.query('SELECT * FROM usage_ledger'), isEmpty);
         expect((await f.ok('GET', _path))['enabled'], false);
       },
@@ -608,15 +606,14 @@ BEGIN UPDATE providers SET base_url='https://192.0.2.1/other-account'; END''',
           await f.workerRelease.writeAsString('release');
           await sending;
         }
-        expect(await f.sync(conversation), hasLength(2));
-        // The S1 padding line was published before the in-flight revoke; the S2
-        // reply is suppressed by the final freshness check.
+        // The in-flight revoke suppresses the S2 reply in the final freshness
+        // check, and no S1 padding line is published any more.
         final messages = await f.sync(conversation);
-        expect(messages.last['body'], {
-          'text': OwnerReplyLiveness.paddingText,
-          'source': 's1',
-          'activityRefs': <String>[],
-        });
+        expect(messages, hasLength(1));
+        expect(
+          (messages.single['body']! as Map)['text'],
+          '为什么这样？请解释原因。',
+        );
         expect(
           (await f.db.query(
             'SELECT total_tokens,source_usage_unknown FROM usage_ledger',
