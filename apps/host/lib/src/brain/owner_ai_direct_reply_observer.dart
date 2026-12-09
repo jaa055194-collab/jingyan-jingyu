@@ -76,9 +76,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// candidates. A null result leaves the exact latest-first entries unchanged.
   final OwnerSemanticMemory? semanticMemory;
 
-  /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the optional
-  /// S1 padding line, the 1-4s pacing delay and a single-turn domain card.
-  /// Null keeps the ordinary reply path unchanged.
+  /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the 1-4s
+  /// pacing delay and a single-turn domain card. Null keeps the ordinary reply
+  /// path unchanged.
   final OwnerReplyLiveness? liveness;
   final OwnerReplyAttempts attempts;
 
@@ -400,12 +400,13 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   semantic,
                 ));
 
-        // M07 liveness (FR-46/47): an optional neutral S1 padding line is sent
-        // after every live freshness check and before the main model starts,
-        // then a 1-4s human pacing pause, then one ephemeral domain card may be
-        // injected into this S2 turn. All of it is best-effort: none of these
-        // pieces may turn an otherwise valid reply into a failure, and the
-        // padding line carries no facts or promises.
+        // M07 liveness (FR-46/47): a 1-4s human pacing pause runs after every
+        // live freshness check and before the main model starts, then one
+        // ephemeral domain card may be injected into this S2 turn. Both are
+        // best-effort: neither may turn an otherwise valid reply into a
+        // failure. No separate S1 padding line is sent any more: owners
+        // reported that a standalone filler before every answer reads as a
+        // defect, so the reply is exactly one message.
         final live = liveness;
         String effectiveSystem = system;
         var includeStoredPersona = true;
@@ -413,10 +414,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         DomainTurnContext domain = DomainTurnContext.none;
         if (live != null) {
           final aiId = AiId.parse(grant.aiProfileId);
-          final switches = await live.settings(grant.ownerAccountId, aiId);
-          if (switches.paddingEnabled) {
-            await _appendPadding(claim!, grant);
-          }
           await live.waitBeforeS2(grant.ownerAccountId, aiId, text);
           domain = await live.domainContext(grant.ownerAccountId, aiId, text);
         }
@@ -713,32 +710,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     return String.fromCharCodes(
       runes.take(SkippedMessagesStore.maxExcerptCodePoints),
     );
-  }
-
-  /// Best-effort neutral S1 padding line sent before the main model starts.
-  ///
-  /// It is a canned reaction: no facts, promises, memory or activity claims, and
-  /// it is not tracked as the attempt's reply (the attempt settles on the S2
-  /// message). A storage failure here must never block or fail the main reply.
-  Future<void> _appendPadding(
-    OwnerReplyAttemptClaim claim,
-    OwnerAiDirectGrant grant,
-  ) async {
-    try {
-      await messages.append(
-        conversationId: grant.conversationId,
-        senderId: grant.aiAccountId,
-        clientMsgId: '${claim.requestId}_pad',
-        kind: MessageKind.text,
-        body: const <String, Object?>{
-          'text': OwnerReplyLiveness.paddingText,
-          'source': 's1',
-          'activityRefs': <String>[],
-        },
-      );
-    } catch (_) {
-      // Best effort only; the main reply still proceeds.
-    }
   }
 
   Future<(OwnerAiDirectGrant, String)?> _load(

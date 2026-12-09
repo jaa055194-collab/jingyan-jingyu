@@ -33,8 +33,8 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
 /// M07 default-host liveness adapter against the real owner-reply observer:
-/// curated meme S1, optional padding, bounded pacing, one-turn domain context
-/// and the at-most-once attempt ledger. No real provider, no sound output.
+/// curated meme S1, bounded pacing, one-turn domain context and the at-most-once
+/// attempt ledger. No real provider, no sound output.
 void main() {
   late SqliteDatabase db;
   late Directory temp;
@@ -241,20 +241,16 @@ void main() {
     expect(attempt.replyId, messagesRows.last.messageId);
   });
 
-  test('complex message gets padding, bounded pacing, then S2 exactly once', () async {
+  test('complex message gets bounded pacing, then S2 exactly once', () async {
     final source = await send('为什么这样？');
     await compose(liveness()).onAccepted(source);
     expect(calls, 1);
     final messagesRows = await rows();
-    expect(messagesRows, hasLength(3));
+    // One owner message and exactly one AI message: no standalone filler line.
+    expect(messagesRows, hasLength(2));
     expect(messagesRows[0].body, {'text': '为什么这样？'});
     expect(messagesRows[1].senderId, 'ai');
     expect(messagesRows[1].body, {
-      'text': OwnerReplyLiveness.paddingText,
-      'source': 's1',
-      'activityRefs': <String>[],
-    });
-    expect(messagesRows[2].body, {
       'text': 'Synthetic answer',
       'source': 's2',
       'activityRefs': <String>[],
@@ -263,7 +259,26 @@ void main() {
     expect(sleeps.single.inSeconds, inInclusiveRange(1, 4));
     final attempt = await attemptOf(source);
     expect(attempt!.status, OwnerReplyAttemptStatus.completed);
-    expect(attempt.replyId, messagesRows[2].messageId);
+    expect(attempt.replyId, messagesRows[1].messageId);
+  });
+
+  test('a stored padding switch never adds a standalone filler line', () async {
+    await db.execute(
+      'INSERT INTO brain_liveness_settings VALUES(?,?,?,?,?,?)',
+      ['owner', 'profile', 1, 1, 1, clock.now().toIso8601String()],
+    );
+    final source = await send('为什么这样？');
+    await compose(liveness()).onAccepted(source);
+    expect(sleeps, hasLength(1));
+    final messagesRows = await rows();
+    expect(messagesRows, hasLength(2));
+    expect(messagesRows.last.body, containsPair('text', 'Synthetic answer'));
+    expect(messagesRows.last.body, containsPair('source', 's2'));
+    expect(
+      messagesRows.any((row) => row.body['text'] == '嗯……'),
+      isFalse,
+      reason: 'the retired S1 padding line must never be stored',
+    );
   });
 
   test('owner-disabled padding and pacing keep the plain S2 path', () async {

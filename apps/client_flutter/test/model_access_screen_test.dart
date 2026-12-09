@@ -1,5 +1,6 @@
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/model_center/model_access_screen.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/model_access_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 class _FakeAccess implements ModelAccessPort {
   bool failProviders = false;
+  bool failDefaults = false;
   final providers = <ModelProviderView>[
     ModelProviderView(
       id: 'provider-a',
@@ -92,7 +94,14 @@ class _FakeAccess implements ModelAccessPort {
 
   @override
   Future<Map<ModelCapability, AccountDefaultBinding>>
-  loadAccountDefaults() async => defaults;
+  loadAccountDefaults() async {
+    if (failDefaults) {
+      throw const HostRequestException(
+        Failure(FailureCode.notFound, 'No account model defaults'),
+      );
+    }
+    return defaults;
+  }
 
   @override
   Future<List<AiProfileTarget>> loadAiProfiles() async => profiles;
@@ -389,5 +398,28 @@ void main() {
     api.failProviders = false;
     await _tapKey(tester, 'model-access-retry');
     expect(find.byKey(const Key('provider-card-provider-a')), findsOneWidget);
+  });
+
+  testWidgets('unreadable account defaults never blank the page', (
+    tester,
+  ) async {
+    final api = _FakeAccess()..failDefaults = true;
+    await _pump(tester, api);
+    expect(find.byKey(const Key('model-access-error')), findsNothing);
+    expect(find.byKey(const Key('provider-card-provider-a')), findsOneWidget);
+
+    await _tapKey(tester, 'model-access-tab-text');
+    expect(find.textContaining('账号默认模型暂不可读'), findsOneWidget);
+    expect(find.byKey(const Key('account-default-row-chat')), findsOneWidget);
+    expect(find.textContaining('未配置账号默认'), findsWidgets);
+    // Per-AI explicit bindings stay configurable without account defaults.
+    expect(
+      find.byKey(const Key('binding-edit-profile-a-chat')),
+      findsOneWidget,
+    );
+
+    await _tapKey(tester, 'model-access-tab-matrix');
+    expect(find.textContaining('账号默认模型暂不可读'), findsOneWidget);
+    expect(find.byKey(const Key('matrix-row-profile-a')), findsOneWidget);
   });
 }

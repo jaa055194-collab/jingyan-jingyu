@@ -17,9 +17,10 @@ typedef BrainLivenessUpdate = ({
   bool pacingEnabled,
 });
 
-/// Effective switches used by the reply pipeline. Defaults match FR-46: the S1
-/// padding line is on and the 1-4s pacing delay is on until the owner turns
-/// them off for that AI.
+/// Effective switches used by the reply pipeline. The 1-4s pacing delay is on
+/// until the owner turns it off for that AI. [paddingEnabled] is retained for
+/// stored settings and the settings route only: the reply pipeline no longer
+/// sends a separate S1 padding line, whatever this flag says.
 typedef BrainLivenessSwitches = ({bool paddingEnabled, bool pacingEnabled});
 
 /// Per-AI, owner-scoped switches for the fast/slow reply pipeline (FR-46).
@@ -33,7 +34,8 @@ final class BrainLivenessSettings {
   final Database database;
   final Clock clock;
 
-  /// Product defaults (FR-46): padding on, pacing on.
+  /// Product defaults (FR-46): pacing on. The padding flag keeps its historical
+  /// default for stored rows; it no longer changes what the reply path sends.
   static const BrainLivenessSwitches defaults = (
     paddingEnabled: true,
     pacingEnabled: true,

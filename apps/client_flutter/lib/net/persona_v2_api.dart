@@ -144,25 +144,64 @@ class PersonaV2Api {
     if (rawLayers is! Map<String, Object?>) {
       throw const FormatException('人格响应无效');
     }
-    final PersonaCardDocument document;
-    try {
-      document = PersonaCardDocument.fromJson(rawLayers);
-    } on FormatException {
-      throw const FormatException('人格卡内容无效');
-    }
     final version = data['version'];
     if (version is! int || version < 1 || data['locked'] is! bool) {
       throw const FormatException('人格响应无效');
     }
-    final v2 = document.v2?.toJson();
+    // A read validates the legacy layers with the host's own rules, not with
+    // the import-grade [PersonaCardDocument] parser: the host accepts tabs and
+    // line breaks in layer values and keeps legacy cards above import limits
+    // readable, so a stored card must not fail here. The `v2` block still goes
+    // through the shared strict model, exactly as the host parses it.
+    final layers = _hostLayers(rawLayers);
+    final v2 = layers.containsKey('v2')
+        ? PersonaCardV2.fromJson(layers['v2']).toJson()
+        : null;
     if (v2 != null && utf8.encode(jsonEncode(v2)).length > 64 * 1024) {
       throw const FormatException('人格卡 v2 超过 64 KiB');
     }
     return _PersonaCardSnapshot(
       version: version,
       v2Json: v2,
-      layersJson: Map<String, Object?>.from(rawLayers),
+      layersJson: layers,
     );
+  }
+
+  static final _keyControl = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+  // Host rule: values may contain tabs and ordinary line breaks; keys may not.
+  // Kept in sync with PersonaCardV2Document.parseHostText (features/ai_config);
+  // a parity test covers both validators.
+  static final _valueControl = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]');
+
+  static Map<String, Object?> _hostLayers(Map<String, Object?> raw) {
+    const names = ['p0', 'p1', 'p2'];
+    const allowed = {'p0', 'p1', 'p2', 'v2'};
+    if (!names.every(raw.containsKey) ||
+        raw.keys.any((key) => !allowed.contains(key))) {
+      throw const FormatException('人格卡内容无效');
+    }
+    for (final name in names) {
+      final layer = raw[name];
+      if (layer is! Map<String, Object?> || layer.isEmpty) {
+        throw const FormatException('人格卡内容无效');
+      }
+      for (final entry in layer.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key.trim().isEmpty ||
+            key.trim() != key ||
+            key.runes.length > PersonaV2Limits.maxKeyCodePoints ||
+            _keyControl.hasMatch(key)) {
+          throw const FormatException('人格卡内容无效');
+        }
+        if (value is! String ||
+            value.trim().isEmpty ||
+            _valueControl.hasMatch(value)) {
+          throw const FormatException('人格卡内容无效');
+        }
+      }
+    }
+    return Map<String, Object?>.from(raw);
   }
 
   /// 本地预校验：与宿主同源的共享 [PersonaCardV2] 校验 + 64 KiB 上限。

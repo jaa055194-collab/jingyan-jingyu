@@ -1,6 +1,7 @@
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/model_access_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 
 typedef _Call = (String method, String path, Object? body);
 
@@ -234,7 +235,7 @@ void main() {
     expect(host.calls.last.$2, '/api/v1/accounts/me/model-defaults/chat');
   });
 
-  test('loadAiProfiles resolves each own AI account to a profile', () async {
+  test('loadAiProfiles resolves each operable own AI account to a profile', () async {
     host.handler = (call) async => switch (call.$2) {
       '/api/v1/accounts/me/ai' => [
         {'accountId': 'ai-a', 'displayName': '鲸 A', 'disabled': false},
@@ -243,23 +244,48 @@ void main() {
       '/api/v1/ai-profiles/register' => {
         'accountId': call.$3 is Map ? (call.$3! as Map)['accountId'] : null,
         'ownerAccountId': 'owner-fixture',
-        'profileId': call.$3 is Map
-            ? (call.$3! as Map)['accountId'] == 'ai-a'
-                  ? 'profile-a'
-                  : 'profile-b'
-            : null,
+        'profileId': 'profile-a',
       },
       _ => throw StateError('unexpected'),
     };
     final profiles = await api.loadAiProfiles();
-    expect(profiles.map((profile) => profile.accountId), ['ai-a', 'ai-b']);
-    expect(profiles.map((profile) => profile.profileId), [
-      'profile-a',
-      'profile-b',
-    ]);
-    expect(profiles[1].disabled, isTrue);
+    // Disabled accounts are management-only: the host refuses to register
+    // them, so they are never asked for and never blank the whole page.
+    expect(profiles.map((profile) => profile.accountId), ['ai-a']);
+    expect(profiles.single.profileId, 'profile-a');
+    expect(profiles.single.disabled, isFalse);
+    expect(host.calls, hasLength(2));
     expect(host.calls[1].$3, {'accountId': 'ai-a'});
-    expect(host.calls[2].$3, {'accountId': 'ai-b'});
+  });
+
+  test('disabled accounts are never asked for, even if the host would refuse them', () async {
+    host.handler = (call) async {
+      if (call.$2 == '/api/v1/accounts/me/ai') {
+        return [
+          {'accountId': 'ai-a', 'displayName': '鲸 A', 'disabled': false},
+          {'accountId': 'ai-b', 'displayName': '鲸 B', 'disabled': true},
+        ];
+      }
+      if (call.$2 == '/api/v1/ai-profiles/register') {
+        if ((call.$3! as Map)['accountId'] == 'ai-b') {
+          throw const HostRequestException(
+            Failure(FailureCode.notFound, 'AI identity not found'),
+          );
+        }
+        return {
+          'accountId': 'ai-a',
+          'ownerAccountId': 'owner-fixture',
+          'profileId': 'profile-a',
+        };
+      }
+      throw StateError('unexpected');
+    };
+    final profiles = await api.loadAiProfiles();
+    expect(profiles.single.accountId, 'ai-a');
+    expect(
+      host.calls.any((call) => (call.$3 as Map?)?['accountId'] == 'ai-b'),
+      isFalse,
+    );
   });
 
   test('bindings list, save and clear with capability path', () async {

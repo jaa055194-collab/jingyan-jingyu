@@ -2,8 +2,10 @@ import '../storage/migrations.dart';
 
 /// M07 brain per-AI liveness settings (FR-46).
 ///
-/// Storage only keeps the two user-facing switches for the fast/slow reply
-/// pipeline: the optional S1 padding line and the 1-4s human pacing delay.
+/// Storage only keeps the two historical user-facing switches for the fast/slow
+/// reply pipeline: the retired S1 padding line flag and the 1-4s human pacing
+/// delay. `padding_enabled` is retained for stored rows and the settings route;
+/// the reply pipeline no longer sends a separate padding line.
 /// There is no secret, chat text, model output or credentials here.
 const List<Migration> brainMigrations = [
   Migration(610, 'owner AI brain liveness settings', '''
