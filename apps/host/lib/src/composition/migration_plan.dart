@@ -95,6 +95,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   companionDiaryIllustrationMigration,
   companionImageApprovalsMigration,
   momentsImageMigration,
+  momentsSeqRepairMigration,
   semanticMemoryMigration,
   androidPrivateChatMigration,
   ...brainMigrations,
