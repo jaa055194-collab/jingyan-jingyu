@@ -71,6 +71,9 @@ class PresenceRecord {
     required this.updatedAt,
     this.label,
     this.status,
+    this.location,
+    this.cellId,
+    this.yaw,
   });
 
   final String residentId;
@@ -85,6 +88,15 @@ class PresenceRecord {
   /// One of `online|busy|away|offline`; null for records that predate life.
   final String? status;
 
+  /// 室内/小院标记（v2.1 §5.6 隐私门禁）；null = 旧记录或宅外/公共记录。
+  final VisitLocation? location;
+
+  /// 室内房间/单元格 id（可选，≤64）；null = 未细分。
+  final String? cellId;
+
+  /// 朝向，弧度，three.js `rotation.y` 语义（0 朝 +z）；null = 未上报。
+  final double? yaw;
+
   Map<String, Object?> toJson() => {
     'residentId': residentId,
     'spaceId': spaceId,
@@ -93,6 +105,9 @@ class PresenceRecord {
     'updatedAt': updatedAt.toUtc().toIso8601String(),
     if (label != null) 'label': label,
     if (status != null) 'status': status,
+    if (location != null) 'location': location!.wire,
+    if (cellId != null) 'cellId': cellId,
+    if (yaw != null) 'yaw': yaw,
   };
 }
 
@@ -139,6 +154,9 @@ abstract final class PresenceEventAction {
   static const String visitHostAbsent = 'visit.host_absent';
   static const String visitEnded = 'visit.ended';
   static const String visitTimeoutHome = 'visit.timeout_home';
+
+  /// v2.1 行走意图被拒（越权/门锁/未拜访），固定原因码写进 details。
+  static const String walkDenied = 'walk.denied';
 }
 
 /// 一条 presence 日志（不含正文；只记录动作与参与方）。
@@ -179,6 +197,13 @@ abstract interface class VisitAccessPolicy {
 
   /// 主人不在时其 AI 是否接待来访（默认开、可关）。
   Future<bool> aiReceivesWhileAbsent(String hostOwnerId);
+
+  /// 公共/街区 presence 的可见性（v2.1 §5.6）：viewer 能否看到 resident。
+  ///
+  /// 至少在「本人、本人名下 AI、好友及其 AI」范围内为真；任何方向拉黑
+  /// （沿 AI→operator 继承）一律为假。**fail-closed 口径**：实现无法判定时
+  /// 返回 false，调用方据此隐藏记录，不泄露存在性。
+  Future<bool> canSeeResident(String viewerId, String residentId);
 }
 
 /// 保守默认：没有任何好友关系。装配真实 social 策略前，不放开拜访。
@@ -196,6 +221,76 @@ class DefaultVisitAccessPolicy implements VisitAccessPolicy {
 
   @override
   Future<bool> aiReceivesWhileAbsent(String hostOwnerId) async => true;
+
+  @override
+  Future<bool> canSeeResident(String viewerId, String residentId) async =>
+      viewerId == residentId;
+}
+
+/// 门禁后的 presence 快照（v2.1 §5.6/§10.2）。
+///
+/// 规则（fail-closed，不可见一律不返回、不泄露存在性）：
+/// * 自己永远可见；
+/// * `street`（公共街区）：按好友/拉黑策略收敛（[VisitAccessPolicy.canSeeResident]）；
+/// * 主人自己的空间：主人可见全部；有效访客可见其拜访层级内的记录；
+/// * 其他空间：`indoor` 记录只对主人与该空间**有效室内拜访**访客可见；
+///   `yard` 记录只对主人与该空间有效访客（小院或室内）可见；
+///   未标记 `location` 的旧记录按宅外/公共记录处理（好友/拉黑策略）。
+/// * 任何策略查询异常都按不可见处理（fail-closed）。
+///
+/// [viewerVisit] 是 viewer 在该空间当前有效的拜访会话，没有则为 null。
+/// [isOwner] 由调用方按 `homeSpaceOf(viewerId) == spaceId || viewerId == spaceId`
+/// 计算；不能简单用 spaceId == viewerId，因为 homeSpaceId 可以与账号 id 不同。
+Future<List<PresenceRecord>> filterVisiblePresence({
+  required VisitAccessPolicy policy,
+  required String viewerId,
+  required String spaceId,
+  required List<PresenceRecord> records,
+  required VisitSession? viewerVisit,
+  required bool isOwner,
+}) async {
+  Future<bool> canSee(String residentId) async {
+    try {
+      return await policy.canSeeResident(viewerId, residentId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> blocked(String residentId) async {
+    try {
+      return await policy.isBlocked(viewerId, residentId) ||
+          await policy.isBlocked(residentId, viewerId);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  final visible = <PresenceRecord>[];
+  for (final record in records) {
+    if (record.residentId == viewerId) {
+      visible.add(record);
+      continue;
+    }
+    final bool allowed;
+    if (spaceId == 'street') {
+      allowed = await canSee(record.residentId);
+    } else if (record.location == VisitLocation.indoor) {
+      allowed =
+          isOwner ||
+          (viewerVisit != null &&
+              viewerVisit.location == VisitLocation.indoor);
+    } else if (record.location == VisitLocation.yard) {
+      allowed = isOwner || viewerVisit != null;
+    } else {
+      allowed =
+          isOwner ||
+          viewerVisit != null ||
+          await canSee(record.residentId);
+    }
+    if (allowed && !await blocked(record.residentId)) visible.add(record);
+  }
+  return List<PresenceRecord>.unmodifiable(visible);
 }
 
 /// 单户同时访客上限（FR-37）。
@@ -243,16 +338,37 @@ abstract interface class PresenceService {
     required String homeSpaceId,
   });
 
+  /// 当前登记的自家空间；未登记返回 null。
+  Future<String?> homeSpaceOf(String residentId);
+
   /// 宿主权威地更新某居民位置。
+  ///
+  /// [location]/[cellId]/[yaw] 为 v2.1 可选字段：不传时保留该居民原值，
+  /// 旧调用方（journey/生活引擎）行为不变。
   Future<Result<PresenceRecord>> move({
     required String residentId,
     required String spaceId,
     required Position position,
     required PresenceMotion motion,
+    VisitLocation? location,
+    String? cellId,
+    double? yaw,
   });
 
   /// 某空间内的位置快照（按 residentId 稳定排序）。
+  ///
+  /// **原始数据，不做隐私过滤**：只在内部（如 AI 快照）使用；HTTP 路由必须
+  /// 走 [visiblePositions]。
   Future<Result<List<PresenceRecord>>> positions(String spaceId);
+
+  /// 门禁后的位置快照（v2.1 §5.6 室内 presence 隐私门禁）。
+  ///
+  /// 只返回 [viewerId] 有权看到的记录：indoor 仅主人与有效室内访客；yard 仅
+  /// 主人与有效访客；街区按好友/拉黑收敛；不可见一律不返回，不泄露存在性。
+  Future<Result<List<PresenceRecord>>> visiblePositions({
+    required String viewerId,
+    required String spaceId,
+  });
 
   /// 单个居民当前快照。
   Future<Result<PresenceRecord>> record(String residentId);
@@ -277,6 +393,16 @@ abstract interface class PresenceService {
   /// 主人侧的进行中拜访列表。
   Future<List<VisitSession>> activeVisits(String hostOwnerId);
 
+  /// viewer 在该空间的**当前有效**拜访（用于 v2.1 门禁/行走权限）。
+  ///
+  /// 注意 `spaceId` 是房主的空间 id，可能与 `VisitSession.hostOwnerId`
+  /// 不同：拜访写入时访客被放进 `homeSpaceId`；本方法按该实际空间匹配。
+  /// 返回 null 表示没有有效拜访，不泄露存在性。
+  Future<VisitSession?> activeVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  });
+
   /// 正常结束拜访，访客回家。
   Future<Result<VisitSession>> endVisit(String visitId);
 
@@ -290,6 +416,13 @@ abstract interface class PresenceService {
   Future<void> recordJourneyTimeout({
     required String residentId,
     required String hostOwnerId,
+  });
+
+  /// 记录一次被拒的行走意图（越权/门锁/未拜访），固定原因码，不静默。
+  Future<void> recordWalkDenied({
+    required String residentId,
+    required String spaceId,
+    required String reason,
   });
 }
 
@@ -332,6 +465,9 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       updatedAt: record.updatedAt,
       label: meta.label,
       status: meta.status,
+      location: record.location,
+      cellId: record.cellId,
+      yaw: record.yaw,
     );
   }
 
@@ -359,6 +495,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       return err(FailureCode.invalidArgument, 'bad life presence label');
     }
     _home[aiAccountId] = homeSpaceId;
+    final previous = _records[aiAccountId];
     final record = PresenceRecord(
       residentId: aiAccountId,
       spaceId: spaceId,
@@ -367,6 +504,9 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       updatedAt: clock.now().toUtc(),
       label: label,
       status: status,
+      location: previous?.location,
+      cellId: previous?.cellId,
+      yaw: previous?.yaw,
     );
     _records[aiAccountId] = record;
     _lifeMeta[aiAccountId] = (label: label, status: status);
@@ -407,11 +547,18 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   }
 
   @override
+  Future<String?> homeSpaceOf(String residentId) async =>
+      _home[residentId];
+
+  @override
   Future<Result<PresenceRecord>> move({
     required String residentId,
     required String spaceId,
     required Position position,
     required PresenceMotion motion,
+    VisitLocation? location,
+    String? cellId,
+    double? yaw,
   }) async {
     if (!_online) {
       return err(FailureCode.unavailable, 'host offline: position frozen');
@@ -425,7 +572,11 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     if (!position.x.isFinite || !position.y.isFinite || !position.z.isFinite) {
       return err(FailureCode.invalidArgument, 'non-finite position');
     }
-    if (!_records.containsKey(residentId)) {
+    if (yaw != null && !yaw.isFinite) {
+      return err(FailureCode.invalidArgument, 'non-finite yaw');
+    }
+    final previous = _records[residentId];
+    if (previous == null) {
       return err(FailureCode.notFound, 'resident not registered');
     }
     final updated = PresenceRecord(
@@ -434,9 +585,50 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       position: position,
       motion: motion,
       updatedAt: clock.now().toUtc(),
+      location: location ?? previous.location,
+      cellId: cellId ?? previous.cellId,
+      yaw: yaw ?? previous.yaw,
     );
     _records[residentId] = updated;
     return Ok(updated);
+  }
+
+  /// 门禁后的位置快照；见 [filterVisiblePresence] 的可见性规则。
+  @override
+  Future<Result<List<PresenceRecord>>> visiblePositions({
+    required String viewerId,
+    required String spaceId,
+  }) async {
+    final all = await positions(spaceId);
+    if (all.isErr) return Err(all.failureOrNull!);
+    final visible = await filterVisiblePresence(
+      policy: _policy,
+      viewerId: viewerId,
+      spaceId: spaceId,
+      records: all.value,
+      viewerVisit: await activeVisitInSpace(
+        visitorId: viewerId,
+        spaceId: spaceId,
+      ),
+      isOwner:
+          spaceId == viewerId ||
+          await homeSpaceOf(viewerId) == spaceId,
+    );
+    return Ok(visible);
+  }
+
+  @override
+  Future<VisitSession?> activeVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    for (final visit in _visits.values) {
+      if (!visit.isActive || visit.visitorId != visitorId) continue;
+      // 访客被放进的房主空间 = homeSpaceId(hostOwnerId)，没有就回退 hostOwnerId。
+      final hostSpace = _home[visit.hostOwnerId] ?? visit.hostOwnerId;
+      if (hostSpace == spaceId) return visit;
+    }
+    return null;
   }
 
   @override
@@ -565,6 +757,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       position: visitorRecord.position,
       motion: PresenceMotion.idle,
       updatedAt: now,
+      location: location,
     );
     _log(
       PresenceEventAction.visitStarted,
@@ -638,6 +831,21 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   }
 
   @override
+  Future<void> recordWalkDenied({
+    required String residentId,
+    required String spaceId,
+    required String reason,
+  }) async {
+    _log(
+      PresenceEventAction.walkDenied,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{'reason': reason},
+    );
+  }
+
+  @override
   Future<List<PresenceEvent>> events({String? hostOwnerId}) async {
     final list = hostOwnerId == null
         ? List<PresenceEvent>.of(_events)
@@ -649,8 +857,9 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     String action,
     String? visitorId,
     String? hostOwnerId,
-    String? visitId,
-  ) {
+    String? visitId, {
+    Map<String, Object?> details = const <String, Object?>{},
+  }) {
     _events.add(
       PresenceEvent(
         action: action,
@@ -658,6 +867,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
         hostOwnerId: hostOwnerId,
         visitId: visitId,
         at: clock.now().toUtc(),
+        details: details,
       ),
     );
   }

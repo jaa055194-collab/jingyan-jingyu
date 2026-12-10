@@ -129,6 +129,8 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
         'layout needs at least one room',
       );
     }
+    final bounds = validateLayoutBounds(rooms);
+    if (bounds != null) return bounds;
     final roomIds = <String>{};
     for (final room in rooms) {
       if (room.roomId.isEmpty || room.roomId.length > 64) {

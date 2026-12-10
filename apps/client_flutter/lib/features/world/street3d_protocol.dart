@@ -170,11 +170,16 @@ class Street3DHostMessages {
 
   /// Answers the page's hello. Values outside the protocol's ranges become
   /// the nearest allowed one.
+  ///
+  /// [walk] turns on PROTOCOL.md v1.4's optional local-player reporting: the
+  /// page then sends `input` intents and accepts `player` corrections. Old
+  /// pages ignore the unknown key; old hosts never set it (defaults to false).
   String helloAck({
     String theme = 'light',
     String quality = 'high',
     int maxResidents = street3dMaxResidents,
     int statsIntervalMs = 0,
+    bool walk = false,
   }) => _encode('hello-ack', {
     'v': street3dProtocolVersion,
     'config': {
@@ -184,8 +189,29 @@ class Street3DHostMessages {
       'statsIntervalMs': statsIntervalMs <= 0
           ? 0
           : math.max(statsIntervalMs, 1000),
+      if (walk) 'walk': true,
     },
   });
+
+  /// v1.4 optional `player`: the host-authoritative position of the local
+  /// player in street coordinates. [seq] echoes the accepted intent so the
+  /// page can drop stale corrections; x/z must be finite.
+  String player({
+    required int seq,
+    required double x,
+    required double z,
+    double? yaw,
+  }) {
+    if (seq < 0 || !x.isFinite || !z.isFinite || (yaw != null && !yaw.isFinite)) {
+      throw const FormatException('player payload is invalid');
+    }
+    return _encode('player', {
+      'seq': seq,
+      'x': x,
+      'z': z,
+      'yaw': ?yaw,
+    });
+  }
 
   /// The whole street; the page removes villas missing from it. The first
   /// [street3dMaxSpaces] spaces with a valid, unrepeated id go out. A message
@@ -416,6 +442,7 @@ sealed class Street3DPageMessage {
         'hello' => Street3DHello._fromPayload(payload),
         'ready' => Street3DReady._fromPayload(payload),
         'tap' => Street3DTap._fromPayload(payload),
+        'input' => Street3DInput._fromPayload(payload),
         'camera' => Street3DCamera._fromPayload(payload),
         'error' => Street3DPageError._fromPayload(payload),
         'stats' => Street3DStats._fromPayload(payload),
@@ -502,6 +529,70 @@ final class Street3DTap extends Street3DPageMessage {
 
   /// The space a tapped resident is in.
   final String? spaceId;
+}
+
+/// v1.4 optional `input`: a bounded local-player move intent.
+///
+/// The page sends this only when `hello-ack.config.walk` is true, at most 5Hz.
+/// `move` is a ground vector in street coordinates with length 0..1 — it is
+/// never an authoritative position. `pos` is the page's local prediction; the
+/// app forwards neither as the authority. Unknown fields stay ignored.
+final class Street3DInput extends Street3DPageMessage {
+  const Street3DInput({
+    required this.seq,
+    required this.dx,
+    required this.dz,
+    this.posX,
+    this.posZ,
+  });
+
+  factory Street3DInput._fromPayload(Map<String, Object?> payload) {
+    final seq = payload['seq'];
+    if (seq is! int || seq < 0) throw const _BadField('seq');
+    final move = payload['move'];
+    if (move is! Map<String, Object?>) throw const _BadField('move');
+    final dx = move['x'];
+    final dz = move['z'];
+    if (dx is! num || dz is! num || !dx.isFinite || !dz.isFinite) {
+      throw const _BadField('move');
+    }
+    final vector = math.sqrt(dx * dx + dz * dz);
+    if (vector > 1 + 1e-9) throw const _BadField('move');
+    final pos = payload['pos'];
+    double? posX;
+    double? posZ;
+    if (pos != null) {
+      if (pos is! Map<String, Object?>) throw const _BadField('pos');
+      final rawX = pos['x'];
+      final rawZ = pos['z'];
+      if (rawX is! num || rawZ is! num || !rawX.isFinite || !rawZ.isFinite) {
+        throw const _BadField('pos');
+      }
+      posX = rawX.toDouble();
+      posZ = rawZ.toDouble();
+    }
+    return Street3DInput(
+      seq: seq,
+      dx: dx.toDouble(),
+      dz: dz.toDouble(),
+      posX: posX,
+      posZ: posZ,
+    );
+  }
+
+  /// Page-local monotonic sequence; echoed back by `player`.
+  final int seq;
+
+  /// Ground vector in street coordinates, length 0..1.
+  final double dx;
+  final double dz;
+
+  /// The page's local prediction, when sent.
+  final double? posX;
+  final double? posZ;
+
+  /// True when the intent means "standing still".
+  bool get isStill => math.sqrt(dx * dx + dz * dz) < 0.05;
 }
 
 /// The camera finished flying to the overview or to one villa.

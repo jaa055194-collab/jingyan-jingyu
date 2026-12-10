@@ -16,6 +16,7 @@ import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 import 'reception.dart';
+import 'walk.dart';
 
 /// 世界模块。`name = 'world'`；依赖 social 提供的好友/拉黑判定。
 class WorldModule extends HostModule {
@@ -24,6 +25,7 @@ class WorldModule extends HostModule {
     PresenceService? presence,
     AvatarRegistry? avatars,
     WorldJourneyService? journeys,
+    WalkAuthorityService? walks,
     ReceptionSettingsStore? reception,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
@@ -32,6 +34,7 @@ class WorldModule extends HostModule {
        _reception = reception ?? InMemoryReceptionSettingsStore(clock: clock) {
     _journeys =
         journeys ?? WorldJourneyService(presence: _presence, clock: clock);
+    _walks = walks ?? WalkAuthorityService(presence: _presence, clock: clock);
   }
 
   final SpaceLayoutStore _layouts;
@@ -39,6 +42,7 @@ class WorldModule extends HostModule {
   final AvatarRegistry _avatars;
   final ReceptionSettingsStore _reception;
   late final WorldJourneyService _journeys;
+  late final WalkAuthorityService _walks;
   Timer? _journeyTimer;
   Future<void>? _journeyTick;
 
@@ -57,6 +61,7 @@ class WorldModule extends HostModule {
     services.provide<PresenceService>(_presence, owner: name);
     services.provide<AvatarRegistry>(_avatars, owner: name);
     services.provide<WorldJourneyService>(_journeys, owner: name);
+    services.provide<WalkAuthorityService>(_walks, owner: name);
     services.provide<ReceptionSettingsStore>(_reception, owner: name);
   }
 
@@ -66,8 +71,14 @@ class WorldModule extends HostModule {
     await _journeys.setOnline(true);
     _journeyTimer = Timer.periodic(WorldJourneyService.tickInterval, (_) {
       if (_journeyTick != null) return;
-      _journeyTick = _journeys.tick().whenComplete(() => _journeyTick = null);
+      _journeyTick = _tick().whenComplete(() => _journeyTick = null);
     });
+  }
+
+  /// 一个 250ms tick 同时推进行程与行走意图（单飞，避免两个权威打架）。
+  Future<void> _tick() async {
+    await _journeys.tick();
+    await _walks.tick();
   }
 
   @override
@@ -84,6 +95,8 @@ class WorldModule extends HostModule {
     router.get(Routes.worldSpaceLayout, _getLayout);
     router.put(Routes.worldSpaceLayout, _putLayout);
     router.get(Routes.worldSpacePresence, _getPresence);
+    router.get(Routes.worldSpacesPresence, _batchPresence);
+    router.post(Routes.worldPresenceSelf, _walkIntent);
     router.post(Routes.worldJourneys, _createJourney);
     router.get(Routes.worldJourneyCurrent, _currentJourney);
     router.post(Routes.worldVisits, _createVisit);
@@ -95,6 +108,7 @@ class WorldModule extends HostModule {
     router.get(Routes.worldAvatars, _listAvatars);
     router.post(Routes.worldAvatars, _createAvatar);
     router.post(Routes.worldAvatarEnable, _enableAvatar);
+    router.post(Routes.worldAvatarDisable, _disableAvatar);
     router.get(Routes.worldAvatarActive, _activeAvatar);
   }
 
@@ -200,16 +214,120 @@ class WorldModule extends HostModule {
 
   // ---- presence -------------------------------------------------------------
 
+  /// v2.1 §5.6 隐私门禁：室内记录只返回给主人与有效室内访客；街区按好友/
+  /// 拉黑收敛；不可见一律不返回，不泄露存在性（fail-closed 由服务实现保证）。
   Future<HostResponse> _getPresence(HostRequest request) async {
-    if (request.principal == null) return _unauth();
+    final principal = request.principal;
+    if (principal == null) return _unauth();
     final spaceId = request.pathParams['spaceId'] ?? '';
-    final result = await _presence.positions(spaceId);
+    final result = await _presence.visiblePositions(
+      viewerId: principal.accountId,
+      spaceId: spaceId,
+    );
     return HostResponse.fromResult(
       result,
       (records) => {
         'positions': [for (final record in records) record.toJson()],
       },
     );
+  }
+
+  /// 批量 presence（推送不可用时的降级路径）：`?ids=a,b,c`，最多 13 个空间。
+  ///
+  /// 与单空间路由同一套门禁与去重口径；非法/不可见空间只贡献空列表，不报错，
+  /// 避免用它探测空间是否存在。旧客户端不认识该路由，仍走单空间读取。
+  Future<HostResponse> _batchPresence(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final raw = request.query['ids'];
+    if (raw == null || raw.isEmpty) return _bad();
+    final ids = <String>[];
+    for (final part in raw.split(',')) {
+      final id = part.trim();
+      if (id.isEmpty) continue;
+      if (ids.length >= 13) return _bad();
+      try {
+        validateId(id, kind: 'space');
+      } on FormatException {
+        return _bad();
+      }
+      ids.add(id);
+    }
+    if (ids.isEmpty) return _bad();
+    final seen = <String>{};
+    final merged = <Map<String, Object?>>[];
+    for (final spaceId in ids) {
+      final result = await _presence.visiblePositions(
+        viewerId: principal.accountId,
+        spaceId: spaceId,
+      );
+      if (result.isErr) continue;
+      for (final record in result.value) {
+        if (!seen.add(record.residentId)) continue;
+        merged.add(record.toJson());
+      }
+    }
+    return HostResponse.ok({'positions': merged});
+  }
+
+  /// v2.1 行走权威：受理有界移动意图，返回宿主权威位置供 `player` 校正。
+  Future<HostResponse> _walkIntent(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    // 严格 body 白名单：拼写错误不被静默忽略。
+    if (json.keys.toSet().difference(const {
+      'move',
+      'speed',
+      'cellId',
+      'location',
+      'seq',
+    }).isNotEmpty) {
+      return _bad();
+    }
+    final move = json['move'];
+    if (move is! Map) return _bad();
+    final dx = move['dx'];
+    final dz = move['dz'];
+    final speed = json['speed'];
+    final cellId = json['cellId'];
+    final locationRaw = json['location'];
+    final seq = json['seq'];
+    if (dx is! num ||
+        dz is! num ||
+        !dx.isFinite ||
+        !dz.isFinite ||
+        (speed != null && (speed is! num || !speed.isFinite || speed < 0)) ||
+        (cellId != null && cellId is! String) ||
+        (locationRaw != null && locationRaw is! String) ||
+        (seq != null && (seq is! int || seq < 0))) {
+      return _bad();
+    }
+    final VisitLocation? location = switch (locationRaw) {
+      null => null,
+      'indoor' => VisitLocation.indoor,
+      'yard' => VisitLocation.yard,
+      _ => null,
+    };
+    if (locationRaw != null && location == null) return _bad();
+    final result = await _walks.submit(
+      residentId: principal.accountId,
+      spaceId: spaceId,
+      intent: WalkIntent(
+        dx: dx.toDouble(),
+        dz: dz.toDouble(),
+        speed: speed is num ? speed.toDouble() : WalkBounds.defaultSpeed,
+        cellId: cellId as String?,
+        location: location,
+        seq: seq as int?,
+      ),
+    );
+    return HostResponse.fromResult(result, (snapshot) => snapshot.toJson());
   }
 
   // ---- journeys -------------------------------------------------------------
@@ -440,6 +558,45 @@ class WorldModule extends HostModule {
     final revision = body.value['expectedRevision'];
     if (revision is! int) return _bad();
     final result = await _avatars.enable(
+      ownerId: principal.accountId,
+      deviceId: principal.deviceId,
+      avatarId: avatarId,
+      expectedRevision: revision,
+    );
+    return HostResponse.fromResult(result, (profile) => profile.toJson());
+  }
+
+  /// 停用某形象（owner-only、引用级）。
+  ///
+  /// body 可选 `{expectedRevision}`：带版本时按 CAS 校验；省略时按当前版本
+  /// 停用，重复调用只保证 active 被清空（幂等），不新建形象、不猜版本。
+  Future<HostResponse> _disableAvatar(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final avatarId = request.pathParams['avatarId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {'expectedRevision'}).isNotEmpty) {
+      return _bad();
+    }
+    final revisionRaw = json['expectedRevision'];
+    if (revisionRaw != null && (revisionRaw is! int || revisionRaw < 1)) {
+      return _bad();
+    }
+    var revision = revisionRaw as int?;
+    if (revision == null) {
+      final current = await _avatars.get(
+        ownerId: principal.accountId,
+        deviceId: principal.deviceId,
+        avatarId: avatarId,
+      );
+      if (current.isErr) return HostResponse.failure(current.failureOrNull!);
+      revision = current.value.profileRev;
+    }
+    final result = await _avatars.disable(
       ownerId: principal.accountId,
       deviceId: principal.deviceId,
       avatarId: avatarId,

@@ -537,8 +537,29 @@ abstract final class Routes {
   static const String worldAvatarEnable =
       '$prefix/world/avatars/{avatarId}/enable';
 
+  /// 停用某形象（owner-only、引用级）。
+  ///
+  /// body 可选 `{expectedRevision}`：带版本时按 CAS 校验；省略时宿主按当前
+  /// 版本停用，重复调用只保证 active 被清空（幂等），不产生新形象。
+  static const String worldAvatarDisable =
+      '$prefix/world/avatars/{avatarId}/disable';
+
   /// 当前启用形象的 model_id + profile_rev 广播。
   static const String worldAvatarActive = '$prefix/world/avatars/active';
+
+  /// v2.1 行走权威（FR-36/§5.6）：登记有界移动意图（≤5Hz）。
+  ///
+  /// 客户端只提交方向/速度等意图，不提交权威坐标；宿主按既有 250ms tick
+  /// 推进自身 presence，并在响应里返回权威位置供客户端校正。旧客户端不调用
+  /// 该路由，行为完全不变。
+  static const String worldPresenceSelf =
+      '$prefix/world/spaces/{spaceId}/presence/self';
+
+  /// v2.1 批量 presence（降级路径）：GET `?ids=<spaceId>,<spaceId>...`（≤13）。
+  ///
+  /// 与单空间 `/presence` 返回同样的记录集合，只是把 N+1 次请求合并成一次；
+  /// 推送不可用时客户端用它拿位置，旧宿主 404 时客户端回退逐空间读取。
+  static const String worldSpacesPresence = '$prefix/world/spaces/presence';
 
   // ---------------------------------------------------------------------------
   // M12 lifecycle（本切片追加；只新增常量，不改既有路径）

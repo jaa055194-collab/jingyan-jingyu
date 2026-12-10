@@ -12,12 +12,15 @@ import 'package:jingyu_host/src/world/avatars.dart';
 import 'package:jingyu_host/src/world/sqlite_avatar_registry.dart';
 import 'package:jingyu_host/src/world/sqlite_presence_service.dart';
 import 'package:jingyu_host/src/world/sqlite_space_layout_store.dart';
+import 'package:jingyu_host/src/world/walk.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
 import 'package:test/test.dart';
 
 import 'world_avatar_registry_contract.dart';
 import 'world_layout_store_contract.dart';
+import 'world_presence_privacy_contract.dart';
 import 'world_presence_service_contract.dart';
+import 'world_walk_authority_contract.dart';
 
 void main() {
   late Directory directory;
@@ -50,6 +53,30 @@ void main() {
     return PresenceFixture(
       SqlitePresenceService(database: database, clock: clock, policy: policy),
       policy,
+      clock,
+    );
+  });
+
+  presencePrivacyContract('SQLite', () {
+    final policy = FakeVisitAccessPolicy();
+    return PrivacyFixture(
+      SqlitePresenceService(database: database, clock: clock, policy: policy),
+      policy,
+      clock,
+    );
+  });
+
+  walkAuthorityContract('SQLite', () {
+    final policy = FakeVisitAccessPolicy();
+    final presence = SqlitePresenceService(
+      database: database,
+      clock: clock,
+      policy: policy,
+    );
+    return WalkFixture(
+      presence,
+      policy,
+      WalkAuthorityService(presence: presence, clock: clock),
       clock,
     );
   });

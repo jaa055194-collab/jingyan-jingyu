@@ -55,6 +55,7 @@ class _Harness {
     String path, {
     Principal? principal,
     Object? body,
+    Map<String, String> query = const <String, String>{},
   }) async {
     final match = router.match(method, path);
     if (match == null) throw StateError('no route $method $path');
@@ -62,6 +63,7 @@ class _Harness {
       HostRequest(
         method: method,
         path: path,
+        query: query,
         principal: principal,
         body: body,
         pathParams: match.pathParams,
@@ -544,5 +546,260 @@ void main() {
       principal: _stranger,
     );
     expect(none.status, 404);
+  });
+
+  String selfPath(String spaceId) =>
+      Routes.worldPresenceSelf.replaceAll('{spaceId}', spaceId);
+
+  String disablePath(String avatarId) =>
+      Routes.worldAvatarDisable.replaceAll('{avatarId}', avatarId);
+
+  test('形象停用：owner-only、清空 active、省略版本可幂等重试', () async {
+    final h = _Harness();
+    final created = await h.call(
+      'POST',
+      Routes.worldAvatars,
+      principal: _me,
+      body: {'kind': 'vrm', 'modelId': 'vrm_a'},
+    );
+    expect(created.status, 200);
+    final avatarId =
+        (created.json! as Map<String, Object?>)['avatarId']! as String;
+    final enabled = await h.call(
+      'POST',
+      _enablePath(avatarId),
+      principal: _me,
+      body: {'expectedRevision': 1},
+    );
+    expect(enabled.status, 200);
+
+    // 他人不能停用我的形象（404，不泄露存在性）；未认证 401。
+    final other = await h.call(
+      'POST',
+      disablePath(avatarId),
+      principal: _stranger,
+      body: {},
+    );
+    expect(other.status, 404);
+    final unauth = await h.call('POST', disablePath(avatarId));
+    expect(unauth.status, 401);
+
+    // 省略版本：按当前版本停用，active 被清空。
+    final disabled = await h.call(
+      'POST',
+      disablePath(avatarId),
+      principal: _me,
+      body: {},
+    );
+    expect(disabled.status, 200);
+    expect((disabled.json! as Map<String, Object?>)['profileRev'], 3);
+    final activeAfter = await h.call(
+      'GET',
+      Routes.worldAvatarActive,
+      principal: _me,
+    );
+    expect(activeAfter.status, 404);
+
+    // 幂等重试：active 仍为空，不新建形象。
+    final again = await h.call(
+      'POST',
+      disablePath(avatarId),
+      principal: _me,
+      body: {},
+    );
+    expect(again.status, 200);
+    final list = await h.call('GET', Routes.worldAvatars, principal: _me);
+    expect(
+      (list.json! as Map<String, Object?>)['avatars']! as List<Object?>,
+      hasLength(1),
+    );
+    final stillNone = await h.call(
+      'GET',
+      Routes.worldAvatarActive,
+      principal: _me,
+    );
+    expect(stillNone.status, 404);
+
+    // 未知字段 400；过期版本 CAS 409。
+    final unknown = await h.call(
+      'POST',
+      disablePath(avatarId),
+      principal: _me,
+      body: {'expectedRevision': 3, 'unexpected': true},
+    );
+    expect(unknown.status, 400);
+    final stale = await h.call(
+      'POST',
+      disablePath(avatarId),
+      principal: _me,
+      body: {'expectedRevision': 1},
+    );
+    expect(stale.status, 409);
+  });
+
+  test('行走意图：受理后返回权威位置与回显 seq', () async {
+    final h = _Harness();
+    final accepted = await h.call(
+      'POST',
+      selfPath('street'),
+      principal: _me,
+      body: {'move': {'dx': 1, 'dz': 0}, 'seq': 7},
+    );
+    expect(accepted.status, 200);
+    final json = accepted.json! as Map<String, Object?>;
+    expect(json['seq'], 7);
+    expect((json['position']! as Map)['x'], 0);
+
+    // 路由层不推进位置（250ms tick 由模块定时器负责）；未认证 401。
+    final unauth = await h.call('POST', selfPath('street'));
+    expect(unauth.status, 401);
+  });
+
+  test('行走意图：未知字段/越界向量/负 seq 一律 400', () async {
+    final h = _Harness();
+    final cases = <Object?>[
+      {
+        'move': {'dx': 1, 'dz': 0},
+        'unexpected': true,
+      },
+      {
+        'move': {'dx': 2, 'dz': 0},
+      },
+      {
+        'move': {'dx': 0.5, 'dz': 0},
+        'seq': -3,
+      },
+      {'move': 'left'},
+    ];
+    for (final body in cases) {
+      final response = await h.call(
+        'POST',
+        selfPath('street'),
+        principal: _me,
+        body: body,
+      );
+      expect(response.status, 400, reason: '$body');
+    }
+  });
+
+  test('行走意图：他人空间无拜访 403，并记 walk.denied', () async {
+    final h = _Harness();
+    final denied = await h.call(
+      'POST',
+      selfPath('villa_other'),
+      principal: _me,
+      body: {'move': {'dx': 1, 'dz': 0}},
+    );
+    expect(denied.status, 403);
+    expect(
+      (await h.presence.events(
+        hostOwnerId: 'villa_other',
+      )).map((event) => event.action),
+      contains(PresenceEventAction.walkDenied),
+    );
+  });
+
+  test('批量 presence：一次合并多空间并按门禁收敛', () async {
+    final h = _Harness();
+    await h.presence.registerResident(
+      residentId: 'me',
+      homeSpaceId: 'villa_me',
+    );
+    await h.presence.move(
+      residentId: 'me',
+      spaceId: 'street',
+      position: const Position(1, 0, 2),
+      motion: PresenceMotion.idle,
+    );
+    final response = await h.call(
+      'GET',
+      Routes.worldSpacesPresence,
+      query: {'ids': 'street,villa_me'},
+      principal: _me,
+    );
+    expect(response.status, 200);
+    final positions =
+        (response.json! as Map<String, Object?>)['positions']! as List<Object?>;
+    expect(positions, hasLength(1));
+    expect(
+      (positions.single! as Map<String, Object?>)['residentId'],
+      'me',
+    );
+
+    // ids 非法 400；>13 个空间 400。
+    final bad = await h.call(
+      'GET',
+      Routes.worldSpacesPresence,
+      query: {'ids': '..'},
+      principal: _me,
+    );
+    expect(bad.status, 400);
+    final tooMany = await h.call(
+      'GET',
+      Routes.worldSpacesPresence,
+      query: {'ids': List.generate(14, (i) => 's$i').join(',')},
+      principal: _me,
+    );
+    expect(tooMany.status, 400);
+
+    // 不可见/未知空间只贡献空列表，不报错、不泄露存在性。
+    final quiet = await h.call(
+      'GET',
+      Routes.worldSpacesPresence,
+      query: {'ids': 'villa_unknown'},
+      principal: _stranger,
+    );
+    expect(quiet.status, 200);
+    expect(
+      ((quiet.json! as Map<String, Object?>)['positions']! as List<Object?>),
+      isEmpty,
+    );
+  });
+
+  test('GET presence 门禁：非访客看不到他人室内记录（路由层口径）', () async {
+    final h = _Harness();
+    await h.presence.registerResident(
+      residentId: 'me',
+      homeSpaceId: 'villa_me',
+    );
+    await h.presence.registerResident(
+      residentId: 'guest',
+      homeSpaceId: 'villa_guest',
+    );
+    h.policy.befriend('guest', 'me');
+    final token = (await h.presence.grantInvitation(
+      hostOwnerId: 'me',
+      visitorId: 'guest',
+    )).value;
+    final visit = await h.presence.requestVisit(
+      visitorId: 'guest',
+      hostOwnerId: 'me',
+      location: VisitLocation.indoor,
+      invitationToken: token,
+    );
+    expect(visit.isOk, isTrue);
+
+    final ownerView = await h.call(
+      'GET',
+      _presencePath('villa_me'),
+      principal: _me,
+    );
+    expect(
+      ((ownerView.json! as Map<String, Object?>)['positions']! as List<Object?>)
+          .length,
+      2,
+    );
+
+    // 主人视角能看到室内访客；未经拜访的第三人（stranger）只看到自己（无）。
+    final strangerView = await h.call(
+      'GET',
+      _presencePath('villa_me'),
+      principal: _stranger,
+    );
+    expect(
+      ((strangerView.json! as Map<String, Object?>)['positions']!
+          as List<Object?>),
+      isEmpty,
+    );
   });
 }
