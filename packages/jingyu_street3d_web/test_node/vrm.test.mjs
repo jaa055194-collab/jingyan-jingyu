@@ -43,7 +43,7 @@ describe('vrm-model.js: GLB header and the bundled fixture', () => {
     for (const bad of [null, 42, 'gltf', [], {}]) assert.equal(M.validateGlbHeader(bad).ok, false, String(bad));
   });
 
-  test('the bundled default.glb is a complete VRM 1.0 humanoid fixture', () => {
+  test('the bundled default.glb is the redistributable Seed-san VRM 1.0 humanoid', () => {
     const bytes = readFileSync(new URL('../web/assets/vrm/default.glb', import.meta.url));
     assert.deepEqual(M.validateGlbHeader(bytes), { ok: true });
     const json = fixtureJson();
@@ -51,12 +51,51 @@ describe('vrm-model.js: GLB header and the bundled fixture', () => {
     assert.ok(json.extensionsUsed.includes('VRMC_vrm'));
     const vrm = json.extensions.VRMC_vrm;
     assert.equal(vrm.specVersion, '1.0');
-    assert.deepEqual(Object.keys(vrm.humanoid.humanBones).sort(), [
-      'head', 'hips', 'leftFoot', 'leftHand', 'leftLowerArm', 'leftLowerLeg', 'leftUpperArm',
-      'leftUpperLeg', 'rightFoot', 'rightHand', 'rightLowerArm', 'rightLowerLeg',
-      'rightUpperArm', 'rightUpperLeg', 'spine',
-    ]);
+    // Required humanoid bones for this page (vrm.js REQUIRED_BONES); the real model may carry more.
+    for (const bone of [
+      'hips', 'spine', 'head', 'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm',
+      'rightLowerArm', 'rightHand', 'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg',
+      'rightLowerLeg', 'rightFoot',
+    ]) assert.ok(bone in vrm.humanoid.humanBones, `missing required bone: ${bone}`);
+    // Redistribution gate: Seed-san must keep its licence flags so it stays bundleable and credited.
+    assert.equal(vrm.meta.name, 'Seed-san');
     assert.equal(vrm.meta.licenseUrl, 'https://vrm.dev/licenses/1.0/');
+    assert.equal(vrm.meta.allowRedistribution, true);
+    assert.equal(vrm.meta.avatarPermission, 'everyone');
+    assert.equal(vrm.meta.creditNotation, 'required');
+    assert.equal(vrm.meta.authors[0], 'VirtualCast, Inc.');
+  });
+});
+
+describe('vrm-model.js: embedded-resource URL policy', () => {
+  test('blob:/data: object URLs created from embedded images are allowed', () => {
+    for (const url of [
+      'blob:http://127.0.0.1:55737/f580e328-c9d5-4e3a-ae17-bdf9c2f0f7d7',
+      'blob:https://appassets.androidplatform.net/2092ba4c-d77e-49e3-9f3f-aa3f2c6ac9af',
+      'data:image/png;base64,iVBORw0KGgo=',
+    ]) {
+      assert.equal(M.isEmbeddedVrmResource(url), true, url);
+      assert.equal(M.allowEmbeddedVrmResource(url), url);
+    }
+  });
+
+  test('every external scheme or path is rejected (regression: real textured VRM failed to parse)', () => {
+    for (const url of [
+      'http://127.0.0.1:55737/a.png',
+      'https://example.com/a.png',
+      'file:///sdcard/a.png',
+      'ftp://example/a.png',
+      './textures/a.png',
+      '/sdcard/a.png',
+      '../outside/a.png',
+      '',
+    ]) {
+      assert.equal(M.isEmbeddedVrmResource(url), false, url);
+      assert.throws(() => M.allowEmbeddedVrmResource(url), /external VRM resource is not allowed/);
+    }
+    // A blob: scheme cannot be smuggled as a prefix of an external URL, and vice versa.
+    assert.equal(M.isEmbeddedVrmResource('http://blob:'), false);
+    assert.throws(() => M.allowEmbeddedVrmResource('https://example.com/blob:x'), /external VRM resource/);
   });
 });
 

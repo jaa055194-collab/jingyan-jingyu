@@ -164,7 +164,7 @@
 
 - **three.js** `0.180.0`：MIT，Copyright 2010-2025 three.js authors；来源 <https://github.com/mrdoob/three.js/tree/r180>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three.module.js` 与其 `GLTFLoader`/`BufferGeometryUtils`，仅由本地 VRM 兜底页面加载，不发网络请求。MIT 全文见同目录 `LICENSE-three.txt`。
 - **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。MIT 全文见同目录 `LICENSE-three-vrm.txt`。
-- **默认 VRM 合成资产**：`packages/jingyu_live2d_web/web/vrm/default.glb` 由仓库自造的 `tool/vrm-preview/synthetic-fixture.mjs` 生成，CC0-1.0 贡献；它是兜底占位，不是生产形象，也不含任何外部模型、照片、纹理或 SDK 资产。
+- **默认 VRM 资产（Seed-san）**：`packages/jingyu_live2d_web/web/vrm/default.glb` 与 `packages/jingyu_street3d_web/web/assets/vrm/default.glb` 为同一份逐字节副本（**10,917,800 字节**，SHA-256 `624d0d554bc205bbdc33e22a68a2c3c20edebb3e573011ead8878a65e5329b23`）。模型 **Seed-san** by **VirtualCast, Inc.**，来源 <https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san/vrm/Seed-san.vrm>，许可 [VRM Public License 1.0](https://vrm.dev/en/licenses/1.0/index)。文件内 `VRMC_vrm.meta`：`allowRedistribution=true`、`avatarPermission=everyone`、`modification=allowModificationRedistribution`、`creditNotation=required`、`licenseUrl=https://vrm.dev/licenses/1.0/`。**再分发须署名 "Seed-san model by VirtualCast, Inc."**。未使用 Cubism SDK/Core 资产；无外部 URI。
 
 ## Live2D RAR 解包（设备本机）
 

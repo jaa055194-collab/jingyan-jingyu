@@ -9,7 +9,7 @@
 | [PROTOCOL.md](PROTOCOL.md) | 宿主和页面之间的桥接协议（v1.5） |
 | `web/index.html`、`web/src/` | 页面入口和各模块（`vrm.js`、`vrm-model.js`、`vrm-motion.js` 是 VRM 居民） |
 | `web/vendor/` | three.js r160 与 three-vrm 3.4.3 的原样副本 |
-| `web/assets/vrm/` | 随包默认 VRM（`default.glb`，仓库自带的合成 VRM 1.0 测试夹具） |
+| `web/assets/vrm/` | 随包默认 VRM（`default.glb`，Seed-san by VirtualCast, Inc.，VRM Public License 1.0，见 CREDITS.md） |
 | `scripts/` | 本地静态服务 `serve.mjs`、冒烟截图 `smoke.mjs`、VRM 检查 `vrm-check.mjs` |
 | `test_node/` | node:test 测试 |
 | [CREDITS.md](CREDITS.md) | 代码来源、`web/vendor/` 文件的哈希和许可证 |
@@ -50,8 +50,8 @@ node scripts/vrm-check.mjs --query="&focus=resident:demo-resident-1&quality=high
 node --test test_node/    # 或 npm test
 ```
 
-测试用 `node:test` 和 `node:assert` 写成，只用 Node 自带的模块，不用安装依赖。测试覆盖不依赖 DOM 的 protocol.js、bridge.js、lots.js、interp.js、quality.js、demo-host.js、vrm-model.js 和 vrm-motion.js，并对照 PROTOCOL.md 检查信封和错误码、`hello-ack` 之前的排队、地块上限、插值、VRM 模型引用/回退链/姿态与随包 `default.glb` 夹具的容器合法性。在 Node 22 上，`node --test test_node/` 会把这个目录当作一个入口文件来运行，所以由 `test_node/index.js` 导入全部 `*.test.mjs`；单个文件也可以单独运行，比如 `node --test test_node/bridge.test.mjs`。
+测试用 `node:test` 和 `node:assert` 写成，只用 Node 自带的模块，不用安装依赖。测试覆盖不依赖 DOM 的 protocol.js、bridge.js、lots.js、interp.js、quality.js、demo-host.js、vrm-model.js 和 vrm-motion.js，并对照 PROTOCOL.md 检查信封和错误码、`hello-ack` 之前的排队、地块上限、插值、VRM 模型引用/回退链/姿态，以及随包 `default.glb`（Seed-san）的 GLB 容器合法性、必需人形骨骼与再分发许可字段。在 Node 22 上，`node --test test_node/` 会把这个目录当作一个入口文件来运行，所以由 `test_node/index.js` 导入全部 `*.test.mjs`；单个文件也可以单独运行，比如 `node --test test_node/bridge.test.mjs`。
 
 ## 来源与许可证
 
-见 [CREDITS.md](CREDITS.md)。three.js 是 MIT 许可（`web/vendor/LICENSE-three.txt`），three-vrm 是 MIT 许可（`web/vendor/vrm/LICENSE-three-vrm.txt`）。角色、相机取景、实例化批处理、渲染器和灯光的部分代码改编自 feiyu 房间模板，也是 MIT 许可（`LICENSE-feiyu-room-template.txt`）。随包默认 VRM 是本仓库自带的合成 VRM 1.0 测试夹具，不是生产线资产；VRM 动画为程序化姿态，没有引入 VRMA 片段，因此没有额外的动画资产许可。
+见 [CREDITS.md](CREDITS.md)。three.js 是 MIT 许可（`web/vendor/LICENSE-three.txt`），three-vrm 是 MIT 许可（`web/vendor/vrm/LICENSE-three-vrm.txt`）。角色、相机取景、实例化批处理、渲染器和灯光的部分代码改编自 feiyu 房间模板，也是 MIT 许可（`LICENSE-feiyu-room-template.txt`）。随包默认 VRM 是 **Seed-san model by VirtualCast, Inc.**，[VRM Public License 1.0](https://vrm.dev/en/licenses/1.0/index)（文件内 `allowRedistribution=true`、`avatarPermission=everyone`、`creditNotation=required`），页面左下角保留署名；VRM 动画为程序化姿态，没有引入 VRMA 片段，因此没有额外的动画资产许可。

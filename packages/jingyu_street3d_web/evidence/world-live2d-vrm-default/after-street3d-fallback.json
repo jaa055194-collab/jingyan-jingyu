@@ -1,0 +1,111 @@
+{
+  "page": "http://127.0.0.1:61655/web/index.html?demo=1&vrm=0",
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "ok": true,
+  "consoleErrors": [],
+  "exceptions": [],
+  "logEntries": [
+    "[.WebGL-0x6f5c003dee00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "[.WebGL-0x6f5c003dee00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x6f5c003dee00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x6f5c003dee00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ],
+  "state": {
+    "protocol": "1.6",
+    "scene": "street",
+    "vrm": {
+      "state": "disabled",
+      "source": null,
+      "modelId": null,
+      "instances": 0,
+      "reason": null,
+      "available": false
+    },
+    "actors": [
+      {
+        "id": "demo-resident-2",
+        "visual": "chibi",
+        "role": "own_ai",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-3",
+        "visual": "chibi",
+        "role": "visitor",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-4",
+        "visual": "chibi",
+        "role": "friend",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-5",
+        "visual": "chibi",
+        "role": "other",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-6",
+        "visual": "chibi",
+        "role": "friend",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-7",
+        "visual": "chibi",
+        "role": "other",
+        "pickHeight": null
+      },
+      {
+        "id": "demo-resident-8",
+        "visual": "chibi",
+        "role": "other",
+        "pickHeight": null
+      }
+    ],
+    "counts": {
+      "shown": 7,
+      "culled": 2,
+      "unplaced": 1
+    },
+    "camera": {
+      "mode": "overview",
+      "spaceId": null,
+      "target": [
+        25.84700958312487,
+        0,
+        3.6855894375385065
+      ],
+      "position": [
+        -63.8791329278355,
+        103.81547800806952,
+        -12.641834457774674
+      ]
+    },
+    "canvas": {
+      "width": 1080,
+      "height": 2400
+    },
+    "pixelRatio": 2,
+    "notice": ""
+  },
+  "screenshot": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\world-live2d-plan-8f9ce087ffe0\\repo-e7-asset\\packages\\jingyu_street3d_web\\evidence\\world-live2d-vrm-default\\after-street3d-fallback.png",
+  "summary": {
+    "vrmState": "disabled",
+    "source": null,
+    "vrmActors": 0,
+    "chibiActors": 7,
+    "counts": {
+      "shown": 7,
+      "culled": 2,
+      "unplaced": 1
+    },
+    "consoleErrors": 0,
+    "exceptions": 0
+  }
+}

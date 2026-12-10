@@ -45,11 +45,14 @@
 - `web/src/vrm.js` 里 `cloneSkinnedScene()` 的“深拷贝层级并重新绑定 SkinnedMesh 骨架”逻辑改编自 three.js `examples/jsm/utils/SkeletonUtils.js` 的 `clone()`（MIT，同一 three.js 仓库）；没有单独 vendored 该文件，只重写了本包需要的部分。
 - 运行时没有加载任何 VRMA/动画片段：`web/src/vrm-motion.js` 的 idle/walk/sit/wave 姿态是本项目按 VRM 规范化人形骨骼空间编写的程序化姿态，因此没有额外动画资产许可要记录。
 
-## 随包默认 VRM 夹具（2026-12-10 增补）
+## 随包默认 VRM：Seed-san（2026-12-11 替换合成夹具）
 
-- `web/assets/vrm/default.glb` 是 `packages/jingyu_live2d_web/web/vrm/default.glb` 的逐字节副本（8860 字节，SHA-256 `8ae0dd9b171244c2191f1d8aefd02dac49e5e360bc67dc976c6b74802abb0722`），即本仓库自带的 **合成 VRM 1.0 测试夹具**，不是生产形象。
-- 文件内 VRM meta（`extensions.VRMC_vrm.meta`）：`name = "Jingyu Synthetic Test Rig (not a production asset)"`、`authors = ["Jingyu contributors"]`、`licenseUrl = https://vrm.dev/licenses/1.0/`、`otherLicenseUrl = https://creativecommons.org/publicdomain/zero/1.0/`、`allowRedistribution = true`。方案 v2.1 §8.2 要求在 M5 换成可再分发的真实 CC0 VRM，属于后续工单。
-- 它只有一个人形网格（节点名 `Synthetic calibration blocks (test only)` 就是占位身体本身），没有表情、springbone 或纹理，因此只能证明加载/骨架/姿态/渲染链路，不能代表真实模型的外观与性能。
+- `web/assets/vrm/default.glb` 与 `packages/jingyu_live2d_web/web/vrm/default.glb` 是同一份资产的逐字节副本（**10,917,800 字节**，SHA-256 `624d0d554bc205bbdc33e22a68a2c3c20edebb3e573011ead8878a65e5329b23`）。
+- 资产：**Seed-san**，作者 **VirtualCast, Inc.**，来源 <https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san/vrm/Seed-san.vrm>（VRM 官方规范仓库的样例；官方 README 标注 [VRM Public License 1.0](https://vrm.dev/en/licenses/1.0/index)）。**注意：它不是 CC0**，而是 VRM Public License 1.0。
+- 文件内 `extensions.VRMC_vrm.meta`（2026-12-11 直接读取）：`name = "Seed-san"`、`authors = ["VirtualCast, Inc."]`、`copyrightInformation = "VirtualCast, Inc."`、`licenseUrl = https://vrm.dev/licenses/1.0/`、**`allowRedistribution = true`**、`avatarPermission = "everyone"`、`modification = "allowModificationRedistribution"`、`commercialUsage = "corporation"`、**`creditNotation = "required"`**（必须署名）。
+- 体积 10,917,800 字节（约 10.4 MiB）；15 张内嵌 PNG，最大边 **1024**（≤2048），合计约 10.8M 像素 / 6.95 MB；VRM 1.0、51 根人形骨骼、9 组 springbone、表情预设与 lookAt；**无外部 URI、无动画片段**；未使用任何 Cubism SDK/Core 资产。
+- **未做减面/纹理压缩**：资产已满足 ≤15 MB 与纹理 ≤2048 的目标，因此没有引入 gltf-transform/Blender 等额外工具或许可。
+- **署名要求**：任何界面/文档展示该默认形象时应保留 "Seed-san model by VirtualCast, Inc." 与 VRM Public License 1.0 链接（`creditNotation=required`）。
 
 ## three.js r160
 

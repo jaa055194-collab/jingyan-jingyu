@@ -1,0 +1,33 @@
+{
+  "page": "http://127.0.0.1:50852/vrm/vrm_viewer.html",
+  "ok": true,
+  "consoleErrors": [
+    {
+      "type": "warning",
+      "text": "VRMUtils.removeUnnecessaryJoints: removeUnnecessaryJoints is deprecated. Use combineSkeletons instead. combineSkeletons contributes more to the performance improvement. This function will be removed in the next major version."
+    }
+  ],
+  "exceptions": [],
+  "logEntries": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "[.WebGL-0x44ac003d9400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x44ac003d9400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x44ac003d9400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x44ac003d9400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ],
+  "state": {
+    "ready": true,
+    "error": null,
+    "model": "./default.glb",
+    "frames": 1
+  },
+  "png": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\world-live2d-plan-8f9ce087ffe0\\repo-e7-asset\\packages\\jingyu_live2d_web\\evidence\\vrm-default\\after-live2d-viewer.png",
+  "summary": {
+    "ready": true,
+    "error": null,
+    "model": "./default.glb",
+    "frames": 1,
+    "consoleErrors": 1,
+    "exceptions": 0
+  }
+}

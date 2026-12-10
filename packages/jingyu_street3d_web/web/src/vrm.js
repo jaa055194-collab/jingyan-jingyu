@@ -1,7 +1,8 @@
 // VRM residents for the 3D street page (plan v2.1 section 9; PROTOCOL.md v1.5).
 //
-// The bundled default model (web/assets/vrm/default.glb, the repository's synthetic VRM 1.0 test
-// rig) is fetched once and parsed with the vendored three-vrm 3.4.3. Every extra resident is a
+// The bundled default model (web/assets/vrm/default.glb, the redistributable Seed-san VRM 1.0 by
+// VirtualCast, Inc. under VRM Public License 1.0; creditNotation=required) is fetched once and
+// parsed with the vendored three-vrm 3.4.3. Every extra resident is a
 // SkeletonUtils-style scene clone with a freshly built VRMHumanoid, so geometry, materials and
 // textures are shared between all of them (plan v2.1 section 9.2) and instances can be created
 // synchronously after the first parse.
@@ -22,7 +23,8 @@ import { makeBlobShadow, paletteFor } from './actor.js';
 import { makeLabel } from './label.js';
 import { createPoseState, POSE_BONES, stepPose } from './vrm-motion.js';
 import {
-  fallbackChain, LOCAL_ROLES, modelForRole, validateGlbHeader, vrmStatsPayload,
+  allowEmbeddedVrmResource, fallbackChain, LOCAL_ROLES, modelForRole, validateGlbHeader,
+  vrmStatsPayload,
 } from './vrm-model.js';
 
 // Default VRM: a local asset next to the page, resolved from this module so the package is relocatable.
@@ -377,10 +379,10 @@ export class VrmRuntime {
   }
 
   async _parse(bytes, candidate) {
-    // No external resources: the synthetic fixtures embed everything, and a host model must too.
-    const manager = new THREE.LoadingManager().setURLModifier((url) => {
-      throw new Error(`external VRM resource is not allowed: ${String(url).slice(0, 80)}`);
-    });
+    // No external network resources: the bundled model embeds everything, and a host model must too.
+    // three.js decodes embedded images through local blob: URLs (and inline data: URLs), so those
+    // are allowed; anything fetched over http(s)/file is rejected.
+    const manager = new THREE.LoadingManager().setURLModifier((url) => allowEmbeddedVrmResource(url));
     const loader = new GLTFLoader(manager).register((parser) => new VRMLoaderPlugin(parser));
     const gltf = await loader.parseAsync(bytes, '');
     const vrm = gltf.userData.vrm;
