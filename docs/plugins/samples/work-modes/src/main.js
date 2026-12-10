@@ -164,21 +164,29 @@ async function generate(button) {
     const ir = activeFormat === 'docx' ? parseDocx() : activeFormat === 'xlsx' ? parseXlsx() : parsePptx();
     const bytes = await generateOfficeDocument(ir);
     if (ticket !== generation) return;
-    preview.replaceChildren();
-    if (activeFormat === 'docx') {
-      await renderAsync(bytes, preview, null, {
-        className: 'docx', inWrapper: true, ignoreWidth: false, ignoreHeight: true,
-        ignoreFonts: false, breakPages: false, experimental: false,
-        renderHeaders: false, renderFooters: false, renderFootnotes: false, renderEndnotes: false,
-        useBase64URL: true,
-      });
-    } else if (activeFormat === 'xlsx') renderWorkbook(ir);
-    else renderPresentation(ir);
-    if (ticket !== generation) return;
+    // The bytes are the deliverable. A renderer failure must never discard them
+    // or disable saving an otherwise valid document.
     artifact = Object.freeze({ kind: activeFormat.toUpperCase(), bytes, ir });
     saveButton.disabled = sdk === null;
     presentButton.disabled = sdk === null;
-    status.textContent = `已在内存生成 ${artifact.kind}（${(bytes.length / 1024).toFixed(1)} KiB）。当前草案未保存、未发送。`;
+    try {
+      preview.replaceChildren();
+      if (activeFormat === 'docx') {
+        await renderAsync(bytes, preview, null, {
+          className: 'docx', inWrapper: true, ignoreWidth: false, ignoreHeight: true,
+          ignoreFonts: false, breakPages: false, experimental: false,
+          renderHeaders: false, renderFooters: false, renderFootnotes: false, renderEndnotes: false,
+          useBase64URL: true,
+        });
+      } else if (activeFormat === 'xlsx') renderWorkbook(ir);
+      else renderPresentation(ir);
+      if (ticket !== generation) return;
+      status.textContent = `已在内存生成 ${artifact.kind}（${(bytes.length / 1024).toFixed(1)} KiB）。当前草案未保存、未发送。`;
+    } catch (error) {
+      if (ticket !== generation) return;
+      status.classList.add('error');
+      status.textContent = `已在内存生成 ${artifact.kind}；预览失败，仍可保存真实文档。当前草案未保存、未发送。`;
+    }
   } catch (error) {
     if (ticket !== generation) return;
     status.classList.add('error');
@@ -229,7 +237,7 @@ function boundedPreviewLines(ir) {
   return bounded;
 }
 
-function bridgePayload(current) {
+function bridgePayload(current, { includePreview = true } = {}) {
   const mime = {
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -237,8 +245,10 @@ function bridgePayload(current) {
   }[current.ir.kind];
   return {
     name: documentName(current.ir), mime, dataBase64: bytesToBase64(current.bytes),
-    previewTitle: (current.ir.kind === 'docx' ? current.ir.title : current.ir.kind === 'xlsx' ? current.ir.sheets[0].name : current.ir.slides[0].title).slice(0, 256),
-    previewLines: boundedPreviewLines(current.ir),
+    ...(includePreview ? {
+      previewTitle: (current.ir.kind === 'docx' ? current.ir.title : current.ir.kind === 'xlsx' ? current.ir.sheets[0].name : current.ir.slides[0].title).slice(0, 256),
+      previewLines: boundedPreviewLines(current.ir),
+    } : {}),
   };
 }
 
@@ -251,7 +261,7 @@ async function saveArtifact() {
       status.textContent = '文档超过 40 KiB，请精简内容后再保存。';
       return;
     }
-    const saved = await sdk.request('document.save', bridgePayload(current));
+    const saved = await sdk.request('document.save', bridgePayload(current, { includePreview: false }));
     status.textContent = saved === true ? '已通过系统保存对话框保存文档。' : '已取消保存，内存草案仍保留。';
   } catch (_) {
     status.textContent = '文档保存失败，请稍后重试；内存草案仍保留。';

@@ -214,6 +214,103 @@ void main() {
     expect(find.text('配置已保存'), findsOneWidget);
   });
 
+  testWidgets('work-modes imports separate Markdown skills into each mode', (
+    tester,
+  ) async {
+    final rig = PluginTestRig(memory: true);
+    addTearDown(rig.dispose);
+    await rig.initialize();
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'workPrompt': {'type': 'string', 'title': '工作模式技能', 'default': '默认工作'},
+        'developmentPrompt': {
+          'type': 'string',
+          'title': '开发模式技能',
+          'default': '默认开发',
+        },
+      },
+    };
+    await tester.runAsync(
+      () => rig.install(
+        buildPluginPackage(
+          manifest: {
+            'id': 'jingyu.work_modes',
+            'name': '模式与文档',
+            'version': '1.0.0',
+            'apiVersion': 1,
+            'type': 'bundle',
+            'platforms': ['android'],
+            'plugins': [
+              {
+                'id': 'jingyu.work_modes.main',
+                'runtime': 'webview',
+                'entry': 'index.html',
+                'configSchema': 'config.schema.json',
+              },
+            ],
+          },
+          files: {
+            'index.html': utf8.encode('<html></html>'),
+            'config.schema.json': utf8.encode(jsonEncode(schema)),
+          },
+        ),
+      ),
+    );
+    var next = '# 工作\n仅工作使用';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: PluginConfigScreen(
+          controller: rig.controller,
+          bundleId: 'jingyu.work_modes',
+          skillFilePicker: () async => next == '取消'
+              ? null
+              : (path: 'unused', name: 'SKILL.md', bytes: utf8.encode(next)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('plugin-config-import-work')), findsOneWidget);
+    expect(
+      find.byKey(const Key('plugin-config-import-development')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('plugin-config-import-work')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('plugin-config-workPrompt')),
+          )
+          .controller!
+          .text,
+      next,
+    );
+    next = '# 开发\n仅开发使用';
+    await tester.tap(find.byKey(const Key('plugin-config-import-development')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('plugin-config-developmentPrompt')),
+          )
+          .controller!
+          .text,
+      next,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('plugin-config-workPrompt')),
+          )
+          .controller!
+          .text,
+      contains('仅工作使用'),
+    );
+  });
+
   testWidgets('details exposes the generated config form', (tester) async {
     final rig = PluginTestRig(memory: true);
     addTearDown(rig.dispose);

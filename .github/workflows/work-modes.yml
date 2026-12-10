@@ -1,0 +1,98 @@
+name: Work Modes Plugin
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/work-modes-red.yml'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Optional revision for a visual baseline
+        required: false
+        default: ''
+      golden:
+        description: Evidence filename
+        required: false
+        default: before-config-390x844-light.png
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.inputs.revision || github.ref }}
+      - name: Use corrected capture harness for a baseline revision
+        if: github.event.inputs.revision != ''
+        run: |
+          git fetch origin "$GITHUB_REF_NAME" --depth=1
+          git show FETCH_HEAD:apps/client_flutter/test/work_modes_config_capture_test.dart > apps/client_flutter/test/work_modes_config_capture_test.dart
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Run focused regression tests
+        working-directory: apps/client_flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub test/work_mode_skills_test.dart test/plugin_config_form_test.dart test/plugin_page_gateway_test.dart test/plugin_document_test.dart
+      - name: Run focused sandbox tests
+        working-directory: packages/jingyu_plugin_runtime
+        run: |
+          dart pub get
+          dart test test/plugin_sandbox_test.dart
+      - name: Test plugin bridge SDK
+        run: node --test docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Test and rebuild work-modes plugin
+        working-directory: docs/plugins/samples/work-modes
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm test
+          npm run build
+      - name: Verify importable package matches rebuilt bundle
+        working-directory: packages/jingyu_plugin_runtime
+        run: |
+          dart pub get
+          dart bin/plugin_sdk.dart check ../../docs/plugins/samples/work-modes/bundle android
+          dart bin/plugin_sdk.dart pack ../../docs/plugins/samples/work-modes/bundle ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin android
+          python - <<'PY'
+          import zipfile
+          ci = zipfile.ZipFile('../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin')
+          committed = zipfile.ZipFile('../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.1.jingyu-plugin')
+          # THIRD_PARTY_NOTICES embeds optional license files that npm exposes
+          # differently across hosts; all executable and manifest entries must match.
+          ci_entries = {name: ci.read(name) for name in ci.namelist() if name != 'THIRD_PARTY_NOTICES.txt'}
+          committed_entries = {name: committed.read(name) for name in committed.namelist() if name != 'THIRD_PARTY_NOTICES.txt'}
+          assert ci_entries == committed_entries, 'rebuilt package core differs from committed dist'
+          assert 'plugin.json' in ci_entries and 'main.js' in ci_entries
+          print('package_core_match=yes entries=%d' % len(ci_entries))
+          PY
+      - name: Upload Linux-built plugin package
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: work-modes-linux-package
+          path: docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin
+          if-no-files-found: error
+          retention-days: 7
+      - name: Capture work-modes config UI
+        if: always()
+        working-directory: apps/client_flutter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          flutter test --no-pub --update-goldens --dart-define=WORK_MODES_CONFIG_CAPTURE=true --dart-define=WORK_MODES_CONFIG_GOLDEN='${{ github.event.inputs.golden || 'before-config-390x844-light.png' }}' test/work_modes_config_capture_test.dart
+      - name: Upload config UI evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: work-modes-config-evidence
+          path: apps/client_flutter/evidence/work-modes/*config-390x844-light.png
+          if-no-files-found: error
+          retention-days: 7

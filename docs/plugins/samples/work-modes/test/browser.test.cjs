@@ -157,6 +157,34 @@ test('document failures stay actionable and payloads respect host bounds', async
   }
 });
 
+test('preview failure does not discard generated DOCX bytes or block saving', async () => {
+  const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await installDocumentBridge(page);
+    await page.addInitScript(() => {
+      const original = Element.prototype.replaceChildren;
+      Element.prototype.replaceChildren = function (...nodes) {
+        if (this.id === 'preview') throw new Error('synthetic preview failure');
+        return original.apply(this, nodes);
+      };
+    });
+    await page.goto(pathToFileURL(bundle).href);
+    await page.getByRole('button', { name: '工作模式', exact: true }).click();
+    await page.locator('#generate-docx').click();
+    await page.waitForFunction(() => !document.querySelector('#save-document').disabled);
+    assert.match(await page.locator('#engine-status').textContent(), /预览失败.*仍可保存/);
+    await page.locator('#save-document').click();
+    await page.waitForFunction(() => window.__documentBridgeCalls.some((call) => call.method === 'document.save'));
+    const save = await page.evaluate(() => window.__documentBridgeCalls.find((call) => call.method === 'document.save'));
+    assert.ok(save.params.dataBase64.length > 100);
+    assert.equal(Object.hasOwn(save.params, 'previewLines'), false);
+    assert.equal(Object.hasOwn(save.params, 'previewTitle'), false);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('save and send remain honestly unavailable without host document grants', async () => {
   await withPage(async (page) => {
     await page.getByRole('button', { name: '工作模式', exact: true }).click();

@@ -111,6 +111,16 @@ test('document save and present wrappers preserve the bounded wire payload', asy
   sdk.dispose();
 });
 
+test('document picker calls are not killed by the ordinary request timeout', async () => {
+  const bridge = new FakeBridge();
+  const sdk = createPluginSdk(bridge, { requestTimeoutMs: 5 });
+  const saved = sdk.document.save({ name: 'report.docx' });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  bridge.respond(bridge.posted[0], true);
+  assert.equal(await saved, true);
+  sdk.dispose();
+});
+
 test('request timeout and dispose never leave a pending promise', async () => {
   const bridge = new FakeBridge();
   const sdk = createPluginSdk(bridge, { requestTimeoutMs: 5 });

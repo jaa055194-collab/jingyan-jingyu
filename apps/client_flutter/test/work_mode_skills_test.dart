@@ -77,10 +77,7 @@ void main() {
       });
       expect(outcome.ok, isTrue);
       expect(workModePromptFor(rig.controller, PrivateAiChatMode.chat), '');
-      expect(
-        workModePromptFor(rig.controller, PrivateAiChatMode.work),
-        '办公提示',
-      );
+      expect(workModePromptFor(rig.controller, PrivateAiChatMode.work), '办公提示');
       expect(
         workModePromptFor(rig.controller, PrivateAiChatMode.development),
         '开发提示',
@@ -96,10 +93,7 @@ void main() {
         'workPrompt': '办公提示',
       });
       expect(configured.ok, isTrue);
-      expect(
-        workModePromptFor(rig.controller, PrivateAiChatMode.work),
-        '办公提示',
-      );
+      expect(workModePromptFor(rig.controller, PrivateAiChatMode.work), '办公提示');
       final disabled = await rig.controller.setEnabled(
         workModesBundleId,
         false,
@@ -112,10 +106,7 @@ void main() {
       );
       final enabled = await rig.controller.setEnabled(workModesBundleId, true);
       expect(enabled.ok, isTrue);
-      expect(
-        workModePromptFor(rig.controller, PrivateAiChatMode.work),
-        '办公提示',
-      );
+      expect(workModePromptFor(rig.controller, PrivateAiChatMode.work), '办公提示');
     });
 
     test('用户配置覆盖 configDefaults；缺失字段回退默认值', () async {
@@ -203,6 +194,41 @@ void main() {
       expect(
         workModePromptFor(rig.controller, PrivateAiChatMode.work),
         '工' * 10000,
+      );
+    });
+  });
+
+  group('decodeWorkModeSkill', () {
+    test('imports independent UTF-8 Markdown skills for each mode', () {
+      final work = decodeWorkModeSkill('SKILL.md', utf8.encode('# 工作\n只写工作技能'));
+      final development = decodeWorkModeSkill(
+        'skill.MD',
+        utf8.encode('# 开发\n只写开发技能'),
+      );
+      expect(work, contains('只写工作技能'));
+      expect(development, contains('只写开发技能'));
+      expect(work, isNot(contains('开发')));
+    });
+
+    test('rejects non-Markdown, invalid UTF-8, blank and oversized files', () {
+      expect(
+        () => decodeWorkModeSkill('skill.txt', utf8.encode('x')),
+        throwsFormatException,
+      );
+      expect(
+        () => decodeWorkModeSkill('SKILL.md', [0xff]),
+        throwsFormatException,
+      );
+      expect(
+        () => decodeWorkModeSkill('SKILL.md', utf8.encode(' \n ')),
+        throwsFormatException,
+      );
+      expect(
+        () => decodeWorkModeSkill(
+          'SKILL.md',
+          List<int>.filled(maxWorkModePromptBytes + 1, 97),
+        ),
+        throwsFormatException,
       );
     });
   });

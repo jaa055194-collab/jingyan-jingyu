@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 
+import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import 'plugin_controller.dart';
+import 'work_mode_skills.dart';
+
+typedef PluginSkillFile = ({String path, String name, List<int> bytes});
+typedef PluginSkillFilePicker = Future<PluginSkillFile?> Function();
 
 const Object _omit = Object();
 
@@ -22,10 +28,12 @@ class PluginConfigScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.bundleId,
+    this.skillFilePicker,
   });
 
   final PluginController controller;
   final String bundleId;
+  final PluginSkillFilePicker? skillFilePicker;
 
   @override
   State<PluginConfigScreen> createState() => _PluginConfigScreenState();
@@ -37,6 +45,7 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
   final _values = <String, Object?>{};
   final _selections = <String, Set<String>>{};
   bool _saving = false;
+  bool _importing = false;
   bool _saved = false;
   bool _dirty = false;
   String? _error;
@@ -99,7 +108,12 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
 
   Future<void> _save() async {
     final schema = _schema;
-    if (schema == null || _saving || !widget.controller.canWrite) return;
+    if (schema == null ||
+        _saving ||
+        _importing ||
+        !widget.controller.canWrite) {
+      return;
+    }
     setState(() {
       _saving = true;
       _saved = false;
@@ -185,6 +199,56 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
   }
 
   // ---- 编辑辅助 -------------------------------------------------------------
+
+  Future<void> _importSkill(String fieldKey) async {
+    if (_saving || _importing) return;
+    setState(() {
+      _importing = true;
+      _error = null;
+      _saved = false;
+    });
+    try {
+      final picker = widget.skillFilePicker ?? _pickSkillFile;
+      final selected = await picker();
+      if (selected == null || !mounted) return;
+      final content = decodeWorkModeSkill(selected.name, selected.bytes);
+      final controller = _controllers[fieldKey];
+      if (controller == null) throw const FormatException('技能配置字段不存在。');
+      controller.text = content;
+      _changed();
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } on Object {
+      if (mounted) setState(() => _error = '技能文件读取失败，请重试。');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  static Future<PluginSkillFile?> _pickSkillFile() async {
+    final picked = await NativePlatform().pickAttachment('file');
+    if (picked == null) return null;
+    final file = File(picked.path);
+    try {
+      final size = await file.length();
+      if (size < 1 || size > maxWorkModePromptBytes) {
+        throw const FormatException('技能文件必须为 1 至 32768 字节。');
+      }
+      return (
+        path: picked.path,
+        name: picked.name,
+        bytes: await file.readAsBytes(),
+      );
+    } finally {
+      if (picked.temporary) {
+        try {
+          await file.delete();
+        } on Object {
+          // A stale picker cache copy is not allowed to fail an otherwise valid import.
+        }
+      }
+    }
+  }
 
   void _adjustInteger(PluginConfigField field, int delta) {
     if (_saving) return;
@@ -327,7 +391,8 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
                   top: false,
                   child: FilledButton.icon(
                     key: const Key('plugin-config-save'),
-                    onPressed: _saving || !widget.controller.canWrite
+                    onPressed:
+                        _saving || _importing || !widget.controller.canWrite
                         ? null
                         : _save,
                     icon: _saving
@@ -380,7 +445,34 @@ class _PluginConfigScreenState extends State<PluginConfigScreen> {
       padding: const EdgeInsets.symmetric(vertical: JySpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [_control(field), _fieldFooter(field)],
+        children: [
+          _control(field),
+          if (widget.bundleId == workModesBundleId &&
+              (field.key == 'workPrompt' || field.key == 'developmentPrompt'))
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: Key(
+                    field.key == 'workPrompt'
+                        ? 'plugin-config-import-work'
+                        : 'plugin-config-import-development',
+                  ),
+                  onPressed: _saving || _importing
+                      ? null
+                      : () => _importSkill(field.key),
+                  icon: const Icon(Icons.upload_file_outlined, size: 18),
+                  label: Text(
+                    field.key == 'workPrompt'
+                        ? '导入工作 SKILL.md'
+                        : '导入开发 SKILL.md',
+                  ),
+                ),
+              ),
+            ),
+          _fieldFooter(field),
+        ],
       ),
     );
   }

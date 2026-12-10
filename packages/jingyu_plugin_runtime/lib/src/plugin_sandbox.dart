@@ -312,6 +312,9 @@ class PluginSandboxSession {
     final bridgeLimits = PluginBridgeLimits(
       maxBytes: limits.maxMessageBytes,
       maxDepth: limits.maxJsonDepth,
+      // Base64 document bytes and their preview must fit the same whole-message
+      // budget; a second, smaller string budget rejects otherwise valid files.
+      maxStringLength: limits.maxMessageBytes,
     );
     final decoded = decodePluginBridgeJson(raw, limits: bridgeLimits);
     final message = decoded.valueOrNull;
@@ -446,17 +449,24 @@ class PluginSandboxSession {
 
     _inFlight++;
     try {
-      final result = await gateway
-          .invoke(
-            PluginGatewayRequest(
-              pluginId: policy.pluginId,
-              bundleId: policy.bundleId,
-              method: request.method,
-              scope: methodInfo.scope,
-              params: request.params,
-            ),
-          )
-          .timeout(limits.callTimeout);
+      final pending = gateway.invoke(
+        PluginGatewayRequest(
+          pluginId: policy.pluginId,
+          bundleId: policy.bundleId,
+          method: request.method,
+          scope: methodInfo.scope,
+          params: request.params,
+        ),
+      );
+      // A system document picker is a human interaction, not a hung gateway.
+      // Closing the session still closes the channel; all other calls retain
+      // the ordinary bounded execution timeout.
+      final interactive =
+          request.method == 'document.save' ||
+          request.method == 'document.present';
+      final result = interactive
+          ? await pending
+          : await pending.timeout(limits.callTimeout);
       if (_state != PluginSandboxState.running) return;
       _audit(request.method, allowed: true);
       await _send(PluginBridgeSuccess(id: request.id, result: result));

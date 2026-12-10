@@ -83,6 +83,8 @@ OOXML Mini Engine（版本化 IR + 成熟生成/读取库）
 
 技能采用简短触发规则 + 输出契约 + 检查清单，避免把长篇外部提示无差别塞入每轮对话。外部 skill 只吸收可验证的方法，不复制来源许可不清的文本。
 
+用户可通过插件配置页分别为工作模式和开发模式导入 Markdown 技能文件。导入只读取 1..32768 字节的有效 UTF-8 文本并写入对应模式的提示字段，不执行文件内脚本、命令或链接；切换模式时发送链只读取当前模式的提示，因此上一模式的技能不会继续注入。
+
 ## 5. 现有插件系统复用与兼容矩阵
 
 | 需求 | 现有可复用能力 | 当前结论 |
@@ -140,15 +142,16 @@ OOXML Mini Engine（版本化 IR + 成熟生成/读取库）
 | WM-002 | 对话模式不变 | 请求人格、历史、模型与未安装插件基线逐项相同 | 已实现；controller 自动化通过，真机未验收 |
 | WM-003 | 工作模式临时技能 | 当前发送包含办公技能且保留人格；另会话/停用后不包含 | 已实现；红绿测试通过，真机未验收 |
 | WM-004 | 开发模式临时技能 | 当前发送包含开发技能且保留人格；切回对话后无附加 | 已实现；红绿测试通过，真机未验收 |
+| WM-014 | 分模式导入技能文件 | 配置页分别导入工作/开发 `.md`；只读有界 UTF-8 文本，不执行脚本；切换后仅当前模式技能进入请求 | 已实现；Flutter 与 controller 自动化通过；真机未验收 |
 | WM-005 | 新建真实 OOXML | DOCX/XLSX/PPTX 含必需部件与关系，文本转义，ZIP 可重读 | 已实现；Node/Chromium 测试通过 |
 | WM-006 | 修改文档 | 本插件 IR 可重复生成；DOCX 受控补丁与 XLSX 单元格修改通过 | 已实现；Node 测试通过 |
 | WM-007 | 对话内预览 | 文档消息可打开受控预览；无脚本/宏/外链执行 | 本机会话预览已实现；真机未验收；持久化同步范围外 |
-| WM-008 | 显式保存/发送 | 用户点击后才保存或进入受限预览；失败可恢复 | 保存与预览桥已实现；真机未验收 |
-| WM-009 | 可导入包 | 现有 CLI check/pack 与真实安装校验通过，权限如实展示 | CLI 通过；真机导入未验收 |
+| WM-008 | 显式保存/发送 | 用户点击后才保存或进入受限预览；失败可恢复 | 保存与预览桥已实现；系统选择器等待不再被普通 10 秒网关超时取消；预览失败仍保留可保存字节；真机未验收 |
+| WM-009 | 可导入包 | 现有 CLI check/pack 与真实安装校验通过，权限如实展示 | 1.0.1 包由 Linux CI 校验/重建；真机导入未验收 |
 | WM-010 | 生命周期撤销 | 切会话/账号/锁屏/停用/卸载清除模式、会话和临时字节 | controller 内存态已实现；真机未验收 |
 | WM-011 | 安全与限额 | ZIP 炸弹、路径穿越、超大文档、恶意 XML/文本均不执行且可控失败 | Mini Engine 与桥校验自动化通过 |
 | WM-012 | AC-12 不冲突 | 不改 AC-12 文件、接口、默认开关和验收证据 | 设计与 diff 检查保持隔离 |
-| WM-013 | 视觉证据 | 基线与变更 revision 下同私聊、视口、主题、状态 Before/After | 已捕获；见 `apps/client_flutter/evidence/work-modes/` |
+| WM-013 | 视觉证据 | 基线与变更 revision 下同视口、主题、状态 Before/After | 配置页 390×844 浅色证据已捕获；见 `apps/client_flutter/evidence/work-modes/before-config-390x844-light.png` 与 `after-config-390x844-light.png` |
 
 ## 8. 当前决策点
 
@@ -171,3 +174,18 @@ OOXML Mini Engine（版本化 IR + 成熟生成/读取库）
 | 完整套件 | Flutter 全量、plugin runtime 全量 | 见 PR；Windows 临时目录清理与一次 loopback 传输偶发失败单独复跑通过 | 如有剩余失败逐项记录，不冒充全绿 |
 
 已排除的威胁模型：文档预览只使用受限文本行，不把 OOXML XML/AI 文本注入 `innerHTML`；宏、脚本、外部关系和任意文件路径不执行。仍无法防御 WebView 内核与宿主原生边界之外的既有风险。
+
+## 10. 1.0.1 修复验证（2026-12-10）
+
+Linux CI 使用 Flutter 3.50.0、Dart 3.14.0 与 Node 22 执行，不以本机 Windows 宿主结果冒充：
+
+| 层 | 验证 | 结果 |
+|---|---|---|
+| 技能导入/模式 | `work_mode_skills_test`、`plugin_config_form_test`、`plugin_page_gateway_test`、`plugin_document_test` | 33 项通过 |
+| 文档保存链 | sandbox 定向测试（含超过普通超时仍等待保存、整条消息字符串预算） | 通过 |
+| 插件 SDK | `node --test docs/plugins/sdk/jingyu_plugin_sdk.test.cjs` | 通过；文档选择器请求不套用普通超时 |
+| 插件浏览器 | `work-modes npm test`（真实 Chromium 390×844） | 通过；覆盖预览失败仍可保存、保存不带预览字段 |
+| 可导入包 | `plugin_sdk.dart check/pack` 与 Linux 重建核心条目比较 | 1.0.1 包通过；`THIRD_PARTY_NOTICES` 因 npm 暴露可选许可证差异不计入核心比较 |
+| 视觉 | 配置页 390×844 浅色、同一 fixture | Before `985fa54` 与 After 当前分支；见 evidence 文件 |
+
+仍保留的限制：没有 Android 真机/模拟器可用，因此系统文件选择器、Android WebView 和 1.0.1 商店式安装未在设备上验收；模型对话仍不能直接调用 WebView Mini Engine，Word 生成仍由工作台完成。

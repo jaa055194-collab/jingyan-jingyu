@@ -85,15 +85,18 @@
 
     bridge.addEventListener('message', onMessage);
 
-    function request(method, params) {
+    function request(method, params, requestOptions) {
       assertMethod(method);
       const body = assertParams(params);
       if (closed) return Promise.reject(new Error('Plugin SDK is closed'));
       const id = 'jingyu-' + nextId++;
+      const waitMs = requestOptions && requestOptions.timeoutMs !== undefined
+        ? requestOptions.timeoutMs
+        : timeoutMs;
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
+        const timer = waitMs > 0 ? setTimeout(() => {
           if (removePending(id)) reject(new Error('Plugin bridge request timeout'));
-        }, timeoutMs);
+        }, waitMs) : null;
         pending.set(id, { resolve, reject, timer });
         try {
           bridge.postMessage(JSON.stringify({
@@ -169,8 +172,10 @@
         unregisterSlot: (handle) => request('ui.unregisterSlot', { handle }),
       },
       document: {
-        save: (value) => request('document.save', value),
-        present: (value) => request('document.present', value),
+        // The picker is owned by the user and can outlive ordinary API calls.
+        // sdk.dispose() still rejects either pending request on page teardown.
+        save: (value) => request('document.save', value, { timeoutMs: 0 }),
+        present: (value) => request('document.present', value, { timeoutMs: 0 }),
       },
       storage: {
         get: (key) => request('storage.get', { key }),

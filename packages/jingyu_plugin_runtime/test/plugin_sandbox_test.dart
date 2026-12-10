@@ -647,6 +647,49 @@ void main() {
       );
     });
 
+    test('文档保存/预览等待用户选择，不适用普通调用超时', () async {
+      final harness = await _startHarness(
+        policy: _policyFor(const <String>{
+          'document.write',
+          'document.present',
+        }),
+        limits: const PluginSandboxLimits(
+          callTimeout: Duration(milliseconds: 5),
+        ),
+      );
+      for (final method in ['document.save', 'document.present']) {
+        harness.gateway.onInvoke = (request) async {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          return true;
+        };
+        await harness.session.handleRaw(_requestJson(method: method));
+        final message = _jsonOf(harness.channel.sent.last);
+        expect(message['result'], isTrue, reason: method);
+        expect(message.containsKey('error'), isFalse, reason: method);
+      }
+    });
+
+    test('文档桥字符串预算与整条消息上限一致', () async {
+      final harness = await _startHarness(
+        policy: _policyFor(const <String>{'document.write'}),
+      );
+      harness.gateway.onInvoke = (request) async => true;
+      await harness.session.handleRaw(
+        _requestJson(
+          method: 'document.save',
+          params: {
+            'name': 'report.docx',
+            'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'dataBase64': 'A' * 60000,
+            'previewLines': ['B' * 16000],
+          },
+        ),
+      );
+      final message = _jsonOf(harness.channel.sent.last);
+      expect(message['result'], isTrue);
+      expect(message.containsKey('error'), isFalse);
+    });
+
     test('网关返回 null 时也是成功响应（result 为 null）', () async {
       final harness = await _startHarness(
         policy: _policyFor(const <String>{'host'}),
