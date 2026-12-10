@@ -649,7 +649,10 @@ void main() {
 
     test('文档保存/预览等待用户选择，不适用普通调用超时', () async {
       final harness = await _startHarness(
-        policy: _policyFor(const <String>{'document.write', 'document.present'}),
+        policy: _policyFor(const <String>{
+          'document.write',
+          'document.present',
+        }),
         limits: const PluginSandboxLimits(
           callTimeout: Duration(milliseconds: 5),
         ),
@@ -671,15 +674,17 @@ void main() {
         policy: _policyFor(const <String>{'document.write'}),
       );
       harness.gateway.onInvoke = (request) async => true;
-      await harness.session.handleRaw(_requestJson(
-        method: 'document.save',
-        params: {
-          'name': 'report.docx',
-          'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'dataBase64': 'A' * 60000,
-          'previewLines': ['B' * 16000],
-        },
-      ));
+      await harness.session.handleRaw(
+        _requestJson(
+          method: 'document.save',
+          params: {
+            'name': 'report.docx',
+            'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'dataBase64': 'A' * 60000,
+            'previewLines': ['B' * 16000],
+          },
+        ),
+      );
       final message = _jsonOf(harness.channel.sent.last);
       expect(message['result'], isTrue);
       expect(message.containsKey('error'), isFalse);
