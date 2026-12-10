@@ -128,7 +128,37 @@ void main() {
     expect(find.byKey(const Key('open-proposal-inbox')), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
-    expect(find.textContaining('尚未接入：模型自动写日记'), findsOneWidget);
+    expect(find.textContaining('日记正文由 B0 预算模型生成'), findsOneWidget);
+    expect(find.textContaining('尚未接入：模型抽取约定'), findsOneWidget);
+    // No injected route: the gaps note stays text-only.
+    expect(find.byKey(const Key('companion-open-model-access')), findsNothing);
+  });
+
+  testWidgets('home gaps offer the guarded model-access route when injected', (
+    tester,
+  ) async {
+    var opened = 0;
+    await pump(
+      tester,
+      CompanionHomeScreen(
+        api: api,
+        loadOwnedAi: () async => const [
+          OwnedAiAccount(accountId: 'ai-1', displayName: '小鲸', disabled: false),
+        ],
+        onOpenModelAccess: () => opened++,
+      ),
+    );
+    final button = find.byKey(const Key('companion-open-model-access'));
+    await tester.scrollUntilVisible(
+      button,
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('去配置模型与预算'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
   });
 
   testWidgets('home without a host keeps an honest unbound state', (
@@ -202,6 +232,51 @@ void main() {
     expect(find.byKey(const Key('diary-notice')), findsOneWidget);
     expect(find.textContaining('B0 预算层'), findsOneWidget);
     expect(find.textContaining('不会用模板伪造'), findsOneWidget);
+  });
+
+  testWidgets('diary modelUnavailable notice offers the model-access route '
+      'only when injected', (tester) async {
+    connection.getter = (path) => {'items': <Object?>[]};
+    connection.writer = (method, path) => throw const HostRequestException(
+      Failure(FailureCode.modelUnavailable, 'B0 模型不可用'),
+    );
+    var opened = 0;
+    await pump(
+      tester,
+      DiaryScreen(
+        api: api,
+        aiAccountId: 'ai-1',
+        aiDisplayName: '小鲸',
+        onOpenModelAccess: () => opened++,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('diary-generate')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('diary-notice')), findsOneWidget);
+    expect(find.textContaining('不会用模板伪造'), findsOneWidget);
+    final button = find.byKey(const Key('diary-open-model-access'));
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+  });
+
+  testWidgets('diary modelUnavailable notice without a callback keeps its '
+      'honest text and adds no button', (tester) async {
+    connection.getter = (path) => {'items': <Object?>[]};
+    connection.writer = (method, path) => throw const HostRequestException(
+      Failure(FailureCode.modelUnavailable, 'B0 模型不可用'),
+    );
+    await pump(
+      tester,
+      DiaryScreen(api: api, aiAccountId: 'ai-1', aiDisplayName: '小鲸'),
+    );
+    await tester.tap(find.byKey(const Key('diary-generate')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('diary-notice')), findsOneWidget);
+    expect(find.textContaining('不会用模板伪造'), findsOneWidget);
+    expect(find.byKey(const Key('diary-open-model-access')), findsNothing);
+    expect(find.text('去配置模型与预算'), findsNothing);
   });
 
   testWidgets('schedule confirms candidates through the inbox and creates '

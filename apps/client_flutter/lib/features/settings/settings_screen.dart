@@ -12,7 +12,6 @@ import '../../net/device_sessions_api.dart';
 import '../../net/goals_api.dart';
 import '../../net/lifecycle_api.dart';
 import '../../net/meme_api.dart';
-import '../../net/model_access_api.dart';
 import '../../net/own_ai_api.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_rule_greeting_api.dart';
@@ -29,7 +28,6 @@ import '../creative/creative_screen.dart';
 import '../goals/goals_screen.dart';
 import '../lifecycle/backup_files.dart';
 import '../lifecycle/backup_quota_screen.dart';
-import '../model_center/model_access_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
@@ -38,6 +36,7 @@ import '../voice/voice_workbench_launcher.dart';
 import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
+import 'model_access_route.dart';
 import 'owner_rule_greeting_settings_panel.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -301,6 +300,12 @@ class SettingsScreen extends StatelessWidget {
                 ? null
                 : () => runtime!.ownAiSessionContext,
             sessionChanges: sessionChanges,
+            // Feature pages have no ShellViewModel; inject the guarded route
+            // so diary/budget dead-ends can reach 模型接入. Null when the
+            // session is unusable: the pages keep their honest text only.
+            onOpenModelAccess: sessionBound
+                ? () => openModelAccess(context, model)
+                : null,
           ),
         ),
       ),
@@ -714,36 +719,7 @@ class SettingsScreen extends StatelessWidget {
                   title: const Text('模型接入'),
                   subtitle: const Text('Provider、绑定矩阵、文本 fallback 与用量预算；未接线能力如实标注'),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    final runtime = model;
-                    final connection =
-                        runtime is ClientRuntime &&
-                            runtime.authenticated &&
-                            !runtime.locked
-                        ? runtime.connection
-                        : null;
-                    if (connection == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('连接宿主并解锁后才能管理模型接入。')),
-                      );
-                      return;
-                    }
-                    final owner = model.connectedAccountId;
-                    final session = model.ownAiSessionContext;
-                    bool isCurrent() =>
-                        model.authenticated &&
-                        !model.locked &&
-                        model.connectedAccountId == owner &&
-                        model.ownAiSessionContext == session;
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ModelAccessScreen(
-                          api: ModelAccessApi(connection),
-                          isSessionCurrent: isCurrent,
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: () => openModelAccess(context, model),
                 ),
                 VoiceWorkbenchSettingsEntry(model: model),
                 ListTile(

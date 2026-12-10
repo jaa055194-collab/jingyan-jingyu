@@ -13,6 +13,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/settings/model_access_route.dart';
 import '../features/voice/voice_call_screen.dart';
 import '../features/voice/voice_room_screen.dart';
 import '../net/host_connection.dart';
@@ -224,6 +225,8 @@ Future<void> openVoiceCallForConversation(
         media: media,
         playSpeech: (bytes) => playVoiceAudio(runtime, bytes),
         stopSpeech: () async => runtime.stopVoiceBytes(),
+        // budgetExhausted/modelUnavailable 失败态给出可前往的模型接入入口。
+        onOpenModelAccess: () => openModelAccess(context, runtime),
       ),
     ),
   );

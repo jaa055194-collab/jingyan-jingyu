@@ -27,6 +27,7 @@ class CompanionHomeScreen extends StatefulWidget {
     this.stickySessionActive,
     this.sessionContext,
     this.sessionChanges,
+    this.onOpenModelAccess,
   });
 
   final CompanionApi? api;
@@ -42,6 +43,10 @@ class CompanionHomeScreen extends StatefulWidget {
   final bool Function(String aiAccountId)? stickySessionActive;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
+
+  /// Opens the guarded 模型接入 route, forwarded to [DiaryScreen] and used by
+  /// the gaps note. Null keeps those surfaces text-only (no dead button).
+  final VoidCallback? onOpenModelAccess;
 
   @override
   State<CompanionHomeScreen> createState() => _CompanionHomeScreenState();
@@ -336,6 +341,7 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,
                     sessionChanges: widget.sessionChanges,
+                    onOpenModelAccess: widget.onOpenModelAccess,
                   ),
                 ),
               ),
@@ -384,15 +390,26 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
-              child: Text(
-                '本片已接通：关于我、日记数据与分享审批、约定与提醒位点、'
-                '统一收件箱与已确认便利贴目标板。'
-                '尚未接入：模型自动写日记/抽取约定（需 B0 预算模型调用）、'
-                '系统通知推送、人格 P0 与 pending 记忆的收件箱登记。',
-                key: const Key('companion-gaps'),
-                style: text.bodySmall?.copyWith(
-                  color: JyPalette.of(context).text3,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '本片已接通：关于我、日记数据与分享审批、约定与提醒位点、'
+                    '统一收件箱与已确认便利贴目标板。'
+                    '日记正文由 B0 预算模型生成：在「模型接入」配置文本绑定与预算后即可自动写。'
+                    '尚未接入：模型抽取约定、系统通知推送、人格 P0 与 pending 记忆的收件箱登记。',
+                    key: const Key('companion-gaps'),
+                    style: text.bodySmall?.copyWith(
+                      color: JyPalette.of(context).text3,
+                    ),
+                  ),
+                  if (widget.onOpenModelAccess != null)
+                    TextButton(
+                      key: const Key('companion-open-model-access'),
+                      onPressed: widget.onOpenModelAccess,
+                      child: const Text('去配置模型与预算'),
+                    ),
+                ],
               ),
             ),
           ),

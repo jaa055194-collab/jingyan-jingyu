@@ -20,8 +20,10 @@ import '../creative/sticky/sticky_module.dart';
 import '../creative/sticky/sticky_observer.dart';
 import '../creative/sticky/sticky_service.dart';
 import '../messages/attachments.dart';
+import '../models/model_runtime.dart';
 import '../moments/moments_service.dart';
 import '../storage/sqlite_audit_log.dart';
+import 'companion_ports.dart';
 import 'composition_inputs.dart';
 import 'image_approval_applier.dart';
 import 'media_ports.dart';
@@ -32,6 +34,10 @@ typedef CompanionInputs = ({
   AuthPorts auth,
   MomentService moments,
   AttachmentService attachments,
+
+  /// 模型工作进程已装配时提供；日记 writer 经 B0 chat 绑定生成正文。
+  /// 为 null 时日记保持 modelUnavailable 诚实路径，不伪造模板日记。
+  ModelRuntime? runtime,
 });
 
 typedef CompanionComposition = ({
@@ -100,6 +106,13 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     cipher: storage.cipher,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
+    writer: inputs.runtime == null
+        ? null
+        : diaryWriterFor(
+            runtime: inputs.runtime!,
+            database: storage.database,
+            clock: clock,
+          ),
   );
   final commitmentService = CommitmentService(
     database: storage.database,

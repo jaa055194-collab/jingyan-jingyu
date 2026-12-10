@@ -7,6 +7,7 @@ import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
 import '../../ui/ui.dart';
 import '../settings/ai_config_route.dart';
+import '../settings/model_access_route.dart';
 import '../world/live2d_avatar_card.dart';
 import '../world/live2d_kept_models.dart';
 
@@ -253,6 +254,16 @@ class _AiHubScreenState extends State<AiHubScreen> {
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
+          ),
+          TextButton(
+            key: const Key('ai-hub-open-model-access'),
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              // The guarded route pushes only for a usable session; an
+              // unusable one shows its SnackBar and stays on the AI page.
+              openModelAccess(context, model);
+            },
+            child: const Text('去配置宿主模型'),
           ),
           FilledButton(
             key: Key('android-ai-open-offline-${ai.accountId}'),

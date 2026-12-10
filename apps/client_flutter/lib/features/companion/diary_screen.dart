@@ -24,6 +24,7 @@ class DiaryScreen extends StatefulWidget {
     this.loadIllustration,
     this.sessionContext,
     this.sessionChanges,
+    this.onOpenModelAccess,
   });
 
   final CompanionApi? api;
@@ -32,6 +33,10 @@ class DiaryScreen extends StatefulWidget {
   final Future<Uint8List> Function(String generationId)? loadIllustration;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
+
+  /// Opens the guarded 模型接入 route. Null (callers without a ShellViewModel)
+  /// keeps the modelUnavailable notice as honest text without an action.
+  final VoidCallback? onOpenModelAccess;
 
   @override
   State<DiaryScreen> createState() => _DiaryScreenState();
@@ -44,6 +49,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
   bool _fromCache = false;
   DateTime? _cachedAt;
   String? _notice;
+  /// True only for the modelUnavailable notice, which may gain the
+  /// 「去配置模型与预算」action when [DiaryScreen.onOpenModelAccess] is set.
+  bool _modelUnavailableNotice = false;
   bool _busy = false;
   late final Object? _openingContext;
   late final Listenable? _sessionChanges;
@@ -88,6 +96,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
       _loading = false;
       _failed = false;
       _notice = null;
+      _modelUnavailableNotice = false;
     });
   }
 
@@ -140,6 +149,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
     setState(() {
       _busy = true;
       _notice = null;
+      _modelUnavailableNotice = false;
     });
     try {
       final result = await api.generateDiary(
@@ -159,7 +169,8 @@ class _DiaryScreenState extends State<DiaryScreen> {
       if (!mounted || !_sessionMatches) return;
       final failure = error is HostRequestException ? error.failure : null;
       setState(() {
-        _notice = failure?.code == FailureCode.modelUnavailable
+        _modelUnavailableNotice = failure?.code == FailureCode.modelUnavailable;
+        _notice = _modelUnavailableNotice
             ? '宿主还没有可用的日记模型（B0 预算层），所以今天不会生成日记；不会用模板伪造。'
             : '生成失败，宿主没有写日记；请稍后手动重试。';
       });
@@ -276,9 +287,24 @@ class _DiaryScreenState extends State<DiaryScreen> {
               child: JySlab(
                 key: const Key('diary-notice'),
                 tone: JyTone.raised,
-                child: Text(
-                  _notice!,
-                  style: text.bodyMedium?.copyWith(color: palette.text2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _notice!,
+                      style: text.bodyMedium?.copyWith(color: palette.text2),
+                    ),
+                    if (_modelUnavailableNotice &&
+                        widget.onOpenModelAccess != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: JySpace.xs),
+                        child: TextButton(
+                          key: const Key('diary-open-model-access'),
+                          onPressed: widget.onOpenModelAccess,
+                          child: const Text('去配置模型与预算'),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
