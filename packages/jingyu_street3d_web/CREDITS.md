@@ -1,6 +1,6 @@
 # 来源与许可
 
-本文件只写核对过的内容（2026-11-26 核对）。
+本文件只写核对过的内容（2026-11-26 核对；2026-12-10 增补 VRM 部分）。
 
 ## feiyu 房间模板
 
@@ -27,6 +27,29 @@
 | `web/index.html`、`scripts/serve.mjs`、`scripts/smoke.mjs`、`test_node/` | 为本项目编写。 |
 
 “为本项目编写”的依据：这些文件的头注释都没有说文件本身改编自模板。protocol.js、bridge.js、lots.js、interp.js、demo-host.js 和 main.js 的头注释写明 Written for this package；street.js 和 villa.js 只说部件经 kit.js 的实例化批处理，即 `garden-world.js` 的做法；label.js、`web/index.html` 和两个脚本没有写来源，`test_node/` 是这次新写的测试。模板 `public/room/` 下的 .js 文件（不含 `vendor/`）里也找不到街道、别墅风格或本协议的标识符（如 `Street3DBridge`、`hello-ack`、`parseEnvelope`、`SnapshotInterpolator`）。模板也用 canvas 画文字标签（`garden-world.js` 的 `label()`、`world.js` 的 `buildLabels()`），但没有用 three.js 的 `Sprite`；模板的 `scripts/room-shot.mjs` 也做无头截图，但它通过 CDP 截图，`smoke.mjs` 用的是浏览器的 `--screenshot` 参数。
+
+## three-vrm 3.4.3（2026-12-10 增补）
+
+- 来源：npm 包 `@pixiv/three-vrm@3.4.3`，MIT 许可，仓库 <https://github.com/pixiv/three-vrm>。
+- `web/vendor/vrm/` 的文件是从本仓库已有副本 `packages/jingyu_live2d_web/web/vrm/vendor/` 原样复制的；那份副本由 live2d/VRM 查看器工单核对并记录（2026-12-10），本包只引入、不改内容。
+- `three-vrm.module.js` 只从裸模块名 `'three'` 导入；`web/index.html` 的 import map 把它指向本包 `web/vendor/three.module.js`（r160）。兼容结论与验证方法见本包交付说明 `notes-vrm-world.md`（工单目录）：Node 侧解析 + 无头 Edge 实际渲染。
+
+| 本包文件 | 上游路径 | 字节数 | SHA-256 |
+|---|---|---|---|
+| `web/vendor/vrm/three-vrm.module.js` | `three-vrm@3.4.3` 的 `lib/three-vrm.module.js` | 961365 | `fe5122cb1c2b9f386a5b59487c6dce35862775204c7978e80d0033078d5bde7b` |
+| `web/vendor/vrm/loaders/GLTFLoader.js` | `three@0.180.0` 的 `examples/jsm/loaders/GLTFLoader.js` | 114739 | `67ac5551fdafa6e349bd80c8f8e5e39c136d6b2fb1ad647db9abb21dc86f9e4a` |
+| `web/vendor/vrm/utils/BufferGeometryUtils.js` | `three@0.180.0` 的 `examples/jsm/utils/BufferGeometryUtils.js` | 35539 | `fda7e946b8e0b5ab39b779206589e7a1079a22eb24efb89d7223e03fdfb1f751` |
+| `web/vendor/vrm/LICENSE-three-vrm.txt` | `three-vrm@3.4.3` 的 `LICENSE` | 1072 | `387a46128d34de9d85ea1e07a5a716dba532dbabca6c10adad447f48a29518d3` |
+| `web/vendor/vrm/LICENSE-three.txt` | `three@0.180.0` 的 `LICENSE`（随 GLTFLoader 副本带入） | 1081 | `bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601` |
+
+- `web/src/vrm.js` 里 `cloneSkinnedScene()` 的“深拷贝层级并重新绑定 SkinnedMesh 骨架”逻辑改编自 three.js `examples/jsm/utils/SkeletonUtils.js` 的 `clone()`（MIT，同一 three.js 仓库）；没有单独 vendored 该文件，只重写了本包需要的部分。
+- 运行时没有加载任何 VRMA/动画片段：`web/src/vrm-motion.js` 的 idle/walk/sit/wave 姿态是本项目按 VRM 规范化人形骨骼空间编写的程序化姿态，因此没有额外动画资产许可要记录。
+
+## 随包默认 VRM 夹具（2026-12-10 增补）
+
+- `web/assets/vrm/default.glb` 是 `packages/jingyu_live2d_web/web/vrm/default.glb` 的逐字节副本（8860 字节，SHA-256 `8ae0dd9b171244c2191f1d8aefd02dac49e5e360bc67dc976c6b74802abb0722`），即本仓库自带的 **合成 VRM 1.0 测试夹具**，不是生产形象。
+- 文件内 VRM meta（`extensions.VRMC_vrm.meta`）：`name = "Jingyu Synthetic Test Rig (not a production asset)"`、`authors = ["Jingyu contributors"]`、`licenseUrl = https://vrm.dev/licenses/1.0/`、`otherLicenseUrl = https://creativecommons.org/publicdomain/zero/1.0/`、`allowRedistribution = true`。方案 v2.1 §8.2 要求在 M5 换成可再分发的真实 CC0 VRM，属于后续工单。
+- 它只有一个人形网格（节点名 `Synthetic calibration blocks (test only)` 就是占位身体本身），没有表情、springbone 或纹理，因此只能证明加载/骨架/姿态/渲染链路，不能代表真实模型的外观与性能。
 
 ## three.js r160
 

@@ -81,7 +81,7 @@ describe('protocol.js agrees with PROTOCOL.md', () => {
       return r.msg;
     };
     assert.deepEqual(P.validateHelloAck(parsed(ex['hello-ack']).payload),
-      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false }, errors: [] });
+      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } }, errors: [] });
     assert.deepEqual(P.validateLayout(parsed(ex.layout).payload), {
       spaces: [{ spaceId: 'demo-home-1', version: 3, style: 'seaside', mainColor: '#4f8fbf', slot: 0, label: ex.layout.payload.spaces[0].label, relation: 'self', roomCount: 0, index: 0 }],
       errors: [],
@@ -222,17 +222,17 @@ describe('page -> host builders', () => {
     assert.deepEqual(JSON.parse(s), { v: 1, type: 'camera', ts: 9, payload: { mode: 'overview' } });
   });
 
-  test('helloPayload advertises v1.0, all caps, the limits and the renderer', () => {
+  test('helloPayload advertises v1.5, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
-      v: '1.0',
-      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home'],
+      v: '1.5',
+      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
-      renderer: { three: 'r160', webgl: 2 },
+      renderer: { three: 'r160', vrm: '3.4.3', webgl: 2 },
     });
     assert.equal(P.helloPayload({ webgl: 1 }).renderer.webgl, 1);
     assert.equal(P.helloPayload({ webgl: 3 }).renderer.webgl, 2);
     P.helloPayload().caps.push('x');
-    assert.equal(P.helloPayload().caps.length, 6);
+    assert.equal(P.helloPayload().caps.length, 7);
   });
 
   test('readyPayload, tapPayload and cameraPayload', () => {
@@ -292,7 +292,7 @@ describe('validatePlayer', () => {
 });
 
 describe('validateHelloAck', () => {
-  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
+  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } };
 
   test('the major version decides compatibility; minor upgrades stay compatible', () => {
     for (const [v, major, ok] of [['1.0', 1, true], ['1.9', 1, true], [1, 1, true], ['2.0', 2, false], ['0.9', 0, false], [undefined, null, false], ['one', null, false]]) {
@@ -309,7 +309,7 @@ describe('validateHelloAck', () => {
 
   test('valid config values are applied; unknown fields are ignored', () => {
     const r = P.validateHelloAck({ v: '1.0', config: { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, future: true } });
-    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true, walk: false });
+    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } });
     assert.deepEqual(r.errors, []);
     assert.deepEqual(P.validateHelloAck({ v: '1.0', config: { maxResidents: 8, statsIntervalMs: 0 } }).errors, []);
   });

@@ -1,9 +1,10 @@
-// jingyu_street3d_web: page side of the bridge protocol v1.0 (see ../../PROTOCOL.md).
+// jingyu_street3d_web: page side of the bridge protocol v1.5 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
 import { QUALITIES } from './quality.js';
+import { defaultVrmConfig, readVrmConfig, readVrmModelMessage } from './vrm-model.js';
 
-export const PROTOCOL_VERSION = '1.0';
+export const PROTOCOL_VERSION = '1.5';
 export const PROTOCOL_MAJOR = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 export const MAX_ID_LENGTH = 64;
@@ -21,9 +22,9 @@ export const STYLES = Object.freeze(['seaside', 'forest', 'modern', 'cyber', 'ch
 export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
-export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player']);
-export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input']);
+export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player', 'vrm-model']);
+export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
 
@@ -118,7 +119,7 @@ export function helloPayload({ webgl = 2 } = {}) {
     v: PROTOCOL_VERSION,
     caps: [...CAPS],
     limits: { maxSpaces: MAX_SPACES, maxResidents: MAX_RESIDENTS, maxResidentsPerMessage: MAX_RESIDENTS_PER_MESSAGE },
-    renderer: { three: 'r160', webgl: webgl === 1 ? 1 : 2 },
+    renderer: { three: 'r160', vrm: '3.4.3', webgl: webgl === 1 ? 1 : 2 },
   };
 }
 
@@ -144,7 +145,7 @@ export function cameraPayload(mode, spaceId) {
   return p;
 }
 
-export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0, pixelRatio, renderScale } = {}) {
+export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0, pixelRatio, renderScale, vrm } = {}) {
   const p = {
     fps: Math.round(fps * 10) / 10,
     frameMs: Math.round(frameMs * 100) / 100,
@@ -154,6 +155,8 @@ export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', s
   // Optional since v1.3: the renderer's pixel ratio and the adaptive render scale.
   if (isNum(pixelRatio)) p.pixelRatio = Math.round(pixelRatio * 100) / 100;
   if (isNum(renderScale)) p.renderScale = Math.round(renderScale * 100) / 100;
+  // Optional since v1.5: VRM load state and live instance count.
+  if (isObj(vrm)) p.vrm = vrm;
   return p;
 }
 
@@ -185,10 +188,11 @@ export function validatePlayer(payload) {
 }
 
 // hello-ack payload -> { major, compatible, config, errors }. Bad config fields fall back to defaults.
-export function validateHelloAck(payload) {
+// baseUrl is the page URL that an optional VRM model reference must resolve against.
+export function validateHelloAck(payload, { baseUrl } = {}) {
   const errors = [];
   const major = parseMajor(payload.v);
-  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
+  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: defaultVrmConfig() };
   const c = payload.config;
   if (has(payload, 'config') && !isObj(c)) errors.push('hello-ack.config is not an object');
   if (isObj(c)) {
@@ -216,8 +220,19 @@ export function validateHelloAck(payload) {
       if (typeof c.walk === 'boolean') config.walk = c.walk;
       else errors.push('hello-ack.config.walk must be a boolean');
     }
+    if (has(c, 'vrm')) {
+      const parsed = readVrmConfig(c.vrm, { baseUrl });
+      config.vrm = parsed.vrm;
+      errors.push(...parsed.errors);
+    }
   }
   return { major, compatible: major === PROTOCOL_MAJOR, config, errors };
+}
+
+// v1.5: optional host -> page `vrm-model` payload {enabled?, url?, modelId?}; same shape as
+// hello-ack.config.vrm. Returns { vrm, errors } and never throws.
+export function validateVrmModel(payload, { baseUrl } = {}) {
+  return readVrmModelMessage(payload, { baseUrl });
 }
 
 function readLabel(o, at, errors) {

@@ -1,5 +1,5 @@
 name: jingyu_street3d_web
-description: 鲸言鲸语「世界」页的 3D 街区网页（three.js 0.160.0）。纯资源包，没有 Dart 代码；Android WebView 宿主从 flutter_assets 加载 web/index.html，桥接协议见 PROTOCOL.md。
+description: 鲸言鲸语「世界」页的 3D 街区网页（three.js 0.160.0 + three-vrm 3.4.3，居民 VRM 默认、chibi 回退）。纯资源包，没有 Dart 代码；Android WebView 宿主从 flutter_assets 加载 web/index.html，桥接协议见 PROTOCOL.md。
 version: 0.1.0
 publish_to: none
 
@@ -7,11 +7,17 @@ environment:
   sdk: ^3.9.0
 
 # 只打包资源，不依赖 Flutter SDK，所以 dart pub get 也能解析。
-# Flutter 的目录资源不递归，三个目录分别列出。
+# Flutter 的目录资源不递归，新增子目录必须逐个列出：web/vendor/vrm/ 是 three-vrm 与 GLTFLoader，
+# web/assets/vrm/ 是随包默认 VRM（default.glb）。
 # LICENSE-feiyu-room-template.txt 随 web/src/actor.js（改编自 feiyu 模板，MIT）一起分发。
 flutter:
   assets:
     - web/
     - web/vendor/
     - web/src/
+    - web/vendor/vrm/
+    - web/vendor/vrm/loaders/
+    - web/vendor/vrm/utils/
+    - web/assets/
+    - web/assets/vrm/
     - LICENSE-feiyu-room-template.txt

@@ -138,6 +138,15 @@ export function disposeActorResources() {
   shared = null;
 }
 
+// A soft ground blob shadow for a resident built outside this file (vrm.js). The material is the
+// shared one, so only the small plane geometry belongs to the caller.
+export function makeBlobShadow(width = 0.85, depth = 0.55) {
+  const geometry = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, parts().shadowMaterial);
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 export class ResidentActor {
   constructor({ id, spaceId = null, role = 'other', label = '', scale = 1 } = {}) {
     const p = parts();
