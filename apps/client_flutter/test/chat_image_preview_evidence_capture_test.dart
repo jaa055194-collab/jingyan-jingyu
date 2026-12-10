@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:client_flutter/app/app_theme.dart';
@@ -29,9 +28,9 @@ import 'package:material_ui/material_ui.dart';
 /// Run with:
 ///   flutter test --no-pub test/chat_image_preview_evidence_capture_test.dart \
 ///     --dart-define=CAPTURE_MODE=before|after \
-///     --dart-define=CAPTURE_DIR=<repo>/apps/client_flutter/evidence/chat-image-preview \
+///     --dart-define=CAPTURE_DIR=REPO/apps/client_flutter/evidence/chat-image-preview \
 ///     --dart-define=CAPTURE_CJK_FONT=C:\Windows\Fonts\simhei.ttf \
-///     --dart-define=CAPTURE_ICON_FONT=<flutter>/bin/cache/artifacts/material_fonts/materialicons-regular.otf
+///     --dart-define=CAPTURE_ICON_FONT=FLUTTER/bin/cache/artifacts/material_fonts/materialicons-regular.otf
 const _mode = String.fromEnvironment('CAPTURE_MODE');
 const _directory = String.fromEnvironment('CAPTURE_DIR');
 const _cjk = String.fromEnvironment('CAPTURE_CJK_FONT');
