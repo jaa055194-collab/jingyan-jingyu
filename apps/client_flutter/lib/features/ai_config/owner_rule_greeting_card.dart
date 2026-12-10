@@ -18,6 +18,7 @@ class OwnerRuleGreetingCard extends StatefulWidget {
     required this.aiLabel,
     required this.isCurrent,
     required this.canContactHost,
+    this.onOpenModelAccess,
   });
 
   final OwnerRuleGreetingApi api;
@@ -25,6 +26,10 @@ class OwnerRuleGreetingCard extends StatefulWidget {
   final String aiLabel;
   final bool Function() isCurrent;
   final bool Function() canContactHost;
+
+  /// P1 dead-end repair: optional action to open model/budget configuration when
+  /// the budget gate blocks authorization. Null keeps the honest text-only note.
+  final VoidCallback? onOpenModelAccess;
 
   @override
   State<OwnerRuleGreetingCard> createState() => _OwnerRuleGreetingCardState();
@@ -338,6 +343,12 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
               if (state != null && approval == null) ...[
                 _note(state.enabled ? '已授权规则问候' : '未授权规则问候', 'state'),
                 if (_gate(state) case final gate?) _note(gate, 'gate'),
+                if (!state.budgetReady && widget.onOpenModelAccess != null)
+                  TextButton(
+                    key: const Key('owner-rule-greeting-open-model-access'),
+                    onPressed: widget.onOpenModelAccess,
+                    child: const Text('去配置预算/模型'),
+                  ),
                 const SizedBox(height: 8),
                 _field(
                   'local',

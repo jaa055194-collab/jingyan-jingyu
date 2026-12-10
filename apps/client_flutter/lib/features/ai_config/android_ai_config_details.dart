@@ -1196,6 +1196,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
             _imageNoticeError = false;
           });
         },
+        onOpenModelAccess: () => openModelAccess(context, model),
       ),
     );
   }

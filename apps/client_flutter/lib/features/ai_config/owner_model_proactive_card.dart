@@ -25,6 +25,7 @@ class OwnerModelProactiveCard extends StatefulWidget {
     required this.aiLabel,
     required this.isCurrent,
     required this.canContactHost,
+    this.onOpenModelAccess,
   });
 
   final OwnerModelProactiveApi api;
@@ -32,6 +33,10 @@ class OwnerModelProactiveCard extends StatefulWidget {
   final String aiLabel;
   final bool Function() isCurrent;
   final bool Function() canContactHost;
+
+  /// P1 dead-end repair: optional action to open model/budget configuration when
+  /// the budget gate blocks authorization. Null keeps the honest text-only note.
+  final VoidCallback? onOpenModelAccess;
 
   @override
   State<OwnerModelProactiveCard> createState() =>
@@ -521,6 +526,12 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
               if (state != null && approval == null) ...[
                 _note(state.enabled ? '已授权模型主动联系' : '未授权模型主动联系', 'state'),
                 if (_gate(state) case final gate?) _note(gate, 'gate'),
+                if (!state.budgetReady && widget.onOpenModelAccess != null)
+                  TextButton(
+                    key: const Key('owner-model-proactive-open-model-access'),
+                    onPressed: widget.onOpenModelAccess,
+                    child: const Text('去配置预算/模型'),
+                  ),
                 _note(
                   '上次发送：${state.lastSentAt == null ? '尚未发送' : state.lastSentAt!.toLocal().toIso8601String()}',
                   'last-sent',

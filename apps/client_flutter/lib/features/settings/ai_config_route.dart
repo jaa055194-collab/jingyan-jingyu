@@ -24,6 +24,7 @@ import '../../net/skipped_messages_api.dart';
 import '../ai_config/ai_config_editor.dart';
 import '../ai_config/persona_file_picker.dart';
 import '../life/life_screen.dart';
+import 'model_access_route.dart';
 
 /// Opens the existing AI configuration editor for [model]'s session.
 ///
@@ -162,6 +163,9 @@ void openAiConfigEditor(
         ? null
         : OwnerModelProactiveApi(connection),
     personaFilePicker: connection == null ? null : NativePersonaFilePicker(),
+    onOpenModelAccess: connection == null
+        ? null
+        : () => openModelAccess(context, model),
     session: connection == null
         ? null
         : (model: shell, isCurrent: sessionCurrent),
