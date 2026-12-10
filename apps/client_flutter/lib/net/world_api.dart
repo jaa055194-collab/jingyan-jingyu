@@ -545,6 +545,157 @@ class WorldAvatarActive {
 
 /// World API: read adapters plus owner-only writes (CAS layout saves and avatar
 /// registration/activation).
+/// v2.1 §5.6 门状态（快照可选 doors[] 的一项）。
+class WorldDoor {
+  const WorldDoor({required this.doorId, required this.state});
+
+  final String doorId;
+  final String state;
+
+  static const Set<String> _states = {'open', 'closed', 'locked'};
+
+  factory WorldDoor.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid door');
+    final doorId = value['doorId'];
+    final state = value['state'];
+    if (doorId is! String ||
+        doorId.isEmpty ||
+        doorId.length > 64 ||
+        state is! String ||
+        !_states.contains(state)) {
+      throw const FormatException('Invalid door');
+    }
+    return WorldDoor(doorId: doorId, state: state);
+  }
+
+  Map<String, Object?> toJson() => {'doorId': doorId, 'state': state};
+}
+
+/// v2.1 §5.6 world 状态快照（宿主推送，每空间单调 seq、latest-wins）。
+///
+/// residents 复用 [WorldPresenceRecord] 的严格解析；epoch 变化（宿主重启）
+/// 由消费端整场景重置。doors/visits 为可选收敛字段。
+class WorldSnapshot {
+  const WorldSnapshot({
+    required this.spaceId,
+    required this.epoch,
+    required this.seq,
+    required this.tServer,
+    required this.residents,
+    this.full = true,
+    this.doors = const <WorldDoor>[],
+  });
+
+  final String spaceId;
+  final String epoch;
+  final int seq;
+  final int tServer;
+  final bool full;
+  final List<WorldPresenceRecord> residents;
+  final List<WorldDoor> doors;
+
+  factory WorldSnapshot.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid world snapshot');
+    final spaceId = value['spaceId'];
+    final epoch = value['epoch'];
+    final seq = value['seq'];
+    final tServer = value['tServer'];
+    final residentsRaw = value['residents'];
+    if (spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64 ||
+        epoch is! String ||
+        epoch.isEmpty ||
+        seq is! int ||
+        seq < 0 ||
+        tServer is! int ||
+        residentsRaw is! List) {
+      throw const FormatException('Invalid world snapshot');
+    }
+    final full = value['full'];
+    if (full != null && full is! bool) {
+      throw const FormatException('Invalid world snapshot');
+    }
+    final residents = <WorldPresenceRecord>[];
+    for (final item in residentsRaw) {
+      residents.add(WorldPresenceRecord.fromJson(item));
+    }
+    final doors = <WorldDoor>[];
+    final doorsRaw = value['doors'];
+    if (doorsRaw is List) {
+      for (final item in doorsRaw) {
+        doors.add(WorldDoor.fromJson(item));
+      }
+    }
+    return WorldSnapshot(
+      spaceId: spaceId,
+      epoch: epoch,
+      seq: seq,
+      tServer: tServer,
+      full: full is bool ? full : true,
+      residents: List<WorldPresenceRecord>.unmodifiable(residents),
+      doors: List<WorldDoor>.unmodifiable(doors),
+    );
+  }
+}
+
+/// v2.1 §5.6 一次动作的受理结果（宿主回给发起客户端做本地确认）。
+class WorldActionResult {
+  const WorldActionResult({
+    required this.kind,
+    required this.spaceId,
+    this.motion,
+    this.doorId,
+    this.doorState,
+    this.cellId,
+    this.location,
+    this.duplicate = false,
+  });
+
+  final String kind;
+  final String spaceId;
+  final String? motion;
+  final String? doorId;
+  final String? doorState;
+  final String? cellId;
+  final String? location;
+  final bool duplicate;
+
+  factory WorldActionResult.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid action result');
+    final kind = value['kind'];
+    final spaceId = value['spaceId'];
+    if (kind is! String ||
+        kind.isEmpty ||
+        spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64) {
+      throw const FormatException('Invalid action result');
+    }
+    String? str(String key) {
+      final raw = value[key];
+      if (raw == null) return null;
+      if (raw is! String) throw const FormatException('Invalid action result');
+      return raw;
+    }
+
+    final duplicate = value['duplicate'];
+    if (duplicate != null && duplicate is! bool) {
+      throw const FormatException('Invalid action result');
+    }
+    return WorldActionResult(
+      kind: kind,
+      spaceId: spaceId,
+      motion: str('motion'),
+      doorId: str('doorId'),
+      doorState: str('doorState'),
+      cellId: str('cellId'),
+      location: str('location'),
+      duplicate: duplicate is bool ? duplicate : false,
+    );
+  }
+}
+
 class WorldApi {
   WorldApi(this.connection);
 
@@ -890,6 +1041,59 @@ class WorldApi {
       return WorldWalkSnapshot.fromJson(json);
     } on FormatException {
       throw const FormatException('行走意图响应无效');
+    }
+  }
+
+  /// v2.1 §5.6 多人实时动作：幂等离散动作上行（招手/坐/立/开关门/敲门/进房）。
+  ///
+  /// 只传意图与 commandId（幂等键），不传权威坐标；宿主校验后落状态并广播。
+  Future<WorldActionResult> worldAction({
+    required String commandId,
+    required String kind,
+    String? spaceId,
+    String? targetId,
+    String? cellId,
+  }) async {
+    if (commandId.isEmpty || commandId.length > 64) {
+      throw const FormatException('动作幂等键非法');
+    }
+    if (spaceId != null) _spaceId(spaceId);
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldActions,
+        body: {
+          'commandId': commandId,
+          'kind': kind,
+          'spaceId': ?spaceId,
+          'targetId': ?targetId,
+          'cellId': ?cellId,
+        },
+        retryAuthentication: false,
+      );
+      return WorldActionResult.fromJson(json);
+    } on FormatException {
+      throw const FormatException('动作响应无效');
+    }
+  }
+
+  /// v2.1 §5.6 world 推送订阅：登记本连接关注的空间（≤13）；空数组取消订阅。
+  Future<void> worldWatch(List<String> spaceIds) async {
+    if (spaceIds.length > 13) {
+      throw const FormatException('订阅空间过多');
+    }
+    for (final id in spaceIds) {
+      _spaceId(id);
+    }
+    try {
+      await connection.request(
+        'POST',
+        Routes.worldWatch,
+        body: {'spaceIds': spaceIds},
+        retryAuthentication: false,
+      );
+    } on FormatException {
+      throw const FormatException('订阅响应无效');
     }
   }
 

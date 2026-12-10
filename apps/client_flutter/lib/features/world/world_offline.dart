@@ -10,13 +10,15 @@ import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
 import 'street3d_protocol.dart';
 import 'street3d_source.dart';
+import 'world_sync.dart';
 
 /// Encrypted local world cache + offline street source + own-villa editing.
 ///
 /// Only the signed-in account and its own AIs are ever cached. Friends and
 /// visitors may be shown while online but are never written to disk. The cache
 /// lives in a [ClientPersistence] section (on Android the Keystore vault).
-class OfflineWorldDataSource implements Street3DVisitSource {
+class OfflineWorldDataSource
+    implements Street3DVisitSource, Street3DWorldSyncSource {
   OfflineWorldDataSource({
     required ClientPersistence storage,
     required String selfId,
@@ -24,6 +26,7 @@ class OfflineWorldDataSource implements Street3DVisitSource {
     WorldApi Function()? api,
     required bool Function() isOnline,
     Future<List<FriendContact>> Function()? readFriends,
+    WorldSyncController? worldSync,
   }) : this._(
          storage,
          selfId,
@@ -31,6 +34,7 @@ class OfflineWorldDataSource implements Street3DVisitSource {
          api,
          isOnline,
          readFriends,
+         worldSync,
        );
 
   OfflineWorldDataSource._(
@@ -40,6 +44,7 @@ class OfflineWorldDataSource implements Street3DVisitSource {
     this._api,
     this._isOnline,
     this._readFriends,
+    this._worldSync,
   );
 
   /// Persistence section key; one section per account store.
@@ -64,6 +69,7 @@ class OfflineWorldDataSource implements Street3DVisitSource {
   final WorldApi Function()? _api;
   final bool Function() _isOnline;
   final Future<List<FriendContact>> Function()? _readFriends;
+  final WorldSyncController? _worldSync;
 
   bool _offline = false;
   DateTime? _cachedAt;
@@ -79,6 +85,43 @@ class OfflineWorldDataSource implements Street3DVisitSource {
 
   @override
   bool get visitAvailable => _onlineApi() != null;
+
+  @override
+  WorldSyncController? get worldSync => _worldSync;
+
+  @override
+  Future<void> watchSpaces(List<String> spaceIds) async {
+    final api = _onlineApi();
+    if (api == null) return; // 离线：无推送，页面走轮询降级
+    try {
+      await api.worldWatch(spaceIds);
+    } on HostRequestException {
+      // 旧宿主 404 / 不可用：静默回退轮询，不打断页面。
+    }
+  }
+
+  @override
+  Future<WorldActionResult> sendAction({
+    required String commandId,
+    required String kind,
+    String? spaceId,
+    String? targetId,
+    String? cellId,
+  }) async {
+    final api = _onlineApi();
+    if (api == null) {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, 'host offline'),
+      );
+    }
+    return api.worldAction(
+      commandId: commandId,
+      kind: kind,
+      spaceId: spaceId,
+      targetId: targetId,
+      cellId: cellId,
+    );
+  }
 
   @override
   Future<WorldJourney> startVisit({
