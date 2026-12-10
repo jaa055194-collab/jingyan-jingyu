@@ -1,0 +1,36 @@
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart
+00:00 +0: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: foreground rows are suppressed but still advance the watermark
+00:00 +1: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: background row becomes one candidate with title/body/unread
+00:00 +2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: an empty or whitespace title falls back to a neutral title
+00:00 +3: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: non-text kinds use a bounded placeholder instead of inventing text
+00:00 +4: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: own messages and flash rows are never notified but advance the watermark
+00:00 +5: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: lock plus hide preference masks only the body
+00:00 +6: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: title and body are bounded with an ellipsis
+00:00 +7: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: watermarks are independent per conversation and unread is clamped
+00:00 +8: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: reset forgets every conversation watermark
+00:00 +9: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/message_notification_policy_test.dart: a text body that is not a non-empty string never leaks a raw map
+00:24 +10: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: a background refresh posts one message notification and dedupes it
+00:25 +11: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: foreground rows, own rows and flash rows never notify
+00:26 +12: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: a revoked notification permission suppresses native posts
+00:26 +13: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: notification taps select the conversation and clear its notification
+00:26 +14: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: a cold-start tap is consumed from the initialize payload
+00:27 +15: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart: the foreground service starts after authentication even if refresh fails
+Client refresh failed: HostRequestException
+#0      HostConnection._requestJson (package:client_flutter/net/host_connection.dart:291:7)
+<asynchronous suspension>
+#1      HostConnection.request (package:client_flutter/net/host_connection.dart:34:21)
+<asynchronous suspension>
+#2      ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:4050:20)
+<asynchronous suspension>
+#3      ClientRuntime.refreshConversations (package:client_flutter/app/runtime.dart:4642:5)
+<asynchronous suspension>
+#4      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/overnight-audit-b5ecff4115d2/repo-notify/apps/client_flutter/test/runtime_message_notification_test.dart:140:7)
+<asynchronous suspension>
+#5      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)
+<asynchronous suspension>
+#6      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)
+<asynchronous suspension>
+#7      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)
+<asynchronous suspension>
+
+00:27 +16: All tests passed!

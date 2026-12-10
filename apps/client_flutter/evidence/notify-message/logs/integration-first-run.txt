@@ -1,0 +1,37 @@
+S1 device run record (first on-device run, recorded from the collected command
+output in this session; not a replay).
+
+Command (repo-notify/apps/client_flutter):
+  flutter test integration_test/notify_s1_smoke_test.dart -d emulator-5554 --no-pub
+
+Prerequisites performed before the run:
+  adb -s emulator-5554 uninstall com.jingyu.client_flutter
+    # The emulator had a higher-version package (versionCode 5) from another
+    # worktree; the S1 debug APK is versionCode 3, so install -r was refused.
+  adb -s emulator-5554 install -r build/app/outputs/flutter-apk/app-debug.apk
+  adb -s emulator-5554 shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+
+Observed output of the first run (verbatim output segments):
+  Running Gradle task 'assembleDebug'...                            414.4s
+  √ Built build\app\outputs\flutter-apk\app-debug.apk
+  Installing build\app\outputs\flutter-apk\app-debug.apk...          30.2s
+  00:00 +0: S1 background notification appears and clears on open
+  S1_ACTIVE_BEFORE_OPEN=[direct-ai]
+  S1_ACTIVE_AFTER_OPEN=[]
+  00:26 +1: (tearDownAll)
+  00:31 +1: All tests passed!
+
+What this proves:
+  * A canonical peer row accepted after didChangeAppLifecycleState(paused)
+    produced an active Android notification record for conversation direct-ai,
+    read back through NotificationManager.activeNotifications on the device.
+  * Selecting that conversation cleared the row again (active list empty).
+  * The test itself, not a screenshot, is the source of truth here.
+
+Visual-capture follow-up (not claimed as evidence):
+  * A later attempt to capture a notification-shade screenshot mistakenly
+    matched the channel registration entry (NotificationChannel) rather than a
+    posted notification row, so its PNG/dumpsys files were discarded.
+  * The rerun requested for a correct visual capture was stopped before any
+    test ran because the shared emulator-5554 was handed over to task-8. No
+    claim is made about that rerun.

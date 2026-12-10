@@ -82,6 +82,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     }
     private lateinit var pinStore: PinStore
     private var pendingShare: Map<String, Any?>? = null
+    private var pendingNotificationConversationId: String? = null
     private var pendingFileResult: MethodChannel.Result? = null
     private var pendingBackupResult: MethodChannel.Result? = null
     private var pendingBackupBytes: ByteArray? = null
@@ -114,6 +115,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
         flutterEngine.plugins.add(SplashVideoPlugin())
         pinStore = PinStore(this)
         pendingShare = readShare(intent)
+        pendingNotificationConversationId = readNotificationConversation(intent)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/platform")
         channel.setMethodCallHandler { call, result ->
             try {
@@ -124,10 +126,12 @@ private const val REQUEST_RECORD_AUDIO = 1203
                             "voicePlaybackEpoch" to voicePlayback.epoch,
                             "voicePlaybackResumed" to voicePlayback.resumed,
                             "notificationPermission" to ShellNotifications.allowed(this),
+                            "notificationConversationId" to pendingNotificationConversationId,
                             "biometricAvailable" to biometricAvailable(),
                             "pendingShare" to pendingShare
                         ))
                         pendingShare = null
+                        pendingNotificationConversationId = null
                         if (Build.VERSION.SDK_INT >= 33 && !ShellNotifications.allowed(this)) {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1101)
                         }
@@ -180,6 +184,9 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         cancelBiometric()
                         pinStore.clearSession()
                         stopService(Intent(this, KeepAliveService::class.java))
+                        // S1 message rows are per-conversation content: a
+                        // logout must not leave a preview on the lock screen.
+                        MessageNotifications.cancelAll(this)
                         result.success(null)
                     }
                     "hasPin" -> result.success(pinStore.hasPin())
@@ -220,6 +227,44 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         } else stopService(service)
                         result.success(true)
                     }
+                    "showMessageNotification" -> {
+                        val conversationId = call.argument<String>("conversationId")
+                        val title = call.argument<String>("title")
+                        val body = call.argument<String>("body")
+                        val unread = call.argument<Int>("unreadCount") ?: 1
+                        if (!MessageNotificationWire.isValidConversationId(conversationId) ||
+                            title == null || body == null
+                        ) {
+                            result.error("invalid_arguments", "Invalid message notification arguments", null)
+                        } else {
+                            result.success(
+                                MessageNotifications.show(
+                                    this,
+                                    conversationId!!,
+                                    title,
+                                    body,
+                                    unread,
+                                ),
+                            )
+                        }
+                    }
+                    "cancelMessageNotifications" -> {
+                        val conversationId = call.argument<String>("conversationId")
+                        if (conversationId != null &&
+                            !MessageNotificationWire.isValidConversationId(conversationId)
+                        ) {
+                            result.error("invalid_arguments", "Invalid conversation id", null)
+                        } else {
+                            if (conversationId == null) {
+                                MessageNotifications.cancelAll(this)
+                            } else {
+                                MessageNotifications.cancel(this, conversationId)
+                            }
+                            result.success(null)
+                        }
+                    }
+                    "listActiveMessageNotifications" ->
+                        result.success(MessageNotifications.activeConversationIds(this))
                     "setMissedCall" -> {
                         CallTimeoutReceiver.update(
                             this,
@@ -581,10 +626,25 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readNotificationConversation(intent)?.let { conversationId ->
+            if (::channel.isInitialized) {
+                channel.invokeMethod("notificationConversation", mapOf("conversationId" to conversationId))
+            } else {
+                pendingNotificationConversationId = conversationId
+            }
+        }
         readShare(intent)?.let { share ->
             if (::channel.isInitialized) channel.invokeMethod("shareReceived", share)
             else pendingShare = share
         }
+    }
+
+    /** Consumes a message-notification tap exactly once; the extra is removed. */
+    private fun readNotificationConversation(incoming: Intent?): String? {
+        val conversationId = incoming?.getStringExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
+            ?: return null
+        incoming.removeExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
+        return conversationId.takeIf(MessageNotificationWire::isValidConversationId)
     }
 
     override fun onResume() {

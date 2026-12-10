@@ -56,6 +56,7 @@ import '../net/world_api.dart';
 import '../platform/native_platform.dart';
 import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
+import 'message_notifications.dart';
 import 'shell_view_model.dart';
 
 class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
@@ -184,6 +185,25 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _androidNative = false;
   bool _androidVoicePlayback = false;
   bool _voiceFlutterResumed = true;
+
+  /// The Android notification permission this process most recently observed
+  /// (from `initialize` and the native permission-result callback). `null`
+  /// means the platform has not reported it yet; only an explicit `false`
+  /// suppresses a local post.
+  bool? _notificationPermission;
+
+  /// Whether the remote-messaging foreground service was requested this
+  /// session. It is reset on logout because `clearSession` stops the service.
+  bool _foregroundServiceStarted = false;
+
+  /// S1 background message notifications: the pure decision rules, the rows a
+  /// sync batch has accepted (one latest row per conversation), and a tap that
+  /// arrived while the shell was not ready to select it yet.
+  final MessageNotificationGate _messageNotificationGate =
+      MessageNotificationGate();
+  final Map<String, MessageEventFrame> _syncNotificationCandidates = {};
+  String? _pendingNotificationConversationId;
+
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
   _VoiceAttempt? _voiceAttempt;
@@ -1051,12 +1071,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         }
       } else if (call.method == 'shareReceived') {
         _acceptSharePayload(call.arguments);
+      } else if (call.method == 'notificationPermissionChanged') {
+        final value = call.arguments;
+        if (value is bool) _notificationPermission = value;
       } else if (call.arguments case final Map arguments) {
         switch (call.method) {
           case 'voicePlaybackForeground':
             _setNativeVoiceForeground(arguments['epoch'], arguments['resumed']);
           case 'voicePlaybackFinished':
             _finishNativeVoice(arguments['requestId'], arguments['failed']);
+          case 'notificationConversation':
+            final conversationId = arguments['conversationId'];
+            if (conversationId is String && conversationId.isNotEmpty) {
+              _pendingNotificationConversationId = conversationId;
+              unawaited(_applyPendingNotificationConversation());
+            }
         }
       }
     });
@@ -2784,6 +2813,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   bool get hideNotificationBody =>
       _controllersReady && appLock.hideNotificationBody;
+
+  /// The last Android notification permission this process observed. `null`
+  /// until the platform reports it; an explicit `false` suppresses local posts.
+  bool? get notificationPermission => _notificationPermission;
+
   @override
   bool get autoStart => preferences['autoStart'] == true;
   @override
@@ -2841,6 +2875,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _androidNative = nativeState['platform'] == 'android';
         _androidVoicePlayback =
             _androidNative && nativeState['voicePlaybackEpoch'] is int;
+        final notificationPermission = nativeState['notificationPermission'];
+        if (notificationPermission is bool) {
+          _notificationPermission = notificationPermission;
+        }
+        final notificationConversation =
+            nativeState['notificationConversationId'];
+        if (notificationConversation is String &&
+            notificationConversation.isNotEmpty) {
+          _pendingNotificationConversationId = notificationConversation;
+        }
         if (_androidVoicePlayback) {
           _setNativeVoiceForeground(
             nativeState['voicePlaybackEpoch'],
@@ -2953,6 +2997,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _ready = true;
       if (connection != null && !locked) unawaited(_refresh());
       _startEventStream();
+      unawaited(_applyPendingNotificationConversation());
       reconnect = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!locked && connection != null && !_busy) unawaited(_refresh());
         // A stream that failed while the app was locked or backgrounded is
@@ -3776,6 +3821,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final clearingAttachment = _clearAttachmentSelection();
     _selected = null;
     _draft = '';
+    _foregroundServiceStarted = false;
+    _messageNotificationGate.reset();
+    _syncNotificationCandidates.clear();
+    _pendingNotificationConversationId = null;
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
@@ -3940,6 +3989,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           // A row that arrived by any read replaces the local echo of the send
           // it belongs to, so the two can never both be on screen.
           _reconcileOptimisticSends(message.conversationId, sessionShell);
+          _recordSyncNotificationCandidate(message);
         },
         applyHistoryFloor: (firstVisibleSeq) {
           if (firstVisibleSeq > floor) floor = firstVisibleSeq;
@@ -3952,6 +4002,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         checkActive: checkActive,
       );
       checkActive();
+      await _flushSyncNotificationCandidates();
       return true;
     } on _SyncInterrupted {
       return false;
@@ -3965,6 +4016,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     int epoch,
   ) async {
     try {
+      // Authentication, not a successful network sync, owns the foreground
+      // service: an offline first refresh must still keep the process alive so
+      // background message delivery (and its local notifications) can work.
+      await _ensureForegroundService();
       // `/host` is administrator-only on the current host and absent on older
       // same-protocol hosts. A friend client legitimately receives 403; an old
       // host may return 404. Both mean isHostMachine=false rather than taking
@@ -4024,6 +4079,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       _conversationsLoaded = true;
       _online = true;
+      unawaited(_applyPendingNotificationConversation());
       await _flushPendingAttachments(
         sessionConnection,
         sessionShell,
@@ -4141,14 +4197,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // keeps the last known names and never marks the host unreachable.
       await _refreshPeerNames(sessionConnection, generation, epoch);
       if (!_canSync(generation, epoch)) return;
-      if (_androidNative) {
-        try {
-          await native.invoke<bool>('setForegroundService', {'enabled': true});
-        } catch (_) {
-          // A missed foreground-service start is a platform capability issue,
-          // not evidence that the host is unreachable.
-        }
-      }
       // Read-aloud availability is host-local config: re-read it on each refresh
       // so configuring the voice vendor enables the control without a restart.
       if (_canSync(generation, epoch) &&
@@ -5326,6 +5374,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _selected = id;
     _draft = shell.draftFor(id);
     notifyListeners();
+    unawaited(_cancelMessageNotification(id));
     // Selection stays synchronous: the durable mark and its receipt run off the
     // shell serial queue (a flush can hold it across network IO) and are guarded
     // so a stale result never publishes. Re-selecting re-checks the head so a
@@ -5793,6 +5842,110 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _reconcileOptimisticSends(conversationId);
     _clearAiDraftsForRow(message);
     notifyListeners();
+    unawaited(_maybeNotifyMessage(message));
+  }
+
+  // ---- S1 Android message notifications ------------------------------------
+
+  Future<void> _ensureForegroundService() async {
+    if (!_androidNative ||
+        _foregroundServiceStarted ||
+        !authenticated ||
+        locked) {
+      return;
+    }
+    _foregroundServiceStarted = true;
+    try {
+      await native.invoke<bool>('setForegroundService', {'enabled': true});
+    } catch (_) {
+      // A platform that refuses the start is not evidence that the host is
+      // unreachable; a later refresh retries.
+      _foregroundServiceStarted = false;
+    }
+  }
+
+  void _recordSyncNotificationCandidate(MessageEventFrame message) {
+    final previous = _syncNotificationCandidates[message.conversationId];
+    if (previous == null || message.seq >= previous.seq) {
+      _syncNotificationCandidates[message.conversationId] = message;
+    }
+  }
+
+  Future<void> _flushSyncNotificationCandidates() async {
+    if (_syncNotificationCandidates.isEmpty) return;
+    final pending = Map<String, MessageEventFrame>.of(
+      _syncNotificationCandidates,
+    );
+    _syncNotificationCandidates.clear();
+    for (final message in pending.values) {
+      await _maybeNotifyMessage(message);
+    }
+  }
+
+  Future<void> _maybeNotifyMessage(MessageEventFrame message) async {
+    final candidate = _messageNotificationGate.consider(
+      conversationId: message.conversationId,
+      seq: message.seq,
+      senderId: message.senderId,
+      selfAccountId: connectedAccountId ?? '',
+      kindWire: message.kind.wire,
+      body: message.body,
+      conversationTitle: _conversationTitleFor(message.conversationId),
+      appForeground: _voiceFlutterResumed,
+      locked: locked,
+      hideNotificationBody: appLock.hideNotificationBody,
+      unread: _unreadFor(message.conversationId),
+    );
+    if (candidate != null) await _postMessageNotification(candidate);
+  }
+
+  Future<void> _postMessageNotification(
+    MessageNotificationCandidate candidate,
+  ) async {
+    if (!_androidNative || _notificationPermission == false) return;
+    try {
+      await native.invoke<bool>(
+        'showMessageNotification',
+        candidate.toPlatformPayload(),
+      );
+    } on PlatformException {
+      // A denied/revoked permission or a platform race is not an error the
+      // user must see; the next candidate retries after the callback arrives.
+    } catch (_) {
+      // Local notification is best-effort and must never disturb delivery.
+    }
+  }
+
+  Future<void> _cancelMessageNotification(String conversationId) async {
+    if (!_androidNative) return;
+    try {
+      await native.invoke<void>(
+        'cancelMessageNotifications',
+        {'conversationId': conversationId},
+      );
+    } catch (_) {
+      // Clearing a vanished notification is not an error.
+    }
+  }
+
+  String _conversationTitleFor(String conversationId) {
+    for (final conversation in _conversations) {
+      if (conversation.id == conversationId) return conversation.title;
+    }
+    return '新消息';
+  }
+
+  Future<void> _applyPendingNotificationConversation() async {
+    final conversationId = _pendingNotificationConversationId;
+    if (conversationId == null) return;
+    if (!_controllersReady || !authenticated || locked || _sessionRejected) {
+      return;
+    }
+    if (!_conversations.any((conversation) => conversation.id == conversationId)) {
+      return;
+    }
+    _pendingNotificationConversationId = null;
+    await selectConversation(conversationId);
   }
 
   /// Applies one streamed AI reply frame to its preview bubble.
@@ -5923,6 +6076,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _aiReplyDrafts.clear();
     _aiDraftStaleTimer?.cancel();
     _aiDraftStaleTimer = null;
+    _messageNotificationGate.reset();
+    _syncNotificationCandidates.clear();
+    // A tap that arrived during a cold start must survive _publishSnapshot's
+    // local-send reset: it is navigation intent, not send state. Logout still
+    // clears it explicitly.
     _stopEventStream();
   }
 
@@ -6723,6 +6881,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // The lock epoch dropped the decrypted offline caches; restore them for the
     // still-published session before the post-unlock refresh.
     _rebuildOfflineSessions();
+    await _applyPendingNotificationConversation();
     if (connection == null) return;
     final generation = _generation;
     final previous = _refreshWork;
