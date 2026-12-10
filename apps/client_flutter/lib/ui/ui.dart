@@ -4,6 +4,7 @@
 library;
 
 export 'jy_dock.dart';
+export 'jy_error_guard.dart';
 export 'jy_interaction.dart';
 export 'jy_motion.dart';
 export 'jy_overlays.dart';
