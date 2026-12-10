@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../features/chat/peer_identity.dart';
 import '../features/profile/profile_preferences.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
@@ -420,6 +421,14 @@ abstract class ShellViewModel extends ChangeNotifier {
   Future<void> setProfileSignature(String value) async {}
   Future<void> setProfileAvatarStyle(String value) async {}
 
+  /// Saves this device's private remark for one direct-chat peer. An empty
+  /// value clears it and brings the peer's default name back. The remark is
+  /// stored only on this device for the signed-in account and is never sent to
+  /// the host, so nobody else can see it. Throws a [FormatException] with
+  /// final user-readable copy when the value is not acceptable or nothing can
+  /// be saved; older view-model doubles accept and ignore the call.
+  Future<void> setPeerRemark(String accountId, String remark) async {}
+
   void clearError();
 }
 
@@ -519,6 +528,7 @@ class ShellConversation {
     this.kind = 'unknown',
     this.ownerAccountId,
     this.lastActivityAt,
+    this.peer,
   });
   final String id;
   final String title;
@@ -529,6 +539,17 @@ class ShellConversation {
 
   /// Latest known activity, for the row's time label; null without data.
   final DateTime? lastActivityAt;
+
+  /// Who the other side of a direct chat is; null for a group, for a chat
+  /// whose member pair this device has not read, and for older doubles.
+  final ShellPeer? peer;
+
+  /// The name shown for this conversation: the peer's private remark or
+  /// default name when a direct chat has one, otherwise the plain [title].
+  String get displayTitle {
+    final String name = peer?.displayName ?? '';
+    return name.isNotEmpty ? name : title;
+  }
 }
 
 class ShellMessage {
