@@ -169,7 +169,9 @@ VALUES (?,?,?,0,0,?,0,0)''',
     );
     addTearDown(plain.close);
     await plain.execute(
-      "INSERT INTO world_presence VALUES('ai','owner','owner',1,0,1,'idle','2026-11-30T01:00:00.000Z')",
+      'INSERT INTO world_presence('
+      'resident_id,space_id,home_space_id,x,y,z,motion,updated_at'
+      ") VALUES('ai','owner','owner',1,0,1,'idle','2026-11-30T01:00:00.000Z')",
     );
     final service = SqlitePresenceService(database: plain, clock: clock);
     final record = (await service.positions('owner')).value.single;

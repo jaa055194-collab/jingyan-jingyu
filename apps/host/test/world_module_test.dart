@@ -106,4 +106,7 @@ class _AllowAllPolicy implements VisitAccessPolicy {
 
   @override
   Future<bool> aiReceivesWhileAbsent(String hostOwnerId) async => true;
+
+  @override
+  Future<bool> canSeeResident(String viewerId, String residentId) async => true;
 }

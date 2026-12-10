@@ -18,6 +18,9 @@ class FakeVisitAccessPolicy implements VisitAccessPolicy {
   bool hostPresent = true;
   bool aiReceives = true;
 
+  /// v2.1 公共/街区可见性覆盖：为空时按「本人或好友且未被拉黑」收敛。
+  final Map<String, bool> visibility = <String, bool>{};
+
   static String _key(String visitorId, String hostOwnerId) =>
       '$visitorId|$hostOwnerId';
 
@@ -42,6 +45,18 @@ class FakeVisitAccessPolicy implements VisitAccessPolicy {
 
   @override
   Future<bool> aiReceivesWhileAbsent(String hostOwnerId) async => aiReceives;
+
+  @override
+  Future<bool> canSeeResident(String viewerId, String residentId) async {
+    final override = visibility[_key(viewerId, residentId)];
+    if (override != null) return override;
+    if (viewerId == residentId) return true;
+    if (blocked.contains(_key(viewerId, residentId)) ||
+        blocked.contains(_key(residentId, viewerId))) {
+      return false;
+    }
+    return friends.contains(_key(viewerId, residentId));
+  }
 }
 
 class PresenceFixture {

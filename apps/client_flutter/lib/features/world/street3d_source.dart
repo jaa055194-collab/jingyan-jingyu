@@ -219,6 +219,23 @@ abstract interface class Street3DDataSource {
   Future<List<WorldPresenceRecord>> presence(List<String> spaceIds);
 }
 
+/// Optional online-only walk authority (v2.1 §5.4/§5.6).
+///
+/// The page only reports a bounded move intent when `hello-ack.config.walk` is
+/// true; this source forwards it to the host and returns the host-authoritative
+/// position for the page's `player` correction. Offline/cache sources do not
+/// implement it, so the page keeps its local-only player.
+abstract interface class Street3DWalkSource implements Street3DDataSource {
+  bool get walkAvailable;
+
+  /// 提交一次有界移动意图；[dx]/[dz] 是街区坐标下的方向（0–1），不是坐标。
+  Future<WorldWalkSnapshot> walk({
+    required double dx,
+    required double dz,
+    required int seq,
+  });
+}
+
 /// Optional online-only visit capability. Offline/cache sources deliberately do
 /// not implement it, so the screen cannot invent a host-authoritative journey.
 abstract interface class Street3DVisitSource implements Street3DDataSource {
@@ -242,7 +259,7 @@ typedef _Read = ({WorldSpaceLayout? layout, Object? error});
 /// friends, in that order and at most [street3dMaxSpaces]. An owner who has
 /// not saved a layout has no villa yet and is left out.
 class HostStreet3DDataSource
-    implements Street3DDataSource, Street3DVisitSource {
+    implements Street3DDataSource, Street3DVisitSource, Street3DWalkSource {
   HostStreet3DDataSource({
     required this.selfId,
     required this.readLayout,
@@ -277,6 +294,21 @@ class HostStreet3DDataSource
 
   @override
   bool get visitAvailable => worldApi != null;
+
+  @override
+  bool get walkAvailable => worldApi != null;
+
+  @override
+  Future<WorldWalkSnapshot> walk({
+    required double dx,
+    required double dz,
+    required int seq,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host walk API unavailable');
+    // 行走只发生在公共街区；室内场景是页面本地内景，不提交位置。
+    return api.walkSelf(spaceId: 'street', dx: dx, dz: dz, seq: seq);
+  }
 
   @override
   Future<WorldJourney> startVisit({
@@ -403,14 +435,29 @@ class HostStreet3DDataSource
   @override
   Future<List<WorldPresenceRecord>> presence(List<String> spaceIds) async {
     final requested = <String>{...spaceIds, 'street'};
+    // v2.1 降级路径：一次批量读取（旧宿主 404 时回退逐空间，行为不变）。
+    final api = worldApi;
+    if (api != null) {
+      try {
+        return _dedupe(await api.presenceBatch(requested.toList()));
+      } on HostRequestException {
+        // Old host without the batch route: fall through to per-space reads.
+      }
+    }
     final lists = await Future.wait([
       for (final id in requested) _positions(id),
     ]);
+    return _dedupe([for (final list in lists) ...list]);
+  }
+
+  /// 同一居民只保留第一条（空间顺序：spaceIds 然后 street）。
+  static List<WorldPresenceRecord> _dedupe(
+    Iterable<WorldPresenceRecord> records,
+  ) {
     final seen = <String>{};
     return [
-      for (final list in lists)
-        for (final record in list)
-          if (seen.add(record.residentId)) record,
+      for (final record in records)
+        if (seen.add(record.residentId)) record,
     ];
   }
 

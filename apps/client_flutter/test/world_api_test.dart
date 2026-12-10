@@ -460,4 +460,126 @@ void main() {
       }
     },
   );
+
+  test('walkSelf posts a bounded intent to the exact route and parses', () async {
+    final bodies = <Map<String, Object?>>[];
+    server.listen((r) async {
+      final raw = await utf8.decodeStream(r);
+      bodies.add(jsonDecode(raw) as Map<String, Object?>);
+      r.response.write(jsonEncode({
+        'seq': 4,
+        'residentId': 'me',
+        'spaceId': 'street',
+        'position': {'x': 0.5, 'y': 0, 'z': 0},
+        'motion': 'walk',
+        'updatedAt': '2026-11-17T00:00:00.000Z',
+        'yaw': 1.57,
+      }));
+      await r.response.close();
+    });
+    final snapshot = await api.walkSelf(
+      spaceId: 'street',
+      dx: 1,
+      dz: 0,
+      speed: 2,
+      seq: 4,
+    );
+    expect(snapshot.seq, 4);
+    expect(snapshot.record.spaceId, 'street');
+    expect(snapshot.record.x, 0.5);
+    expect(snapshot.record.motion, 'walk');
+    expect(snapshot.record.yaw, 1.57);
+    expect(bodies.single, {
+      'move': {'dx': 1, 'dz': 0},
+      'speed': 2,
+      'seq': 4,
+    });
+  });
+
+  test('presenceBatch merges spaces with one request', () async {
+    final paths = <String>[];
+    server.listen((r) async {
+      await r.drain<void>();
+      paths.add(r.uri.toString());
+      expect(r.uri.queryParameters['ids'], 'street,villa');
+      r.response.write(jsonEncode({
+        'positions': [
+          {
+            'residentId': 'me',
+            'spaceId': 'street',
+            'position': {'x': 1, 'y': 0, 'z': 2},
+            'motion': 'idle',
+            'updatedAt': '2026-11-17T00:00:00.000Z',
+          },
+        ],
+      }));
+      await r.response.close();
+    });
+    final records = await api.presenceBatch(['street', 'villa']);
+    expect(records.single.residentId, 'me');
+    expect(records.single.location, isNull);
+    expect(records.single.cellId, isNull);
+    expect(records.single.yaw, isNull);
+    expect(paths.single, startsWith(Routes.worldSpacesPresence));
+  });
+
+  test('presenceBatch over 13 spaces is rejected locally', () async {
+    await expectLater(
+      api.presenceBatch(List.generate(14, (i) => 's$i')),
+      throwsFormatException,
+    );
+  });
+
+  test('presence records parse optional v2.1 fields and reject bad ones', () {
+    final base = {
+      'residentId': 'me',
+      'spaceId': 'villa',
+      'position': {'x': 1, 'y': 0, 'z': 2},
+      'motion': 'walk',
+      'updatedAt': '2026-11-17T00:00:00.000Z',
+    };
+    final enriched = WorldPresenceRecord.fromJson({
+      ...base,
+      'location': 'indoor',
+      'cellId': 'living',
+      'yaw': 0.5,
+      'unknownField': 'ignored',
+    });
+    expect(enriched.location, 'indoor');
+    expect(enriched.cellId, 'living');
+    expect(enriched.yaw, 0.5);
+
+    for (final extra in [
+      {'location': 'basement'},
+      {'cellId': ''},
+      {'cellId': 'a\x00b'},
+      {'yaw': double.nan},
+      {'motion': 'run'},
+    ]) {
+      expect(
+        () => WorldPresenceRecord.fromJson({...base, ...extra}),
+        throwsFormatException,
+        reason: extra.toString(),
+      );
+    }
+  });
+
+  test('walkSelf rejects invalid intents before touching the network', () async {
+    await expectLater(
+      api.walkSelf(spaceId: 'street', dx: double.nan, dz: 0),
+      throwsFormatException,
+    );
+    await expectLater(
+      api.walkSelf(spaceId: 'street', dx: 0, dz: 0, speed: -1),
+      throwsFormatException,
+    );
+    await expectLater(
+      api.walkSelf(spaceId: 'street', dx: 0, dz: 0, cellId: 'a\x00b'),
+      throwsFormatException,
+    );
+    await expectLater(
+      api.walkSelf(spaceId: 'street', dx: 0, dz: 0, location: 'basement'),
+      throwsFormatException,
+    );
+  });
 }

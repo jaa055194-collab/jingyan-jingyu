@@ -159,6 +159,46 @@ class _VisitSource extends _Source implements Street3DVisitSource {
   Future<WorldJourney?> currentVisit() async => journey;
 }
 
+/// Online walk source: records intents and answers with a host position.
+class _WalkSource extends _Source implements Street3DWalkSource {
+  _WalkSource(super.street);
+
+  var calls = 0;
+  final intents = <(double, double, int)>[];
+  Completer<WorldWalkSnapshot>? gate;
+  Object? walkError;
+
+  @override
+  bool get walkAvailable => true;
+
+  @override
+  Future<WorldWalkSnapshot> walk({
+    required double dx,
+    required double dz,
+    required int seq,
+  }) async {
+    calls += 1;
+    intents.add((dx, dz, seq));
+    final gate = this.gate;
+    if (gate != null) await gate.future;
+    final error = walkError;
+    if (error != null) throw error;
+    return WorldWalkSnapshot(
+      seq: seq,
+      record: WorldPresenceRecord(
+        residentId: 'alice',
+        spaceId: 'street',
+        x: 0.5,
+        y: 0,
+        z: -1,
+        motion: 'walk',
+        updatedAt: _now,
+        yaw: 1.57,
+      ),
+    );
+  }
+}
+
 /// Stands in for the WebView: records what the screen sends and lets a test
 /// speak for the page.
 class _EmptyHomePersistence implements ClientPersistence {
@@ -747,5 +787,92 @@ void main() {
     expect(find.text('没有连接宿主'), findsOneWidget);
     expect(find.byKey(const Key('street3d-retry')), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('v1.4 walk authority', () {
+    Future<void> settle(WidgetTester tester) async {
+      // Widget tests run in fake async: pump flushes the microtasks the walk
+      // round-trip completes on (a real Future.delayed would never elapse).
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    testWidgets('hello-ack enables walk and input yields a player correction', (
+      tester,
+    ) async {
+      final source = _WalkSource(_street());
+      final page = await _Harness(source).connect(tester);
+      final ack = page.sent.firstWhere((m) => m['type'] == 'hello-ack');
+      expect((ack['payload'] as Map)['config'], containsPair('walk', true));
+
+      page.say('input', {
+        'seq': 3,
+        'move': {'x': 1.0, 'z': 0.0},
+      });
+      await settle(tester);
+      expect(source.intents, [(1.0, 0.0, 3)]);
+      final players = page.payloads('player');
+      expect(players, hasLength(1));
+      expect(players.single, {
+        'seq': 3,
+        'x': 0.5,
+        'z': -1.0,
+        'yaw': 1.57,
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('offline street keeps the player local (no walk, no input)', (
+      tester,
+    ) async {
+      final source = _WalkSource(_street(offline: true));
+      final page = await _Harness(source).connect(tester);
+      final ack = page.sent.firstWhere((m) => m['type'] == 'hello-ack');
+      expect(
+        ((ack['payload'] as Map)['config'] as Map).containsKey('walk'),
+        isFalse,
+      );
+      page.say('input', {
+        'seq': 1,
+        'move': {'x': 1.0, 'z': 0.0},
+      });
+      await settle(tester);
+      expect(source.calls, 0);
+      expect(page.payloads('player'), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('in-flight intents merge to the newest one', (tester) async {
+      final source = _WalkSource(_street());
+      final page = await _Harness(source).connect(tester);
+      page.say('input', {
+        'seq': 1,
+        'move': {'x': 1.0, 'z': 0.0},
+      });
+      page.say('input', {
+        'seq': 2,
+        'move': {'x': 0.0, 'z': 1.0},
+      });
+      await settle(tester);
+      expect(source.intents, [(1.0, 0.0, 1), (0.0, 1.0, 2)]);
+      expect(page.payloads('player'), hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an old host without the walk route leaves the page local', (
+      tester,
+    ) async {
+      final source = _WalkSource(_street())..walkError = _down;
+      final page = await _Harness(source).connect(tester);
+      page.say('input', {
+        'seq': 5,
+        'move': {'x': 1.0, 'z': 0.0},
+      });
+      await settle(tester);
+      expect(source.calls, 1);
+      expect(page.payloads('player'), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

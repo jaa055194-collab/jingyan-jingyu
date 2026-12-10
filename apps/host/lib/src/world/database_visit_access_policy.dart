@@ -92,4 +92,41 @@ LIMIT 1
     if (rows.isEmpty) return true;
     return (rows.single['ai_receives_while_absent'] as int? ?? 1) != 0;
   }
+
+  /// 公共/街区 presence 的可见性（v2.1 §5.6）：本人、本人名下 AI、好友及其
+  /// 名下 AI 可见；任何方向拉黑（沿 AI→operator 继承）不可见；其余 fail-closed。
+  ///
+  /// 读表失败一律按不可见处理，避免策略异常把室内/街区记录泄露出去。
+  @override
+  Future<bool> canSeeResident(String viewerId, String residentId) async {
+    if (viewerId == residentId) return true;
+    try {
+      if (!await _active(viewerId) || !await _active(residentId)) return false;
+      if (await isBlocked(viewerId, residentId)) return false;
+      if (await _isOperatedBy(residentId, viewerId)) return true;
+      if (await areFriends(viewerId, residentId)) return true;
+      // 好友名下的 AI 居民：沿 ai_operator 继承（与拉黑继承同一张表）。
+      final rows = await database.query(
+        'SELECT operator_id FROM ai_operator WHERE ai_id = ?',
+        [residentId],
+      );
+      for (final row in rows) {
+        final operator = row['operator_id'];
+        if (operator is! String) continue;
+        if (operator == viewerId) return true;
+        if (await areFriends(viewerId, operator)) return true;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  Future<bool> _isOperatedBy(String aiId, String operatorId) async {
+    final rows = await database.query(
+      'SELECT 1 FROM ai_operator WHERE ai_id = ? AND operator_id = ?',
+      [aiId, operatorId],
+    );
+    return rows.isNotEmpty;
+  }
 }

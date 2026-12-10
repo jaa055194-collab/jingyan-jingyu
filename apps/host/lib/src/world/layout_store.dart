@@ -106,6 +106,19 @@ class SpaceLayout {
   };
 }
 
+/// 布局有界校验（v2.1 §10.2.14）：房间/家具数量上限，避免超大布局打爆宿主
+/// 内存、SQLite 行数与页面重建成本。上限对内存与 SQLite 两个实现一致。
+abstract final class LayoutLimits {
+  /// 单别野最多房间数。
+  static const int maxRooms = 32;
+
+  /// 单房间最多家具数。
+  static const int maxFurniturePerRoom = 128;
+
+  /// 单别野家具总数上限。
+  static const int maxFurnitureTotal = 1024;
+}
+
 /// 布局存储契约。持久化实现（SQLite）必须通过同一组契约测试。
 abstract interface class SpaceLayoutStore {
   /// 读取当前布局；未知空间返回 notFound。
@@ -120,6 +133,30 @@ abstract interface class SpaceLayoutStore {
     String? mainColor,
     required List<RoomLayout> rooms,
   });
+}
+
+/// 有界校验：房间/家具数量上限。返回 null 表示通过。
+///
+/// 字段级校验（id 长度、重复、有限坐标）仍由各存储实现负责；这里只兜住
+/// 「数量」这一层，内存与 SQLite 两个实现共用。
+Failure? validateLayoutBounds(List<RoomLayout> rooms) {
+  if (rooms.length > LayoutLimits.maxRooms) {
+    return const Failure(FailureCode.invalidArgument, 'too many rooms');
+  }
+  var total = 0;
+  for (final room in rooms) {
+    if (room.furniture.length > LayoutLimits.maxFurniturePerRoom) {
+      return const Failure(
+        FailureCode.invalidArgument,
+        'too much furniture in one room',
+      );
+    }
+    total += room.furniture.length;
+    if (total > LayoutLimits.maxFurnitureTotal) {
+      return const Failure(FailureCode.invalidArgument, 'too much furniture');
+    }
+  }
+  return null;
 }
 
 /// 内存实现。
@@ -166,6 +203,8 @@ class InMemorySpaceLayoutStore implements SpaceLayoutStore {
     if (rooms.isEmpty) {
       return err(FailureCode.invalidArgument, 'layout needs at least one room');
     }
+    final bounds = validateLayoutBounds(rooms);
+    if (bounds != null) return Err(bounds);
     final roomIds = <String>{};
     for (final room in rooms) {
       if (room.roomId.isEmpty || room.roomId.length > 64) {

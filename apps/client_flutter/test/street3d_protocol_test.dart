@@ -620,4 +620,97 @@ void main() {
       );
     });
   });
+
+  group('v1.4 local player', () {
+    test('hello-ack only sets walk when enabled', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final off = _decode(host.helloAck())['payload'] as Map;
+      expect(((off['config'] as Map)).containsKey('walk'), isFalse);
+      final on = _decode(
+        host.helloAck(walk: true),
+      )['payload'] as Map;
+      expect((on['config'] as Map)['walk'], true);
+    });
+
+    test('player carries the authoritative street position', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final envelope = _decode(
+        host.player(seq: 9, x: 16.5, z: -3.25, yaw: 1.57),
+      );
+      expect(envelope, {
+        'v': 1,
+        'type': 'player',
+        'id': 'h-1',
+        'ts': _clock.millisecondsSinceEpoch,
+        'payload': {'seq': 9, 'x': 16.5, 'z': -3.25, 'yaw': 1.57},
+      });
+      final withoutYaw =
+          (_decode(host.player(seq: 0, x: 0, z: 0))['payload'] as Map)
+              .containsKey('yaw');
+      expect(withoutYaw, isFalse);
+      expect(
+        () => host.player(seq: -1, x: 0, z: 0),
+        throwsFormatException,
+      );
+      expect(
+        () => host.player(seq: 1, x: double.nan, z: 0),
+        throwsFormatException,
+      );
+    });
+
+    test('input parses a bounded move intent and optional prediction', () {
+      final parsed = Street3DPageMessage.parse(
+        _page('input', {
+          'seq': 12,
+          'move': {'x': 0.2, 'z': -0.4},
+          'pos': {'x': 3.1, 'z': 4.2},
+          'unknown': 'ignored',
+        }),
+      );
+      expect(parsed, isA<Street3DInput>());
+      final input = parsed as Street3DInput;
+      expect(input.seq, 12);
+      expect(input.dx, 0.2);
+      expect(input.dz, -0.4);
+      expect(input.posX, 3.1);
+      expect(input.posZ, 4.2);
+      expect(input.isStill, isFalse);
+      final still =
+          Street3DPageMessage.parse(
+            _page('input', {
+              'seq': 13,
+              'move': {'x': 0.0, 'z': 0.0},
+            }),
+          ) as Street3DInput;
+      expect(still.isStill, isTrue);
+    });
+
+    test('input rejects bad payloads and oversized vectors', () {
+      final raws = [
+        _page('input', {}),
+        _page('input', {'seq': -1, 'move': {'x': 0, 'z': 0}}),
+        _page('input', {'seq': 1.5, 'move': {'x': 0, 'z': 0}}),
+        _page('input', {'seq': 1}),
+        _page('input', {'seq': 1, 'move': {'x': 'left', 'z': 0}}),
+        _page('input', {'seq': 1, 'move': {'x': 2, 'z': 0}}),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0.5, 'z': 0.5},
+          'pos': {'x': 0},
+        }),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0.5, 'z': 0.5},
+          'pos': 'here',
+        }),
+      ];
+      for (final raw in raws) {
+        expect(
+          Street3DPageMessage.parse(raw),
+          isA<Street3DInvalidMessage>(),
+          reason: raw,
+        );
+      }
+    });
+  });
 }

@@ -192,6 +192,9 @@ class WorldPresenceRecord {
     required this.updatedAt,
     this.label,
     this.status,
+    this.location,
+    this.cellId,
+    this.yaw,
   });
 
   final String residentId;
@@ -208,7 +211,17 @@ class WorldPresenceRecord {
   /// 生活在线状态；没有该字段的旧回执为 null。
   final WorldPresenceStatus? status;
 
+  /// v2.1 可选字段：室内/小院层级；旧宿主不发时为 null。
+  final String? location;
+
+  /// v2.1 可选字段：室内房间/单元格；旧宿主不发时为 null。
+  final String? cellId;
+
+  /// v2.1 可选字段：朝向弧度（three.js rotation.y）；旧宿主不发时为 null。
+  final double? yaw;
+
   static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
+  static const Set<String> _locations = {'yard', 'indoor'};
 
   factory WorldPresenceRecord.fromJson(Object? value) {
     if (value is! Map) throw const FormatException('Invalid presence');
@@ -219,6 +232,9 @@ class WorldPresenceRecord {
     final updatedAt = value['updatedAt'];
     final rawLabel = value['label'];
     final rawStatus = value['status'];
+    final rawLocation = value['location'];
+    final rawCellId = value['cellId'];
+    final rawYaw = value['yaw'];
     if (residentId is! String ||
         residentId.isEmpty ||
         residentId.length > 64 ||
@@ -232,7 +248,15 @@ class WorldPresenceRecord {
         (rawLabel != null &&
             (rawLabel is! String ||
                 rawLabel.trim().isEmpty ||
-                rawLabel.trim().length > 32))) {
+                rawLabel.trim().length > 32)) ||
+        (rawLocation != null &&
+            (rawLocation is! String || !_locations.contains(rawLocation))) ||
+        (rawCellId != null &&
+            (rawCellId is! String ||
+                rawCellId.isEmpty ||
+                rawCellId.length > 64 ||
+                rawCellId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f))) ||
+        (rawYaw != null && (rawYaw is! num || !rawYaw.isFinite))) {
       throw const FormatException('Invalid presence');
     }
     if (rawStatus != null) {
@@ -262,6 +286,29 @@ class WorldPresenceRecord {
       updatedAt: updated,
       label: rawLabel is String ? rawLabel.trim() : null,
       status: rawStatus == null ? null : WorldPresenceStatus.parse(rawStatus),
+      location: rawLocation as String?,
+      cellId: rawCellId as String?,
+      yaw: rawYaw is num ? rawYaw.toDouble() : null,
+    );
+  }
+}
+
+/// v2.1 行走意图受理后的权威快照：回显 seq + 当前 presence 记录。
+class WorldWalkSnapshot {
+  const WorldWalkSnapshot({required this.seq, required this.record});
+
+  final int seq;
+  final WorldPresenceRecord record;
+
+  factory WorldWalkSnapshot.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid walk snapshot');
+    final seq = value['seq'];
+    if (seq is! int || seq < 0) {
+      throw const FormatException('Invalid walk snapshot');
+    }
+    return WorldWalkSnapshot(
+      seq: seq,
+      record: WorldPresenceRecord.fromJson(value),
     );
   }
 }
@@ -610,6 +657,84 @@ class WorldApi {
       );
     } on FormatException {
       throw const FormatException('世界位置响应无效');
+    }
+  }
+
+  /// GET presence snapshots for up to 13 spaces in one request (v2.1 降级路径).
+  ///
+  /// The host applies the same indoor/friends privacy gate as the single-space
+  /// route. Older hosts answer 404: callers fall back to per-space [presence].
+  Future<List<WorldPresenceRecord>> presenceBatch(List<String> spaceIds) async {
+    if (spaceIds.isEmpty) return const <WorldPresenceRecord>[];
+    if (spaceIds.length > 13) {
+      throw const FormatException('批量 presence 最多 13 个空间');
+    }
+    final ids = <String>{for (final raw in spaceIds) _spaceId(raw)};
+    try {
+      final json = await connection.request(
+        'GET',
+        Routes.worldSpacesPresence,
+        query: {'ids': ids.join(',')},
+        retryAuthentication: false,
+      );
+      final positions = json['positions'];
+      if (positions is! List) throw const FormatException('Invalid presence');
+      return List<WorldPresenceRecord>.unmodifiable(
+        positions.map(WorldPresenceRecord.fromJson),
+      );
+    } on FormatException {
+      throw const FormatException('世界位置响应无效');
+    }
+  }
+
+  /// v2.1 行走权威：提交有界移动意图（≤5Hz），返回宿主权威位置校正。
+  ///
+  /// [dx]/[dz] 是街区坐标系下的地面方向（长度 0–1），不是权威坐标；服务端
+  /// 校验边界/权限/门权限后按 250ms tick 推进 presence。有副作用，认证过期
+  /// 时不重放。
+  Future<WorldWalkSnapshot> walkSelf({
+    required String spaceId,
+    required double dx,
+    required double dz,
+    double? speed,
+    int? seq,
+    String? cellId,
+    String? location,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (!dx.isFinite ||
+        !dz.isFinite ||
+        (speed != null && (!speed.isFinite || speed < 0))) {
+      throw const FormatException('行走意图非法');
+    }
+    if (cellId != null &&
+        (cellId.isEmpty ||
+            cellId.length > 64 ||
+            cellId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f))) {
+      throw const FormatException('行走目标非法');
+    }
+    if (location != null && location != 'yard' && location != 'indoor') {
+      throw const FormatException('行走区域非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldPresenceSelf.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {
+          'move': {'dx': dx, 'dz': dz},
+          'speed': ?speed,
+          'cellId': ?cellId,
+          'location': ?location,
+          'seq': ?seq,
+        },
+        retryAuthentication: false,
+      );
+      return WorldWalkSnapshot.fromJson(json);
+    } on FormatException {
+      throw const FormatException('行走意图响应无效');
     }
   }
 

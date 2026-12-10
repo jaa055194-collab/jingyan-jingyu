@@ -48,6 +48,9 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
 
   PresenceRecord? _toRecord(Map<String, Object?> row) {
     try {
+      final rawLocation = row['location'];
+      final rawCell = row['cell_id'];
+      final rawYaw = row['yaw'];
       return PresenceRecord(
         residentId: row['resident_id'] as String,
         spaceId: row['space_id'] as String,
@@ -60,6 +63,13 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
             PresenceMotion.tryParse(row['motion'] as String) ??
             PresenceMotion.idle,
         updatedAt: DateTime.parse(row['updated_at'] as String),
+        location: rawLocation == VisitLocation.indoor.wire
+            ? VisitLocation.indoor
+            : rawLocation == VisitLocation.yard.wire
+            ? VisitLocation.yard
+            : null,
+        cellId: rawCell is String && rawCell.isNotEmpty ? rawCell : null,
+        yaw: rawYaw is num && rawYaw.isFinite ? rawYaw.toDouble() : null,
       );
     } catch (_) {
       return null;
@@ -80,6 +90,9 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
       updatedAt: record.updatedAt,
       label: value.label,
       status: value.status,
+      location: record.location,
+      cellId: record.cellId,
+      yaw: record.yaw,
     );
   }
 
@@ -167,6 +180,9 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         now.toIso8601String(),
       ],
     );
+    // The upsert leaves the v2.1 walk columns untouched; read the row once so
+    // the returned snapshot carries the preserved location/cellId/yaw.
+    final stored = (await record(aiAccountId)).valueOrNull;
     return Ok(
       PresenceRecord(
         residentId: aiAccountId,
@@ -176,6 +192,9 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         updatedAt: now,
         label: label,
         status: status,
+        location: stored?.location,
+        cellId: stored?.cellId,
+        yaw: stored?.yaw,
       ),
     );
   }
@@ -220,8 +239,9 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     String action,
     String? visitorId,
     String? hostOwnerId,
-    String? visitId,
-  ) async {
+    String? visitId, {
+    Map<String, Object?> details = const <String, Object?>{},
+  }) async {
     await database.execute(
       'INSERT INTO world_presence_events('
       'action, visitor_id, host_owner_id, visit_id, at, details'
@@ -232,7 +252,7 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         hostOwnerId,
         visitId,
         clock.now().toUtc().toIso8601String(),
-        '{}',
+        jsonEncode(details),
       ],
     );
   }
@@ -267,11 +287,24 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
+  Future<String?> homeSpaceOf(String residentId) async {
+    final rows = await database.query(
+      'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+      [residentId],
+    );
+    if (rows.isEmpty) return null;
+    return rows.single['home_space_id'] as String?;
+  }
+
+  @override
   Future<Result<PresenceRecord>> move({
     required String residentId,
     required String spaceId,
     required Position position,
     required PresenceMotion motion,
+    VisitLocation? location,
+    String? cellId,
+    double? yaw,
   }) async {
     if (!_online) {
       return err(FailureCode.unavailable, 'host offline: position frozen');
@@ -285,21 +318,34 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     if (!position.x.isFinite || !position.y.isFinite || !position.z.isFinite) {
       return err(FailureCode.invalidArgument, 'non-finite position');
     }
+    if (yaw != null && !yaw.isFinite) {
+      return err(FailureCode.invalidArgument, 'non-finite yaw');
+    }
     final rows = await database.query(
-      'SELECT resident_id FROM world_presence WHERE resident_id = ?',
+      'SELECT location, cell_id, yaw FROM world_presence WHERE resident_id = ?',
       [residentId],
     );
     if (rows.isEmpty) return err(FailureCode.notFound, 'resident not found');
+    final previous = rows.single;
+    final nextLocation = location ?? _locationOrNull(previous['location']);
+    final nextCell = cellId ?? (previous['cell_id'] as String?);
+    final rawYaw = previous['yaw'];
+    final nextYaw = yaw ?? (rawYaw is num && rawYaw.isFinite
+        ? rawYaw.toDouble()
+        : null);
     final now = clock.now().toUtc();
     await database.execute(
-      'UPDATE world_presence SET space_id=?, x=?, y=?, z=?, motion=?, updated_at=? '
-      'WHERE resident_id=?',
+      'UPDATE world_presence SET space_id=?, x=?, y=?, z=?, motion=?, '
+      'location=?, cell_id=?, yaw=?, updated_at=? WHERE resident_id=?',
       [
         spaceId,
         position.x,
         position.y,
         position.z,
         motion.wire,
+        nextLocation?.wire,
+        nextCell,
+        nextYaw,
         now.toIso8601String(),
         residentId,
       ],
@@ -311,9 +357,68 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         position: position,
         motion: motion,
         updatedAt: now,
+        location: nextLocation,
+        cellId: nextCell,
+        yaw: nextYaw,
       ),
     );
   }
+
+  /// 门禁后的位置快照；见 `filterVisiblePresence` 的可见性规则。
+  @override
+  Future<Result<List<PresenceRecord>>> visiblePositions({
+    required String viewerId,
+    required String spaceId,
+  }) async {
+    final all = await positions(spaceId);
+    if (all.isErr) return Err(all.failureOrNull!);
+    final visible = await filterVisiblePresence(
+      policy: _policy,
+      viewerId: viewerId,
+      spaceId: spaceId,
+      records: all.value,
+      viewerVisit: await activeVisitInSpace(
+        visitorId: viewerId,
+        spaceId: spaceId,
+      ),
+      isOwner:
+          spaceId == viewerId ||
+          await homeSpaceOf(viewerId) == spaceId,
+    );
+    return Ok(visible);
+  }
+
+  @override
+  Future<VisitSession?> activeVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    final rows = await database.query(
+      "SELECT * FROM world_visits WHERE visitor_id = ? AND status = 'active' "
+      'ORDER BY started_at',
+      [visitorId],
+    );
+    for (final row in rows) {
+      final visit = _toVisit(row);
+      if (visit == null) continue;
+      final hostRows = await database.query(
+        'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+        [visit.hostOwnerId],
+      );
+      final hostSpace = hostRows.isEmpty
+          ? visit.hostOwnerId
+          : hostRows.single['home_space_id'] as String;
+      if (hostSpace == spaceId) return visit;
+    }
+    return null;
+  }
+
+  static VisitLocation? _locationOrNull(Object? raw) =>
+      raw == VisitLocation.indoor.wire
+      ? VisitLocation.indoor
+      : raw == VisitLocation.yard.wire
+      ? VisitLocation.yard
+      : null;
 
   @override
   Future<Result<List<PresenceRecord>>> positions(String spaceId) async {
@@ -481,8 +586,15 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         ? hostOwnerId
         : hostRows.single['home_space_id'] as String;
     await database.execute(
-      'UPDATE world_presence SET space_id=?, motion=?, updated_at=? WHERE resident_id=?',
-      [hostSpace, PresenceMotion.idle.wire, now.toIso8601String(), visitorId],
+      'UPDATE world_presence SET space_id=?, motion=?, location=?, cell_id=NULL, '
+      'updated_at=? WHERE resident_id=?',
+      [
+        hostSpace,
+        PresenceMotion.idle.wire,
+        location.wire,
+        now.toIso8601String(),
+        visitorId,
+      ],
     );
     await database.execute(
       'INSERT INTO world_visits('
@@ -566,8 +678,8 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     );
     if (homeRows.isNotEmpty) {
       await database.execute(
-        'UPDATE world_presence SET space_id=?, motion=?, updated_at=? '
-        'WHERE resident_id=?',
+        'UPDATE world_presence SET space_id=?, motion=?, location=NULL, '
+        'cell_id=NULL, updated_at=? WHERE resident_id=?',
         [
           homeRows.single['home_space_id'],
           PresenceMotion.idle.wire,
@@ -600,6 +712,21 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
       residentId,
       hostOwnerId,
       null,
+    );
+  }
+
+  @override
+  Future<void> recordWalkDenied({
+    required String residentId,
+    required String spaceId,
+    required String reason,
+  }) async {
+    await _log(
+      PresenceEventAction.walkDenied,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{'reason': reason},
     );
   }
 

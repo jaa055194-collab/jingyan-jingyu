@@ -221,6 +221,64 @@ class _Street3DScreenState extends State<Street3DScreen>
   bool _journeyBusy = false;
   String? _visitNotice;
 
+  /// v1.4 local-player intent in flight; the newest pending intent wins.
+  bool _walkInFlight = false;
+  Street3DInput? _pendingWalk;
+
+  /// Whether the page should report joystick input (v1.4 `config.walk`).
+  ///
+  /// Requires an online host walk source; the interior is a local scene and
+  /// offline streets have no position authority, so both stay local-only.
+  bool get _walkEnabled {
+    final source = widget.source;
+    if (source is! Street3DWalkSource || !source.walkAvailable) return false;
+    if (_paused || _home != null) return false;
+    final street = _street;
+    return street != null && !street.offline;
+  }
+
+  /// Forwards one bounded move intent to the host and echoes the authoritative
+  /// position back to the page as `player`. Never invents a position itself.
+  void _submitWalk(Street3DInput input) {
+    final source = widget.source;
+    if (source is! Street3DWalkSource || !_walkEnabled) return;
+    if (_walkInFlight) {
+      _pendingWalk = input;
+      return;
+    }
+    _walkInFlight = true;
+    unawaited(() async {
+      try {
+        final snapshot = await source.walk(
+          dx: input.dx,
+          dz: input.dz,
+          seq: input.seq,
+        );
+        if (!mounted || !_acked) return;
+        final record = snapshot.record;
+        if (record.spaceId == 'street') {
+          _send(
+            _host.player(
+              seq: snapshot.seq,
+              x: record.x,
+              z: record.z,
+              yaw: record.yaw,
+            ),
+          );
+        }
+      } on HostRequestException {
+        // Old host without the walk route: the page keeps its local prediction.
+      } catch (_) {
+        // Transient failures are honest silence: the page keeps predicting.
+      } finally {
+        _walkInFlight = false;
+        final pending = _pendingWalk;
+        _pendingWalk = null;
+        if (pending != null && mounted) _submitWalk(pending);
+      }
+    }());
+  }
+
   @override
   void initState() {
     super.initState();
@@ -345,13 +403,17 @@ class _Street3DScreenState extends State<Street3DScreen>
         _theme = theme;
         _acked = true;
         _laidOut = false;
-        _send(_host.helloAck(theme: theme));
+        _walkInFlight = false;
+        _pendingWalk = null;
+        _send(_host.helloAck(theme: theme, walk: _walkEnabled));
         if (_paused) _send(_host.pause());
         _sendLayout();
         if (_home != null) _sendHome();
         if (_ready) setState(() => _ready = false);
       case Street3DReady():
         if (!_ready) setState(() => _ready = true);
+      case final Street3DInput input:
+        _submitWalk(input);
       case final Street3DTap tap:
         // A resident is followed. Only the signed-in account's villa can enter
         // the interior; all other villa taps retain the page's exterior zoom.

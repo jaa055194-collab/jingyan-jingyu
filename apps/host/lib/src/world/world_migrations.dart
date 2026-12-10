@@ -144,4 +144,11 @@ CREATE TABLE world_reception_settings (
   updated_at TEXT NOT NULL
 );
 '''),
+  // v2.1 §5.6/§10.2：presence 增加室内隐私门禁所需的可选字段（append-only）。
+  // 全部 nullable：旧行缺省为 NULL，按宅外/公共记录处理，旧客户端不回读新列。
+  Migration(908, 'world presence walk and indoor fields', '''
+ALTER TABLE world_presence ADD COLUMN location TEXT;
+ALTER TABLE world_presence ADD COLUMN cell_id TEXT;
+ALTER TABLE world_presence ADD COLUMN yaw REAL;
+'''),
 ];
