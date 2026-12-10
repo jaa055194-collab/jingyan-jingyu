@@ -1286,7 +1286,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final dropped = {
       for (final drop in shell.dropped) drop.item.clientMsgId,
     };
-    return [
+    final rows = <ShellMessage>[
       for (final message in shell.messagesFor(selected))
         _canonicalShellMessage(message),
       for (final echo in _optimisticSends)
@@ -1342,6 +1342,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       for (final draft in _aiReplyDrafts.values)
         if (draft.conversationId == selected) _aiDraftShellMessage(draft),
     ];
+    // The chat list keys every row by its id, so one id must render once. A
+    // queued attachment hands over to the outbox under its own local id, and a
+    // failed hand-over checkpoint keeps the pending row beside that outbox row
+    // until the next flush. The earlier row is the one the host will submit,
+    // so later repeats of an id are dropped instead of reaching the list.
+    final rendered = <String>{};
+    return [for (final row in rows) if (rendered.add(row.id)) row];
   }
 
   /// One ephemeral AI reply preview row: waiting, streaming or failed.

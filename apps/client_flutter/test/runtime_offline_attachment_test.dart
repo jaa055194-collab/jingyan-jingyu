@@ -3,12 +3,36 @@ import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/data/vault_blob_store.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/platform/native_platform.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'runtime_auth_test.dart' show Fixture;
+
+/// Wraps the runtime's persistence and runs [onHandoff] exactly when the
+/// pending-attachment queue is checkpointed as empty, which is the moment the
+/// outbox has already taken the row and the pending row is not retired yet.
+class _PendingHandoffPersistence implements ClientPersistence {
+  _PendingHandoffPersistence(this.delegate, this.onHandoff);
+
+  final ClientPersistence delegate;
+  final void Function() onHandoff;
+
+  @override
+  Future<Map<String, Object?>?> read() => delegate.read();
+
+  @override
+  Future<void> write(Map<String, Object?> snapshot) async {
+    final section = snapshot['pendingAttachments'];
+    if (section is Map && (section['items'] as List?)?.isEmpty == true) {
+      onHandoff();
+    }
+    await delegate.write(snapshot);
+  }
+}
 
 class _MemoryVault implements VaultRecordStore {
   final records = <String, Map<String, Object?>>{};
@@ -297,4 +321,94 @@ void main() {
       isTrue,
     );
   });
+
+  // The chat list keys every row by its id. While the outbox takes a queued
+  // attachment over, the outbox row and the not-yet-retired pending row carry
+  // the same id, and two rows with one key break the sliver's child order.
+  test('a queued attachment is rendered once while the outbox takes it over', () async {
+    final host = await _Host.start();
+    await host.usePicker('photo.png');
+    final rendered = <List<String>>[];
+    late final ClientRuntime runtime;
+    runtime = await _openWithHandoff(host, () {
+      rendered.add(runtime.messages.map((row) => row.id).toList());
+    });
+
+    host.online = false;
+    await runtime.refreshConversations();
+    await runtime.attachFile('image');
+    await runtime.sendSelectedAttachment();
+    expect(runtime.messages.single.status, '等待补传');
+
+    host.online = true;
+    await runtime.refreshConversations();
+
+    expect(rendered, isNotEmpty, reason: 'the handoff checkpoint ran');
+    for (final ids in rendered) {
+      expect(
+        ids.toSet(),
+        hasLength(ids.length),
+        reason: 'duplicate rendered message ids: $ids',
+      );
+    }
+  });
+
+  test('a failed handoff checkpoint still renders the attachment once', () async {
+    final host = await _Host.start();
+    await host.usePicker('photo.png');
+    final rendered = <List<String>>[];
+    late final ClientRuntime runtime;
+    runtime = await _openWithHandoff(host, () {
+      rendered.add(runtime.messages.map((row) => row.id).toList());
+      throw StateError('injected handoff checkpoint failure');
+    });
+
+    host.online = false;
+    await runtime.refreshConversations();
+    await runtime.attachFile('image');
+    await runtime.sendSelectedAttachment();
+
+    host.online = true;
+    await runtime.refreshConversations();
+
+    expect(rendered, isNotEmpty, reason: 'the handoff checkpoint ran');
+    for (final ids in rendered) {
+      expect(
+        ids.toSet(),
+        hasLength(ids.length),
+        reason: 'duplicate rendered message ids: $ids',
+      );
+    }
+    final ids = runtime.messages.map((row) => row.id).toList();
+    expect(
+      ids.toSet(),
+      hasLength(ids.length),
+      reason: 'duplicate rendered message ids: $ids',
+    );
+  });
+}
+
+/// Opens a runtime whose shell persists through a handoff hook, so a test can
+/// observe the exact checkpoint that retires a queued attachment.
+Future<ClientRuntime> _openWithHandoff(_Host host, void Function() onHandoff) async {
+  final runtime = await host.open();
+  await runtime.selectConversation(_group);
+  await runtime.setAiConsent(true);
+  final shell = ClientShellController(
+    persistence: _PendingHandoffPersistence(
+      runtime.shell.persistence,
+      onHandoff,
+    ),
+    submit: (item) => runtime.connection!.submit(
+      OutboxSubmission(item.conversationId, {
+        'clientMsgId': item.clientMsgId,
+        'kind': item.kind.wire,
+        'body': item.body,
+      }),
+    ),
+    requestSync: (_) async {},
+  );
+  await shell.initialize();
+  runtime.shell = shell;
+  return runtime;
 }
