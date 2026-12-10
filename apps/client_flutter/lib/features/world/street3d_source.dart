@@ -5,6 +5,7 @@ import '../../net/friends_api.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
 import 'street3d_protocol.dart';
+import 'world_sync.dart';
 
 /// How the 3D street labels one account, as a villa owner or as a resident.
 class Street3DPerson {
@@ -269,6 +270,26 @@ abstract interface class Street3DVisitSource implements Street3DDataSource {
   });
 
   Future<WorldJourney?> currentVisit();
+}
+
+/// Optional online-only world push capability (v2.1 §5.6 多人实时动作同步).
+///
+/// 在线源把 runtime 的 [WorldSyncController] 暴露给 3D 页消费推送快照，并提供
+/// watch 订阅与幂等动作上行。离线/缓存源不实现它，页面继续走 HTTP 轮询降级。
+abstract interface class Street3DWorldSyncSource implements Street3DDataSource {
+  WorldSyncController? get worldSync;
+
+  /// 登记本连接关注的空间（≤13）；旧宿主 404/离线时静默回退轮询。
+  Future<void> watchSpaces(List<String> spaceIds);
+
+  /// 幂等离散动作上行（招手/坐/立/开关门/敲门/进房）。
+  Future<WorldActionResult> sendAction({
+    required String commandId,
+    required String kind,
+    String? spaceId,
+    String? targetId,
+    String? cellId,
+  });
 }
 
 typedef _Owner = ({String id, String label, Street3DRelation relation});

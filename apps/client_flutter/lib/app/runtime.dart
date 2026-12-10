@@ -28,6 +28,7 @@ import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/profile/profile_preferences.dart';
 import '../features/world/world_offline.dart';
+import '../features/world/world_sync.dart';
 import '../net/account_auth.dart';
 import '../net/android_private_model_api.dart';
 import '../net/attachment_api.dart';
@@ -118,6 +119,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   HostConnection? connection;
   OfflineMomentsRepository? _offlineMoments;
   OfflineWorldDataSource? _offlineWorld;
+
+  /// v2.1 §5.6 world 推送收敛控制器：事件流分发喂入，3D 页订阅消费。
+  final WorldSyncController worldSync = WorldSyncController();
   final Map<String, OfflineStickyRepository> _offlineSticky = {};
   // Host-authoritative member pair for each direct conversation. This is the
   // proof used by the sticky chat banner: both the signed-in owner and one of
@@ -3737,6 +3741,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         ownAis: List<ShellOwnedAi>.unmodifiable(_ownAiAccounts),
         api: () => WorldApi(_offlineConnection()),
         isOnline: () => _offlineOnline,
+        worldSync: worldSync,
         // Online street reads keep showing friends' villas exactly as before;
         // only self + own-AI rows are ever written to the encrypted cache.
         readFriends: () => FriendsApi(_offlineConnection()).list(),
@@ -5756,6 +5761,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         unawaited(_applyStreamMessage(transport, generation, payload));
       case 'ai.reply.delta':
         _applyAiReplyDelta(payload);
+      case 'world.snapshot':
+        worldSync.acceptSnapshot(payload);
+      case 'world.event':
+        worldSync.acceptEvent(payload);
       default:
         return;
     }

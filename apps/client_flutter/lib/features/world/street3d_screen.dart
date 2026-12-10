@@ -199,6 +199,7 @@ class _Street3DScreenState extends State<Street3DScreen>
   Street3DSurface? _surface;
   StreamSubscription<String>? _pageMessages;
   StreamSubscription<Street3DSurfaceFailure>? _surfaceFailures;
+  StreamSubscription<WorldSnapshot>? _worldPush;
   Street3DStreet? _street;
   _Problem? _problem;
   Timer? _timer;
@@ -803,11 +804,63 @@ class _Street3DScreenState extends State<Street3DScreen>
     unawaited(_poll());
     if (street.offline) return;
     _timer = Timer.periodic(widget.presenceInterval, (_) => unawaited(_poll()));
+    _startWorldPush();
   }
 
   void _stopPolling() {
     _timer?.cancel();
     _timer = null;
+    _stopWorldPush();
+  }
+
+  /// v2.1 §5.6：在线时订阅 world 推送，把快照居民喂进既有 presence 桥接。
+  ///
+  /// 推送**补充**轮询（latest-wins 收敛）；旧宿主/离线/无控制器时静默回退轮询。
+  void _startWorldPush() {
+    _stopWorldPush();
+    final street = _street;
+    final source = widget.source;
+    if (_paused || !_laidOut || _problem != null || _home != null) return;
+    if (street == null || street.offline) return;
+    if (source is! Street3DWorldSyncSource) return;
+    final controller = source.worldSync;
+    if (controller == null) return;
+    unawaited(source.watchSpaces([...street.spaceIds, 'street']));
+    _worldPush = controller.snapshots.listen((_) => _pushPresence());
+  }
+
+  void _stopWorldPush() {
+    _worldPush?.cancel();
+    _worldPush = null;
+  }
+
+  void _pushPresence() {
+    final street = _street;
+    final source = widget.source;
+    if (!mounted ||
+        _paused ||
+        street == null ||
+        _home != null ||
+        _surface == null) {
+      return;
+    }
+    if (source is! Street3DWorldSyncSource) return;
+    final controller = source.worldSync;
+    if (controller == null) return;
+    final records = <WorldPresenceRecord>[];
+    final seen = <String>{};
+    for (final spaceId in [...street.spaceIds, 'street']) {
+      final snap = controller.latest(spaceId);
+      if (snap == null) continue;
+      for (final record in snap.residents) {
+        if (seen.add(record.residentId)) records.add(record);
+      }
+    }
+    _send(
+      _host.presence(_nextT(), [
+        for (final record in records) street.resident(record),
+      ]),
+    );
   }
 
   Future<void> _poll() async {
