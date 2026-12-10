@@ -1,7 +1,7 @@
 {
- "version": 1,
+ "version": 2,
  "units": "meters",
- "source": "blender-anchors+placement (procedural stand-in; real GLB pending asset ticket)",
+ "source": "blender sample_flat.blend: per-zone GLB cells + procedural fallback",
  "wallHeight": 3,
  "doorHeight": 2.1,
  "rooms": [
@@ -11,8 +11,8 @@
    "floor": "wood",
    "minX": -12.5,
    "maxX": 2.5,
-   "minZ": -1,
-   "maxZ": 8
+   "minZ": -8,
+   "maxZ": 1
   },
   {
    "id": "corridor",
@@ -20,8 +20,8 @@
    "floor": "wood",
    "minX": -12.5,
    "maxX": 2.5,
-   "minZ": -2.5,
-   "maxZ": -1
+   "minZ": 1,
+   "maxZ": 2.5
   },
   {
    "id": "bed2",
@@ -29,8 +29,8 @@
    "floor": "wood",
    "minX": -12.5,
    "maxX": -7.5,
-   "minZ": -8,
-   "maxZ": -2.5
+   "minZ": 2.5,
+   "maxZ": 8
   },
   {
    "id": "study",
@@ -38,8 +38,8 @@
    "floor": "wood",
    "minX": -7.5,
    "maxX": -3,
-   "minZ": -8,
-   "maxZ": -2.5
+   "minZ": 2.5,
+   "maxZ": 8
   },
   {
    "id": "guestbath",
@@ -47,8 +47,8 @@
    "floor": "tile",
    "minX": -3,
    "maxX": 0,
-   "minZ": -8,
-   "maxZ": -2.5
+   "minZ": 2.5,
+   "maxZ": 8
   },
   {
    "id": "laundry",
@@ -56,8 +56,8 @@
    "floor": "tile",
    "minX": 0,
    "maxX": 2.5,
-   "minZ": -8,
-   "maxZ": -2.5
+   "minZ": 2.5,
+   "maxZ": 8
   },
   {
    "id": "master",
@@ -65,8 +65,8 @@
    "floor": "wood",
    "minX": 2.5,
    "maxX": 9,
-   "minZ": -8,
-   "maxZ": -1.5
+   "minZ": 1.5,
+   "maxZ": 8
   },
   {
    "id": "masterbath",
@@ -74,8 +74,8 @@
    "floor": "tile",
    "minX": 9,
    "maxX": 12.5,
-   "minZ": -8,
-   "maxZ": -4.5
+   "minZ": 4.5,
+   "maxZ": 8
   },
   {
    "id": "closet",
@@ -83,8 +83,8 @@
    "floor": "wood",
    "minX": 9,
    "maxX": 12.5,
-   "minZ": -4.5,
-   "maxZ": -1.5
+   "minZ": 1.5,
+   "maxZ": 4.5
   },
   {
    "id": "gallery",
@@ -92,8 +92,8 @@
    "floor": "wood",
    "minX": 2.5,
    "maxX": 12.5,
-   "minZ": -1.5,
-   "maxZ": 4
+   "minZ": -4,
+   "maxZ": 1.5
   },
   {
    "id": "foyer",
@@ -101,8 +101,8 @@
    "floor": "wood",
    "minX": 8.5,
    "maxX": 12.5,
-   "minZ": 4,
-   "maxZ": 8
+   "minZ": -8,
+   "maxZ": -4
   },
   {
    "id": "tea",
@@ -110,8 +110,8 @@
    "floor": "wood",
    "minX": 2.5,
    "maxX": 8.5,
-   "minZ": 4,
-   "maxZ": 8
+   "minZ": -8,
+   "maxZ": -4
   }
  ],
  "doors": [
@@ -121,14 +121,17 @@
     "foyer",
     "outside"
    ],
-   "axis": "y",
-   "line": 12.5,
    "hinge": {
     "x": 12.5,
-    "z": 6.5
+    "z": -6.5
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 1,
-   "openDeg": 0
+   "openDeg": 0,
+   "leafNode": "DoorEntry_leaf"
   },
   {
    "id": "ldk_corridor",
@@ -136,14 +139,17 @@
     "ldk",
     "corridor"
    ],
-   "axis": "x",
-   "line": -1,
    "hinge": {
     "x": 0.04999999999999999,
-    "z": -1
+    "z": 1
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.9,
-   "openDeg": 75
+   "openDeg": 75,
+   "leafNode": "DoorLDKcorr_leaf"
   },
   {
    "id": "bed2",
@@ -151,14 +157,17 @@
     "bed2",
     "corridor"
    ],
-   "axis": "x",
-   "line": -2.5,
    "hinge": {
     "x": -10.45,
-    "z": -2.5
+    "z": 2.5
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.9,
-   "openDeg": -40
+   "openDeg": -40,
+   "leafNode": "DoorBed2_leaf"
   },
   {
    "id": "study",
@@ -166,14 +175,17 @@
     "study",
     "corridor"
    ],
-   "axis": "x",
-   "line": -2.5,
    "hinge": {
     "x": -5.7,
-    "z": -2.5
+    "z": 2.5
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.9,
-   "openDeg": -60
+   "openDeg": -60,
+   "leafNode": "DoorStudy_leaf"
   },
   {
    "id": "guestbath",
@@ -181,14 +193,17 @@
     "guestbath",
     "corridor"
    ],
-   "axis": "x",
-   "line": -2.5,
    "hinge": {
     "x": -1.9,
-    "z": -2.5
+    "z": 2.5
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.8,
-   "openDeg": 0
+   "openDeg": 0,
+   "leafNode": "DoorGuestBath_leaf"
   },
   {
    "id": "laundry",
@@ -196,14 +211,17 @@
     "laundry",
     "corridor"
    ],
-   "axis": "x",
-   "line": -2.5,
    "hinge": {
     "x": 0.85,
-    "z": -2.5
+    "z": 2.5
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.8,
-   "openDeg": 0
+   "openDeg": 0,
+   "leafNode": "DoorLaundry_leaf"
   },
   {
    "id": "master",
@@ -211,14 +229,17 @@
     "master",
     "gallery"
    ],
-   "axis": "x",
-   "line": -1.5,
    "hinge": {
     "x": 5.3,
-    "z": -1.5
+    "z": 1.5
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 0.9,
-   "openDeg": -70
+   "openDeg": -70,
+   "leafNode": "DoorMaster_leaf"
   },
   {
    "id": "masterbath",
@@ -226,14 +247,17 @@
     "master",
     "masterbath"
    ],
-   "axis": "y",
-   "line": 9,
    "hinge": {
     "x": 9,
-    "z": -6.65
+    "z": 6.65
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 0.8,
-   "openDeg": 30
+   "openDeg": 30,
+   "leafNode": "DoorMasterBath_leaf"
   },
   {
    "id": "closet",
@@ -241,14 +265,17 @@
     "master",
     "closet"
    ],
-   "axis": "y",
-   "line": 9,
    "hinge": {
     "x": 9,
-    "z": -3.4
+    "z": 3.4
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 0.8,
-   "openDeg": 55
+   "openDeg": 55,
+   "leafNode": "DoorCloset_leaf"
   },
   {
    "id": "case_gallery_ldk",
@@ -256,11 +283,13 @@
     "gallery",
     "ldk"
    ],
-   "axis": "y",
-   "line": 2.5,
    "hinge": {
     "x": 2.5,
     "z": 0
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 2,
    "openDeg": null
@@ -271,11 +300,13 @@
     "tea",
     "ldk"
    ],
-   "axis": "y",
-   "line": 2.5,
    "hinge": {
     "x": 2.5,
-    "z": 4.5
+    "z": -4.5
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 3,
    "openDeg": null
@@ -286,11 +317,13 @@
     "foyer",
     "gallery"
    ],
-   "axis": "x",
-   "line": 4,
    "hinge": {
     "x": 9.5,
-    "z": 4
+    "z": -4
+   },
+   "dir": {
+    "x": 1,
+    "z": 0
    },
    "width": 2,
    "openDeg": null
@@ -301,11 +334,13 @@
     "tea",
     "foyer"
    ],
-   "axis": "y",
-   "line": 8.5,
    "hinge": {
     "x": 8.5,
-    "z": 5
+    "z": -5
+   },
+   "dir": {
+    "x": 0,
+    "z": -1
    },
    "width": 2,
    "openDeg": null
@@ -318,8 +353,8 @@
    "room": "ldk",
    "minX": -6.32,
    "maxX": -3.88,
-   "minZ": -0.98,
-   "maxZ": -0.46,
+   "minZ": 0.46,
+   "maxZ": 0.98,
    "height": 0.68
   },
   {
@@ -328,8 +363,8 @@
    "room": "ldk",
    "minX": 1.96,
    "maxX": 2.48,
-   "minZ": 0.78,
-   "maxZ": 3.22,
+   "minZ": -3.22,
+   "maxZ": -0.78,
    "height": 0.68
   },
   {
@@ -338,8 +373,8 @@
    "room": "ldk",
    "minX": -1.151,
    "maxX": 0.151,
-   "minZ": 1.349,
-   "maxZ": 2.651,
+   "minZ": -2.651,
+   "maxZ": -1.349,
    "height": 0.491
   },
   {
@@ -348,8 +383,8 @@
    "room": "ldk",
    "minX": 0.281,
    "maxX": 1.519,
-   "minZ": 5.061,
-   "maxZ": 6.339,
+   "minZ": -6.339,
+   "maxZ": -5.061,
    "height": 1.023
   },
   {
@@ -358,8 +393,8 @@
    "room": "ldk",
    "minX": -1.875,
    "maxX": -1.325,
-   "minZ": 0.075,
-   "maxZ": 0.525,
+   "minZ": -0.525,
+   "maxZ": -0.075,
    "height": 0.551
   },
   {
@@ -368,8 +403,8 @@
    "room": "ldk",
    "minX": 1.706,
    "maxX": 2.294,
-   "minZ": 6.883,
-   "maxZ": 7.517,
+   "minZ": -7.517,
+   "maxZ": -6.883,
    "height": 1.35
   },
   {
@@ -378,8 +413,8 @@
    "room": "ldk",
    "minX": -12.351,
    "maxX": -11.649,
-   "minZ": 6.871,
-   "maxZ": 7.529,
+   "minZ": -7.529,
+   "maxZ": -6.871,
    "height": 0.841
   },
   {
@@ -388,8 +423,8 @@
    "room": "ldk",
    "minX": -1.764,
    "maxX": -1.136,
-   "minZ": 1.489,
-   "maxZ": 2.511,
+   "minZ": -2.511,
+   "maxZ": -1.489,
    "height": 0.45000000000000007
   },
   {
@@ -398,8 +433,8 @@
    "room": "ldk",
    "minX": -5.517,
    "maxX": -5.083,
-   "minZ": 3.132,
-   "maxZ": 3.708,
+   "minZ": -3.708,
+   "maxZ": -3.132,
    "height": 0.973
   },
   {
@@ -408,8 +443,8 @@
    "room": "ldk",
    "minX": -5.517,
    "maxX": -5.083,
-   "minZ": 4.392,
-   "maxZ": 4.968,
+   "minZ": -4.968,
+   "maxZ": -4.392,
    "height": 0.973
   },
   {
@@ -418,8 +453,8 @@
    "room": "ldk",
    "minX": -4.717,
    "maxX": -4.283,
-   "minZ": 3.132,
-   "maxZ": 3.708,
+   "minZ": -3.708,
+   "maxZ": -3.132,
    "height": 0.973
   },
   {
@@ -428,8 +463,8 @@
    "room": "ldk",
    "minX": -4.717,
    "maxX": -4.283,
-   "minZ": 4.392,
-   "maxZ": 4.968,
+   "minZ": -4.968,
+   "maxZ": -4.392,
    "height": 0.973
   },
   {
@@ -438,8 +473,8 @@
    "room": "ldk",
    "minX": -3.917,
    "maxX": -3.483,
-   "minZ": 3.132,
-   "maxZ": 3.708,
+   "minZ": -3.708,
+   "maxZ": -3.132,
    "height": 0.973
   },
   {
@@ -448,8 +483,8 @@
    "room": "ldk",
    "minX": -3.917,
    "maxX": -3.483,
-   "minZ": 4.392,
-   "maxZ": 4.968,
+   "minZ": -4.968,
+   "maxZ": -4.392,
    "height": 0.973
   },
   {
@@ -458,8 +493,8 @@
    "room": "ldk",
    "minX": -6.238,
    "maxX": -5.662,
-   "minZ": 3.833,
-   "maxZ": 4.267,
+   "minZ": -4.267,
+   "maxZ": -3.833,
    "height": 0.973
   },
   {
@@ -468,8 +503,8 @@
    "room": "ldk",
    "minX": -3.338,
    "maxX": -2.762,
-   "minZ": 3.833,
-   "maxZ": 4.267,
+   "minZ": -4.267,
+   "maxZ": -3.833,
    "height": 0.973
   },
   {
@@ -478,8 +513,8 @@
    "room": "ldk",
    "minX": -10.576,
    "maxX": -10.224,
-   "minZ": 2.023,
-   "maxZ": 2.377,
+   "minZ": -2.377,
+   "maxZ": -2.023,
    "height": 0.883
   },
   {
@@ -488,8 +523,8 @@
    "room": "ldk",
    "minX": -9.776,
    "maxX": -9.424,
-   "minZ": 2.023,
-   "maxZ": 2.377,
+   "minZ": -2.377,
+   "maxZ": -2.023,
    "height": 0.883
   },
   {
@@ -498,8 +533,8 @@
    "room": "ldk",
    "minX": -8.976,
    "maxX": -8.624,
-   "minZ": 2.023,
-   "maxZ": 2.377,
+   "minZ": -2.377,
+   "maxZ": -2.023,
    "height": 0.883
   },
   {
@@ -508,8 +543,8 @@
    "room": "ldk",
    "minX": -6.002,
    "maxX": -5.798,
-   "minZ": -0.822,
-   "maxZ": -0.618,
+   "minZ": 0.618,
+   "maxZ": 0.822,
    "height": 0.40000000000000013
   },
   {
@@ -518,8 +553,8 @@
    "room": "ldk",
    "minX": -4.614,
    "maxX": -4.386,
-   "minZ": -0.834,
-   "maxZ": -0.606,
+   "minZ": 0.606,
+   "maxZ": 0.834,
    "height": 0.692
   },
   {
@@ -528,8 +563,8 @@
    "room": "ldk",
    "minX": -5.538,
    "maxX": -4.862,
-   "minZ": -0.76,
-   "maxZ": -0.68,
+   "minZ": 0.68,
+   "maxZ": 0.76,
    "height": 0.33099999999999996
   },
   {
@@ -538,8 +573,8 @@
    "room": "ldk",
    "minX": -9.009,
    "maxX": -8.791,
-   "minZ": 0.891,
-   "maxZ": 1.109,
+   "minZ": -1.109,
+   "maxZ": -0.891,
    "height": 0.30899999999999994
   },
   {
@@ -548,8 +583,8 @@
    "room": "master",
    "minX": 3.029,
    "maxX": 4.171,
-   "minZ": -1.964,
-   "maxZ": -1.476,
+   "minZ": 1.476,
+   "maxZ": 1.964,
    "height": 1.881
   },
   {
@@ -558,8 +593,8 @@
    "room": "master",
    "minX": 2.675,
    "maxX": 3.225,
-   "minZ": -6.425,
-   "maxZ": -5.975,
+   "minZ": 5.975,
+   "maxZ": 6.425,
    "height": 0.551
   },
   {
@@ -568,8 +603,8 @@
    "room": "master",
    "minX": 2.675,
    "maxX": 3.225,
-   "minZ": -3.525,
-   "maxZ": -3.075,
+   "minZ": 3.075,
+   "maxZ": 3.525,
    "height": 0.551
   },
   {
@@ -578,8 +613,8 @@
    "room": "master",
    "minX": 5.089,
    "maxX": 5.711,
-   "minZ": -5.192,
-   "maxZ": -4.308,
+   "minZ": 4.308,
+   "maxZ": 5.192,
    "height": 0.624
   },
   {
@@ -588,8 +623,8 @@
    "room": "master",
    "minX": 6.968,
    "maxX": 8.232,
-   "minZ": -7.202,
-   "maxZ": -5.998,
+   "minZ": 5.998,
+   "maxZ": 7.202,
    "height": 1.023
   },
   {
@@ -598,8 +633,8 @@
    "room": "master",
    "minX": 8.025,
    "maxX": 8.575,
-   "minZ": -5.725,
-   "maxZ": -5.275,
+   "minZ": 5.275,
+   "maxZ": 5.725,
    "height": 0.551
   },
   {
@@ -608,8 +643,8 @@
    "room": "master",
    "minX": 8.206,
    "maxX": 8.794,
-   "minZ": -2.317,
-   "maxZ": -1.683,
+   "minZ": 1.683,
+   "maxZ": 2.317,
    "height": 1.35
   },
   {
@@ -618,8 +653,8 @@
    "room": "bed2",
    "minX": -7.994,
    "maxX": -7.506,
-   "minZ": -5.071,
-   "maxZ": -3.929,
+   "minZ": 3.929,
+   "maxZ": 5.071,
    "height": 1.881
   },
   {
@@ -628,8 +663,8 @@
    "room": "bed2",
    "minX": -12.375,
    "maxX": -11.825,
-   "minZ": -6.825,
-   "maxZ": -6.375,
+   "minZ": 6.375,
+   "maxZ": 6.825,
    "height": 0.551
   },
   {
@@ -638,8 +673,8 @@
    "room": "bed2",
    "minX": -8.203,
    "maxX": -7.497,
-   "minZ": -3.967,
-   "maxZ": -2.833,
+   "minZ": 2.833,
+   "maxZ": 3.967,
    "height": 0.8
   },
   {
@@ -648,8 +683,8 @@
    "room": "bed2",
    "minX": -8.688,
    "maxX": -8.112,
-   "minZ": -3.617,
-   "maxZ": -3.183,
+   "minZ": 3.183,
+   "maxZ": 3.617,
    "height": 0.973
   },
   {
@@ -658,8 +693,8 @@
    "room": "bed2",
    "minX": -12.351,
    "maxX": -11.649,
-   "minZ": -3.329,
-   "maxZ": -2.671,
+   "minZ": 2.671,
+   "maxZ": 3.329,
    "height": 0.841
   },
   {
@@ -668,8 +703,8 @@
    "room": "study",
    "minX": -5.817,
    "maxX": -4.683,
-   "minZ": -7.853,
-   "maxZ": -7.147,
+   "minZ": 7.147,
+   "maxZ": 7.853,
    "height": 0.8
   },
   {
@@ -678,8 +713,8 @@
    "room": "study",
    "minX": -5.467,
    "maxX": -5.033,
-   "minZ": -7.138,
-   "maxZ": -6.562,
+   "minZ": 6.562,
+   "maxZ": 7.138,
    "height": 0.973
   },
   {
@@ -688,8 +723,8 @@
    "room": "study",
    "minX": -7.819,
    "maxX": -6.741,
-   "minZ": -6.186,
-   "maxZ": -5.814,
+   "minZ": 5.814,
+   "maxZ": 6.186,
    "height": 1.556
   },
   {
@@ -698,8 +733,8 @@
    "room": "study",
    "minX": -7.819,
    "maxX": -6.741,
-   "minZ": -4.886,
-   "maxZ": -4.514,
+   "minZ": 4.514,
+   "maxZ": 4.886,
    "height": 1.556
   },
   {
@@ -708,8 +743,8 @@
    "room": "study",
    "minX": -4.677,
    "maxX": -3.323,
-   "minZ": -4.932,
-   "maxZ": -3.468,
+   "minZ": 3.468,
+   "maxZ": 4.932,
    "height": 1.169
   },
   {
@@ -718,8 +753,8 @@
    "room": "study",
    "minX": -5.222,
    "maxX": -4.178,
-   "minZ": -5.343,
-   "maxZ": -4.457,
+   "minZ": 4.457,
+   "maxZ": 5.343,
    "height": 0.624
   },
   {
@@ -728,8 +763,8 @@
    "room": "study",
    "minX": -3.775,
    "maxX": -3.225,
-   "minZ": -5.325,
-   "maxZ": -4.875,
+   "minZ": 4.875,
+   "maxZ": 5.325,
    "height": 0.551
   },
   {
@@ -738,8 +773,8 @@
    "room": "gallery",
    "minX": 4.507,
    "maxX": 5.493,
-   "minZ": 0.59,
-   "maxZ": 1.41,
+   "minZ": -1.41,
+   "maxZ": -0.59,
    "height": 1.023
   },
   {
@@ -748,8 +783,8 @@
    "room": "gallery",
    "minX": 6.707,
    "maxX": 7.693,
-   "minZ": 0.59,
-   "maxZ": 1.41,
+   "minZ": -1.41,
+   "maxZ": -0.59,
    "height": 1.023
   },
   {
@@ -758,8 +793,8 @@
    "room": "gallery",
    "minX": 5.8,
    "maxX": 6.4,
-   "minZ": 0.399,
-   "maxZ": 1.601,
+   "minZ": -1.601,
+   "maxZ": -0.399,
    "height": 0.39
   },
   {
@@ -768,8 +803,8 @@
    "room": "gallery",
    "minX": 7.814,
    "maxX": 8.186,
-   "minZ": -1.819,
-   "maxZ": -0.741,
+   "minZ": 0.741,
+   "maxZ": 1.819,
    "height": 1.556
   },
   {
@@ -778,8 +813,8 @@
    "room": "gallery",
    "minX": 9.014,
    "maxX": 9.386,
-   "minZ": -1.819,
-   "maxZ": -0.741,
+   "minZ": 0.741,
+   "maxZ": 1.819,
    "height": 1.556
   },
   {
@@ -788,8 +823,8 @@
    "room": "gallery",
    "minX": 5.998,
    "maxX": 6.202,
-   "minZ": 0.898,
-   "maxZ": 1.102,
+   "minZ": -1.102,
+   "maxZ": -0.898,
    "height": 0.4
   },
   {
@@ -798,8 +833,8 @@
    "room": "gallery",
    "minX": 11.606,
    "maxX": 12.194,
-   "minZ": 2.983,
-   "maxZ": 3.617,
+   "minZ": -3.617,
+   "maxZ": -2.983,
    "height": 1.35
   },
   {
@@ -808,8 +843,8 @@
    "room": "foyer",
    "minX": 8.649,
    "maxX": 9.351,
-   "minZ": 7.071,
-   "maxZ": 7.729,
+   "minZ": -7.729,
+   "maxZ": -7.071,
    "height": 0.841
   },
   {
@@ -818,8 +853,8 @@
    "room": "tea",
    "minX": 4.8,
    "maxX": 6.2,
-   "minZ": 5.3,
-   "maxZ": 6.7,
+   "minZ": -6.7,
+   "maxZ": -5.3,
    "height": 1.005
   },
   {
@@ -828,8 +863,8 @@
    "room": "tea",
    "minX": 5.283,
    "maxX": 5.717,
-   "minZ": 4.712,
-   "maxZ": 5.288,
+   "minZ": -5.288,
+   "maxZ": -4.712,
    "height": 0.973
   },
   {
@@ -838,8 +873,8 @@
    "room": "tea",
    "minX": 5.283,
    "maxX": 5.717,
-   "minZ": 6.712,
-   "maxZ": 7.288,
+   "minZ": -7.288,
+   "maxZ": -6.712,
    "height": 0.973
   },
   {
@@ -848,8 +883,8 @@
    "room": "tea",
    "minX": 4.212,
    "maxX": 4.788,
-   "minZ": 5.783,
-   "maxZ": 6.217,
+   "minZ": -6.217,
+   "maxZ": -5.783,
    "height": 0.973
   },
   {
@@ -858,8 +893,8 @@
    "room": "tea",
    "minX": 6.212,
    "maxX": 6.788,
-   "minZ": 5.783,
-   "maxZ": 6.217,
+   "minZ": -6.217,
+   "maxZ": -5.783,
    "height": 0.973
   },
   {
@@ -868,9 +903,37 @@
    "room": "tea",
    "minX": 2.906,
    "maxX": 3.494,
-   "minZ": 6.883,
-   "maxZ": 7.517,
+   "minZ": -7.517,
+   "maxZ": -6.883,
    "height": 1.35
   }
- ]
+ ],
+ "assets": {
+  "shell": "assets/interior/cells/shell.glb",
+  "cells": {
+   "ldk": "assets/interior/cells/ldk.glb",
+   "corridor": "assets/interior/cells/corridor.glb",
+   "bed2": "assets/interior/cells/bed2.glb",
+   "study": "assets/interior/cells/study.glb",
+   "guestbath": "assets/interior/cells/guestbath.glb",
+   "laundry": "assets/interior/cells/laundry.glb",
+   "master": "assets/interior/cells/master.glb",
+   "masterbath": "assets/interior/cells/masterbath.glb",
+   "closet": "assets/interior/cells/closet.glb",
+   "gallery": "assets/interior/cells/gallery.glb",
+   "foyer": "assets/interior/cells/foyer.glb",
+   "tea": "assets/interior/cells/tea.glb"
+  },
+  "leafNodes": {
+   "entry": "DoorEntry_leaf",
+   "ldk_corridor": "DoorLDKcorr_leaf",
+   "bed2": "DoorBed2_leaf",
+   "study": "DoorStudy_leaf",
+   "guestbath": "DoorGuestBath_leaf",
+   "laundry": "DoorLaundry_leaf",
+   "master": "DoorMaster_leaf",
+   "masterbath": "DoorMasterBath_leaf",
+   "closet": "DoorCloset_leaf"
+  }
+ }
 }

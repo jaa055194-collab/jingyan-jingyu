@@ -21,6 +21,7 @@ const width = Number(args.width ?? 540);
 const height = Number(args.height ?? 1200);
 const scale = Number(args.scale ?? 2);
 const cell = args.cell ?? 'ldk';
+const assets = args.assets === '0' ? '0' : '1';
 const reportPath = args.json ? resolve(args.json) : join(outDir, `${prefix}-interior.json`);
 const browser = process.env.EDGE ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +29,7 @@ mkdirSync(outDir, { recursive: true });
 
 const { startServer } = await import(pathToFileURL(join(pkg, 'scripts', 'serve.mjs')).href);
 const { server, url } = await startServer({ port: 0 });
-const page = `${url}web/index.html?demo=1&home=1&cell=${cell}&quality=high&adaptive=0`;
+const page = `${url}web/index.html?demo=1&home=1&cell=${cell}&assets=${assets}&quality=high&adaptive=0`;
 const port = 9300 + Math.floor(Math.random() * 600);
 const profile = join(outDir, `edge-profile-${prefix}-interior-${port}`);
 const child = spawn(browser, [
@@ -56,8 +57,8 @@ try {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-      report.consoleErrors.push((m.params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 400));
+    if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+      report.consoleErrors.push(`${m.params.type}: ${(m.params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 400)}`);
     } else if (m.method === 'Runtime.exceptionThrown') {
       report.exceptions.push(String(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text ?? '').slice(0, 600));
     }
@@ -73,7 +74,7 @@ try {
     return r.result?.result?.value;
   };
   const state = async () => {
-    const raw = await evaluate(`(() => { const d = globalThis.__street3d; if (!d) return null; return JSON.stringify({ scene: d.scene(), interior: d.interior ? d.interior() : null, stick: !document.getElementById('stick').hidden }); })()`);
+    const raw = await evaluate(`(() => { const d = globalThis.__street3d; if (!d) return null; return JSON.stringify({ scene: d.scene(), interior: d.interior ? d.interior() : null, graph: d.interiorGraph ? d.interiorGraph() : null, camera: d.camera ? d.camera() : null, stick: !document.getElementById('stick').hidden }); })()`);
     return typeof raw === 'string' ? JSON.parse(raw) : null;
   };
   const shot = async (name) => {
@@ -92,6 +93,12 @@ try {
     if (s?.scene === 'home' && s.interior?.manifest && s.interior.currentCell === cell) break;
     await sleep(250);
   }
+  // Real GLB assets stream in after the manifest: wait for the shell/cells (or a procedural fallback).
+  for (let i = 0; i < 80; i += 1) {
+    s = await state();
+    if (!s || (s.graph?.shell?.children ?? 0) > 0 || s.interior?.mode !== 'glb') break;
+    await sleep(500);
+  }
   report.steps.push({ step: 'entered', state: s });
   await sleep(1500);
   await shot('0-entered');
@@ -107,25 +114,55 @@ try {
   report.steps.push({ step: 'door-open', state: s, interacted: !!interact });
   await shot('1-door-open');
 
-  // 3. walk through the doorway (toward the camera = -Z in the interior view) until the cell changes
+  // 3. walk through the nearest open hinged door, aiming the stick at the door centre (the camera
+  // azimuth is read from the page each iteration, so the walk works in any room orientation).
   const stickRect = await evaluate(`(() => { const el = document.getElementById('stick'); if (!el || el.hidden) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   let changed = false;
+  let direction = null;
+  const trace = [];
+  const aim = async () => {
+    const now = await state();
+    const it = now?.interior;
+    if (!it || !it.doors || !it.player || !now.camera) return null;
+    const target = it.doors.find((d) => d.connects.includes(it.currentCell) && !d.connects.includes('outside'));
+    if (!target) return null;
+    const cx = target.hinge.x + target.dir.x * target.width / 2;
+    const cz = target.hinge.z + target.dir.z * target.width / 2;
+    const wx = cx - it.player.x;
+    const wz = cz - it.player.z;
+    const len = Math.hypot(wx, wz) || 1;
+    const az = Math.atan2(now.camera.position[0] - now.camera.target[0], now.camera.position[2] - now.camera.target[2]);
+    const cos = Math.cos(az); const sin = Math.sin(az);
+    const sx = cos * (wx / len) - sin * (wz / len);
+    const sy = sin * (wx / len) + cos * (wz / len);
+    return { x: sx, y: sy, door: target.id, distance: len };
+  };
   if (stickRect) {
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: stickRect.x, y: stickRect.y, button: 'left', buttons: 1, clickCount: 1 });
-    for (let i = 1; i <= 60; i += 1) {
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: stickRect.x, y: stickRect.y + Math.min(48, i * 3), button: 'left', buttons: 1 });
+    for (let round = 0; round < 12 && !changed; round += 1) {
+      const goal = await aim();
+      if (!goal) break;
+      if (round === 0) direction = `aim:${goal.door}`;
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: stickRect.x, y: stickRect.y, button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 0; i < 4; i += 1) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: stickRect.x + goal.x * 56, y: stickRect.y + goal.y * 56, button: 'left', buttons: 1 });
+        await sleep(250);
+        const now = await state();
+        trace.push({ round, door: goal.door, distance: goal.distance, player: now?.interior?.player, cell: now?.interior?.currentCell });
+        if (now?.interior && now.interior.currentCell !== cell) { changed = true; break; }
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: stickRect.x + goal.x * 56, y: stickRect.y + goal.y * 56, button: 'left', buttons: 0, clickCount: 1 });
       await sleep(250);
-      s = await state();
-      if (s?.interior && s.interior.currentCell !== cell) { changed = true; break; }
     }
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: stickRect.x, y: stickRect.y + 48, button: 'left', buttons: 0, clickCount: 1 });
   }
   await sleep(1200);
   s = await state();
-  report.steps.push({ step: 'room-change', state: s, changed });
+  report.steps.push({ step: 'room-change', state: s, changed, direction, trace: trace.slice(-8) });
   await shot('2-room-change');
 
-  const doorOpened = report.steps.some((st) => (st.state?.interior?.doorsOpen ?? []).length > 0);
+  // A hinged door counts as opened only when it is open later but was not open on entry (arches are
+  // always open and must not satisfy the check).
+  const initial = new Set(report.steps[0].state?.interior?.doorsOpen ?? []);
+  const doorOpened = report.steps.slice(1).some((st) => (st.state?.interior?.doorsOpen ?? []).some((id) => !initial.has(id)));
   report.ok = !!report.steps[0].state?.interior?.manifest && doorOpened && changed;
   report.summary = {
     entered: report.steps[0].state?.scene === 'home' && !!report.steps[0].state?.interior?.manifest,

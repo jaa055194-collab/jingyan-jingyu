@@ -26,7 +26,7 @@ import { VrmRuntime } from './vrm.js';
 import { defaultVrmConfig } from './vrm-model.js';
 import { buildInterior } from './interior-build.js';
 import {
-  createDoorStates, interiorWorld, isDoorOpen, loadedCells, passageDoor, roomAt, setDoorTarget, spawnInside, stepDoors, toggleDoor, validateManifest,
+  createDoorStates, doorLine, doorSpan, interiorWorld, isDoorOpen, loadedCells, passageDoor, roomAt, setDoorTarget, spawnInside, stepDoors, toggleDoor, validateManifest,
 } from './interior.js';
 
 const FRAME_MIN_MS = 1000 / 30;
@@ -573,7 +573,15 @@ function frameHome({ redraw = false } = {}) {
       rig.setBounds({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, { margin: 0, maxDistance: span * 2 });
       stage.camera.fov = 60;
       stage.camera.updateProjectionMatrix();
-      rig.jumpTo({ target: { x: cx, y: 1.1, z: cz }, radius: span * 0.95, az: Math.PI, elev: 0.5 }, { mode: 'home', spaceId: homeSnapshot.space.spaceId, quiet: true });
+      // The real shell has solid walls, so the camera must stand inside the cell: 1.2 m in from
+      // the far corner at eye height, looking across the room at the cell centre.
+      const inset = Math.min(1.2, span * 0.18);
+      const eye = { x: room.maxX - inset, y: 1.7, z: room.maxZ - inset };
+      const target = { x: cx, y: 1.0, z: cz };
+      const dx = eye.x - target.x; const dy = eye.y - target.y; const dz = eye.z - target.z;
+      const radius = Math.max(0.5, Math.hypot(dx, dy, dz));
+      const view = { target, radius, az: Math.atan2(dx, dz), elev: Math.asin(Math.max(-1, Math.min(1, dy / radius))) };
+      rig.jumpTo(view, { mode: 'home', spaceId: homeSnapshot.space.spaceId, quiet: true });
       stage.fitShadow({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, 3.2);
       stage.shadowsDirty();
       if (redraw) flags.readyPending = true;
@@ -619,7 +627,7 @@ function onHome(p, ref) {
 // door and load the entry cell plus its neighbours.
 function enterInterior() {
   doorStates = createDoorStates(interiorManifest);
-  interior = buildInterior(interiorManifest, doorStates, { theme: config.theme });
+  interior = buildInterior(interiorManifest, doorStates, { theme: config.theme, useAssets: params.get('assets') !== '0' });
   stage.scene.add(interior.group);
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
   const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
@@ -1099,7 +1107,10 @@ function nearestTarget() {
     let bestD = INTERACT_RANGE;
     for (const d of interiorManifest.doors) {
       if (d.connects.includes('outside')) continue;
-      const s = d.axis === 'x' ? { x: d.hinge.x + d.width / 2, z: d.line } : { x: d.line, z: d.hinge.z + d.width / 2 };
+      const span = doorSpan(d);
+      const s = span.alongX
+        ? { x: (span.lo + span.hi) / 2, z: doorLine(d) }
+        : { x: doorLine(d), z: (span.lo + span.hi) / 2 };
       const dist = Math.hypot(s.x - interiorPlayer.x, s.z - interiorPlayer.z);
       if (dist < bestD) { bestD = dist; best = { kind: 'door', id: d.id }; }
     }
@@ -1263,8 +1274,10 @@ globalThis.__street3d = {
   interior: () => ({
     manifest: !!interiorManifest,
     cells: interior ? interior.cells : null,
+    mode: interior ? interior.mode : null,
     currentCell,
     doorsOpen: doorStates ? [...doorStates.values()].filter((s) => s.open >= 0.5).map((s) => s.id) : null,
+    doors: interiorManifest ? interiorManifest.doors.map((d) => ({ id: d.id, connects: d.connects, hinge: d.hinge, dir: d.dir, width: d.width })) : null,
     player: interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z } : null,
   }),
   camera: () => ({
@@ -1272,6 +1285,10 @@ globalThis.__street3d = {
     target: rig?.controls?.target?.toArray?.() ?? null,
     position: stage?.camera?.position?.toArray?.() ?? null,
   }),
+  interiorGraph: () => {
+    if (!interior) return null;
+    return { ...(interior.info?.() ?? {}), visible: interior.group.visible, cells: interior.cells };
+  },
 };
 
 boot();

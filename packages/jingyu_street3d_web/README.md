@@ -1,18 +1,19 @@
 # jingyu_street3d_web
 
-鲸言鲸语「世界」页的 3D 街区网页。页面运行在 Android WebView 里，用 three.js 0.160.0 画一条双车道街道：两侧共 12 块地，宿主发来的每个空间占一块地、建一栋别墅（5 种风格）；居民默认用 three-vrm 3.4.3 渲染为 VRM 形象（随包默认模型，宿主可选下发本机模型引用），VRM 不可用时回退 Q 版小人；最多同时显示 8 个；点别墅或居民会通知宿主。页面只负责渲染和点击，布局和居民位置都由宿主提供。
+鲸言鲸语「世界」页的 3D 街区网页。页面运行在 Android WebView 里，用 three.js 0.160.0 画一条双车道街道：两侧共 12 块地，宿主发来的每个空间占一块地、建一栋别墅（5 种风格）；居民默认用 three-vrm 3.4.3 渲染为 VRM 形象（随包默认模型，宿主可选下发本机模型引用），VRM 不可用时回退 Q 版小人；自家室内可按房间 cell 加载（真实 Blender 导出 GLB，加载失败回退程序化几何），门有 `doorId`、开合动画与碰撞；最多同时显示 8 个居民；点别墅/居民/门会通知宿主。页面只负责渲染和点击，布局、居民位置与门权限都由宿主提供。
 
-这是纯资源包，没有 Dart 代码，`pubspec.yaml` 只打包 `web/`、`web/vendor/`、`web/src/`、`web/assets/` 和 `LICENSE-feiyu-room-template.txt`。页面不加载任何外部资源：three.js 与 three-vrm 在 `web/vendor/` 里，默认 VRM 在 `web/assets/vrm/` 里，文字只用系统字体，页面的 CSP 也不允许外部 origin。
+这是纯资源包，没有 Dart 代码，`pubspec.yaml` 打包 `web/`、`web/vendor/`、`web/src/`、`web/assets/`（含 `vrm/`、`interior/` 与子目录）和 `LICENSE-feiyu-room-template.txt`。页面不加载任何外部资源：three.js 与 three-vrm 在 `web/vendor/` 里，默认 VRM 在 `web/assets/vrm/` 里，室内 GLB 在 `web/assets/interior/cells/` 里（约 17 MB），文字只用系统字体，页面的 CSP 也不允许外部 origin。
 
 | 路径 | 内容 |
 |---|---|
-| [PROTOCOL.md](PROTOCOL.md) | 宿主和页面之间的桥接协议（v1.5） |
-| `web/index.html`、`web/src/` | 页面入口和各模块（`vrm.js`、`vrm-model.js`、`vrm-motion.js` 是 VRM 居民） |
+| [PROTOCOL.md](PROTOCOL.md) | 宿主和页面之间的桥接协议（v1.6） |
+| `web/index.html`、`web/src/` | 页面入口和各模块（`vrm*.js` 是 VRM 居民，`interior.js`/`interior-build.js` 是室内 cell、门与碰撞） |
 | `web/vendor/` | three.js r160 与 three-vrm 3.4.3 的原样副本 |
 | `web/assets/vrm/` | 随包默认 VRM（`default.glb`，Seed-san by VirtualCast, Inc.，VRM Public License 1.0，见 CREDITS.md） |
-| `scripts/` | 本地静态服务 `serve.mjs`、冒烟截图 `smoke.mjs`、VRM 检查 `vrm-check.mjs` |
+| `web/assets/interior/` | 室内 manifest 与真实 GLB cells（`cells/`，Poly Haven CC0 素材，Blender headless 减面/降纹理） |
+| `scripts/` | 本地静态服务 `serve.mjs`、冒烟截图 `smoke.mjs`、VRM 检查 `vrm-check.mjs`、室内取证 `interior-check.mjs`、资产构建/校验 `build-interior-glb.py`、`build-interior-manifest.mjs`、`verify-interior-assets.mjs` |
 | `test_node/` | node:test 测试 |
-| [CREDITS.md](CREDITS.md) | 代码来源、`web/vendor/` 文件的哈希和许可证 |
+| [CREDITS.md](CREDITS.md) | 代码来源、`web/vendor/` 与室内资产的哈希和许可证 |
 
 ## Android 宿主怎么加载
 
@@ -28,7 +29,7 @@ node scripts/serve.mjs    # 或 npm run serve；端口默认 8765，可用参数
 
 然后在浏览器打开 <http://127.0.0.1:8765/web/index.html?demo=1>。普通浏览器里没有 `Street3DBridge`，`?demo=1` 让页面改用内置的 demo 宿主（`web/src/demo-host.js`），街区和居民都是合成数据；不带 `?demo=1` 时页面停在“等待宿主”提示。不能直接双击打开 HTML 文件，因为 ES 模块不能从 `file://` 加载。
 
-demo 参数：`&focus=<spaceId>` 飞到一栋别墅，`&focus=resident:<residentId>` 飞到某个居民（VRM 近景用），`&quality=`、`&adaptive=0`、`&theme=` 控制画质与主题，`&vrm=0` 关闭 VRM 以对比 chibi，`&vrm=<同源路径>` 模拟宿主下发本机模型引用。`&street=1`、`&home=1` 含义不变。
+demo 参数：`&focus=<spaceId>` 飞到一栋别墅，`&focus=resident:<residentId>` 飞到某个居民（VRM 近景用），`&quality=`、`&adaptive=0`、`&theme=` 控制画质与主题，`&vrm=0` 关闭 VRM 以对比 chibi，`&vrm=<同源路径>` 模拟宿主下发本机模型引用，`&cell=<roomId>` 指定室内起始 cell（demo/取证用），`&assets=0` 强制程序化室内回退（真实 GLB 对照与回归用）。`&street=1`、`&home=1` 含义不变。
 
 ## 冒烟截图
 

@@ -21,4 +21,5 @@ flutter:
     - web/assets/
     - web/assets/vrm/
     - web/assets/interior/
+    - web/assets/interior/cells/
     - LICENSE-feiyu-room-template.txt

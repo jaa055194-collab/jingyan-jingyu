@@ -3,14 +3,14 @@
 // and the page wiring are covered by the headless Edge evidence in scripts/vrm-check.mjs.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import * as I from '../web/src/interior.js';
 import { createPlayer, stepPlayer } from '../web/src/player.js';
 
 const bundled = JSON.parse(readFileSync(new URL('../web/assets/interior/manifest.json', import.meta.url), 'utf8'));
 
 // A tiny two-room synthetic interior for controlled collision / passage assertions.
-// room A x[0,4] z[0,4]; room B x[4,8] z[0,4]; door on x=4 (axis y) centred z=2 width 1.
+// room A x[0,4] z[0,4]; room B x[4,8] z[0,4]; door on x=4 (leaf extends +z from z=1.5) width 1.
 const mini = {
   wallHeight: 3, doorHeight: 2.1,
   rooms: [
@@ -18,7 +18,7 @@ const mini = {
     { id: 'b', minX: 4, maxX: 8, minZ: 0, maxZ: 4, floor: 'wood' },
   ],
   doors: [
-    { id: 'ab', connects: ['a', 'b'], axis: 'y', line: 4, hinge: { x: 4, z: 1.5 }, width: 1, openDeg: 90 },
+    { id: 'ab', connects: ['a', 'b'], hinge: { x: 4, z: 1.5 }, dir: { x: 0, z: 1 }, width: 1, openDeg: 90 },
   ],
   furniture: [
     { id: 'table', asset: 't', room: 'a', minX: 1, maxX: 2, minZ: 1, maxZ: 2, height: 0.8 },
@@ -35,6 +35,27 @@ describe('interior.js: manifest validation', () => {
     assert.ok(v.manifest.doors.some((d) => d.id === 'entry'));
     assert.ok(v.manifest.doors.some((d) => d.id === 'ldk_corridor'));
     assert.ok(v.manifest.furniture.length > 20);
+  });
+
+  test('the bundled real-asset manifest covers every cell within the interior budget', () => {
+    const v = I.validateManifest(bundled);
+    assert.ok(v.manifest.assets, 'manifest.assets is present');
+    assert.ok(v.manifest.assets.shell, 'shell GLB is referenced');
+    assert.equal(Object.keys(v.manifest.assets.cells).length, v.manifest.rooms.length);
+    const webRoot = new URL('../web/', import.meta.url);
+    const budget = { cell: 12 * 1024 * 1024, total: 35 * 1024 * 1024 };
+    let total = statSync(new URL(v.manifest.assets.shell, webRoot)).size;
+    for (const [id, url] of Object.entries(v.manifest.assets.cells)) {
+      const size = statSync(new URL(url, webRoot)).size;
+      assert.ok(size <= budget.cell, `${id}: ${(size / 1048576).toFixed(2)} MB exceeds the 12 MB cell budget`);
+      total += size;
+    }
+    assert.ok(total <= budget.total, `total ${(total / 1048576).toFixed(2)} MB exceeds the 35 MB budget`);
+    // Every hinged door names a leaf node in the exported shell; arches (openDeg null) do not.
+    for (const door of v.manifest.doors) {
+      if (door.openDeg === null) assert.equal(door.leafNode, undefined, `${door.id} arch has no leaf`);
+      else assert.ok(door.leafNode, `${door.id} names its shell leaf node`);
+    }
   });
 
   test('rejects non-objects, empty rooms and doors referencing unknown rooms', () => {
