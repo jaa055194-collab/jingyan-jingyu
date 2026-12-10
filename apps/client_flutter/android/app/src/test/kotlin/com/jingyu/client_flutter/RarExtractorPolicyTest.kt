@@ -2,6 +2,7 @@ package com.jingyu.client_flutter
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -103,5 +104,21 @@ class RarExtractorPolicyTest {
         } catch (expected: RarExtractor.BoundedOutputStream.LimitExceeded) {
             assertEquals(4, bounded.written)
         }
+    }
+
+    @Test
+    fun `a null mainHeader never refuses a RAR5 archive`() {
+        // Regression for the #310 bug: junrar's RAR5 reader reports no MainHeader at all.
+        assertNull(RarExtractor.archiveFlagsCode(false, null, null, null, null))
+    }
+
+    @Test
+    fun `archive flags still refuse encrypted multi-volume and solid`() {
+        assertEquals("rar_encrypted", RarExtractor.archiveFlagsCode(true, null, null, null, null))
+        assertEquals("rar_encrypted", RarExtractor.archiveFlagsCode(false, true, null, null, null))
+        assertEquals("rar_multi_volume", RarExtractor.archiveFlagsCode(false, null, true, null, null))
+        assertEquals("rar_multi_volume", RarExtractor.archiveFlagsCode(false, null, null, false, null))
+        assertEquals("rar_solid", RarExtractor.archiveFlagsCode(false, null, null, null, true))
+        assertNull(RarExtractor.archiveFlagsCode(false, false, false, true, false))
     }
 }
