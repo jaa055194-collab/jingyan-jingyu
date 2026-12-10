@@ -22,9 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ inputs.revision || github.ref }}
+          ref: ${{ github.event.inputs.revision || github.ref }}
       - name: Use corrected capture harness for a baseline revision
-        if: inputs.revision != ''
+        if: github.event.inputs.revision != ''
         run: |
           git fetch origin "$GITHUB_REF_NAME" --depth=1
           git show FETCH_HEAD:apps/client_flutter/test/work_modes_config_capture_test.dart > apps/client_flutter/test/work_modes_config_capture_test.dart
@@ -45,7 +45,7 @@ jobs:
           dart test test/plugin_sandbox_test.dart
       - name: Test plugin bridge SDK
         run: node --test docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
-      - uses: actions/setup-node@49933ea5288caeca8c7296529d2fc39830
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Test and rebuild work-modes plugin
@@ -68,7 +68,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          flutter test --no-pub --update-goldens --dart-define=WORK_MODES_CONFIG_CAPTURE=true --dart-define=WORK_MODES_CONFIG_GOLDEN='${{ inputs.golden || 'before-config-390x844-light.png' }}' test/work_modes_config_capture_test.dart
+          flutter test --no-pub --update-goldens --dart-define=WORK_MODES_CONFIG_CAPTURE=true --dart-define=WORK_MODES_CONFIG_GOLDEN='${{ github.event.inputs.golden || 'before-config-390x844-light.png' }}' test/work_modes_config_capture_test.dart
       - name: Upload config UI evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
