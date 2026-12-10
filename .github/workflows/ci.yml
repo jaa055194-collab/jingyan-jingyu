@@ -192,6 +192,23 @@ jobs:
           node-version: '22'
       - name: Test Android web assets and plugin SDK
         run: node --test packages/jingyu_street3d_web/test_node/*.test.mjs docs/plugins/sdk/jingyu_plugin_sdk.test.cjs
+      - name: Test and rebuild work-modes plugin
+        working-directory: docs/plugins/samples/work-modes
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm test
+          npm run build
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: '3.14.0'
+      - name: Verify importable work-modes package matches its bundle
+        working-directory: packages/jingyu_plugin_runtime
+        run: |
+          dart pub get
+          dart bin/plugin_sdk.dart check ../../docs/plugins/samples/work-modes/bundle android
+          dart bin/plugin_sdk.dart pack ../../docs/plugins/samples/work-modes/bundle /tmp/jingyu.work_modes.jingyu-plugin android
+          cmp /tmp/jingyu.work_modes.jingyu-plugin ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.jingyu-plugin
       - name: Test Android performance and APK size tools
         run: python -m unittest discover -s tool/perf -p 'test_*.py'
       - name: Test Android release APK license gate
