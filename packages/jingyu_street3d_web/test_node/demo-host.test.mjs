@@ -12,7 +12,7 @@ import { MAX_RESIDENTS, MOTIONS, helloPayload, parseEnvelope, validateHelloAck, 
 const SPEC = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
 const section = (n) => SPEC.split(/^## /m).find((part) => part.startsWith(`${n}.`)) ?? '';
 const WALL = Date.UTC(2026, 10, 26, 4); // the demo host's wall clock
-const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: true };
+const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: true, vrm: { enabled: true, url: null, modelId: null } };
 const types = (msgs) => msgs.map((m) => m.type);
 const tOf = (msgs) => msgs.filter((m) => m.type === 'presence').map((m) => m.payload.t);
 
@@ -321,6 +321,33 @@ describe('createDemoHost (PROTOCOL.md section 3)', () => {
     plain.hello();
     plain.flush();
     assert.equal(plain.got.some((m) => m.type === 'focus'), false);
+  });
+
+  test('focus=resident:<id> focuses one resident for a close-up screenshot', () => {
+    const d = demo({ focus: 'resident:demo-resident-4' });
+    d.hello();
+    d.flush();
+    const focus = d.got.filter((m) => m.type === 'focus');
+    assert.equal(focus.length, 1);
+    assert.deepEqual(focus[0].payload, { kind: 'resident', id: 'demo-resident-4' });
+  });
+
+  test('a vrm option is forwarded as hello-ack.config.vrm (1.5), default model when omitted', () => {
+    const plain = demo();
+    plain.hello();
+    plain.flush();
+    assert.deepEqual(validateHelloAck(plain.got[0].payload).config.vrm, { enabled: true, url: null, modelId: null });
+
+    const off = demo({ vrm: { enabled: false } });
+    off.hello();
+    off.flush();
+    assert.deepEqual(validateHelloAck(off.got[0].payload).config.vrm, { enabled: false, url: null, modelId: null });
+
+    const local = demo({ vrm: { url: './assets/vrm/default.glb', modelId: 'demo-local' } });
+    local.hello();
+    local.flush();
+    assert.deepEqual(validateHelloAck(local.got[0].payload).config.vrm,
+      { enabled: true, url: 'https://appassets.androidplatform.net/web/assets/vrm/default.glb', modelId: 'demo-local' });
   });
 
   test('walk is advertised, and an input with a position is echoed back as player', () => {

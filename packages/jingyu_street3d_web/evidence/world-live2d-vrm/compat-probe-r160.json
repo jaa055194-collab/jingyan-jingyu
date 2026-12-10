@@ -1,0 +1,88 @@
+﻿{
+  "three": "160",
+  "steps": [
+    {
+      "name": "three revision",
+      "ok": true,
+      "ms": 0,
+      "value": "160"
+    },
+    {
+      "name": "import three-vrm 3.4.3",
+      "ok": true,
+      "ms": 1,
+      "value": "MToonMaterial,MToonMaterialDebugMode,MToonMaterialLoaderPlugin,MToonMaterialOutlineWidthMode,VRM,VRMAimConstraint,VRMCore,VRMCoreLoaderPlugin,VRMExpression,VRMExpressionLoaderPlugin,VRMExpressionManager,VRMExpressionMaterialColorBind,VRMExpressionMaterialColorType,VRMExpressionMorphTargetBind,VRMExpressionOverrideType,VRMExpressionPresetName,VRMExpressionTextureTransformBind,VRMFirstPerson,VRMFirstPersonLoaderPlugin,VRMFirstPersonMeshAnnotationType,VRMHumanBoneList,VRMHumanBoneName,VRMHumanBoneParentMap,VRMHumanoid,VRMHumanoidHelper,VRMHumanoidLoaderPlugin,VRMLoaderPlugin,VRMLookAt,VRMLookAtBoneApplier,VRMLookAtExpressionApplier,VRMLookAtHelper,VRMLookAtLoaderPlugin,VRMLookAtRangeMap,VRMLookAtTypeName,VRMMetaLoaderPlugin,VRMNodeConstraint,VRMNodeConstraintHelper,VRMNodeConstraintLoaderPlugin,VRMNodeConstraintManager,VRMRequiredHumanBoneName,VRMRollConstraint,VRMRotationConstraint,VRMSpringBoneCollider,VRMSpringBoneColliderHelper,VRMSpringBoneColliderShape,VRMSpringBoneColliderShapeCapsule,VRMSpringBoneColliderShapePlane,VRMSpringBoneColliderShapeSphere,VRMSpringBoneJoint,VRMSpringBoneJointHelper,VRMSpringBoneLoaderPlugin,VRMSpringBoneManager,VRMUtils"
+    },
+    {
+      "name": "parse default.glb (VRM 1.0)",
+      "ok": true,
+      "ms": 109,
+      "value": "[object Object]"
+    },
+    {
+      "name": "gltf.userData.vrm present",
+      "ok": true,
+      "ms": 0,
+      "value": true
+    },
+    {
+      "name": "vrm.meta",
+      "ok": true,
+      "ms": 0,
+      "value": {
+        "name": "Jingyu Synthetic Test Rig (not a production asset)",
+        "allowRedistribution": true
+      }
+    },
+    {
+      "name": "humanoid required bones",
+      "ok": true,
+      "ms": 0,
+      "value": 9
+    },
+    {
+      "name": "programmatic pose + vrm.update",
+      "ok": true,
+      "ms": 25,
+      "value": {
+        "armRotation": [
+          0,
+          0,
+          -1.2
+        ],
+        "sceneChildren": 3
+      }
+    },
+    {
+      "name": "springbone manager",
+      "ok": true,
+      "ms": 1,
+      "value": "absent"
+    },
+    {
+      "name": "VRMUtils.combineSkeletons",
+      "ok": true,
+      "ms": 8,
+      "value": "ok"
+    },
+    {
+      "name": "scene bounding box",
+      "ok": true,
+      "ms": 10,
+      "value": {
+        "min": [
+          -0.81,
+          0.035,
+          -0.15
+        ],
+        "max": [
+          0.418,
+          2.02,
+          0.19
+        ]
+      }
+    }
+  ],
+  "ok": true,
+  "error": null
+}

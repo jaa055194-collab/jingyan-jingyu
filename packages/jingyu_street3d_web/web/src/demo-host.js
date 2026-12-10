@@ -79,7 +79,8 @@ export function presencePayload(ms, t, startWallMs, includeStreet = false) {
 // The returned object stands in for Street3DBridge. host.received keeps the last 200 page
 // messages (the smoke test reads it); host.send / pause / resume let tests act as the host.
 export function createDemoHost({
-  hz = DEMO_HZ, config = {}, home = false, street = false, focus = null, now = () => performance.now(), wallNow = () => Date.now(),
+  hz = DEMO_HZ, config = {}, home = false, street = false, focus = null, vrm = null,
+  now = () => performance.now(), wallNow = () => Date.now(),
   every = (fn, ms) => setInterval(fn, ms), cancel = (id) => clearInterval(id),
   deliver = (fn) => queueMicrotask(fn),
 } = {}) {
@@ -132,7 +133,14 @@ export function createDemoHost({
   }
   function start() {
     stop();
-    emit('hello-ack', { v: PROTOCOL_VERSION, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, walk: true, ...config } });
+    emit('hello-ack', {
+      v: PROTOCOL_VERSION,
+      config: {
+        theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, walk: true,
+        ...(vrm ? { vrm } : {}),
+        ...config,
+      },
+    });
     emit('layout', { spaces: DEMO_SPACES });
     if (home) {
       emit('home', {
@@ -160,7 +168,14 @@ export function createDemoHost({
     presence();
     run();
     // ?focus=<spaceId> flies the camera to one villa, so a screenshot can show a close-up.
-    if (focus) emit('focus', typeof focus === 'string' ? { kind: 'villa', id: focus } : focus);
+    // ?focus=resident:<residentId> flies to one resident instead (VRM close-up evidence).
+    if (focus) {
+      let payload = typeof focus === 'string' ? { kind: 'villa', id: focus } : focus;
+      if (typeof focus === 'string' && focus.startsWith('resident:')) {
+        payload = { kind: 'resident', id: focus.slice('resident:'.length) };
+      }
+      emit('focus', payload);
+    }
   }
   return host;
 }

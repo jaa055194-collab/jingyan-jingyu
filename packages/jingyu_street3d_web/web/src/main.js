@@ -15,13 +15,15 @@ import { configureLabels } from './label.js';
 import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
 import { correctPlayer, createPlayer, stepPlayer } from './player.js';
 import {
-  cameraPayload, helloPayload, inputPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
-  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme,
+  PROTOCOL_VERSION, cameraPayload, helloPayload, inputPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
+  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
 } from './protocol.js';
 import { createStage } from './stage.js';
 import { adaptRenderScale } from './quality.js';
 import { buildStreet } from './street.js';
 import { buildVilla } from './villa.js';
+import { VrmRuntime } from './vrm.js';
+import { defaultVrmConfig } from './vrm-model.js';
 
 const FRAME_MIN_MS = 1000 / 30;
 const TAP_SLOP_PX = 10;
@@ -44,7 +46,7 @@ const notice = document.getElementById('notice');
 const overviewButton = document.getElementById('overview');
 const params = new URLSearchParams(location.search);
 
-const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
+const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: defaultVrmConfig() };
 // The local player (v1.4): walked with the on-screen stick, reported to a host that advertises walk.
 const stick = { x: 0, y: 0, active: false, magnitude: 0 };
 const stickEl = document.getElementById('stick');
@@ -81,6 +83,17 @@ let raf = 0;
 let lastFrame = 0;
 let statsTimer = null;
 
+// VRM residents (PROTOCOL.md v1.5). The runtime is optional: until it is ready, and whenever it
+// reports a fallback, residents are built by the procedural chibi actor instead.
+let vrmRuntime = null;
+let vrmState = { state: 'loading', source: null, modelId: null, instances: 0, reason: null };
+let vrmConfigKey = '';
+let vrmStatusSent = '';
+let vrmRefreshQueued = false;
+const frustum = new THREE.Frustum();
+const projection = new THREE.Matrix4();
+const viewSphere = new THREE.Sphere();
+
 function errorText(e) {
   return e && typeof e.message === 'string' ? e.message : String(e);
 }
@@ -94,15 +107,19 @@ function lens() {
   return { fov: stage.camera.fov, aspect: stage.camera.aspect };
 }
 
-// ?demo=1 runs the synthetic host; ?theme=, ?quality= and ?adaptive=0 go into its hello-ack.
+// ?demo=1 runs the synthetic host; ?theme=, ?quality=, ?adaptive=0 and ?vrm= go into its hello-ack.
+// ?vrm=0 turns VRM off (chibi A/B), ?vrm=<same-origin path> exercises the host model reference.
 function demoConfig() {
   const c = {};
   const theme = params.get('theme');
   const quality = params.get('quality');
   const adaptive = params.get('adaptive');
+  const vrm = params.get('vrm');
   if (theme === 'light' || theme === 'dark') c.theme = theme;
   if (quality === 'high' || quality === 'mid' || quality === 'low') c.quality = quality;
   if (adaptive === '0') c.adaptiveResolution = false;
+  if (vrm === '0') c.vrm = { enabled: false };
+  else if (vrm && vrm !== '1') c.vrm = { url: vrm, modelId: 'demo-local-model' };
   return c;
 }
 
@@ -134,12 +151,14 @@ function boot() {
     interactEl?.addEventListener('click', onInteract);
     overviewButton.addEventListener('click', flyOverview);
     window.addEventListener('resize', onResize);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibility);
   } catch (e) {
     bridge.error('internal', `page setup failed: ${errorText(e)}`, { fatal: true });
     showNotice(NOTICE.failed);
     return;
   }
+  startVrm(config.vrm);
   bridge.send('hello', helloPayload({ webgl: stage.webgl }));
 }
 
@@ -158,14 +177,114 @@ function handle(msg) {
   else if (msg.type === 'home-room') onHomeRoom(p, msg.id);
   else if (msg.type === 'home-exit') onHomeExit();
   else if (msg.type === 'player') onPlayer(p, msg.id);
+  else if (msg.type === 'vrm-model') onVrmModel(p, msg.id);
 }
 
 function reportErrors(errors, ref) {
   if (errors.length > 0) bridge.error('bad_payload', summarizeErrors(errors), { ref });
 }
 
+// ---- VRM residents (PROTOCOL.md v1.5) ----
+
+// Applies a validated vrm config; repeated identical configs are ignored so hello-ack replay and
+// a following vrm-model message do not restart the model load.
+function applyVrmConfig(vrmConfig) {
+  if (!stage) return;
+  const next = { ...defaultVrmConfig(), ...(vrmConfig ?? {}) };
+  const key = JSON.stringify(next);
+  if (key === vrmConfigKey) return;
+  vrmConfigKey = key;
+  startVrm(next);
+}
+
+function startVrm(vrmConfig) {
+  if (!vrmRuntime) vrmRuntime = new VrmRuntime({ onStatus: onVrmStatus });
+  vrmRuntime.configure(vrmConfig).then(() => {
+    requestRender();
+  }).catch((e) => {
+    // configure never rejects by design; this only guards a bug in the runtime itself.
+    bridge?.error('internal', `VRM setup failed: ${errorText(e)}`);
+  });
+}
+
+function onVrmStatus(status) {
+  vrmState = status;
+  sendVrmStatus();
+  // Rebuild residents from the new availability on the next microtask: createAvatar can fail
+  // synchronously and change the state again, and rebuilding from inside a refresh would recurse.
+  if (vrmRefreshQueued) return;
+  vrmRefreshQueued = true;
+  queueMicrotask(() => {
+    vrmRefreshQueued = false;
+    refreshAllAvatars();
+    requestRender();
+  });
+}
+
+function sendVrmStatus() {
+  if (!bridge || bridge.dead || !flags.acked) return;
+  const key = `${vrmState.state}|${vrmState.source ?? ''}|${vrmState.modelId ?? ''}|${vrmState.reason ?? ''}|${vrmState.instances}`;
+  if (key === vrmStatusSent) return;
+  vrmStatusSent = key;
+  bridge.send('vrm', {
+    state: vrmState.state,
+    source: vrmState.source ?? null,
+    modelId: vrmState.modelId ?? null,
+    instances: vrmState.instances,
+    ...(vrmState.reason ? { reason: vrmState.reason } : {}),
+  });
+}
+
+function onVrmModel(payload, ref) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    bridge.error('bad_payload', 'vrm-model is not an object', { ref });
+    return;
+  }
+  const r = validateVrmModel(payload, { baseUrl: location.href });
+  reportErrors(r.errors, ref);
+  if (r.errors.length > 0) return; // keep the current model on a malformed switch
+  applyVrmConfig(r.vrm);
+}
+
+// The one place residents are built: VRM when the runtime is ready, the procedural chibi otherwise.
+function createResidentActor(opts) {
+  if (vrmRuntime?.available()) {
+    const actor = vrmRuntime.createAvatar(opts);
+    if (actor) return actor;
+  }
+  return new ResidentActor(opts);
+}
+
+function refreshAllAvatars() {
+  refreshResidents();
+  refreshHomeActors();
+  refreshPlayerVisual();
+}
+
+function refreshPlayerVisual() {
+  if (!player || !stage) return;
+  const old = playerActor;
+  if (old) old.dispose();
+  playerActor = createResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
+  playerActor.group.visible = sceneMode === 'street';
+  playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
+  stage.scene.add(playerActor.group);
+}
+
+function refreshHomeActors() {
+  if (!home || !homeSnapshot) return;
+  for (const actor of homeActors.values()) actor.dispose();
+  homeActors.clear();
+  addHomeActors();
+}
+
+function onPageHide() {
+  vrmRuntime?.dispose();
+  vrmRuntime = null;
+}
+
 function onHelloAck(p, ref) {
-  const r = validateHelloAck(p);
+  const r = validateHelloAck(p, { baseUrl: location.href });
   if (!r.compatible) {
     bridge.error('protocol_mismatch', `host protocol ${String(p.v)} is not 1.x`, { fatal: true, ref });
     stopFrames();
@@ -182,6 +301,8 @@ function onHelloAck(p, ref) {
   resetAdaptive();
   if (!config.adaptiveResolution) stage.setRenderScale(1);
   applyTheme(config.theme);
+  applyVrmConfig(config.vrm);
+  sendVrmStatus();
   startStats(config.statsIntervalMs);
   refreshResidents();
   reframe(true);
@@ -273,10 +394,13 @@ function onPresence(p, ref) {
 }
 
 // Keeps an actor for each resident that fits the on-screen limit (PROTOCOL.md section 6).
+// The actor is rebuilt when the VRM availability changes, so the same resident switches between a
+// VRM instance and the procedural chibi without restarting the page.
 // Returns whether any actor was added or removed.
 function refreshResidents() {
   if (!rig) return false;
   let swapped = false;
+  const wantVrm = !!vrmRuntime?.available();
   const focusSpaceId = rig.mode === 'villa' || rig.mode === 'resident' ? rig.spaceId : null;
   const sel = selectResidents(interp.metas(), {
     maxResidents: config.maxResidents,
@@ -289,16 +413,27 @@ function refreshResidents() {
   counts = { shown: shown.size, culled: sel.culled.length + (sel.shown.length - shown.size), unplaced: sel.unplaced.length };
   for (const [id, actor] of actors) {
     const meta = interp.meta(id);
-    if (shown.has(id) && meta && actor.matches(meta)) continue;
+    const rightKind = wantVrm ? actor.visual === 'vrm' : actor.visual !== 'vrm';
+    if (shown.has(id) && meta && rightKind && actor.matches(meta)) continue;
     actor.dispose();
     actors.delete(id);
     swapped = true;
   }
-  for (const id of sel.shown) {
+  for (const id of shown) {
     if (actors.has(id)) continue;
     const meta = interp.meta(id);
-    const actor = new ResidentActor({ id, spaceId: meta.spaceId, role: meta.role, label: meta.label ?? '' });
+    const actor = createResidentActor({ id, spaceId: meta.spaceId, role: meta.role, label: meta.label ?? '' });
     actor.group.visible = sceneMode === 'street';
+    // Place the actor at its interpolated position right away; a resident focus (or a tap) before
+    // the first animation frame must not see the default origin.
+    const sampleNow = performance.now();
+    const s = interp.sample(id, sampleNow);
+    if (s) {
+      const rec = villas.get(s.spaceId);
+      const w = residentWorldPosition(s, rec?.space.slot ?? null);
+      actor.group.userData.spaceId = s.spaceId;
+      actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, 0);
+    }
     actors.set(id, actor);
     stage.scene.add(actor.group);
     swapped = true;
@@ -402,8 +537,17 @@ function onHome(p, ref) {
   setStreetVisible(false);
   home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
   stage.scene.add(home.group);
-  for (const resident of r.home.residents) {
-    const actor = new ResidentActor({
+  addHomeActors();
+  counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
+  flags.laidOut = true;
+  frameHome({ redraw: true });
+}
+
+// The own-home residents (self / own_ai) use the same VRM-or-chibi factory as the street.
+function addHomeActors() {
+  if (!home || !homeSnapshot) return;
+  for (const resident of homeSnapshot.residents) {
+    const actor = createResidentActor({
       id: resident.residentId,
       spaceId: resident.spaceId,
       role: resident.role,
@@ -421,9 +565,6 @@ function onHome(p, ref) {
     homeActors.set(resident.residentId, actor);
     home.group.add(actor.group);
   }
-  counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
-  flags.laidOut = true;
-  frameHome({ redraw: true });
 }
 
 function onHomeRoom(p, ref) {
@@ -603,6 +744,7 @@ function step(now) {
   const t0 = performance.now();
   let busy = rig.update(now);
   if (sceneMode === 'street') {
+    updateFrustum();
     for (const [id, actor] of actors) {
       const s = interp.sample(id, now);
       if (!s) continue;
@@ -610,8 +752,11 @@ function step(now) {
       if (s.spaceId !== 'street' && !rec) continue;
       const w = residentWorldPosition(s, rec?.space.slot ?? null);
       actor.group.userData.spaceId = s.spaceId;
-      if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt)) busy = true;
-      if (!s.settled) busy = true;
+      const visible = onScreen(w.x, w.y, w.z);
+      if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt, { visible })) busy = true;
+      // Off-screen motion does not request frames: the next camera move or presence message
+      // catches the resident up from the time-stamped snapshots.
+      if (!s.settled && visible) busy = true;
     }
     if (player && playerActor) {
       const move = moveVector(stick, rig.view.az);
@@ -619,7 +764,7 @@ function step(now) {
       const bz = player.z;
       stepPlayer(player, move, dt, world);
       followPlayer(player.x - bx, player.z - bz);
-      if (playerActor.update({ x: player.x, y: 0, z: player.z, motion: player.moving ? 'walk' : 'idle' }, dt)) busy = true;
+      if (playerActor.update({ x: player.x, y: 0, z: player.z, motion: player.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
       if (player.moving) busy = true;
       if (config.walk && player.moving && now - lastInput >= INPUT_INTERVAL_MS) {
         lastInput = now;
@@ -641,6 +786,22 @@ function step(now) {
     bridge.send('ready', readyPayload({ restored: true, spaces: sceneMode === 'home' ? 1 : villas.size, residents: sceneMode === 'home' ? homeActors.size : actors.size }));
   }
   return busy;
+}
+
+// Off-screen VRM residents pause their pose, humanoid and springbone work (plan v2.1 section 9.2);
+// the chibi ignores the visibility flag because it is cheap. One frustum test per frame, radius
+// generous enough for the label and every pose.
+function updateFrustum() {
+  const camera = stage.camera;
+  camera.updateMatrixWorld();
+  projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  frustum.setFromProjectionMatrix(projection);
+}
+
+function onScreen(x, y, z, radius = 1.6) {
+  viewSphere.center.set(x, y + radius * 0.5, z);
+  viewSphere.radius = radius;
+  return frustum.intersectsSphere(viewSphere);
 }
 
 function onResize() {
@@ -696,7 +857,7 @@ function ensurePlayer() {
   const self = [...villas.values()].find((r) => r.space.relation === 'self');
   const start = self ? localToStreet(self.space.slot, 0, 0, -3) : { x: bounds.minX + 10, z: 0 };
   player = createPlayer(start.x, start.z);
-  playerActor = new ResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
+  playerActor = createResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
   playerActor.group.visible = sceneMode === 'street';
   playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
   stage.scene.add(playerActor.group);
@@ -853,7 +1014,7 @@ function tapAt(clientX, clientY) {
   let best = null;
   let bestD = RESIDENT_TAP_PX;
   for (const actor of actors.values()) {
-    tmp.set(0, ACTOR_HEIGHT * 0.5, 0);
+    tmp.set(0, actor.pickHeight ?? ACTOR_HEIGHT * 0.5, 0);
     actor.group.localToWorld(tmp);
     tmp.project(camera);
     if (tmp.z < -1 || tmp.z > 1) continue;
@@ -902,11 +1063,26 @@ function sendStats() {
     mode,
     pixelRatio: stage.renderer.getPixelRatio(),
     renderScale: stage.renderScale,
+    vrm: vrmRuntime ? vrmRuntime.stats() : null,
     ...counts,
   }));
   perf.frames = 0;
   perf.cpuMs = 0;
   perf.since = now;
 }
+
+// Read-only diagnostics for the local smoke/evidence scripts (not part of the bridge protocol).
+globalThis.__street3d = {
+  protocol: PROTOCOL_VERSION,
+  vrm: () => ({ ...vrmState, available: !!vrmRuntime?.available() }),
+  actors: () => [...actors.values()].map((actor) => ({ id: actor.id, visual: actor.visual ?? 'chibi', role: actor.role, pickHeight: actor.pickHeight ?? null })),
+  counts: () => ({ ...counts }),
+  scene: () => sceneMode,
+  camera: () => ({
+    mode: rig?.mode, spaceId: rig?.spaceId,
+    target: rig?.controls?.target?.toArray?.() ?? null,
+    position: stage?.camera?.position?.toArray?.() ?? null,
+  }),
+};
 
 boot();
