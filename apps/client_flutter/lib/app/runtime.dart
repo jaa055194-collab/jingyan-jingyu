@@ -20,6 +20,7 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
+import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -45,6 +46,7 @@ import '../net/mood_api.dart';
 import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/owner_ai_readiness_api.dart';
+import '../net/persona_v2_api.dart';
 import '../net/scheduled_messages_scope.dart';
 import '../net/sticky_api.dart';
 import '../net/voice_api.dart';
@@ -121,6 +123,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   // direct conversation. Names and titles are never accepted as proof.
   Map<String, Set<String>> _directConversationAccounts = const {};
   Timer? reconnect;
+
+  /// Default names this device last read for direct-chat peers, keyed by
+  /// account id: a friend's host display name, or an own AI's persona card
+  /// name. Only own-AI names are ever persisted; a friend's name lives in
+  /// memory for this session and is read again online.
+  Map<String, String> _peerNames = const {};
+
+  /// This device's private remarks, keyed by an opaque [peerKey] hash rather
+  /// than by the peer's account id: the encrypted account snapshot must never
+  /// carry another account's identity.
+  Map<String, String> _peerRemarks = const {};
+
+  /// The opaque peer key of each direct chat, restored from the cached
+  /// conversation list so an offline relaunch can still show its remark.
+  Map<String, String> _peerKeysByConversation = const {};
+
+  /// When the peer names were last read from the host, and whether the next
+  /// refresh must read them again regardless of the interval.
+  DateTime? _peerNamesReadAt;
+  bool _peerNamesForceRefresh = false;
+
+  /// How long a read name stays current before the periodic refresh reads it
+  /// again. An explicit 「刷新会话」 always reads immediately.
+  static const Duration _peerNamesInterval = Duration(minutes: 2);
 
   /// Foreground low-latency read of the open conversation, plus its in-flight
   /// guard. The 15 s full refresh above walks every conversation, so in an open
@@ -1169,8 +1195,56 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
               kind: conversation.kind,
               ownerAccountId: conversation.ownerAccountId,
               lastActivityAt: _lastActivityFor(conversation),
+              peer: _peerFor(conversation),
             ),
         ];
+
+  /// The other account of a direct conversation the signed-in user is a
+  /// member of, or null for a group, an unknown member pair or a chat that
+  /// does not include this account.
+  String? _peerAccountFor(String conversationId) {
+    final String? owner = connectedAccountId;
+    final Set<String>? members = _directConversationAccounts[conversationId];
+    if (owner == null ||
+        members == null ||
+        members.length != 2 ||
+        !members.contains(owner)) {
+      return null;
+    }
+    return members.firstWhere((String id) => id != owner);
+  }
+
+  /// The identity shown for one direct conversation: the peer's account when
+  /// the member pair is known, its opaque key, the default name this device
+  /// read (an own AI's persona card name first, then its account name) and
+  /// this device's private remark.
+  ShellPeer? _peerFor(ShellConversation conversation) {
+    if (conversation.kind != 'direct') return null;
+    final String? peer = _peerAccountFor(conversation.id);
+    final String key = peer != null
+        ? _peerKey(peer)
+        : _peerKeysByConversation[conversation.id] ?? '';
+    if (peer == null && key.isEmpty) return null;
+    String? ownAiName;
+    for (final ShellOwnedAi ai in _ownAiAccounts) {
+      if (ai.accountId == peer) ownAiName = ai.displayName;
+    }
+    return ShellPeer(
+      accountId: peer,
+      peerKey: key,
+      defaultName: peer == null ? ownAiName ?? '' : _peerNames[peer] ?? ownAiName ?? '',
+      remark: _peerRemarks[key] ?? '',
+      isAi: ownAiName != null,
+    );
+  }
+
+  /// An opaque, stable key for one (owner, peer) pair. Nothing in the account
+  /// snapshot may carry another account's identity, so the private remark and
+  /// the cached direct-chat row use this hash instead of the account id.
+  String _peerKey(String accountId) {
+    final String owner = connectedAccountId ?? '';
+    return sha256.convert(utf8.encode('$owner/$accountId')).toString();
+  }
 
   @override
   bool get conversationsLoaded => !authenticated || _conversationsLoaded;
@@ -3132,6 +3206,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await nextConsent.initialize();
       final saved = await snapshot.read() ?? const <String, Object?>{};
       final cachedOwnAi = _decodeCachedOwnAi(saved['ownAiAccounts']);
+      final peerDirectory = _decodePeerDirectory(
+        saved['peerDirectory'],
+        ownerAccountId: credentials?.accountId,
+      );
       return _PreparedSnapshot(
         snapshot,
         next,
@@ -3146,11 +3224,46 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           ownerAccountId: credentials?.accountId,
           ownAiAccounts: cachedOwnAi,
         ),
+        peerDirectory.names,
+        peerDirectory.remarks,
       );
     } catch (_) {
       await transport?.close();
       rethrow;
     }
+  }
+
+  /// Reads the private peer names and remarks this account stored on this
+  /// device. A malformed section, another owner or an unbounded value is
+  /// dropped instead of failing startup; the next online read rewrites it.
+  static ({Map<String, String> names, Map<String, String> remarks})
+  _decodePeerDirectory(Object? raw, {required String? ownerAccountId}) {
+    const empty = (names: <String, String>{}, remarks: <String, String>{});
+    if (ownerAccountId == null ||
+        raw is! Map ||
+        raw['version'] != 1 ||
+        raw['ownerAccountId'] != ownerAccountId) {
+      return empty;
+    }
+    Map<String, String> read(
+      Object? value,
+      String Function(Object?) normalize,
+    ) {
+      if (value is! Map) return const <String, String>{};
+      final result = <String, String>{};
+      for (final MapEntry<Object?, Object?> entry in value.entries) {
+        final Object? key = entry.key;
+        if (key is! String || key.isEmpty) continue;
+        final String name = normalize(entry.value);
+        if (name.isNotEmpty) result[key] = name;
+      }
+      return Map<String, String>.unmodifiable(result);
+    }
+
+    return (
+      names: read(raw['names'], normalizePeerName),
+      remarks: read(raw['remarks'], normalizePeerRemark),
+    );
   }
 
   /// Reads the device-local conversation list written by a previous online
@@ -3172,6 +3285,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final kind = item['kind'];
       final owner = item['ownerAccountId'];
       final lastActivity = item['lastActivityAt'];
+      final peer = item['peerKey'];
       rows.add(
         ShellConversation(
           id: id,
@@ -3180,6 +3294,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           ownerAccountId: owner is String && owner.isNotEmpty ? owner : null,
           lastActivityAt: lastActivity is String
               ? DateTime.tryParse(lastActivity)?.toUtc()
+              : null,
+          // Only the opaque peer key is restored here: the account snapshot
+          // never carries another account's id. The name shown for it comes
+          // from the restored peer directory (own-AI names only).
+          peer: kind == 'direct' && peer is String && peer.isNotEmpty
+              ? ShellPeer(peerKey: peer)
               : null,
         ),
       );
@@ -3339,12 +3459,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return Map<String, Set<String>>.unmodifiable(result);
   }
 
-  static Map<String, Object?> _encodeCachedConversations(
+  Map<String, Object?> _encodeCachedConversations(
     List<ShellConversation> conversations,
   ) => {
     'version': 1,
     'items': [
-      for (final conversation in conversations)
+      for (final ShellConversation conversation in conversations)
         {
           'id': conversation.id,
           'title': conversation.title,
@@ -3355,6 +3475,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             'lastActivityAt': conversation.lastActivityAt!
                 .toUtc()
                 .toIso8601String(),
+          // The opaque peer key only (never the account id or a name): it lets
+          // an offline relaunch find this chat's remark in the peer directory.
+          if (_peerAccountFor(conversation.id) != null)
+            'peerKey': _peerKey(_peerAccountFor(conversation.id)!),
         },
     ],
   };
@@ -3414,7 +3538,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _ownAiLoaded = prepared.ownAiAccounts.isNotEmpty;
     _ownAiNotice = null;
     _ownAiDirectorySynced = false;
+    _peerNames = prepared.peerNames;
+    _peerRemarks = prepared.peerRemarks;
+    _peerNamesReadAt = null;
+    _peerNamesForceRefresh = false;
+    // The sticky member proof keeps its strict owner+own-AI validation. The
+    // cached direct chats additionally restore only their opaque peer key, so
+    // an offline relaunch can show a remark without restoring any identity.
     _directConversationAccounts = prepared.stickyDirectAccounts;
+    _peerKeysByConversation = Map<String, String>.unmodifiable({
+      for (final ShellConversation conversation in prepared.conversations)
+        if (conversation.kind == 'direct' &&
+            conversation.peer != null &&
+            conversation.peer!.peerKey.isNotEmpty)
+          conversation.id: conversation.peer!.peerKey,
+    });
     _controllersReady = true;
     _rebuildOfflineSessions();
   }
@@ -3978,6 +4116,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         }
       }
       if (!_canSync(generation, epoch)) return;
+      // Who each direct chat is with is display metadata only: a failed read
+      // keeps the last known names and never marks the host unreachable.
+      await _refreshPeerNames(sessionConnection, generation, epoch);
+      if (!_canSync(generation, epoch)) return;
       if (_androidNative) {
         try {
           await native.invoke<bool>('setForegroundService', {'enabled': true});
@@ -4007,6 +4149,115 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
     }
     if (_current(generation)) notifyListeners();
+  }
+
+  /// Reads the default names shown for direct-chat peers: friends' host
+  /// display names and the persona card name of every own AI this account has
+  /// a direct chat with. Pure display metadata: every failure keeps the last
+  /// known names and is contained here, so it can never mark the host offline.
+  /// A read runs at most once per [_peerNamesInterval] unless an explicit
+  /// refresh forces it.
+  Future<void> _refreshPeerNames(
+    HostConnection sessionConnection,
+    int generation,
+    int epoch,
+  ) async {
+    final String? owner = connectedAccountId;
+    if (owner == null ||
+        !_canSync(generation, epoch) ||
+        !identical(connection, sessionConnection)) {
+      return;
+    }
+    final DateTime now = DateTime.now();
+    final DateTime? last = _peerNamesReadAt;
+    final bool forced = _peerNamesForceRefresh;
+    if (!forced &&
+        last != null &&
+        now.difference(last) < _peerNamesInterval) {
+      return;
+    }
+    _peerNamesForceRefresh = false;
+    final Map<String, String> next = Map<String, String>.of(_peerNames);
+    var changed = false;
+    try {
+      for (final FriendContact row
+          in await FriendsApi(sessionConnection).list()) {
+        final String name = normalizePeerName(row.displayName);
+        if (name.isNotEmpty && next[row.accountId] != name) {
+          next[row.accountId] = name;
+          changed = true;
+        }
+      }
+    } catch (_) {
+      // Keep the last known friend names; the next read retries.
+    }
+    if (!_canSync(generation, epoch) ||
+        !identical(connection, sessionConnection)) {
+      return;
+    }
+    final Set<String> peerIds = <String>{
+      for (final ShellConversation conversation in _conversations)
+        if (conversation.kind == 'direct')
+          if (_peerAccountFor(conversation.id) case final String id) id,
+    };
+    for (final ShellOwnedAi ai in _ownAiAccounts) {
+      if (ai.disabled || !peerIds.contains(ai.accountId)) continue;
+      try {
+        // Resolving the profile is idempotent and grants no consent or
+        // dispatch; the persona card read that follows is a plain GET.
+        final OwnedAiProfileIdentity identity = await OwnerAiDirectApi(
+          sessionConnection,
+        ).registerOrResolve(
+          ai.accountId,
+          expectedOwnerAccountId: owner,
+          retryAuthentication: false,
+        );
+        if (!_canSync(generation, epoch) ||
+            !identical(connection, sessionConnection)) {
+          return;
+        }
+        final String name = personaCardNameFromCardJson(
+          await PersonaV2Api(sessionConnection).loadCard(identity.profileId),
+        );
+        if (name.isNotEmpty && next[ai.accountId] != name) {
+          next[ai.accountId] = name;
+          changed = true;
+        }
+      } catch (_) {
+        // No persona card, or an unreadable one: the AI account name stays.
+      }
+    }
+    _peerNamesReadAt = now;
+    if (!changed) return;
+    _peerNames = Map<String, String>.unmodifiable(next);
+    try {
+      await _cachePeerDirectory();
+    } catch (_) {
+      // In-memory names stay authoritative; the next read retries the write.
+    }
+    if (_current(generation)) notifyListeners();
+  }
+
+  /// Writes this account's private peer names and remarks into its encrypted
+  /// snapshot. Only own-AI names are written (the snapshot never carries
+  /// another account's identity); remarks are keyed by the opaque peer key and
+  /// the whole section stays on this device.
+  Future<void> _cachePeerDirectory() async {
+    if (!_controllersReady || !authenticated || _sessionRejected) return;
+    final String? owner = connectedAccountId;
+    if (owner == null) return;
+    final Set<String> ownAis = {
+      for (final ShellOwnedAi ai in _ownAiAccounts) ai.accountId,
+    };
+    await writeClientSection(shell.persistence, 'peerDirectory', {
+      'version': 1,
+      'ownerAccountId': owner,
+      'names': {
+        for (final MapEntry<String, String> entry in _peerNames.entries)
+          if (ownAis.contains(entry.key)) entry.key: entry.value,
+      },
+      'remarks': _peerRemarks,
+    });
   }
 
   /// Reads only the selected conversation while the app is foregrounded.
@@ -4272,6 +4523,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     final generation = _generation;
     final previousError = _error;
+    // An explicit refresh also re-reads who each direct chat is with.
+    _peerNamesForceRefresh = true;
     await _refresh();
     if (_current(generation) &&
         authenticated &&
@@ -4399,6 +4652,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         return existing.length == 1 && existing.single.kind == 'direct'
             ? OwnAiChatEntry.ready
             : OwnAiChatEntry.notVisible;
+      }
+      // The host's own row proves the member pair, so the appended chat shows
+      // its AI peer right away instead of the neutral label.
+      final opened = _directAccountsById(<Object?>[row]);
+      if (opened.isNotEmpty) {
+        _directConversationAccounts = Map<String, Set<String>>.unmodifiable({
+          ..._directConversationAccounts,
+          ...opened,
+        });
       }
       _conversations = [..._conversations, mapped];
       notifyListeners();
@@ -4969,6 +5231,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // keeps its existing row instead of being appended twice.
     if (_conversations.any((known) => known.id == conversation.id)) {
       return conversation.id;
+    }
+    // Remember the host's member pair now, so the new chat shows its peer
+    // before the next list refresh instead of the neutral label.
+    final opened = _directAccountsById(<Object?>[row]);
+    if (opened.isNotEmpty) {
+      _directConversationAccounts = Map<String, Set<String>>.unmodifiable({
+        ..._directConversationAccounts,
+        ...opened,
+      });
     }
     _conversations = [..._conversations, conversation]
       ..sort((left, right) => left.title.compareTo(right.title));
@@ -6477,6 +6748,47 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     await _writeProfilePreference(profileAvatarStylePreferenceKey, id);
   });
 
+  /// Saves this device's private remark for one direct-chat peer. The value is
+  /// validated and bounded here, written only into this account's encrypted
+  /// local snapshot under an opaque peer-key hash (never the account id) and
+  /// never sent to the host, so nobody else can see it. An empty value clears
+  /// the remark and brings the default name back. A refused value or a failed
+  /// write throws a [FormatException] whose message is final user-readable
+  /// copy.
+  @override
+  Future<void> setPeerRemark(String accountId, String remark) async {
+    if (_disposed) return;
+    if (connectedAccountId == null || !_controllersReady || _sessionRejected) {
+      throw const FormatException('请先登录宿主后再设置备注');
+    }
+    final String id;
+    try {
+      id = AccountId.parse(accountId).value;
+    } on FormatException {
+      throw const FormatException('账号标识非法');
+    }
+    final String trimmed = remark.trim();
+    final String? problem = peerRemarkError(trimmed);
+    if (problem != null) throw FormatException(problem);
+    final Map<String, String> previous = _peerRemarks;
+    final Map<String, String> next = Map<String, String>.of(previous);
+    final String key = _peerKey(id);
+    if (trimmed.isEmpty) {
+      next.remove(key);
+    } else {
+      next[key] = normalizePeerRemark(trimmed);
+    }
+    _peerRemarks = Map<String, String>.unmodifiable(next);
+    notifyListeners();
+    try {
+      await _cachePeerDirectory();
+    } catch (_) {
+      _peerRemarks = previous;
+      notifyListeners();
+      throw const FormatException('备注保存失败，请稍后重试');
+    }
+  }
+
   @override
   void clearError() {
     _error = null;
@@ -6717,6 +7029,8 @@ class _PreparedSnapshot {
     this.pendingAttachments,
     this.ownAiAccounts,
     this.stickyDirectAccounts,
+    this.peerNames,
+    this.peerRemarks,
   );
   final ClientPersistence storage;
   final ClientShellController shell;
@@ -6740,4 +7054,10 @@ class _PreparedSnapshot {
   /// canonical sticky chat banner offline. Friend/other-AI pairs are never
   /// persisted or restored.
   final Map<String, Set<String>> stickyDirectAccounts;
+
+  /// Restored default names for direct-chat peers, keyed by account id.
+  final Map<String, String> peerNames;
+
+  /// Restored private remarks for direct-chat peers, keyed by account id.
+  final Map<String, String> peerRemarks;
 }

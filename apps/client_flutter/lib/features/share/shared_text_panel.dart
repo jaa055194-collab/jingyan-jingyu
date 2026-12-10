@@ -240,7 +240,7 @@ final class _ShareTargetDialogState extends State<_ShareTargetDialog> {
                             RadioListTile<String>(
                               key: ValueKey('share-target-${conversation.id}'),
                               value: conversation.id,
-                              title: Text(conversation.title),
+                              title: Text(conversation.displayTitle),
                             ),
                         ],
                       ),
@@ -252,7 +252,7 @@ final class _ShareTargetDialogState extends State<_ShareTargetDialog> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       targetDraft.isEmpty
-                          ? '将分享内容加入“${selectedConversation.title}”的草稿？'
+                          ? '将分享内容加入“${selectedConversation.displayTitle}”的草稿？'
                           : '目标会话已有草稿，分享内容不会覆盖。',
                       key: const Key('share-target-draft-state'),
                     ),

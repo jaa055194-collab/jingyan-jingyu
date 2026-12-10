@@ -33,6 +33,8 @@ import 'flash_photo_view.dart';
 import 'message_favorite_action.dart';
 import 'message_image_viewer.dart';
 import 'message_operations_ui.dart';
+import 'peer_identity.dart';
+import 'peer_remark_dialog.dart';
 import 'scheduled_messages_dialog.dart';
 import 'voice_message_playback.dart';
 import 'voice_recorder_control.dart';
@@ -301,6 +303,9 @@ class _ConversationRow extends StatelessWidget {
     final at = conversation.lastActivityAt;
     final unread = conversation.unread > 0;
     final shape = JyShapes.rounded(JyRadius.md);
+    // A direct chat shows who it is with: the peer's private remark or default
+    // name, and the AI glyph when the peer is one of the user's own AIs.
+    final name = conversation.displayTitle;
     final tile = ListTile(
       key: ValueKey(conversation.id),
       selected: selected,
@@ -313,15 +318,15 @@ class _ConversationRow extends StatelessWidget {
       ),
       horizontalTitleGap: JySpace.md,
       leading: JyAvatar(
-        label: conversation.title.isEmpty
-            ? '?'
-            : conversation.title.characters.first,
+        label: name.isEmpty ? '?' : name.characters.first,
         kind: conversation.kind == 'group'
             ? JyAvatarKind.group
+            : conversation.peer?.isAi == true
+            ? JyAvatarKind.ai
             : JyAvatarKind.person,
       ),
       title: Text(
-        conversation.title,
+        name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: text.titleMedium?.copyWith(
@@ -1527,7 +1532,8 @@ class _ChatPaneState extends State<ChatPane> {
       (c) => c.id == model.selectedConversationId,
     );
     final selectedConversation = selected.isEmpty ? null : selected.first;
-    final title = selected.isEmpty ? '聊天' : selected.first.title;
+    // A direct chat names its peer (private remark first, then default name).
+    final title = selected.isEmpty ? '聊天' : selected.first.displayTitle;
     final attachmentName = model.selectedAttachmentName;
     final canManageAttachment =
         model.authenticated && !model.busy && !model.locked;
@@ -1694,13 +1700,32 @@ class _ChatPaneState extends State<ChatPane> {
                 }
               : null,
         ),
+      // A direct chat with a known peer offers the private remark editor. It
+      // is a local-only note: nothing typed here is sent to the host. The
+      // editor needs the peer's account id, so a chat whose member pair is
+      // not known (a cached chat before the next host read) has no entry.
+      if (selectedConversation?.peer case final ShellPeer peer
+          when peer.canEditRemark)
+        _ChatHeaderAction(
+          key: const Key('open-peer-remark'),
+          tooltip: '备注',
+          icon: Icons.edit_outlined,
+          primary: true,
+          onPressed: !model.busy && !model.locked
+              ? () {
+                  if (!_isVoiceViewCurrent()) return;
+                  showPeerRemarkDialog(context, model: model, peer: peer);
+                }
+              : null,
+        ),
     ];
     // ai 光核 / 群头像 / 单人身份：头部与空会话焦点共用同一判断（v3 5.1）。
     final bool partnerDirect =
         !isGroup && model.partnerConversationId == conversationId;
+    final bool peerIsAi = selectedConversation?.peer?.isAi ?? partnerDirect;
     final JyAvatarKind avatarKind = isGroup
         ? JyAvatarKind.group
-        : partnerDirect
+        : peerIsAi
         ? JyAvatarKind.ai
         : JyAvatarKind.person;
     final _ChatMessageEnv messageEnv = _ChatMessageEnv(
