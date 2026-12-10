@@ -12,7 +12,7 @@ import { MAX_RESIDENTS, MOTIONS, helloPayload, parseEnvelope, validateHelloAck, 
 const SPEC = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
 const section = (n) => SPEC.split(/^## /m).find((part) => part.startsWith(`${n}.`)) ?? '';
 const WALL = Date.UTC(2026, 10, 26, 4); // the demo host's wall clock
-const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
+const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: true };
 const types = (msgs) => msgs.map((m) => m.type);
 const tOf = (msgs) => msgs.filter((m) => m.type === 'presence').map((m) => m.payload.t);
 
@@ -321,5 +321,24 @@ describe('createDemoHost (PROTOCOL.md section 3)', () => {
     plain.hello();
     plain.flush();
     assert.equal(plain.got.some((m) => m.type === 'focus'), false);
+  });
+
+  test('walk is advertised, and an input with a position is echoed back as player', () => {
+    const d = demo();
+    d.hello();
+    d.flush();
+    assert.equal(validateHelloAck(d.got[0].payload).config.walk, true);
+
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'input', id: 'i1', ts: 1, payload: { seq: 4, move: { x: 1, z: 0 }, pos: { x: 2.5, z: -3 } } }));
+    d.flush();
+    const player = d.got.filter((m) => m.type === 'player');
+    assert.equal(player.length, 1);
+    assert.deepEqual(player[0].payload, { seq: 4, x: 2.5, z: -3 });
+
+    for (const payload of [{ seq: 5, move: { x: 1, z: 0 } }, { seq: 6, pos: { x: 'a', z: 1 } }, null]) {
+      d.host.postMessage(JSON.stringify({ v: 1, type: 'input', id: 'i2', ts: 1, payload }));
+    }
+    d.flush();
+    assert.equal(d.got.filter((m) => m.type === 'player').length, 1);
   });
 });

@@ -97,6 +97,7 @@ export function createDemoHost({
       host.received.push(msg);
       if (host.received.length > 200) host.received.shift();
       if (msg && msg.type === 'hello') start();
+      else if (msg && msg.type === 'input') onInput(msg.payload);
     },
     send(type, payload = {}) { emit(type, payload); },
     pause() { stop(); emit('pause', {}); },
@@ -116,6 +117,12 @@ export function createDemoHost({
     const t = hostT();
     emit('presence', presencePayload(t - DEMO_T0, t, startWall, street));
   }
+  // v1.4: the demo host has no physics; it echoes the page's predicted position as authoritative.
+  function onInput(payload) {
+    const pos = payload && payload.pos;
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+    emit('player', { seq: Number.isInteger(payload.seq) ? payload.seq : 0, x: pos.x, z: pos.z });
+  }
   function stop() {
     if (timer !== null) { cancel(timer); timer = null; }
   }
@@ -125,7 +132,7 @@ export function createDemoHost({
   }
   function start() {
     stop();
-    emit('hello-ack', { v: PROTOCOL_VERSION, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, ...config } });
+    emit('hello-ack', { v: PROTOCOL_VERSION, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, walk: true, ...config } });
     emit('layout', { spaces: DEMO_SPACES });
     if (home) {
       emit('home', {

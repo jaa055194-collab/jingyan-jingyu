@@ -54,6 +54,7 @@
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
 | `error` | `{code, message, fatal:bool, ref?}` | code 见下表。 |
 | `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}, pixelRatio?, renderScale?}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。`pixelRatio` 与 `renderScale`（1.3 新增，可选）是渲染器当前像素比与自适应渲染比例。 |
+| `input` | `{seq, move:{x,z}, pos?:{x,z}}` | 1.4 新增，可选。轮盘走动时最多每秒 5 条，且只在 `hello-ack.config.walk` 为 true 时发送。`move` 是街区坐标系下长度 0–1 的地面向量，`pos` 是页面预测位置；页面不把它当权威坐标。 |
 
 | error.code | 致命 | 含义 |
 |---|---|---|
@@ -69,13 +70,14 @@
 
 ### `hello-ack`
 
-`{v:"1.0", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?}}`
+`{v:"1.0", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?, walk?}}`
 
 - `theme`：`"light"`（默认）或 `"dark"`。
 - `quality`：`"high"`（默认，像素比上限 2）、`"mid"`（1.3 新增，像素比上限 1.5）或 `"low"`（像素比固定为 1）。页面另按连续帧间隔做自适应渲染比例（1 → 0.85 → 0.7 → 0.6），只影响渲染缓冲，不改变 CSS 尺寸；`stats.renderScale` 上报当前值。
 - `maxResidents`：1 到 8，默认 8（NFR-04：同屏不超过 8 个形象）。
 - `statsIntervalMs`：0（默认，不发 stats）或不小于 1000 的毫秒数。
 - `adaptiveResolution`（1.3 新增）：`true`（默认）时页面按连续帧间隔自适应降低/恢复渲染比例；`false` 时固定为档位像素比。
+- `walk`（1.4 新增）：`true` 时页面把轮盘输入作为 `input` 上报并接受 `player` 校正；`false`（默认）时不发送 `input`，轮盘只在页面本地移动玩家。
 
 ### `layout`
 
@@ -131,6 +133,10 @@ payload 都是 `{}`。
 
 payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居民状态。
 
+### `player`（可选，1.4）
+
+`{seq, x, z, yaw?}`：宿主对本地玩家的权威位置（街区坐标，单位米）。页面收到后小误差平滑并入、误差 ≥0.75 m 直接落位；`seq` 必须是非负整数，`x`/`z` 必须是有限数。宿主不发送 `player` 时，页面保持本地预测位置。
+
 ## 6. 坐标
 
 - 单位米，右手系，+y 向上，地面 y = 0。朝向由页面根据插值速度计算，宿主不发朝向。
@@ -151,6 +157,7 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 没有更新的快照时，按最后的速度外推，最多 250 ms，之后原地停住。单步位移超过 8 m 或 `spaceId` 改变时直接瞬移。`motion` 在快照时刻切换。
 - 同屏人数不超过 `maxResidents`。超出时按以下优先级保留：`role` 为 `self`，其次 `own_ai`，其次镜头所在别墅里的居民，其次 `updatedAt` 较新的，最后按 `residentId` 字典序。其余的计入 `culled`。
 - 按需渲染：镜头静止且没有人移动时不出帧；有动画时不超过 30 fps；像素比按 `quality` 档位（low 1 / mid ≤1.5 / high ≤2），并可在连续帧平均间隔超过约 40 ms 时按 1 → 0.85 → 0.7 → 0.6 逐级降低渲染比例，恢复后再逐级升回。收到 `pause`、`document.hidden` 或上下文丢失时停止渲染循环。
+- 本地玩家（1.4）：页面在首个 `layout` 后生成一个本地玩家（默认在自家前院），用左下轮盘以 2.2 m/s 行走，被别墅占地块推出、限制在街区矩形内；镜头保持当前视角跟随玩家。玩家存在时，页面不再绘制 presence 中 `role` 为 `self` 的居民（计入 `culled`）。右下「互动」键对 2.2 m 内最近的别墅正门或 2 m 内的居民发送 `tap`，含义仍由宿主决定。
 
 ## 8. 示例
 
@@ -171,3 +178,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 1.1（2026-12-01）：新增向后兼容的 `home`、`home-room`、`home-exit`，支持本机自己的家的真实室内与家具渲染。
 - 1.2（2026-12-06）：保留 `street` 为全局公共街道坐标空间；页面无需对应别墅布局即可放置其中的居民。既有 villa-local 消息与插值规则不变。
 - 1.3（2026-12-10）：`hello-ack.config.quality` 增加 `"mid"`（像素比上限 1.5）；新增 `hello-ack.config.adaptiveResolution`（默认 true，可关闭自适应渲染比例）；`stats` 增加可选 `pixelRatio` 与 `renderScale`；名牌纹理按设备像素比以 2–3 倍分辨率绘制并在 WebGL2 下启用 mipmap。均为向后兼容的可选项，旧宿主/旧客户端忽略未知字段。
+- 1.4（2026-12-10）：新增本地玩家与轮盘走动——页面发送可选 `input`（≤5Hz）、接受可选 `player` 校正，`hello-ack.config.walk` 控制是否上报；页面存在本地玩家时不再绘制 presence 中的 `self` 居民。均为向后兼容的可选项，旧宿主不发 `walk` 时页面只在本地移动。

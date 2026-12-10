@@ -22,8 +22,8 @@ export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
 export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit']);
-export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player']);
+export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
 
@@ -157,11 +157,38 @@ export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', s
   return p;
 }
 
+// v1.4: the page's walking input, at most 5 per second and only to a host that advertises walk.
+// move is a ground vector of length 0..1 in street coordinates; pos is the page's predicted position.
+export function inputPayload({ seq = 0, moveX = 0, moveZ = 0, x, z } = {}) {
+  const p = { seq, move: { x: Math.round(moveX * 1000) / 1000, z: Math.round(moveZ * 1000) / 1000 } };
+  if (isNum(x) && isNum(z)) p.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 };
+  return p;
+}
+
+// v1.4: the host's authoritative player position. seq is a non-negative integer, x/z finite numbers,
+// yaw optional.
+export function validatePlayer(payload) {
+  const errors = [];
+  const seq = payload?.seq;
+  const x = payload?.x;
+  const z = payload?.z;
+  if (!Number.isInteger(seq) || seq < 0) errors.push('player.seq must be a non-negative integer');
+  if (!isNum(x)) errors.push('player.x is not a finite number');
+  if (!isNum(z)) errors.push('player.z is not a finite number');
+  if (errors.length > 0) return { player: null, errors };
+  const player = { seq, x, z };
+  if (has(payload, 'yaw')) {
+    if (isNum(payload.yaw)) player.yaw = payload.yaw;
+    else errors.push('player.yaw is not a finite number');
+  }
+  return { player: errors.length > 0 ? null : player, errors };
+}
+
 // hello-ack payload -> { major, compatible, config, errors }. Bad config fields fall back to defaults.
 export function validateHelloAck(payload) {
   const errors = [];
   const major = parseMajor(payload.v);
-  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true };
+  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
   const c = payload.config;
   if (has(payload, 'config') && !isObj(c)) errors.push('hello-ack.config is not an object');
   if (isObj(c)) {
@@ -184,6 +211,10 @@ export function validateHelloAck(payload) {
     if (has(c, 'adaptiveResolution')) {
       if (typeof c.adaptiveResolution === 'boolean') config.adaptiveResolution = c.adaptiveResolution;
       else errors.push('hello-ack.config.adaptiveResolution must be a boolean');
+    }
+    if (has(c, 'walk')) {
+      if (typeof c.walk === 'boolean') config.walk = c.walk;
+      else errors.push('hello-ack.config.walk must be a boolean');
     }
   }
   return { major, compatible: major === PROTOCOL_MAJOR, config, errors };

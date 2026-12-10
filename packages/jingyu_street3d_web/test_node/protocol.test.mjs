@@ -81,7 +81,7 @@ describe('protocol.js agrees with PROTOCOL.md', () => {
       return r.msg;
     };
     assert.deepEqual(P.validateHelloAck(parsed(ex['hello-ack']).payload),
-      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true }, errors: [] });
+      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false }, errors: [] });
     assert.deepEqual(P.validateLayout(parsed(ex.layout).payload), {
       spaces: [{ spaceId: 'demo-home-1', version: 3, style: 'seaside', mainColor: '#4f8fbf', slot: 0, label: ex.layout.payload.spaces[0].label, relation: 'self', roomCount: 0, index: 0 }],
       errors: [],
@@ -266,10 +266,33 @@ describe('page -> host builders', () => {
     assert.equal('pixelRatio' in P.statsPayload({ pixelRatio: 'x' }), false);
     assert.equal('renderScale' in P.statsPayload({ renderScale: NaN }), false);
   });
+
+  test('inputPayload rounds the move vector and adds pos only for finite numbers', () => {
+    assert.deepEqual(P.inputPayload({ seq: 3, moveX: 0.70711, moveZ: -0.70711, x: 1.234, z: -5.678 }),
+      { seq: 3, move: { x: 0.707, z: -0.707 }, pos: { x: 1.23, z: -5.68 } });
+    assert.deepEqual(P.inputPayload(), { seq: 0, move: { x: 0, z: 0 } });
+    assert.equal('pos' in P.inputPayload({ x: NaN, z: 1 }), false);
+  });
+});
+
+describe('validatePlayer', () => {
+  test('a well-formed player message is accepted, yaw is optional', () => {
+    assert.deepEqual(P.validatePlayer({ seq: 7, x: 1.5, z: -2 }), { player: { seq: 7, x: 1.5, z: -2 }, errors: [] });
+    assert.deepEqual(P.validatePlayer({ seq: 0, x: 0, z: 0, yaw: 1.25 }), { player: { seq: 0, x: 0, z: 0, yaw: 1.25 }, errors: [] });
+  });
+
+  test('bad fields are reported and nothing is applied', () => {
+    for (const bad of [{ x: 1, z: 1 }, { seq: -1, x: 1, z: 1 }, { seq: 1.5, x: 1, z: 1 }, { seq: 1, x: 'a', z: 1 }, { seq: 1, x: 1, z: Infinity }]) {
+      assert.equal(P.validatePlayer(bad).player, null, JSON.stringify(bad));
+      assert.ok(P.validatePlayer(bad).errors.length > 0);
+    }
+    assert.deepEqual(P.validatePlayer({ seq: 1, x: 1, z: 1, yaw: 'x' }).errors, ['player.yaw is not a finite number']);
+    assert.equal(P.validatePlayer(undefined).player, null);
+  });
 });
 
 describe('validateHelloAck', () => {
-  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
+  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
 
   test('the major version decides compatibility; minor upgrades stay compatible', () => {
     for (const [v, major, ok] of [['1.0', 1, true], ['1.9', 1, true], [1, 1, true], ['2.0', 2, false], ['0.9', 0, false], [undefined, null, false], ['one', null, false]]) {
@@ -286,7 +309,7 @@ describe('validateHelloAck', () => {
 
   test('valid config values are applied; unknown fields are ignored', () => {
     const r = P.validateHelloAck({ v: '1.0', config: { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, future: true } });
-    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true });
+    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true, walk: false });
     assert.deepEqual(r.errors, []);
     assert.deepEqual(P.validateHelloAck({ v: '1.0', config: { maxResidents: 8, statsIntervalMs: 0 } }).errors, []);
   });
@@ -296,6 +319,13 @@ describe('validateHelloAck', () => {
     const bad = P.validateHelloAck({ v: '1.0', config: { adaptiveResolution: 'no' } });
     assert.equal(bad.config.adaptiveResolution, true);
     assert.deepEqual(bad.errors, ['hello-ack.config.adaptiveResolution must be a boolean']);
+  });
+
+  test('walk is a boolean that defaults to false', () => {
+    assert.equal(P.validateHelloAck({ v: '1.0', config: { walk: true } }).config.walk, true);
+    const bad = P.validateHelloAck({ v: '1.0', config: { walk: 'yes' } });
+    assert.equal(bad.config.walk, false);
+    assert.deepEqual(bad.errors, ['hello-ack.config.walk must be a boolean']);
   });
 
   test('the mid quality tier is accepted since v1.3', () => {
