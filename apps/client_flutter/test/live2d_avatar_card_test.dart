@@ -1,6 +1,7 @@
 // Widget tests for Live2DAvatarCard against the fake native view in
 // live2d_native_fake.dart and the in-memory store in live2d_fake_store.dart.
 import 'package:client_flutter/features/world/avatar_mode.dart';
+import 'package:client_flutter/features/world/avatar_swap_gate.dart';
 import 'package:client_flutter/features/world/live2d_avatar_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,17 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// The mounted card plus a way to rebuild it with a different revision, which
+/// is how the World page reports "this device enabled another model".
+final class _CardHarness {
+  _CardHarness(this.platformViews, this._repump);
+
+  final FakeLive2DPlatformViews platformViews;
+  final Future<void> Function(int revision) _repump;
+
+  Future<void> repump({required int revision}) => _repump(revision);
+}
+
 Future<FakeLive2DPlatformViews> _pumpCard(
   WidgetTester tester, {
   required FakeLive2DFileStore store,
@@ -31,34 +43,87 @@ Future<FakeLive2DPlatformViews> _pumpCard(
   VoidCallback? onOpenWorld,
   bool vrmFallback = false,
   AvatarMode mode = AvatarMode.live2d,
+  AvatarModeController? controller,
+  AvatarPlaybackSource? playback,
+  int revision = 0,
+}) async => (await _pumpCardHarness(
+  tester,
+  store: store,
+  maxHeight: maxHeight,
+  onOpenWorld: onOpenWorld,
+  vrmFallback: vrmFallback,
+  mode: mode,
+  controller: controller,
+  playback: playback,
+  revision: revision,
+)).platformViews;
+
+Future<_CardHarness> _pumpCardHarness(
+  WidgetTester tester, {
+  required FakeLive2DFileStore store,
+  double? maxHeight,
+  VoidCallback? onOpenWorld,
+  bool vrmFallback = false,
+  AvatarMode mode = AvatarMode.live2d,
+  AvatarModeController? controller,
+  AvatarPlaybackSource? playback,
+  int revision = 0,
 }) async {
   final platformViews = FakeLive2DPlatformViews();
   addTearDown(platformViews.dispose);
-  final controller = AvatarModeController();
-  await controller.setMode(mode);
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: SizedBox(
-            width: 360,
-            child: Live2DAvatarCard(
-              openStore: () async => store,
-              supported: true,
-              maxHeight: maxHeight,
-              onOpenWorld: onOpenWorld,
-              vrmFallback: vrmFallback,
-              modeController: controller,
-              openVrmStore: () async => throw UnsupportedError('no VRM store'),
-              vrmViewBuilder: (path, onCreated) => const SizedBox.expand(),
-            ),
+  final modeController = controller ?? AvatarModeController();
+  await modeController.setMode(mode);
+
+  Widget build(int revision) => MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 360,
+          child: Live2DAvatarCard(
+            openStore: () async => store,
+            supported: true,
+            maxHeight: maxHeight,
+            onOpenWorld: onOpenWorld,
+            vrmFallback: vrmFallback,
+            modeController: modeController,
+            revision: revision,
+            playback: playback,
+            openVrmStore: () async => throw UnsupportedError('no VRM store'),
+            vrmViewBuilder: (path, onCreated) => const SizedBox.expand(),
           ),
         ),
       ),
     ),
   );
+
+  await tester.pumpWidget(build(revision));
   await _settle(tester);
-  return platformViews;
+  return _CardHarness(platformViews, (int next) async {
+    await tester.pumpWidget(build(next));
+    await _settle(tester);
+  });
+}
+
+/// A read-only playback source a test can flip between playing/idle.
+final class _FakePlayback {
+  final _Notifier _changes = _Notifier();
+  bool playing = false;
+
+  AvatarPlaybackSource get source => AvatarPlaybackSource(
+    stateOf: () => AvatarPlaybackState(playing: playing),
+    changes: _changes,
+  );
+
+  void setPlaying(bool value) {
+    playing = value;
+    _changes.ping();
+  }
+
+  void dispose() => _changes.dispose();
+}
+
+final class _Notifier extends ChangeNotifier {
+  void ping() => notifyListeners();
 }
 
 void main() {
@@ -209,5 +274,110 @@ void main() {
     await _settle(tester);
     expect(find.byKey(_failed), findsNothing);
     expect(find.byType(AndroidView), findsOneWidget);
+  });
+
+  testWidgets('FR-39: a model change waits for read-aloud to finish',
+      (tester) async {
+    final store = FakeLive2DFileStore()
+      ..addModel('m1', displayName: '模型一', active: true);
+    final playback = _FakePlayback();
+    addTearDown(playback.dispose);
+    final harness = await _pumpCardHarness(
+      tester,
+      store: store,
+      playback: playback.source,
+    );
+    final first = harness.platformViews.last;
+    await first.boot();
+    await first.ready(modelId: 'm1');
+    await _settle(tester);
+    expect(find.text('模型一'), findsOneWidget);
+
+    // The World page enables another model while read-aloud is audible.
+    store.addModel('m2', displayName: '模型二', active: true);
+    playback.setPlaying(true);
+    await harness.repump(revision: 1);
+
+    // Nothing new was served/loaded and the old model stays on screen.
+    expect(harness.platformViews.views, hasLength(1));
+    expect(find.text('模型一'), findsOneWidget);
+    expect(find.text('模型二'), findsNothing);
+
+    playback.setPlaying(false);
+    await _settle(tester);
+
+    // The swap now runs at the quiet point and the new model becomes current.
+    expect(
+      first.calls
+          .where((call) => call.method == 'serve')
+          .map((call) => call.arguments),
+      contains(equals({'directory': store.modelDirectory('m2')})),
+    );
+    expect(find.text('模型二'), findsOneWidget);
+  });
+
+  testWidgets('FR-39: the Live2D ↔ VRM mode switch waits for quiet',
+      (tester) async {
+    final store = FakeLive2DFileStore()
+      ..addModel('m1', displayName: '模型一', active: true);
+    final playback = _FakePlayback();
+    addTearDown(playback.dispose);
+    final controller = AvatarModeController();
+    final harness = await _pumpCardHarness(
+      tester,
+      store: store,
+      controller: controller,
+      playback: playback.source,
+    );
+    final first = harness.platformViews.last;
+    await first.boot();
+    await first.ready(modelId: 'm1');
+    await _settle(tester);
+    expect(find.byType(AndroidView), findsOneWidget);
+
+    playback.setPlaying(true);
+    await controller.setMode(AvatarMode.vrm);
+    await _settle(tester);
+
+    // Still the old Live2D body (and its model name) while audio plays.
+    expect(find.byType(AndroidView), findsOneWidget);
+    expect(find.text('模型一'), findsOneWidget);
+    expect(find.text('VRM 形象'), findsNothing);
+
+    playback.setPlaying(false);
+    await _settle(tester);
+
+    // Quiet again: the requested VRM track is now the visible one. It is
+    // collapsed by default because this test's VRM store throws (no enabled
+    // VRM), so assert the header and that the Live2D view is gone.
+    expect(find.text('VRM 形象'), findsOneWidget);
+    expect(find.byType(AndroidView), findsNothing);
+
+    // Expanding mounts the VRM body requested by the mode switch.
+    await tester.tap(find.byKey(_toggle));
+    await _settle(tester);
+    expect(find.byKey(const Key('avatar-vrm-stage')), findsOneWidget);
+  });
+
+  testWidgets('without a playback source the model change is immediate (#310)',
+      (tester) async {
+    final store = FakeLive2DFileStore()
+      ..addModel('m1', displayName: '模型一', active: true);
+    final harness = await _pumpCardHarness(tester, store: store);
+    final first = harness.platformViews.last;
+    await first.boot();
+    await first.ready(modelId: 'm1');
+    await _settle(tester);
+
+    store.addModel('m2', displayName: '模型二', active: true);
+    await harness.repump(revision: 1);
+
+    // No playback source: keep the pre-FR-39 first-frame replacement path.
+    expect(
+      first.calls
+          .where((call) => call.method == 'serve')
+          .map((call) => call.arguments),
+      contains(equals({'directory': store.modelDirectory('m2')})),
+    );
   });
 }

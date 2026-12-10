@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'android_live2d_renderer_host.dart';
 import 'avatar_mode.dart';
+import 'avatar_swap_gate.dart';
 import 'live2d_avatar_session.dart';
 import 'vrm_avatar_stage.dart';
 import 'vrm_avatar_view.dart';
@@ -58,6 +59,7 @@ class Live2DAvatarCard extends StatefulWidget {
     this.modeController,
     this.openVrmStore,
     this.vrmViewBuilder,
+    this.playback,
   });
 
   static const double minHeight = 120;
@@ -74,6 +76,11 @@ class Live2DAvatarCard extends StatefulWidget {
 
   /// Builds the VRM platform view; tests replace it.
   final VrmViewBuilder? vrmViewBuilder;
+
+  /// Read-only playback state used to place hot-swaps at a safe moment
+  /// (FR-39). Null means the caller has no playback source: swaps run as before
+  /// (#310: replace after the first frame) and audio is never touched.
+  final AvatarPlaybackSource? playback;
 
   /// Whether this platform hosts the Live2D view (Android only today).
   final bool supported;
@@ -105,9 +112,21 @@ class Live2DAvatarCard extends StatefulWidget {
 }
 
 class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
+  /// The mode actually on screen (FR-39). A mode change that arrives while
+  /// read-aloud audio is playing is held back until playback is quiet.
+  late AvatarMode _displayedMode;
+
+  /// FR-39 gate: defers model/mode swaps to a quiet playback point; a null
+  /// playback source keeps the pre-FR-39 immediate behaviour.
+  late AvatarSwapGate _swapGate;
+  AvatarPlaybackSource? _playback;
+
   late final Live2DAvatarSession _session = Live2DAvatarSession(
     openStore: widget.openStore,
     supported: widget.supported,
+    // Reads the current gate on every call: `playback` may be re-bound by
+    // didUpdateWidget, and the session must not hold a stale gate.
+    awaitSwapWindow: () => _swapGate.waitForQuiet(),
   );
 
   Live2DAvatarLayout get _layout => widget.layout ?? Live2DAvatarLayout.appRun;
@@ -115,26 +134,29 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   AvatarModeController get _modeController =>
       widget.modeController ?? AvatarModeController.device;
 
-  AvatarMode get _mode => _modeController.mode;
-
   bool _vrmHasModel = false;
   bool? _vrmCollapsed;
 
   /// The card is collapsed by default while the VRM track has no enabled
   /// model, so an unconfigured account keeps the compact chat layout.
-  bool get _vrmDefaultCollapsed => _mode == AvatarMode.vrm && !_vrmHasModel;
+  bool get _vrmDefaultCollapsed =>
+      _displayedMode == AvatarMode.vrm && !_vrmHasModel;
 
-  bool get _effectiveCollapsed => _mode == AvatarMode.vrm
+  bool get _effectiveCollapsed => _displayedMode == AvatarMode.vrm
       ? _vrmCollapsed ?? _vrmDefaultCollapsed
       : _layout.collapsed;
 
   @override
   void initState() {
     super.initState();
+    _displayedMode = _modeController.mode;
+    _playback = widget.playback;
+    _swapGate = AvatarSwapGate(_playback);
+    _playback?.changes.addListener(_onPlaybackChanged);
     _session.addListener(_changed);
     _session.setActive(widget.active);
     _session.refresh();
-    _modeController.addListener(_changed);
+    _modeController.addListener(_onModeChanged);
     unawaited(_modeController.load());
     unawaited(_resolveVrmModel());
   }
@@ -142,9 +164,19 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   @override
   void didUpdateWidget(Live2DAvatarCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.playback != widget.playback) {
+      oldWidget.playback?.changes.removeListener(_onPlaybackChanged);
+      _swapGate.cancel();
+      _playback = widget.playback;
+      _swapGate = AvatarSwapGate(_playback);
+      _playback?.changes.addListener(_onPlaybackChanged);
+    }
     if (oldWidget.modeController != widget.modeController) {
-      oldWidget.modeController?.removeListener(_changed);
-      _modeController.addListener(_changed);
+      oldWidget.modeController?.removeListener(_onModeChanged);
+      _modeController.addListener(_onModeChanged);
+      // A different controller is a deliberate wiring change, not a hot-swap:
+      // show its current value immediately.
+      _displayedMode = _modeController.mode;
       unawaited(_modeController.load());
       unawaited(_resolveVrmModel());
     }
@@ -152,14 +184,18 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
       _session.setActive(widget.active);
     }
     if (oldWidget.revision != widget.revision) {
-      unawaited(_session.onActiveModelChanged());
-      unawaited(_resolveVrmModel());
+      _requestHotSwap(() {
+        unawaited(_session.onActiveModelChanged());
+        unawaited(_resolveVrmModel());
+      });
     }
   }
 
   @override
   void dispose() {
-    _modeController.removeListener(_changed);
+    _playback?.changes.removeListener(_onPlaybackChanged);
+    _swapGate.cancel();
+    _modeController.removeListener(_onModeChanged);
     _session.removeListener(_changed);
     _session.dispose();
     super.dispose();
@@ -167,6 +203,33 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  /// Runs [action] now when the playback chain allows it, else queues it for the
+  /// next quiet observation (playback end/stop). Never touches audio.
+  void _requestHotSwap(VoidCallback action) {
+    if (!mounted) return;
+    _swapGate.submit(action);
+  }
+
+  void _onPlaybackChanged() {
+    if (!mounted) return;
+    if (_swapGate.flush()) setState(() {});
+  }
+
+  /// A mode change (Live2D ↔ VRM) is a visible hot-swap, so it obeys the same
+  /// gate: hold the old body until playback is quiet.
+  void _onModeChanged() {
+    if (!mounted) return;
+    final AvatarMode next = _modeController.mode;
+    if (next == _displayedMode) {
+      setState(() {});
+      return;
+    }
+    _requestHotSwap(() {
+      if (!mounted) return;
+      setState(() => _displayedMode = next);
+    });
   }
 
   double _maxHeight(BuildContext context) {
@@ -190,7 +253,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
     // Collapsing removes the platform view; drop its renderer now.
     if (collapse) _session.releaseView();
     setState(() {
-      if (_mode == AvatarMode.vrm) _vrmCollapsed = collapse;
+      if (_displayedMode == AvatarMode.vrm) _vrmCollapsed = collapse;
       _layout.collapsed = collapse;
     });
   }
@@ -224,7 +287,8 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
     final status = _session.status;
     // In VRM mode the card always has something to show: the enabled VRM or
     // the bundled default, so a missing Live2D model never hides it.
-    if (_mode == AvatarMode.live2d && status == Live2DAvatarStatus.hidden) {
+    if (_displayedMode == AvatarMode.live2d &&
+        status == Live2DAvatarStatus.hidden) {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
@@ -240,7 +304,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
             dense: true,
             leading: const Icon(Icons.face_outlined),
             title: Text(
-              _mode == AvatarMode.vrm
+              _displayedMode == AvatarMode.vrm
                   ? 'VRM 形象'
                   : name.isEmpty
                   ? '形象'
@@ -273,7 +337,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   }
 
   Widget _body(Live2DAvatarStatus status) {
-    if (_mode == AvatarMode.vrm) {
+    if (_displayedMode == AvatarMode.vrm) {
       // The VRM track owns no audio: switching modes swaps the platform view
       // only, so playback elsewhere in the app is never interrupted.
       return VrmAvatarStage(
