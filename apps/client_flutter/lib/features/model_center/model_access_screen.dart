@@ -4,6 +4,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
+import '../../net/ai_config_write_api.dart';
 import '../../net/host_connection.dart';
 import '../../net/model_access_api.dart';
 import '../../ui/ui.dart';
@@ -49,10 +50,18 @@ class ModelAccessScreen extends StatefulWidget {
   const ModelAccessScreen({
     super.key,
     required this.api,
+    this.budgetWriter,
     this.isSessionCurrent,
   });
 
   final ModelAccessPort api;
+
+  /// Optional budget write port. Null keeps the page's honest read-only
+  /// budget state; non-null enables the inline「配置预算」editor on each
+  /// usage card so budget editing no longer lives only in the AI run-config
+  /// editor. Callers that already fence this route inject
+  /// `AiConfigWriteApi(connection, retryAuthentication: false)`.
+  final AiConfigWriter? budgetWriter;
 
   /// Optional session fence. A write started after lock/logout/account switch
   /// must not continue; the wiring owner can supply the runtime's current check.
@@ -328,6 +337,33 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
     await _mutate(
       () => api.deleteProvider(provider.id),
       success: 'Provider 已删除',
+    );
+  }
+
+  /// Opens the budget editor for one AI profile. The dialog only drafts
+  /// values; the write goes through the page's session-fenced [_mutate] and
+  /// refreshes the card on success. Unconfigured budgets get editable
+  /// suggestions (never silently saved): the user must confirm every field.
+  Future<void> _editBudget(AiProfileTarget profile) async {
+    final writer = widget.budgetWriter;
+    if (writer == null || !_canWrite) return;
+    final draft = await showDialog<_BudgetDraft>(
+      context: context,
+      builder: (_) => _BudgetEditorDialog(
+        profileName: profile.displayName,
+        initial: _profileData[profile.profileId]?.usage,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    await _mutate(
+      () => writer.configureBudget(
+        profile.profileId,
+        dailyTokens: draft.dailyTokens,
+        layerLimits: draft.layerLimits,
+        capabilityLimits: draft.capabilityLimits,
+        offsetMinutes: draft.offsetMinutes,
+      ),
+      success: '预算已保存',
     );
   }
 
@@ -895,6 +931,15 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
               else
                 const Text('预算配置暂不可读。'),
             ],
+            if (widget.budgetWriter != null && _canWrite)
+              Padding(
+                padding: const EdgeInsets.only(top: JySpace.xs),
+                child: TextButton(
+                  key: Key('budget-edit-${profile.profileId}'),
+                  onPressed: _refreshing ? null : () => _editBudget(profile),
+                  child: const Text('配置预算'),
+                ),
+              ),
           ],
         ),
       ),
@@ -1796,6 +1841,261 @@ class _BindingDraft {
 
   final String providerId;
   final String model;
+}
+
+/// Validated budget draft handed back from [_BudgetEditorDialog].
+class _BudgetDraft {
+  const _BudgetDraft({
+    required this.dailyTokens,
+    required this.offsetMinutes,
+    required this.layerLimits,
+    required this.capabilityLimits,
+  });
+
+  final int dailyTokens;
+  final int offsetMinutes;
+  final Map<String, int> layerLimits;
+  final Map<String, int> capabilityLimits;
+}
+
+class _BudgetEditorDialog extends StatefulWidget {
+  const _BudgetEditorDialog({required this.profileName, this.initial});
+
+  final String profileName;
+
+  /// Current host-side budget overview. Loaded values prefill every field;
+  /// an unconfigured/empty budget leaves the numbers blank and only the
+  /// timezone offset gets a local default.
+  final ModelUsageOverview? initial;
+
+  @override
+  State<_BudgetEditorDialog> createState() => _BudgetEditorDialogState();
+}
+
+class _BudgetEditorDialogState extends State<_BudgetEditorDialog> {
+  late final TextEditingController _daily = TextEditingController(
+    text: widget.initial?.dailyTokens?.toString() ?? '',
+  );
+  late final TextEditingController _offset = TextEditingController(
+    text:
+        (widget.initial?.offsetMinutes ??
+        DateTime.now().timeZoneOffset.inMinutes)
+        .toString(),
+  );
+  late final Map<BudgetLayer, TextEditingController> _layers = {
+    for (final layer in BudgetLayer.values)
+      layer: TextEditingController(
+        text: widget.initial?.layerLimits[layer]?.toString() ?? '',
+      ),
+  };
+  late final Map<ModelCapability, TextEditingController> _caps = {
+    for (final capability in ModelCapability.values)
+      capability: TextEditingController(
+        text: widget.initial?.capabilityLimits[capability]?.toString() ?? '',
+      ),
+  };
+
+  /// Fields the user typed into themselves; suggestions never overwrite them.
+  final Set<String> _edited = <String>{};
+
+  /// Fields currently holding an editable suggestion that may be replaced
+  /// when the daily total changes. Prefilled host values are never here.
+  final Set<String> _suggested = <String>{};
+  String? _validation;
+
+  @override
+  void initState() {
+    super.initState();
+    _daily.addListener(_suggest);
+  }
+
+  @override
+  void dispose() {
+    _daily.dispose();
+    _offset.dispose();
+    for (final controller in _layers.values) {
+      controller.dispose();
+    }
+    for (final controller in _caps.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Fills untouched fields with editable suggestions derived from the daily
+  /// total: the FR-48 default layer shares and chat = daily / others = 0.
+  /// These are proposals only — nothing is saved without the user's confirm.
+  void _suggest() {
+    final daily = int.tryParse(_daily.text.trim());
+    if (daily == null || daily < 0) return;
+    void fill(TextEditingController controller, String key, String text) {
+      if (_edited.contains(key)) return;
+      if (controller.text.trim().isNotEmpty && !_suggested.contains(key)) {
+        return;
+      }
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _suggested.add(key);
+    }
+
+    for (final entry in LayerBudget.defaultShares.entries) {
+      fill(
+        _layers[entry.key]!,
+        'layer-${entry.key.name}',
+        (daily * entry.value).floor().toString(),
+      );
+    }
+    for (final capability in ModelCapability.values) {
+      fill(
+        _caps[capability]!,
+        'cap-${capability.wire}',
+        (capability == ModelCapability.chat ? daily : 0).toString(),
+      );
+    }
+  }
+
+  int? _intOf(TextEditingController controller) =>
+      int.tryParse(controller.text.trim());
+
+  void _save() {
+    final daily = _intOf(_daily);
+    final offset = _intOf(_offset);
+    if (daily == null || daily < 0) {
+      setState(() => _validation = '每日 token 上限需为不小于 0 的整数。');
+      return;
+    }
+    if (offset == null || offset < -840 || offset > 840) {
+      setState(() => _validation = '时区偏移需为 -840 到 840 之间的整数分钟。');
+      return;
+    }
+    final layerLimits = <String, int>{};
+    for (final entry in _layers.entries) {
+      final value = _intOf(entry.value);
+      if (value == null || value < 0) {
+        setState(() => _validation = '五个预算层（B0–B4）都要填不小于 0 的整数。');
+        return;
+      }
+      layerLimits[entry.key.name] = value;
+    }
+    final capabilityLimits = <String, int>{};
+    for (final entry in _caps.entries) {
+      final value = _intOf(entry.value);
+      if (value == null || value < 0) {
+        setState(() => _validation = '七个能力上限都要填不小于 0 的整数。');
+        return;
+      }
+      capabilityLimits[entry.key.wire] = value;
+    }
+    Navigator.pop(
+      context,
+      _BudgetDraft(
+        dailyTokens: daily,
+        offsetMinutes: offset,
+        layerLimits: layerLimits,
+        capabilityLimits: capabilityLimits,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('budget-editor'),
+    title: Text('配置预算 · ${widget.profileName}'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('数值只在本机校验后由宿主保存；空预算的分层/能力数字是按日总额给出的可编辑建议，确认前不会写入。'),
+          const SizedBox(height: JySpace.sm),
+          TextField(
+            key: const Key('budget-editor-daily'),
+            controller: _daily,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: '每日 token 上限',
+              hintText: '例如 20000',
+            ),
+          ),
+          const SizedBox(height: JySpace.sm),
+          TextField(
+            key: const Key('budget-editor-offset'),
+            controller: _offset,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: '时区偏移（UTC±分钟，-840 到 840）',
+              hintText: '例如 480',
+            ),
+          ),
+          const SizedBox(height: JySpace.sm),
+          const Text('分层限额（B0–B4）'),
+          for (final layer in BudgetLayer.values)
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: TextField(
+                key: Key('budget-editor-layer-${layer.name}'),
+                controller: _layers[layer],
+                keyboardType: TextInputType.number,
+                onChanged: (_) {
+                  _edited.add('layer-${layer.name}');
+                  _suggested.remove('layer-${layer.name}');
+                },
+                decoration: InputDecoration(
+                  labelText: switch (layer) {
+                    BudgetLayer.b0Life => 'B0 生活心跳（b0Life）',
+                    BudgetLayer.b1FastBrain => 'B1 快脑（b1FastBrain）',
+                    BudgetLayer.b2DeepChat => 'B2 深聊（b2DeepChat）',
+                    BudgetLayer.b3Proactive => 'B3 主动社交（b3Proactive）',
+                    BudgetLayer.b4Maintenance => 'B4 维护（b4Maintenance）',
+                  },
+                ),
+              ),
+            ),
+          const SizedBox(height: JySpace.sm),
+          const Text('能力上限（按日）'),
+          for (final capability in ModelCapability.values)
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: TextField(
+                key: Key('budget-editor-cap-${capability.wire}'),
+                controller: _caps[capability],
+                keyboardType: TextInputType.number,
+                onChanged: (_) {
+                  _edited.add('cap-${capability.wire}');
+                  _suggested.remove('cap-${capability.wire}');
+                },
+                decoration: InputDecoration(
+                  labelText:
+                      '${capability.label}（${capability.wire}）',
+                ),
+              ),
+            ),
+          if (_validation case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: Text(
+                error,
+                key: const Key('budget-editor-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        key: const Key('budget-editor-save'),
+        onPressed: _save,
+        child: const Text('保存预算'),
+      ),
+    ],
+  );
 }
 
 class _BindingEditorDialog extends StatefulWidget {

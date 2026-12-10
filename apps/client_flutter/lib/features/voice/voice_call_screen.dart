@@ -40,6 +40,7 @@ class VoiceCallScreen extends StatefulWidget {
     this.subtitlesInitiallyOn = true,
     this.visionInitiallyOn = true,
     this.localMode = false,
+    this.onOpenModelAccess,
   });
 
   /// 摘要卡写入的会话（只用于说明与展示，不由此页写历史）。
@@ -82,6 +83,10 @@ class VoiceCallScreen extends StatefulWidget {
   /// Existing host-backed callers keep the default false behavior.
   final bool localMode;
 
+  /// Opens the guarded 模型接入 route from the budgetExhausted/modelUnavailable
+  /// failure state. Null keeps that failure as honest text without an action.
+  final VoidCallback? onOpenModelAccess;
+
   @override
   State<VoiceCallScreen> createState() => _VoiceCallScreenState();
 }
@@ -93,10 +98,14 @@ enum _CallPhase { idle, preparing, ringing, active, ending, ended, failed }
 enum _FailureKind { unauthenticated, unavailable, unknown }
 
 class _CallFailure {
-  const _CallFailure(this.kind, this.message);
+  const _CallFailure(this.kind, this.message, {this.modelBinding = false});
 
   final _FailureKind kind;
   final String message;
+
+  /// True only for budgetExhausted/modelUnavailable, where checking the
+  /// host's voice/model bindings is an actionable next step.
+  final bool modelBinding;
 }
 
 class _SubtitleLine {
@@ -874,7 +883,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           '请求被限流：宿主暂不可用；不会自动重试。',
         ),
         FailureCode.budgetExhausted || FailureCode.modelUnavailable =>
-          const _CallFailure(_FailureKind.unavailable, '宿主语音/模型能力暂不可用；不会自动重试。'),
+          const _CallFailure(
+            _FailureKind.unavailable,
+            '宿主语音/模型能力暂不可用；不会自动重试。',
+            modelBinding: true,
+          ),
         FailureCode.internal || FailureCode.unavailable => const _CallFailure(
           _FailureKind.unavailable,
           '宿主暂不可用或响应未确认；不会自动重试。',
@@ -1609,6 +1622,18 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           key: const Key('voice-call-failure-context'),
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),
+        if (failure.modelBinding && widget.onOpenModelAccess != null)
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.xs),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('voice-call-open-model-access'),
+                onPressed: widget.onOpenModelAccess,
+                child: const Text('检查语音模型绑定'),
+              ),
+            ),
+          ),
         const SizedBox(height: JySpace.md),
       ],
       Wrap(

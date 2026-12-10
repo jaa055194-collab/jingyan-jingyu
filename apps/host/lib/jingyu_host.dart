@@ -197,6 +197,7 @@ List<HostModule> defaultModules(
     auth: platform.auth,
     moments: conversation.moments,
     attachments: conversation.attachments,
+    runtime: models.runtime,
   ));
   // AC-12 producers are only assembled when the image-generation attachment
   // port exists; no silent provider dispatch happens without it.
@@ -367,7 +368,7 @@ Future<Host> buildHost({
     canRead: membership == null
         ? _denyAllConversations
         : (accountId, conversationId) =>
-            membership.canRead(accountId, conversationId),
+              membership.canRead(accountId, conversationId),
     hostVersion: config.hostVersion,
     clock: clock,
   );
@@ -387,5 +388,7 @@ Future<Host> buildHost({
   );
 }
 
-Future<bool> _denyAllConversations(String accountId, String conversationId) async =>
-    false;
+Future<bool> _denyAllConversations(
+  String accountId,
+  String conversationId,
+) async => false;

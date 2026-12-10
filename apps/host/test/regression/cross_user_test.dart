@@ -126,8 +126,9 @@ void main() {
       expectOk(momentResponse, 'publishBobPrivateMoment');
       bobMoment = asMap(momentResponse)['id'] as String;
 
-      // 默认宿主有意不配置日记模型 writer。仅用既有的受控 writer 服务模式
-      // 播种真实加密私密日记；后续列表、分享审批与读取均走默认宿主公开路由。
+      // 本 harness 未配置模型工作进程，默认装配的日记 writer 为 null；
+      // 仅用既有的受控 writer 服务模式播种真实加密私密日记；后续列表、
+      // 分享审批与读取均走默认宿主公开路由。
       final diarySeed = DiaryService(
         database: harness.host.registry.services.get<Database>(),
         cipher: harness.host.registry.services.get<ColumnCipher>(),

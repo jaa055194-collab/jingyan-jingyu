@@ -471,6 +471,44 @@ void main() {
     expect(openedLocal, 1);
   });
 
+  testWidgets('the offline dialog offers 去配置宿主模型 without opening local', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = _HubModel()
+      ..direct = const ShellOwnAiDirectState(
+        phase: ShellOwnAiDirectPhase.ready,
+        profileId: 'profile-a',
+        revision: 3,
+        enabled: true,
+        conversationId: 'conversation-a',
+      )
+      ..hostConfig = const PrivateAiHostChatConfig.notConfigured(
+        '宿主尚未为该 AI 绑定聊天模型。',
+      );
+    var openedLocal = 0;
+    await _pump(tester, model, onOpenLocalPrivateChat: (_) => openedLocal++);
+    final host = _key('android-ai-open-chat-ai-a');
+    await _to(tester, host);
+    await tester.tap(host);
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前为离线模式：本机直连'), findsOneWidget);
+    final action = _key('ai-hub-open-model-access');
+    expect(action, findsOneWidget);
+    expect(find.text('去配置宿主模型'), findsOneWidget);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+
+    // The dialog closes and the guarded route handles the session itself:
+    // TestShellModel is not a ClientRuntime, so the honest SnackBar explains
+    // the precondition instead of pushing a page or opening local chat.
+    expect(find.text('当前为离线模式：本机直连'), findsNothing);
+    expect(find.text('连接宿主并解锁后才能管理模型接入。'), findsOneWidget);
+    expect(openedLocal, 0);
+  });
+
   testWidgets('fits 375dp at 1.3x text without overflow', (tester) async {
     final model = _HubModel();
     await _pump(tester, model, width: 375, textScale: 1.3);

@@ -210,6 +210,10 @@ ORDER BY o.operator_id, o.ai_id
   }
 
   /// 生成某一天的日记。同一 owner+AI+日期幂等：已存在时返回 duplicate。
+  ///
+  /// 两阶段：只读预检（归属/幂等/昵称）→ 事务外调用 writer（网络与用量
+  /// 结算不能发生在写事务内）→ 写事务复核幂等后落库。writer 失败按错误码
+  /// 记录 skipped 原因，不伪造正文。
   Future<Result<Map<String, Object?>>> generateForDay({
     required String ownerAccountId,
     required String aiAccountId,
@@ -231,6 +235,63 @@ ORDER BY o.operator_id, o.ai_id
         return err(FailureCode.invalidArgument, 'Diary day is not writable');
       }
     }
+    // 预检（只读事务）：归属与幂等，避免对已写过的日子重复调用模型。
+    // writer 可能访问网络与用量账本，不能在写事务内调用：串行连接禁止事务
+    // 内再调外层 Database，且 BEGIN IMMEDIATE 跨厂商往返会阻塞用量结算。
+    // 写事务内再次复核 existing，保持同一 owner+AI+日 幂等。
+    final pre = await _database
+        .transaction<Result<(Map<String, Object?>?, String)>>((tx) async {
+          if (!await isOwnedAiInTx(
+            tx,
+            ownerAccountId: ownerAccountId,
+            aiAccountId: aiAccountId,
+          )) {
+            return err(FailureCode.notFound, 'AI not found');
+          }
+          final existing = await _entryRowInTx(
+            tx,
+            ownerAccountId,
+            aiAccountId,
+            diaryDay,
+          );
+          if (existing != null) {
+            final rendered = await _renderInTx(
+              tx,
+              existing,
+              ownerAccountId: ownerAccountId,
+              aiAccountId: aiAccountId,
+            );
+            if (rendered.isErr) return Err(rendered.failureOrNull!);
+            return Ok((
+              <String, Object?>{
+                'entry': rendered.value.toJson(),
+                'duplicate': true,
+              },
+              '',
+            ));
+          }
+          final aiName = await aiDisplayNameInTx(tx, aiAccountId) ?? '她';
+          return Ok((null, aiName));
+        });
+    if (pre.isErr) return Err(pre.failureOrNull!);
+    if (pre.value.$1 case final duplicate?) return Ok(duplicate);
+    final writer = _writer;
+    if (writer == null) {
+      return err(
+        FailureCode.modelUnavailable,
+        'Diary generation needs a configured model writer',
+      );
+    }
+    final prompt = buildDiaryPrompt(
+      aiNickname: pre.value.$2,
+      diaryDay: diaryDay,
+    );
+    final generated = await writer(
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+      diaryDay: diaryDay,
+      prompt: prompt,
+    );
     return _database.transaction((tx) async {
       if (!await isOwnedAiInTx(
         tx,
@@ -259,21 +320,6 @@ ORDER BY o.operator_id, o.ai_id
           },
         );
       }
-      final writer = _writer;
-      if (writer == null) {
-        return err(
-          FailureCode.modelUnavailable,
-          'Diary generation needs a configured model writer',
-        );
-      }
-      final aiName = await aiDisplayNameInTx(tx, aiAccountId) ?? '她';
-      final prompt = buildDiaryPrompt(aiNickname: aiName, diaryDay: diaryDay);
-      final generated = await writer(
-        ownerAccountId: ownerAccountId,
-        aiAccountId: aiAccountId,
-        diaryDay: diaryDay,
-        prompt: prompt,
-      );
       if (generated.isErr) {
         final reason = switch (generated.failureOrNull!.code) {
           FailureCode.budgetExhausted => 'budget_exhausted',

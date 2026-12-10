@@ -321,6 +321,7 @@ VoiceCallScreen _screen({
   bool subtitlesInitiallyOn = true,
   bool visionInitiallyOn = true,
   bool localMode = false,
+  VoidCallback? onOpenModelAccess,
 }) => VoiceCallScreen(
   conversationId: 'conv-1',
   aiId: 'ai-1',
@@ -334,6 +335,7 @@ VoiceCallScreen _screen({
   subtitlesInitiallyOn: subtitlesInitiallyOn,
   visionInitiallyOn: visionInitiallyOn,
   localMode: localMode,
+  onOpenModelAccess: onOpenModelAccess,
 );
 
 Future<_FakeHost> _startCall(
@@ -935,6 +937,47 @@ void main() {
     // 失败仍保留上下文：AI 与摘要卡会话没有被清空。
     expect(find.textContaining('AI · ai-1'), findsOneWidget);
     expect(find.textContaining('摘要卡会话：conv-1'), findsOneWidget);
+    await _dispose(tester);
+  });
+
+  testWidgets('model/budget failure offers 检查语音模型绑定 when injected', (
+    tester,
+  ) async {
+    var opened = 0;
+    final host = _FakeHost()
+      ..createFailure = const HostRequestException(
+        Failure(FailureCode.budgetExhausted, '预算已耗尽'),
+      );
+    await _pump(
+      tester,
+      _screen(host: host, onOpenModelAccess: () => opened++),
+    );
+    await tester.tap(find.byKey(const Key('voice-call-start')));
+    await _pumpFrames(tester);
+    expect(find.byKey(const Key('voice-call-unavailable')), findsOneWidget);
+    expect(find.textContaining('宿主语音/模型能力暂不可用'), findsOneWidget);
+    final action = find.byKey(const Key('voice-call-open-model-access'));
+    expect(action, findsOneWidget);
+    expect(find.text('检查语音模型绑定'), findsOneWidget);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    await _dispose(tester);
+  });
+
+  testWidgets('model/budget failure without a callback keeps honest text '
+      'only', (tester) async {
+    final host = _FakeHost()
+      ..createFailure = const HostRequestException(
+        Failure(FailureCode.modelUnavailable, 'secret-upstream-detail'),
+      );
+    await _pump(tester, _screen(host: host));
+    await tester.tap(find.byKey(const Key('voice-call-start')));
+    await _pumpFrames(tester);
+    expect(find.byKey(const Key('voice-call-unavailable')), findsOneWidget);
+    expect(find.textContaining('宿主语音/模型能力暂不可用'), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-open-model-access')), findsNothing);
+    expect(find.text('检查语音模型绑定'), findsNothing);
     await _dispose(tester);
   });
 
