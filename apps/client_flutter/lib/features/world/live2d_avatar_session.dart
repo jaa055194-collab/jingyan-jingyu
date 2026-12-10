@@ -78,13 +78,24 @@ typedef Live2DStoreOpener = Future<Live2DFileStore> Function();
 /// created (see [attach]) and releases it when the view goes away (see
 /// [releaseView]). Mounting again reloads the model; that is acceptable for D1.
 final class Live2DAvatarSession extends ChangeNotifier {
-  Live2DAvatarSession({required this.openStore, this.supported = true});
+  Live2DAvatarSession({
+    required this.openStore,
+    this.supported = true,
+    this.awaitSwapWindow,
+  });
 
   /// Opens the device model store.
   final Live2DStoreOpener openStore;
 
   /// Whether this platform can host the viewer (Android only today).
   final bool supported;
+
+  /// FR-39: awaited before a new selection becomes visible. True means the
+  /// playback chain is at a safe point (sentence end / mouth≈0 as far as this
+  /// client can tell); false means the widget went away, so keep the old model.
+  /// Null keeps the pre-FR-39 behaviour (replace after the first frame) and
+  /// never touches audio.
+  final Future<bool> Function()? awaitSwapWindow;
 
   Live2DAvatarStatus _status = Live2DAvatarStatus.hidden;
   Live2DStoredModel? _model;
@@ -175,6 +186,13 @@ final class Live2DAvatarSession extends ChangeNotifier {
     } catch (_) {
       _fail('形象文件无法读取。');
       return;
+    }
+    // FR-39: do not commit (and therefore do not show) a different model while
+    // the read-aloud playback is audible. The selection is re-read on retry.
+    final Future<bool> Function()? window = awaitSwapWindow;
+    if (window != null) {
+      final bool ready = await window();
+      if (!ready || _disposed) return;
     }
     _model = model;
     _profile = store.profile(id);
@@ -355,6 +373,14 @@ final class Live2DAvatarSession extends ChangeNotifier {
         textureUrls: const <String>[],
         profileRev: profileRev,
       );
+      // FR-39: re-check at the last moment — playback may have started while
+      // the incoming model was preloading. The old model stays visible when the
+      // swap is not allowed (the staged model is replaced by the next preload).
+      final Future<bool> Function()? window = awaitSwapWindow;
+      if (window != null) {
+        final bool ready = await window();
+        if (!ready || _disposed || !identical(renderer, _renderer)) return;
+      }
       await switcher.swap(loadId: loadId);
       if (_disposed || !identical(renderer, _renderer)) return;
       _status = Live2DAvatarStatus.ready;

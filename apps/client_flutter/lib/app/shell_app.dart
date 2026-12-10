@@ -32,6 +32,7 @@ import '../features/world/street3d_android_surface.dart';
 import '../features/world/street3d_screen.dart';
 import '../features/world/street3d_source.dart';
 import '../features/world/world_screen.dart';
+import '../features/world/avatar_swap_gate.dart';
 import '../features/world/live2d_avatar_card.dart';
 import '../features/world/live2d_kept_models.dart';
 import '../features/contacts/contacts_screen.dart';
@@ -525,6 +526,7 @@ class _ShellHomeState extends State<_ShellHome> {
           active: active,
           revision: _avatarRevision,
           vrmFallback: true,
+          playback: _avatarPlaybackSource(),
           onOpenWorld: () => setState(() {
             destination = 5;
             settings = false;
@@ -532,6 +534,24 @@ class _ShellHomeState extends State<_ShellHome> {
           }),
         )
       : null;
+
+  /// FR-39: hand the card the runtime's existing read-only playback phase.
+  ///
+  /// The client chain exposes only phase (loading/playing); it has no per
+  /// sentence boundary and no lip-sync amplitude, so the gate's
+  /// `sentenceIndex`/`mouthOpenApprox` stay null — nothing is fabricated.
+  AvatarPlaybackSource _avatarPlaybackSource() => AvatarPlaybackSource(
+    stateOf: () {
+      final playback =
+          widget.model.assistantVoicePlayback ?? widget.model.voicePlayback;
+      if (playback == null) return const AvatarPlaybackState.idle();
+      return AvatarPlaybackState(
+        playing: playback.phase == ShellVoicePhase.playing,
+        loading: playback.phase == ShellVoicePhase.loading,
+      );
+    },
+    changes: widget.model,
+  );
 
   void _onAvatarEnabled() {
     if (!mounted) return;
