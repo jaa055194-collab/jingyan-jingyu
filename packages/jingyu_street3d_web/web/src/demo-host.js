@@ -99,6 +99,9 @@ export function createDemoHost({
       if (host.received.length > 200) host.received.shift();
       if (msg && msg.type === 'hello') start();
       else if (msg && msg.type === 'input') onInput(msg.payload);
+      else if (msg && msg.type === 'enter-home') onEnterHome(msg.payload);
+      else if (msg && msg.type === 'door-interact') onDoorInteract(msg.payload);
+      else if (msg && msg.type === 'room-change') onRoomChange(msg.payload);
     },
     send(type, payload = {}) { emit(type, payload); },
     pause() { stop(); emit('pause', {}); },
@@ -124,6 +127,44 @@ export function createDemoHost({
     if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
     emit('player', { seq: Number.isInteger(payload.seq) ? payload.seq : 0, x: pos.x, z: pos.z });
   }
+  // v1.6: the demo host grants entry to the own home and echoes door requests as door-state.
+  const openDoors = new Set();
+  function homePayload() {
+    return {
+      space: {
+        ...DEMO_SPACES[0],
+        rooms: [
+          { roomId: 'living', name: '客厅', furniture: [
+            { itemId: 'demo-sofa', assetId: 'preset:seaside:sofa', x: 0, y: 0, z: 0, rotation: 0 },
+            { itemId: 'demo-table', assetId: 'preset:seaside:table', x: 1.5, y: 2, z: 0, rotation: 90 },
+          ] },
+          { roomId: 'study', name: '书房', furniture: [
+            { itemId: 'demo-desk', assetId: 'preset:seaside:desk', x: 4, y: 0, z: 0, rotation: 180 },
+          ] },
+        ],
+      },
+      residents: [
+        { residentId: 'demo-resident-1', spaceId: 'demo-home-1', x: -2, y: 0, z: -1, motion: 'idle', role: 'self', label: '我' },
+        { residentId: 'demo-resident-2', spaceId: 'demo-home-1', x: 2, y: 0, z: 1, motion: 'idle', role: 'own_ai', label: '小鲸' },
+      ],
+      localDefault: true,
+      roomId: 'living',
+    };
+  }
+  function onEnterHome() {
+    emit('home', homePayload());
+  }
+  function onDoorInteract(payload) {
+    const doorId = payload && typeof payload.doorId === 'string' ? payload.doorId : '';
+    if (!doorId) return;
+    const wantOpen = typeof payload.open === 'boolean' ? payload.open : !openDoors.has(doorId);
+    if (wantOpen) openDoors.add(doorId); else openDoors.delete(doorId);
+    emit('door-state', { doorId, state: wantOpen ? 'open' : 'closed' });
+  }
+  function onRoomChange(payload) {
+    // The demo host has no presence cells; it accepts the report without replying.
+    void payload;
+  }
   function stop() {
     if (timer !== null) { cancel(timer); timer = null; }
   }
@@ -143,26 +184,7 @@ export function createDemoHost({
     });
     emit('layout', { spaces: DEMO_SPACES });
     if (home) {
-      emit('home', {
-        space: {
-          ...DEMO_SPACES[0],
-          rooms: [
-            { roomId: 'living', name: '客厅', furniture: [
-              { itemId: 'demo-sofa', assetId: 'preset:seaside:sofa', x: 0, y: 0, z: 0, rotation: 0 },
-              { itemId: 'demo-table', assetId: 'preset:seaside:table', x: 1.5, y: 2, z: 0, rotation: 90 },
-            ] },
-            { roomId: 'study', name: '书房', furniture: [
-              { itemId: 'demo-desk', assetId: 'preset:seaside:desk', x: 4, y: 0, z: 0, rotation: 180 },
-            ] },
-          ],
-        },
-        residents: [
-          { residentId: 'demo-resident-1', spaceId: 'demo-home-1', x: -2, y: 0, z: -1, motion: 'idle', role: 'self', label: '我' },
-          { residentId: 'demo-resident-2', spaceId: 'demo-home-1', x: 2, y: 0, z: 1, motion: 'idle', role: 'own_ai', label: '小鲸' },
-        ],
-        localDefault: true,
-        roomId: 'living',
-      });
+      emit('home', homePayload());
       return;
     }
     presence();

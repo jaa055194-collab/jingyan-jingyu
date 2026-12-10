@@ -222,17 +222,17 @@ describe('page -> host builders', () => {
     assert.deepEqual(JSON.parse(s), { v: 1, type: 'camera', ts: 9, payload: { mode: 'overview' } });
   });
 
-  test('helloPayload advertises v1.5, all caps, the limits and the renderer', () => {
+  test('helloPayload advertises v1.6, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
-      v: '1.5',
-      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm'],
+      v: '1.6',
+      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
       renderer: { three: 'r160', vrm: '3.4.3', webgl: 2 },
     });
     assert.equal(P.helloPayload({ webgl: 1 }).renderer.webgl, 1);
     assert.equal(P.helloPayload({ webgl: 3 }).renderer.webgl, 2);
     P.helloPayload().caps.push('x');
-    assert.equal(P.helloPayload().caps.length, 7);
+    assert.equal(P.helloPayload().caps.length, 8);
   });
 
   test('readyPayload, tapPayload and cameraPayload', () => {
@@ -486,5 +486,44 @@ describe('validateTheme and validateFocus', () => {
       assert.equal(r.focus, null, JSON.stringify(p));
       assert.equal(r.errors.length, 1);
     }
+  });
+});
+
+describe('v1.6 interior / door messages (all optional)', () => {
+  test('enter-home, door-interact and room-change builders are bounded', () => {
+    assert.deepEqual(P.enterHomePayload({ spaceId: 'demo-home-1', doorId: 'entry' }), { spaceId: 'demo-home-1', doorId: 'entry' });
+    assert.deepEqual(P.enterHomePayload(), {});
+    assert.deepEqual(P.doorInteractPayload({ doorId: 'ldk_corridor', open: true }), { doorId: 'ldk_corridor', open: true });
+    assert.deepEqual(P.doorInteractPayload({ doorId: 'x' }), { doorId: 'x' });
+    assert.deepEqual(P.roomChangePayload({ roomId: 'corridor' }), { roomId: 'corridor' });
+  });
+
+  test('validateDoorState accepts open/closed/locked and rejects anything else', () => {
+    for (const state of ['open', 'closed', 'locked']) {
+      assert.deepEqual(P.validateDoorState({ doorId: 'study', state }), { door: { doorId: 'study', state }, errors: [] });
+    }
+    assert.deepEqual(P.validateDoorState({ doorId: 'study', state: 'locked', reason: 'no visit' }).door.reason, 'no visit');
+    for (const p of [{ doorId: 'study', state: 'ajar' }, { doorId: '', state: 'open' }, { state: 'open' }, null]) {
+      assert.equal(P.validateDoorState(p).door, null, JSON.stringify(p));
+    }
+  });
+
+  test('validateEnterHome / validateDoorInteract / validateRoomChange reject bad ids', () => {
+    assert.deepEqual(P.validateEnterHome({ spaceId: 'demo-home-1', doorId: 'entry' }).enter, { spaceId: 'demo-home-1', doorId: 'entry' });
+    assert.equal(P.validateEnterHome({ spaceId: 'bad id' }).enter.spaceId, undefined);
+    assert.deepEqual(P.validateDoorInteract({ doorId: 'study', open: false }).interact, { doorId: 'study', open: false });
+    assert.equal(P.validateDoorInteract({ doorId: 'study', open: 'yes' }).interact, null);
+    assert.equal(P.validateDoorInteract({}).interact, null);
+    assert.deepEqual(P.validateRoomChange({ roomId: 'corridor' }), { roomId: 'corridor', errors: [] });
+    assert.equal(P.validateRoomChange({ roomId: '' }).roomId, null);
+  });
+
+  test('the new types are listed in PROTOCOL.md sections 4 and 5', () => {
+    const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
+    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.6'));
+    const s4 = spec.split(/^## /m).find((part) => part.startsWith('4.'));
+    for (const t of ['enter-home', 'door-interact', 'room-change']) assert.ok(s4.includes('`' + t + '`'), t);
+    const s5 = spec.split(/^## /m).find((part) => part.startsWith('5.'));
+    assert.ok(s5.includes('`door-state`'));
   });
 });

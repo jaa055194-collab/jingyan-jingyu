@@ -8,7 +8,7 @@ environment:
 
 # 只打包资源，不依赖 Flutter SDK，所以 dart pub get 也能解析。
 # Flutter 的目录资源不递归，新增子目录必须逐个列出：web/vendor/vrm/ 是 three-vrm 与 GLTFLoader，
-# web/assets/vrm/ 是随包默认 VRM（default.glb）。
+# web/assets/vrm/ 是随包默认 VRM（default.glb），web/assets/interior/ 是室内 cell/门 manifest。
 # LICENSE-feiyu-room-template.txt 随 web/src/actor.js（改编自 feiyu 模板，MIT）一起分发。
 flutter:
   assets:
@@ -20,4 +20,5 @@ flutter:
     - web/vendor/vrm/utils/
     - web/assets/
     - web/assets/vrm/
+    - web/assets/interior/
     - LICENSE-feiyu-room-template.txt

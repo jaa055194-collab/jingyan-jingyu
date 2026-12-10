@@ -1,0 +1,35 @@
+{
+  "page": "http://127.0.0.1:61636/web/index.html?demo=1&home=1&cell=ldk&quality=high&adaptive=0",
+  "pkg": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\world-live2d-plan-8f9ce087ffe0\\repo-baseline\\packages\\jingyu_street3d_web",
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "ok": false,
+  "steps": [
+    {
+      "step": "entered",
+      "state": null
+    },
+    {
+      "step": "door-open",
+      "state": null,
+      "interacted": false
+    },
+    {
+      "step": "room-change",
+      "state": null,
+      "changed": false
+    }
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "summary": {
+    "entered": false,
+    "doorOpened": false,
+    "cellChanged": false,
+    "finalCell": null,
+    "doorsOpen": null,
+    "consoleErrors": 0,
+    "exceptions": 0
+  }
+}

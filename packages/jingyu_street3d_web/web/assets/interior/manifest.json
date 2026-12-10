@@ -1,0 +1,876 @@
+{
+ "version": 1,
+ "units": "meters",
+ "source": "blender-anchors+placement (procedural stand-in; real GLB pending asset ticket)",
+ "wallHeight": 3,
+ "doorHeight": 2.1,
+ "rooms": [
+  {
+   "id": "ldk",
+   "name": "ldk",
+   "floor": "wood",
+   "minX": -12.5,
+   "maxX": 2.5,
+   "minZ": -1,
+   "maxZ": 8
+  },
+  {
+   "id": "corridor",
+   "name": "corridor",
+   "floor": "wood",
+   "minX": -12.5,
+   "maxX": 2.5,
+   "minZ": -2.5,
+   "maxZ": -1
+  },
+  {
+   "id": "bed2",
+   "name": "bed2",
+   "floor": "wood",
+   "minX": -12.5,
+   "maxX": -7.5,
+   "minZ": -8,
+   "maxZ": -2.5
+  },
+  {
+   "id": "study",
+   "name": "study",
+   "floor": "wood",
+   "minX": -7.5,
+   "maxX": -3,
+   "minZ": -8,
+   "maxZ": -2.5
+  },
+  {
+   "id": "guestbath",
+   "name": "guestbath",
+   "floor": "tile",
+   "minX": -3,
+   "maxX": 0,
+   "minZ": -8,
+   "maxZ": -2.5
+  },
+  {
+   "id": "laundry",
+   "name": "laundry",
+   "floor": "tile",
+   "minX": 0,
+   "maxX": 2.5,
+   "minZ": -8,
+   "maxZ": -2.5
+  },
+  {
+   "id": "master",
+   "name": "master",
+   "floor": "wood",
+   "minX": 2.5,
+   "maxX": 9,
+   "minZ": -8,
+   "maxZ": -1.5
+  },
+  {
+   "id": "masterbath",
+   "name": "masterbath",
+   "floor": "tile",
+   "minX": 9,
+   "maxX": 12.5,
+   "minZ": -8,
+   "maxZ": -4.5
+  },
+  {
+   "id": "closet",
+   "name": "closet",
+   "floor": "wood",
+   "minX": 9,
+   "maxX": 12.5,
+   "minZ": -4.5,
+   "maxZ": -1.5
+  },
+  {
+   "id": "gallery",
+   "name": "gallery",
+   "floor": "wood",
+   "minX": 2.5,
+   "maxX": 12.5,
+   "minZ": -1.5,
+   "maxZ": 4
+  },
+  {
+   "id": "foyer",
+   "name": "foyer",
+   "floor": "wood",
+   "minX": 8.5,
+   "maxX": 12.5,
+   "minZ": 4,
+   "maxZ": 8
+  },
+  {
+   "id": "tea",
+   "name": "tea",
+   "floor": "wood",
+   "minX": 2.5,
+   "maxX": 8.5,
+   "minZ": 4,
+   "maxZ": 8
+  }
+ ],
+ "doors": [
+  {
+   "id": "entry",
+   "connects": [
+    "foyer",
+    "outside"
+   ],
+   "axis": "y",
+   "line": 12.5,
+   "hinge": {
+    "x": 12.5,
+    "z": 6.5
+   },
+   "width": 1,
+   "openDeg": 0
+  },
+  {
+   "id": "ldk_corridor",
+   "connects": [
+    "ldk",
+    "corridor"
+   ],
+   "axis": "x",
+   "line": -1,
+   "hinge": {
+    "x": 0.04999999999999999,
+    "z": -1
+   },
+   "width": 0.9,
+   "openDeg": 75
+  },
+  {
+   "id": "bed2",
+   "connects": [
+    "bed2",
+    "corridor"
+   ],
+   "axis": "x",
+   "line": -2.5,
+   "hinge": {
+    "x": -10.45,
+    "z": -2.5
+   },
+   "width": 0.9,
+   "openDeg": -40
+  },
+  {
+   "id": "study",
+   "connects": [
+    "study",
+    "corridor"
+   ],
+   "axis": "x",
+   "line": -2.5,
+   "hinge": {
+    "x": -5.7,
+    "z": -2.5
+   },
+   "width": 0.9,
+   "openDeg": -60
+  },
+  {
+   "id": "guestbath",
+   "connects": [
+    "guestbath",
+    "corridor"
+   ],
+   "axis": "x",
+   "line": -2.5,
+   "hinge": {
+    "x": -1.9,
+    "z": -2.5
+   },
+   "width": 0.8,
+   "openDeg": 0
+  },
+  {
+   "id": "laundry",
+   "connects": [
+    "laundry",
+    "corridor"
+   ],
+   "axis": "x",
+   "line": -2.5,
+   "hinge": {
+    "x": 0.85,
+    "z": -2.5
+   },
+   "width": 0.8,
+   "openDeg": 0
+  },
+  {
+   "id": "master",
+   "connects": [
+    "master",
+    "gallery"
+   ],
+   "axis": "x",
+   "line": -1.5,
+   "hinge": {
+    "x": 5.3,
+    "z": -1.5
+   },
+   "width": 0.9,
+   "openDeg": -70
+  },
+  {
+   "id": "masterbath",
+   "connects": [
+    "master",
+    "masterbath"
+   ],
+   "axis": "y",
+   "line": 9,
+   "hinge": {
+    "x": 9,
+    "z": -6.65
+   },
+   "width": 0.8,
+   "openDeg": 30
+  },
+  {
+   "id": "closet",
+   "connects": [
+    "master",
+    "closet"
+   ],
+   "axis": "y",
+   "line": 9,
+   "hinge": {
+    "x": 9,
+    "z": -3.4
+   },
+   "width": 0.8,
+   "openDeg": 55
+  },
+  {
+   "id": "case_gallery_ldk",
+   "connects": [
+    "gallery",
+    "ldk"
+   ],
+   "axis": "y",
+   "line": 2.5,
+   "hinge": {
+    "x": 2.5,
+    "z": 0
+   },
+   "width": 2,
+   "openDeg": null
+  },
+  {
+   "id": "case_tea_ldk",
+   "connects": [
+    "tea",
+    "ldk"
+   ],
+   "axis": "y",
+   "line": 2.5,
+   "hinge": {
+    "x": 2.5,
+    "z": 4.5
+   },
+   "width": 3,
+   "openDeg": null
+  },
+  {
+   "id": "case_foyer_gallery",
+   "connects": [
+    "foyer",
+    "gallery"
+   ],
+   "axis": "x",
+   "line": 4,
+   "hinge": {
+    "x": 9.5,
+    "z": 4
+   },
+   "width": 2,
+   "openDeg": null
+  },
+  {
+   "id": "case_tea_foyer",
+   "connects": [
+    "tea",
+    "foyer"
+   ],
+   "axis": "y",
+   "line": 8.5,
+   "hinge": {
+    "x": 8.5,
+    "z": 5
+   },
+   "width": 2,
+   "openDeg": null
+  }
+ ],
+ "furniture": [
+  {
+   "id": "Sideboard",
+   "asset": "modern_wooden_cabinet",
+   "room": "ldk",
+   "minX": -6.32,
+   "maxX": -3.88,
+   "minZ": -0.98,
+   "maxZ": -0.46,
+   "height": 0.68
+  },
+  {
+   "id": "TVConsole",
+   "asset": "modern_wooden_cabinet",
+   "room": "ldk",
+   "minX": 1.96,
+   "maxX": 2.48,
+   "minZ": 0.78,
+   "maxZ": 3.22,
+   "height": 0.68
+  },
+  {
+   "id": "CoffeeTable",
+   "asset": "coffee_table_round_01",
+   "room": "ldk",
+   "minX": -1.151,
+   "maxX": 0.151,
+   "minZ": 1.349,
+   "maxZ": 2.651,
+   "height": 0.491
+  },
+  {
+   "id": "LivingArmchair",
+   "asset": "modern_arm_chair_01",
+   "room": "ldk",
+   "minX": 0.281,
+   "maxX": 1.519,
+   "minZ": 5.061,
+   "maxZ": 6.339,
+   "height": 1.023
+  },
+  {
+   "id": "LivingSideTable",
+   "asset": "side_table_01",
+   "room": "ldk",
+   "minX": -1.875,
+   "maxX": -1.325,
+   "minZ": 0.075,
+   "maxZ": 0.525,
+   "height": 0.551
+  },
+  {
+   "id": "PlantLivingNE",
+   "asset": "potted_plant_01",
+   "room": "ldk",
+   "minX": 1.706,
+   "maxX": 2.294,
+   "minZ": 6.883,
+   "maxZ": 7.517,
+   "height": 1.35
+  },
+  {
+   "id": "PlantLivingNW",
+   "asset": "potted_plant_02",
+   "room": "ldk",
+   "minX": -12.351,
+   "maxX": -11.649,
+   "minZ": 6.871,
+   "maxZ": 7.529,
+   "height": 0.841
+  },
+  {
+   "id": "SofaPillows",
+   "asset": "throw_pillows_01",
+   "room": "ldk",
+   "minX": -1.764,
+   "maxX": -1.136,
+   "minZ": 1.489,
+   "maxZ": 2.511,
+   "height": 0.45000000000000007
+  },
+  {
+   "id": "DineChairS0",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -5.517,
+   "maxX": -5.083,
+   "minZ": 3.132,
+   "maxZ": 3.708,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairN0",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -5.517,
+   "maxX": -5.083,
+   "minZ": 4.392,
+   "maxZ": 4.968,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairS1",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -4.717,
+   "maxX": -4.283,
+   "minZ": 3.132,
+   "maxZ": 3.708,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairN1",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -4.717,
+   "maxX": -4.283,
+   "minZ": 4.392,
+   "maxZ": 4.968,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairS2",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -3.917,
+   "maxX": -3.483,
+   "minZ": 3.132,
+   "maxZ": 3.708,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairN2",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -3.917,
+   "maxX": -3.483,
+   "minZ": 4.392,
+   "maxZ": 4.968,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairW",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -6.238,
+   "maxX": -5.662,
+   "minZ": 3.833,
+   "maxZ": 4.267,
+   "height": 0.973
+  },
+  {
+   "id": "DineChairE",
+   "asset": "dining_chair_02",
+   "room": "ldk",
+   "minX": -3.338,
+   "maxX": -2.762,
+   "minZ": 3.833,
+   "maxZ": 4.267,
+   "height": 0.973
+  },
+  {
+   "id": "Stool0",
+   "asset": "metal_stool_01",
+   "room": "ldk",
+   "minX": -10.576,
+   "maxX": -10.224,
+   "minZ": 2.023,
+   "maxZ": 2.377,
+   "height": 0.883
+  },
+  {
+   "id": "Stool1",
+   "asset": "metal_stool_01",
+   "room": "ldk",
+   "minX": -9.776,
+   "maxX": -9.424,
+   "minZ": 2.023,
+   "maxZ": 2.377,
+   "height": 0.883
+  },
+  {
+   "id": "Stool2",
+   "asset": "metal_stool_01",
+   "room": "ldk",
+   "minX": -8.976,
+   "maxX": -8.624,
+   "minZ": 2.023,
+   "maxZ": 2.377,
+   "height": 0.883
+  },
+  {
+   "id": "SBVase",
+   "asset": "ceramic_vase_01",
+   "room": "ldk",
+   "minX": -6.002,
+   "maxX": -5.798,
+   "minZ": -0.822,
+   "maxZ": -0.618,
+   "height": 0.40000000000000013
+  },
+  {
+   "id": "SBBrass",
+   "asset": "brass_vase_01",
+   "room": "ldk",
+   "minX": -4.614,
+   "maxX": -4.386,
+   "minZ": -0.834,
+   "maxZ": -0.606,
+   "height": 0.692
+  },
+  {
+   "id": "SBWine",
+   "asset": "wine_bottles_01",
+   "room": "ldk",
+   "minX": -5.538,
+   "maxX": -4.862,
+   "minZ": -0.76,
+   "maxZ": -0.68,
+   "height": 0.33099999999999996
+  },
+  {
+   "id": "IslVase",
+   "asset": "ceramic_vase_02",
+   "room": "ldk",
+   "minX": -9.009,
+   "maxX": -8.791,
+   "minZ": 0.891,
+   "maxZ": 1.109,
+   "height": 0.30899999999999994
+  },
+  {
+   "id": "MasterDresser",
+   "asset": "drawer_cabinet",
+   "room": "master",
+   "minX": 3.029,
+   "maxX": 4.171,
+   "minZ": -1.964,
+   "maxZ": -1.476,
+   "height": 1.881
+  },
+  {
+   "id": "MasterNS0",
+   "asset": "side_table_01",
+   "room": "master",
+   "minX": 2.675,
+   "maxX": 3.225,
+   "minZ": -6.425,
+   "maxZ": -5.975,
+   "height": 0.551
+  },
+  {
+   "id": "MasterNS1",
+   "asset": "side_table_01",
+   "room": "master",
+   "minX": 2.675,
+   "maxX": 3.225,
+   "minZ": -3.525,
+   "maxZ": -3.075,
+   "height": 0.551
+  },
+  {
+   "id": "MasterBench",
+   "asset": "Ottoman_01",
+   "room": "master",
+   "minX": 5.089,
+   "maxX": 5.711,
+   "minZ": -5.192,
+   "maxZ": -4.308,
+   "height": 0.624
+  },
+  {
+   "id": "MasterChair",
+   "asset": "modern_arm_chair_01",
+   "room": "master",
+   "minX": 6.968,
+   "maxX": 8.232,
+   "minZ": -7.202,
+   "maxZ": -5.998,
+   "height": 1.023
+  },
+  {
+   "id": "MasterChairTable",
+   "asset": "side_table_01",
+   "room": "master",
+   "minX": 8.025,
+   "maxX": 8.575,
+   "minZ": -5.725,
+   "maxZ": -5.275,
+   "height": 0.551
+  },
+  {
+   "id": "PlantMaster",
+   "asset": "potted_plant_01",
+   "room": "master",
+   "minX": 8.206,
+   "maxX": 8.794,
+   "minZ": -2.317,
+   "maxZ": -1.683,
+   "height": 1.35
+  },
+  {
+   "id": "Bed2Dresser",
+   "asset": "drawer_cabinet",
+   "room": "bed2",
+   "minX": -7.994,
+   "maxX": -7.506,
+   "minZ": -5.071,
+   "maxZ": -3.929,
+   "height": 1.881
+  },
+  {
+   "id": "Bed2NS",
+   "asset": "side_table_01",
+   "room": "bed2",
+   "minX": -12.375,
+   "maxX": -11.825,
+   "minZ": -6.825,
+   "maxZ": -6.375,
+   "height": 0.551
+  },
+  {
+   "id": "Bed2Desk",
+   "asset": "wooden_table_02",
+   "room": "bed2",
+   "minX": -8.203,
+   "maxX": -7.497,
+   "minZ": -3.967,
+   "maxZ": -2.833,
+   "height": 0.8
+  },
+  {
+   "id": "Bed2DeskChair",
+   "asset": "dining_chair_02",
+   "room": "bed2",
+   "minX": -8.688,
+   "maxX": -8.112,
+   "minZ": -3.617,
+   "maxZ": -3.183,
+   "height": 0.973
+  },
+  {
+   "id": "PlantBed2",
+   "asset": "potted_plant_02",
+   "room": "bed2",
+   "minX": -12.351,
+   "maxX": -11.649,
+   "minZ": -3.329,
+   "maxZ": -2.671,
+   "height": 0.841
+  },
+  {
+   "id": "StudyDesk",
+   "asset": "wooden_table_02",
+   "room": "study",
+   "minX": -5.817,
+   "maxX": -4.683,
+   "minZ": -7.853,
+   "maxZ": -7.147,
+   "height": 0.8
+  },
+  {
+   "id": "StudyChair",
+   "asset": "dining_chair_02",
+   "room": "study",
+   "minX": -5.467,
+   "maxX": -5.033,
+   "minZ": -7.138,
+   "maxZ": -6.562,
+   "height": 0.973
+  },
+  {
+   "id": "StudyShelf0",
+   "asset": "wooden_display_shelves_01",
+   "room": "study",
+   "minX": -7.819,
+   "maxX": -6.741,
+   "minZ": -6.186,
+   "maxZ": -5.814,
+   "height": 1.556
+  },
+  {
+   "id": "StudyShelf1",
+   "asset": "wooden_display_shelves_01",
+   "room": "study",
+   "minX": -7.819,
+   "maxX": -6.741,
+   "minZ": -4.886,
+   "maxZ": -4.514,
+   "height": 1.556
+  },
+  {
+   "id": "StudyLounge",
+   "asset": "mid_century_lounge_chair",
+   "room": "study",
+   "minX": -4.677,
+   "maxX": -3.323,
+   "minZ": -4.932,
+   "maxZ": -3.468,
+   "height": 1.169
+  },
+  {
+   "id": "StudyOttoman",
+   "asset": "Ottoman_01",
+   "room": "study",
+   "minX": -5.222,
+   "maxX": -4.178,
+   "minZ": -5.343,
+   "maxZ": -4.457,
+   "height": 0.624
+  },
+  {
+   "id": "StudySideTable",
+   "asset": "side_table_01",
+   "room": "study",
+   "minX": -3.775,
+   "maxX": -3.225,
+   "minZ": -5.325,
+   "maxZ": -4.875,
+   "height": 0.551
+  },
+  {
+   "id": "GalleryChair0",
+   "asset": "modern_arm_chair_01",
+   "room": "gallery",
+   "minX": 4.507,
+   "maxX": 5.493,
+   "minZ": 0.59,
+   "maxZ": 1.41,
+   "height": 1.023
+  },
+  {
+   "id": "GalleryChair1",
+   "asset": "modern_arm_chair_01",
+   "room": "gallery",
+   "minX": 6.707,
+   "maxX": 7.693,
+   "minZ": 0.59,
+   "maxZ": 1.41,
+   "height": 1.023
+  },
+  {
+   "id": "GalleryTable",
+   "asset": "modern_coffee_table_01",
+   "room": "gallery",
+   "minX": 5.8,
+   "maxX": 6.4,
+   "minZ": 0.399,
+   "maxZ": 1.601,
+   "height": 0.39
+  },
+  {
+   "id": "GalleryShelf0",
+   "asset": "wooden_display_shelves_01",
+   "room": "gallery",
+   "minX": 7.814,
+   "maxX": 8.186,
+   "minZ": -1.819,
+   "maxZ": -0.741,
+   "height": 1.556
+  },
+  {
+   "id": "GalleryShelf1",
+   "asset": "wooden_display_shelves_01",
+   "room": "gallery",
+   "minX": 9.014,
+   "maxX": 9.386,
+   "minZ": -1.819,
+   "maxZ": -0.741,
+   "height": 1.556
+  },
+  {
+   "id": "GalleryVase",
+   "asset": "ceramic_vase_01",
+   "room": "gallery",
+   "minX": 5.998,
+   "maxX": 6.202,
+   "minZ": 0.898,
+   "maxZ": 1.102,
+   "height": 0.4
+  },
+  {
+   "id": "PlantGallery",
+   "asset": "potted_plant_01",
+   "room": "gallery",
+   "minX": 11.606,
+   "maxX": 12.194,
+   "minZ": 2.983,
+   "maxZ": 3.617,
+   "height": 1.35
+  },
+  {
+   "id": "PlantFoyer",
+   "asset": "potted_plant_02",
+   "room": "foyer",
+   "minX": 8.649,
+   "maxX": 9.351,
+   "minZ": 7.071,
+   "maxZ": 7.729,
+   "height": 0.841
+  },
+  {
+   "id": "TeaTable",
+   "asset": "round_wooden_table_01",
+   "room": "tea",
+   "minX": 4.8,
+   "maxX": 6.2,
+   "minZ": 5.3,
+   "maxZ": 6.7,
+   "height": 1.005
+  },
+  {
+   "id": "TeaChairS",
+   "asset": "dining_chair_02",
+   "room": "tea",
+   "minX": 5.283,
+   "maxX": 5.717,
+   "minZ": 4.712,
+   "maxZ": 5.288,
+   "height": 0.973
+  },
+  {
+   "id": "TeaChairN",
+   "asset": "dining_chair_02",
+   "room": "tea",
+   "minX": 5.283,
+   "maxX": 5.717,
+   "minZ": 6.712,
+   "maxZ": 7.288,
+   "height": 0.973
+  },
+  {
+   "id": "TeaChairW",
+   "asset": "dining_chair_02",
+   "room": "tea",
+   "minX": 4.212,
+   "maxX": 4.788,
+   "minZ": 5.783,
+   "maxZ": 6.217,
+   "height": 0.973
+  },
+  {
+   "id": "TeaChairE",
+   "asset": "dining_chair_02",
+   "room": "tea",
+   "minX": 6.212,
+   "maxX": 6.788,
+   "minZ": 5.783,
+   "maxZ": 6.217,
+   "height": 0.973
+  },
+  {
+   "id": "PlantTea",
+   "asset": "potted_plant_01",
+   "room": "tea",
+   "minX": 2.906,
+   "maxX": 3.494,
+   "minZ": 6.883,
+   "maxZ": 7.517,
+   "height": 1.35
+  }
+ ]
+}

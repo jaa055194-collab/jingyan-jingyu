@@ -1,10 +1,10 @@
-// jingyu_street3d_web: page side of the bridge protocol v1.5 (see ../../PROTOCOL.md).
+// jingyu_street3d_web: page side of the bridge protocol v1.6 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
 import { QUALITIES } from './quality.js';
 import { defaultVrmConfig, readVrmConfig, readVrmModelMessage } from './vrm-model.js';
 
-export const PROTOCOL_VERSION = '1.5';
+export const PROTOCOL_VERSION = '1.6';
 export const PROTOCOL_MAJOR = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 export const MAX_ID_LENGTH = 64;
@@ -22,9 +22,9 @@ export const STYLES = Object.freeze(['seaside', 'forest', 'modern', 'cyber', 'ch
 export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
-export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player', 'vrm-model']);
-export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm']);
+export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player', 'vrm-model', 'door-state']);
+export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm', 'enter-home', 'door-interact', 'room-change']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
 
@@ -472,4 +472,78 @@ export function validateHomeRoom(payload) {
     return { roomId: payload.roomId, errors: [] };
   }
   return { roomId: null, errors: ['home-room.roomId is missing or invalid'] };
+}
+
+// ---- v1.6: interior entry, doors and room cells (all optional) ----
+
+// page -> host: request to enter the own home through a door. The host decides permission and
+// answers with the existing `home` message; a host that does not know this type simply ignores it.
+export function enterHomePayload({ spaceId = null, doorId = null } = {}) {
+  const p = {};
+  if (typeof spaceId === 'string' && ID_RE.test(spaceId)) p.spaceId = spaceId;
+  if (typeof doorId === 'string' && HOME_ID_RE.test(doorId)) p.doorId = doorId;
+  return p;
+}
+
+// page -> host: the player asked to open/close a door. Permission stays with the host; the page
+// animates locally and the host may confirm or override with `door-state`.
+export function doorInteractPayload({ doorId, open = null } = {}) {
+  const p = { doorId: typeof doorId === 'string' ? doorId.slice(0, MAX_ID_LENGTH) : '' };
+  if (typeof open === 'boolean') p.open = open;
+  return p;
+}
+
+// page -> host: the player walked through an open doorway into another cell.
+export function roomChangePayload({ roomId } = {}) {
+  return { roomId: typeof roomId === 'string' ? roomId.slice(0, MAX_ID_LENGTH) : '' };
+}
+
+// host -> page: authoritative door state. `locked` keeps the door shut (permission denied).
+export function validateDoorState(payload) {
+  const errors = [];
+  if (typeof payload?.doorId !== 'string' || !HOME_ID_RE.test(payload.doorId)) {
+    errors.push('door-state.doorId is missing or invalid');
+  }
+  const state = payload?.state;
+  if (state !== 'open' && state !== 'closed' && state !== 'locked') {
+    errors.push('door-state.state must be open, closed or locked');
+  }
+  if (errors.length) return { door: null, errors };
+  const door = { doorId: payload.doorId, state };
+  if (typeof payload.reason === 'string') door.reason = clipText(payload.reason, 120);
+  return { door, errors };
+}
+
+export function validateEnterHome(payload) {
+  const errors = [];
+  const out = {};
+  if (has(payload, 'spaceId')) {
+    if (typeof payload.spaceId === 'string' && ID_RE.test(payload.spaceId)) out.spaceId = payload.spaceId;
+    else errors.push('enter-home.spaceId is invalid');
+  }
+  if (has(payload, 'doorId')) {
+    if (typeof payload.doorId === 'string' && HOME_ID_RE.test(payload.doorId)) out.doorId = payload.doorId;
+    else errors.push('enter-home.doorId is invalid');
+  }
+  return { enter: out, errors };
+}
+
+export function validateDoorInteract(payload) {
+  const errors = [];
+  if (typeof payload?.doorId !== 'string' || !HOME_ID_RE.test(payload.doorId)) {
+    return { interact: null, errors: ['door-interact.doorId is missing or invalid'] };
+  }
+  const interact = { doorId: payload.doorId };
+  if (has(payload, 'open')) {
+    if (typeof payload.open === 'boolean') interact.open = payload.open;
+    else errors.push('door-interact.open must be a boolean');
+  }
+  return { interact: errors.length ? null : interact, errors };
+}
+
+export function validateRoomChange(payload) {
+  if (typeof payload?.roomId === 'string' && HOME_ID_RE.test(payload.roomId)) {
+    return { roomId: payload.roomId, errors: [] };
+  }
+  return { roomId: null, errors: ['room-change.roomId is missing or invalid'] };
 }

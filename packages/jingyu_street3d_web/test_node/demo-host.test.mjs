@@ -369,3 +369,37 @@ describe('createDemoHost (PROTOCOL.md section 3)', () => {
     assert.equal(d.got.filter((m) => m.type === 'player').length, 1);
   });
 });
+
+describe('demo-host v1.6: enter-home / door-interact / room-change', () => {
+  test('enter-home is answered with a home message', () => {
+    const d = demo();
+    d.hello();
+    d.flush();
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'enter-home', id: 'e1', ts: 1, payload: { spaceId: 'demo-home-1', doorId: 'entry' } }));
+    d.flush();
+    const home = d.got.filter((m) => m.type === 'home');
+    assert.equal(home.length, 1);
+    assert.equal(home[0].payload.space.relation, 'self');
+    assert.ok(home[0].payload.space.rooms.length >= 1);
+  });
+
+  test('door-interact toggles and is echoed as door-state; room-change is accepted silently', () => {
+    const d = demo();
+    d.hello();
+    d.flush();
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'door-interact', id: 'd1', ts: 1, payload: { doorId: 'study', open: true } }));
+    d.flush();
+    let states = d.got.filter((m) => m.type === 'door-state');
+    assert.equal(states.length, 1);
+    assert.deepEqual(states[0].payload, { doorId: 'study', state: 'open' });
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'door-interact', id: 'd2', ts: 1, payload: { doorId: 'study' } }));
+    d.flush();
+    states = d.got.filter((m) => m.type === 'door-state');
+    assert.equal(states.length, 2);
+    assert.deepEqual(states[1].payload, { doorId: 'study', state: 'closed' });
+    const before = d.got.length;
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'room-change', id: 'r1', ts: 1, payload: { roomId: 'corridor' } }));
+    d.flush();
+    assert.equal(d.got.length, before); // no reply
+  });
+});
