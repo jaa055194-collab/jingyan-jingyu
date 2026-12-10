@@ -26,12 +26,26 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
   #overview[hidden] { display: none; }
   body.theme-dark #overview { background: rgba(30, 40, 54, 0.92); color: #d3dde8; }
+  #stick { position: fixed; left: calc(20px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom));
+    width: 112px; height: 112px; border-radius: 50%; z-index: 2; touch-action: none;
+    background: rgba(255, 255, 255, 0.32); box-shadow: inset 0 0 0 2px rgba(45, 59, 72, 0.28); }
+  #stick[hidden] { display: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+    border-radius: 50%; background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); pointer-events: none; }
+  #interact { position: fixed; right: calc(20px + env(safe-area-inset-right)); bottom: calc(52px + env(safe-area-inset-bottom));
+    z-index: 2; width: 72px; height: 72px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #2d3b48;
+    font: 600 15px/1.2 system-ui, -apple-system, "Noto Sans SC", "PingFang SC", sans-serif; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+  #interact[hidden] { display: none; }
+  body.theme-dark #stick { background: rgba(30, 40, 54, 0.45); box-shadow: inset 0 0 0 2px rgba(211, 221, 232, 0.3); }
+  body.theme-dark #knob, body.theme-dark #interact { background: rgba(30, 40, 54, 0.92); color: #d3dde8; }
 </style>
 </head>
 <body>
 <div id="stage" aria-label="3D 街区"></div>
 <div id="notice" role="status" hidden></div>
 <button id="overview" type="button" hidden>全景</button>
+<div id="stick" role="application" aria-label="移动轮盘" hidden><div id="knob"></div></div>
+<button id="interact" type="button" hidden>互动</button>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

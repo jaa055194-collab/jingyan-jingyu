@@ -10,11 +10,13 @@ import { CameraRig, overviewView, residentView, villaView, wrap } from './camera
 import { createDemoHost } from './demo-host.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
+import { moveVector, stickVector } from './joystick.js';
 import { configureLabels } from './label.js';
-import { assignSlots, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
+import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
+import { correctPlayer, createPlayer, stepPlayer } from './player.js';
 import {
-  cameraPayload, helloPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
-  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePresence, validateTheme,
+  cameraPayload, helloPayload, inputPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
+  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme,
 } from './protocol.js';
 import { createStage } from './stage.js';
 import { adaptRenderScale } from './quality.js';
@@ -26,6 +28,8 @@ const TAP_SLOP_PX = 10;
 const TAP_MAX_MS = 300;
 const RESIDENT_TAP_PX = 28;
 const SHADOW_HEIGHT = 13;
+const INPUT_INTERVAL_MS = 200; // at most 5 walking inputs per second
+const INTERACT_RANGE = 2.2; // metres to a villa door or a resident
 
 const NOTICE = Object.freeze({
   waiting: '等待宿主',
@@ -40,7 +44,18 @@ const notice = document.getElementById('notice');
 const overviewButton = document.getElementById('overview');
 const params = new URLSearchParams(location.search);
 
-const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
+const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false };
+// The local player (v1.4): walked with the on-screen stick, reported to a host that advertises walk.
+const stick = { x: 0, y: 0, active: false, magnitude: 0 };
+const stickEl = document.getElementById('stick');
+const knobEl = document.getElementById('knob');
+const interactEl = document.getElementById('interact');
+let player = null;
+let playerActor = null;
+let world = null;
+let follow = false;
+let inputSeq = 0;
+let lastInput = 0;
 const flags = { acked: false, laidOut: false, paused: false, readyPending: false, restoredPending: false };
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
@@ -115,6 +130,8 @@ function boot() {
     updateLimits();
     fitShadow();
     bindTaps(stage.canvas);
+    bindStick();
+    interactEl?.addEventListener('click', onInteract);
     overviewButton.addEventListener('click', flyOverview);
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibility);
@@ -140,6 +157,7 @@ function handle(msg) {
   else if (msg.type === 'home') onHome(p, msg.id);
   else if (msg.type === 'home-room') onHomeRoom(p, msg.id);
   else if (msg.type === 'home-exit') onHomeExit();
+  else if (msg.type === 'player') onPlayer(p, msg.id);
 }
 
 function reportErrors(errors, ref) {
@@ -209,6 +227,8 @@ function applyLayout(spaces) {
     villas.delete(id);
   }
   bounds = streetBounds([...villas.values()].map((r) => r.space.slot));
+  world = playerWorld();
+  ensurePlayer();
   rig.setBounds(bounds);
   fitShadow();
   const first = !flags.laidOut;
@@ -264,7 +284,9 @@ function refreshResidents() {
     focusSpaceId,
   });
   counts = { shown: sel.shown.length, culled: sel.culled.length, unplaced: sel.unplaced.length };
-  const shown = new Set(sel.shown);
+  // The local player stands in for the host-driven self resident while walking is on.
+  const shown = new Set(player ? sel.shown.filter((id) => interp.meta(id)?.role !== 'self') : sel.shown);
+  counts = { shown: shown.size, culled: sel.culled.length + (sel.shown.length - shown.size), unplaced: sel.unplaced.length };
   for (const [id, actor] of actors) {
     const meta = interp.meta(id);
     if (shown.has(id) && meta && actor.matches(meta)) continue;
@@ -344,6 +366,8 @@ function setStreetVisible(visible) {
   street.group.visible = visible;
   for (const { villa } of villas.values()) villa.group.visible = visible;
   for (const actor of actors.values()) actor.group.visible = visible;
+  if (playerActor) playerActor.group.visible = visible;
+  setControlsVisible(visible && !!player);
 }
 
 function clearHome() {
@@ -436,6 +460,7 @@ function onHomeExit() {
 
 function flyOverview() {
   if (!rig) return;
+  follow = false;
   rig.flyTo(overviewView(bounds, lens()), { mode: 'overview' });
   syncButton();
   requestRender();
@@ -461,6 +486,7 @@ function onArrive({ mode, spaceId, quiet }) {
 }
 
 function onUserMove() {
+  follow = false;
   syncButton();
   refreshResidents();
 }
@@ -550,6 +576,7 @@ function stopFrames() {
   if (raf !== 0) cancelAnimationFrame(raf);
   raf = 0;
   adaptive.last = 0;
+  releaseStick();
 }
 
 function drawFrame(now) {
@@ -585,6 +612,20 @@ function step(now) {
       actor.group.userData.spaceId = s.spaceId;
       if (actor.update({ x: w.x, y: w.y, z: w.z, motion: s.motion }, dt)) busy = true;
       if (!s.settled) busy = true;
+    }
+    if (player && playerActor) {
+      const move = moveVector(stick, rig.view.az);
+      const bx = player.x;
+      const bz = player.z;
+      stepPlayer(player, move, dt, world);
+      followPlayer(player.x - bx, player.z - bz);
+      if (playerActor.update({ x: player.x, y: 0, z: player.z, motion: player.moving ? 'walk' : 'idle' }, dt)) busy = true;
+      if (player.moving) busy = true;
+      if (config.walk && player.moving && now - lastInput >= INPUT_INTERVAL_MS) {
+        lastInput = now;
+        inputSeq += 1;
+        bridge.send('input', inputPayload({ seq: inputSeq, moveX: move.x, moveZ: move.z, x: player.x, z: player.z }));
+      }
     }
   }
   stage.setViewDistance(sceneMode === 'home' ? 18 : rig.view.radius);
@@ -636,6 +677,140 @@ function onContextRestored() {
   if (flags.laidOut && !flags.readyPending) flags.restoredPending = true;
   lastFrame = 0;
   requestRender();
+}
+
+// ---- local player (PROTOCOL.md v1.4) ----
+
+function playerWorld() {
+  const boxes = [...villas.values()].map((r) => {
+    const a = localToStreet(r.space.slot, VILLA_BOX.xMin, 0, VILLA_BOX.zMin);
+    const b = localToStreet(r.space.slot, VILLA_BOX.xMax, 0, VILLA_BOX.zMax);
+    return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
+  });
+  return { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ, maxZ: bounds.maxZ, boxes };
+}
+
+// The player appears with the first layout, in the front yard of the own villa when there is one.
+function ensurePlayer() {
+  if (player || !world || !stage) return;
+  const self = [...villas.values()].find((r) => r.space.relation === 'self');
+  const start = self ? localToStreet(self.space.slot, 0, 0, -3) : { x: bounds.minX + 10, z: 0 };
+  player = createPlayer(start.x, start.z);
+  playerActor = new ResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
+  playerActor.group.visible = sceneMode === 'street';
+  playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
+  stage.scene.add(playerActor.group);
+  setControlsVisible(sceneMode === 'street');
+}
+
+function setControlsVisible(visible) {
+  if (stickEl) stickEl.hidden = !visible;
+  if (interactEl) interactEl.hidden = !visible;
+}
+
+// The camera keeps its orbit angles and moves with the player.
+function followPlayer(dx, dz) {
+  if (!follow || !rig || rig.flight || (dx === 0 && dz === 0)) return;
+  rig.controls.target.x += dx;
+  rig.controls.target.z += dz;
+  stage.camera.position.x += dx;
+  stage.camera.position.z += dz;
+}
+
+function startFollow() {
+  if (!player || !rig) return;
+  follow = true;
+  // A third-person view from above and behind: high enough to see over fences and hedges.
+  if (!rig.flight) rig.flyTo({ target: { x: player.x, y: 0.9, z: player.z }, radius: 16, az: rig.view.az, elev: 0.62 }, { mode: 'free' });
+  requestRender();
+}
+
+function releaseStick() {
+  stick.x = 0;
+  stick.y = 0;
+  stick.active = false;
+  stick.magnitude = 0;
+  if (knobEl) knobEl.style.transform = 'translate(0px, 0px)';
+}
+
+function bindStick() {
+  if (!stickEl) return;
+  let pointerId = null;
+  const update = (e) => {
+    const r = stickEl.getBoundingClientRect();
+    const radius = Math.max(1, r.width / 2);
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    Object.assign(stick, stickVector(dx, dy, radius));
+    const len = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(1, len / radius) * Math.max(0, radius - 22);
+    if (knobEl) knobEl.style.transform = `translate(${(dx / len) * reach}px, ${(dy / len) * reach}px)`;
+    if (stick.active && !follow) startFollow();
+    requestRender();
+  };
+  const end = (e) => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    releaseStick();
+    requestRender();
+  };
+  stickEl.addEventListener('pointerdown', (e) => {
+    pointerId = e.pointerId;
+    try { stickEl.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
+    update(e);
+    e.preventDefault();
+  });
+  stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === pointerId) update(e); });
+  stickEl.addEventListener('pointerup', end);
+  stickEl.addEventListener('pointercancel', end);
+}
+
+function onPlayer(p, ref) {
+  const r = validatePlayer(p);
+  if (!r.player) {
+    reportErrors(r.errors, ref);
+    return;
+  }
+  if (!player) return;
+  const bx = player.x;
+  const bz = player.z;
+  if (correctPlayer(player, r.player) > 0) {
+    followPlayer(player.x - bx, player.z - bz);
+    requestRender();
+  }
+}
+
+// The nearest thing the interact button can act on: a villa door or a resident within reach.
+function nearestTarget() {
+  if (!player) return null;
+  let best = null;
+  let bestD = INTERACT_RANGE;
+  for (const [spaceId, rec] of villas) {
+    const d = localToStreet(rec.space.slot, DOOR.x, 0, DOOR.z);
+    const dist = Math.hypot(d.x - player.x, d.z - player.z);
+    if (dist < bestD) {
+      bestD = dist;
+      best = { kind: 'villa', id: spaceId };
+    }
+  }
+  for (const [id, actor] of actors) {
+    const p = actor.group.position;
+    const dist = Math.hypot(p.x - player.x, p.z - player.z);
+    if (dist < Math.min(bestD, 2)) {
+      bestD = dist;
+      best = { kind: 'resident', id };
+    }
+  }
+  return best;
+}
+
+// Interact reports a tap on the nearest target; the host decides what a tap means.
+function onInteract() {
+  if (!player || sceneMode !== 'street' || bridge.dead) return;
+  const t = nearestTarget();
+  if (!t) return;
+  if (t.kind === 'villa') bridge.send('tap', tapPayload('villa', t.id));
+  else bridge.send('tap', tapPayload('resident', t.id, actors.get(t.id).group.userData.spaceId));
 }
 
 // ---- taps ----
