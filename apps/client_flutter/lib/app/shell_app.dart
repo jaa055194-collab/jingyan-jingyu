@@ -18,6 +18,7 @@ import 'shell_view_model.dart';
 import 'voice_media.dart';
 import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/chat/chat_pane.dart';
@@ -40,19 +41,87 @@ import '../features/share/shared_text_panel.dart';
 import 'app_theme.dart';
 
 class WhaleChatApp extends StatefulWidget {
-  const WhaleChatApp({super.key, required this.model});
+  const WhaleChatApp({
+    super.key,
+    required this.model,
+    this.showSplashFilm = false,
+    this.splashBuilder,
+  });
   final ShellViewModel model;
+
+  /// The first-launch film is an app-entry feature: only the real entry point
+  /// (main.dart) turns it on, so every test that pumps the shell with a real
+  /// runtime keeps the start-up it asserts on.
+  final bool showSplashFilm;
+
+  /// Stands in for the first-launch film in tests; the app shows the real
+  /// film when this is null.
+  final Widget Function(VoidCallback onEnter)? splashBuilder;
 
   @override
   State<WhaleChatApp> createState() => _WhaleChatAppState();
 }
 
-class _WhaleChatAppState extends State<WhaleChatApp> {
+class _WhaleChatAppState extends State<WhaleChatApp>
+    with WidgetsBindingObserver {
   // Built once and shared: the shell rebuilds on every model notification.
   static final _lightTheme = buildAppTheme(Brightness.light);
   static final _darkTheme = buildAppTheme(Brightness.dark);
   final _navigation = _NavigationIntentObserver();
   ShellViewModel get model => widget.model;
+
+  /// False while a system dialog (the notification permission request, for
+  /// example) or another app is in front. The film waits for the app to be
+  /// resumed so that nothing covers it.
+  bool _resumed = true;
+
+  /// Set once the film has been shown; from then on it stays until the user
+  /// taps, whatever happens to the lifecycle.
+  bool _filmStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _resumed = state == null || state == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed) return;
+    setState(() => _resumed = resumed);
+  }
+
+  /// The start-up chain. The first-launch film plays once, after start-up has
+  /// loaded the device-level "film played" flag (until then the wordmark
+  /// start-up screen shows).
+  Widget _home() {
+    final film = widget.showSplashFilm &&
+        !model.splashVideoSeen &&
+        (_filmStarted || (model.ready && _resumed));
+    if (film) {
+      _filmStarted = true;
+      return widget.splashBuilder?.call(model.markSplashVideoSeen) ??
+          SplashVideoScreen(onEnter: model.markSplashVideoSeen);
+    }
+    if (!model.ready) return const ShellSplash();
+    if (model.locked) return UnlockScreen(model: model);
+    if (!model.onboarded && !(model.authenticated && model.chatEntered)) {
+      return OnboardingScreen(
+        model: model,
+        initialStep: model.authenticated ? 1 : 0,
+      );
+    }
+    return _ShellHome(model: model, navigation: _navigation);
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -81,16 +150,7 @@ class _WhaleChatAppState extends State<WhaleChatApp> {
         // Above the Navigator, so routes, dialogs and sheets also see it.
         child: JyMotionScope(reduce: model.reduceMotion, child: child!),
       ),
-      home: !model.ready
-          ? const ShellSplash()
-          : model.locked
-          ? UnlockScreen(model: model)
-          : !model.onboarded && !(model.authenticated && model.chatEntered)
-          ? OnboardingScreen(
-              model: model,
-              initialStep: model.authenticated ? 1 : 0,
-            )
-          : _ShellHome(model: model, navigation: _navigation),
+      home: _home(),
     ),
   );
 }

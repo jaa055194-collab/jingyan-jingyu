@@ -24,6 +24,13 @@ class TestShellModel extends ShellViewModel {
   @override
   String? error;
   @override
+  bool splashVideoSeen = true;
+  @override
+  Future<void> markSplashVideoSeen() async {
+    splashVideoSeen = true;
+    notifyListeners();
+  }
+  @override
   String? selectedConversationId;
   @override
   List<ShellConversation> conversations = const [

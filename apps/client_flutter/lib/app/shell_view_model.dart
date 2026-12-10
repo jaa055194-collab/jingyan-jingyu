@@ -29,6 +29,14 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get online;
   String? get error;
 
+  /// False until the first-launch film has been played once on this device.
+  /// The default keeps older view-model doubles source-compatible and shows no
+  /// film; the runtime overrides it from the device preferences.
+  bool get splashVideoSeen => true;
+
+  /// Records that the first-launch film has been played.
+  Future<void> markSplashVideoSeen() async {}
+
   /// Tells the runtime whether the chat surface is actually on screen. The
   /// foreground low-latency read runs only for a visible chat; otherwise the
   /// periodic full refresh owns delivery.
