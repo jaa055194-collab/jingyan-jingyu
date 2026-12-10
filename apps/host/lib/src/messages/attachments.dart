@@ -90,6 +90,11 @@ class AttachmentService {
   /// 预览路由的绝对字节上限：base64 JSON 单次传输，不做通用下载通道。
   static const int _maxPreviewBytes = 8 * 1024 * 1024;
 
+  /// 图片预览不再单独设比上传更紧的上限：只要附件符合上传契约
+  /// （≤[_maxDeclaredBytes]）就允许预览，避免手机大图（例如 11MiB）能发送却
+  /// 永远无法显示。语音预览仍沿用 [_maxPreviewBytes] 的独立上限。
+  static const int _maxImagePreviewBytes = _maxDeclaredBytes;
+
   /// 只允许光栅图片；SVG 等可执行/可外链格式不在预览范围。
   static const Set<String> _imageMimeTypes = {
     'image/png',
@@ -752,7 +757,7 @@ class AttachmentService {
     required String attachmentId,
     required String conversationId,
     required String senderId,
-    int maxBytes = _maxPreviewBytes,
+    int maxBytes = _maxImagePreviewBytes,
   }) async {
     final result = await _readMessageContent(
       attachmentId: attachmentId,
@@ -779,7 +784,7 @@ class AttachmentService {
   Future<Result<AttachmentImageContent>> readOwnImageContent({
     required String ownerAccountId,
     required String attachmentId,
-    int maxBytes = _maxPreviewBytes,
+    int maxBytes = _maxImagePreviewBytes,
   }) async {
     try {
       validateId(ownerAccountId, kind: 'account');
@@ -787,7 +792,7 @@ class AttachmentService {
     } on FormatException {
       return err(FailureCode.notFound, 'attachment not found');
     }
-    if (maxBytes < 1 || maxBytes > _maxPreviewBytes) {
+    if (maxBytes < 1 || maxBytes > _maxImagePreviewBytes) {
       return err(FailureCode.invalidArgument, 'invalid image byte limit');
     }
     final rows = await _database.query(
@@ -855,7 +860,7 @@ class AttachmentService {
     } on FormatException {
       return err(FailureCode.notFound, 'attachment not found');
     }
-    if (maxBytes < 1 || maxBytes > _maxPreviewBytes) {
+    if (maxBytes < 1 || maxBytes > _maxDeclaredBytes) {
       return err(FailureCode.invalidArgument, 'invalid image byte limit');
     }
     final rows = await _database.query(

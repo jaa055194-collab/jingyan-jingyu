@@ -562,10 +562,10 @@ void main() {
       await File('$mediaDir/${row['rel_path']}').delete();
       expect((await read(other, 'conv-1', deletedMessage)).status, 404);
 
-      // Declared size above the 8 MiB transport bound: no blob read required.
+      // Declared size above the upload/preview ceiling: no blob read required.
       final oversize = await upload(bytes: [1, 2, 3, 4]);
       await db.execute('UPDATE attachments SET size = ? WHERE id = ?', [
-        8 * 1024 * 1024 + 1,
+        128 * 1024 * 1024 + 1,
         oversize,
       ]);
       final oversizeMessage = await sendImage(

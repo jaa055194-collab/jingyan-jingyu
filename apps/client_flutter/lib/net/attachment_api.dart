@@ -213,7 +213,11 @@ class MessageImage {
   final Uint8List bytes;
   final String sha256;
 
-  static const int maxBytes = 8 * 1024 * 1024;
+  /// Matches the upload contract's declared-size ceiling
+  /// (AttachmentUploadApi.maxDeclaredBytes): the preview no longer imposes a
+  /// tighter bound than upload, so a large phone photo (e.g. 11 MiB) that was
+  /// sent successfully can also be displayed instead of failing forever.
+  static const int maxBytes = 128 * 1024 * 1024;
   static const Set<String> allowedMimes = {
     'image/png',
     'image/jpeg',

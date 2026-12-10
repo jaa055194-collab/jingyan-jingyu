@@ -68,6 +68,20 @@ void main() {
     ]);
   });
 
+  test('accepts an image above the old 8 MiB preview bound', () async {
+    // A large phone photo (here 9 MiB) must round-trip now that the preview
+    // shares the upload ceiling instead of its own tighter 8 MiB cap.
+    final bytes = List<int>.filled(9 * 1024 * 1024, 7);
+    response = _payload(bytes);
+
+    final image = await api.readMessageImage(
+      conversationId: 'direct-1',
+      messageId: 'message-big',
+    );
+
+    expect(image.bytes.length, bytes.length);
+  });
+
   test('rejects a digest mismatch and never renders the payload', () async {
     final bytes = _png();
     response = _payload(bytes)..['sha256'] = 'deadbeef';
@@ -83,7 +97,7 @@ void main() {
     for (final payload in <Map<String, Object?>>[
       _payload(bytes, mime: 'image/svg+xml'),
       _payload(bytes, mime: 'application/octet-stream'),
-      {..._payload(bytes), 'size': 8 * 1024 * 1024 + 1},
+      {..._payload(bytes), 'size': 128 * 1024 * 1024 + 1},
       {..._payload(bytes), 'extractedText': 'private'},
       {..._payload(bytes), 'path': '/private/blob'},
       {..._payload(bytes), 'dataBase64': 'not-base64!!'},
