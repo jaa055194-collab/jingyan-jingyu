@@ -6,6 +6,7 @@
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/walk.dart';
 import 'package:test/test.dart';
@@ -13,11 +14,18 @@ import 'package:test/test.dart';
 import 'world_presence_service_contract.dart';
 
 class WalkFixture {
-  WalkFixture(this.presence, this.policy, this.walk, this.clock);
+  WalkFixture(
+    this.presence,
+    this.policy,
+    this.walk,
+    this.clock, {
+    required this.layouts,
+  });
   final PresenceService presence;
   final FakeVisitAccessPolicy policy;
   final WalkAuthorityService walk;
   final FakeClock clock;
+  final SpaceLayoutStore layouts;
 }
 
 void walkAuthorityContract(String label, WalkFixture Function() create) {
@@ -26,6 +34,7 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
     late FakeVisitAccessPolicy policy;
     late WalkAuthorityService walk;
     late FakeClock clock;
+    late SpaceLayoutStore layouts;
 
     setUp(() {
       final fixture = create();
@@ -33,6 +42,7 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
       policy = fixture.policy;
       walk = fixture.walk;
       clock = fixture.clock;
+      layouts = fixture.layouts;
     });
 
     Future<void> register(String id, String home) async {
@@ -198,6 +208,15 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
     test('室内需室内拜访：yard 拜访提交 indoor 被拒；indoor 拜访可走室内', () async {
       await register('guest', 'villa_guest');
       await register('owner_b', 'villa_b');
+      final homeLayout = await layouts.save(
+        spaceId: 'villa_b',
+        expectedVersion: 0,
+        style: RoomStyle.modern,
+        rooms: const [
+          RoomLayout(roomId: 'living', name: '客厅', furniture: []),
+        ],
+      );
+      expect(homeLayout.isOk, isTrue, reason: homeLayout.failureOrNull?.message);
       policy.befriend('guest', 'owner_b');
       await presence.requestVisit(
         visitorId: 'guest',
@@ -328,6 +347,48 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
       expect(after['yaw'], isNotNull);
       expect(after.containsKey('location'), isFalse);
       expect(after.containsKey('cellId'), isFalse);
+    });
+
+    test('v1.6 room-change：cellId 必须在布局内，并按房间盒 clamp', () async {
+      final layout = await layouts.save(
+        spaceId: 'villa_me',
+        expectedVersion: 0,
+        style: RoomStyle.modern,
+        rooms: [
+          RoomLayout(
+            roomId: 'living',
+            name: '客厅',
+            furniture: const [],
+            bounds: const RoomBounds(minX: -1, maxX: 1, minZ: 2, maxZ: 3),
+          ),
+        ],
+      );
+      expect(layout.isOk, isTrue, reason: layout.failureOrNull?.message);
+      await register('me', 'villa_me');
+      final accepted = await walk.submit(
+        residentId: 'me',
+        spaceId: 'villa_me',
+        intent: const WalkIntent(dx: 1, dz: 0, cellId: 'living', seq: 7),
+      );
+      expect(accepted.isOk, isTrue, reason: accepted.failureOrNull?.message);
+      for (var i = 0; i < 8; i++) {
+        clock.advance(WalkBounds.tickInterval);
+        await walk.tick();
+      }
+      final record = (await presence.record('me')).value;
+      expect(record.cellId, 'living');
+      expect(record.location, VisitLocation.indoor);
+      expect(record.position.x, 1);
+      expect(record.position.z, 2);
+
+      clock.advance(WalkBounds.minIntentInterval);
+      final missing = await walk.submit(
+        residentId: 'me',
+        spaceId: 'villa_me',
+        intent: const WalkIntent(dx: 1, dz: 0, cellId: 'no_such_room'),
+      );
+      expect(missing.isErr, isTrue);
+      expect(missing.failureOrNull?.code, FailureCode.notFound);
     });
   });
 }

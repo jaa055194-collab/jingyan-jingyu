@@ -713,4 +713,78 @@ void main() {
       }
     });
   });
+
+  group('v1.6 door messages', () {
+    test('door-state encodes open/closed/locked with bounded reason', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      expect(_decode(host.doorState(doorId: 'front', state: 'open')), {
+        'v': 1,
+        'type': 'door-state',
+        'id': 'h-1',
+        'ts': _clock.millisecondsSinceEpoch,
+        'payload': {'doorId': 'front', 'state': 'open'},
+      });
+      final locked = _decode(
+        host.doorState(
+          doorId: 'front',
+          state: 'locked',
+          reason: 'indoor_requires_invitation',
+        ),
+      );
+      expect((locked['payload'] as Map)['reason'], 'indoor_requires_invitation');
+      expect(
+        () => host.doorState(doorId: 'front', state: 'broken'),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.doorState(doorId: 'front', state: 'locked', reason: 'x' * 121),
+        throwsArgumentError,
+      );
+    });
+
+    test('enter-home defaults to front and accepts optional space', () {
+      final first = Street3DPageMessage.parse(_page('enter-home', {}));
+      expect(first, isA<Street3DEnterHome>());
+      expect((first as Street3DEnterHome).doorId, 'front');
+      expect(first.spaceId, isNull);
+      final withSpace = Street3DPageMessage.parse(
+        _page('enter-home', {'spaceId': 'alice', 'doorId': 'front'}),
+      ) as Street3DEnterHome;
+      expect(withSpace.spaceId, 'alice');
+      expect(withSpace.doorId, 'front');
+    });
+
+    test('door-interact accepts explicit and toggle intent', () {
+      final open = Street3DPageMessage.parse(
+        _page('door-interact', {'doorId': 'front', 'open': true}),
+      );
+      expect(open, isA<Street3DDoorInteract>());
+      expect((open as Street3DDoorInteract).open, isTrue);
+      final toggle = Street3DPageMessage.parse(
+        _page('door-interact', {'doorId': 'front'}),
+      ) as Street3DDoorInteract;
+      expect(toggle.open, isNull);
+    });
+
+    test('room-change requires a bounded renderable room id', () {
+      final changed = Street3DPageMessage.parse(
+        _page('room-change', {'roomId': '客厅 一'}),
+      );
+      expect(changed, isA<Street3DRoomChange>());
+      expect((changed as Street3DRoomChange).roomId, '客厅 一');
+      for (final raw in [
+        _page('room-change', {}),
+        _page('room-change', {'roomId': 'x' * 65}),
+        _page('room-change', {'roomId': 'a\x00b'}),
+        _page('enter-home', {'doorId': 'x' * 65}),
+        _page('door-interact', {'doorId': 'front', 'open': 'yes'}),
+      ]) {
+        expect(
+          Street3DPageMessage.parse(raw),
+          isA<Street3DInvalidMessage>(),
+          reason: raw,
+        );
+      }
+    });
+  });
 }

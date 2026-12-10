@@ -151,4 +151,11 @@ ALTER TABLE world_presence ADD COLUMN location TEXT;
 ALTER TABLE world_presence ADD COLUMN cell_id TEXT;
 ALTER TABLE world_presence ADD COLUMN yaw REAL;
 '''),
+  // v1.6 室内行走：房间可行走盒，append-only、全部 nullable，缺省回退别墅整盒。
+  Migration(909, 'world room walk bounds', '''
+ALTER TABLE world_space_rooms ADD COLUMN min_x REAL;
+ALTER TABLE world_space_rooms ADD COLUMN max_x REAL;
+ALTER TABLE world_space_rooms ADD COLUMN min_z REAL;
+ALTER TABLE world_space_rooms ADD COLUMN max_z REAL;
+'''),
 ];

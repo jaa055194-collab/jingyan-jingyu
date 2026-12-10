@@ -731,6 +731,43 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
+  Future<void> recordDoorChanged({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
+    required String state,
+    required int revision,
+  }) async {
+    await _log(
+      PresenceEventAction.doorChanged,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{
+        'doorId': doorId,
+        'state': state,
+        'revision': revision,
+      },
+    );
+  }
+
+  @override
+  Future<void> recordDoorDenied({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
+    required String reason,
+  }) async {
+    await _log(
+      PresenceEventAction.doorDenied,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{'doorId': doorId, 'reason': reason},
+    );
+  }
+
+  @override
   Future<List<PresenceEvent>> events({String? hostOwnerId}) async {
     final rows = hostOwnerId == null
         ? await database.query(

@@ -6,6 +6,7 @@ library;
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/world/avatars.dart';
@@ -14,9 +15,11 @@ import 'package:jingyu_host/src/world/sqlite_presence_service.dart';
 import 'package:jingyu_host/src/world/sqlite_space_layout_store.dart';
 import 'package:jingyu_host/src/world/walk.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
+import 'package:jingyu_host/src/world/world_module.dart';
 import 'package:test/test.dart';
 
 import 'world_avatar_registry_contract.dart';
+import 'world_door_contract.dart';
 import 'world_layout_store_contract.dart';
 import 'world_presence_privacy_contract.dart';
 import 'world_presence_service_contract.dart';
@@ -73,11 +76,37 @@ void main() {
       clock: clock,
       policy: policy,
     );
+    final layouts = SqliteSpaceLayoutStore(database: database, clock: clock);
     return WalkFixture(
       presence,
       policy,
-      WalkAuthorityService(presence: presence, clock: clock),
+      WalkAuthorityService(presence: presence, layouts: layouts, clock: clock),
       clock,
+      layouts: layouts,
+    );
+  });
+
+  doorContract('SQLite', () {
+    final policy = FakeVisitAccessPolicy();
+    final layouts = SqliteSpaceLayoutStore(database: database, clock: clock);
+    final presence = SqlitePresenceService(
+      database: database,
+      clock: clock,
+      policy: policy,
+    );
+    final router = Router();
+    final module = WorldModule(
+      layouts: layouts,
+      presence: presence,
+      clock: clock,
+    );
+    module.mount(router);
+    return DoorFixture(
+      presence: presence,
+      layouts: layouts,
+      policy: policy,
+      module: module,
+      router: router,
     );
   });
 

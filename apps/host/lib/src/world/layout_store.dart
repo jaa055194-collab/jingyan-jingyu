@@ -58,22 +58,56 @@ class FurniturePlacement {
   };
 }
 
+/// 房间可行走盒（v1.6 室内行走），坐标与门/室内布局同轴。
+class RoomBounds {
+  const RoomBounds({
+    required this.minX,
+    required this.maxX,
+    required this.minZ,
+    required this.maxZ,
+  });
+
+  final double minX;
+  final double maxX;
+  final double minZ;
+  final double maxZ;
+
+  bool get isValid =>
+      minX.isFinite &&
+      maxX.isFinite &&
+      minZ.isFinite &&
+      maxZ.isFinite &&
+      minX < maxX &&
+      minZ < maxZ;
+
+  Map<String, Object?> toJson() => {
+    'minX': minX,
+    'maxX': maxX,
+    'minZ': minZ,
+    'maxZ': maxZ,
+  };
+}
+
 /// 一个房间的布局：家具摆放列表，顺序稳定即渲染顺序。
+/// [bounds] 是 v1.6 可选字段；缺省时行走权威回退到别墅整盒，旧数据不改语义。
 class RoomLayout {
   const RoomLayout({
     required this.roomId,
     required this.name,
     required this.furniture,
+    this.bounds,
   });
 
   final String roomId;
   final String name;
   final List<FurniturePlacement> furniture;
+  final RoomBounds? bounds;
 
   Map<String, Object?> toJson() => {
     'roomId': roomId,
     'name': name,
     'furniture': [for (final item in furniture) item.toJson()],
+    if (bounds != null) 'bounds': bounds!.toJson(),
   };
 }
 
@@ -154,6 +188,9 @@ Failure? validateLayoutBounds(List<RoomLayout> rooms) {
     total += room.furniture.length;
     if (total > LayoutLimits.maxFurnitureTotal) {
       return const Failure(FailureCode.invalidArgument, 'too much furniture');
+    }
+    if (room.bounds case final bounds? when !bounds.isValid) {
+      return const Failure(FailureCode.invalidArgument, 'invalid room bounds');
     }
   }
   return null;
@@ -255,6 +292,7 @@ class InMemorySpaceLayoutStore implements SpaceLayoutStore {
             roomId: room.roomId,
             name: room.name,
             furniture: List<FurniturePlacement>.unmodifiable(room.furniture),
+            bounds: room.bounds,
           ),
       ]),
       updatedAt: clock.now().toUtc(),

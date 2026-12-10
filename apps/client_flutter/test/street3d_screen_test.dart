@@ -199,6 +199,93 @@ class _WalkSource extends _Source implements Street3DWalkSource {
   }
 }
 
+/// v1.6 online door source: returns a real layout and host door states.
+class _DoorSource extends _WalkSource implements Street3DDoorSource {
+  _DoorSource(super.street)
+    : homeLayout = WorldSpaceLayout(
+        spaceId: 'alice',
+        version: 1,
+        style: 'modern',
+        mainColor: null,
+        rooms: [
+          const WorldRoomLayout(
+            roomId: 'living',
+            name: '客厅',
+            furniture: [
+              WorldFurniturePlacement(
+                itemId: 'sofa',
+                assetId: 'preset:sofa',
+                x: 0,
+                y: 0,
+                z: 0,
+                rotation: 0,
+              ),
+            ],
+          ),
+          const WorldRoomLayout(roomId: 'bedroom', name: '卧室', furniture: []),
+        ],
+        updatedAt: _now,
+      );
+
+  final WorldSpaceLayout homeLayout;
+  final enters = <(String, String)>[];
+  final doors = <(String, String, bool?)>[];
+  final rooms = <(String, String, int)>[];
+
+  @override
+  bool get doorAvailable => true;
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async {
+    enters.add((spaceId, doorId ?? 'front'));
+    return WorldHomeEntry(
+      layout: homeLayout,
+      positions: const [],
+      doors: const [],
+    );
+  }
+
+  @override
+  Future<WorldDoorState> doorInteract({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  }) async {
+    doors.add((spaceId, doorId, open));
+    return WorldDoorState(
+      doorId: doorId,
+      state: open ?? true ? 'open' : 'closed',
+      revision: 1,
+    );
+  }
+
+  @override
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  }) async {
+    rooms.add((spaceId, roomId, seq));
+    return WorldWalkSnapshot(
+      seq: seq,
+      record: WorldPresenceRecord(
+        residentId: 'alice',
+        spaceId: spaceId,
+        x: 0,
+        y: 0,
+        z: 0,
+        motion: 'idle',
+        updatedAt: _now,
+        location: 'indoor',
+        cellId: roomId,
+      ),
+    );
+  }
+}
+
 /// Stands in for the WebView: records what the screen sends and lets a test
 /// speak for the page.
 class _EmptyHomePersistence implements ClientPersistence {
@@ -872,6 +959,50 @@ void main() {
       await settle(tester);
       expect(source.calls, 1);
       expect(page.payloads('player'), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('v1.6 door and indoor walk', () {
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    testWidgets('enter-home applies host layout; door-interact sends door-state', (
+      tester,
+    ) async {
+      final source = _DoorSource(_street(furnished: true));
+      final page = await _Harness(source).connect(tester);
+      page.say('enter-home', {'spaceId': 'alice', 'doorId': 'front'});
+      await settle(tester);
+      expect(source.enters, [('alice', 'front')]);
+      expect(page.types, contains('home'));
+      expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+
+      page.say('door-interact', {'doorId': 'front', 'open': true});
+      await settle(tester);
+      expect(source.doors, [('alice', 'front', true)]);
+      expect(page.payloads('door-state').single, {
+        'doorId': 'front',
+        'state': 'open',
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('room-change is forwarded to the host before switching room', (
+      tester,
+    ) async {
+      final source = _DoorSource(_street(furnished: true));
+      final page = await _Harness(source).connect(tester);
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      page.say('room-change', {'roomId': 'bedroom'});
+      await settle(tester);
+      expect(source.rooms, [('alice', 'bedroom', 1)]);
+      expect(page.types, contains('home-room'));
+      expect(page.payloads('home-room').single['roomId'], 'bedroom');
       await tester.pumpWidget(const SizedBox());
     });
   });

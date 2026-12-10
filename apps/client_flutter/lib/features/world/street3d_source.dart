@@ -236,6 +236,28 @@ abstract interface class Street3DWalkSource implements Street3DDataSource {
   });
 }
 
+/// v1.6 门与进入室内的在线能力。离线/cache 源不实现它。
+abstract interface class Street3DDoorSource implements Street3DWalkSource {
+  bool get doorAvailable;
+
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  });
+
+  Future<WorldDoorState> doorInteract({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  });
+
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  });
+}
+
 /// Optional online-only visit capability. Offline/cache sources deliberately do
 /// not implement it, so the screen cannot invent a host-authoritative journey.
 abstract interface class Street3DVisitSource implements Street3DDataSource {
@@ -259,7 +281,11 @@ typedef _Read = ({WorldSpaceLayout? layout, Object? error});
 /// friends, in that order and at most [street3dMaxSpaces]. An owner who has
 /// not saved a layout has no villa yet and is left out.
 class HostStreet3DDataSource
-    implements Street3DDataSource, Street3DVisitSource, Street3DWalkSource {
+    implements
+        Street3DDataSource,
+        Street3DVisitSource,
+        Street3DWalkSource,
+        Street3DDoorSource {
   HostStreet3DDataSource({
     required this.selfId,
     required this.readLayout,
@@ -297,6 +323,41 @@ class HostStreet3DDataSource
 
   @override
   bool get walkAvailable => worldApi != null;
+
+  @override
+  bool get doorAvailable => worldApi != null;
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host door API unavailable');
+    return api.enterHome(spaceId: spaceId, doorId: doorId);
+  }
+
+  @override
+  Future<WorldDoorState> doorInteract({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host door API unavailable');
+    return api.interactDoor(spaceId: spaceId, doorId: doorId, open: open);
+  }
+
+  @override
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host door API unavailable');
+    return api.roomChange(spaceId: spaceId, roomId: roomId, seq: seq);
+  }
 
   @override
   Future<WorldWalkSnapshot> walk({

@@ -47,7 +47,8 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       return err(FailureCode.internal, 'corrupt layout row');
     }
     final roomRows = await database.query(
-      'SELECT room_id, name FROM world_space_rooms WHERE space_id = ? ORDER BY sort_order',
+      'SELECT room_id, name, min_x, max_x, min_z, max_z '
+      'FROM world_space_rooms WHERE space_id = ? ORDER BY sort_order',
       [id],
     );
     final rooms = <RoomLayout>[];
@@ -56,6 +57,26 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       final name = roomRow['name'];
       if (roomId is! String || name is! String) {
         return err(FailureCode.internal, 'corrupt room row');
+      }
+      final minX = roomRow['min_x'];
+      final maxX = roomRow['max_x'];
+      final minZ = roomRow['min_z'];
+      final maxZ = roomRow['max_z'];
+      final hasBounds =
+          minX != null ||
+          maxX != null ||
+          minZ != null ||
+          maxZ != null;
+      final bounds = hasBounds
+          ? RoomBounds(
+              minX: (minX as num).toDouble(),
+              maxX: (maxX as num).toDouble(),
+              minZ: (minZ as num).toDouble(),
+              maxZ: (maxZ as num).toDouble(),
+            )
+          : null;
+      if (bounds != null && !bounds.isValid) {
+        return err(FailureCode.internal, 'corrupt room bounds');
       }
       final furnitureRows = await database.query(
         'SELECT item_id, asset_id, x, y, z, rotation FROM world_room_furniture '
@@ -94,6 +115,7 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
           roomId: roomId,
           name: name,
           furniture: List<FurniturePlacement>.unmodifiable(furniture),
+          bounds: bounds,
         ),
       );
     }
@@ -220,9 +242,19 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       for (var i = 0; i < rooms.length; i++) {
         final room = rooms[i];
         await tx.execute(
-          'INSERT INTO world_space_rooms(space_id, room_id, name, sort_order) '
-          'VALUES(?,?,?,?)',
-          [id, room.roomId, room.name, i],
+          'INSERT INTO world_space_rooms('
+          'space_id, room_id, name, sort_order, min_x, max_x, min_z, max_z'
+          ') VALUES(?,?,?,?,?,?,?,?)',
+          [
+            id,
+            room.roomId,
+            room.name,
+            i,
+            room.bounds?.minX,
+            room.bounds?.maxX,
+            room.bounds?.minZ,
+            room.bounds?.maxZ,
+          ],
         );
         for (final item in room.furniture) {
           await tx.execute(
@@ -256,6 +288,7 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
                 furniture: List<FurniturePlacement>.unmodifiable(
                   room.furniture,
                 ),
+                bounds: room.bounds,
               ),
           ]),
           updatedAt: now,

@@ -2,13 +2,16 @@
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_host/src/world/avatars.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/walk.dart';
+import 'package:jingyu_host/src/world/world_module.dart';
 import 'package:test/test.dart';
 
 import 'world_avatar_registry_contract.dart';
+import 'world_door_contract.dart';
 import 'world_layout_store_contract.dart';
 import 'world_presence_privacy_contract.dart';
 import 'world_presence_service_contract.dart';
@@ -46,11 +49,34 @@ void main() {
     final clock = newClock();
     final policy = FakeVisitAccessPolicy();
     final presence = InMemoryPresenceService(clock: clock, policy: policy);
+    final layouts = InMemorySpaceLayoutStore(clock: clock);
     return WalkFixture(
       presence,
       policy,
-      WalkAuthorityService(presence: presence, clock: clock),
+      WalkAuthorityService(presence: presence, layouts: layouts, clock: clock),
       clock,
+      layouts: layouts,
+    );
+  });
+
+  doorContract('memory', () {
+    final clock = newClock();
+    final policy = FakeVisitAccessPolicy();
+    final layouts = InMemorySpaceLayoutStore(clock: clock);
+    final presence = InMemoryPresenceService(clock: clock, policy: policy);
+    final router = Router();
+    final module = WorldModule(
+      layouts: layouts,
+      presence: presence,
+      clock: clock,
+    );
+    module.mount(router);
+    return DoorFixture(
+      presence: presence,
+      layouts: layouts,
+      policy: policy,
+      module: module,
+      router: router,
     );
   });
 

@@ -157,6 +157,12 @@ abstract final class PresenceEventAction {
 
   /// v2.1 行走意图被拒（越权/门锁/未拜访），固定原因码写进 details。
   static const String walkDenied = 'walk.denied';
+
+  /// v1.6 门状态改变（open/closed，details 带 doorId/state/revision）。
+  static const String doorChanged = 'door.changed';
+
+  /// v1.6 门权限被拒（details 带 doorId/reason）。
+  static const String doorDenied = 'door.denied';
 }
 
 /// 一条 presence 日志（不含正文；只记录动作与参与方）。
@@ -422,6 +428,22 @@ abstract interface class PresenceService {
   Future<void> recordWalkDenied({
     required String residentId,
     required String spaceId,
+    required String reason,
+  });
+
+  /// v1.6 门状态改变与权限拒绝；事件只含固定字段，不含正文或路径。
+  Future<void> recordDoorChanged({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
+    required String state,
+    required int revision,
+  });
+
+  Future<void> recordDoorDenied({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
     required String reason,
   });
 }
@@ -842,6 +864,43 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       spaceId,
       null,
       details: <String, Object?>{'reason': reason},
+    );
+  }
+
+  @override
+  Future<void> recordDoorChanged({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
+    required String state,
+    required int revision,
+  }) async {
+    _log(
+      PresenceEventAction.doorChanged,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{
+        'doorId': doorId,
+        'state': state,
+        'revision': revision,
+      },
+    );
+  }
+
+  @override
+  Future<void> recordDoorDenied({
+    required String spaceId,
+    required String residentId,
+    required String doorId,
+    required String reason,
+  }) async {
+    _log(
+      PresenceEventAction.doorDenied,
+      residentId,
+      spaceId,
+      null,
+      details: <String, Object?>{'doorId': doorId, 'reason': reason},
     );
   }
 
