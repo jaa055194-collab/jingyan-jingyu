@@ -96,18 +96,20 @@ class _FavoritesRoute extends MaterialPageRoute<void> {
   @override
   void didChangeNext(Route<dynamic>? nextRoute) {
     super.didChangeNext(nextRoute);
-    if (nextRoute != null) _scope.invalidate();
+    if (nextRoute != null) {
+      guardObserverCallback('favorites route didChangeNext', _scope.invalidate);
+    }
   }
 
   @override
   void didComplete(void result) {
-    _scope.invalidate();
+    guardObserverCallback('favorites route didComplete', _scope.invalidate);
     super.didComplete(null);
   }
 
   @override
   void dispose() {
-    _scope.dispose();
+    guardObserverCallback('favorites route dispose', _scope.dispose);
     super.dispose();
   }
 }

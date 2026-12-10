@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui/jy_motion.dart';
 import '../ui/jy_dock.dart';
+import '../ui/jy_error_guard.dart';
 import '../ui/jy_palette.dart';
 import '../ui/jy_presence.dart';
 import '../ui/jy_surfaces.dart';
@@ -192,8 +193,13 @@ class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
   int generation = 0;
 
   void advance() {
-    generation++;
-    notifyListeners();
+    // A throwing listener must not escape into the Navigator's locked history
+    // update: that leaves the debug lock set and paints the whole app red on
+    // the next build. Report the failure and keep the navigator usable.
+    guardObserverCallback('navigation intent observer', () {
+      generation++;
+      notifyListeners();
+    });
   }
 
   @override
