@@ -4,6 +4,15 @@ on:
     paths:
       - '.github/workflows/work-modes-red.yml'
   workflow_dispatch:
+    inputs:
+      revision:
+        description: Optional revision for a visual baseline
+        required: false
+        default: ''
+      golden:
+        description: Evidence filename
+        required: false
+        default: before-config-390x844-light.png
 permissions:
   contents: read
 jobs:
@@ -12,6 +21,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.revision || github.ref }}
+      - name: Use corrected capture harness for a baseline revision
+        if: inputs.revision != ''
+        run: |
+          git fetch origin "$GITHUB_REF_NAME" --depth=1
+          git show FETCH_HEAD:apps/client_flutter/test/work_modes_config_capture_test.dart > apps/client_flutter/test/work_modes_config_capture_test.dart
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.50.0'
@@ -35,7 +51,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          flutter test --no-pub --update-goldens --dart-define=WORK_MODES_CONFIG_CAPTURE=true test/work_modes_config_capture_test.dart
+          flutter test --no-pub --update-goldens --dart-define=WORK_MODES_CONFIG_CAPTURE=true --dart-define=WORK_MODES_CONFIG_GOLDEN='${{ inputs.golden || 'before-config-390x844-light.png' }}' test/work_modes_config_capture_test.dart
       - name: Upload config UI evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

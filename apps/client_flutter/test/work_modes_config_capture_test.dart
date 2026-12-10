@@ -5,6 +5,7 @@ import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/plugins/plugin_config_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'plugin_test_support.dart';
@@ -12,7 +13,7 @@ import 'plugin_test_support.dart';
 Future<void> _loadFont() async {
   final candidates = [
     '${Platform.environment['WINDIR']}/Fonts/msyh.ttc',
-    '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
   ];
   final bytes = candidates
       .map(File.new)
