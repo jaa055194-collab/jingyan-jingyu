@@ -23,6 +23,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
+import '../../world_frame_sink.dart';
 
 /// 会话可见性判定，签名与 `MembershipCheck.canRead` 一致。
 typedef ConversationAccessCheck = Future<bool> Function(
@@ -60,7 +61,7 @@ class WebSocketStreamSocket implements StreamSocket {
 }
 
 /// 实时事件流中心：持有已升级连接，并把领域事件按可见性扇出。
-class StreamHub implements MessageEventPublisher {
+class StreamHub implements MessageEventPublisher, WorldFrameSink {
   StreamHub({
     required Authenticator authenticate,
     required ConversationAccessCheck canRead,
@@ -132,6 +133,31 @@ class StreamHub implements MessageEventPublisher {
   int _sequence = 0;
   bool _closed = false;
 
+  /// world 同步服务端口（v2.1 §5.6）；装配后注入，缺席时不推送任何 world 帧。
+  WorldSyncPort? _worldSync;
+
+  /// 注入 world 同步服务端口（在 `registry.boot()` 之后调用），并把自己登记为帧投递口。
+  void attachWorldSync(WorldSyncPort sync) {
+    _worldSync = sync;
+    sync.attachSink(this);
+  }
+
+  /// 把预编码 world 帧交给匹配账号/设备的就绪连接；无匹配连接即丢弃（不缓冲）。
+  @override
+  void deliverWorldFrame({
+    required String accountId,
+    required String deviceId,
+    required String encoded,
+  }) {
+    if (_closed) return;
+    for (final connection in List<_StreamConnection>.of(_connections)) {
+      if (!connection.isReady || connection.isClosing) continue;
+      if (connection.accountId != accountId) continue;
+      if (connection.principal.deviceId != deviceId) continue;
+      connection.enqueue(encoded);
+    }
+  }
+
   /// 当前连接数（诊断用）。
   int get connectionCount => _connections.length;
 
@@ -200,6 +226,10 @@ class StreamHub implements MessageEventPublisher {
         await connection.run();
       } finally {
         _connections.remove(connection);
+        _worldSync?.onConnectionClosed(
+          accountId: connection.accountId,
+          deviceId: connection.principal.deviceId,
+        );
       }
     } catch (_) {
       // 承载层故障不影响宿主其它通道。
