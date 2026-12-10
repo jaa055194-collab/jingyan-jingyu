@@ -82,6 +82,10 @@ Result<Frame> decodeFrameMap(Map<String, Object?> map) {
     FrameType.error => _decodeError(id: id.value, at: at, payload: payload),
     FrameType.aiReplyDelta =>
       _decodeAiReplyDelta(id: id.value, at: at, payload: payload),
+    FrameType.worldSnapshot =>
+      _decodeWorldSnapshot(id: id.value, at: at, payload: payload),
+    FrameType.worldEvent =>
+      _decodeWorldEvent(id: id.value, at: at, payload: payload),
   };
 }
 
@@ -411,5 +415,125 @@ Result<Frame> _decodeAiReplyDelta({
     delta: delta.value,
     done: done.value,
     errorCode: errorCode,
+  ));
+}
+
+Result<List<Map<String, Object?>>> _asMapList(Object? value, String key) {
+  if (value is! List) {
+    return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument, '字段 $key 必须是数组');
+  }
+  final out = <Map<String, Object?>>[];
+  for (var index = 0; index < value.length; index++) {
+    final item = _asMap(value[index], '$key[$index]');
+    if (item is Err<Map<String, Object?>>) {
+      return Err<List<Map<String, Object?>>>(item.failure);
+    }
+    out.add(item.value);
+  }
+  return Ok<List<Map<String, Object?>>>(out);
+}
+
+Result<Frame> _decodeWorldSnapshot({
+  required String id,
+  required DateTime at,
+  required Map<String, Object?> payload,
+}) {
+  final spaceId = _requireField(payload, 'spaceId', (v) => _asString(v, 'spaceId'));
+  final epoch = _requireField(payload, 'epoch', (v) => _asString(v, 'epoch'));
+  final seq = _requireField(payload, 'seq', (v) => _asInt(v, 'seq'));
+  final tServer = _requireField(payload, 'tServer', (v) => _asInt(v, 'tServer'));
+  if (spaceId is Err<String>) return Err<Frame>(spaceId.failure);
+  if (epoch is Err<String>) return Err<Frame>(epoch.failure);
+  if (seq is Err<int>) return Err<Frame>(seq.failure);
+  if (tServer is Err<int>) return Err<Frame>(tServer.failure);
+
+  final full = payload.containsKey('full')
+      ? _asBool(payload['full'], 'full')
+      : const Ok<bool>(true);
+  if (full is Err<bool>) return Err<Frame>(full.failure);
+
+  final residents =
+      _requireField(payload, 'residents', (v) => _asMapList(v, 'residents'));
+  if (residents is Err<List<Map<String, Object?>>>) {
+    return Err<Frame>(residents.failure);
+  }
+  if (residents.value.length > maxWorldResidentsPerSnapshot) {
+    return err<Frame>(FailureCode.invalidArgument, 'residents 超过单帧上限');
+  }
+  final doors = payload.containsKey('doors')
+      ? _asMapList(payload['doors'], 'doors')
+      : const Ok<List<Map<String, Object?>>>(<Map<String, Object?>>[]);
+  if (doors is Err<List<Map<String, Object?>>>) return Err<Frame>(doors.failure);
+  final visits = payload.containsKey('visits')
+      ? _asMapList(payload['visits'], 'visits')
+      : const Ok<List<Map<String, Object?>>>(<Map<String, Object?>>[]);
+  if (visits is Err<List<Map<String, Object?>>>) return Err<Frame>(visits.failure);
+
+  return Ok<Frame>(WorldSnapshotFrame(
+    id: id,
+    at: at,
+    spaceId: spaceId.value,
+    epoch: epoch.value,
+    seq: seq.value,
+    tServer: tServer.value,
+    full: full.value,
+    residents: residents.value,
+    doors: doors.value,
+    visits: visits.value,
+  ));
+}
+
+Result<Frame> _decodeWorldEvent({
+  required String id,
+  required DateTime at,
+  required Map<String, Object?> payload,
+}) {
+  final spaceId = _requireField(payload, 'spaceId', (v) => _asString(v, 'spaceId'));
+  final seq = _requireField(payload, 'seq', (v) => _asInt(v, 'seq'));
+  final eventId = _requireField(payload, 'eventId', (v) => _asString(v, 'eventId'));
+  final kind = _requireField(payload, 'kind', (v) => _asString(v, 'kind'));
+  final actorId = _requireField(payload, 'actorId', (v) => _asString(v, 'actorId'));
+  if (spaceId is Err<String>) return Err<Frame>(spaceId.failure);
+  if (seq is Err<int>) return Err<Frame>(seq.failure);
+  if (eventId is Err<String>) return Err<Frame>(eventId.failure);
+  if (kind is Err<String>) return Err<Frame>(kind.failure);
+  if (actorId is Err<String>) return Err<Frame>(actorId.failure);
+
+  String? optionalString(String key) {
+    final raw = payload[key];
+    if (raw == null) return null;
+    if (raw is! String) throw FormatException('字段 $key 必须是字符串');
+    return raw;
+  }
+
+  final String? targetId;
+  final String? visitId;
+  final String? doorId;
+  final String? reason;
+  try {
+    targetId = optionalString('targetId');
+    visitId = optionalString('visitId');
+    doorId = optionalString('doorId');
+    reason = optionalString('reason');
+  } on FormatException catch (error) {
+    return err<Frame>(FailureCode.invalidArgument, error.message);
+  }
+  if (reason != null && reason.length > maxWorldEventReasonLength) {
+    return err<Frame>(FailureCode.invalidArgument, 'reason 超过长度上限');
+  }
+
+  return Ok<Frame>(WorldEventFrame(
+    id: id,
+    at: at,
+    spaceId: spaceId.value,
+    seq: seq.value,
+    eventId: eventId.value,
+    kind: kind.value,
+    actorId: actorId.value,
+    targetId: targetId,
+    visitId: visitId,
+    doorId: doorId,
+    reason: reason,
   ));
 }

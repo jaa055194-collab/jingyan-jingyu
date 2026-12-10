@@ -300,6 +300,127 @@ void main() {
     });
   });
 
+  group('world.snapshot / world.event（仅追加）', () {
+    test('快照帧往返一致', () {
+      final frame = WorldSnapshotFrame(
+        id: 'ws-villa-1',
+        at: at,
+        spaceId: 'villa',
+        epoch: 'e1',
+        seq: 1,
+        tServer: 1000,
+        residents: [
+          {
+            'residentId': 'ai',
+            'spaceId': 'villa',
+            'position': {'x': 1.0, 'y': 0.0, 'z': 2.0},
+            'motion': 'walk',
+            'updatedAt': '2026-12-11T00:00:00.000Z',
+          },
+        ],
+        doors: [
+          {'doorId': 'front', 'state': 'open'},
+        ],
+      );
+      final envelope = frame.toEnvelope();
+      expect(envelope['v'], protocolVersion);
+      expect(envelope['type'], 'world.snapshot');
+      final back = decodeFrame(encodeFrame(frame)).unwrap() as WorldSnapshotFrame;
+      expect(back.spaceId, 'villa');
+      expect(back.epoch, 'e1');
+      expect(back.seq, 1);
+      expect(back.full, isTrue);
+      expect(back.residents.single['residentId'], 'ai');
+      expect(back.doors.single['state'], 'open');
+    });
+
+    test('事件帧往返一致', () {
+      final frame = WorldEventFrame(
+        id: 'we-1',
+        at: at,
+        spaceId: 'villa',
+        seq: 2,
+        eventId: 'we-1',
+        kind: 'door.changed',
+        actorId: 'ai',
+        doorId: 'front',
+        reason: 'open',
+      );
+      final back = decodeFrame(encodeFrame(frame)).unwrap() as WorldEventFrame;
+      expect(back.type, FrameType.worldEvent);
+      expect(back.kind, 'door.changed');
+      expect(back.doorId, 'front');
+      expect(back.reason, 'open');
+    });
+
+    test('快照缺字段失败而不是填空', () {
+      for (final missing in const ['spaceId', 'epoch', 'seq', 'tServer', 'residents']) {
+        final payload = <String, Object?>{
+          'spaceId': 'villa',
+          'epoch': 'e1',
+          'seq': 1,
+          'tServer': 1000,
+          'residents': <Map<String, Object?>>[],
+        }..remove(missing);
+        final decoded = decodeFrameMap({
+          'v': protocolVersion,
+          'id': 'ws',
+          'at': at.toUtc().toIso8601String(),
+          'type': 'world.snapshot',
+          'payload': payload,
+        });
+        expect(decoded.isErr, isTrue, reason: '缺 $missing 应失败');
+      }
+    });
+
+    test('快照居民超单帧上限拒绝', () {
+      final residents = [
+        for (var i = 0; i <= maxWorldResidentsPerSnapshot; i++)
+          {'residentId': 'r$i'},
+      ];
+      final decoded = decodeFrameMap({
+        'v': protocolVersion,
+        'id': 'ws',
+        'at': at.toUtc().toIso8601String(),
+        'type': 'world.snapshot',
+        'payload': {
+          'spaceId': 'villa',
+          'epoch': 'e1',
+          'seq': 1,
+          'tServer': 1000,
+          'residents': residents,
+        },
+      });
+      expect(decoded.failureOrNull?.code, FailureCode.invalidArgument);
+    });
+
+    test('事件 reason 超长拒绝', () {
+      final decoded = decodeFrameMap({
+        'v': protocolVersion,
+        'id': 'we',
+        'at': at.toUtc().toIso8601String(),
+        'type': 'world.event',
+        'payload': {
+          'spaceId': 'villa',
+          'seq': 1,
+          'eventId': 'we-1',
+          'kind': 'door.denied',
+          'actorId': 'ai',
+          'reason': 'x' * (maxWorldEventReasonLength + 1),
+        },
+      });
+      expect(decoded.failureOrNull?.code, FailureCode.invalidArgument);
+    });
+
+    test('只追加：协议版本不变，world 帧类型可解析', () {
+      expect(protocolVersion, 1);
+      expect(FrameType.worldSnapshot.wire, 'world.snapshot');
+      expect(FrameType.worldEvent.wire, 'world.event');
+      expect(FrameType.tryParse('world.snapshot'), FrameType.worldSnapshot);
+      expect(FrameType.tryParse('message.event'), FrameType.messageEvent);
+    });
+  });
+
   group('错误码', () {
     test('失败分类映射到线上错误码', () {
       expect(ErrorCode.fromFailure(FailureCode.forbidden).wire, 'forbidden');
