@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/group_ai_api.dart';
+import '../../net/group_api.dart';
 import '../../net/group_collab_api.dart';
 import '../../ui/ui.dart';
 import 'group_ai_settings_screen.dart';
@@ -15,6 +16,7 @@ import 'group_calendar_screen.dart' show openGroupCalendar;
 import 'group_chains_screen.dart';
 import 'group_files_screen.dart' show openGroupFiles;
 import 'group_polls_screen.dart';
+import 'group_settings_screen.dart';
 import 'group_todos_screen.dart';
 
 /// 群工具入口（阶段六 FR-24：投票 / 接龙 / 待办 / 相册 / 文件 / 日历）。
@@ -31,6 +33,7 @@ class GroupToolsHubSheet extends StatelessWidget {
     required this.conversationId,
     required this.onOpen,
     this.onOpenGroupAi,
+    this.onOpenGroupSettings,
     this.groupAiEditable = false,
     this.unavailableMessage,
   });
@@ -40,6 +43,9 @@ class GroupToolsHubSheet extends StatelessWidget {
 
   /// 打开「群 AI 配置」页；null 表示未接线，入口禁用但不隐藏。
   final VoidCallback? onOpenGroupAi;
+
+  /// 打开「群设置」（成员、群主转让、公告与退群）；null 时入口禁用。
+  final VoidCallback? onOpenGroupSettings;
 
   /// 当前账号是否群主；只影响入口副标题，编辑权限仍由页面和宿主复核。
   final bool groupAiEditable;
@@ -189,6 +195,42 @@ class GroupToolsHubSheet extends StatelessWidget {
               title: '群设置',
             ),
             ListTile(
+              key: const Key('group-settings-manage'),
+              enabled: _available && onOpenGroupSettings != null,
+              onTap: _available ? onOpenGroupSettings : null,
+              shape: JyShapes.rounded(JyRadius.lg),
+              leading: JyIconTile(
+                icon: Icons.groups_rounded,
+                color: _available && onOpenGroupSettings != null
+                    ? palette.signal
+                    : palette.text3,
+              ),
+              title: Text(
+                '群管理',
+                style: text.titleSmall?.copyWith(
+                  color: _available && onOpenGroupSettings != null
+                      ? palette.text1
+                      : palette.text3,
+                ),
+              ),
+              subtitle: Text(
+                '成员、群主转让、公告与退群',
+                style: text.bodySmall?.copyWith(
+                  color: _available && onOpenGroupSettings != null
+                      ? palette.text2
+                      : palette.text3,
+                ),
+              ),
+              trailing: _available && onOpenGroupSettings != null
+                  ? ExcludeSemantics(
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        color: palette.text3,
+                      ),
+                    )
+                  : null,
+            ),
+            ListTile(
               key: const Key('group-settings-ai'),
               enabled: _available && onOpenGroupAi != null,
               onTap: _available ? onOpenGroupAi : null,
@@ -267,6 +309,7 @@ Future<void> openGroupTools(
             conversation.ownerAccountId == account,
       );
   final groupAiApi = available ? GroupAiApi(connection) : null;
+  final groupApi = available ? GroupApi(connection) : null;
 
   bool stillCurrent() =>
       runtime != null &&
@@ -309,6 +352,27 @@ Future<void> openGroupTools(
                         api.readMuted(conversationId, accountId),
                     setMuted: (accountId, {required muted}) =>
                         api.setMuted(conversationId, accountId, muted: muted),
+                    sessionCurrent: stillCurrent,
+                    sessionChanges: runtime,
+                  ),
+                ),
+              );
+            },
+      onOpenGroupSettings: groupApi == null
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              unawaited(
+                push(
+                  GroupSettingsScreen(
+                    conversationId: conversationId,
+                    currentAccountId: account,
+                    listMembers: groupApi.listMembers,
+                    readAnnouncement: groupApi.readAnnouncement,
+                    transferOwner: groupApi.transferOwner,
+                    removeMember: groupApi.removeMember,
+                    leaveGroup: groupApi.leaveGroup,
+                    saveAnnouncement: groupApi.setAnnouncement,
                     sessionCurrent: stillCurrent,
                     sessionChanges: runtime,
                   ),
