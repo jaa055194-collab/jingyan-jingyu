@@ -4228,6 +4228,51 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       throw FormatException('形象设置失败：${error.failure.message}');
     }
   });
+  /// 设备启用形象后回写宿主引用（kind + modelId），不传模型字节。
+  ///
+  /// 先读列表再决定登记还是直接启用，避免重复登记同一引用；离线、锁定或会话
+  /// 已切换时返回 false，由调用方决定如何提示，本地选择不受影响。
+  @override
+  Future<bool> syncAvatarReference({
+    required String kind,
+    required String modelId,
+  }) async {
+    if (!authenticated || _sessionRejected || locked) return false;
+    final session = connection;
+    if (session == null || !_online || _switching) return false;
+    final generation = _generation;
+    final api = WorldApi(session);
+    try {
+      final existing = await api.avatars();
+      WorldAvatarProfile? profile;
+      for (final candidate in existing) {
+        if (candidate.kind == kind && candidate.modelId == modelId) {
+          profile = candidate;
+          break;
+        }
+      }
+      profile ??= await api.createAvatar(kind: kind, modelId: modelId);
+      // A lock, logout or account switch during the read must not enable the
+      // avatar on a session that no longer owns it.
+      if (!_current(generation) ||
+          !identical(connection, session) ||
+          locked ||
+          _sessionRejected ||
+          !_online) {
+        return false;
+      }
+      await api.enableAvatar(
+        avatarId: profile.avatarId,
+        expectedRevision: profile.profileRev,
+      );
+      return true;
+    } on HostRequestException {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
   @override
   Future<void> generateRoom(String preset) => _run(() async {
     if (plugins == null || plugins!.roomGenerators.isEmpty) {

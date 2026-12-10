@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
 import '../diagnostics/module_test_panel.dart';
+import 'avatar_mode.dart';
 import 'live2d_import_panel.dart';
 import 'live2d_local_import.dart';
 import 'street3d_entry.dart';
+import 'vrm_import_panel.dart';
 import 'world_offline.dart';
 import 'world_pill.dart';
 
@@ -420,16 +422,58 @@ class _WorldScreenState extends State<WorldScreen> {
 
   Widget _avatarSection(BuildContext context, JyPalette palette) {
     final TextTheme text = Theme.of(context).textTheme;
+    final controller = AvatarModeController.device;
     return _section(
       context,
       palette,
       title: '形象模型（各端本地）',
       children: <Widget>[
         Text(
-          '以各终端本地上传的模型为准：手机端与电脑端可以使用不同模型；上传即用，不校验授权（个人使用）。',
+          '以各终端本地上传的模型为准：手机端与电脑端可以使用不同模型。'
+          '应用与服务器不校验模型授权，风险由上传者承担。',
           style: text.bodyMedium?.copyWith(color: palette.text2),
         ),
+        const SizedBox(height: JySpace.md),
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => SegmentedButton<AvatarMode>(
+            key: const Key('avatar-mode'),
+            segments: const [
+              ButtonSegment<AvatarMode>(
+                value: AvatarMode.vrm,
+                label: Text('VRM（默认）'),
+              ),
+              ButtonSegment<AvatarMode>(
+                value: AvatarMode.live2d,
+                label: Text('Live2D'),
+              ),
+            ],
+            selected: {controller.mode},
+            onSelectionChanged: widget.model.authenticated &&
+                    !widget.model.busy &&
+                    !widget.model.appLockEnabled
+                ? (selection) {
+                    controller.setMode(selection.first);
+                    widget.onAvatarEnabled?.call();
+                  }
+                : null,
+          ),
+        ),
+        const SizedBox(height: JySpace.sm),
+        Text(
+          '聊天页按此选择显示 VRM 或 Live2D；缺模型或缺映射时回退默认 VRM。',
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
         const SizedBox(height: JySpace.lg),
+        VrmImportPanel(
+          enabled:
+              widget.model.authenticated &&
+              !widget.model.busy &&
+              !widget.model.appLockEnabled,
+          onAvatarEnabled: widget.onAvatarEnabled,
+          onAvatarReference: _writeAvatarReference,
+        ),
+        const Divider(height: JySpace.x5),
         Live2DImportPanel(
           key: ValueKey((
             'live2d',
@@ -444,6 +488,7 @@ class _WorldScreenState extends State<WorldScreen> {
               !widget.model.appLockEnabled,
           open: widget.openLive2D ?? openLocalLive2DZip,
           onAvatarEnabled: widget.onAvatarEnabled,
+          onAvatarReference: _writeAvatarReference,
         ),
         if (widget.model.appLockEnabled) ...<Widget>[
           const SizedBox(height: JySpace.sm),
@@ -454,6 +499,12 @@ class _WorldScreenState extends State<WorldScreen> {
         ],
       ],
     );
+  }
+
+  /// Mirrors the enabled avatar to the host as a reference only: kind and
+  /// modelId, never model bytes. The device store stays the rendering authority.
+  Future<void> _writeAvatarReference(String kind, String modelId) async {
+    await widget.model.syncAvatarReference(kind: kind, modelId: modelId);
   }
 
   Widget _villaSection(BuildContext context, JyPalette palette) {

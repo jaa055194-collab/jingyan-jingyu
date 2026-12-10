@@ -33,7 +33,25 @@ private const val REQUEST_RECORD_AUDIO = 1203
         // permission result.
         private const val REQUEST_VOICE_RECORD = 1301
         private const val PICK_LIVE2D_ZIP_REQUEST = 1401
+        private const val PICK_VRM_REQUEST = 1402
         private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
+        private const val MAX_VRM_BYTES = 128L * 1024 * 1024
+        // The Live2D archive picker accepts ZIP and RAR; the extractor decides by content, never
+        // by the provider's MIME type or the file name.
+        private val LIVE2D_ARCHIVE_MIME_TYPES = arrayOf(
+            "application/zip",
+            "application/x-zip-compressed",
+            "application/vnd.rar",
+            "application/x-rar-compressed",
+            "application/x-rar",
+        )
+        private val VRM_MIME_TYPES = arrayOf(
+            "model/gltf-binary",
+            "model/gltf+json",
+            "application/octet-stream",
+            "application/x-vrm",
+            "application/x-vrm-model",
+        )
         // Destination type for the explicit local file save. Backups stay JSON;
         // the creative share image overrides it with image/png.
         private const val DEFAULT_SAVE_MIME = "application/json"
@@ -74,6 +92,9 @@ private const val REQUEST_RECORD_AUDIO = 1203
     private var biometricCancellation: CancellationSignal? = null
     private var live2dZipResult: MethodChannel.Result? = null
     private var live2dZipWorker: Thread? = null
+    private var vrmPickResult: MethodChannel.Result? = null
+    private var vrmPickWorker: Thread? = null
+    private var rarExtractWorker: Thread? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var voiceActivityResumed = false
     private val voiceRecorder by lazy { VoiceRecorder() }
@@ -88,6 +109,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(Live2DViewPlugin())
+        flutterEngine.plugins.add(VrmViewPlugin())
         flutterEngine.plugins.add(PluginWebViewPlugin())
         flutterEngine.plugins.add(SplashVideoPlugin())
         pinStore = PinStore(this)
@@ -121,6 +143,8 @@ private const val REQUEST_RECORD_AUDIO = 1203
                     "installApk" -> result.success(appUpdateInstaller.install(call.argument<String>("path") ?: ""))
                     "getLive2DPreviewDirectory" -> result.success(Live2DZipCache.previewDirectory(cacheDir).absolutePath)
                     "pickLive2DZip" -> pickLive2DZip(result)
+                    "pickVrmFile" -> pickVrmFile(result)
+                    "extractLive2DRar" -> extractLive2DRar(call, result)
                     "readPrivateAiVault", "writePrivateAiVault", "removePrivateAiVault" ->
                         handlePrivateAiVault(call, result)
                     "playVoiceMessage" -> {
@@ -405,6 +429,10 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
             finishLive2DZipPick(resultCode, data)
             return
         }
+        if (requestCode == PICK_VRM_REQUEST) {
+            finishVrmPick(resultCode, data)
+            return
+        }
         if (requestCode == REQUEST_SAVE_BACKUP) {
             finishSaveBackup(resultCode, data)
             return
@@ -609,6 +637,13 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         live2dZipWorker?.interrupt()
         live2dZipWorker = null
         pendingZip?.success(null)
+        val pendingVrm = vrmPickResult
+        vrmPickResult = null
+        vrmPickWorker?.interrupt()
+        vrmPickWorker = null
+        pendingVrm?.success(null)
+        rarExtractWorker?.interrupt()
+        rarExtractWorker = null
         voiceActivityResumed = false
         voicePlayback.setForeground(false)
         voiceRecorder.cancel()
@@ -641,7 +676,7 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed"))
+                putExtra(Intent.EXTRA_MIME_TYPES, LIVE2D_ARCHIVE_MIME_TYPES)
             }, PICK_LIVE2D_ZIP_REQUEST)
         } catch (_: Exception) {
             live2dZipResult = null
@@ -695,7 +730,12 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         }
     }
 
-    private fun completeLive2DZipPick(pending: MethodChannel.Result, file: File?, tooLarge: Boolean, name: String?) {
+    private fun completeLive2DZipPick(
+        pending: MethodChannel.Result,
+        file: File?,
+        tooLarge: Boolean,
+        name: String?,
+    ) {
         if (live2dZipResult !== pending) {
             // onDestroy already cancelled the call; ownership never passed to Dart.
             file?.delete()
@@ -704,14 +744,184 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         live2dZipResult = null
         live2dZipWorker = null
         when {
-            file != null -> pending.success(mapOf("path" to file.absolutePath, "temporary" to true, "name" to name))
-            tooLarge -> pending.error("live2d_zip_too_large", "ZIP exceeds the 160 MiB limit", null)
+            file != null -> pending.success(
+                mapOf(
+                    "path" to file.absolutePath,
+                    "temporary" to true,
+                    "name" to name,
+                    // By content only: a provider's MIME type and the file name are untrusted.
+                    "format" to if (RarExtractor.isRar(file)) "rar" else "zip",
+                ),
+            )
+            tooLarge -> pending.error("live2d_zip_too_large", "Archive exceeds the 160 MiB limit", null)
             else -> live2dZipPickFailed(pending)
         }
     }
 
     private fun live2dZipPickFailed(result: MethodChannel.Result) {
-        result.error("live2d_zip_pick_failed", "Could not open the selected ZIP", null)
+        result.error("live2d_zip_pick_failed", "Could not open the selected archive", null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickVrmFile(result: MethodChannel.Result) {
+        if (vrmPickResult != null) {
+            result.error("vrm_pick_busy", "A VRM selection is already in progress", null)
+            return
+        }
+        vrmPickResult = result
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, VRM_MIME_TYPES)
+            }, PICK_VRM_REQUEST)
+        } catch (_: Exception) {
+            vrmPickResult = null
+            result.error("vrm_pick_failed", "Could not open the file picker", null)
+        }
+    }
+
+    private fun finishVrmPick(resultCode: Int, data: Intent?) {
+        val pending = vrmPickResult ?: return
+        if (vrmPickWorker != null) return
+        if (resultCode != Activity.RESULT_OK) {
+            vrmPickResult = null
+            pending.success(null)
+            return
+        }
+        try {
+            val uri = data?.data
+            if (uri == null || uri.scheme != "content") {
+                vrmPickResult = null
+                pending.error("vrm_pick_failed", "The selected file is unavailable", null)
+                return
+            }
+            val resolver = applicationContext.contentResolver
+            vrmPickWorker = Thread({
+                var file: File? = null
+                var tooLarge = false
+                val name: String? = try {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                } catch (_: Exception) {
+                    null
+                }
+                try {
+                    file = PickedFileCache.copy(cacheDir, "vrm-import-", ".vrm", MAX_VRM_BYTES) {
+                        resolver.openInputStream(uri) ?: throw IOException()
+                    }
+                } catch (_: PickedFileTooLargeException) {
+                    tooLarge = true
+                } catch (_: Exception) {
+                    // A provider's message can contain a URI or path; never forward it.
+                }
+                if (!mainHandler.post { completeVrmPick(pending, file, tooLarge, name) }) {
+                    file?.delete()
+                }
+            }, "jingyu-vrm-pick").also { it.start() }
+        } catch (_: Exception) {
+            vrmPickResult = null
+            pending.error("vrm_pick_failed", "Could not open the selected file", null)
+        }
+    }
+
+    private fun completeVrmPick(
+        pending: MethodChannel.Result,
+        file: File?,
+        tooLarge: Boolean,
+        name: String?,
+    ) {
+        if (vrmPickResult !== pending) {
+            file?.delete()
+            return
+        }
+        vrmPickResult = null
+        vrmPickWorker = null
+        when {
+            file != null -> pending.success(
+                mapOf("path" to file.absolutePath, "temporary" to true, "name" to name),
+            )
+            tooLarge -> pending.error("vrm_too_large", "VRM exceeds the 128 MiB limit", null)
+            else -> pending.error("vrm_pick_failed", "Could not read the selected VRM", null)
+        }
+    }
+
+    /**
+     * Unpacks a picked Live2D RAR into a ZIP next to it, entirely on this device. The caller keeps
+     * the promise that no model bytes leave the device: this method has no network path.
+     */
+    private fun extractLive2DRar(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        if (path == null) {
+            result.error("invalid_arguments", "rar path is required", null)
+            return
+        }
+        if (rarExtractWorker != null) {
+            result.error("rar_busy", "A RAR extraction is already in progress", null)
+            return
+        }
+        val importDir = try {
+            PickedFileCache.directory(cacheDir)
+        } catch (_: Exception) {
+            result.error("rar_failed", "The import cache is unavailable", null)
+            return
+        }
+        val source = try {
+            File(path).canonicalFile
+        } catch (_: IOException) {
+            result.error("rar_failed", "The picked file is unavailable", null)
+            return
+        }
+        // A picked archive lives either in the import-pick cache (VRM flow) or in the Live2D
+        // preview cache (archive flow). Both are app-private and created by our own pickers.
+        val roots = listOfNotNull(
+            try {
+                importDir.canonicalFile
+            } catch (_: IOException) {
+                null
+            },
+            try {
+                File(cacheDir, "live2d-preview").canonicalFile
+            } catch (_: IOException) {
+                null
+            },
+        )
+        val accepted = roots.any { root ->
+            val prefix = root.path.trimEnd(File.separatorChar) + File.separatorChar
+            source.path.startsWith(prefix)
+        }
+        if (!accepted || !source.isFile) {
+            result.error("rar_failed", "The picked file is not in the import cache", null)
+            return
+        }
+        val zip = File(importDir, "rar-${UUID.randomUUID()}.zip")
+        rarExtractWorker = Thread({
+            val outcome = try {
+                RarExtractor.extract(source, zip)
+            } catch (_: Exception) {
+                RarExtractor.Result.Failed("rar_failed")
+            }
+            val posted = mainHandler.post {
+                rarExtractWorker = null
+                when (outcome) {
+                    is RarExtractor.Result.Ok -> result.success(
+                        mapOf(
+                            "path" to outcome.zipFile.absolutePath,
+                            "entries" to outcome.entries,
+                            "bytes" to outcome.bytes,
+                        ),
+                    )
+                    is RarExtractor.Result.Failed -> {
+                        zip.delete()
+                        result.error(outcome.code, "The RAR package was refused", null)
+                    }
+                }
+            }
+            if (!posted) {
+                zip.delete()
+                source.delete()
+            }
+        }, "jingyu-live2d-rar").also { it.start() }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

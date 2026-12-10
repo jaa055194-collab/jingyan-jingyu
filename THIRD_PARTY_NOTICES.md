@@ -165,3 +165,10 @@
 - **three.js** `0.180.0`：MIT，Copyright 2010-2025 three.js authors；来源 <https://github.com/mrdoob/three.js/tree/r180>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three.module.js` 与其 `GLTFLoader`/`BufferGeometryUtils`，仅由本地 VRM 兜底页面加载，不发网络请求。MIT 全文见同目录 `LICENSE-three.txt`。
 - **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。MIT 全文见同目录 `LICENSE-three-vrm.txt`。
 - **默认 VRM 合成资产**：`packages/jingyu_live2d_web/web/vrm/default.glb` 由仓库自造的 `tool/vrm-preview/synthetic-fixture.mjs` 生成，CC0-1.0 贡献；它是兜底占位，不是生产形象，也不含任何外部模型、照片、纹理或 SDK 资产。
+
+## Live2D RAR 解包（设备本机）
+
+- **junrar** `8.1.2`：UnRAR License（Alexander Roshal 及其许可条款，README 另注明“不得用于开发与 RAR/WinRAR 兼容的压缩器”）；来源 <https://github.com/junrar/junrar/tree/8.1.2>，Maven Central `com.github.junrar:junrar:8.1.2`（JAR 247,983 字节）。
+- 用途：仅在 Android 设备本机**只读**解包单卷、未加密、非固实的 RAR4/RAR5（`apps/client_flutter/android/.../RarExtractor.kt`），随后把解出的条目重打包为 ZIP，交给既有的 Live2D 包结构校验；不写 RAR、不上传、不分发模型字节。
+- 传递依赖：`org.slf4j:slf4j-api:2.0.17`（MIT）；应用未提供日志后端，junrar 只会在 logcat 打印一行“no providers were found”。
+- 许可证全文随应用分发：`apps/client_flutter/android/app/src/main/assets/licenses/junrar.txt`（安装包内为 `assets/licenses/junrar.txt`）。

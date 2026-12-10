@@ -27,6 +27,7 @@ Future<Live2DImportSession?> openLocalLive2DZip({
   final native = platform ?? NativePlatform();
   Live2DPreviewStage? stage;
   File? temporaryZip;
+  File? rarZip;
   try {
     final cache = await native.invoke<String>('getLive2DPreviewDirectory');
     if (cache == null || cache.isEmpty) {
@@ -54,11 +55,21 @@ Future<Live2DImportSession?> openLocalLive2DZip({
       }
       temporaryZip = file;
     }
-    final (staged, groups) = await _prepareAndStage(file.path, parent.path);
+    final (staged, groups) = await _prepareArchive(
+      native,
+      file.path,
+      selected['format'],
+      parent.path,
+      (zip) => rarZip = zip,
+    );
     stage = staged;
     if (temporaryZip != null) {
       await temporaryZip.delete();
       temporaryZip = null;
+    }
+    if (rarZip != null) {
+      await rarZip!.delete();
+      rarZip = null;
     }
     final pickedName = selected['name'];
     return Live2DImportSession(
@@ -80,16 +91,67 @@ Future<Live2DImportSession?> openLocalLive2DZip({
     throw Live2DImportFailure(_formatFailureMessage(error.message));
   } finally {
     final input = temporaryZip;
+    final extracted = rarZip;
     try {
       if (input != null) {
         await _tryCleanup(() async => input.delete());
         if (stage != null) await _tryCleanup(stage.dispose);
+      }
+      if (extracted != null) {
+        await _tryCleanup(() async => extracted.delete());
       }
     } finally {
       _importInProgress = false;
     }
   }
 }
+
+/// Prepares a ZIP directly, or unpacks a RAR on this device first.
+///
+/// The native extractor enforces the RAR rules (single volume, unencrypted,
+/// non-solid, strict entry allowlist, streaming byte caps); the resulting ZIP
+/// then goes through exactly the same structure validation as a picked ZIP.
+Future<(Live2DPreviewStage, List<Live2DModelGroup>)> _prepareArchive(
+  NativePlatform native,
+  String path,
+  Object? format,
+  String directory,
+  void Function(File) onZip,
+) async {
+  if (format != 'rar') return await _prepareAndStage(path, directory);
+  try {
+    final extracted = await native.invoke<Map<Object?, Object?>>(
+      'extractLive2DRar',
+      <String, Object?>{'path': path},
+    );
+    final zipPath = extracted?['path'];
+    if (zipPath is! String || zipPath.isEmpty) {
+      throw const Live2DImportFailure('无法解包此 RAR。');
+    }
+    final zip = File(zipPath).absolute;
+    onZip(zip);
+    return await _prepareAndStage(zip.path, directory);
+  } on PlatformException catch (error) {
+    throw Live2DImportFailure(_rarFailureText(error.code));
+  }
+}
+
+String _rarFailureText(String code) => switch (code) {
+  'rar_encrypted' => '暂不支持加密的 RAR；请先解密后重新打包。',
+  'rar_multi_volume' => '暂不支持多卷 RAR；请合并为单卷后再导入。',
+  'rar_solid' => '暂不支持固实（solid）RAR；请用非固实方式重新打包。',
+  'rar_unsafe_entry' => 'RAR 里有不安全的路径，已拒绝导入。',
+  'rar_disallowed_entry' => 'RAR 里有不允许的文件类型（脚本/可执行文件等），已拒绝导入。',
+  'rar_too_large' => 'RAR 包不能超过 160 MiB。',
+  'rar_entry_too_large' => 'RAR 里有超过单文件上限的条目。',
+  'rar_total_too_large' => 'RAR 解压后的总量超过上限。',
+  'rar_too_many_entries' => 'RAR 里的文件条目过多。',
+  'rar_compression_ratio' => 'RAR 的压缩比异常，疑似压缩炸弹，已拒绝导入。',
+  'rar_not_rar' => '这不是有效的 RAR 文件。',
+  'rar_empty' => 'RAR 里没有可导入的文件。',
+  'rar_busy' => '已有 RAR 正在解包，请稍后重试。',
+  _ => '无法解包此 RAR（文件损坏或不受支持）。',
+};
 
 /// A preflight rejection names its issue code, and a missingModel3 diagnosis
 /// says whether the entries look like a foreign format (MMD) or a Live2D

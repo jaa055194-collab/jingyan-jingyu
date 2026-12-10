@@ -1,5 +1,6 @@
 // Widget tests for Live2DAvatarCard against the fake native view in
 // live2d_native_fake.dart and the in-memory store in live2d_fake_store.dart.
+import 'package:client_flutter/features/world/avatar_mode.dart';
 import 'package:client_flutter/features/world/live2d_avatar_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,9 +30,12 @@ Future<FakeLive2DPlatformViews> _pumpCard(
   double? maxHeight,
   VoidCallback? onOpenWorld,
   bool vrmFallback = false,
+  AvatarMode mode = AvatarMode.live2d,
 }) async {
   final platformViews = FakeLive2DPlatformViews();
   addTearDown(platformViews.dispose);
+  final controller = AvatarModeController();
+  await controller.setMode(mode);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -44,6 +48,9 @@ Future<FakeLive2DPlatformViews> _pumpCard(
               maxHeight: maxHeight,
               onOpenWorld: onOpenWorld,
               vrmFallback: vrmFallback,
+              modeController: controller,
+              openVrmStore: () async => throw UnsupportedError('no VRM store'),
+              vrmViewBuilder: (path, onCreated) => const SizedBox.expand(),
             ),
           ),
         ),
