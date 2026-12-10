@@ -573,6 +573,21 @@ abstract final class Routes {
   /// v1.6 当前空间的门状态列表（owner 或有效 indoor 访客）；不存在的状态按 closed。
   static const String worldSpaceDoors = '$prefix/world/spaces/{spaceId}/doors';
 
+  /// v2.1 多人实时动作（§5.6）：幂等离散动作上行。
+  ///
+  /// body `{commandId, kind, spaceId?, targetId?, cellId?}`；`kind` 取
+  /// `wave/sit/stand/door.open/door.close/knock/enter/room`。宿主按 commandId
+  /// 去重 + 速率闸 + 权限校验后落 motion/门状态/室内层级，并广播 world 事件。
+  /// 旧客户端不调用该路由，行为不变。
+  static const String worldActions = '$prefix/world/actions';
+
+  /// v2.1 world 推送订阅（§5.6）：登记本连接关注的空间/cell。
+  ///
+  /// body `{spaceIds:[...], cellId?}`（≤13 个空间）；空数组取消订阅。宿主据此
+  /// 经既有 StreamHub 连接按可见性扇出 `world.snapshot`/`world.event`；不订阅
+  /// 的旧客户端不会收到任何 world 帧。
+  static const String worldWatch = '$prefix/world/watch';
+
   // ---------------------------------------------------------------------------
   // M12 lifecycle（本切片追加；只新增常量，不改既有路径）
   // ---------------------------------------------------------------------------

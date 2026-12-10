@@ -17,6 +17,7 @@ import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 import 'reception.dart';
+import 'sync.dart';
 import 'walk.dart';
 
 /// 世界模块。`name = 'world'`；依赖 social 提供的好友/拉黑判定。
@@ -28,6 +29,7 @@ class WorldModule extends HostModule {
     WorldJourneyService? journeys,
     WalkAuthorityService? walks,
     DoorRegistry? doors,
+    WorldSyncService? sync,
     ReceptionSettingsStore? reception,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
@@ -42,6 +44,7 @@ class WorldModule extends HostModule {
       layouts: _layouts,
       clock: clock,
     );
+    _sync = sync ?? WorldSyncService(presence: _presence, clock: clock);
   }
 
   final SpaceLayoutStore _layouts;
@@ -51,6 +54,7 @@ class WorldModule extends HostModule {
   final ReceptionSettingsStore _reception;
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
+  late final WorldSyncService _sync;
   Timer? _journeyTimer;
   Future<void>? _journeyTick;
 
@@ -71,6 +75,7 @@ class WorldModule extends HostModule {
     services.provide<WorldJourneyService>(_journeys, owner: name);
     services.provide<WalkAuthorityService>(_walks, owner: name);
     services.provide<DoorRegistry>(_doors, owner: name);
+    services.provide<WorldSyncService>(_sync, owner: name);
     services.provide<ReceptionSettingsStore>(_reception, owner: name);
   }
 
@@ -84,10 +89,11 @@ class WorldModule extends HostModule {
     });
   }
 
-  /// 一个 250ms tick 同时推进行程与行走意图（单飞，避免两个权威打架）。
+  /// 一个 250ms tick 同时推进行程、行走意图与 world 推送扇出（单飞）。
   Future<void> _tick() async {
     await _journeys.tick();
     await _walks.tick();
+    await _sync.tick();
   }
 
   @override
@@ -109,6 +115,8 @@ class WorldModule extends HostModule {
     router.post(Routes.worldSpaceEnter, _enterHome);
     router.get(Routes.worldSpaceDoors, _listDoors);
     router.post(Routes.worldSpaceDoor, _interactDoor);
+    router.post(Routes.worldActions, _action);
+    router.post(Routes.worldWatch, _watch);
     router.post(Routes.worldJourneys, _createJourney);
     router.get(Routes.worldJourneyCurrent, _currentJourney);
     router.post(Routes.worldVisits, _createVisit);
@@ -499,6 +507,79 @@ class WorldModule extends HostModule {
       ),
     );
     return HostResponse.fromResult(result, (snapshot) => snapshot.toJson());
+  }
+
+  /// v2.1 §5.6 多人实时动作：幂等离散动作（招手/坐/立/开关门/敲门/进房）。
+  ///
+  /// 身份取自已认证 principal；commandId 去重 + 速率闸 + 权限校验在服务内完成。
+  Future<HostResponse> _action(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {
+      'commandId',
+      'kind',
+      'spaceId',
+      'targetId',
+      'cellId',
+    }).isNotEmpty) {
+      return _bad();
+    }
+    final commandId = json['commandId'];
+    final kind = json['kind'];
+    final spaceId = json['spaceId'];
+    final targetId = json['targetId'];
+    final cellId = json['cellId'];
+    if (commandId is! String ||
+        kind is! String ||
+        (spaceId != null && spaceId is! String) ||
+        (targetId != null && targetId is! String) ||
+        (cellId != null && cellId is! String)) {
+      return _bad();
+    }
+    final result = await _sync.applyAction(
+      accountId: principal.accountId,
+      deviceId: principal.deviceId,
+      commandId: commandId,
+      kind: kind,
+      spaceId: spaceId as String?,
+      targetId: targetId as String?,
+      cellId: cellId as String?,
+    );
+    return HostResponse.fromResult(result, (r) => r.toJson());
+  }
+
+  /// v2.1 §5.6 world 推送订阅：登记本连接关注的空间（≤13）；空数组取消订阅。
+  ///
+  /// `cellId` 为预留可选字段（本切片按空间订阅 + 可见性裁剪居民）。
+  Future<HostResponse> _watch(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {'spaceIds', 'cellId'}).isNotEmpty) {
+      return _bad();
+    }
+    final spaceIdsRaw = json['spaceIds'];
+    if (spaceIdsRaw is! List) return _bad();
+    final spaceIds = <String>[];
+    for (final item in spaceIdsRaw) {
+      if (item is! String) return _bad();
+      spaceIds.add(item);
+    }
+    final result = await _sync.setWatch(
+      accountId: principal.accountId,
+      deviceId: principal.deviceId,
+      spaceIds: spaceIds,
+    );
+    return HostResponse.fromResult(result, (_) => {'watched': spaceIds.length});
   }
 
   // ---- journeys -------------------------------------------------------------

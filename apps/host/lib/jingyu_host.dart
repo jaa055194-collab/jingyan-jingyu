@@ -25,6 +25,7 @@ import 'src/config.dart';
 import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
 import 'src/stream/stream_hub.dart';
+import 'src/world/sync.dart';
 import 'src/system/system_module.dart';
 import 'src/voice/doubao_voice_config.dart';
 import 'src/voice/voice_rooms.dart';
@@ -379,6 +380,12 @@ Future<Host> buildHost({
   // The observer/composition slot starts forwarding previews and canonical AI
   // rows only once the hub above exists.
   publisherSlot.delegate = streams;
+  // v2.1 §5.6：把 world 同步服务接到既有事件流连接（不新开第二条网络）。
+  // 缺席（旧装配/测试替身）时不推送 world 帧，HTTP 轮询降级路径仍可用。
+  final worldSync = registry.services.maybeGet<WorldSyncService>();
+  if (worldSync != null) {
+    streams.attachWorldSync(worldSync);
+  }
   return Host._(
     registry,
     pipeline,

@@ -30,7 +30,18 @@ enum FrameType {
   ///
   /// 仅追加的帧类型：`protocolVersion` 不变；不认识它的旧客户端解析失败后
   /// 按"未知帧"忽略即可。
-  aiReplyDelta('ai.reply.delta');
+  aiReplyDelta('ai.reply.delta'),
+
+  /// 世界状态快照（宿主 → 客户端，v2.1 §5.6 多人实时动作同步）。
+  ///
+  /// 仅追加帧类型：`protocolVersion` 不变；不订阅 world 的旧客户端不会收到，
+  /// 收到也不认识它的旧客户端按"未知帧"忽略。每空间单调 `seq`、latest-wins。
+  worldSnapshot('world.snapshot'),
+
+  /// 世界离散事件（宿主 → 客户端，v2.1 §5.6）。
+  ///
+  /// 仅追加帧类型。事件是即时表现提示，权威状态以快照收敛；`eventId` 去重。
+  worldEvent('world.event');
 
   const FrameType(this.wire);
 
@@ -400,6 +411,105 @@ class AiReplyDeltaFrame extends Frame {
         'delta': delta,
         'done': done,
         if (errorCode != null) 'errorCode': errorCode,
+      };
+}
+
+/// `world.snapshot` 单帧居民数上限（与桥接 presence 的 32 一致）。
+const int maxWorldResidentsPerSnapshot = 32;
+
+/// `world.event` 的 `reason` 固定原因码长度上限（UTF-16 码元）。
+const int maxWorldEventReasonLength = 64;
+
+/// 世界状态快照（宿主 → 客户端，v2.1 §5.6 多人实时动作同步）。
+///
+/// 语义：
+/// * 每空间单调 `seq`，客户端 latest-wins；`epoch` 变化（宿主重启）整场景重置；
+/// * `full=true` 为全量快照：不在 `residents` 里的居民从场景移除；
+/// * `residents/doors/visits` 为领域对象数组，由客户端严格解析（与 `sync.chunk`
+///   的 `messages` 同口径：信封层只校验数组结构，字段语义在消费端校验）；
+/// * `tServer` 为服务端 UTC 毫秒，仅用于对账/日志，插值仍用客户端接收时刻。
+class WorldSnapshotFrame extends Frame {
+  const WorldSnapshotFrame({
+    required super.id,
+    required super.at,
+    required this.spaceId,
+    required this.epoch,
+    required this.seq,
+    required this.tServer,
+    required this.residents,
+    this.full = true,
+    this.doors = const <Map<String, Object?>>[],
+    this.visits = const <Map<String, Object?>>[],
+  });
+
+  final String spaceId;
+  final String epoch;
+  final int seq;
+  final int tServer;
+  final bool full;
+  final List<Map<String, Object?>> residents;
+  final List<Map<String, Object?>> doors;
+  final List<Map<String, Object?>> visits;
+
+  @override
+  FrameType get type => FrameType.worldSnapshot;
+
+  @override
+  Map<String, Object?> payload() => {
+        'spaceId': spaceId,
+        'epoch': epoch,
+        'seq': seq,
+        'tServer': tServer,
+        'full': full,
+        'residents': residents,
+        'doors': doors,
+        'visits': visits,
+      };
+}
+
+/// 世界离散事件（宿主 → 客户端，v2.1 §5.6）。
+///
+/// `kind` 取固定枚举（`visit.*`/`door.*`/`action`）；`eventId` 全局唯一供去重；
+/// `reason` 只放固定原因码，绝不带正文/路径/token。事件是表现提示，状态以快照收敛。
+class WorldEventFrame extends Frame {
+  const WorldEventFrame({
+    required super.id,
+    required super.at,
+    required this.spaceId,
+    required this.seq,
+    required this.eventId,
+    required this.kind,
+    required this.actorId,
+    this.targetId,
+    this.visitId,
+    this.doorId,
+    this.reason,
+  });
+
+  final String spaceId;
+  final int seq;
+  final String eventId;
+  final String kind;
+  final String actorId;
+  final String? targetId;
+  final String? visitId;
+  final String? doorId;
+  final String? reason;
+
+  @override
+  FrameType get type => FrameType.worldEvent;
+
+  @override
+  Map<String, Object?> payload() => {
+        'spaceId': spaceId,
+        'seq': seq,
+        'eventId': eventId,
+        'kind': kind,
+        'actorId': actorId,
+        if (targetId != null) 'targetId': targetId,
+        if (visitId != null) 'visitId': visitId,
+        if (doorId != null) 'doorId': doorId,
+        if (reason != null) 'reason': reason,
       };
 }
 
