@@ -164,9 +164,9 @@ describe('vrm-model.js: page status payloads', () => {
   });
 });
 
-describe('protocol.js v1.5 wiring', () => {
-  test('hello advertises the vrm cap and the three-vrm version; protocol is 1.5', () => {
-    assert.equal(P.PROTOCOL_VERSION, '1.5');
+describe('protocol.js VRM wiring (v1.5+, protocol is now v1.6)', () => {
+  test('hello advertises the vrm cap and the three-vrm version; major stays 1', () => {
+    assert.match(P.PROTOCOL_VERSION, /^1\.[5-9]$/);
     assert.ok(P.CAPS.includes('vrm'));
     assert.ok(P.PAGE_TYPES.includes('vrm'));
     assert.ok(P.HOST_TYPES.includes('vrm-model'));
@@ -197,7 +197,7 @@ describe('protocol.js v1.5 wiring', () => {
 
   test('the VRM page -> host status message is listed with the page types and has a valid example', () => {
     const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
-    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.5'));
+    assert.match(spec, /# jingyu_street3d_web 桥接协议 v1\.[5-9]/);
     const s4 = spec.split(/^## /m).find((part) => part.startsWith('4.'));
     assert.ok(s4.includes('`vrm`'));
     const s5 = spec.split(/^## /m).find((part) => part.startsWith('5.'));

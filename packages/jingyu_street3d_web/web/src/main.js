@@ -15,8 +15,8 @@ import { configureLabels } from './label.js';
 import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
 import { correctPlayer, createPlayer, stepPlayer } from './player.js';
 import {
-  PROTOCOL_VERSION, cameraPayload, helloPayload, inputPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
-  validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
+  PROTOCOL_VERSION, cameraPayload, doorInteractPayload, enterHomePayload, helloPayload, inputPayload, readyPayload, roomChangePayload, statsPayload, summarizeErrors, tapPayload,
+  validateDoorState, validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
 } from './protocol.js';
 import { createStage } from './stage.js';
 import { adaptRenderScale } from './quality.js';
@@ -24,6 +24,10 @@ import { buildStreet } from './street.js';
 import { buildVilla } from './villa.js';
 import { VrmRuntime } from './vrm.js';
 import { defaultVrmConfig } from './vrm-model.js';
+import { buildInterior } from './interior-build.js';
+import {
+  createDoorStates, interiorWorld, isDoorOpen, loadedCells, passageDoor, roomAt, setDoorTarget, spawnInside, stepDoors, toggleDoor, validateManifest,
+} from './interior.js';
 
 const FRAME_MIN_MS = 1000 / 30;
 const TAP_SLOP_PX = 10;
@@ -94,6 +98,15 @@ const frustum = new THREE.Frustum();
 const projection = new THREE.Matrix4();
 const viewSphere = new THREE.Sphere();
 
+// Interior cells + doors (PROTOCOL.md v1.6). The manifest is bundled; real per-room GLB meshes are
+// a follow-up asset ticket and can replace the procedural cell groups without protocol changes.
+const INTERIOR_MANIFEST_URL = new URL('../assets/interior/manifest.json', import.meta.url).href;
+let interiorManifest = null;
+let interior = null;
+let doorStates = null;
+let interiorPlayer = null;
+let currentCell = null;
+
 function errorText(e) {
   return e && typeof e.message === 'string' ? e.message : String(e);
 }
@@ -159,7 +172,36 @@ function boot() {
     return;
   }
   startVrm(config.vrm);
+  loadInteriorManifest();
   bridge.send('hello', helloPayload({ webgl: stage.webgl }));
+}
+
+// The bundled interior manifest is optional: without it the legacy single-room home still works.
+function loadInteriorManifest() {
+  fetch(INTERIOR_MANIFEST_URL, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((raw) => {
+      const v = validateManifest(raw);
+      if (v.manifest) {
+        interiorManifest = v.manifest;
+        // The host may open the home before the manifest resolves; upgrade the legacy room then.
+        if (sceneMode === 'home' && homeSnapshot && !interior) upgradeHomeToInterior();
+      } else if (raw) {
+        bridge?.error('bad_payload', `interior manifest: ${summarizeErrors(v.errors)}`);
+      }
+    })
+    .catch(() => { /* keep the legacy home interior */ });
+}
+
+// Replace the legacy single-room interior by the multi-cell one once the manifest is available.
+function upgradeHomeToInterior() {
+  for (const actor of homeActors.values()) actor.dispose();
+  homeActors.clear();
+  home?.dispose();
+  home = null;
+  enterInterior();
+  counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
+  frameHome({ redraw: true });
 }
 
 // ---- host messages ----
@@ -178,6 +220,7 @@ function handle(msg) {
   else if (msg.type === 'home-exit') onHomeExit();
   else if (msg.type === 'player') onPlayer(p, msg.id);
   else if (msg.type === 'vrm-model') onVrmModel(p, msg.id);
+  else if (msg.type === 'door-state') onDoorState(p, msg.id);
 }
 
 function reportErrors(errors, ref) {
@@ -510,11 +553,36 @@ function clearHome() {
   homeActors.clear();
   home?.dispose();
   home = null;
+  interior?.dispose();
+  interior = null;
+  doorStates = null;
+  interiorPlayer = null;
+  currentCell = null;
   homeSnapshot = null;
 }
 
+// Camera framing for one interior cell (or the legacy single room).
 function frameHome({ redraw = false } = {}) {
-  if (!home || !homeSnapshot) return;
+  if (!homeSnapshot) return;
+  if (interior && currentCell) {
+    const room = interiorManifest.rooms.find((r) => r.id === currentCell);
+    if (room) {
+      const cx = (room.minX + room.maxX) / 2;
+      const cz = (room.minZ + room.maxZ) / 2;
+      const span = Math.max(room.maxX - room.minX, room.maxZ - room.minZ);
+      rig.setBounds({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, { margin: 0, maxDistance: span * 2 });
+      stage.camera.fov = 60;
+      stage.camera.updateProjectionMatrix();
+      rig.jumpTo({ target: { x: cx, y: 1.1, z: cz }, radius: span * 0.95, az: Math.PI, elev: 0.5 }, { mode: 'home', spaceId: homeSnapshot.space.spaceId, quiet: true });
+      stage.fitShadow({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, 3.2);
+      stage.shadowsDirty();
+      if (redraw) flags.readyPending = true;
+      overviewButton.hidden = true;
+      requestRender();
+      return;
+    }
+  }
+  if (!home) return;
   rig.setBounds({ minX: -0.5, maxX: 0.5, minZ: 0.2, maxZ: 1.2 }, { margin: 0, maxDistance: 6 });
   const view = homeCameraView(lens());
   stage.camera.fov = view.fov;
@@ -535,17 +603,58 @@ function onHome(p, ref) {
   homeSnapshot = r.home;
   sceneMode = 'home';
   setStreetVisible(false);
-  home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
-  stage.scene.add(home.group);
-  addHomeActors();
+  if (interiorManifest) {
+    enterInterior();
+  } else {
+    home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
+    stage.scene.add(home.group);
+    addHomeActors();
+  }
   counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
   flags.laidOut = true;
   frameHome({ redraw: true });
 }
 
+// Multi-cell interior: build the procedural cells/doors, spawn the player just inside the entry
+// door and load the entry cell plus its neighbours.
+function enterInterior() {
+  doorStates = createDoorStates(interiorManifest);
+  interior = buildInterior(interiorManifest, doorStates, { theme: config.theme });
+  stage.scene.add(interior.group);
+  const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
+  const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
+  // ?cell=<id> (demo/evidence) starts in a given cell next to one of its hinged doors.
+  const requested = params.get('cell');
+  currentCell = interiorManifest.rooms.some((r) => r.id === requested) ? requested : defaultCell;
+  const startDoor = interiorManifest.doors.find((d) => d.openDeg !== null && d.connects.includes(currentCell) && !d.connects.includes('outside'))
+    ?? interiorManifest.doors.find((d) => d.connects.includes(currentCell));
+  const spawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
+  interior.setCells(loadedCells(interiorManifest, currentCell));
+  interiorPlayer = createPlayer(spawn.x, spawn.z);
+  if (playerActor) {
+    playerActor.group.visible = true;
+    playerActor.update({ x: spawn.x, y: 0, z: spawn.z, motion: 'idle' }, 0);
+  }
+  addHomeActors();
+  setControlsVisible(true);
+}
+
+// Switch the active cell (door passage or home-room); reload cells and reframe the camera.
+function setCell(roomId, { report = true } = {}) {
+  if (!interior || !interiorManifest.rooms.some((r) => r.id === roomId)) return false;
+  currentCell = roomId;
+  interior.setCells(loadedCells(interiorManifest, roomId));
+  if (report && bridge && !bridge.dead) bridge.send('room-change', roomChangePayload({ roomId }));
+  frameHome({ redraw: true });
+  return true;
+}
+
 // The own-home residents (self / own_ai) use the same VRM-or-chibi factory as the street.
 function addHomeActors() {
-  if (!home || !homeSnapshot) return;
+  if (!homeSnapshot) return;
+  const parent = interior ? interior.group : home?.group;
+  if (!parent) return;
+  const room = interiorManifest?.rooms.find((r) => r.id === currentCell);
   for (const resident of homeSnapshot.residents) {
     const actor = createResidentActor({
       id: resident.residentId,
@@ -553,23 +662,34 @@ function addHomeActors() {
       role: resident.role,
       label: resident.label ?? '',
     });
-    const position = {
-      x: Math.min(3, Math.max(-3, resident.x)),
-      y: 0,
-      z: Math.min(3, Math.max(-3, resident.z)),
-      motion: 'idle',
-    };
-    actor.group.position.set(position.x, 0, position.z);
+    let x = Math.min(3, Math.max(-3, resident.x));
+    let z = Math.min(3, Math.max(-3, resident.z));
+    if (room) {
+      x = Math.min(room.maxX - 0.6, Math.max(room.minX + 0.6, (room.minX + room.maxX) / 2 + resident.x * 0.3));
+      z = Math.min(room.maxZ - 0.6, Math.max(room.minZ + 0.6, (room.minZ + room.maxZ) / 2 + resident.z * 0.3));
+    }
+    const position = { x, y: 0, z, motion: 'idle' };
+    actor.group.position.set(x, 0, z);
     actor.group.userData.spaceId = resident.spaceId;
     actor.update(position, 0);
     homeActors.set(resident.residentId, actor);
-    home.group.add(actor.group);
+    parent.add(actor.group);
   }
 }
 
 function onHomeRoom(p, ref) {
   const r = validateHomeRoom(p);
-  if (!r.roomId || !home) {
+  if (!r.roomId) {
+    reportErrors(r.errors, ref);
+    return;
+  }
+  if (interior) {
+    if (!setCell(r.roomId, { report: false })) {
+      bridge.error('bad_payload', `home-room: room ${r.roomId} is not an interior cell`, { ref });
+    }
+    return;
+  }
+  if (!home) {
     reportErrors(r.errors, ref);
     return;
   }
@@ -587,6 +707,7 @@ function onHomeExit() {
   stage.camera.fov = 50;
   stage.camera.updateProjectionMatrix();
   setStreetVisible(true);
+  if (playerActor && player) playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
   updateLimits();
   fitShadow();
   stage.shadowsDirty();
@@ -594,6 +715,19 @@ function onHomeExit() {
   reframe(true);
   refreshResidents();
   syncButton();
+  requestRender();
+}
+
+// host -> page door-state: the host is authoritative (permission for friend doors lives there).
+function onDoorState(p, ref) {
+  const r = validateDoorState(p);
+  if (!r.door) {
+    reportErrors(r.errors, ref);
+    return;
+  }
+  reportErrors(r.errors, ref);
+  if (!doorStates) return;
+  setDoorTarget(doorStates, r.door.doorId, r.door.state === 'open');
   requestRender();
 }
 
@@ -772,6 +906,23 @@ function step(now) {
         bridge.send('input', inputPayload({ seq: inputSeq, moveX: move.x, moveZ: move.z, x: player.x, z: player.z }));
       }
     }
+  } else if (sceneMode === 'home' && interior && interiorPlayer) {
+    // Interior walking: collide with walls / furniture / closed doors of the loaded cells, and
+    // switch cell when the player passes through an open doorway.
+    const move = moveVector(stick, rig.view.az);
+    const world = interiorWorld(interiorManifest, doorStates, interior.cells);
+    const before = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    stepPlayer(interiorPlayer, move, dt, world);
+    const after = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    if (after && after !== before && after !== currentCell) {
+      const door = passageDoor(interiorManifest, doorStates, before, after);
+      if (door) setCell(after);
+    }
+    if (playerActor) {
+      if (playerActor.update({ x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion: interiorPlayer.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
+    }
+    if (interiorPlayer.moving) busy = true;
+    if (stepDoors(doorStates, dt)) { interior.applyDoorAngles(); busy = true; }
   }
   stage.setViewDistance(sceneMode === 'home' ? 18 : rig.view.radius);
   perf.calls = stage.render();
@@ -941,8 +1092,19 @@ function onPlayer(p, ref) {
   }
 }
 
-// The nearest thing the interact button can act on: a villa door or a resident within reach.
+// The nearest thing the interact button can act on: an interior door, a villa door or a resident.
 function nearestTarget() {
+  if (sceneMode === 'home' && interior && interiorPlayer) {
+    let best = null;
+    let bestD = INTERACT_RANGE;
+    for (const d of interiorManifest.doors) {
+      if (d.connects.includes('outside')) continue;
+      const s = d.axis === 'x' ? { x: d.hinge.x + d.width / 2, z: d.line } : { x: d.line, z: d.hinge.z + d.width / 2 };
+      const dist = Math.hypot(s.x - interiorPlayer.x, s.z - interiorPlayer.z);
+      if (dist < bestD) { bestD = dist; best = { kind: 'door', id: d.id }; }
+    }
+    return best;
+  }
   if (!player) return null;
   let best = null;
   let bestD = INTERACT_RANGE;
@@ -965,13 +1127,33 @@ function nearestTarget() {
   return best;
 }
 
-// Interact reports a tap on the nearest target; the host decides what a tap means.
+// Interact: interior doors toggle locally and report door-interact; the own villa's front door
+// requests entry (enter-home); other taps are reported for the host to interpret.
 function onInteract() {
-  if (!player || sceneMode !== 'street' || bridge.dead) return;
+  if (bridge.dead) return;
+  if (sceneMode === 'home' && interior && interiorPlayer) {
+    const t = nearestTarget();
+    if (!t || t.kind !== 'door') return;
+    const open = !isDoorOpen(doorStates, t.id);
+    toggleDoor(doorStates, t.id);
+    interior.applyDoorAngles();
+    bridge.send('door-interact', doorInteractPayload({ doorId: t.id, open }));
+    requestRender();
+    return;
+  }
+  if (!player || sceneMode !== 'street') return;
   const t = nearestTarget();
   if (!t) return;
-  if (t.kind === 'villa') bridge.send('tap', tapPayload('villa', t.id));
-  else bridge.send('tap', tapPayload('resident', t.id, actors.get(t.id).group.userData.spaceId));
+  if (t.kind === 'villa') {
+    const rec = villas.get(t.id);
+    if (rec?.space.relation === 'self') {
+      bridge.send('enter-home', enterHomePayload({ spaceId: t.id, doorId: 'entry' }));
+    } else {
+      bridge.send('tap', tapPayload('villa', t.id));
+    }
+  } else {
+    bridge.send('tap', tapPayload('resident', t.id, actors.get(t.id).group.userData.spaceId));
+  }
 }
 
 // ---- taps ----
@@ -1078,6 +1260,13 @@ globalThis.__street3d = {
   actors: () => [...actors.values()].map((actor) => ({ id: actor.id, visual: actor.visual ?? 'chibi', role: actor.role, pickHeight: actor.pickHeight ?? null })),
   counts: () => ({ ...counts }),
   scene: () => sceneMode,
+  interior: () => ({
+    manifest: !!interiorManifest,
+    cells: interior ? interior.cells : null,
+    currentCell,
+    doorsOpen: doorStates ? [...doorStates.values()].filter((s) => s.open >= 0.5).map((s) => s.id) : null,
+    player: interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z } : null,
+  }),
   camera: () => ({
     mode: rig?.mode, spaceId: rig?.spaceId,
     target: rig?.controls?.target?.toArray?.() ?? null,
