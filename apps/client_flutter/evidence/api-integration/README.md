@@ -26,7 +26,7 @@
 ## 版本
 
 - **before**：`5862d61`（main 基线，`Merge pull request #299 from jaa055194-collab/agent/media-connect-26b2fd22cac5`）。
-- **after**：分支 `agent/api-integration-4566f254159a` 的 head；最终 SHA 由 lead 在提交后填写。
+- **after**：分支 `agent/api-integration-4566f254159a`，head `dd3a14d`（与最终提交一致）。
 
 ## 采集命令（从 `apps/client_flutter` 目录运行）
 
