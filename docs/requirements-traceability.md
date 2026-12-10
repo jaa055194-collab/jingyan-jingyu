@@ -469,3 +469,19 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 | REQ-140 | v4.3 NFR-04 | 室内动作同步延迟目标 ≤1s（实测为准，记录 P95）；失败/超时降级不阻塞 30fps 主循环；目标值与实测值分开 | 用户已确认口径（2026-12-10） | 真机延迟/帧率记录 | 未实现 | 无 | **待实现** |
 
 > 本节不改变既有 AC 快照状态；实现与证据须在对应工单中登记。
+
+## E1 资产/许可/宿主版本/真机基线待办（2026-12-11，ticket `world-live2d-plan-8f9ce087ffe0`）
+
+来源：E1 非真机盘点（`docs/e1-asset-license-baseline.md`，调研员 vrm-dist）。盘点基线 main HEAD `a202b0a0`。**本节只登记缺口待办，非新需求，不升级任何 REQ/AC 状态；无设备，全部真机项为「未测」。** 许可/资产事实以 `THIRD_PARTY_NOTICES.md`、`packages/jingyu_street3d_web/CREDITS.md`、`build.gradle.kts` 与 `git ls-tree a202b0a0` 为准。
+
+| ID | 待办 | 类别 | 现状/证据 | 状态 | 落点/阻塞 |
+|---|---|---|---|---|---|
+| E1-T1 | 真实可再分发 CC0 VRM 资产选型/许可核验/入库登记 | 资产 | 仓库仅合成夹具 `default.glb`（8,860 B，CC0，非生产，`allowRedistribution=true`）；无真实生产 VRM（`git ls-tree` 仅 2 个 .glb） | 待办 | M5/E7 资产工单；阻塞 AC-25/26/36 真实模型验收 |
+| E1-T2 | 室内样板间 GLB 导出＋授权核验＋许可登记（或程序化室内占位声明） | 资产 | 室内为程序化低模，无 GLB（`street3d_web/CREDITS.md`）；外部 `D:\jingyu-blender\blend\sample_flat.blend` 存在 | 待办 | E3/M2（task-11）；阻塞 AC-23 室内 |
+| E1-T3 | junrar UnRAR「不得开发 RAR/WinRAR 兼容压缩器」声明发布前复核 | 许可 | junrar 8.1.2 UnRAR License 已登记（`THIRD_PARTY_NOTICES.md:171-174`＋随包 `assets/licenses/junrar.txt`）；notices 注明 README 含限制声明 | 待办 | 发布检查 |
+| E1-T4 | PurismCore 构建期 fetch＋SHA 校验＋LICENSE 随包验证 | 许可/构建 | PurismCore v1.1.0 MIT，git 忽略，`fetch_purismcore.ps1` pinned SHA `ee229d1b…`（`THIRD_PARTY_NOTICES.md:89-94`） | 待办（无构建/设备） | 构建机 |
+| E1-T5 | 现网部署宿主修订/迁移版本记录与核对 | 宿主版本 | main `e0235d5` world 迁移 **900–908**；#312（行走权威/室内隐私门禁/迁移 908/形象停用/批量 presence）**已合并**（merge `e0235d5`）；world 模块相对调研基线 9a263fa 已由 #312 变更；**现网实际运行版本仓库无记录** | 待确认 | 运维/部署；升级后核对 ≥908（含 #312） |
+| E1-T6 | 真机基线矩阵执行与证据登记（fps/draw calls/显存/DPR/温度/同步延迟/拜访/轮盘/RAR 真实包） | 真机 | 历史仅「WebView 首帧 PASS」（HUAWEI S11）；30fps/寻路/拜访/门锁/同屏均未测；仓库无 3D 截图证据 | 待办（无设备） | 真机阶段 M0；阻塞 AC-22/23/25/26/37、REQ-140 |
+| E1-T7 | Blender 样板间素材（Poly Haven CC0 等）进仓库/APK 授权确认 | 许可 | 外部工程存在；feiyu 模板 CC BY-NC-SA 素材/da-feiyu.glb 已排除（`CREDITS.md`） | 待确认 | E3/M2 |
+
+> 许可登记核对结论：junrar/slf4j/three-vrm/three(r160/r180)/PurismCore/feiyu/default.glb/Live2D 行为改编/CubismSpecs 均已在 `THIRD_PARTY_NOTICES.md`/`CREDITS.md` 登记；无 Cubism SDK/Core 随仓库分发（符合 NFR-12）。缺口为真实 CC0 VRM、室内 GLB、Blender 授权、构建期 fetch 验证与真机基线，均列待办，不升级状态。
