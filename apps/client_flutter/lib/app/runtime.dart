@@ -2807,11 +2807,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         },
       );
       await appLock.initialize();
-      final guest = await _prepareSnapshot(
-        await _openGuestSnapshot(),
-        null,
-        generation,
-      );
+      final guest = await _prepareGuestSnapshot(generation);
       if (!_current(generation)) return;
       _publishSnapshot(guest);
       final saved = _earlyLogoutRequested
@@ -2902,6 +2898,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     File('${_dataRoot.path}/guest.json'),
     blobKey: 'guest-snapshot',
   );
+
+  /// The guest snapshot only holds unauthenticated local state. If it is
+  /// unreadable, rebuild it instead of leaving the login form visible while
+  /// [connectHost] still rejects every attempt because controllers never
+  /// became ready. Account snapshots and the app lock are never reset here.
+  Future<_PreparedSnapshot> _prepareGuestSnapshot(int generation) async {
+    final storage = await _openGuestSnapshot();
+    try {
+      return await _prepareSnapshot(storage, null, generation);
+    } on FormatException {
+      await storage.write(const <String, Object?>{});
+      return await _prepareSnapshot(storage, null, generation);
+    }
+  }
 
   /// On Android the returned store is the Keystore vault; a pre-existing
   /// plaintext snapshot is migrated and deleted after the encrypted write
@@ -3617,11 +3627,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (oldPlugins != null) oldPlugins.unloadAll(),
     ]);
     await clear;
-    final guest = await _prepareSnapshot(
-      await _openGuestSnapshot(),
-      null,
-      generation,
-    );
+    final guest = await _prepareGuestSnapshot(generation);
     if (_current(generation)) _publishSnapshot(guest);
     notifyListeners();
   }
