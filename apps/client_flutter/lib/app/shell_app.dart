@@ -44,9 +44,15 @@ class WhaleChatApp extends StatefulWidget {
   const WhaleChatApp({
     super.key,
     required this.model,
+    this.showSplashFilm = false,
     this.splashBuilder,
   });
   final ShellViewModel model;
+
+  /// The first-launch film is an app-entry feature: only the real entry point
+  /// (main.dart) turns it on, so every test that pumps the shell with a real
+  /// runtime keeps the start-up it asserts on.
+  final bool showSplashFilm;
 
   /// Stands in for the first-launch film in tests; the app shows the real
   /// film when this is null.
@@ -98,7 +104,9 @@ class _WhaleChatAppState extends State<WhaleChatApp>
   /// loaded the device-level "film played" flag (until then the wordmark
   /// start-up screen shows).
   Widget _home() {
-    final film = !model.splashVideoSeen && (_filmStarted || (model.ready && _resumed));
+    final film = widget.showSplashFilm &&
+        !model.splashVideoSeen &&
+        (_filmStarted || (model.ready && _resumed));
     if (film) {
       _filmStarted = true;
       return widget.splashBuilder?.call(model.markSplashVideoSeen) ??

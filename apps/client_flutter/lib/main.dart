@@ -8,6 +8,7 @@ import 'app/shell_app.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final runtime = ClientRuntime();
-  runApp(WhaleChatApp(model: runtime));
+  // The first-launch film is turned on here, at the real entry point only.
+  runApp(WhaleChatApp(model: runtime, showSplashFilm: true));
   unawaited(runtime.initialize());
 }

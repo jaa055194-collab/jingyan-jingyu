@@ -146,6 +146,7 @@ void main() {
       await tester.pumpWidget(
         WhaleChatApp(
           model: model,
+          showSplashFilm: true,
           splashBuilder: (onEnter) =>
               TextButton(onPressed: onEnter, child: const Text('film')),
         ),
@@ -168,6 +169,20 @@ void main() {
       await tester.pumpWidget(
         WhaleChatApp(
           model: model,
+          showSplashFilm: true,
+          splashBuilder: (onEnter) => const Text('film'),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('film'), findsNothing);
+    });
+
+    testWidgets('without the entry flag the film never shows', (tester) async {
+      final model = TestShellModel()..splashVideoSeen = false;
+      await tester.pumpWidget(
+        WhaleChatApp(
+          model: model,
           splashBuilder: (onEnter) => const Text('film'),
         ),
       );
@@ -185,6 +200,7 @@ void main() {
       await tester.pumpWidget(
         WhaleChatApp(
           model: model,
+          showSplashFilm: true,
           splashBuilder: (onEnter) => const Text('film'),
         ),
       );
@@ -205,6 +221,7 @@ void main() {
       await tester.pumpWidget(
         WhaleChatApp(
           model: model,
+          showSplashFilm: true,
           splashBuilder: (onEnter) => const Text('film'),
         ),
       );
