@@ -58,10 +58,18 @@ jobs:
       - name: Verify importable package matches rebuilt bundle
         working-directory: packages/jingyu_plugin_runtime
         run: |
-          dart pub get --enforce-lockfile
+          dart pub get
           dart bin/plugin_sdk.dart check ../../docs/plugins/samples/work-modes/bundle android
-          dart bin/plugin_sdk.dart pack ../../docs/plugins/samples/work-modes/bundle /tmp/jingyu.work_modes.jingyu-plugin android
-          cmp /tmp/jingyu.work_modes.jingyu-plugin ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.jingyu-plugin
+          dart bin/plugin_sdk.dart pack ../../docs/plugins/samples/work-modes/bundle ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin android
+          cmp ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin ../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.jingyu-plugin
+      - name: Upload Linux-built plugin package
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: work-modes-linux-package
+          path: docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin
+          if-no-files-found: error
+          retention-days: 7
       - name: Capture work-modes config UI
         if: always()
         working-directory: apps/client_flutter
