@@ -582,4 +582,98 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('enterHome and interactDoor use exact v1.6 routes and parse states', () async {
+    final bodies = <Map<String, Object?>>[];
+    server.listen((r) async {
+      final raw = await utf8.decodeStream(r);
+      bodies.add(jsonDecode(raw) as Map<String, Object?>);
+      if (r.uri.path == Routes.worldSpaceEnter.replaceFirst('{spaceId}', 'villa')) {
+        r.response.write(jsonEncode({
+          'layout': jsonDecode(_layoutJson()),
+          'positions': [],
+          'doors': [
+            {'doorId': 'front', 'state': 'closed', 'revision': 0},
+          ],
+        }));
+      } else if (r.uri.path ==
+          Routes.worldSpaceDoor
+              .replaceFirst('{spaceId}', 'villa')
+              .replaceFirst('{doorId}', 'front')) {
+        r.response.write(jsonEncode({
+          'doorState': {'doorId': 'front', 'state': 'open', 'revision': 2},
+        }));
+      } else {
+        r.response.statusCode = 404;
+        r.response.write('{"error":"not_found"}');
+      }
+      await r.response.close();
+    });
+
+    final entry = await api.enterHome(spaceId: 'villa', doorId: 'front');
+    expect(entry.layout.spaceId, 'villa');
+    expect(entry.doors.single.state, 'closed');
+    expect(entry.doors.single.revision, 0);
+
+    final opened = await api.interactDoor(
+      spaceId: 'villa',
+      doorId: 'front',
+      open: true,
+    );
+    expect(opened.state, 'open');
+    expect(opened.revision, 2);
+    expect(bodies.last, {'open': true});
+
+    await expectLater(
+      api.interactDoor(spaceId: 'villa', doorId: 'a\x00b'),
+      throwsFormatException,
+    );
+  });
+
+  test('interactDoor also accepts a locked door-state response', () async {
+    server.listen((r) async {
+      await r.drain<void>();
+      r.response.statusCode = 403;
+      r.response.write(jsonEncode({
+        'error': 'door_locked',
+        'doorState': {'doorId': 'front', 'state': 'locked'},
+      }));
+      await r.response.close();
+    });
+    final locked = await api.interactDoor(spaceId: 'villa', doorId: 'front');
+    expect(locked.state, 'locked');
+  });
+
+  test('roomChange forwards cellId without submitting coordinates', () async {
+    final bodies = <Map<String, Object?>>[];
+    server.listen((r) async {
+      final raw = await utf8.decodeStream(r);
+      bodies.add(jsonDecode(raw) as Map<String, Object?>);
+      r.response.write(jsonEncode({
+        'seq': 8,
+        'residentId': 'me',
+        'spaceId': 'villa',
+        'position': {'x': 0, 'y': 0, 'z': 0},
+        'motion': 'idle',
+        'updatedAt': '2026-11-17T00:00:00.000Z',
+        'location': 'indoor',
+        'cellId': 'living',
+      }));
+      await r.response.close();
+    });
+    final changed = await api.roomChange(
+      spaceId: 'villa',
+      roomId: 'living',
+      seq: 8,
+    );
+    expect(changed.seq, 8);
+    expect(changed.record.cellId, 'living');
+    expect(changed.record.location, 'indoor');
+    expect(bodies.single, {
+      'move': {'dx': 0, 'dz': 0},
+      'cellId': 'living',
+      'location': 'indoor',
+      'seq': 8,
+    });
+  });
 }

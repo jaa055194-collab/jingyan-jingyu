@@ -12,6 +12,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'avatars.dart';
+import 'doors.dart';
 import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
@@ -26,20 +27,27 @@ class WorldModule extends HostModule {
     AvatarRegistry? avatars,
     WorldJourneyService? journeys,
     WalkAuthorityService? walks,
+    DoorRegistry? doors,
     ReceptionSettingsStore? reception,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
        _presence = presence ?? InMemoryPresenceService(clock: clock),
        _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock),
+       _doors = doors ?? DoorRegistry(clock: clock),
        _reception = reception ?? InMemoryReceptionSettingsStore(clock: clock) {
     _journeys =
         journeys ?? WorldJourneyService(presence: _presence, clock: clock);
-    _walks = walks ?? WalkAuthorityService(presence: _presence, clock: clock);
+    _walks = walks ?? WalkAuthorityService(
+      presence: _presence,
+      layouts: _layouts,
+      clock: clock,
+    );
   }
 
   final SpaceLayoutStore _layouts;
   final PresenceService _presence;
   final AvatarRegistry _avatars;
+  final DoorRegistry _doors;
   final ReceptionSettingsStore _reception;
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
@@ -62,6 +70,7 @@ class WorldModule extends HostModule {
     services.provide<AvatarRegistry>(_avatars, owner: name);
     services.provide<WorldJourneyService>(_journeys, owner: name);
     services.provide<WalkAuthorityService>(_walks, owner: name);
+    services.provide<DoorRegistry>(_doors, owner: name);
     services.provide<ReceptionSettingsStore>(_reception, owner: name);
   }
 
@@ -97,6 +106,9 @@ class WorldModule extends HostModule {
     router.get(Routes.worldSpacePresence, _getPresence);
     router.get(Routes.worldSpacesPresence, _batchPresence);
     router.post(Routes.worldPresenceSelf, _walkIntent);
+    router.post(Routes.worldSpaceEnter, _enterHome);
+    router.get(Routes.worldSpaceDoors, _listDoors);
+    router.post(Routes.worldSpaceDoor, _interactDoor);
     router.post(Routes.worldJourneys, _createJourney);
     router.get(Routes.worldJourneyCurrent, _currentJourney);
     router.post(Routes.worldVisits, _createVisit);
@@ -268,6 +280,165 @@ class WorldModule extends HostModule {
       }
     }
     return HostResponse.ok({'positions': merged});
+  }
+
+  Future<bool> _ownsSpace(String accountId, String spaceId) async =>
+      spaceId == accountId || await _presence.homeSpaceOf(accountId) == spaceId;
+
+  /// owner 可直接；其他人必须有该空间有效 indoor 拜访，fail-closed。
+  Future<Failure?> _authorizeIndoor(String accountId, String spaceId) async {
+    if (await _ownsSpace(accountId, spaceId)) return null;
+    final visit = await _presence.activeVisitInSpace(
+      visitorId: accountId,
+      spaceId: spaceId,
+    );
+    if (visit == null || visit.location != VisitLocation.indoor) {
+      return const Failure(FailureCode.forbidden, 'indoor_requires_invitation');
+    }
+    return null;
+  }
+
+  bool _validDoorId(String id) =>
+      id.isNotEmpty &&
+      id.length <= 64 &&
+      !id.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f);
+
+  Future<HostResponse> _denyDoor(
+    String accountId,
+    String spaceId,
+    String doorId,
+    Failure failure,
+  ) async {
+    await _presence.recordDoorDenied(
+      spaceId: spaceId,
+      residentId: accountId,
+      doorId: doorId,
+      reason: failure.message,
+    );
+    return HostResponse(
+      403,
+      json: {
+        'error': 'door_locked',
+        'doorState': {'doorId': doorId, 'state': DoorStatus.locked.wire},
+      },
+    );
+  }
+
+  /// v1.6 进入室内：owner 或有效 indoor 访客；成功返回 layout、positions 与门状态。
+  Future<HostResponse> _enterHome(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {'doorId', 'commandId'}).isNotEmpty) {
+      return _bad();
+    }
+    final doorId = json['doorId'] ?? 'front';
+    final commandId = json['commandId'];
+    if (doorId is! String ||
+        !_validDoorId(doorId) ||
+        (commandId != null &&
+            (commandId is! String || commandId.length > 64))) {
+      return _bad();
+    }
+    final denied = await _authorizeIndoor(principal.accountId, spaceId);
+    if (denied != null) {
+      return _denyDoor(principal.accountId, spaceId, doorId, denied);
+    }
+    final layout = await _layouts.get(spaceId);
+    if (layout.isErr) return HostResponse.failure(layout.failureOrNull!);
+    final current = await _presence.record(principal.accountId);
+    if (current.isErr) {
+      final registered = await _presence.registerResident(
+        residentId: principal.accountId,
+        homeSpaceId: spaceId,
+      );
+      if (registered.isErr) {
+        return HostResponse.failure(registered.failureOrNull!);
+      }
+    }
+    final position =
+        (await _presence.record(principal.accountId)).valueOrNull?.position ??
+        const Position(0, 0, 0);
+    final moved = await _presence.move(
+      residentId: principal.accountId,
+      spaceId: spaceId,
+      position: position,
+      motion: PresenceMotion.idle,
+      location: VisitLocation.indoor,
+    );
+    if (moved.isErr) return HostResponse.failure(moved.failureOrNull!);
+    final positions = await _presence.visiblePositions(
+      viewerId: principal.accountId,
+      spaceId: spaceId,
+    );
+    if (positions.isErr) {
+      return HostResponse.failure(positions.failureOrNull!);
+    }
+    return HostResponse.ok({
+      'layout': layout.value.toJson(),
+      'positions': [for (final record in positions.value) record.toJson()],
+      'doors': [for (final door in _doors.list(spaceId)) door.toJson()],
+    });
+  }
+
+  Future<HostResponse> _listDoors(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    final denied = await _authorizeIndoor(principal.accountId, spaceId);
+    if (denied != null) {
+      return _denyDoor(principal.accountId, spaceId, 'front', denied);
+    }
+    return HostResponse.ok({
+      'doors': [for (final door in _doors.list(spaceId)) door.toJson()],
+    });
+  }
+
+  Future<HostResponse> _interactDoor(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    final doorId = request.pathParams['doorId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {'open', 'commandId'}).isNotEmpty) {
+      return _bad();
+    }
+    final open = json['open'];
+    final commandId = json['commandId'];
+    if (!_validDoorId(doorId) ||
+        (open != null && open is! bool) ||
+        (commandId != null &&
+            (commandId is! String || commandId.length > 64))) {
+      return _bad();
+    }
+    final denied = await _authorizeIndoor(principal.accountId, spaceId);
+    if (denied != null) {
+      return _denyDoor(principal.accountId, spaceId, doorId, denied);
+    }
+    final outcome = await _doors.set(
+      spaceId: spaceId,
+      doorId: doorId,
+      open: open as bool?,
+    );
+    if (outcome.changed) {
+      await _presence.recordDoorChanged(
+        spaceId: spaceId,
+        residentId: principal.accountId,
+        doorId: doorId,
+        state: outcome.state.status.wire,
+        revision: outcome.state.revision,
+      );
+    }
+    return HostResponse.ok({'doorState': outcome.state.toJson()});
   }
 
   /// v2.1 行走权威：受理有界移动意图，返回宿主权威位置供 `player` 校正。

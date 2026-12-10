@@ -19,6 +19,7 @@ import 'dart:math' as math;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'layout_store.dart';
 import 'presence.dart';
 
 /// 行走几何边界（与 `packages/jingyu_street3d_web/web/src/lots.js` 对齐）。
@@ -104,6 +105,7 @@ final class _Walker {
     required this.spaceId,
     required this.lastAccepted,
     required this.seq,
+    this.bounds,
   });
 
   WalkIntent intent;
@@ -112,13 +114,21 @@ final class _Walker {
   int seq;
   bool idlePublished = false;
   String? lastPublishedSpaceId;
+  final RoomBounds? bounds;
 }
 
 /// 行走权威服务。由 `WorldModule` 持有唯一 250ms tick。
 final class WalkAuthorityService {
-  WalkAuthorityService({required this.presence, this.clock = const SystemClock()});
+  WalkAuthorityService({
+    required this.presence,
+    this.layouts,
+    this.clock = const SystemClock(),
+  });
 
   final PresenceService presence;
+
+  /// 可选布局源，供 v1.6 cellId 校验与按房间盒 clamp；缺省时回退整栋别墅盒。
+  final SpaceLayoutStore? layouts;
   final Clock clock;
 
   final Map<String, _Walker> _walkers = <String, _Walker>{};
@@ -181,11 +191,14 @@ final class WalkAuthorityService {
     if (existing == null && _walkers.length >= WalkBounds.maxWalkers) {
       _evictOldest();
     }
+    final room = await _roomFor(space, intent.cellId);
+    if (room.isErr) return Err(room.failureOrNull!);
     _walkers[resident] = _Walker(
       intent: intent,
       spaceId: space,
       lastAccepted: now,
       seq: seq,
+      bounds: room.value,
     );
 
     final record = await presence.record(resident);
@@ -224,9 +237,10 @@ final class WalkAuthorityService {
       final moving = walker.intent.magnitude >= WalkBounds.minMoveMagnitude;
       final target = _clamp(
         walker.spaceId,
-        walker.intent.location ?? record.location,
+        _effectiveLocation(walker.intent) ?? record.location,
         record.position.x + (moving ? walker.intent.dx * step : 0),
         record.position.z + (moving ? walker.intent.dz * step : 0),
+        walker.bounds,
       );
       final yaw = moving ? _yaw(walker.intent) : record.yaw;
       final moved = await presence.move(
@@ -234,7 +248,7 @@ final class WalkAuthorityService {
         spaceId: walker.spaceId,
         position: Position(target.x, record.position.y, target.z),
         motion: moving ? PresenceMotion.walk : PresenceMotion.idle,
-        location: walker.intent.location,
+        location: _effectiveLocation(walker.intent),
         cellId: walker.intent.cellId,
         yaw: yaw,
       );
@@ -253,11 +267,27 @@ final class WalkAuthorityService {
         spaceId: current.value.spaceId,
         position: current.value.position,
         motion: PresenceMotion.idle,
-        location: walker.intent.location,
+        location: _effectiveLocation(walker.intent),
         cellId: walker.intent.cellId,
       );
     }
   }
+
+  Future<Result<RoomBounds?>> _roomFor(String spaceId, String? cellId) async {
+    if (cellId == null) return const Ok(null);
+    final store = layouts;
+    if (store == null) return const Ok(null);
+    final layout = await store.get(spaceId);
+    if (layout.isErr) return Err(layout.failureOrNull!);
+    for (final room in layout.value.rooms) {
+      if (room.roomId == cellId) return Ok(room.bounds);
+    }
+    return err(FailureCode.notFound, 'room not found');
+  }
+
+  static VisitLocation? _effectiveLocation(WalkIntent intent) =>
+      intent.location ??
+      (intent.cellId != null ? VisitLocation.indoor : null);
 
   Future<Result<void>?> _authorize({
     required String residentId,
@@ -318,11 +348,18 @@ final class WalkAuthorityService {
     VisitLocation? location,
     double x,
     double z,
+    RoomBounds? bounds,
   ) {
     if (spaceId == 'street') {
       return (
         x: x.clamp(WalkBounds.streetMinX, WalkBounds.streetMaxX).toDouble(),
         z: z.clamp(WalkBounds.streetMinZ, WalkBounds.streetMaxZ).toDouble(),
+      );
+    }
+    if (bounds != null) {
+      return (
+        x: x.clamp(bounds.minX, bounds.maxX).toDouble(),
+        z: z.clamp(bounds.minZ, bounds.maxZ).toDouble(),
       );
     }
     if (location == VisitLocation.indoor) {

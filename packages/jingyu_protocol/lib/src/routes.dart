@@ -561,6 +561,18 @@ abstract final class Routes {
   /// 推送不可用时客户端用它拿位置，旧宿主 404 时客户端回退逐空间读取。
   static const String worldSpacesPresence = '$prefix/world/spaces/presence';
 
+  /// v1.6 进入室内（`POST {}`，可选 doorId）。owner 可直接进，其他账号必须持有
+  /// 该空间有效 indoor 拜访；成功返回 layout + 门禁后的 positions + 当前门状态。
+  static const String worldSpaceEnter = '$prefix/world/spaces/{spaceId}/enter';
+
+  /// v1.6 门交互：`POST {open?}`，缺省切换。owner 可开/关自己家门；他人室内门
+  /// 同样要求有效 indoor 拜访。返回宿主权威 `door-state`。
+  static const String worldSpaceDoor =
+      '$prefix/world/spaces/{spaceId}/doors/{doorId}';
+
+  /// v1.6 当前空间的门状态列表（owner 或有效 indoor 访客）；不存在的状态按 closed。
+  static const String worldSpaceDoors = '$prefix/world/spaces/{spaceId}/doors';
+
   // ---------------------------------------------------------------------------
   // M12 lifecycle（本切片追加；只新增常量，不改既有路径）
   // ---------------------------------------------------------------------------

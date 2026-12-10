@@ -220,6 +220,7 @@ class _Street3DScreenState extends State<Street3DScreen>
   WorldJourney? _journey;
   bool _journeyBusy = false;
   String? _visitNotice;
+  int _roomSeq = 0;
 
   /// v1.4 local-player intent in flight; the newest pending intent wins.
   bool _walkInFlight = false;
@@ -414,6 +415,12 @@ class _Street3DScreenState extends State<Street3DScreen>
         if (!_ready) setState(() => _ready = true);
       case final Street3DInput input:
         _submitWalk(input);
+      case final Street3DEnterHome enter:
+        _enterHomeFromPage(enter);
+      case final Street3DDoorInteract door:
+        _interactDoorFromPage(door);
+      case final Street3DRoomChange room:
+        _changeRoomFromPage(room);
       case final Street3DTap tap:
         // A resident is followed. Only the signed-in account's villa can enter
         // the interior; all other villa taps retain the page's exterior zoom.
@@ -571,6 +578,123 @@ class _Street3DScreenState extends State<Street3DScreen>
         _ => '这段行程已结束。',
       };
 
+  String? get _selfSpaceId {
+    final repository = widget.homeRepository;
+    if (repository != null) return repository.selfId;
+    final people = _street?.people;
+    if (people == null) return null;
+    for (final entry in people.entries) {
+      if (entry.value.role == Street3DRole.self) return entry.key;
+    }
+    return null;
+  }
+
+  /// v1.6 enter-home：先走本地离线自宅；在线时用宿主 enter 判定与布局。
+  Future<void> _enterHomeFromPage(Street3DEnterHome intent) async {
+    final repository = widget.homeRepository;
+    final requested = intent.spaceId ?? _selfSpaceId;
+    if (requested == null) return;
+    final source = widget.source;
+    if (source is! Street3DDoorSource || !source.doorAvailable) {
+      if (repository != null && requested == repository.selfId) {
+        await _enterHome();
+      }
+      return;
+    }
+    final request = ++_homeRequests;
+    try {
+      final entry = await source.enterHome(
+        spaceId: requested,
+        doorId: intent.doorId,
+      );
+      if (!mounted || request != _homeRequests) return;
+      final street = _street;
+      if (street == null) return;
+      // 页面 v1.6 的 home 仍是 self 室内；好友授权记录/门权限已在宿主判定，
+      // 不伪造一个好友内景（页面协议 relation 必须是 self）。
+      if (requested != _selfSpaceId) {
+        setState(() {
+          _visitNotice = '已进入好友室内授权范围；好友内景渲染将在后续接入。';
+        });
+        return;
+      }
+      final residents = <Street3DResident>[
+        for (final record in entry.positions) street.interiorResident(record),
+      ];
+      setState(() {
+        _home = OfflineHomeSnapshot(
+          layout: entry.layout,
+          residents: residents,
+          localDefault: false,
+          pendingSync: false,
+        );
+        _homeRoomIndex = 0;
+        _ready = false;
+      });
+      _stopPolling();
+      _sendHome();
+    } on HostRequestException catch (error) {
+      if (!mounted || request != _homeRequests) return;
+      if (repository != null &&
+          requested == repository.selfId &&
+          error.failure.code == FailureCode.notFound) {
+        await _enterHome();
+        return;
+      }
+      setState(() => _visitNotice = '当前不能进入室内（需要主人或有效室内邀请）。');
+    } catch (_) {
+      if (!mounted || request != _homeRequests) return;
+      if (repository != null && requested == repository.selfId) {
+        await _enterHome();
+      }
+    }
+  }
+
+  Future<void> _interactDoorFromPage(Street3DDoorInteract intent) async {
+    final source = widget.source;
+    if (source is! Street3DDoorSource || !source.doorAvailable) return;
+    final spaceId = _home?.layout.spaceId ?? _selfSpaceId;
+    if (spaceId == null) return;
+    try {
+      final state = await source.doorInteract(
+        spaceId: spaceId,
+        doorId: intent.doorId,
+        open: intent.open,
+      );
+      if (!mounted) return;
+      _send(
+        _host.doorState(
+          doorId: state.doorId,
+          state: state.state,
+          reason: state.reason,
+        ),
+      );
+    } on HostRequestException {
+      // 旧宿主没有门路由：页面保持本地动画，不伪造宿主确认。
+    }
+  }
+
+  Future<void> _changeRoomFromPage(Street3DRoomChange intent) async {
+    final home = _home;
+    if (home == null) return;
+    final source = widget.source;
+    if (source is Street3DDoorSource && source.doorAvailable) {
+      try {
+        await source.roomChange(
+          spaceId: home.layout.spaceId,
+          roomId: intent.roomId,
+          seq: ++_roomSeq,
+        );
+      } on HostRequestException {
+        return;
+      }
+    }
+    final index = home.layout.rooms.indexWhere(
+      (room) => room.roomId == intent.roomId,
+    );
+    if (index >= 0) _selectHomeRoom(index);
+  }
+
   Future<void> _enterHome() async {
     final repository = widget.homeRepository;
     if (repository == null) return;
@@ -600,11 +724,11 @@ class _Street3DScreenState extends State<Street3DScreen>
   void _sendHome() {
     final home = _home;
     final repository = widget.homeRepository;
-    if (!_acked || home == null || repository == null) return;
+    if (!_acked || home == null) return;
     _stopPolling();
     _send(
       _host.home(
-        selfId: repository.selfId,
+        selfId: repository?.selfId ?? home.layout.spaceId,
         layout: home.layout,
         residents: home.residents,
         localDefault: home.localDefault,

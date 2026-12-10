@@ -213,6 +213,29 @@ class Street3DHostMessages {
     });
   }
 
+  /// v1.6 optional `door-state`: the host's authoritative state for one door.
+  /// [reason] is optional and bounded to 120 UTF-16 code units.
+  String doorState({
+    required String doorId,
+    required String state,
+    String? reason,
+  }) {
+    if (!isHomeRenderableId(doorId)) {
+      throw ArgumentError('doorId is not a bounded home id');
+    }
+    if (state != 'open' && state != 'closed' && state != 'locked') {
+      throw ArgumentError('unknown door state $state');
+    }
+    if (reason != null && reason.length > 120) {
+      throw ArgumentError('door reason is longer than 120 characters');
+    }
+    return _encode('door-state', {
+      'doorId': doorId,
+      'state': state,
+      'reason': ?reason,
+    });
+  }
+
   /// The whole street; the page removes villas missing from it. The first
   /// [street3dMaxSpaces] spaces with a valid, unrepeated id go out. A message
   /// over [street3dMaxMessageBytes] is sent without furniture (v1 pages only
@@ -443,6 +466,9 @@ sealed class Street3DPageMessage {
         'ready' => Street3DReady._fromPayload(payload),
         'tap' => Street3DTap._fromPayload(payload),
         'input' => Street3DInput._fromPayload(payload),
+        'enter-home' => Street3DEnterHome._fromPayload(payload),
+        'door-interact' => Street3DDoorInteract._fromPayload(payload),
+        'room-change' => Street3DRoomChange._fromPayload(payload),
         'camera' => Street3DCamera._fromPayload(payload),
         'error' => Street3DPageError._fromPayload(payload),
         'stats' => Street3DStats._fromPayload(payload),
@@ -593,6 +619,59 @@ final class Street3DInput extends Street3DPageMessage {
 
   /// True when the intent means "standing still".
   bool get isStill => math.sqrt(dx * dx + dz * dz) < 0.05;
+}
+
+/// v1.6 optional `enter-home`: the player asks to enter a home through a door.
+final class Street3DEnterHome extends Street3DPageMessage {
+  const Street3DEnterHome({this.spaceId, this.doorId = 'front'});
+
+  factory Street3DEnterHome._fromPayload(Map<String, Object?> payload) {
+    final doorId = payload['doorId'];
+    if (doorId != null &&
+        (doorId is! String || !isHomeRenderableId(doorId))) {
+      throw const _BadField('doorId');
+    }
+    return Street3DEnterHome(
+      spaceId: _optionalIdField(payload, 'spaceId'),
+      doorId: doorId as String? ?? 'front',
+    );
+  }
+
+  final String? spaceId;
+  final String doorId;
+}
+
+/// v1.6 optional `door-interact`: request open/close/toggle of one door.
+final class Street3DDoorInteract extends Street3DPageMessage {
+  const Street3DDoorInteract({required this.doorId, this.open});
+
+  factory Street3DDoorInteract._fromPayload(Map<String, Object?> payload) {
+    final doorId = payload['doorId'];
+    if (doorId is! String || !isHomeRenderableId(doorId)) {
+      throw const _BadField('doorId');
+    }
+    final open = payload['open'];
+    if (open != null && open is! bool) throw const _BadField('open');
+    return Street3DDoorInteract(doorId: doorId, open: open as bool?);
+  }
+
+  final String doorId;
+  final bool? open;
+}
+
+/// v1.6 optional `room-change`: player reports entering a different room cell.
+final class Street3DRoomChange extends Street3DPageMessage {
+  const Street3DRoomChange({required this.roomId});
+
+  factory Street3DRoomChange._fromPayload(Map<String, Object?> payload) {
+    final roomId = payload['roomId'];
+    if (roomId is! String || !isHomeRenderableId(roomId)) {
+      throw const _BadField('roomId');
+    }
+    return Street3DRoomChange(roomId: roomId);
+  }
+
+  final String roomId;
 }
 
 /// The camera finished flying to the overview or to one villa.

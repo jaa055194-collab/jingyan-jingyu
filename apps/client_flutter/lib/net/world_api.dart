@@ -293,6 +293,77 @@ class WorldPresenceRecord {
   }
 }
 
+/// v1.6 权威门状态（door-state）。
+class WorldDoorState {
+  const WorldDoorState({
+    required this.doorId,
+    required this.state,
+    this.revision = 0,
+    this.reason,
+  });
+
+  final String doorId;
+  final String state;
+  final int revision;
+  final String? reason;
+
+  static const Set<String> _states = {'open', 'closed', 'locked'};
+
+  factory WorldDoorState.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid door state');
+    final doorId = value['doorId'];
+    final state = value['state'];
+    final revision = value['revision'];
+    final reason = value['reason'];
+    if (doorId is! String ||
+        doorId.isEmpty ||
+        doorId.length > 64 ||
+        state is! String ||
+        !_states.contains(state) ||
+        (revision != null && (revision is! int || revision < 0)) ||
+        (reason != null &&
+            (reason is! String || reason.length > 120))) {
+      throw const FormatException('Invalid door state');
+    }
+    return WorldDoorState(
+      doorId: doorId,
+      state: state,
+      revision: revision as int? ?? 0,
+      reason: reason as String?,
+    );
+  }
+}
+
+/// v1.6 进入室内的宿主响应：布局、可见居民与当前门状态。
+class WorldHomeEntry {
+  const WorldHomeEntry({
+    required this.layout,
+    required this.positions,
+    required this.doors,
+  });
+
+  final WorldSpaceLayout layout;
+  final List<WorldPresenceRecord> positions;
+  final List<WorldDoorState> doors;
+
+  factory WorldHomeEntry.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid home entry');
+    return WorldHomeEntry(
+      layout: WorldSpaceLayout.fromJson(value['layout']),
+      positions: value['positions'] is! List
+          ? const []
+          : List<WorldPresenceRecord>.unmodifiable(
+              (value['positions'] as List).map(WorldPresenceRecord.fromJson),
+            ),
+      doors: value['doors'] is! List
+          ? const []
+          : List<WorldDoorState>.unmodifiable(
+              (value['doors'] as List).map(WorldDoorState.fromJson),
+            ),
+    );
+  }
+}
+
 /// v2.1 行走意图受理后的权威快照：回显 seq + 当前 presence 记录。
 class WorldWalkSnapshot {
   const WorldWalkSnapshot({required this.seq, required this.record});
@@ -687,7 +758,91 @@ class WorldApi {
     }
   }
 
-  /// v2.1 行走权威：提交有界移动意图（≤5Hz），返回宿主权威位置校正。
+  /// v1.6 请求进入室内（owner 或有效 indoor 访客）。
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (doorId != null &&
+        (doorId.isEmpty ||
+            doorId.length > 64 ||
+            doorId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f))) {
+      throw const FormatException('门标识非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldSpaceEnter.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {'doorId': ?doorId},
+        retryAuthentication: false,
+      );
+      return WorldHomeEntry.fromJson(json);
+    } on FormatException {
+      throw const FormatException('进入室内响应无效');
+    }
+  }
+
+  /// v1.6 开/关/切换某扇门，返回宿主权威门状态。
+  Future<WorldDoorState> interactDoor({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (doorId.isEmpty ||
+        doorId.length > 64 ||
+        doorId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) {
+      throw const FormatException('门标识非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldSpaceDoor
+            .replaceFirst('{spaceId}', Uri.encodeComponent(id))
+            .replaceFirst('{doorId}', Uri.encodeComponent(doorId)),
+        body: {'open': ?open},
+        retryAuthentication: false,
+      );
+      final raw = json['doorState'];
+      if (raw == null) {
+        // 权限拒绝同样携带 door-state；避免把它误当成门已打开。
+        return WorldDoorState.fromJson(json);
+      }
+      return WorldDoorState.fromJson(raw);
+    } on HostRequestException catch (error) {
+      // 门权限被拒：HTTP 错误体会被网络层收敛；这里只表现「锁着」的状态，
+      // 不假装开成功，也不回显任何正文。
+      if (error.failure.code == FailureCode.forbidden) {
+        return WorldDoorState(
+          doorId: doorId,
+          state: 'locked',
+          reason: error.failure.message,
+        );
+      }
+      rethrow;
+    } on FormatException {
+      throw const FormatException('门状态响应无效');
+    }
+  }
+
+  /// v1.6 切换室内房间：复用行走权威，提交 cellId（不提交坐标）。
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  }) => walkSelf(
+    spaceId: spaceId,
+    dx: 0,
+    dz: 0,
+    cellId: roomId,
+    location: 'indoor',
+    seq: seq,
+  );
+
   ///
   /// [dx]/[dz] 是街区坐标系下的地面方向（长度 0–1），不是权威坐标；服务端
   /// 校验边界/权限/门权限后按 250ms tick 推进 presence。有副作用，认证过期
