@@ -1,9 +1,16 @@
-// Procedural interior renderer: per-room cells (floor / walls / furniture placeholders) plus door
-// entities with a hinge pivot so they swing open/closed. Browser module (three.js); the layout,
-// door state and collision logic live in the pure interior.js. Real per-room GLB meshes are a
-// follow-up asset ticket and can replace these cell groups without changing the protocol.
+// Procedural / real-asset interior renderer: per-room cells (floor, walls, furniture, door leaves)
+// plus door entities with a hinge pivot so they swing open/closed.
+//
+// Two modes share the same API:
+//  - assets mode (manifest.assets.shell + cells): the Blender-exported shell GLB is loaded once and
+//    per-cell furniture GLBs are streamed as cells load; real door `Door*_leaf` nodes (their origins
+//    are the hinges) are rotated in place, so no procedural door panels are drawn.
+//  - procedural fallback (no assets, or any load failure): walls/floor/furniture boxes and door
+//    panels are built from the manifest, keeping the interior usable when assets are missing.
+// Collision is always manifest-driven (see interior.js); the real meshes are visual only.
 import * as THREE from 'three';
-import { DOOR_THICKNESS, WALL_THICKNESS, doorAngleRad, doorSpan, loadedCells, wallSegments } from './interior.js';
+import { GLTFLoader } from '../vendor/vrm/loaders/GLTFLoader.js';
+import { DOOR_THICKNESS, doorAngleRad, loadedCells, wallSegments } from './interior.js';
 
 const FLOOR_COLORS = { wood: 0xb98d5f, tile: 0xc9cdd2 };
 const WALL_COLOR = 0xe8e2d4;
@@ -16,7 +23,7 @@ function hashColor(text) {
   return palette[(h >>> 0) % palette.length];
 }
 
-export function buildInterior(manifest, states, { theme = 'light' } = {}) {
+export function buildInterior(manifest, states, { theme = 'light', assetBase = '', useAssets = true, onAssets = () => {} } = {}) {
   const group = new THREE.Group();
   group.name = 'interior';
   group.userData = { kind: 'interior' };
@@ -37,11 +44,25 @@ export function buildInterior(manifest, states, { theme = 'light' } = {}) {
   };
 
   const cellGroups = new Map();
-  const doorNodes = new Map();
+  const doorNodes = new Map(); // procedural fallback door hinges
+  const leafNodes = new Map(); // real shell GLB door leaves
   const doorsGroup = new THREE.Group();
   doorsGroup.name = 'interior-doors';
   group.add(doorsGroup);
+  const assets = manifest.assets ?? null;
+  let assetsMode = !!(useAssets && assets && (assets.shell || Object.keys(assets.cells ?? {}).length));
+  let disposed = false;
+  let shellScene = null;
   let cells = [];
+  const loader = assetsMode ? new GLTFLoader() : null;
+
+  const GLB_TIMEOUT_MS = 25000;
+  const loadGlb = (url) => new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => { if (!settled) { settled = true; reject(new Error(`timeout after ${GLB_TIMEOUT_MS} ms: ${url}`)); } }, GLB_TIMEOUT_MS);
+    loader.load(assetBase + url, (gltf) => { if (!settled) { settled = true; clearTimeout(timer); resolve(gltf); } }, undefined,
+      (err) => { if (!settled) { settled = true; clearTimeout(timer); reject(err); } });
+  });
 
   function box(parent, name, material, x, y, z, sx, sy, sz, kind) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -53,6 +74,8 @@ export function buildInterior(manifest, states, { theme = 'light' } = {}) {
     parent.add(mesh);
     return mesh;
   }
+
+  // ---- procedural fallback geometry ----
 
   function buildCell(room) {
     const g = new THREE.Group();
@@ -71,9 +94,8 @@ export function buildInterior(manifest, states, { theme = 'light' } = {}) {
     }
     for (const f of manifest.furniture) {
       if (f.room !== room.id) continue;
-      const fw = f.maxX - f.minX;
-      const fd = f.maxZ - f.minZ;
-      const mesh = box(g, `furniture:${f.id}`, furnitureMat(f.asset), (f.minX + f.maxX) / 2, f.height / 2, (f.minZ + f.maxZ) / 2, fw, f.height, fd, 'furniture');
+      const mesh = box(g, `furniture:${f.id}`, furnitureMat(f.asset), (f.minX + f.maxX) / 2, f.height / 2, (f.minZ + f.maxZ) / 2,
+        f.maxX - f.minX, f.height, f.maxZ - f.minZ, 'furniture');
       mesh.userData = { kind: 'furniture', itemId: f.id, assetId: f.asset };
     }
     group.add(g);
@@ -85,50 +107,139 @@ export function buildInterior(manifest, states, { theme = 'light' } = {}) {
     hinge.name = `door:${door.id}`;
     hinge.position.set(door.hinge.x, 0, door.hinge.z);
     hinge.userData = { kind: 'door', doorId: door.id };
-    const s = doorSpan(door);
-    const w = s.hi - s.lo;
-    const panel = door.axis === 'x'
-      ? box(hinge, `door-panel:${door.id}`, trimMat, w / 2, manifest.doorHeight / 2, 0, w, manifest.doorHeight, DOOR_THICKNESS, 'door')
-      : box(hinge, `door-panel:${door.id}`, trimMat, 0, manifest.doorHeight / 2, w / 2, DOOR_THICKNESS, manifest.doorHeight, w, 'door');
+    const alongX = door.dir.x !== 0;
+    const sign = alongX ? door.dir.x : door.dir.z;
+    const ox = alongX ? sign * door.width / 2 : 0;
+    const oz = alongX ? 0 : sign * door.width / 2;
+    const panel = box(hinge, `door-panel:${door.id}`, trimMat, ox, manifest.doorHeight / 2, oz,
+      alongX ? door.width : DOOR_THICKNESS, manifest.doorHeight, alongX ? DOOR_THICKNESS : door.width, 'door');
     panel.userData = { kind: 'door', doorId: door.id };
     panel.castShadow = false;
     doorsGroup.add(hinge);
     doorNodes.set(door.id, { hinge, panel, door });
   }
 
-  function setCells(nextIds) {
-    const want = new Set(nextIds);
-    for (const [id, g] of cellGroups) {
-      if (!want.has(id)) { group.remove(g); cellGroups.delete(id); }
-    }
-    for (const id of nextIds) {
-      if (cellGroups.has(id)) continue;
-      const room = manifest.rooms.find((r) => r.id === id);
-      if (room) buildCell(room);
-    }
-    const wantDoors = new Set();
-    for (const d of manifest.doors) if (d.connects.some((c) => want.has(c))) wantDoors.add(d.id);
-    for (const [id, node] of doorNodes) {
-      if (!wantDoors.has(id)) { doorsGroup.remove(node.hinge); doorNodes.delete(id); }
-    }
-    for (const d of manifest.doors) {
-      if (wantDoors.has(d.id) && !doorNodes.has(d.id)) buildDoor(d);
-    }
-    cells = [...nextIds];
-    applyDoorAngles();
-  }
-
   function applyDoorAngles() {
+    for (const [id, leaf] of leafNodes) {
+      const s = states.get(id);
+      leaf.node.rotation.y = leaf.baseY + (s ? doorAngleRad(s) : 0);
+    }
     for (const [id, node] of doorNodes) {
       const s = states.get(id);
       node.hinge.rotation.y = s ? doorAngleRad(s) : 0;
     }
   }
 
+  // ---- real-asset loading ----
+
+  function disposeObject(root) {
+    root.traverse((node) => {
+      if (node.isMesh) {
+        node.geometry?.dispose?.();
+        for (const m of Array.isArray(node.material) ? node.material : [node.material]) m?.dispose?.();
+      }
+    });
+  }
+
+  // Any asset failure falls back to the procedural interior for the cells that need it.
+  function fallBack(reason) {
+    if (!assetsMode) return;
+    assetsMode = false;
+    shellScene = null;
+    leafNodes.clear();
+    if (typeof console !== 'undefined') console.warn(`[interior] falling back to the procedural interior: ${reason}`);
+    try { onAssets({ mode: 'procedural', reason }); } catch { /* ignore */ }
+    for (const id of cells) if (!cellGroups.has(id)) buildCell(manifest.rooms.find((r) => r.id === id));
+    const wantDoors = new Set(manifest.doors.filter((d) => d.connects.some((c) => cells.includes(c))).map((d) => d.id));
+    for (const id of wantDoors) if (!doorNodes.has(id)) {
+      const door = manifest.doors.find((d) => d.id === id);
+      if (door) buildDoor(door);
+    }
+    applyDoorAngles();
+  }
+
+  async function loadShell() {
+    if (!assets?.shell) { fallBack('no shell asset'); return; }
+    try {
+      const gltf = await loadGlb(assets.shell);
+      if (disposed || !assetsMode) return;
+      shellScene = gltf.scene;
+      shellScene.name = 'interior-shell';
+      group.add(shellScene);
+      for (const [doorId, nodeName] of Object.entries(assets.leafNodes ?? {})) {
+        const node = shellScene.getObjectByName(nodeName);
+        if (node) leafNodes.set(doorId, { node, baseY: node.rotation.y });
+      }
+      applyDoorAngles();
+      try { onAssets({ mode: 'glb', doors: leafNodes.size }); } catch { /* ignore */ }
+    } catch (e) {
+      fallBack(`shell: ${e?.message ?? e}`);
+    }
+  }
+
+  async function loadCellAsset(id) {
+    const url = assets?.cells?.[id];
+    if (!assetsMode || !url) { buildCell(manifest.rooms.find((r) => r.id === id)); return; }
+    try {
+      const gltf = await loadGlb(url);
+      if (disposed || !assetsMode) { disposeObject(gltf.scene); return; }
+      if (!cells.includes(id) || cellGroups.has(id)) { disposeObject(gltf.scene); return; }
+      const g = gltf.scene;
+      g.name = `cell:${id}`;
+      g.userData = { kind: 'cell', roomId: id, asset: url };
+      group.add(g);
+      cellGroups.set(id, g);
+    } catch (e) {
+      if (assetsMode && cells.includes(id)) buildCell(manifest.rooms.find((r) => r.id === id));
+    }
+  }
+
+  function removeCell(id) {
+    const g = cellGroups.get(id);
+    if (!g) return;
+    group.remove(g);
+    cellGroups.delete(id);
+    if (g.userData.asset) disposeObject(g);
+  }
+
+  function setCells(nextIds) {
+    const want = new Set(nextIds);
+    for (const id of [...cellGroups.keys()]) if (!want.has(id)) removeCell(id);
+    for (const id of nextIds) {
+      if (cellGroups.has(id)) continue;
+      if (assetsMode) loadCellAsset(id).catch(() => {});
+      else buildCell(manifest.rooms.find((r) => r.id === id));
+    }
+    if (!assetsMode) {
+      const wantDoors = new Set();
+      for (const d of manifest.doors) if (d.connects.some((c) => want.has(c))) wantDoors.add(d.id);
+      for (const [id, node] of doorNodes) {
+        if (!wantDoors.has(id)) { doorsGroup.remove(node.hinge); doorNodes.delete(id); }
+      }
+      for (const d of manifest.doors) if (wantDoors.has(d.id) && !doorNodes.has(d.id)) buildDoor(d);
+    }
+    cells = [...nextIds];
+    applyDoorAngles();
+  }
+
   const interior = {
     group,
     get cells() { return cells; },
+    get mode() { return assetsMode ? 'glb' : 'procedural'; },
     doorPanels: () => [...doorNodes.values()].map((n) => n.panel),
+    // Diagnostics for the local evidence driver: world bounds of the loaded shell/cells.
+    info: () => {
+      const boxOf = (root) => {
+        const b = new THREE.Box3().setFromObject(root);
+        return { min: b.min.toArray().map((v) => Math.round(v * 100) / 100), max: b.max.toArray().map((v) => Math.round(v * 100) / 100), empty: b.isEmpty() };
+      };
+      return {
+        mode: interior.mode,
+        shell: shellScene ? { children: shellScene.children.length, box: boxOf(shellScene) } : null,
+        leafNodes: leafNodes.size,
+        cells: [...cellGroups.entries()].map(([id, g]) => ({ id, children: g.children.length, box: boxOf(g) })),
+      };
+    },
     setCells,
     applyDoorAngles,
     setTheme(mode) {
@@ -136,15 +247,18 @@ export function buildInterior(manifest, states, { theme = 'light' } = {}) {
       wallMat.color.setHex(dark ? 0x4a4f58 : WALL_COLOR);
     },
     dispose() {
+      disposed = true;
       group.removeFromParent();
       geometry.dispose();
       for (const m of materials) m.dispose();
       group.clear();
       cellGroups.clear();
       doorNodes.clear();
+      leafNodes.clear();
     },
   };
   setCells(loadedCells(manifest, manifest.rooms[0].id));
+  if (assetsMode) loadShell();
   interior.setTheme(theme);
   return interior;
 }

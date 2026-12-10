@@ -12,7 +12,12 @@ export const OPEN_THRESHOLD = 0.5;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
-/** Validates a bundled interior manifest; returns { manifest, errors }. */
+/**
+ * Validates a bundled interior manifest; returns { manifest, errors }.
+ * Coordinates are glTF/three.js Y-up ground coordinates (Blender planar (x, y) maps to (x, z=-y)).
+ * Doors: {id, connects:[room,room|outside], hinge:{x,z}, dir:{x,z} unit axis along the leaf,
+ * width, openDeg} — hinge is the leaf pivot and `dir` the direction the panel extends at rest.
+ */
 export function validateManifest(raw) {
   const errors = [];
   if (!isObj(raw)) return { manifest: null, errors: ['interior manifest is not an object'] };
@@ -22,19 +27,27 @@ export function validateManifest(raw) {
     && isNum(r.minX) && isNum(r.maxX) && isNum(r.minZ) && isNum(r.maxZ) && r.maxX > r.minX && r.maxZ > r.minZ);
   const ids = new Set(rooms.map((r) => r.id));
   const doors = (raw.doors ?? []).filter((d) => isObj(d) && typeof d.id === 'string'
-    && (d.axis === 'x' || d.axis === 'y') && isNum(d.line) && isNum(d.width) && d.width > 0
     && isObj(d.hinge) && isNum(d.hinge.x) && isNum(d.hinge.z)
+    && isObj(d.dir) && isNum(d.dir.x) && isNum(d.dir.z) && Math.abs(Math.abs(d.dir.x) + Math.abs(d.dir.z) - 1) < 1e-6
+    && isNum(d.width) && d.width > 0
     && Array.isArray(d.connects) && d.connects.length === 2);
   for (const d of doors) {
     for (const c of d.connects) if (c !== 'outside' && !ids.has(c)) errors.push(`door ${d.id} connects unknown room ${c}`);
   }
   const furniture = (raw.furniture ?? []).filter((f) => isObj(f) && typeof f.id === 'string'
     && isNum(f.minX) && isNum(f.maxX) && isNum(f.minZ) && isNum(f.maxZ) && isNum(f.height));
+  const assets = isObj(raw.assets) ? {
+    shell: typeof raw.assets.shell === 'string' ? raw.assets.shell : null,
+    cells: isObj(raw.assets.cells)
+      ? Object.fromEntries(Object.entries(raw.assets.cells).filter(([id, url]) => ids.has(id) && typeof url === 'string'))
+      : {},
+    leafNodes: isObj(raw.assets.leafNodes) ? raw.assets.leafNodes : {},
+  } : null;
   return {
     manifest: errors.length ? null : {
       wallHeight: isNum(raw.wallHeight) ? raw.wallHeight : 3,
       doorHeight: isNum(raw.doorHeight) ? raw.doorHeight : 2.1,
-      rooms, doors, furniture,
+      rooms, doors, furniture, assets,
     },
     errors,
   };
@@ -87,24 +100,30 @@ export function isDoorOpen(states, doorId) {
   return !!s && (s.arch || s.open >= OPEN_THRESHOLD);
 }
 
-/** The span [lo, hi] of a doorway along its wall axis. */
+/** The leaf span [lo, hi] of a doorway, projected on the axis the panel extends along. */
 export function doorSpan(door) {
-  return door.axis === 'x'
-    ? { lo: door.hinge.x, hi: door.hinge.x + door.width }
-    : { lo: door.hinge.z, hi: door.hinge.z + door.width };
+  const alongX = door.dir.x !== 0;
+  const a = alongX ? door.hinge.x : door.hinge.z;
+  const b = a + (alongX ? door.dir.x : door.dir.z) * door.width;
+  return { lo: Math.min(a, b), hi: Math.max(a, b), a, b, alongX };
+}
+
+/** Perpendicular wall coordinate of the doorway (constant z for x-aligned leaves). */
+export function doorLine(door) {
+  return door.dir.x !== 0 ? door.hinge.z : door.hinge.x;
 }
 
 function openingsOnEdge(manifest, room, edge) {
   // edge: 'minX' | 'maxX' | 'minZ' | 'maxZ'
   const out = [];
   for (const d of manifest.doors) {
-    const touches = d.connects.includes(room.id);
-    if (!touches) continue;
-    if (d.axis === 'x' && (edge === 'minZ' || edge === 'maxZ') && Math.abs(d.line - room[edge]) < 1e-6) {
-      const s = doorSpan(d); out.push({ lo: s.lo, hi: s.hi, door: d });
-    } else if (d.axis === 'y' && (edge === 'minX' || edge === 'maxX') && Math.abs(d.line - room[edge]) < 1e-6) {
-      const s = doorSpan(d); out.push({ lo: s.lo, hi: s.hi, door: d });
-    }
+    if (!d.connects.includes(room.id)) continue;
+    const span = doorSpan(d);
+    const fixed = doorLine(d);
+    const onEdge = span.alongX
+      ? ((edge === 'minZ' || edge === 'maxZ') && Math.abs(fixed - room[edge]) < 1e-6)
+      : ((edge === 'minX' || edge === 'maxX') && Math.abs(fixed - room[edge]) < 1e-6);
+    if (onEdge) out.push({ lo: span.lo, hi: span.hi, door: d });
   }
   return out.sort((a, b) => a.lo - b.lo);
 }
@@ -135,10 +154,11 @@ export function wallSegments(manifest, room, edge) {
 /** Collision box of a closed door (open doors let the player pass). */
 export function doorCollisionBox(manifest, door, states) {
   if (isDoorOpen(states, door.id)) return null;
-  const s = doorSpan(door);
-  return door.axis === 'x'
-    ? { minX: s.lo, maxX: s.hi, minZ: door.line - DOOR_THICKNESS / 2, maxZ: door.line + DOOR_THICKNESS / 2 }
-    : { minX: door.line - DOOR_THICKNESS / 2, maxX: door.line + DOOR_THICKNESS / 2, minZ: s.lo, maxZ: s.hi };
+  const span = doorSpan(door);
+  const line = doorLine(door);
+  return span.alongX
+    ? { minX: span.lo, maxX: span.hi, minZ: line - DOOR_THICKNESS / 2, maxZ: line + DOOR_THICKNESS / 2 }
+    : { minX: line - DOOR_THICKNESS / 2, maxX: line + DOOR_THICKNESS / 2, minZ: span.lo, maxZ: span.hi };
 }
 
 /** Rooms to keep loaded: the current cell plus every room a door connects it to. */
@@ -197,13 +217,14 @@ export function passageDoor(manifest, states, fromId, toId) {
 export function spawnInside(manifest, door, intoRoom) {
   const room = manifest.rooms.find((r) => r.id === intoRoom);
   if (!room) return { x: 0, z: 0 };
-  const s = doorSpan(door);
-  const mid = (s.lo + s.hi) / 2;
+  const span = doorSpan(door);
+  const mid = (span.lo + span.hi) / 2;
+  const line = doorLine(door);
   const inset = 0.8;
-  if (door.axis === 'x') {
-    const z = door.line <= room.minZ + 1e-6 ? room.minZ + inset : room.maxZ - inset;
+  if (span.alongX) {
+    const z = line <= room.minZ + 1e-6 ? room.minZ + inset : room.maxZ - inset;
     return { x: mid, z };
   }
-  const x = door.line <= room.minX + 1e-6 ? room.minX + inset : room.maxX - inset;
+  const x = line <= room.minX + 1e-6 ? room.minX + inset : room.maxX - inset;
   return { x, z: mid };
 }

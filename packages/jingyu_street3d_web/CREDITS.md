@@ -69,6 +69,30 @@
 - `OrbitControls.js` 用裸模块名 `'three'` 导入，`web/index.html` 的 import map 把它指向 `./vendor/three.module.js`。
 - 本包没有 `examples/jsm/utils/BufferGeometryUtils.js`：`web/vendor/` 里没有这个文件，代码也没有用到它。
 
+## 室内真实资产（2026-12-11 增补）
+
+- 来源：本仓库的 Blender 母版 `D:\jingyu-blender\blend\sample_flat.blend`（项目自制布局/壳体；家具与贴图来自 [Poly Haven](https://polyhaven.com) 的 CC0 资产，许可清单见 `D:\jingyu-blender\assets\LICENSES.md`：33 models + 9 textures + 1 HDRI，全部 CC0 1.0，可再分发、可商用、无需署名）。
+- 导出：`scripts/build-interior-glb.py`（Blender 4.5.14 headless）按 zone 选择对象，逐网格减面到 ≤1500 三角面、贴图缩到 ≤512，导出 `export_yup=True` 的 GLB（Y-up，米制；Blender 平面 y 映射到 glTF z=-y）。门的 `Door*_leaf` 节点原点即铰链，页面按 `doorId` 旋转该节点实现开合。
+- 页面资产：`web/assets/interior/cells/`（1 个 shell + 12 个房间 cell，共 18,004,360 字节 ≈17.17 MB；单文件最大 `master.glb` 3.19 MB；纹理 ≤512）。`web/assets/interior/manifest.json` 由 `scripts/build-interior-manifest.mjs` 生成（房间/门/家具与 anchors/placement_report 对齐），`scripts/verify-interior-assets.mjs` 校验包围盒/门铰链/预算。
+
+| 文件 | 字节数 | SHA-256 |
+|---|---|---|
+| `shell.glb` | 1596916 | `41c49d0847a78bdada8ec5dca3f10df9e8444690b64371e88848fd3c9d03ce5d` |
+| `ldk.glb` | 1972732 | `8dbda4d8da8b0e6ba5e6a3ec639d6f301bacf80037aad2223c12f071ac9a18af` |
+| `corridor.glb` | 335568 | `403f65ba2df3ba678f0780c3ba6f247c9e41a94ca32d2eb400458fb288e118c6` |
+| `bed2.glb` | 2867544 | `83878f37b0f12a053b5f359a8b5d3b85596ae890b9073436bc266667c7f75b29` |
+| `study.glb` | 1221572 | `09bf4a13d74035ed2ef2147e4cd0fb55d8210dc63c8179376d2c785070efcd35` |
+| `guestbath.glb` | 1149600 | `cf502037dc3184443a60766e167b9451933dd4ceb0a75271c781f14c1cff8338` |
+| `laundry.glb` | 161272 | `48a0c56eeaba1590002db50492596168cf0facffe4ee8e6c25e6f281ca600f8e` |
+| `master.glb` | 3190684 | `efd621f90b4f21e92ccec54e375b8dd59c108f8b4d2eba4be664a84d659c6c8d` |
+| `masterbath.glb` | 1149544 | `3e954fda259da9c97c80401b328459b169eb0b597ce02e7b2f13c11de19022d0` |
+| `closet.glb` | 99028 | `f5fa135473746ca8c669caf4e2b12782fa0227b01cddf5ff7c771e1e9436596b` |
+| `gallery.glb` | 1618248 | `87cf9bfa1943c540268b91c778de18cf5ea6562dc0f7508d867312e07a57defd` |
+| `foyer.glb` | 1572552 | `c13f41b8e48469b3aed9d6853f4053155bff1b6138dc65bfb87f397a60748e55` |
+| `tea.glb` | 1069100 | `e58548664c934e5d40b7557a1120470409861cd40a4359fd0fa5e15e9f99f908` |
+
+- 这些 GLB 只用于页面渲染；碰撞/门权限仍由 manifest 与宿主协议决定。真实资产缺失或加载失败时页面回退到程序化室内（`?assets=0` 可强制回退，用于 Before/After 对照与回归）。
+
 ## 许可证
 
 - three.js：MIT，全文见 [web/vendor/LICENSE-three.txt](web/vendor/LICENSE-three.txt)（Copyright © 2010-2023 three.js authors）。
