@@ -1,0 +1,19 @@
+Command (repo-notify/apps/client_flutter/android), rebased tree on origin/main c52c020:
+  .\gradlew.bat :app:testDebugUnitTest --offline --console=plain
+
+Result:
+  > Task :app:testDebugUnitTest
+  BUILD SUCCESSFUL in 1m 11s
+  73 actionable tasks: 6 executed, 67 up-to-date
+
+Per-suite XML reports (build/app/test-results/testDebugUnitTest):
+  com.jingyu.client_flutter.Live2DViewerRoutesTest: tests=14 failures=0 errors=0 skipped=1
+  com.jingyu.client_flutter.MessageNotificationWireTest: tests=4 failures=0 errors=0 skipped=0
+  com.jingyu.client_flutter.RarExtractorPolicyTest: tests=8 failures=0 errors=0 skipped=0
+  com.jingyu.client_flutter.SaveFileNameTest: tests=8 failures=0 errors=0 skipped=0
+  com.jingyu.client_flutter.VrmViewerRoutesTest: tests=8 failures=0 errors=0 skipped=0
+  TOTAL=42 FAIL=0
+
+Note: the earlier baseline VrmViewerRoutesTest.kt compile bug is already fixed
+on origin/main (c52c020 uses moved.path). This branch no longer carries that
+one-line test fix; the JVM suite is runnable on the rebased tree as-is.

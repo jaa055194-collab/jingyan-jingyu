@@ -1,0 +1,9 @@
+Command (repo-notify/apps/client_flutter):
+  flutter build apk --debug
+
+Output:
+  Running Gradle task 'assembleDebug'...                            778.1s
+  √ Built build\app\outputs\flutter-apk\app-debug.apk
+
+APK bytes: 188887169
+APK SHA-256: 2493169AEAE1BDE8C577125A58D476F426202B7FD9CEEF00FCD17E9B3DA231BF
