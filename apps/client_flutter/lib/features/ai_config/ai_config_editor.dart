@@ -26,6 +26,7 @@ import '../../net/reply_policy_api.dart';
 import '../../net/skipped_messages_api.dart';
 import '../../ui/ui.dart';
 import '../chat/image_generation_workbench.dart';
+import '../settings/model_access_route.dart';
 import 'ai_config_draft_store.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
@@ -82,6 +83,7 @@ class AiConfigEditor extends StatefulWidget {
     this.session,
     this.ownedAiAccountIds = const <String>[],
     this.drafts,
+    this.onOpenModelAccess,
   });
 
   final AiConfigWriter? writer;
@@ -120,6 +122,11 @@ class AiConfigEditor extends StatefulWidget {
 
   /// 打开「她的生活」页；由 Settings 注入并负责导航。null 时入口不出现。
   final void Function(String profileId, String aiLabel)? onOpenLife;
+
+  /// P1 dead-end repair: optional action injected by the route to open the
+  /// model/budget configuration page from the budget dead-end notes. Null keeps
+  /// the cards' honest text-only behavior.
+  final VoidCallback? onOpenModelAccess;
 
   /// 回不回策略与「她略过的消息」。
   final ReplyPolicyApi? replyPolicy;
@@ -430,6 +437,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             _profileGeneration == generation &&
             _proactiveGeneration == proactive,
         canContactHost: () => session.model.online && !_busy,
+        onOpenModelAccess: widget.onOpenModelAccess,
       ),
     );
   }
@@ -564,6 +572,7 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             _profileGeneration == generation &&
             _proactiveGeneration == proactive,
         canContactHost: () => session.model.online && !_busy,
+        onOpenModelAccess: widget.onOpenModelAccess,
       ),
     );
   }

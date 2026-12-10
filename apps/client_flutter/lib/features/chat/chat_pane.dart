@@ -21,6 +21,7 @@ import '../../ui/jy_tokens.dart';
 import '../../ui/jy_typography.dart';
 import '../favorites/favorites_screen.dart';
 import '../group_tools/group_tools_hub.dart';
+import '../settings/model_access_route.dart';
 import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
@@ -881,6 +882,7 @@ class _ChatPaneState extends State<ChatPane> {
     await showImageGenerationWorkbench(
       context,
       onGenerate: (request) => _performImageGeneration(request),
+      onOpenModelAccess: () => openModelAccess(context, widget.model),
     );
   }
 
@@ -1976,6 +1978,17 @@ class _ChatPaneState extends State<ChatPane> {
                                     : JyPalette.of(context).text2,
                               ),
                         ),
+                      ),
+                    ),
+                  if (_imageNotice != null &&
+                      _imageNoticeError &&
+                      isImageConfigDeadEnd(_imageNotice!))
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        key: const Key('chat-image-open-model-access'),
+                        onPressed: () => openModelAccess(context, widget.model),
+                        child: const Text('去配置生图模型'),
                       ),
                     ),
                   JySlab(

@@ -25,21 +25,44 @@ Future<void> showImageGenerationWorkbench(
   BuildContext context, {
   required Future<void> Function(ImageGenerationWorkbenchRequest request)
   onGenerate,
+  VoidCallback? onOpenModelAccess,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (context) => _ImageGenerationWorkbench(onGenerate: onGenerate),
+    builder: (context) => _ImageGenerationWorkbench(
+      onGenerate: onGenerate,
+      onOpenModelAccess: onOpenModelAccess,
+    ),
   );
 }
 
+/// Whether a workbench error is a model/binding configuration dead-end (rather
+/// than prompt validation, content policy, quota or an unconfirmed result). Only
+/// these errors get the optional "go configure" action; the rest keep their
+/// honest text so the action never points at the wrong remedy.
+bool isImageConfigDeadEnd(String message) => const {
+  '画图工具未绑定或已关闭',
+  '画图工具未绑定、已关闭或授权已撤回',
+  '画图工具暂不可用',
+  '生图模型暂不可用；不会自动重复请求。',
+}.contains(message);
+
 class _ImageGenerationWorkbench extends StatefulWidget {
-  const _ImageGenerationWorkbench({required this.onGenerate});
+  const _ImageGenerationWorkbench({
+    required this.onGenerate,
+    this.onOpenModelAccess,
+  });
 
   final Future<void> Function(ImageGenerationWorkbenchRequest request)
   onGenerate;
+
+  /// P1 dead-end repair: optional action to open model/budget configuration when
+  /// a generation fails because the image tool is unbound or the model is
+  /// unavailable. Null keeps the honest text-only error.
+  final VoidCallback? onOpenModelAccess;
 
   @override
   State<_ImageGenerationWorkbench> createState() =>
@@ -242,6 +265,17 @@ class _ImageGenerationWorkbenchState extends State<_ImageGenerationWorkbench> {
                       color: theme.colorScheme.error,
                     ),
                   ),
+                ),
+              ),
+            if (_error != null &&
+                widget.onOpenModelAccess != null &&
+                isImageConfigDeadEnd(_error!))
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  key: const Key('image-open-model-access'),
+                  onPressed: widget.onOpenModelAccess,
+                  child: const Text('去配置生图模型'),
                 ),
               ),
             const SizedBox(height: 16),
