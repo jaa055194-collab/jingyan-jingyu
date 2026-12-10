@@ -9,6 +9,10 @@ import 'host_connection.dart';
 
 enum FavoriteKind { text, message, link, file }
 
+/// User-authored favorite kinds. Message favorites stay on [saveMessage],
+/// because the host resolves their live source visibility itself.
+enum FavoriteCreateKind { text, link, file }
+
 /// Display-only projection. Never retains source JSON, URLs, attachment or
 /// conversation references, tags, notes or arbitrary message body fields.
 class FavoriteSummary {
@@ -18,6 +22,8 @@ class FavoriteSummary {
     required this.createdAt,
     required this.title,
     required this.preview,
+    required this.tags,
+    required this.note,
   });
 
   final String id;
@@ -25,6 +31,11 @@ class FavoriteSummary {
   final DateTime createdAt;
   final String? title;
   final String? preview;
+
+  /// Owner-private metadata, kept only to prefill the edit form. The list view
+  /// never renders these values.
+  final List<String> tags;
+  final String? note;
 
   static const _fields = {
     'id',
@@ -134,6 +145,10 @@ class FavoriteSummary {
           ? _displayText(title as String?, 100)
           : null,
       preview: preview,
+      tags: tags == null
+          ? const <String>[]
+          : List<String>.unmodifiable((tags as List).cast<String>()),
+      note: note as String?,
     );
   }
 }
@@ -259,6 +274,153 @@ class FavoritesApi {
     } on StateError {
       // The shared HttpClient can close before opening the request.
       return const FavoritesUnavailable();
+    }
+  }
+
+  static bool _validTags(List<String>? tags) =>
+      tags == null ||
+      (tags.length <= 20 &&
+          tags.every((tag) => tag.trim().isNotEmpty && tag.length <= 50));
+
+  static FavoriteSaveOutcome _writeFailure(Object error) => switch (error) {
+    HostRequestException(:final failure) => switch (failure.code) {
+      FailureCode.invalidArgument ||
+      FailureCode.unauthenticated ||
+      FailureCode.forbidden ||
+      FailureCode.notFound => FavoriteSaveOutcome.rejected,
+      _ => FavoriteSaveOutcome.unknown,
+    },
+    _ => FavoriteSaveOutcome.unknown,
+  };
+
+  /// One explicit create for user-authored text/link/file favorites. The host
+  /// allocates a new id per accepted request, so an inconclusive result must
+  /// never be retried automatically.
+  Future<FavoriteSaveOutcome> create({
+    required FavoriteCreateKind kind,
+    String? title,
+    required String content,
+    List<String>? tags,
+    String? note,
+  }) async {
+    if (content.trim().isEmpty ||
+        (title != null && title.length > 500) ||
+        (note != null && note.length > 2000) ||
+        !_validTags(tags)) {
+      return FavoriteSaveOutcome.rejected;
+    }
+    try {
+      final receipt = await connection.request(
+        'POST',
+        Routes.favorites,
+        body: {
+          'kind': kind.name,
+          'title': ?title,
+          'content': content,
+          'tags': ?tags,
+          'note': ?note,
+        },
+        retryAuthentication: false,
+      );
+      final id = receipt['id'];
+      if (receipt.length != 3 ||
+          receipt['kind'] != kind.name ||
+          !receipt.containsKey('title') ||
+          receipt['title'] != title ||
+          id is! String) {
+        return FavoriteSaveOutcome.unknown;
+      }
+      validateId(id, kind: 'favorite');
+      return FavoriteSaveOutcome.saved;
+    } on HostRequestException catch (error) {
+      return _writeFailure(error);
+    } on FormatException {
+      return FavoriteSaveOutcome.unknown;
+    } on IOException {
+      return FavoriteSaveOutcome.unknown;
+    } on TimeoutException {
+      return FavoriteSaveOutcome.unknown;
+    } on StateError {
+      return FavoriteSaveOutcome.unknown;
+    }
+  }
+
+  /// One explicit delete. Only the canonical `removed` receipt confirms it.
+  Future<FavoriteSaveOutcome> remove({required String favoriteId}) async {
+    try {
+      validateId(favoriteId, kind: 'favorite');
+    } on FormatException {
+      return FavoriteSaveOutcome.rejected;
+    }
+    try {
+      final receipt = await connection.request(
+        'DELETE',
+        Routes.favorite.replaceFirst('{favoriteId}', favoriteId),
+        retryAuthentication: false,
+      );
+      return receipt.length == 1 && receipt['removed'] == true
+          ? FavoriteSaveOutcome.saved
+          : FavoriteSaveOutcome.unknown;
+    } on HostRequestException catch (error) {
+      return _writeFailure(error);
+    } on FormatException {
+      return FavoriteSaveOutcome.unknown;
+    } on IOException {
+      return FavoriteSaveOutcome.unknown;
+    } on TimeoutException {
+      return FavoriteSaveOutcome.unknown;
+    } on StateError {
+      return FavoriteSaveOutcome.unknown;
+    }
+  }
+
+  /// Whole-value replacement of tags and note. Null clears the field.
+  Future<FavoriteSaveOutcome> updateMeta({
+    required String favoriteId,
+    List<String>? tags,
+    String? note,
+  }) async {
+    try {
+      validateId(favoriteId, kind: 'favorite');
+    } on FormatException {
+      return FavoriteSaveOutcome.rejected;
+    }
+    if ((note != null && note.length > 2000) || !_validTags(tags)) {
+      return FavoriteSaveOutcome.rejected;
+    }
+    try {
+      final receipt = await connection.request(
+        'PATCH',
+        Routes.favorite.replaceFirst('{favoriteId}', favoriteId),
+        body: {'tags': tags, 'note': note},
+        retryAuthentication: false,
+      );
+      final receiptTags = receipt['tags'];
+      final tagsMatch = tags == null
+          ? receiptTags == null
+          : receiptTags is List &&
+                receiptTags.length == tags.length &&
+                List.generate(
+                  tags.length,
+                  (index) => receiptTags[index] == tags[index].trim(),
+                ).every((equal) => equal);
+      if (receipt.length != 3 ||
+          receipt['id'] != favoriteId ||
+          !tagsMatch ||
+          receipt['note'] != note) {
+        return FavoriteSaveOutcome.unknown;
+      }
+      return FavoriteSaveOutcome.saved;
+    } on HostRequestException catch (error) {
+      return _writeFailure(error);
+    } on FormatException {
+      return FavoriteSaveOutcome.unknown;
+    } on IOException {
+      return FavoriteSaveOutcome.unknown;
+    } on TimeoutException {
+      return FavoriteSaveOutcome.unknown;
+    } on StateError {
+      return FavoriteSaveOutcome.unknown;
     }
   }
 }
