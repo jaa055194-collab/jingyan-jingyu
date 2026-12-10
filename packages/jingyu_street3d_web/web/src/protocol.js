@@ -1,6 +1,7 @@
 // jingyu_street3d_web: page side of the bridge protocol v1.0 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
+import { QUALITIES } from './quality.js';
 
 export const PROTOCOL_VERSION = '1.0';
 export const PROTOCOL_MAJOR = 1;
@@ -143,20 +144,24 @@ export function cameraPayload(mode, spaceId) {
   return p;
 }
 
-export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0 } = {}) {
-  return {
+export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0, pixelRatio, renderScale } = {}) {
+  const p = {
     fps: Math.round(fps * 10) / 10,
     frameMs: Math.round(frameMs * 100) / 100,
     calls, mode,
     residents: { shown, culled, unplaced },
   };
+  // Optional since v1.3: the renderer's pixel ratio and the adaptive render scale.
+  if (isNum(pixelRatio)) p.pixelRatio = Math.round(pixelRatio * 100) / 100;
+  if (isNum(renderScale)) p.renderScale = Math.round(renderScale * 100) / 100;
+  return p;
 }
 
 // hello-ack payload -> { major, compatible, config, errors }. Bad config fields fall back to defaults.
 export function validateHelloAck(payload) {
   const errors = [];
   const major = parseMajor(payload.v);
-  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0 };
+  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true };
   const c = payload.config;
   if (has(payload, 'config') && !isObj(c)) errors.push('hello-ack.config is not an object');
   if (isObj(c)) {
@@ -165,8 +170,8 @@ export function validateHelloAck(payload) {
       else errors.push('hello-ack.config.theme must be light or dark');
     }
     if (has(c, 'quality')) {
-      if (c.quality === 'high' || c.quality === 'low') config.quality = c.quality;
-      else errors.push('hello-ack.config.quality must be high or low');
+      if (QUALITIES.includes(c.quality)) config.quality = c.quality;
+      else errors.push('hello-ack.config.quality must be low, mid or high');
     }
     if (has(c, 'maxResidents')) {
       if (Number.isInteger(c.maxResidents) && c.maxResidents >= 1 && c.maxResidents <= MAX_RESIDENTS) config.maxResidents = c.maxResidents;
@@ -175,6 +180,10 @@ export function validateHelloAck(payload) {
     if (has(c, 'statsIntervalMs')) {
       if (c.statsIntervalMs === 0 || (Number.isInteger(c.statsIntervalMs) && c.statsIntervalMs >= 1000)) config.statsIntervalMs = c.statsIntervalMs;
       else errors.push('hello-ack.config.statsIntervalMs must be 0 or an integer >= 1000');
+    }
+    if (has(c, 'adaptiveResolution')) {
+      if (typeof c.adaptiveResolution === 'boolean') config.adaptiveResolution = c.adaptiveResolution;
+      else errors.push('hello-ack.config.adaptiveResolution must be a boolean');
     }
   }
   return { major, compatible: major === PROTOCOL_MAJOR, config, errors };

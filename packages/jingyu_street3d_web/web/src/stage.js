@@ -2,6 +2,7 @@
 // sRGB output, PCF soft shadows that are re-rendered only after a change) and the hemisphere +
 // sun rig follow feiyu-room-template public/room/app.js and world.js (MIT, see CREDITS.md).
 import * as THREE from 'three';
+import { clampRenderScale, normalizeQuality, pixelRatioFor } from './quality.js';
 
 export const THEMES = Object.freeze({
   light: Object.freeze({ sky: 0xcfe6f2, hemiSky: 0xdcefff, hemiGround: 0x8a7a66, hemi: 1.15, sun: 0xfff0d8, sunIntensity: 2.4, exposure: 1.04 }),
@@ -44,17 +45,25 @@ export function createStage(container, { onContextLost = () => {}, onContextRest
     webgl: renderer.capabilities.isWebGL2 ? 2 : 1,
     lost: false,
     quality: 'high',
+    renderScale: 1,
     theme: 'light',
 
-    // high: pixel ratio up to 2 and a 2048 shadow map; low: pixel ratio 1 and 1024.
+    // low: pixel ratio 1 and a 1024 shadow map; mid: pixel ratio up to 1.5; high: up to 2 and 2048.
     setQuality(q) {
-      stage.quality = q === 'low' ? 'low' : 'high';
+      stage.quality = normalizeQuality(q);
+      stage.renderScale = 1;
       const size = stage.quality === 'low' ? 1024 : 2048;
       if (sun.shadow.mapSize.x !== size) {
         sun.shadow.mapSize.set(size, size);
         if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       }
       renderer.shadowMap.needsUpdate = true;
+      return stage.resize();
+    },
+
+    // Adaptive resolution: multiplies the tier's pixel ratio, never above 1.
+    setRenderScale(scale) {
+      stage.renderScale = clampRenderScale(scale);
       return stage.resize();
     },
 
@@ -108,7 +117,7 @@ export function createStage(container, { onContextLost = () => {}, onContextRest
     resize() {
       const width = Math.max(1, container.clientWidth || window.innerWidth);
       const height = Math.max(1, container.clientHeight || window.innerHeight);
-      renderer.setPixelRatio(stage.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(pixelRatioFor(stage.quality, window.devicePixelRatio) * stage.renderScale);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();

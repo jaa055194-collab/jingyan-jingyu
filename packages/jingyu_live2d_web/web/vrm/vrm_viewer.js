@@ -27,6 +27,8 @@ function resize() {
   if (!renderer) return;
   const width = Math.max(1, canvas.clientWidth || canvas.width || 1);
   const height = Math.max(1, canvas.clientHeight || canvas.height || 1);
+  // Draw at the device pixel ratio (capped at 2); three.js defaults to 1, which upscales and blurs.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height, false);
   if (camera) {
     const halfWidth = 1.2 * width / height;

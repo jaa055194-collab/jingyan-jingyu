@@ -12,7 +12,7 @@ import { MAX_RESIDENTS, MOTIONS, helloPayload, parseEnvelope, validateHelloAck, 
 const SPEC = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
 const section = (n) => SPEC.split(/^## /m).find((part) => part.startsWith(`${n}.`)) ?? '';
 const WALL = Date.UTC(2026, 10, 26, 4); // the demo host's wall clock
-const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0 };
+const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
 const types = (msgs) => msgs.map((m) => m.type);
 const tOf = (msgs) => msgs.filter((m) => m.type === 'presence').map((m) => m.payload.t);
 
@@ -306,5 +306,20 @@ describe('createDemoHost (PROTOCOL.md section 3)', () => {
     t.mock.timers.tick(1000);
     await settle();
     assert.deepEqual(seen, ['hello-ack', 'layout', 'presence', 'presence', 'presence', 'presence', 'presence']);
+  });
+
+  test('a focus option sends one focus message after the layout; without it there is none', () => {
+    const d = demo({ focus: 'demo-home-3' });
+    d.hello();
+    d.flush();
+    const focus = d.got.filter((m) => m.type === 'focus');
+    assert.equal(focus.length, 1);
+    assert.deepEqual(focus[0].payload, { kind: 'villa', id: 'demo-home-3' });
+    assert.ok(types(d.got).indexOf('focus') > types(d.got).indexOf('layout'));
+
+    const plain = demo();
+    plain.hello();
+    plain.flush();
+    assert.equal(plain.got.some((m) => m.type === 'focus'), false);
   });
 });

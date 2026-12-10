@@ -10,12 +10,14 @@ import { CameraRig, overviewView, residentView, villaView, wrap } from './camera
 import { createDemoHost } from './demo-host.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
+import { configureLabels } from './label.js';
 import { assignSlots, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
 import {
   cameraPayload, helloPayload, readyPayload, statsPayload, summarizeErrors, tapPayload,
   validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePresence, validateTheme,
 } from './protocol.js';
 import { createStage } from './stage.js';
+import { adaptRenderScale } from './quality.js';
 import { buildStreet } from './street.js';
 import { buildVilla } from './villa.js';
 
@@ -38,12 +40,14 @@ const notice = document.getElementById('notice');
 const overviewButton = document.getElementById('overview');
 const params = new URLSearchParams(location.search);
 
-const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0 };
+const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
 const flags = { acked: false, laidOut: false, paused: false, readyPending: false, restoredPending: false };
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
 const interp = new SnapshotInterpolator();
 const perf = { frames: 0, cpuMs: 0, calls: 0, since: 0 };
+// Adaptive resolution: frame intervals of consecutive frames, evaluated every two seconds.
+const adaptive = { scale: { scale: 1, slow: 0, fast: 0 }, frames: 0, sumMs: 0, since: 0, last: 0 };
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
@@ -75,19 +79,21 @@ function lens() {
   return { fov: stage.camera.fov, aspect: stage.camera.aspect };
 }
 
-// ?demo=1 runs the synthetic host; ?theme= and ?quality= go into its hello-ack.
+// ?demo=1 runs the synthetic host; ?theme=, ?quality= and ?adaptive=0 go into its hello-ack.
 function demoConfig() {
   const c = {};
   const theme = params.get('theme');
   const quality = params.get('quality');
+  const adaptive = params.get('adaptive');
   if (theme === 'light' || theme === 'dark') c.theme = theme;
-  if (quality === 'high' || quality === 'low') c.quality = quality;
+  if (quality === 'high' || quality === 'mid' || quality === 'low') c.quality = quality;
+  if (adaptive === '0') c.adaptiveResolution = false;
   return c;
 }
 
 function boot() {
   const transport = hostTransport(window) ?? (params.get('demo') === '1'
-    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1' })
+    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1', focus: params.get('focus') })
     : null);
   if (!transport) {
     showNotice(NOTICE.waiting);
@@ -101,6 +107,7 @@ function boot() {
     showNotice(NOTICE.webgl);
     return;
   }
+  configureLabels({ mipmaps: stage.webgl === 2 });
   try {
     street = buildStreet(stage.scene, { theme: config.theme });
     stage.camera.position.set(-60, 60, -40);
@@ -154,6 +161,8 @@ function onHelloAck(p, ref) {
   Object.assign(config, r.config);
   flags.acked = true;
   stage.setQuality(config.quality);
+  resetAdaptive();
+  if (!config.adaptiveResolution) stage.setRenderScale(1);
   applyTheme(config.theme);
   startStats(config.statsIntervalMs);
   refreshResidents();
@@ -495,6 +504,40 @@ function reframe(jump) {
 
 // ---- frames ----
 
+function resetAdaptive() {
+  adaptive.scale = { scale: 1, slow: 0, fast: 0 };
+  adaptive.frames = 0;
+  adaptive.sumMs = 0;
+  adaptive.since = 0;
+  adaptive.last = 0;
+}
+
+// Only consecutive frames count: a pause, a hidden tab or an idle street starts a new window.
+function trackFrameInterval(now) {
+  if (!config.adaptiveResolution) {
+    adaptive.last = 0;
+    return;
+  }
+  if (adaptive.last !== 0 && now - adaptive.last < 250) {
+    adaptive.frames += 1;
+    adaptive.sumMs += now - adaptive.last;
+  } else {
+    adaptive.frames = 0;
+    adaptive.sumMs = 0;
+    adaptive.since = now;
+  }
+  adaptive.last = now;
+  if (adaptive.frames < 10 || now - adaptive.since < 2000) return;
+  adaptive.scale = adaptRenderScale(adaptive.scale, adaptive.sumMs / adaptive.frames);
+  if (adaptive.scale.scale !== stage.renderScale) {
+    stage.setRenderScale(adaptive.scale.scale);
+    requestRender();
+  }
+  adaptive.frames = 0;
+  adaptive.sumMs = 0;
+  adaptive.since = now;
+}
+
 function canRender() {
   return flags.acked && !flags.paused && !document.hidden && !stage.lost && !bridge.dead;
 }
@@ -506,6 +549,7 @@ function requestRender() {
 function stopFrames() {
   if (raf !== 0) cancelAnimationFrame(raf);
   raf = 0;
+  adaptive.last = 0;
 }
 
 function drawFrame(now) {
@@ -528,6 +572,7 @@ function drawFrame(now) {
 function step(now) {
   const dt = lastFrame === 0 ? 0 : Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  trackFrameInterval(now);
   const t0 = performance.now();
   let busy = rig.update(now);
   if (sceneMode === 'street') {
@@ -680,6 +725,8 @@ function sendStats() {
     frameMs: perf.frames > 0 ? perf.cpuMs / perf.frames : 0,
     calls: perf.calls,
     mode,
+    pixelRatio: stage.renderer.getPixelRatio(),
+    renderScale: stage.renderScale,
     ...counts,
   }));
   perf.frames = 0;
