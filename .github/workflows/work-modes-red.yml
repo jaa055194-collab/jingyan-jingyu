@@ -64,7 +64,7 @@ jobs:
           python - <<'PY'
           import zipfile
           ci = zipfile.ZipFile('../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.ci.jingyu-plugin')
-          committed = zipfile.ZipFile('../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.0.jingyu-plugin')
+          committed = zipfile.ZipFile('../../docs/plugins/samples/work-modes/dist/jingyu.work_modes-1.0.1.jingyu-plugin')
           # THIRD_PARTY_NOTICES embeds optional license files that npm exposes
           # differently across hosts; all executable and manifest entries must match.
           ci_entries = {name: ci.read(name) for name in ci.namelist() if name != 'THIRD_PARTY_NOTICES.txt'}
