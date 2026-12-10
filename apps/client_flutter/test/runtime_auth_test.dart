@@ -162,6 +162,29 @@ void main() {
       await f.cleanup();
     }
   });
+  test('corrupt guest cache does not block relogin after startup', () async {
+    final f = await Fixture.create();
+    await File('${f.root.path}/guest.json').writeAsString('{bad');
+    final runtime = ClientRuntime();
+    try {
+      await runtime.initialize();
+      expect(runtime.ready, isTrue);
+      expect(runtime.authenticated, isFalse);
+      await runtime.connectHost(
+        f.origin,
+        '',
+        accountId: 'alice',
+        password: 'password-not-stored',
+        deviceName: 'phone',
+      );
+      expect(runtime.error, isNull);
+      expect(runtime.connectedAccountId, 'alice');
+      expect(runtime.online, isTrue);
+    } finally {
+      runtime.dispose();
+      await f.cleanup();
+    }
+  });
   test(
     'legacy application lock settings migrate without private messages',
     () async {
