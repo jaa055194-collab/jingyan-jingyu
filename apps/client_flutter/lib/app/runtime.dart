@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -2884,9 +2885,22 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final guest = await _prepareGuestSnapshot(generation);
       if (!_current(generation)) return;
       _publishSnapshot(guest);
-      final saved = _earlyLogoutRequested
-          ? null
-          : await native.invoke<String>('readSession');
+      String? saved;
+      if (!_earlyLogoutRequested) {
+        try {
+          saved = await native.invoke<String>('readSession');
+        } on PlatformException {
+          // The session's Keystore key is gone, so the saved session can never
+          // be decrypted. Clear it and let the user log in again instead of
+          // aborting startup and leaving the login page permanently blocked.
+          saved = null;
+          try {
+            await native.invoke<void>('clearSession');
+          } catch (_) {
+            // Best effort: the next successful login overwrites the session.
+          }
+        }
+      }
       if (_earlyLogoutRequested) {
         await native.invoke<void>('clearSession');
       }

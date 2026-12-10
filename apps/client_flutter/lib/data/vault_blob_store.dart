@@ -73,7 +73,21 @@ class VaultBlobStore {
   );
 
   Future<Map<String, Object?>?> _readIndex(String key) =>
-      _records.readRecord(_scope(key, 'index'));
+      _readRecordQuietly(_scope(key, 'index'));
+
+  /// Android Keystore entries can be invalidated (for example after app data
+  /// was restored without the non-exportable key). Authorized self-heal: an
+  /// unreadable encrypted record is treated as absent so login is not
+  /// permanently blocked; the stale ciphertext stays unreachable and the next
+  /// write rebuilds the blob. Deliberate malformed records still fail closed
+  /// as FormatException.
+  Future<Map<String, Object?>?> _readRecordQuietly(String scope) async {
+    try {
+      return await _records.readRecord(scope);
+    } on AndroidPrivateAiVaultException {
+      return null;
+    }
+  }
 
   /// Validates the committed index; null means "no snapshot". Fails closed on
   /// a malformed index so a damaged record can never direct a write.
@@ -141,10 +155,17 @@ class VaultBlobStore {
     final index = _committedIndex(await _readIndex(key));
     if (index == null) return null;
     final builder = BytesBuilder(copy: true);
+    var unavailable = false;
     for (var i = 0; i < index.count; i++) {
-      final record = await _records.readRecord(
-        _chunkScope(key, index.generation, i),
-      );
+      Map<String, Object?>? record;
+      try {
+        record = await _records.readRecord(
+          _chunkScope(key, index.generation, i),
+        );
+      } on AndroidPrivateAiVaultException {
+        unavailable = true;
+        continue;
+      }
       if (record == null || record['v'] != 1 || record['data'] is! String) {
         throw const FormatException('Encrypted snapshot chunk is missing');
       }
@@ -154,6 +175,9 @@ class VaultBlobStore {
         throw const FormatException('Encrypted snapshot chunk is invalid');
       }
     }
+    // An unreadable sealed chunk cannot be recovered (its Keystore key is
+    // gone), so the whole stale snapshot is quarantined instead of failing.
+    if (unavailable) return null;
     final bytes = builder.takeBytes();
     if (bytes.length != index.length ||
         sha256.convert(bytes).toString() != index.digest) {
@@ -178,7 +202,7 @@ class VaultBlobStore {
     }
     final committed = _committedIndex(await _readIndex(key));
     final journal = _journal(
-      await _records.readRecord(_scope(key, 'pending')),
+      await _readRecordQuietly(_scope(key, 'pending')),
     );
     if (journal != null) {
       if (journal.generation != committed?.generation) {
@@ -235,7 +259,7 @@ class VaultBlobStore {
 
   Future<void> remove(String key) async {
     final index = await _readIndex(key);
-    final journal = await _records.readRecord(_scope(key, 'pending'));
+    final journal = await _readRecordQuietly(_scope(key, 'pending'));
     await _records.removeRecord(_scope(key, 'index'));
     await _records.removeRecord(_scope(key, 'pending'));
     // Delete every generation the index or journal can still name. This is

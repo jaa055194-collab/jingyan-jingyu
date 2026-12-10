@@ -6,8 +6,27 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/data/account_snapshots.dart';
+import 'package:client_flutter/data/android_private_ai_vault.dart';
 import 'package:client_flutter/data/file_persistence.dart';
+import 'package:client_flutter/data/vault_blob_store.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+
+/// Reads of already-sealed records fail (the Keystore key is gone), while new
+/// writes still work. This is the device state behind AndroidPrivateAiVaultException.
+class _UnreadableVault implements VaultRecordStore {
+  final records = <String, Map<String, Object?>>{};
+
+  @override
+  Future<Map<String, Object?>?> readRecord(String scope) async =>
+      throw const AndroidPrivateAiVaultException();
+
+  @override
+  Future<void> writeRecord(String scope, Map<String, Object?> record) async =>
+      records[scope] = Map<String, Object?>.from(record);
+
+  @override
+  Future<void> removeRecord(String scope) async => records.remove(scope);
+}
 
 const channel = MethodChannel('jingyu/platform');
 
@@ -16,6 +35,7 @@ class Fixture {
   final Directory root;
   final HttpServer server;
   String? secure;
+  bool failReadSession = false;
   final events = <String>[];
   Future<void> Function(HttpRequest)? serve;
   Future<void> Function()? beforeStore;
@@ -41,6 +61,9 @@ class Fixture {
             case 'getDataDirectory':
               return f.root.path;
             case 'readSession':
+              if (f.failReadSession) {
+                throw PlatformException(code: 'session_read_failed');
+              }
               return f.secure;
             case 'hasPin':
               return false;
@@ -182,6 +205,50 @@ void main() {
       expect(runtime.error, isNull);
       expect(runtime.connectedAccountId, 'alice');
       expect(runtime.online, isTrue);
+    } finally {
+      runtime.dispose();
+      await f.cleanup();
+    }
+  });
+  test('unreadable encrypted vault does not block login', () async {
+    final f = await Fixture.create();
+    final vault = _UnreadableVault();
+    final runtime = ClientRuntime(localVault: vault);
+    try {
+      await runtime.initialize();
+      expect(runtime.ready, isTrue);
+      await runtime.connectHost(
+        f.origin,
+        '',
+        accountId: 'alice',
+        password: 'pw',
+        deviceName: 'phone',
+      );
+      expect(runtime.error, isNull);
+      expect(runtime.connectedAccountId, 'alice');
+      expect(runtime.online, isTrue);
+    } finally {
+      runtime.dispose();
+      await f.cleanup();
+    }
+  });
+  test('unreadable saved session is cleared instead of blocking login', () async {
+    final f = await Fixture.create();
+    f.failReadSession = true;
+    final runtime = ClientRuntime();
+    try {
+      await runtime.initialize();
+      expect(runtime.ready, isTrue);
+      expect(runtime.authenticated, isFalse);
+      await runtime.connectHost(
+        f.origin,
+        '',
+        accountId: 'alice',
+        password: 'pw',
+        deviceName: 'phone',
+      );
+      expect(runtime.error, isNull);
+      expect(runtime.connectedAccountId, 'alice');
     } finally {
       runtime.dispose();
       await f.cleanup();
