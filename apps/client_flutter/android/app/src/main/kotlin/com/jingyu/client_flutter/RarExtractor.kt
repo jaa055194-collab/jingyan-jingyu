@@ -98,12 +98,21 @@ internal object RarExtractor {
         var writtenTotal = 0L
         try {
             Archive(rarFile).use { archive ->
-                val main = archive.mainHeader ?: return Result.Failed("rar_broken")
-                if (main.isEncrypted) return Result.Failed("rar_encrypted")
-                if (main.isMultiVolume || !main.isFirstVolume) {
-                    return Result.Failed("rar_multi_volume")
-                }
-                if (main.isSolid) return Result.Failed("rar_solid")
+                // junrar 8.1.2 leaves mainHeader null for RAR5: the header is parsed
+                // elsewhere, so a null header says nothing about encryption, volume
+                // layout or solidity. Refusing on it would reject every valid RAR5
+                // package. Whole-archive encryption still has its own query.
+                // A null mainHeader is normal for junrar's RAR5 reader; a null flag means
+                // "unknown", never "refuse".
+                val main = archive.mainHeader
+                val code = archiveFlagsCode(
+                    encrypted = archive.isEncrypted,
+                    mainEncrypted = main?.isEncrypted,
+                    multiVolume = main?.isMultiVolume,
+                    firstVolume = main?.isFirstVolume,
+                    solid = main?.isSolid,
+                )
+                if (code != null) return Result.Failed(code)
 
                 FileOutputStream(zipFile).use { fileOut ->
                     ZipOutputStream(fileOut).use { zip ->
@@ -158,6 +167,23 @@ internal object RarExtractor {
             return Result.Failed("rar_compression_ratio")
         }
         return Result.Ok(zipFile, entries, writtenTotal)
+    }
+
+    /**
+     * The archive-level rejection decision. A null flag means the reader did not report it (RAR5
+     * has no MainHeader), so it is not a reason to refuse; only an explicit value is.
+     */
+    internal fun archiveFlagsCode(
+        encrypted: Boolean,
+        mainEncrypted: Boolean?,
+        multiVolume: Boolean?,
+        firstVolume: Boolean?,
+        solid: Boolean?,
+    ): String? {
+        if (encrypted || mainEncrypted == true) return "rar_encrypted"
+        if (multiVolume == true || firstVolume == false) return "rar_multi_volume"
+        if (solid == true) return "rar_solid"
+        return null
     }
 
     /** A relative, `/`-separated path with no `..`, drive letter, control character or backslash. */

@@ -69,7 +69,7 @@ class VrmViewerRoutesTest {
         val moved = stored(root, "abc125")
         val parent = requireNotNull(moved.parentFile)
         parent.renameTo(File(parent.path + ".pending"))
-        assertNull(VrmViewerRoutes.persistedModelFile(root, pending.path))
+        assertNull(VrmViewerRoutes.persistedModelFile(root, moved.path))
     }
 
     @Test
