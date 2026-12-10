@@ -1,4 +1,9 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:client_flutter/ui/jy_error_guard.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,7 +31,7 @@ class _FailingObserver extends NavigatorObserver {
 /// ticker or performance-mode request behind when it tears the tree down.
 class _InstantRoute extends MaterialPageRoute<void> {
   _InstantRoute(String label)
-    : super(builder: (_) => Scaffold(body: Text(label)));
+    : super(builder: (_) => Scaffold(body: Center(child: Text(label))));
 
   @override
   Duration get transitionDuration => Duration.zero;
@@ -35,7 +40,31 @@ class _InstantRoute extends MaterialPageRoute<void> {
   Duration get reverseTransitionDuration => Duration.zero;
 }
 
+/// With these defines the file also writes the "after" evidence for the
+/// whole-app red screen: the same failing observer callback, with the guard,
+/// at the reporting device's screen size. Without them only the regression
+/// test runs.
+const _mode = String.fromEnvironment('CAPTURE_MODE');
+const _directory = String.fromEnvironment('CAPTURE_DIR');
+const _cjk = String.fromEnvironment('CAPTURE_CJK_FONT');
+const _captureFontFamily = 'CaptureCJK';
+
+Future<void> _loadFonts() async {
+  final bytes = File(_cjk).readAsBytesSync();
+  for (final family in ['Ahem', 'Roboto', _captureFontFamily]) {
+    await (FontLoader(family)
+          ..addFont(Future.value(ByteData.sublistView(bytes))))
+        .load();
+  }
+}
+
 void main() {
+  final capture = _mode.isNotEmpty &&
+      _directory.isNotEmpty &&
+      _cjk.isNotEmpty &&
+      File(_cjk).existsSync();
+  if (capture) setUpAll(_loadFonts);
+
   testWidgets('the guard reports the failure and keeps the navigator usable', (
     tester,
   ) async {
@@ -78,4 +107,53 @@ void main() {
     // for diagnosis, and the test consumes that report.
     expect(tester.takeException(), isA<StateError>());
   });
+
+  if (capture) {
+    testWidgets('capture $_mode/guard', (tester) async {
+      // The reporting device's screen: 1096x2560 physical pixels at 2.66x.
+      tester.view.physicalSize = const Size(1096, 2560);
+      tester.view.devicePixelRatio = 1096 / 412;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final boundary = GlobalKey();
+      final key = GlobalKey<NavigatorState>();
+      final observer = _FailingObserver();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: MaterialApp(
+            navigatorKey: key,
+            navigatorObservers: [observer],
+            theme: ThemeData(fontFamily: _captureFontFamily),
+            home: const Scaffold(body: Center(child: Text('首页'))),
+          ),
+        ),
+      );
+      observer.armed = true;
+      // The observer callback fails inside the locked route mutation.
+      key.currentState!.push(_InstantRoute('设置'));
+      await tester.pump();
+      observer.armed = false;
+      // The guard reported the failure and the pushed page is on screen.
+      expect(tester.takeException(), isA<StateError>());
+      await tester.pump();
+
+      final render =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final png = await tester.runAsync(() async {
+        final image = await render.toImage(pixelRatio: 1096 / 412);
+        try {
+          return await image.toByteData(format: ui.ImageByteFormat.png);
+        } finally {
+          image.dispose();
+        }
+      });
+      final file = File('$_directory/$_mode/guard.png');
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync(
+        png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+      );
+    });
+  }
 }
