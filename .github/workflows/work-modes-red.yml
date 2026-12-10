@@ -1,0 +1,31 @@
+name: Work Modes Red
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/work-modes-red.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Run focused regression tests
+        working-directory: apps/client_flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub test/work_mode_skills_test.dart test/plugin_config_form_test.dart test/plugin_page_gateway_test.dart test/plugin_document_test.dart
+      - name: Run focused sandbox tests
+        working-directory: packages/jingyu_plugin_runtime
+        run: |
+          dart pub get --enforce-lockfile
+          dart test test/plugin_sandbox_test.dart
+      - name: Test plugin bridge SDK
+        run: node --test docs/plugins/sdk/jingyu_plugin_sdk.test.cjs

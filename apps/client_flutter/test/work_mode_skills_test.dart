@@ -206,4 +206,24 @@ void main() {
       );
     });
   });
+
+  group('decodeWorkModeSkill', () {
+    test('imports independent UTF-8 Markdown skills for each mode', () {
+      final work = decodeWorkModeSkill('SKILL.md', utf8.encode('# 工作\n只写工作技能'));
+      final development = decodeWorkModeSkill('skill.MD', utf8.encode('# 开发\n只写开发技能'));
+      expect(work, contains('只写工作技能'));
+      expect(development, contains('只写开发技能'));
+      expect(work, isNot(contains('开发')));
+    });
+
+    test('rejects non-Markdown, invalid UTF-8, blank and oversized files', () {
+      expect(() => decodeWorkModeSkill('skill.txt', utf8.encode('x')), throwsFormatException);
+      expect(() => decodeWorkModeSkill('SKILL.md', [0xff]), throwsFormatException);
+      expect(() => decodeWorkModeSkill('SKILL.md', utf8.encode(' \n ')), throwsFormatException);
+      expect(
+        () => decodeWorkModeSkill('SKILL.md', List<int>.filled(maxWorkModePromptBytes + 1, 97)),
+        throwsFormatException,
+      );
+    });
+  });
 }
