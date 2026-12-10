@@ -1,26 +1,51 @@
-// Minimal local VRM fallback viewer. It renders the repository's original
-// synthetic VRM 1.0 fixture, never fetches outside this viewer origin, never
-// creates an audio context and never plays sound. The asset is a fallback
-// placeholder, not a production avatar.
+// Local VRM viewer. It renders either the bundled synthetic VRM 1.0 fixture or
+// exactly one stored model file handed over by the native host (?model=...).
+// It never fetches outside this viewer origin, never creates an audio context
+// and never plays sound. The bundled asset is a fallback placeholder, not a
+// production avatar.
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.module.js';
 
 const canvas = document.getElementById('vrm-canvas');
+const params = new URLSearchParams(window.location.search);
 const state = { ready: false, error: null, model: 'synthetic-default', frames: 0 };
 window.__vrmState = state;
+
+// The host passes a same-origin path (/vrm/model/<token>/model.vrm). Anything
+// else (absolute URL, scheme, traversal) falls back to the bundled asset.
+function modelUrl() {
+  const raw = params.get('model');
+  if (!raw) return './default.glb';
+  if (!raw.startsWith('/') || raw.includes('://') || raw.includes('..')) {
+    return './default.glb';
+  }
+  return raw;
+}
+
+function post(event) {
+  try {
+    if (window.VrmBridge && typeof window.VrmBridge.postMessage === 'function') {
+      window.VrmBridge.postMessage(JSON.stringify(event));
+    }
+  } catch (_) {
+    // A missing bridge only means the page is being previewed outside the app.
+  }
+}
 
 let renderer = null;
 let disposed = false;
 let vrm = null;
 let scene = null;
 let camera = null;
+let modelSource = null;
 let last = performance.now();
 
 function fail(error) {
   state.error = error instanceof Error ? error.message : String(error);
   document.body.dataset.vrmError = state.error;
-  if (window.console && window.console.error) window.console.error('[VRM fallback] ' + state.error);
+  if (window.console && window.console.error) window.console.error('[VRM] ' + state.error);
+  post({ event: 'error', code: 'load_failed', message: state.error });
 }
 
 function resize() {
@@ -48,11 +73,20 @@ function frame(now) {
   if (renderer && scene && camera) {
     renderer.render(scene, camera);
     state.frames += 1;
+    if (state.frames === 1) {
+      // ready means a real frame reached the GPU, not just a parsed model.
+      state.ready = true;
+      state.model = modelSource;
+      document.body.dataset.vrmReady = 'true';
+      post({ event: 'ready', model: modelSource });
+    }
   }
 }
 
 async function load() {
-  const response = await fetch('./default.glb', { cache: 'no-store', redirect: 'error' });
+  const url = modelUrl();
+  modelSource = url;
+  const response = await fetch(url, { cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('VRM HTTP ' + response.status);
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength < 20) throw new Error('VRM file is empty');
@@ -84,8 +118,6 @@ async function load() {
   resize();
   vrm.update(0);
   renderer.setAnimationLoop(frame);
-  state.ready = true;
-  document.body.dataset.vrmReady = 'true';
 }
 
 window.addEventListener('resize', resize);

@@ -182,6 +182,16 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// Enter the existing chat shell without completing world setup.
   Future<void> enterChat();
   Future<void> chooseCharacter(String characterId);
+
+  /// Mirrors this device's enabled avatar to the host as a reference only
+  /// (`kind` + `modelId`, never model bytes). Returns whether the host accepted
+  /// it; the default does nothing, so older view-model doubles stay compatible
+  /// and the device-local selection is unaffected either way.
+  Future<bool> syncAvatarReference({
+    required String kind,
+    required String modelId,
+  }) async => false;
+
   Future<void> generateRoom(String preset);
   Future<void> confirmRoom();
   Future<void> selectConversation(String id);

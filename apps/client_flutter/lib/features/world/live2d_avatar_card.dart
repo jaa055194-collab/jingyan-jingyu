@@ -13,11 +13,15 @@
 // mounts a new one, which reloads the model.
 import 'dart:async';
 
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'android_live2d_renderer_host.dart';
+import 'avatar_mode.dart';
 import 'live2d_avatar_session.dart';
+import 'vrm_avatar_stage.dart';
 import 'vrm_avatar_view.dart';
+import 'vrm_kept_models.dart';
 
 /// Collapsed state and height of the avatar card.
 ///
@@ -51,12 +55,25 @@ class Live2DAvatarCard extends StatefulWidget {
     this.layout,
     this.maxHeight,
     this.firstFrameTimeout = const Duration(seconds: 20),
+    this.modeController,
+    this.openVrmStore,
+    this.vrmViewBuilder,
   });
 
   static const double minHeight = 120;
   static const double defaultHeight = 220;
 
   final Live2DStoreOpener openStore;
+
+  /// The device-local avatar mode. Defaults to [AvatarModeController.device],
+  /// whose default is [AvatarMode.vrm] (FR-38).
+  final AvatarModeController? modeController;
+
+  /// Opens the device VRM store, used when the mode is [AvatarMode.vrm].
+  final Future<VrmFileStore> Function()? openVrmStore;
+
+  /// Builds the VRM platform view; tests replace it.
+  final VrmViewBuilder? vrmViewBuilder;
 
   /// Whether this platform hosts the Live2D view (Android only today).
   final bool supported;
@@ -95,27 +112,54 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
 
   Live2DAvatarLayout get _layout => widget.layout ?? Live2DAvatarLayout.appRun;
 
+  AvatarModeController get _modeController =>
+      widget.modeController ?? AvatarModeController.device;
+
+  AvatarMode get _mode => _modeController.mode;
+
+  bool _vrmHasModel = false;
+  bool? _vrmCollapsed;
+
+  /// The card is collapsed by default while the VRM track has no enabled
+  /// model, so an unconfigured account keeps the compact chat layout.
+  bool get _vrmDefaultCollapsed => _mode == AvatarMode.vrm && !_vrmHasModel;
+
+  bool get _effectiveCollapsed => _mode == AvatarMode.vrm
+      ? _vrmCollapsed ?? _vrmDefaultCollapsed
+      : _layout.collapsed;
+
   @override
   void initState() {
     super.initState();
     _session.addListener(_changed);
     _session.setActive(widget.active);
     _session.refresh();
+    _modeController.addListener(_changed);
+    unawaited(_modeController.load());
+    unawaited(_resolveVrmModel());
   }
 
   @override
   void didUpdateWidget(Live2DAvatarCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.modeController != widget.modeController) {
+      oldWidget.modeController?.removeListener(_changed);
+      _modeController.addListener(_changed);
+      unawaited(_modeController.load());
+      unawaited(_resolveVrmModel());
+    }
     if (oldWidget.active != widget.active) {
       _session.setActive(widget.active);
     }
     if (oldWidget.revision != widget.revision) {
       unawaited(_session.onActiveModelChanged());
+      unawaited(_resolveVrmModel());
     }
   }
 
   @override
   void dispose() {
+    _modeController.removeListener(_changed);
     _session.removeListener(_changed);
     _session.dispose();
     super.dispose();
@@ -142,10 +186,27 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   }
 
   void _toggle() {
-    final collapse = !_layout.collapsed;
+    final collapse = !_effectiveCollapsed;
     // Collapsing removes the platform view; drop its renderer now.
     if (collapse) _session.releaseView();
-    setState(() => _layout.collapsed = collapse);
+    setState(() {
+      if (_mode == AvatarMode.vrm) _vrmCollapsed = collapse;
+      _layout.collapsed = collapse;
+    });
+  }
+
+  /// Resolves whether this device has an enabled VRM, which decides the
+  /// default-collapsed header. A failure counts as "no model", never as an
+  /// expanded empty card.
+  Future<void> _resolveVrmModel() async {
+    var has = false;
+    try {
+      final store = await (widget.openVrmStore ?? openDeviceVrmStore)();
+      has = store.activeModelId != null;
+    } catch (_) {
+      has = false;
+    }
+    if (mounted) setState(() => _vrmHasModel = has);
   }
 
   void _onPlatformViewCreated(int generation, int viewId) {
@@ -161,9 +222,13 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   @override
   Widget build(BuildContext context) {
     final status = _session.status;
-    if (status == Live2DAvatarStatus.hidden) return const SizedBox.shrink();
+    // In VRM mode the card always has something to show: the enabled VRM or
+    // the bundled default, so a missing Live2D model never hides it.
+    if (_mode == AvatarMode.live2d && status == Live2DAvatarStatus.hidden) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
-    final collapsed = _layout.collapsed;
+    final collapsed = _effectiveCollapsed;
     final name = _session.displayName;
     return Card(
       key: const Key('live2d-avatar-card'),
@@ -175,7 +240,11 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
             dense: true,
             leading: const Icon(Icons.face_outlined),
             title: Text(
-              name.isEmpty ? '形象' : name,
+              _mode == AvatarMode.vrm
+                  ? 'VRM 形象'
+                  : name.isEmpty
+                  ? '形象'
+                  : name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleSmall,
@@ -204,6 +273,18 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   }
 
   Widget _body(Live2DAvatarStatus status) {
+    if (_mode == AvatarMode.vrm) {
+      // The VRM track owns no audio: switching modes swaps the platform view
+      // only, so playback elsewhere in the app is never interrupted.
+      return VrmAvatarStage(
+        key: const Key('avatar-vrm-stage'),
+        openStore: widget.openVrmStore ?? openDeviceVrmStore,
+        revision: widget.revision,
+        onOpenWorld: widget.onOpenWorld,
+        firstFrameTimeout: widget.firstFrameTimeout,
+        viewBuilder: widget.vrmViewBuilder,
+      );
+    }
     final generation = _session.generation;
     final directory = _session.directory;
     if (status == Live2DAvatarStatus.failed && widget.vrmFallback) {

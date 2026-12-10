@@ -444,6 +444,9 @@ androidComponents {
 dependencies {
     // WebViewAssetLoader and WebViewCompat.addWebMessageListener for the Live2D preview.
     implementation("androidx.webkit:webkit:1.18.0")
+    // RAR4/RAR5 reading for the device-local Live2D import (read-only; the UnRAR licence text
+    // ships in THIRD_PARTY_NOTICES.md and assets/licenses/junrar.txt).
+    implementation("com.github.junrar:junrar:8.1.2")
     testImplementation("junit:junit:4.13.2")
 }
 

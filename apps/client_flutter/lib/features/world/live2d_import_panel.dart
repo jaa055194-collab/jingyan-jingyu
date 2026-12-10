@@ -49,6 +49,7 @@ class Live2DImportPanel extends StatefulWidget {
     this.enabled = true,
     this.openStore = openDeviceLive2DStore,
     this.onAvatarEnabled,
+    this.onAvatarReference,
   });
 
   final Future<Live2DImportSession?> Function() open;
@@ -58,6 +59,10 @@ class Live2DImportPanel extends StatefulWidget {
   /// or its mapping re-enabled), so the resident chat card can reload it while
   /// hidden from chat.
   final VoidCallback? onAvatarEnabled;
+
+  /// Called with `('live2d', modelId)` after enabling, to mirror the reference
+  /// to the host. Null skips the write-back (for example while offline).
+  final Future<void> Function(String kind, String modelId)? onAvatarReference;
 
   /// Opens the store of the models kept on this device. Only Android keeps
   /// models, so it is not called elsewhere.
@@ -358,7 +363,18 @@ class _Live2DImportPanelState extends State<Live2DImportPanel>
       _busy = false;
       _keptErrors = errors ?? const [];
     });
-    if (errors == null) widget.onAvatarEnabled?.call();
+    if (errors == null) {
+      widget.onAvatarEnabled?.call();
+      final writeBack = widget.onAvatarReference;
+      if (writeBack != null) {
+        try {
+          await writeBack('live2d', id);
+        } catch (_) {
+          // The device store is the rendering authority; a failed reference
+          // mirror must not undo an enable that already succeeded locally.
+        }
+      }
+    }
   }
 
   Future<void> _disable() async {
@@ -459,7 +475,7 @@ class _Live2DImportPanelState extends State<Live2DImportPanel>
           key: const Key('live2d-select-zip'),
           onPressed: widget.enabled && !_busy && session == null ? _open : null,
           icon: const Icon(Icons.folder_open_outlined),
-          label: const Text('选择 Live2D ZIP'),
+          label: const Text('选择 Live2D 压缩包（ZIP/RAR）'),
         ),
         if (_busy)
           const Padding(
@@ -716,6 +732,8 @@ class Live2DModelUsageDialogState extends State<Live2DModelUsageDialog> {
             '导入前请确认模型来源（作者/发布页）、作者署名与本机使用许可；'
             '不确认来源的“网上下载即可用”素材不要导入。',
           ),
+          const SizedBox(height: 8),
+          const Text('应用与服务器不校验模型授权，风险由上传者承担。'),
           const SizedBox(height: 12),
           CheckboxListTile(
             key: const Key('live2d-usage-ack'),
