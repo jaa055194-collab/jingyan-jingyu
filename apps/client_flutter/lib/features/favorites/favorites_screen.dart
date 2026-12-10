@@ -9,7 +9,9 @@ import '../../net/favorites_api.dart';
 import '../../net/host_connection.dart';
 import '../../ui/ui.dart';
 
-/// A private, read-only view of the current account's host favorites.
+/// The current account's host favorites with create, tags/note edit and delete.
+/// Every write goes to the host and the list is re-read afterwards; nothing is
+/// patched into the visible list locally.
 class FavoritesScreen extends StatefulWidget {
   const FavoritesScreen._(this._scope);
 
@@ -114,9 +116,27 @@ class _FavoritesRoute extends MaterialPageRoute<void> {
   }
 }
 
+List<String> _splitTags(String raw) => [
+  for (final part in raw.split(RegExp(r'[,，]')))
+    if (part.trim().isNotEmpty) part.trim(),
+];
+
 class _FavoritesScreenState extends State<FavoritesScreen> {
   FavoritesOutcome? _outcome;
   bool _submitted = false;
+
+  // Inline forms only: pushing a dialog route would cover this route and
+  // invalidate its session scope.
+  bool _showCreate = false;
+  FavoriteCreateKind _createKind = FavoriteCreateKind.text;
+  final _createTitle = TextEditingController();
+  final _createContent = TextEditingController();
+  final _createTags = TextEditingController();
+  final _createNote = TextEditingController();
+  String? _editingId;
+  final _editTags = TextEditingController();
+  final _editNote = TextEditingController();
+  String? _confirmDeleteId;
 
   _FavoritesScope get _scope => widget._scope;
   bool get _current =>
@@ -131,6 +151,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   @override
   void dispose() {
     _scope.removeListener(_clear);
+    for (final controller in [
+      _createTitle,
+      _createContent,
+      _createTags,
+      _createNote,
+      _editTags,
+      _editNote,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -143,6 +173,93 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         .readFavorites(cancellation: _scope.cancellation);
     if (!_current) return;
     setState(() => _outcome = outcome);
+  }
+
+  /// Re-read after an accepted write. The host stays the authority.
+  Future<void> _reload() async {
+    if (!_current) return;
+    final outcome = await FavoritesApi(_scope.connection)
+        .readFavorites(cancellation: _scope.cancellation);
+    if (!_current) return;
+    setState(() => _outcome = outcome);
+  }
+
+  String? _writeMessage(FavoriteSaveOutcome outcome) => switch (outcome) {
+    FavoriteSaveOutcome.saved => null,
+    FavoriteSaveOutcome.rejected => '宿主拒绝了这个操作。',
+    FavoriteSaveOutcome.unknown => '结果未确认，请重新读取收藏核对。',
+    FavoriteSaveOutcome.cancelled => '页面已失效，操作未发出。',
+  };
+
+  Future<bool> _afterWrite(FavoriteSaveOutcome outcome) async {
+    final message = _writeMessage(outcome);
+    if (message != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+      return false;
+    }
+    await _reload();
+    return true;
+  }
+
+  Future<void> _submitCreate() async {
+    if (!_current) return;
+    final tags = _splitTags(_createTags.text);
+    final outcome = await FavoritesApi(_scope.connection).create(
+      kind: _createKind,
+      title: _createTitle.text.trim().isEmpty ? null : _createTitle.text.trim(),
+      content: _createContent.text,
+      tags: tags.isEmpty ? null : tags,
+      note: _createNote.text.trim().isEmpty ? null : _createNote.text.trim(),
+    );
+    if (!_current) return;
+    if (await _afterWrite(outcome)) {
+      setState(() {
+        _showCreate = false;
+        _createKind = FavoriteCreateKind.text;
+        _createTitle.clear();
+        _createContent.clear();
+        _createTags.clear();
+        _createNote.clear();
+      });
+    }
+  }
+
+  Future<void> _submitEdit(FavoriteSummary item) async {
+    if (!_current) return;
+    final tags = _splitTags(_editTags.text);
+    final outcome = await FavoritesApi(_scope.connection).updateMeta(
+      favoriteId: item.id,
+      tags: tags.isEmpty ? null : tags,
+      note: _editNote.text.trim().isEmpty ? null : _editNote.text.trim(),
+    );
+    if (!_current) return;
+    if (await _afterWrite(outcome)) {
+      setState(() => _editingId = null);
+    }
+  }
+
+  Future<void> _confirmDelete(FavoriteSummary item) async {
+    if (!_current) return;
+    final outcome = await FavoritesApi(_scope.connection)
+        .remove(favoriteId: item.id);
+    if (!_current) return;
+    if (await _afterWrite(outcome)) {
+      setState(() => _confirmDeleteId = null);
+    }
+  }
+
+  void _startEdit(FavoriteSummary item) {
+    if (!_current) return;
+    _editTags.text = item.tags.join(', ');
+    _editNote.text = item.note ?? '';
+    setState(() {
+      _editingId = item.id;
+      _confirmDeleteId = null;
+    });
   }
 
   @override
@@ -176,17 +293,163 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Telegram-style open list: a hairline between favorites.
                 if (index > 1)
-                  Divider(height: 1, thickness: 1, color: JyPalette.of(context).hairline),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: JyPalette.of(context).hairline,
+                  ),
                 JyEntrance(
                   index: index - 1,
-                  child: _FavoriteTile(favorites[index - 1]),
+                  child: _FavoriteTile(
+                    favorites[index - 1],
+                    actions: _actionsFor(favorites[index - 1]),
+                  ),
                 ),
               ],
             ),
     );
   }
+
+  Widget _actionsFor(FavoriteSummary item) {
+    if (_editingId == item.id) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('favorite-edit-tags'),
+            controller: _editTags,
+            decoration: const InputDecoration(labelText: '标签（逗号分隔，留空清除）'),
+          ),
+          TextField(
+            key: const Key('favorite-edit-note'),
+            controller: _editNote,
+            minLines: 2,
+            maxLines: 6,
+            decoration: const InputDecoration(labelText: '备注（留空清除）'),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                key: const Key('favorite-edit-cancel'),
+                onPressed: () => setState(() => _editingId = null),
+                child: const Text('取消'),
+              ),
+              const SizedBox(width: JySpace.sm),
+              FilledButton(
+                key: const Key('favorite-edit-submit'),
+                onPressed: () => _submitEdit(item),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    if (_confirmDeleteId == item.id) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          const Expanded(
+            child: Text('删除后无法恢复；宿主删除成功后本列表会重新读取。'),
+          ),
+          TextButton(
+            key: const Key('favorite-delete-cancel'),
+            onPressed: () => setState(() => _confirmDeleteId = null),
+            child: const Text('取消'),
+          ),
+          const SizedBox(width: JySpace.sm),
+          FilledButton(
+            key: const Key('favorite-delete-confirm'),
+            onPressed: () => _confirmDelete(item),
+            child: const Text('确认删除'),
+          ),
+        ],
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        TextButton(
+          key: Key('edit-favorite-${item.id}'),
+          onPressed: () => _startEdit(item),
+          child: const Text('编辑标签备注'),
+        ),
+        const SizedBox(width: JySpace.sm),
+        TextButton(
+          key: Key('delete-favorite-${item.id}'),
+          onPressed: () => setState(() {
+            _confirmDeleteId = item.id;
+            _editingId = null;
+          }),
+          child: const Text('删除'),
+        ),
+      ],
+    );
+  }
+
+  Widget _createForm() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Wrap(
+        spacing: JySpace.sm,
+        children: [
+          for (final kind in FavoriteCreateKind.values)
+            ChoiceChip(
+              key: Key('favorite-kind-${kind.name}'),
+              label: Text(
+                switch (kind) {
+                  FavoriteCreateKind.text => '文本',
+                  FavoriteCreateKind.link => '链接',
+                  FavoriteCreateKind.file => '文件',
+                },
+              ),
+              selected: _createKind == kind,
+              onSelected: (_) => setState(() => _createKind = kind),
+            ),
+        ],
+      ),
+      TextField(
+        key: const Key('favorite-title'),
+        controller: _createTitle,
+        decoration: const InputDecoration(labelText: '标题（可选）'),
+      ),
+      TextField(
+        key: const Key('favorite-content'),
+        controller: _createContent,
+        minLines: 2,
+        maxLines: 6,
+        decoration: const InputDecoration(labelText: '内容'),
+      ),
+      TextField(
+        key: const Key('favorite-tags'),
+        controller: _createTags,
+        decoration: const InputDecoration(labelText: '标签（逗号分隔，可选）'),
+      ),
+      TextField(
+        key: const Key('favorite-note'),
+        controller: _createNote,
+        decoration: const InputDecoration(labelText: '备注（可选）'),
+      ),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            key: const Key('favorite-cancel'),
+            onPressed: () => setState(() => _showCreate = false),
+            child: const Text('取消'),
+          ),
+          const SizedBox(width: JySpace.sm),
+          FilledButton(
+            key: const Key('favorite-submit'),
+            onPressed: _submitCreate,
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    ],
+  );
 
   Widget _header(
     BuildContext context,
@@ -257,11 +520,23 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '只读显示宿主返回的当前可见收藏，不打开消息、链接或文件。',
+            '显示宿主返回的当前可见收藏；可新建、编辑标签备注或删除，不会打开消息、链接或文件。',
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: palette.text3),
           ),
           const SizedBox(height: JySpace.md),
+          if (_current && _showCreate) _createForm(),
+          if (_current && !_showCreate)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.icon(
+                key: const Key('new-favorite'),
+                onPressed: () => setState(() => _showCreate = true),
+                icon: const Icon(Icons.add),
+                label: const Text('新建收藏'),
+              ),
+            ),
+          if (_current) const SizedBox(height: JySpace.md),
           JySwitcher(child: state),
         ],
       ),
@@ -280,9 +555,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 }
 
 class _FavoriteTile extends StatefulWidget {
-  const _FavoriteTile(this.item);
+  const _FavoriteTile(this.item, {required this.actions});
 
   final FavoriteSummary item;
+  final Widget actions;
 
   @override
   State<_FavoriteTile> createState() => _FavoriteTileState();
@@ -365,13 +641,19 @@ class _FavoriteTileState extends State<_FavoriteTile> {
         ],
       ),
     );
-    if (!expandable) {
-      return body;
-    }
-    return JyPressable(
-      borderRadius: BorderRadius.circular(JyRadius.md),
-      onTap: () => setState(() => _expanded = !_expanded),
-      child: body,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (expandable)
+          JyPressable(
+            borderRadius: BorderRadius.circular(JyRadius.md),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: body,
+          )
+        else
+          body,
+        widget.actions,
+      ],
     );
   }
 }
