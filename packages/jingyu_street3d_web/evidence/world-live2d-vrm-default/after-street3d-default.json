@@ -1,0 +1,111 @@
+{
+  "page": "http://127.0.0.1:49680/web/index.html?demo=1",
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "ok": true,
+  "consoleErrors": [],
+  "exceptions": [],
+  "logEntries": [
+    "[.WebGL-0x4274003bde00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "[.WebGL-0x4274003bde00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x4274003bde00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels",
+    "[.WebGL-0x4274003bde00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)"
+  ],
+  "state": {
+    "protocol": "1.6",
+    "scene": "street",
+    "vrm": {
+      "state": "ready",
+      "source": "default",
+      "modelId": null,
+      "instances": 0,
+      "reason": null,
+      "available": true
+    },
+    "actors": [
+      {
+        "id": "demo-resident-2",
+        "visual": "vrm",
+        "role": "own_ai",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-3",
+        "visual": "vrm",
+        "role": "visitor",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-4",
+        "visual": "vrm",
+        "role": "friend",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-5",
+        "visual": "vrm",
+        "role": "other",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-6",
+        "visual": "vrm",
+        "role": "friend",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-7",
+        "visual": "vrm",
+        "role": "other",
+        "pickHeight": 0.9460000000000001
+      },
+      {
+        "id": "demo-resident-8",
+        "visual": "vrm",
+        "role": "other",
+        "pickHeight": 0.9460000000000001
+      }
+    ],
+    "counts": {
+      "shown": 7,
+      "culled": 2,
+      "unplaced": 1
+    },
+    "camera": {
+      "mode": "overview",
+      "spaceId": null,
+      "target": [
+        25.84700958312487,
+        0,
+        3.6855894375385065
+      ],
+      "position": [
+        -63.8791329278355,
+        103.81547800806952,
+        -12.641834457774674
+      ]
+    },
+    "canvas": {
+      "width": 1080,
+      "height": 2400
+    },
+    "pixelRatio": 2,
+    "notice": ""
+  },
+  "screenshot": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\world-live2d-plan-8f9ce087ffe0\\repo-e7-asset\\packages\\jingyu_street3d_web\\evidence\\world-live2d-vrm-default\\after-street3d-default.png",
+  "summary": {
+    "vrmState": "ready",
+    "source": "default",
+    "vrmActors": 7,
+    "chibiActors": 0,
+    "counts": {
+      "shown": 7,
+      "culled": 2,
+      "unplaced": 1
+    },
+    "consoleErrors": 0,
+    "exceptions": 0
+  }
+}

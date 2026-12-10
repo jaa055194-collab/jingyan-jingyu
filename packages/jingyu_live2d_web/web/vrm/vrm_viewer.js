@@ -1,15 +1,15 @@
-// Local VRM viewer. It renders either the bundled synthetic VRM 1.0 fixture or
+// Local VRM viewer. It renders either the bundled default VRM (Seed-san by
+// VirtualCast, Inc., VRM Public License 1.0, creditNotation=required) or
 // exactly one stored model file handed over by the native host (?model=...).
 // It never fetches outside this viewer origin, never creates an audio context
-// and never plays sound. The bundled asset is a fallback placeholder, not a
-// production avatar.
+// and never plays sound.
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from './vendor/three-vrm.module.js';
 
 const canvas = document.getElementById('vrm-canvas');
 const params = new URLSearchParams(window.location.search);
-const state = { ready: false, error: null, model: 'synthetic-default', frames: 0 };
+const state = { ready: false, error: null, model: 'default', frames: 0 };
 window.__vrmState = state;
 
 // The host passes a same-origin path (/vrm/model/<token>/model.vrm). Anything
@@ -95,7 +95,9 @@ async function load() {
       header.getUint32(8, true) !== bytes.byteLength) {
     throw new Error('not a complete GLB 2.0');
   }
-  const manager = new THREE.LoadingManager().setURLModifier(() => {
+  const manager = new THREE.LoadingManager().setURLModifier((url) => {
+    // Same policy as street3d_web/web/src/vrm-model.js: only in-memory embedded images (blob:/data:).
+    if (/^(blob:|data:)/i.test(String(url))) return url;
     throw new Error('external VRM resources are not allowed');
   });
   const loader = new GLTFLoader(manager).register((parser) => new VRMLoaderPlugin(parser));

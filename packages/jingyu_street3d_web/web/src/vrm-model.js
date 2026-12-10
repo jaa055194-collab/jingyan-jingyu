@@ -49,6 +49,25 @@ export function validateGlbHeader(bytes) {
   return { ok: true };
 }
 
+/**
+ * three.js decodes images embedded in a GLB through in-memory `blob:` object URLs (and inline
+ * `data:` URLs), not the network. Only those are allowed; every other URL — http(s), file:,
+ * ftp:, a path on disk or a traversal — is an external resource and must be rejected. Keeping
+ * blob:/data: blocked was what made real textured VRMs fail to parse before the fix.
+ */
+export function isEmbeddedVrmResource(value) {
+  return /^(blob:|data:)/i.test(String(value ?? ''));
+}
+
+/** GLTFLoader.setURLModifier for VRM loads: returns url when embedded, throws otherwise. */
+export function allowEmbeddedVrmResource(value) {
+  const url = String(value);
+  if (!isEmbeddedVrmResource(url)) {
+    throw new Error(`external VRM resource is not allowed: ${url.slice(0, 80)}`);
+  }
+  return url;
+}
+
 /** Host defaults: VRM on, bundled default model, no host model. */
 export function defaultVrmConfig() {
   return { enabled: true, url: null, modelId: null };
