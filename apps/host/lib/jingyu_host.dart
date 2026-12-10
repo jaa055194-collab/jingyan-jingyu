@@ -274,6 +274,8 @@ List<HostModule> defaultModules(
     conversation.groupToolsModule,
     conversation.momentsModule,
     conversation.worldModule,
+    // v2.1 E8：VRM 好友可见资产库（独立模块，勿改 world_module/stream_hub）。
+    conversation.vrmModule,
     models.modelsModule,
     voice.voiceModule,
     voice.voiceSessionsModule,
