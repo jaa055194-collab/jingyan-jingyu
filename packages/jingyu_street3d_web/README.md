@@ -33,7 +33,7 @@ node scripts/serve.mjs    # 或 npm run serve；端口默认 8765，可用参数
 node scripts/smoke.mjs <输出.png> [宽=1080] [高=2400]
 ```
 
-脚本在 127.0.0.1 的随机端口起服务，用无头 Microsoft Edge（SwiftShader 软件渲染）打开 `web/index.html?demo=1` 并截图；不给输出路径时写到当前目录的 `smoke.png`。退出码只跟随浏览器（0 为成功），脚本不检查截图内容。环境变量：`EDGE` 浏览器路径（默认 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`，也可以换成别的 Chromium），`BUDGET_MS` 虚拟时间预算（默认 6000），`TIMEOUT_MS` 超时（默认 90000）。脚本会在输出文件旁建 `edge-profile/` 目录，所以输出路径最好放在包外。
+脚本在 127.0.0.1 的随机端口起服务，用无头 Microsoft Edge（SwiftShader 软件渲染）打开 `web/index.html?demo=1` 并截图；不给输出路径时写到当前目录的 `smoke.png`。退出码只跟随浏览器（0 为成功），脚本不检查截图内容。环境变量：`EDGE` 浏览器路径（默认 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`，也可以换成别的 Chromium），`BUDGET_MS` 虚拟时间预算（默认 6000），`TIMEOUT_MS` 超时（默认 90000），`SCALE` 设备像素比（默认 1），`STREET3D_QUERY` 追加的查询串（例如 `&focus=demo-home-1` 让镜头飞到一栋别墅）。脚本会在输出文件旁建 `edge-profile/` 目录，所以输出路径最好放在包外。
 
 ## 测试
 

@@ -53,7 +53,7 @@
 | `tap` | `{kind:"villa"或"resident", id, spaceId?}` | 点别墅时 `id` 是 spaceId；点居民时 `id` 是 residentId，`spaceId` 是居民所在的空间。单指、移动小于 10 px、按下到抬起不到 300 ms 才算点击，其余都算拖动镜头。点地面不上报。 |
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
 | `error` | `{code, message, fatal:bool, ref?}` | code 见下表。 |
-| `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。 |
+| `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}, pixelRatio?, renderScale?}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。`pixelRatio` 与 `renderScale`（1.3 新增，可选）是渲染器当前像素比与自适应渲染比例。 |
 
 | error.code | 致命 | 含义 |
 |---|---|---|
@@ -69,12 +69,13 @@
 
 ### `hello-ack`
 
-`{v:"1.0", config:{theme?, quality?, maxResidents?, statsIntervalMs?}}`
+`{v:"1.0", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?}}`
 
 - `theme`：`"light"`（默认）或 `"dark"`。
-- `quality`：`"high"`（默认，像素比上限 2）或 `"low"`（像素比固定为 1）。
+- `quality`：`"high"`（默认，像素比上限 2）、`"mid"`（1.3 新增，像素比上限 1.5）或 `"low"`（像素比固定为 1）。页面另按连续帧间隔做自适应渲染比例（1 → 0.85 → 0.7 → 0.6），只影响渲染缓冲，不改变 CSS 尺寸；`stats.renderScale` 上报当前值。
 - `maxResidents`：1 到 8，默认 8（NFR-04：同屏不超过 8 个形象）。
 - `statsIntervalMs`：0（默认，不发 stats）或不小于 1000 的毫秒数。
+- `adaptiveResolution`（1.3 新增）：`true`（默认）时页面按连续帧间隔自适应降低/恢复渲染比例；`false` 时固定为档位像素比。
 
 ### `layout`
 
@@ -149,7 +150,7 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 页面按接收时间为每个居民缓存快照。渲染时刻为 now − delay，其中 delay = 1.5 × 最近几次快照间隔的中位数，并限制在 300 到 750 ms 之间（5 Hz 约 300 ms，2 Hz 约 750 ms）。
 - 没有更新的快照时，按最后的速度外推，最多 250 ms，之后原地停住。单步位移超过 8 m 或 `spaceId` 改变时直接瞬移。`motion` 在快照时刻切换。
 - 同屏人数不超过 `maxResidents`。超出时按以下优先级保留：`role` 为 `self`，其次 `own_ai`，其次镜头所在别墅里的居民，其次 `updatedAt` 较新的，最后按 `residentId` 字典序。其余的计入 `culled`。
-- 按需渲染：镜头静止且没有人移动时不出帧；有动画时不超过 30 fps；像素比上限为 2。收到 `pause`、`document.hidden` 或上下文丢失时停止渲染循环。
+- 按需渲染：镜头静止且没有人移动时不出帧；有动画时不超过 30 fps；像素比按 `quality` 档位（low 1 / mid ≤1.5 / high ≤2），并可在连续帧平均间隔超过约 40 ms 时按 1 → 0.85 → 0.7 → 0.6 逐级降低渲染比例，恢复后再逐级升回。收到 `pause`、`document.hidden` 或上下文丢失时停止渲染循环。
 
 ## 8. 示例
 
@@ -169,3 +170,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 1.0（2026-11-25）：首版。
 - 1.1（2026-12-01）：新增向后兼容的 `home`、`home-room`、`home-exit`，支持本机自己的家的真实室内与家具渲染。
 - 1.2（2026-12-06）：保留 `street` 为全局公共街道坐标空间；页面无需对应别墅布局即可放置其中的居民。既有 villa-local 消息与插值规则不变。
+- 1.3（2026-12-10）：`hello-ack.config.quality` 增加 `"mid"`（像素比上限 1.5）；新增 `hello-ack.config.adaptiveResolution`（默认 true，可关闭自适应渲染比例）；`stats` 增加可选 `pixelRatio` 与 `renderScale`；名牌纹理按设备像素比以 2–3 倍分辨率绘制并在 WebGL2 下启用 mipmap。均为向后兼容的可选项，旧宿主/旧客户端忽略未知字段。

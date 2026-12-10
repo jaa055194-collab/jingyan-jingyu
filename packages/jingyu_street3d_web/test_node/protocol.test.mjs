@@ -81,7 +81,7 @@ describe('protocol.js agrees with PROTOCOL.md', () => {
       return r.msg;
     };
     assert.deepEqual(P.validateHelloAck(parsed(ex['hello-ack']).payload),
-      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0 }, errors: [] });
+      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true }, errors: [] });
     assert.deepEqual(P.validateLayout(parsed(ex.layout).payload), {
       spaces: [{ spaceId: 'demo-home-1', version: 3, style: 'seaside', mainColor: '#4f8fbf', slot: 0, label: ex.layout.payload.spaces[0].label, relation: 'self', roomCount: 0, index: 0 }],
       errors: [],
@@ -259,10 +259,17 @@ describe('page -> host builders', () => {
       { fps: 30, frameMs: 3.14, calls: 12, mode: 'running', residents: { shown: 3, culled: 1, unplaced: 2 } });
     assert.deepEqual(P.statsPayload(), { fps: 0, frameMs: 0, calls: 0, mode: 'idle', residents: { shown: 0, culled: 0, unplaced: 0 } });
   });
+
+  test('statsPayload adds the optional v1.3 render fields only when they are numbers', () => {
+    assert.deepEqual(P.statsPayload({ pixelRatio: 1.5, renderScale: 0.85 }),
+      { fps: 0, frameMs: 0, calls: 0, mode: 'idle', residents: { shown: 0, culled: 0, unplaced: 0 }, pixelRatio: 1.5, renderScale: 0.85 });
+    assert.equal('pixelRatio' in P.statsPayload({ pixelRatio: 'x' }), false);
+    assert.equal('renderScale' in P.statsPayload({ renderScale: NaN }), false);
+  });
 });
 
 describe('validateHelloAck', () => {
-  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0 };
+  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true };
 
   test('the major version decides compatibility; minor upgrades stay compatible', () => {
     for (const [v, major, ok] of [['1.0', 1, true], ['1.9', 1, true], [1, 1, true], ['2.0', 2, false], ['0.9', 0, false], [undefined, null, false], ['one', null, false]]) {
@@ -279,9 +286,22 @@ describe('validateHelloAck', () => {
 
   test('valid config values are applied; unknown fields are ignored', () => {
     const r = P.validateHelloAck({ v: '1.0', config: { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, future: true } });
-    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000 });
+    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true });
     assert.deepEqual(r.errors, []);
     assert.deepEqual(P.validateHelloAck({ v: '1.0', config: { maxResidents: 8, statsIntervalMs: 0 } }).errors, []);
+  });
+
+  test('adaptiveResolution is a boolean that defaults to true', () => {
+    assert.equal(P.validateHelloAck({ v: '1.0', config: { adaptiveResolution: false } }).config.adaptiveResolution, false);
+    const bad = P.validateHelloAck({ v: '1.0', config: { adaptiveResolution: 'no' } });
+    assert.equal(bad.config.adaptiveResolution, true);
+    assert.deepEqual(bad.errors, ['hello-ack.config.adaptiveResolution must be a boolean']);
+  });
+
+  test('the mid quality tier is accepted since v1.3', () => {
+    const r = P.validateHelloAck({ v: '1.0', config: { quality: 'mid' } });
+    assert.equal(r.config.quality, 'mid');
+    assert.deepEqual(r.errors, []);
   });
 
   test('each invalid config value falls back to its default with one error', () => {
