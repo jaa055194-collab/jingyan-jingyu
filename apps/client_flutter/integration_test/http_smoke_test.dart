@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/net/account_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,15 +22,38 @@ void main() {
     expect(password, isNotEmpty);
 
     final authenticator = AccountAuthenticator();
+    // Security gate: cleartext HTTP to a NON-loopback host is refused unless the
+    // caller explicitly opts in (account_auth.dart `_hostOrigin`: "Plaintext
+    // HTTP is only accepted on loopback by default. Any other host requires an
+    // explicit per-login opt-in"). TEST-NET-1 is rejected by the origin check
+    // before any network connection is attempted, so no host is contacted.
     await expectLater(
       authenticator.connect(
-        hostAddress: host,
+        hostAddress: 'http://192.0.2.1:8788',
         password: password,
         deviceName: 'agent-http-denied',
         accountId: account,
       ),
       throwsA(isA<FormatException>()),
     );
+
+    // Design exemption (not a gate weakening): loopback cleartext is accepted
+    // without the opt-in flag. Only assert it when the smoke host is loopback.
+    final smokeHost = Uri.tryParse(host);
+    final isLoopback =
+        smokeHost != null &&
+        (smokeHost.host == 'localhost' ||
+            (InternetAddress.tryParse(smokeHost.host)?.isLoopback ?? false));
+    if (isLoopback) {
+      final loopback = await authenticator.connect(
+        hostAddress: host,
+        password: password,
+        deviceName: 'agent-http-loopback',
+        accountId: account,
+      );
+      expect(loopback.allowInsecureHttp, isFalse);
+      expect(loopback.deviceId, isNotEmpty);
+    }
 
     final credentials = await authenticator.connect(
       hostAddress: host,
