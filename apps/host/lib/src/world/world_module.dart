@@ -11,12 +11,14 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../world_snapshot_port.dart';
 import 'avatars.dart';
 import 'doors.dart';
 import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 import 'reception.dart';
+import 'snapshot.dart';
 import 'sync.dart';
 import 'walk.dart';
 
@@ -45,6 +47,11 @@ class WorldModule extends HostModule {
       clock: clock,
     );
     _sync = sync ?? WorldSyncService(presence: _presence, clock: clock);
+    _snapshots = WorldSnapshotService(
+      presence: _presence,
+      layouts: _layouts,
+      clock: clock,
+    );
   }
 
   final SpaceLayoutStore _layouts;
@@ -55,6 +62,7 @@ class WorldModule extends HostModule {
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
   late final WorldSyncService _sync;
+  late final WorldSnapshotService _snapshots;
   Timer? _journeyTimer;
   Future<void>? _journeyTick;
 
@@ -76,6 +84,8 @@ class WorldModule extends HostModule {
     services.provide<WalkAuthorityService>(_walks, owner: name);
     services.provide<DoorRegistry>(_doors, owner: name);
     services.provide<WorldSyncService>(_sync, owner: name);
+    // v2.1 §9.5/E6：AI 世界快照端口（中立接口；ai 模块只依赖该接口，不 import world）。
+    services.provide<WorldSnapshotPort>(_snapshots, owner: name);
     services.provide<ReceptionSettingsStore>(_reception, owner: name);
   }
 
