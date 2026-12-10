@@ -127,7 +127,9 @@ class _FakeAccess implements ModelAccessPort {
       usageStatus: ModelAccessReadStatus.loaded,
       budgetStatus: ModelAccessReadStatus.unconfigured,
       budgetDay: '2026-12-08',
-      offsetMinutes: 480,
+      // 未配置预算时宿主没有已保存的时区偏移（readTodayUsage 无值），
+      // 编辑器据此回退到本机偏移；fixture 与真实 loadUsage 口径一致。
+      offsetMinutes: null,
       recordedTokens: BigInt.from(15),
       byCapability: {ModelCapability.chat: BigInt.from(15)},
       byLayer: {BudgetLayer.b2DeepChat: BigInt.from(15)},
