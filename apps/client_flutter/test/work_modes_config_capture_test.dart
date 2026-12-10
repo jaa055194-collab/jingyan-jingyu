@@ -21,6 +21,14 @@ Future<void> _loadFont() async {
       .map((file) => file.readAsBytesSync())
       .firstOrNull;
   if (bytes == null) return;
+  final iconFont = File(
+    '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (iconFont.existsSync()) {
+    await (FontLoader('MaterialIcons')
+          ..addFont(Future.value(ByteData.sublistView(iconFont.readAsBytesSync()))))
+        .load();
+  }
   for (final family in ['Ahem', 'Roboto']) {
     await (FontLoader(
       family,
