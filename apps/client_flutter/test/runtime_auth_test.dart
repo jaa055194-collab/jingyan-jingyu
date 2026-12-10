@@ -107,7 +107,9 @@ Future<void> initializeAndSettleRefresh(ClientRuntime runtime) async {
   try {
     await runtime.initialize();
     if (runtime.authenticated) {
-      await refreshed.future.timeout(const Duration(seconds: 5));
+      // The startup refresh also reads the peer names; leave headroom for a
+      // loaded machine instead of failing on a slow first refresh.
+      await refreshed.future.timeout(const Duration(seconds: 10));
     }
   } finally {
     runtime.removeListener(listener);

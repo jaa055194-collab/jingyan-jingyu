@@ -175,6 +175,10 @@ void main() {
     final runtime = ClientRuntime();
     try {
       await initializeAndSettleRefresh(runtime);
+      // The startup refresh is still running when `online` first flips; drain
+      // it before holding the next list read, so the race below is always
+      // between a fresh refresh and the create, never a leftover startup one.
+      await runtime.refreshConversations();
       runtime.reconnect?.cancel();
       hold = true;
       final refresh =
