@@ -1,4 +1,4 @@
-name: Work Modes Red
+name: Work Modes Plugin
 on:
   pull_request:
     paths:
