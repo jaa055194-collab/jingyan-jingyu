@@ -4,11 +4,13 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../../world_snapshot_port.dart';
 import '../../creative/creative_time.dart';
 import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import '../world/world_context.dart';
 import 'life_engine.dart';
 import 'life_plan.dart';
 import 'life_rules.dart';
@@ -101,6 +103,50 @@ final class LifeScheduler {
   final int maxDetailTokens;
   final Random _random = Random.secure();
 
+  WorldSnapshotPort? _worldSnapshots;
+
+  /// 挂载世界快照端口（中立层 `WorldSnapshotPort`）。由 `LifeModule` 从
+  /// HostServices 解析后注入；ai 侧只 import 中立端口，不产生 ai→world 新边。
+  /// null（未挂载/宿主无 world 模块）时规划与细节退化为无世界接地的旧行为，
+  /// 且不编造世界事实。
+  void attachWorldSnapshotPort(WorldSnapshotPort? port) =>
+      _worldSnapshots = port;
+
+  /// 当前挂载的世界快照端口（主动性上下文经此复用，避免重复接线）。
+  WorldSnapshotPort? get worldSnapshots => _worldSnapshots;
+
+  /// 取一次该 AI 的世界快照并压成有界提示段（`buildWorldContext`，≤1024 字符，
+  /// 自带措辞纪律）。缺端口、身份无法解析或快照失败一律返回 null——**不编造**。
+  /// [intent] 为计划/意向（activity/roomId），在快照里标注为 intent 而非事实。
+  /// 公开给主动性上下文（`LifeProactiveContext`）复用，避免重复接线。
+  Future<String?> worldContextFor(
+    String owner,
+    AiId ai, {
+    Map<String, Object?>? intent,
+  }) async {
+    final port = _worldSnapshots;
+    if (port == null) return null;
+    try {
+      final rows = await database.query(
+        'SELECT account_id FROM ai_profile WHERE id=?',
+        [ai.value],
+      );
+      if (rows.length != 1) return null;
+      final account = rows.single['account_id'] as String?;
+      if (account == null || account.isEmpty) return null;
+      final snapshot = await port.snapshotFor(
+        ownerId: owner,
+        selfResidentId: account,
+        activity: intent?['activity'] as String?,
+        intent: intent,
+      );
+      if (snapshot.isErr) return null;
+      return buildWorldContext(snapshot.value);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Creates today's plan exactly once when called after her wake time.
   ///
   /// Returns null before the wake time or when persistence failed; callers then
@@ -162,13 +208,23 @@ final class LifeScheduler {
       final stored = await _readDetail(owner, ai, activityId);
       if (stored != null) return Ok(stored);
       final persona = await _personaConfig(owner, ai);
+      final worldContext = await worldContextFor(
+        owner,
+        ai,
+        intent: <String, Object?>{'activity': item.activity.name},
+      );
       final result = await chat(
         ownerId: owner,
         ai: ai,
         turns: <ChatTurn>[
           ChatTurn(
             role: 'system',
-            content: _detailPrompt(item, persona, timeZone.toLocalWall(now)),
+            content: _detailPrompt(
+              item,
+              persona,
+              timeZone.toLocalWall(now),
+              worldContext: worldContext,
+            ),
           ),
         ],
         requestId: 'ld_${owner}_${ai.value}_$activityId',
@@ -359,13 +415,20 @@ VALUES(?,?,?,?,?,?)''',
     required LifePersonaConfig persona,
     required bool remaining,
   }) async {
+    final worldContext = await worldContextFor(owner, ai);
     final completion = await chat(
       ownerId: owner,
       ai: ai,
       turns: <ChatTurn>[
         ChatTurn(
           role: 'system',
-          content: _planPrompt(wall, fromMinute, persona, remaining),
+          content: _planPrompt(
+            wall,
+            fromMinute,
+            persona,
+            remaining,
+            worldContext: worldContext,
+          ),
         ),
       ],
       requestId: 'lp_${owner}_${ai.value}_$day',
@@ -391,8 +454,9 @@ VALUES(?,?,?,?,?,?)''',
     DateTime wall,
     int fromMinute,
     LifePersonaConfig persona,
-    bool remaining,
-  ) {
+    bool remaining, {
+    String? worldContext,
+  }) {
     final activities = LifeActivity.values.map((value) => value.name).join('、');
     final places = LifeLocation.values.map((value) => value.name).join('、');
     final buffer = StringBuffer()
@@ -419,14 +483,22 @@ VALUES(?,?,?,?,?,?)''',
     if (persona.places.isNotEmpty) {
       buffer.writeln('她常去：${persona.places.join('、')}');
     }
+    if (worldContext != null) {
+      // 世界快照（事实/派生/意向/未知四级，自带措辞纪律）作为接地参考；
+      // 房间/家具/在场者只能引用快照列出的内容，未知项不得补全。
+      buffer
+        ..writeln()
+        ..writeln(worldContext);
+    }
     return buffer.toString();
   }
 
   String _detailPrompt(
     LifePlanItem item,
     LifePersonaConfig persona,
-    DateTime wall,
-  ) {
+    DateTime wall, {
+    String? worldContext,
+  }) {
     final buffer = StringBuffer()
       ..writeln('你在补充她此刻的生活细节。只写一两句中文，不要解释，不要出现“作为AI”。')
       ..writeln(
@@ -436,7 +508,16 @@ VALUES(?,?,?,?,?,?)''',
     if (persona.voiceSamples.isNotEmpty) {
       buffer.writeln('她说话的样子参考：${persona.voiceSamples.take(3).join(' / ')}');
     }
-    buffer.writeln('写具体一点：读的是什么书、在做什么饭、窗外看到了什么。只写一两句。');
+    if (worldContext != null) {
+      buffer
+        ..writeln()
+        ..writeln(worldContext);
+    }
+    // 禁止编造：只引用世界快照列出的事实；未知细节（书名/菜名/窗外景物/没看见
+    // 的物品或人）不要想象补全，可以写得笼统。无快照看板时同样不许编造。
+    buffer.writeln('只写一两句。只使用上面世界快照（若有）列出的房间、家具与人物；'
+        '快照没有的具体细节（书名、菜名、窗外景物、没看见的物品或人）不要编造，'
+        '可以写得笼统一些。');
     return buffer.toString();
   }
 

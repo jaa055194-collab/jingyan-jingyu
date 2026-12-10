@@ -11,6 +11,7 @@ import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/world/avatars.dart';
 import 'package:jingyu_host/src/world/sqlite_avatar_registry.dart';
+import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/sqlite_presence_service.dart';
 import 'package:jingyu_host/src/world/sqlite_space_layout_store.dart';
 import 'package:jingyu_host/src/world/walk.dart';
@@ -23,6 +24,7 @@ import 'world_door_contract.dart';
 import 'world_layout_store_contract.dart';
 import 'world_presence_privacy_contract.dart';
 import 'world_presence_service_contract.dart';
+import 'world_room_move_contract.dart';
 import 'world_walk_authority_contract.dart';
 
 void main() {
@@ -42,6 +44,27 @@ void main() {
   tearDown(() async {
     await database.close();
     await directory.delete(recursive: true);
+  });
+
+  roomMoveContract('SQLite', () {
+    final policy = FakeVisitAccessPolicy();
+    final presence = SqlitePresenceService(
+      database: database,
+      clock: clock,
+      policy: policy,
+    );
+    final layouts = SqliteSpaceLayoutStore(database: database, clock: clock);
+    return RoomMoveFixture(
+      presence,
+      policy,
+      layouts,
+      WorldJourneyService(
+        presence: presence,
+        clock: clock,
+        layouts: layouts,
+      ),
+      clock,
+    );
   });
 
   spaceLayoutStoreContract('SQLite', () {

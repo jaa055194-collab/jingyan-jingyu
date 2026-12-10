@@ -145,9 +145,24 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
     final presencePlace = startsStroll
         ? placeFor(LifeLocation.home, owner)
         : place;
-    final presencePosition = startsStroll
-        ? const Position(0, 0, 0.5)
-        : _position(aiAccountId);
+    // 房间驻留（v2.1 §9.5）：AI 已在某房间（roomMove 留下的 cellId）时，心跳只
+    // 刷新标签/动作，不把位置跳回哈希占位点——否则 roomMove 到达后会被心跳瞬移。
+    Position presencePosition;
+    if (startsStroll) {
+      presencePosition = const Position(0, 0, 0.5);
+    } else {
+      presencePosition = _position(aiAccountId);
+      try {
+        final current = await presence.record(aiAccountId);
+        final inRoom =
+            current.isOk &&
+            current.value.cellId != null &&
+            current.value.spaceId == presencePlace.spaceId;
+        if (inRoom) presencePosition = current.value.position;
+      } catch (_) {
+        // 读取失败退回哈希占位（旧行为）。
+      }
+    }
     try {
       final writer = presence is AiLifePresenceWriter
           ? presence as AiLifePresenceWriter
@@ -176,9 +191,27 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
         );
       }
       if (startsStroll) {
+        // 出发散步前显式清除室内标记：不要让过期房间随记录泄露/误导快照。
+        try {
+          await presence.clearIndoor(residentId: aiAccountId);
+        } catch (_) {
+          // best-effort；清除失败不阻断散步。
+        }
         await journeyService.startStroll(
           residentId: aiAccountId,
           homeSpaceId: owner,
+        );
+      } else if (journeyService != null &&
+          state.location == LifeLocation.home &&
+          state.presence != LifePresence.offline &&
+          state.presence != LifePresence.away) {
+        // AI 自主房间移动（一期仅自家房间；串门默认关不执行）。目标由活动亲和
+        // 解析（world 侧按布局房间名）；无目标/已在该房间时服务返回 Ok(null)。
+        // 行程单飞：顶部 hasActive 守卫已保证此处无活动行程。
+        await journeyService.startRoomMove(
+          residentId: aiAccountId,
+          homeSpaceId: owner,
+          activity: state.activity.name,
         );
       }
     } catch (_) {

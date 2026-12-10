@@ -6,6 +6,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../../world_snapshot_port.dart';
 import '../../storage/database.dart';
 import 'life_engine.dart';
 import 'life_plan.dart';
@@ -48,6 +49,7 @@ final class LifeModule extends HostModule {
   final Duration interval;
   Timer? _timer;
   Future<void>? _tick;
+  HostServices? _services;
 
   @override
   String get name => 'life';
@@ -57,6 +59,7 @@ final class LifeModule extends HostModule {
 
   @override
   Future<void> configure(HostServices services) async {
+    _services = services;
     services
       ..provide<LifeService>(service, owner: name)
       ..provide<LifePersonaSync>(personaSync, owner: name);
@@ -64,6 +67,11 @@ final class LifeModule extends HostModule {
 
   @override
   Future<void> start() async {
+    // 世界快照端口在 start 解析（所有模块 configure 完成后），与模块装配顺序无关。
+    // 宿主无 world 模块时端口为 null：规划/主动性/P2 位置均退化为不编造世界事实。
+    final port = _services?.maybeGet<WorldSnapshotPort>();
+    scheduler?.attachWorldSnapshotPort(port);
+    personaSync.attachWorldSnapshotPort(port);
     if (!enableTimer) return;
     _timer = Timer.periodic(interval, (_) {
       if (_tick != null) return;

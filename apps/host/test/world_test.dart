@@ -4,6 +4,7 @@ library;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_host/src/world/avatars.dart';
+import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/walk.dart';
@@ -15,10 +16,29 @@ import 'world_door_contract.dart';
 import 'world_layout_store_contract.dart';
 import 'world_presence_privacy_contract.dart';
 import 'world_presence_service_contract.dart';
+import 'world_room_move_contract.dart';
 import 'world_walk_authority_contract.dart';
 
 void main() {
   FakeClock newClock() => FakeClock(DateTime.utc(2026, 11, 16, 12));
+
+  roomMoveContract('memory', () {
+    final clock = newClock();
+    final policy = FakeVisitAccessPolicy();
+    final presence = InMemoryPresenceService(clock: clock, policy: policy);
+    final layouts = InMemorySpaceLayoutStore(clock: clock);
+    return RoomMoveFixture(
+      presence,
+      policy,
+      layouts,
+      WorldJourneyService(
+        presence: presence,
+        clock: clock,
+        layouts: layouts,
+      ),
+      clock,
+    );
+  });
 
   spaceLayoutStoreContract('memory', () {
     final clock = newClock();

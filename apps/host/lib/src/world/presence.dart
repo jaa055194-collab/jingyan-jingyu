@@ -328,6 +328,17 @@ abstract interface class AiLifeJourneyService {
     required String residentId,
     required String homeSpaceId,
   });
+
+  /// v2.1 §9.5/E6：AI 自家房间内的自主移动（roomMove，entry 星型图）。
+  /// [activity] 为 `LifeActivity.name` 字符串（ai 侧传枚举名，本接口不依赖 ai）；
+  /// [preferredRoomId] 可显式指定目标房间（必须真实存在于布局）。无目标/不在自家
+  /// 空间/已在目标房间返回 `Ok(null)`；禁用（配置开关）返回 forbidden。
+  Future<Result<Object?>> startRoomMove({
+    required String residentId,
+    required String homeSpaceId,
+    required String activity,
+    String? preferredRoomId,
+  });
 }
 
 /// Presence 服务契约：位置权威 + 拜访/门锁权威都在宿主。
@@ -446,6 +457,13 @@ abstract interface class PresenceService {
     required String doorId,
     required String reason,
   });
+
+  /// 清除室内标记（`location`/`cellId`），保留位置/动作/朝向/生活标签。
+  ///
+  /// v2.1 §9.5：居民离开家（如 AI 从房间出发散步）时显式清除室内维度，避免
+  /// 过期房间随记录泄露或误导快照；`move` 的 null 参数语义是“保留原值”，故
+  /// 清除必须走本方法。未登记的居民返回 notFound。
+  Future<Result<void>> clearIndoor({required String residentId});
 }
 
 /// 内存实现。
@@ -902,6 +920,26 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       null,
       details: <String, Object?>{'doorId': doorId, 'reason': reason},
     );
+  }
+
+  @override
+  Future<Result<void>> clearIndoor({required String residentId}) async {
+    final previous = _records[residentId];
+    if (previous == null) {
+      return err(FailureCode.notFound, 'resident not registered');
+    }
+    _records[residentId] = PresenceRecord(
+      residentId: previous.residentId,
+      spaceId: previous.spaceId,
+      position: previous.position,
+      motion: previous.motion,
+      updatedAt: clock.now().toUtc(),
+      label: previous.label,
+      status: previous.status,
+      // location/cellId 显式清空；yaw 朝向保留（不是室内维度）。
+      yaw: previous.yaw,
+    );
+    return const Ok<void>(null);
   }
 
   @override

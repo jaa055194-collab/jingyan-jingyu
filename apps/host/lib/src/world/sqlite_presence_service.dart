@@ -768,6 +768,24 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
+  Future<Result<void>> clearIndoor({required String residentId}) async {
+    final rows = await database.query(
+      'SELECT 1 FROM world_presence WHERE resident_id = ?',
+      [residentId],
+    );
+    if (rows.isEmpty) {
+      return err(FailureCode.notFound, 'resident not found');
+    }
+    await database.execute(
+      // location/cell_id 显式清空；yaw/位置/动作/生活标签保留（非室内维度）。
+      'UPDATE world_presence SET location=NULL, cell_id=NULL, updated_at=? '
+      'WHERE resident_id=?',
+      [clock.now().toUtc().toIso8601String(), residentId],
+    );
+    return const Ok<void>(null);
+  }
+
+  @override
   Future<List<PresenceEvent>> events({String? hostOwnerId}) async {
     final rows = hostOwnerId == null
         ? await database.query(

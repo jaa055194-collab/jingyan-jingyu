@@ -23,6 +23,7 @@ import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:jingyu_host/world_snapshot_port.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -184,6 +185,7 @@ void main() {
     String requestId = 'request-1',
     int outputReserve = 9,
     int safetyReserve = 4,
+    WorldSnapshot? worldSnapshot,
   }) => chat.chat(
     ownerId: owner,
     ai: ai,
@@ -204,6 +206,7 @@ void main() {
     memoryHits: const [],
     memoryTopK: 4,
     memoryScoreThreshold: 0,
+    worldSnapshot: worldSnapshot,
   );
 
   setUp(() async {
@@ -426,4 +429,74 @@ void main() {
       );
     },
   );
+
+  test('世界快照段追加进可信 system 前缀（房间/家具/措辞纪律）', () async {
+    await initializePersona();
+    final result = await ask(worldSnapshot: _worldSnapshotFixture());
+
+    expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+    expect(receivedMessages.first['role'], 'system');
+    final system = receivedMessages.first['content'] as String;
+    expect(system, startsWith('Answer helpfully.\n\n【世界快照'));
+    expect(system, contains('客厅(room-1)'));
+    expect(system, contains('卧室(room-2)'));
+    expect(system, contains('措辞纪律'));
+    // 未知显式标注（家具语义缺失的字段进 unknown），不得假装知道物品名。
+    expect(system, contains('未知'));
+    expect(system, contains('home.rooms[].furniture'));
+  });
+
+  test('世界段顶爆输入预算时退回无世界段装配，不把回复变成失败', () async {
+    await initializePersona();
+    chat = compose(
+      modelWindow: 150,
+      tokenCounter: (messages) =>
+          messages.fold<int>(0, (total, message) => total + message.content.length),
+    );
+    final result = await ask(
+      worldSnapshot: _worldSnapshotFixture(),
+      requestId: 'world-budget-fallback',
+    );
+
+    expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+    expect(providerCalls, 1);
+    // 退回后的 system 不含世界段（原样），回复仍然成功。
+    expect(receivedMessages.first['content'], 'Answer helpfully.');
+  });
 }
+
+WorldSnapshot _worldSnapshotFixture() => WorldSnapshot(
+  asOf: '2026-11-13T20:00:00.000Z',
+  selfResidentId: 'principal',
+  selfSpaceId: 'alice',
+  selfMotion: 'sit',
+  selfRoomId: 'room-2',
+  rooms: const [
+    WorldSnapshotRoom(roomId: 'room-1', name: '客厅', furniture: []),
+    WorldSnapshotRoom(
+      roomId: 'room-2',
+      name: '卧室',
+      furniture: [
+        WorldSnapshotFurniture(itemId: 'default-0', assetId: 'preset:modern:0'),
+      ],
+    ),
+  ],
+  occupants: const [
+    WorldSnapshotOccupant(
+      residentId: 'alice',
+      role: 'owner',
+      motion: 'idle',
+      onlineApproximate: true,
+    ),
+  ],
+  visitActiveCount: 0,
+  visitCapacity: 4,
+  reachableRooms: const ['room-1', 'room-2'],
+  intent: const <String, Object?>{'activity': 'reading', 'roomId': 'room-2'},
+  unknown: const [
+    <String, Object?>{
+      'field': 'home.rooms[].furniture',
+      'reason': 'asset_semantics_missing',
+    },
+  ],
+);

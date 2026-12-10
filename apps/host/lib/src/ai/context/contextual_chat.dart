@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../../world_snapshot_port.dart';
 import '../../models/model_gateway.dart';
 import '../../models/model_runtime.dart';
 import '../../models/openai_chat_adapter.dart';
@@ -9,6 +10,7 @@ import '../../security/url_guard.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import '../persona/persona_service.dart';
+import '../world/world_context.dart';
 import 'context_assembler.dart';
 
 /// Exact context-window policy supplied by trusted model-profile configuration.
@@ -94,6 +96,7 @@ final class ContextualChat {
     required List<ContextMemoryHit> memoryHits,
     required int memoryTopK,
     required double memoryScoreThreshold,
+    WorldSnapshot? worldSnapshot,
   }) async {
     if (!_validProfile(_profile) ||
         context.scopeKey == null ||
@@ -115,13 +118,22 @@ final class ContextualChat {
     ).current(ai);
     if (persona case Err<PersonaCard>(:final failure)) return Err(failure);
 
-    final assembled = ContextAssembler(tokenCounter: _profile.tokenCounter)
-        .assemble(
+    // 世界快照（fact/derived/intent/unknown 四级，自带措辞纪律）作为有界接地参考
+    // 追加到可信 system 前缀；只引用快照列出的房间/家具/人物，未知不得补全。
+    final worldSection = worldSnapshot == null
+        ? null
+        : buildWorldContext(worldSnapshot);
+    final effectiveSystem = worldSection == null
+        ? _profile.system
+        : '${_profile.system}\n\n$worldSection';
+
+    Result<AssembledContext> assembleWith(String system) =>
+        ContextAssembler(tokenCounter: _profile.tokenCounter).assemble(
           modelWindow: _profile.modelWindow,
           outputReserve: _profile.outputReserve,
           safetyReserve: _profile.safetyReserve,
           scope: scope,
-          system: _profile.system,
+          system: system,
           persona: jsonEncode(persona.value.layers.toJson()),
           currentTurn: currentTurn,
           history: history,
@@ -132,6 +144,16 @@ final class ContextualChat {
           memoryTopK: memoryTopK,
           memoryScoreThreshold: memoryScoreThreshold,
         );
+
+    var assembled = assembleWith(effectiveSystem);
+    // 世界段把有界请求顶到预算上限时，退一次不带世界段的装配，绝不让接地参考
+    // 把本应成功的回复变成失败（与 owner 回复路径的裁剪梯同思路）。
+    if (assembled case Err<AssembledContext>(:final failure)) {
+      if (worldSection != null &&
+          failure.code == FailureCode.budgetExhausted) {
+        assembled = assembleWith(_profile.system);
+      }
+    }
     if (assembled case Err<AssembledContext>(:final failure)) {
       return Err(failure);
     }
