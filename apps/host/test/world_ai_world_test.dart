@@ -1,0 +1,291 @@
+/// v2.1 §9.5/E6 AI 世界状态：快照构建器 / 室内星型图 / 决策 schema / 上下文段。
+library;
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/ai/world/ai_world_decision.dart';
+import 'package:jingyu_host/src/ai/world/world_context.dart';
+import 'package:jingyu_host/src/world/indoor_graph.dart';
+import 'package:jingyu_host/src/world/layout_store.dart';
+import 'package:jingyu_host/src/world/presence.dart';
+import 'package:jingyu_host/src/world/snapshot.dart';
+import 'package:jingyu_host/world_snapshot_port.dart';
+import 'package:test/test.dart';
+
+RoomLayout _room(String id, {int furniture = 2}) => RoomLayout(
+      roomId: id,
+      name: '房间$id',
+      furniture: [
+        for (var i = 0; i < furniture; i++)
+          FurniturePlacement(
+            itemId: '${id}_item_$i',
+            assetId: 'preset:modern:$i',
+            x: i.toDouble(),
+            y: 0,
+            z: 0,
+            rotation: 0,
+          ),
+      ],
+    );
+
+SpaceLayout _layout(int version, List<RoomLayout> rooms) => SpaceLayout(
+      spaceId: 'owner_a',
+      version: version,
+      style: RoomStyle.modern,
+      mainColor: null,
+      rooms: rooms,
+      updatedAt: DateTime.utc(2026, 12, 11),
+    );
+
+PresenceRecord _record(
+  String id, {
+  String space = 'owner_a',
+  PresenceMotion motion = PresenceMotion.idle,
+  String? cellId,
+}) =>
+    PresenceRecord(
+      residentId: id,
+      spaceId: space,
+      position: Position(cellId == null ? 0 : 1, 0, 2),
+      motion: motion,
+      updatedAt: DateTime.utc(2026, 12, 11),
+      cellId: cellId,
+    );
+
+void main() {
+  group('WorldSnapshot 构建器', () {
+    test('房间/家具/在场者/可达为 fact|derived，家具语义缺失进 unknown', () {
+      final snapshot = buildWorldSnapshot(WorldSnapshotInput(
+        selfRecord: _record('ai_1', cellId: 'room-1'),
+        layout: _layout(3, [_room('room-1'), _room('room-2')]),
+        occupants: [
+          _record('ai_1', motion: PresenceMotion.sit, cellId: 'room-1'),
+          _record('owner_a'),
+        ],
+        visits: const <VisitSession>[],
+        asOf: DateTime.utc(2026, 12, 11),
+        roles: const {'owner_a': 'owner', 'ai_1': 'own_ai'},
+        activity: 'reading',
+      ));
+      final json = snapshot.toJson();
+      expect(json['kind'], 'world_snapshot');
+      expect((json['home']! as Map)['rooms'], hasLength(2));
+      expect(snapshot.reachableRooms, ['room-1', 'room-2']);
+      expect(snapshot.selfRoomId, 'room-1');
+      expect(
+        snapshot.unknown.any((u) => u['reason'] == 'asset_semantics_missing'),
+        isTrue,
+      );
+      final occupants = json['occupants']! as List;
+      expect(occupants.first, containsPair('residentId', 'ai_1'));
+      expect(occupants.first, containsPair('role', 'own_ai'));
+    });
+
+    test('有界：超房间/家具/在场者上限被截断并记 unknown', () {
+      final rooms = [
+        for (var i = 0; i < WorldSnapshotLimits.maxRooms + 3; i++)
+          _room('r$i', furniture: WorldSnapshotLimits.maxFurniturePerRoom + 5),
+      ];
+      final occupants = [
+        for (var i = 0; i < WorldSnapshotLimits.maxOccupants + 4; i++)
+          _record('p$i'),
+      ];
+      final snapshot = buildWorldSnapshot(WorldSnapshotInput(
+        selfRecord: _record('p0'),
+        layout: _layout(1, rooms),
+        occupants: occupants,
+        visits: const <VisitSession>[],
+        asOf: DateTime.utc(2026, 12, 11),
+      ));
+      expect(snapshot.rooms.length, WorldSnapshotLimits.maxRooms);
+      expect(snapshot.occupants.length, WorldSnapshotLimits.maxOccupants);
+      expect(snapshot.rooms.first.furniture.length,
+          WorldSnapshotLimits.maxFurniturePerRoom);
+      expect(snapshot.rooms.first.truncatedFurniture, 5);
+      expect(snapshot.unknown.any((u) => u['field'] == 'home.rooms'), isTrue);
+      expect(buildWorldContext(snapshot).length,
+          lessThanOrEqualTo(worldContextMaxChars));
+    });
+  });
+
+  group('室内 entry 星型图', () {
+    test('4 房间生成 9 节点，房间间路径经 entry 中转', () {
+      final result = buildIndoorStarGraph(
+        spaceId: 'owner_a',
+        rooms: [_room('a'), _room('b'), _room('c'), _room('d')],
+      );
+      expect(result.isOk, isTrue);
+      final graph = result.value;
+      expect(graph.nodeCount, 9);
+      final path = graph.pathBetween('a', 'd').unwrap();
+      expect(path.waypointIds.first, graph.roomNode('a'));
+      expect(path.waypointIds.last, graph.roomNode('d'));
+      expect(path.waypointIds, contains('entry'));
+      expect(path.cost, greaterThan(0));
+    });
+
+    test('未知房间 notFound；重复 roomId 拒绝', () {
+      final graph =
+          buildIndoorStarGraph(spaceId: 'owner_a', rooms: [_room('a')]).value;
+      expect(graph.pathBetween('a', 'missing').isErr, isTrue);
+      final duplicate = buildIndoorStarGraph(
+        spaceId: 'owner_a',
+        rooms: [_room('a'), _room('a')],
+      );
+      expect(duplicate.isErr, isTrue);
+      expect(duplicate.failureOrNull?.code, FailureCode.invalidArgument);
+    });
+  });
+
+  group('AiWorldDecision 严格解码', () {
+    Map<String, Object?> validItem() => {
+          'start': '12:00',
+          'end': '13:00',
+          'activity': 'cooking',
+          'destination': {'kind': 'room', 'roomId': 'room-3'},
+          'note': '做顿午饭',
+        };
+
+    test('合法决策解析 items', () {
+      final result = decodeAiWorldDecision({'items': [validItem()]});
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      final item = result.value.items.single;
+      expect(item.activity.name, 'cooking');
+      expect(item.roomId, 'room-3');
+      expect(item.startMinute, 720);
+      expect(item.endMinute, 780);
+    });
+
+    test('非法活动/坐标字段/room 缺 roomId 的 item 整条丢弃', () {
+      final result = decodeAiWorldDecision({
+        'items': [
+          {
+            'start': '12:00',
+            'end': '13:00',
+            'activity': 'flying',
+            'destination': {'kind': 'room', 'roomId': 'r'},
+          },
+          {...validItem(), 'x': 1.0},
+          {
+            'start': '12:00',
+            'end': '13:00',
+            'activity': 'reading',
+            'destination': {'kind': 'room'},
+          },
+          validItem(),
+        ],
+      });
+      expect(result.isOk, isTrue);
+      expect(result.value.items.length, 1);
+      expect(result.value.items.single.activity.name, 'cooking');
+    });
+
+    test('无合法项且无 visitIntent 返回错误', () {
+      final result = decodeAiWorldDecision({
+        'items': [
+          {'start': 'bad', 'end': '13:00', 'activity': 'reading'},
+        ],
+      });
+      expect(result.isErr, isTrue);
+    });
+
+    test('visitIntent 合法保留、非法 location 丢弃', () {
+      final ok = decodeAiWorldDecision({
+        'items': [validItem()],
+        'visitIntent': {'hostOwnerId': 'friend_b', 'location': 'yard'},
+      });
+      expect(ok.value.visitIntent?['location'], 'yard');
+      final bad = decodeAiWorldDecision({
+        'items': [validItem()],
+        'visitIntent': {'hostOwnerId': 'friend_b', 'location': 'teleport'},
+      });
+      expect(bad.value.visitIntent, isNull);
+    });
+  });
+
+  group('WorldContext 构建器', () {
+    test('包含事实/派生/意向/未知与措辞纪律，且有界 ≤1024', () {
+      final snapshot = buildWorldSnapshot(WorldSnapshotInput(
+        selfRecord: _record('ai_1', cellId: 'room-1'),
+        layout: _layout(2, [_room('room-1'), _room('room-2', furniture: 0)]),
+        occupants: [_record('owner_a')],
+        visits: const <VisitSession>[],
+        asOf: DateTime.utc(2026, 12, 11),
+        roles: const {'owner_a': 'owner'},
+        activity: 'reading',
+        intent: {'activity': 'reading', 'roomId': 'room-2'},
+      ));
+      final text = buildWorldContext(snapshot);
+      expect(text, contains('事实'));
+      expect(text, contains('派生'));
+      expect(text, contains('意向'));
+      expect(text, contains('措辞纪律'));
+      expect(text.length, lessThanOrEqualTo(worldContextMaxChars));
+    });
+
+    test('超长快照截断后仍保留措辞纪律尾部', () {
+      final manyRooms = [
+        for (var i = 0; i < WorldSnapshotLimits.maxRooms; i++)
+          RoomLayout(
+            roomId: 'room-$i',
+            name: '很长的房间名字' * 6,
+            furniture: [
+              for (var j = 0; j < WorldSnapshotLimits.maxFurniturePerRoom; j++)
+                FurniturePlacement(itemId: 'item-$i-$j', assetId: 'asset'),
+            ],
+          ),
+      ];
+      final big = buildWorldSnapshot(WorldSnapshotInput(
+        selfRecord: _record('ai'),
+        layout: _layout(1, manyRooms),
+        occupants: const [],
+        visits: const [],
+        asOf: DateTime.utc(2026, 12, 11),
+      ));
+      final text = buildWorldContext(big);
+      expect(text.length, lessThanOrEqualTo(worldContextMaxChars));
+      expect(text, contains('措辞纪律'));
+    });
+  });
+
+  group('WorldSnapshotService（实现中立端口）', () {
+    test('从内存 presence+layout 生成快照', () async {
+      final clock = FakeClock(DateTime.utc(2026, 12, 11, 12));
+      final presence = InMemoryPresenceService(clock: clock);
+      final layouts = InMemorySpaceLayoutStore(clock: clock);
+      await layouts.save(
+        spaceId: 'owner_a',
+        expectedVersion: 0,
+        style: RoomStyle.modern,
+        rooms: [_room('room-1'), _room('room-2')],
+      );
+      await presence.registerResident(residentId: 'ai_1', homeSpaceId: 'owner_a');
+      await presence.move(
+        residentId: 'ai_1',
+        spaceId: 'owner_a',
+        position: const Position(1, 0, 2),
+        motion: PresenceMotion.sit,
+        location: VisitLocation.indoor,
+        cellId: 'room-1',
+      );
+      final service = WorldSnapshotService(
+        presence: presence,
+        layouts: layouts,
+        clock: clock,
+      );
+      final WorldSnapshotPort port = service;
+      final result = await port.snapshotFor(
+        ownerId: 'owner_a',
+        selfResidentId: 'ai_1',
+        activity: 'reading',
+      );
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      final snapshot = result.value;
+      expect(snapshot.selfSpaceId, 'owner_a');
+      expect(snapshot.selfRoomId, 'room-1');
+      expect(snapshot.selfMotion, 'sit');
+      expect(snapshot.rooms.length, 2);
+      expect(snapshot.occupants.single.residentId, 'ai_1');
+      expect(snapshot.activity, 'reading');
+    });
+  });
+}
