@@ -72,7 +72,7 @@ for (const [key, item] of runtimePackages) {
     } catch (_) { /* try the next conventional license filename */ }
   }
   if (!text) text = `License: ${item.license}\nUpstream: ${item.resolved ?? 'local package'}\n`;
-  licenses.push(`${name} ${item.version} — ${item.license}\n${text.trim()}\n`);
+  licenses.push(`${name} ${item.version} — ${item.license}\n${text.replace(/\r\n?/gu, '\n').trim()}\n`);
 }
 
 await writeFile(path.join(bundle, 'THIRD_PARTY_NOTICES.txt'), licenses.join('\n---\n\n'), 'utf8');
