@@ -1,0 +1,286 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/agent/agent_broker.dart';
+import 'package:jingyu_host/src/agent/agent_event_bus.dart';
+import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host_kit/jingyu_host_kit.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late _Runs runs;
+  late AgentEventBus bus;
+  late Router router;
+  late bool revoked;
+
+  Future<Principal?> authenticate(HostRequest request) async {
+    if (revoked || request.headers['authorization'] != 'Bearer good')
+      return null;
+    return const Principal(accountId: 'owner', deviceId: 'device');
+  }
+
+  setUp(() {
+    runs = _Runs();
+    revoked = false;
+    bus = AgentEventBus(
+      runs: runs,
+      policies: _Policies(),
+      authenticate: authenticate,
+    );
+    router = Router();
+    bus.mount(router);
+  });
+
+  tearDown(() async => bus.close());
+
+  test(
+    'cursor replay and live delivery survive subscriber disconnect without cancel',
+    () async {
+      runs.addEvent(_event(1, 'run_started'));
+      final received = <int>[];
+      final first = Completer<void>();
+      final second = Completer<void>();
+      final subscription = bus.subscribe(id: 'run-1', ownerId: 'owner').listen((
+        event,
+      ) {
+        received.add(event.seq);
+        if (event.seq == 1 && !first.isCompleted) first.complete();
+        if (event.seq == 2 && !second.isCompleted) second.complete();
+      });
+      await first.future;
+      runs.addEvent(_event(2, 'text_delta', {'delta': 'two'}));
+      await second.future;
+      await subscription.cancel();
+      expect(runs.cancelCalls, 0);
+      runs.addEvent(_event(3, 'run_completed'));
+      final replay = await bus
+          .subscribe(id: 'run-1', ownerId: 'owner', after: 1)
+          .take(2)
+          .toList();
+      expect(replay.map((event) => event.seq), [2, 3]);
+      expect(replay.last.payload, {'finalMessageId': 'message-1'});
+      expect(runs.cancelCalls, 0);
+    },
+  );
+
+  test(
+    'run state, approval and cancel routes recheck authentication and validate input',
+    () async {
+      final pipeline = Pipeline(router: router, authenticate: authenticate);
+      Future<HostResponse> call(String method, String path, {Object? body}) =>
+          pipeline.handle(
+            HostRequest(
+              method: method,
+              path: path,
+              headers: const {'authorization': 'Bearer good'},
+              body: body,
+            ),
+          );
+      final state = await call('GET', '/api/v1/agent-runs/run-1');
+      expect(state.status, 200);
+      expect((state.json! as Map)['runId'], 'run-1');
+      final approval = await call(
+        'POST',
+        '/api/v1/agent-runs/run-1/approvals/approval-1',
+        body: {'decision': 'always'},
+      );
+      expect(approval.status, 200);
+      expect(runs.lastApproval, ('approval-1', AgentApprovalResponse.always));
+      expect(
+        (await call(
+          'POST',
+          '/api/v1/agent-runs/run-1/approvals/approval-1',
+          body: {'decision': 'forever'},
+        )).status,
+        400,
+      );
+      expect(
+        (await call('POST', '/api/v1/agent-runs/run-1/cancel')).status,
+        200,
+      );
+      expect(runs.cancelCalls, 1);
+
+      revoked = true;
+      expect((await call('GET', '/api/v1/agent-runs/run-1')).status, 401);
+    },
+  );
+
+  test(
+    'raw HTTP SSE authenticates and emits stable id event data frames',
+    () async {
+      runs.addEvent(_event(1, 'run_started'));
+      runs.addEvent(_event(2, 'text_delta', {'delta': '你好'}));
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final serving = Future<void>(() async {
+        await for (final request in server) {
+          await bus.handleSse(request);
+        }
+      });
+      final client = HttpClient();
+      try {
+        final request = await client.getUrl(
+          Uri.parse(
+            'http://127.0.0.1:${server.port}/api/v1/agent-runs/run-1/events?after=1',
+          ),
+        );
+        request.headers.set('authorization', 'Bearer good');
+        final response = await request.close();
+        expect(response.statusCode, 200);
+        expect(response.headers.contentType?.mimeType, 'text/event-stream');
+        final lines = StreamIterator(
+          response.transform(utf8.decoder).transform(const LineSplitter()),
+        );
+        Future<String> next() async {
+          expect(await lines.moveNext(), isTrue);
+          return lines.current;
+        }
+
+        expect(await next(), 'id: 2');
+        expect(await next(), 'event: text_delta');
+        final data = await next();
+        expect(data, startsWith('data: '));
+        expect(jsonDecode(data.substring(6)), {
+          'seq': 2,
+          'type': 'text_delta',
+          'runId': 'run-1',
+          'at': '2026-12-11T12:00:00.000Z',
+          'delta': '你好',
+        });
+        await lines.cancel();
+        expect(runs.cancelCalls, 0);
+
+        final denied = await client.getUrl(
+          Uri.parse(
+            'http://127.0.0.1:${server.port}/api/v1/agent-runs/run-1/events',
+          ),
+        );
+        final deniedResponse = await denied.close();
+        expect(deniedResponse.statusCode, 401);
+        await deniedResponse.drain<void>();
+      } finally {
+        client.close(force: true);
+        await server.close(force: true);
+        await serving;
+      }
+    },
+  );
+
+  test('invalid cursor is rejected before opening an SSE stream', () async {
+    expect(
+      () => bus.subscribe(id: 'run-1', ownerId: 'owner', after: -1),
+      throwsArgumentError,
+    );
+  });
+}
+
+AgentEventView _event(
+  int seq,
+  String type, [
+  Map<String, Object?> payload = const {},
+]) => AgentEventView(
+  seq: seq,
+  type: type,
+  runId: 'run-1',
+  at: DateTime.utc(2026, 12, 11, 12),
+  payload: payload.isEmpty && type == 'run_completed'
+      ? const {'finalMessageId': 'message-1'}
+      : payload,
+);
+
+final class _Runs implements AgentRunControl {
+  final List<AgentEventView> stored = [];
+  final StreamController<String> changes = StreamController<String>.broadcast(
+    sync: true,
+  );
+  int cancelCalls = 0;
+  (String, AgentApprovalResponse)? lastApproval;
+  AgentRunStatus status = AgentRunStatus.running;
+
+  @override
+  Stream<String> get notifications => changes.stream;
+
+  void addEvent(AgentEventView event) {
+    stored.add(event);
+    if (event.type == 'run_completed') status = AgentRunStatus.completed;
+    changes.add('run-1');
+  }
+
+  @override
+  Future<Result<List<AgentEventView>>> events({
+    required String id,
+    required String ownerId,
+    int after = 0,
+  }) async {
+    if (id != 'run-1' || ownerId != 'owner') {
+      return err(FailureCode.notFound, 'Agent run not found');
+    }
+    return Ok([
+      for (final event in stored)
+        if (event.seq > after) event,
+    ]);
+  }
+
+  @override
+  Future<Result<AgentRunView>> runState({
+    required String id,
+    required String ownerId,
+  }) async {
+    if (id != 'run-1' || ownerId != 'owner') {
+      return err(FailureCode.notFound, 'Agent run not found');
+    }
+    return Ok(
+      AgentRunView(
+        id: 'run-1',
+        ownerId: 'owner',
+        aiId: 'agent-ai',
+        aiAccountId: 'ai-account',
+        conversationId: 'direct',
+        sourceMessageId: 'source',
+        status: status,
+        policyRevision: 1,
+        toolsExecuted: 0,
+        createdAt: DateTime.utc(2026, 12, 11, 12),
+        updatedAt: DateTime.utc(2026, 12, 11, 12),
+      ),
+    );
+  }
+
+  @override
+  Future<Result<AgentRunView>> cancel({
+    required String id,
+    required String ownerId,
+  }) async {
+    cancelCalls++;
+    status = AgentRunStatus.cancelled;
+    return runState(id: id, ownerId: ownerId);
+  }
+
+  @override
+  Future<Result<void>> answerApproval({
+    required String id,
+    required String approvalId,
+    required String ownerId,
+    required AgentApprovalResponse decision,
+  }) async {
+    lastApproval = (approvalId, decision);
+    return const Ok(null);
+  }
+}
+
+final class _Policies implements AgentPolicyStore {
+  @override
+  Future<Result<AgentPolicy>> read({
+    required String ownerId,
+    required AiId ai,
+  }) async => Ok(AgentPolicy.defaults());
+
+  @override
+  Future<Result<AgentPolicy>> write({
+    required String ownerId,
+    required AiId ai,
+    required int expectedRevision,
+    required AgentPolicy policy,
+  }) async => throw UnimplementedError();
+}
