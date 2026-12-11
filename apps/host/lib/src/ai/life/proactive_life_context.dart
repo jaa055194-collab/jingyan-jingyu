@@ -10,6 +10,7 @@ final class ProactiveMessageContext {
     this.planScene,
     this.followupWhat,
     this.followupId,
+    this.worldScene,
   });
 
   /// A factual sentence about today's plan item (activity/place/note).
@@ -18,6 +19,10 @@ final class ProactiveMessageContext {
   /// An owner-related follow-up that is due; never invented by the model.
   final String? followupWhat;
   final String? followupId;
+
+  /// 世界快照段（事实/派生/意向/未知四级，≤1024 字符，自带措辞纪律）。
+  /// 只作为附加接地参考；null 表示无快照（不编造）。不改变 isEmpty 判定。
+  final String? worldScene;
 
   bool get isEmpty => planScene == null && followupWhat == null;
 }
@@ -93,10 +98,13 @@ final class LifeProactiveContext implements ProactiveLifeContext {
       followupId = null;
     }
     if (planScene == null && followupWhat == null) return null;
+    // 附加世界快照段（复用 scheduler 上已挂载的中立端口）；失败为 null，不阻断。
+    final worldScene = await scheduler.worldContextFor(ownerId, ai);
     return ProactiveMessageContext(
       planScene: planScene,
       followupWhat: followupWhat,
       followupId: followupId,
+      worldScene: worldScene,
     );
   }
 

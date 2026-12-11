@@ -922,6 +922,13 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
     if (context.followupWhat != null) {
       buffer.writeln('可以问主人这件事的结果：${context.followupWhat}（只自然地问一句，不要替她回答）。');
     }
+    if (context.worldScene != null) {
+      // 世界快照（事实/派生/意向/未知四级，自带措辞纪律）作为接地参考；
+      // 房间/家具/在场者只能引用快照列出的内容，未知与近似不得当事实。
+      buffer
+        ..writeln()
+        ..writeln(context.worldScene!);
+    }
     if (context.planScene != null && context.followupWhat != null) {
       buffer.writeln('优先问她待跟进的事；如果不合适就说今天的事。');
     }

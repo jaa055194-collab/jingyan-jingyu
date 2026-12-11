@@ -8,6 +8,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import '../../world_snapshot_port.dart';
+import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 
@@ -161,11 +162,15 @@ final class WorldSnapshotService implements WorldSnapshotPort {
     required this.presence,
     required this.layouts,
     this.clock = const SystemClock(),
+    this.journeys,
   });
 
   final PresenceService presence;
   final SpaceLayoutStore layouts;
   final Clock clock;
+
+  /// 可选行程服务：提供 journey 事实（状态/目标房间）。null 时快照不含行程。
+  final WorldJourneyService? journeys;
 
   static WorldSnapshotService? fromServices(
     HostServices services, {
@@ -178,6 +183,7 @@ final class WorldSnapshotService implements WorldSnapshotPort {
       presence: presence,
       layouts: layouts,
       clock: clock,
+      journeys: services.maybeGet<WorldJourneyService>(),
     );
   }
 
@@ -204,6 +210,23 @@ final class WorldSnapshotService implements WorldSnapshotPort {
     final positions = await presence.positions(homeSpace);
     if (positions.isErr) return Err(positions.failureOrNull!);
     final visits = await presence.activeVisits(ownerId);
+    // 行程事实（内存态；重启后为 null，快照里 journey 缺失即“未知行程”，AI
+    // 不得声称在途——NFR-08）。仅取该 AI 自己的行程，不读他人。
+    WorldJourneySnapshot? journey;
+    final journeys = this.journeys;
+    if (journeys != null) {
+      try {
+        final active = journeys.current(selfResidentId);
+        if (active != null) {
+          journey = WorldJourneySnapshot(
+            status: active.status.wire,
+            destinationRoomId: active.destinationRoomId,
+          );
+        }
+      } catch (_) {
+        journey = null;
+      }
+    }
     return Ok(buildWorldSnapshot(WorldSnapshotInput(
       selfRecord: self.value,
       layout: layout.value,
@@ -211,6 +234,7 @@ final class WorldSnapshotService implements WorldSnapshotPort {
       visits: visits,
       asOf: clock.now(),
       activity: activity,
+      journey: journey,
       intent: intent,
       selfRoomId: self.value.cellId,
       lastTimeInRoom: lastTimeInRoom,

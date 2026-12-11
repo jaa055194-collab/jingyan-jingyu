@@ -1,7 +1,10 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'indoor_graph.dart';
+import 'layout_store.dart';
 import 'pathfinding.dart';
 import 'presence.dart';
+import 'room_move.dart';
 
 /// Public journey states exposed by the world journey routes.
 enum JourneyStatus {
@@ -28,6 +31,7 @@ final class WorldJourney {
     required this.status,
     required this.updatedAt,
     this.visitId,
+    this.destinationRoomId,
   });
 
   final String journeyId;
@@ -38,6 +42,9 @@ final class WorldJourney {
   final DateTime updatedAt;
   final String? visitId;
 
+  /// roomMove 的目标房间（v2.1 §9.5）；其他 kind 为 null。
+  final String? destinationRoomId;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'journeyId': journeyId,
     'residentId': residentId,
@@ -46,10 +53,11 @@ final class WorldJourney {
     'status': status.wire,
     'updatedAt': updatedAt.toUtc().toIso8601String(),
     if (visitId != null) 'visitId': visitId,
+    if (destinationRoomId != null) 'destinationRoomId': destinationRoomId,
   };
 }
 
-enum _JourneyKind { visit, stroll }
+enum _JourneyKind { visit, stroll, roomMove }
 
 final class _JourneyState {
   _JourneyState({
@@ -62,6 +70,9 @@ final class _JourneyState {
     required this.kind,
     required this.path,
     required this.status,
+    this.indoor,
+    this.deadline,
+    this.destinationRoomId,
   }) : totalDistance = _pathDistance(path);
 
   final String journeyId;
@@ -73,6 +84,15 @@ final class _JourneyState {
   final _JourneyKind kind;
   final List<Waypoint> path;
   final double totalDistance;
+
+  /// roomMove 专用：室内 entry 星型图（节点→房间映射）；其他 kind 为 null。
+  final IndoorStarGraph? indoor;
+
+  /// roomMove 专用超时（室内距离短）；null 用全局默认 2min。
+  final Duration? deadline;
+
+  /// roomMove 目标房间；其他 kind 为 null。
+  final String? destinationRoomId;
 
   JourneyStatus status;
   String? visitId;
@@ -91,6 +111,7 @@ final class _JourneyState {
     status: status,
     updatedAt: updatedAt,
     visitId: visitId,
+    destinationRoomId: destinationRoomId,
   );
 }
 
@@ -100,14 +121,30 @@ final class _JourneyState {
 /// cursors (the durable presence snapshot remains). There is no wall-clock
 /// catch-up. Offline time and timer delays never turn into extra movement.
 final class WorldJourneyService implements AiLifeJourneyService {
-  WorldJourneyService({required this.presence, required this.clock});
+  WorldJourneyService({
+    required this.presence,
+    required this.clock,
+    SpaceLayoutStore? layouts,
+    this.aiRoomMoveEnabled = true,
+    this.aiVisitEnabled = false,
+  }) : _layouts = layouts;
 
   final PresenceService presence;
   final Clock clock;
+  final SpaceLayoutStore? _layouts;
+
+  /// v2.1 §9.5 配置开关：AI 自家房间移动（默认开，entry 星型图，仅自家）。
+  final bool aiRoomMoveEnabled;
+
+  /// v2.1 §9.5 配置开关：AI 串门（**默认关**，一期不接线执行；`AiWorldDecision`
+  /// 的 visitIntent 仅解码保留。未来任何串门执行必须先过本开关 + `requestVisit`
+  /// 全量好友/邀请/容量/接待判定）。
+  final bool aiVisitEnabled;
 
   static const Duration tickInterval = Duration(milliseconds: 250);
   static const double _metersPerSecond = 4;
   static const Duration _activeDeadline = Duration(minutes: 2);
+  static const Duration _roomMoveDeadline = Duration(seconds: 45);
 
   final Map<String, _JourneyState> _journeys = <String, _JourneyState>{};
   bool _online = true;
@@ -249,6 +286,90 @@ final class WorldJourneyService implements AiLifeJourneyService {
     return _begin(state);
   }
 
+  /// v2.1 §9.5/E6：AI 自家房间内的自主移动（roomMove）。
+  ///
+  /// 一期仅自家房间（entry 星型图，宿主从持久化布局确定性生成）；串门默认关
+  /// （[aiVisitEnabled] 预留，未接线执行）。[activity] 是 `LifeActivity.name`
+  /// 字符串（ai 侧传枚举名，本模块不依赖 ai 类型）；[preferredRoomId] 可显式
+  /// 指定目标（必须真实存在）。目标无法解析（无亲和房间/显式房间不存在）、
+  /// AI 不在自家空间或已在目标房间时返回 `Ok(null)`（不移动、不编造）。
+  @override
+  Future<Result<Object?>> startRoomMove({
+    required String residentId,
+    required String homeSpaceId,
+    required String activity,
+    String? preferredRoomId,
+  }) async {
+    if (!aiRoomMoveEnabled) {
+      return err(FailureCode.forbidden, 'ai room move disabled');
+    }
+    try {
+      validateId(residentId, kind: 'resident');
+      validateId(homeSpaceId, kind: 'space');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'bad room move id');
+    }
+    if (hasActive(residentId)) {
+      return err(FailureCode.conflict, 'journey already active');
+    }
+    final layouts = _layouts;
+    if (layouts == null) {
+      return err(FailureCode.unavailable, 'layout store unavailable');
+    }
+    final layout = await layouts.get(homeSpaceId);
+    if (layout.isErr) return Err(layout.failureOrNull!);
+    final targetRoom = resolveRoomForActivity(
+      activity,
+      layout.value.rooms,
+      preferredRoomId: preferredRoomId,
+    );
+    if (targetRoom == null) return const Ok(null);
+    final graphResult = buildIndoorStarGraph(
+      spaceId: homeSpaceId,
+      rooms: layout.value.rooms,
+    );
+    if (graphResult.isErr) return Err(graphResult.failureOrNull!);
+    final indoor = graphResult.value;
+    final current = await presence.record(residentId);
+    if (current.isErr) return Err(current.failureOrNull!);
+    if (current.value.spaceId != homeSpaceId) {
+      // 不在自家空间（散步/拜访中）时不做房间移动；由调用方的生活状态决定去向。
+      return const Ok(null);
+    }
+    final rawCell = current.value.cellId;
+    final originRoom =
+        rawCell != null && indoor.roomNode(rawCell) != null ? rawCell : null;
+    if (originRoom == targetRoom) return const Ok(null);
+    final fromNode =
+        originRoom != null ? indoor.roomNode(originRoom) : indoor.entryId;
+    final toNode = indoor.roomNode(targetRoom);
+    if (fromNode == null || toNode == null) {
+      return err(FailureCode.notFound, 'indoor node missing');
+    }
+    final route = findPath(indoor.graph, from: fromNode, to: toNode);
+    if (route.isErr) return Err(route.failureOrNull!);
+    final path = _waypoints(indoor.graph, route.value.waypointIds);
+    if (path == null) {
+      return err(FailureCode.invalidArgument, 'invalid room move path');
+    }
+    final now = clock.now().toUtc();
+    final state = _JourneyState(
+      journeyId: _newId(),
+      residentId: residentId,
+      hostOwnerId: homeSpaceId,
+      homeSpaceId: homeSpaceId,
+      location: VisitLocation.indoor,
+      invitationToken: null,
+      kind: _JourneyKind.roomMove,
+      path: path,
+      status: JourneyStatus.enRoute,
+      indoor: indoor,
+      deadline: _roomMoveDeadline,
+      destinationRoomId: targetRoom,
+    )..updatedAt = now;
+    return _begin(state);
+  }
+
   Future<Result<WorldJourney>> _begin(_JourneyState state) async {
     // Publish the active marker before the first await so concurrent starts for
     // one resident cannot both pass the duplicate guard.
@@ -262,13 +383,16 @@ final class WorldJourneyService implements AiLifeJourneyService {
       return Err(registered.failureOrNull!);
     }
     final start = state.path.first;
+    final isRoomMove = state.kind == _JourneyKind.roomMove;
     final moved = await presence.move(
       residentId: state.residentId,
-      spaceId: start.spaceId,
+      spaceId: isRoomMove ? state.homeSpaceId : start.spaceId,
       position: Position(start.x, start.y, start.z),
-      motion: state.kind == _JourneyKind.stroll
+      motion: isRoomMove || state.kind == _JourneyKind.stroll
           ? PresenceMotion.walk
           : PresenceMotion.idle,
+      location: isRoomMove ? VisitLocation.indoor : null,
+      cellId: isRoomMove ? state.indoor?.roomOfNode(start.id) : null,
     );
     if (moved.isErr) {
       _journeys.remove(state.residentId);
@@ -287,7 +411,8 @@ final class WorldJourneyService implements AiLifeJourneyService {
       final active = _journeys.values.where((state) => state.active).toList();
       for (final state in active) {
         state.activeTime += tickInterval;
-        if (state.direction == 1 && state.activeTime > _activeDeadline) {
+        final deadline = state.deadline ?? _activeDeadline;
+        if (state.direction == 1 && state.activeTime > deadline) {
           try {
             await presence.recordJourneyTimeout(
               residentId: state.residentId,
@@ -295,6 +420,14 @@ final class WorldJourneyService implements AiLifeJourneyService {
             );
           } catch (_) {
             // Do not move home silently: retry the required event next tick.
+            continue;
+          }
+          if (state.kind == _JourneyKind.roomMove) {
+            // 自家室内超时：AI 已在自家，“返回自家”语义不适用；停在当前位置并记
+            // 事件（不静默），不做原路返回以免造成 cellId 悬空。
+            state.status = JourneyStatus.timedOut;
+            state.active = false;
+            state.updatedAt = clock.now().toUtc();
             continue;
           }
           state.direction = -1;
@@ -321,11 +454,18 @@ final class WorldJourneyService implements AiLifeJourneyService {
         ? nextDistance >= state.totalDistance - 1e-9
         : nextDistance <= 1e-9;
     final movingHome = state.direction == -1;
+    // roomMove 全程在自家室内：presence 写 homeSpaceId（节点是 home-local 临时
+    // 框架），并显式标记 indoor + 当前房间（entry 节点无房间 → null 保留原值）。
+    final isRoomMove = state.kind == _JourneyKind.roomMove;
     final moved = await presence.move(
       residentId: state.residentId,
-      spaceId: sample.waypoint.spaceId,
+      spaceId: isRoomMove ? state.homeSpaceId : sample.waypoint.spaceId,
       position: Position(sample.x, sample.y, sample.z),
-      motion: atEnd && movingHome ? PresenceMotion.idle : PresenceMotion.walk,
+      motion: atEnd && (movingHome || isRoomMove)
+          ? PresenceMotion.idle
+          : PresenceMotion.walk,
+      location: isRoomMove ? VisitLocation.indoor : null,
+      cellId: isRoomMove ? state.indoor?.roomOfNode(sample.waypoint.id) : null,
     );
     if (moved.isErr) {
       // In particular, an unavailable presence service freezes both the cursor
@@ -341,6 +481,12 @@ final class WorldJourneyService implements AiLifeJourneyService {
       if (state.kind == _JourneyKind.stroll) {
         state.status = JourneyStatus.completed;
       }
+      return;
+    }
+    if (state.kind == _JourneyKind.roomMove) {
+      // 到达目标房间：completed 并停止（不触发拜访；自家房间移动与拜访无关）。
+      state.status = JourneyStatus.completed;
+      state.active = false;
       return;
     }
     if (state.kind == _JourneyKind.stroll) {

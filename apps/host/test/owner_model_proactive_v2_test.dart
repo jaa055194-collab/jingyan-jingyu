@@ -431,6 +431,50 @@ VALUES('owner-1',?,1,?,'owner_1','text','encrypted-body',?)''',
     expect(scene.turns.single.content, contains('面试结果怎么样'));
     expect(scene.followupId, 'lf_1');
   });
+
+  test('主动提示包含世界快照段（worldScene 注入，带措辞纪律）', () async {
+    final proactive = OwnerModelProactive(
+      database: db,
+      messages: SqliteMessageStore(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+      ),
+      clock: clock,
+      chat: _unusedChat,
+      history: history,
+      lifeContext: const _WorldSceneLifeContext(),
+    );
+    final turns = await proactive.composeTurns(
+      ownerId: _owner,
+      ai: ai,
+      now: clock.now(),
+    );
+    expect(turns.turns.single.content, contains('今天她的事'));
+    expect(turns.turns.single.content, contains('【世界快照'));
+    expect(turns.turns.single.content, contains('措辞纪律'));
+  });
+}
+
+final class _WorldSceneLifeContext implements ProactiveLifeContext {
+  const _WorldSceneLifeContext();
+
+  @override
+  Future<ProactiveMessageContext?> contextFor({
+    required String ownerId,
+    required AiId ai,
+    required DateTime now,
+  }) async => const ProactiveMessageContext(
+    planScene: '今天09:00左右，我在家里看书',
+    worldScene: '【世界快照 asOf=2026-01-02T01:00:00Z】\n事实：家里有房间 客厅(room-1)。\n措辞纪律：未知不得补全。',
+  );
+
+  @override
+  Future<void> markFollowupAsked({
+    required String ownerId,
+    required AiId ai,
+    required String followupId,
+  }) async {}
 }
 
 Future<Result<ChatCompletion>> _unusedChat({

@@ -1,5 +1,6 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../../world_snapshot_port.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import '../persona/persona_service.dart';
@@ -31,6 +32,15 @@ final class LifePersonaSync {
   final Clock clock;
   final Duration minInterval;
   final int maxPerTick;
+
+  WorldSnapshotPort? _worldSnapshots;
+
+  /// 挂载世界快照端口（中立层，由 `LifeModule` 注入）。用于把「当前所在房间」这一
+  /// 事实经 P2 人格层送入生产聊天提示——persona 是 ai→聊天 的既有桥（生产主人回复
+  /// 路径 models/brain 不在本切片改动范围）。null 时不写位置键；未知一律留空或清除，
+  /// 不编造。沿用既有 minInterval 水印，位置键不增加额外历史写入频率。
+  void attachWorldSnapshotPort(WorldSnapshotPort? port) =>
+      _worldSnapshots = port;
 
   /// Applies the activity records from one heartbeat tick, best effort.
   Future<void> apply(List<LifeRecord> records) async {
@@ -92,10 +102,18 @@ WHERE p.id=?''',
       return false;
     }
     final desired = _p2Values(state);
+    // 世界快照的「当前所在房间」事实（如「卧室」）。未知（无房间/快照失败/房间名
+    // 缺失）时不写入；若人格卡上残留旧位置则清掉（null=删除键），不让过期位置
+    // 留在聊天提示里（NFR-08：未知不得作为事实）。
+    final location = await _worldLocationFact(owner, aiAccount);
+    if (location != null) desired['当前所在'] = location;
     final diff = <String, String?>{
       for (final entry in desired.entries)
         if (card.layers.p2[entry.key] != entry.value) entry.key: entry.value,
     };
+    if (location == null && card.layers.p2.containsKey('当前所在')) {
+      diff['当前所在'] = null;
+    }
     if (diff.isEmpty) return false;
     final updated = await persona.selfIterate(
       record.ai,
@@ -122,4 +140,32 @@ last_activity_id=excluded.last_activity_id''',
     '能量': '${state.energy}',
     '近期关注话题': lifeActivityLabels[state.activity]!,
   };
+
+  /// 该 AI 当前所在房间的事实标签（房间名，≤32 字）。来自世界快照 selfRoomId +
+  /// 房间名；无端口、无房间、快照失败或房间名缺失都返回 null（未知，不编造）。
+  Future<String?> _worldLocationFact(String owner, String aiAccount) async {
+    final port = _worldSnapshots;
+    if (port == null) return null;
+    try {
+      final snapshot = await port.snapshotFor(
+        ownerId: owner,
+        selfResidentId: aiAccount,
+      );
+      if (snapshot.isErr) return null;
+      final roomId = snapshot.value.selfRoomId;
+      if (roomId == null || roomId.isEmpty) return null;
+      for (final room in snapshot.value.rooms) {
+        if (room.roomId == roomId) {
+          if (room.name.isEmpty) return null;
+          final runes = room.name.runes;
+          return runes.length <= 32
+              ? room.name
+              : String.fromCharCodes(runes.take(32));
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
 }
