@@ -20,6 +20,7 @@ import 'android_live2d_renderer_host.dart';
 import 'avatar_mode.dart';
 import 'avatar_swap_gate.dart';
 import 'live2d_avatar_session.dart';
+import 'public_vrm_service.dart';
 import 'vrm_avatar_stage.dart';
 import 'vrm_avatar_view.dart';
 import 'vrm_kept_models.dart';
@@ -60,10 +61,17 @@ class Live2DAvatarCard extends StatefulWidget {
     this.openVrmStore,
     this.vrmViewBuilder,
     this.playback,
+    this.publicVrmRef,
+    this.publicVrmService,
   });
 
   static const double minHeight = 120;
   static const double defaultHeight = 220;
+
+  /// A friend's public VRM reference. With [publicVrmService], the card resolves
+  /// and shows the cache/download/fallback state (never downloads bytes itself).
+  final PublicVrmRef? publicVrmRef;
+  final PublicVrmService? publicVrmService;
 
   final Live2DStoreOpener openStore;
 
@@ -136,6 +144,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
 
   bool _vrmHasModel = false;
   bool? _vrmCollapsed;
+  String? _publicVrmStatus;
 
   /// The card is collapsed by default while the VRM track has no enabled
   /// model, so an unconfigured account keeps the compact chat layout.
@@ -159,6 +168,23 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
     _modeController.addListener(_onModeChanged);
     unawaited(_modeController.load());
     unawaited(_resolveVrmModel());
+    unawaited(_resolvePublicVrm());
+  }
+
+  Future<void> _resolvePublicVrm() async {
+    final ref = widget.publicVrmRef;
+    final service = widget.publicVrmService;
+    if (ref == null || service == null) return;
+    final resolution = await service.resolveFriend(ref);
+    if (!mounted) return;
+    setState(() {
+      _publicVrmStatus = switch (resolution.kind) {
+        PublicVrmResolutionKind.cached => '好友公开 VRM（已缓存，sha256 已校验）',
+        PublicVrmResolutionKind.downloaded => '好友公开 VRM（已下载并校验）',
+        PublicVrmResolutionKind.blocked => '该好友已被拉黑，不再请求其模型',
+        PublicVrmResolutionKind.fallbackDefault => '好友 VRM 不可用，使用默认 VRM（${resolution.reason ?? ''}）',
+      };
+    });
   }
 
   @override
@@ -188,6 +214,10 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
         unawaited(_session.onActiveModelChanged());
         unawaited(_resolveVrmModel());
       });
+    }
+    if (oldWidget.publicVrmRef?.assetId != widget.publicVrmRef?.assetId) {
+      _publicVrmStatus = null;
+      unawaited(_resolvePublicVrm());
     }
   }
 
@@ -331,6 +361,25 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
               onDrag: (delta) => _resize(context, delta),
             ),
           ],
+          if (_publicVrmStatus != null)
+            Padding(
+              key: const Key('live2d-avatar-public-vrm'),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.verified_user, size: 16),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      _publicVrmStatus!,
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

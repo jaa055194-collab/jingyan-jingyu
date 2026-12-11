@@ -1,0 +1,169 @@
+﻿import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
+
+import 'package:client_flutter/features/world/public_vrm_api.dart';
+import 'package:client_flutter/features/world/public_vrm_service.dart';
+
+class FakePublicHost implements PublicVrmHostApi {
+  final Map<String, List<List<int>>> chunks = <String, List<List<int>>>{};
+  final Map<String, VrmPublicAsset> completed = <String, VrmPublicAsset>{};
+  final Map<String, String?> names = <String, String?>{};
+  final Set<String> deleted = <String>{};
+  final Map<String, VrmAssetVisibility> visibility = <String, VrmAssetVisibility>{};
+  final List<Map<String, Object?>> registered = <Map<String, Object?>>[];
+  final Map<String, Uint8List> downloads = <String, Uint8List>{};
+
+  @override
+  Future<void> createAsset({required String assetId, String? displayName}) async {
+    if (!VrmPublicLimits.validAssetId(assetId)) throw ArgumentError('bad assetId');
+    names[assetId] = displayName;
+  }
+
+  @override
+  Future<void> uploadChunk({required String assetId, required int index, required List<int> bytes}) async {
+    chunks.putIfAbsent(assetId, () => <List<int>>[]).add(bytes);
+  }
+
+  @override
+  Future<VrmPublicAsset> completeAsset({required String assetId, required String sha256, required int sizeBytes}) async {
+    final asset = VrmPublicAsset(
+      assetId: assetId,
+      ownerId: 'owner-1',
+      sha256: sha256,
+      sizeBytes: sizeBytes,
+      visibility: visibility[assetId] ?? VrmAssetVisibility.friends,
+      createdAt: DateTime.utc(2026, 12, 11),
+      updatedAt: DateTime.utc(2026, 12, 11),
+      displayName: names[assetId],
+    );
+    completed[assetId] = asset;
+    return asset;
+  }
+
+  @override
+  Future<List<VrmPublicAsset>> ownAssets() async => completed.values.toList();
+
+  @override
+  Future<void> deleteAsset(String assetId) async => deleted.add(assetId);
+
+  @override
+  Future<void> setVisibility(String assetId, VrmAssetVisibility next) async {
+    visibility[assetId] = next;
+  }
+
+  @override
+  Future<void> registerAvatar({required String kind, required String modelId}) async {
+    registered.add(<String, Object?>{'kind': kind, 'modelId': modelId});
+  }
+
+  @override
+  Future<Uint8List?> downloadAsset({required PublicVrmRef ref}) async => downloads[ref.assetId];
+}
+
+PublicVrmService serviceWith(FakePublicHost host, Directory temp) => PublicVrmService(
+      accountId: 'owner-1',
+      api: host,
+      cacheDir: Directory.fromUri(temp.uri.resolve('vrm-cache')),
+    );
+
+void main() {
+  test('upload splits into chunks and returns a sha256-addressed asset', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-test');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList(List<int>.generate(VrmPublicLimits.chunkBytes * 2 + 11, (i) => i & 0xff));
+    final progress = <VrmUploadProgress>[];
+    final asset = await service.upload(bytes: bytes, assetId: vrmSha256Hex(bytes), displayName: 'a.vrm', onProgress: progress.add);
+    expect(host.chunks[vrmSha256Hex(bytes)]!.length, 3);
+    expect(asset.sha256, vrmSha256Hex(bytes));
+    expect(asset.modelId, vrmSha256Hex(bytes));
+    expect(progress.last.phase, VrmUploadPhase.done);
+    expect(progress.last.fraction, 1.0);
+  });
+
+  test('selectPublic writes back reference and persists account-level selection', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-select');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([1, 2, 3, 4]);
+    final asset = await service.upload(bytes: bytes, assetId: vrmSha256Hex(bytes));
+    final selection = await service.selectPublic(asset);
+    expect(selection.enabled, isTrue);
+    expect(selection.ref.sha256, asset.sha256);
+    expect(host.registered.single['kind'], 'vrm');
+    expect(host.registered.single['modelId'], asset.sha256);
+    expect((await service.selection())!.ref.modelId, asset.sha256);
+    expect(host.visibility[asset.assetId], VrmAssetVisibility.friends);
+  });
+
+  test('selectPublic refuses another account asset', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-other');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final asset = VrmPublicAsset(
+      assetId: 'other',
+      ownerId: 'not-owner',
+      sha256: vrmSha256Hex([1, 2, 3]),
+      sizeBytes: 3,
+      visibility: VrmAssetVisibility.private,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await expectLater(service.selectPublic(asset), throwsFormatException);
+  });
+
+  test('visibility=private disables the public selection', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-private');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([9, 8, 7]);
+    final asset = await service.upload(bytes: bytes, assetId: vrmSha256Hex(bytes));
+    await service.selectPublic(asset);
+    await service.setVisibility(asset, VrmAssetVisibility.private);
+    expect((await service.selection())!.enabled, isFalse);
+  });
+
+  test('delete removes host asset and purges its cache and selection', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-delete');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([5, 6, 7, 8]);
+    final asset = await service.upload(bytes: bytes, assetId: vrmSha256Hex(bytes));
+    await service.selectPublic(asset);
+    await service.deleteAsset(asset);
+    expect(host.deleted, contains(asset.assetId));
+    expect((await service.selection())!.enabled, isFalse);
+    final resolution = await service.resolveFriend(PublicVrmRef(
+      ownerId: asset.ownerId,
+      assetId: asset.assetId,
+      sha256: asset.sha256,
+      sizeBytes: asset.sizeBytes,
+    ));
+    expect(resolution.kind, PublicVrmResolutionKind.fallbackDefault);
+  });
+
+  test('resolveFriend downloads then caches; a blocked owner is never requested and its cache is purged', () async {
+    final host = FakePublicHost();
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-friend');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([1, 3, 5]);
+    host.downloads['friend-asset'] = bytes;
+    final ref = PublicVrmRef(ownerId: 'friend-1', assetId: 'friend-asset', sha256: vrmSha256Hex(bytes), sizeBytes: bytes.length);
+    final first = await service.resolveFriend(ref);
+    expect(first.kind, PublicVrmResolutionKind.downloaded);
+    final second = await service.resolveFriend(ref);
+    expect(second.kind, PublicVrmResolutionKind.cached);
+    expect(await service.blockOwner('friend-1'), 1);
+    final third = await service.resolveFriend(ref);
+    expect(third.kind, PublicVrmResolutionKind.blocked);
+  });
+}

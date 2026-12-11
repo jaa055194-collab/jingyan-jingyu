@@ -27,6 +27,7 @@ export 'src/room_generator.dart';
 export 'src/sync_cursor.dart';
 export 'src/vrm_package.dart';
 export 'src/vrm_store.dart';
+export 'src/vrm_public.dart';
 export 'src/persistence.dart'
     show ClientPersistence, SerialOperations, writeClientSection;
 export 'src/shell_controller.dart';
