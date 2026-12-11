@@ -1,0 +1,411 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/agent/agent_broker.dart';
+import 'package:jingyu_host/src/agent/agent_migrations.dart';
+import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
+import 'package:jingyu_host/src/messages/message_store.dart';
+import 'package:jingyu_host/src/messages/messages_migrations.dart';
+import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
+import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
+import 'package:jingyu_host/src/social/private_conversation_migration.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/migrations.dart';
+import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory directory;
+  late SqliteDatabase database;
+  late AesGcmColumnCipher cipher;
+  late FakeClock clock;
+  late SqliteMessageStore messages;
+  late _PolicyStore policies;
+  late StoredMessage incoming;
+  late List<(StoredMessage, String)> fallbacks;
+
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('agent-broker-');
+    database = await SqliteDatabase.open(
+      '${directory.path}/db.sqlite',
+      migrations: [
+        ...allMigrations,
+        ...accountsMigrations,
+        ...messagesMigrations,
+        ownerAiDirectSourceMigration,
+        privateConversationMigration,
+        ownerAiDirectMigration,
+        aiIdentityMigration,
+        ...agentMigrations,
+      ],
+    );
+    cipher = AesGcmColumnCipher(List<int>.generate(32, (index) => index));
+    clock = FakeClock(DateTime.utc(2026, 12, 11, 12));
+    messages = SqliteMessageStore(
+      database: database,
+      cipher: cipher,
+      clock: clock,
+    );
+    await database.execute(
+      "INSERT INTO account VALUES ('owner', 'Owner', 'human', 0, 0, 'hash', 0, 0)",
+    );
+    await database.execute(
+      "INSERT INTO account VALUES ('ai-account', 'AI', 'ai', 0, 0, NULL, 0, 0)",
+    );
+    await database.execute(
+      "INSERT INTO ai_operator VALUES ('ai-account', 'owner')",
+    );
+    await database.execute(
+      "INSERT INTO ai_profile VALUES ('agent-ai', 'ai-account')",
+    );
+    await database.execute(
+      "INSERT INTO direct_conversations VALUES ('direct', 'ai-account', 'owner', 0)",
+    );
+    await database.execute(
+      "INSERT INTO owner_ai_direct_grants VALUES ('owner','agent-ai','ai-account','direct',1,1,0)",
+    );
+    incoming = (await messages.append(
+      conversationId: 'direct',
+      senderId: 'owner',
+      clientMsgId: 'source',
+      kind: MessageKind.text,
+      body: const {'text': 'hello'},
+    )).value.message;
+    await database.execute(
+      "INSERT INTO owner_ai_direct_sources VALUES (?,'owner','agent-ai','ai-account','direct',1)",
+      [incoming.messageId],
+    );
+    policies = _PolicyStore(
+      AgentPolicy.defaults().copyWith(
+        enabled: true,
+        scenarios: const {AgentScenario.privateChat: true},
+      ),
+    );
+    fallbacks = [];
+  });
+
+  tearDown(() async {
+    await database.close();
+    cipher.dispose();
+    await directory.delete(recursive: true);
+  });
+
+  AgentBroker broker(
+    AgentRunSessionFactory factory, {
+    Duration approvalTtl = const Duration(seconds: 5),
+  }) => AgentBroker(
+    database: database,
+    cipher: cipher,
+    clock: clock,
+    policyStore: policies,
+    messages: messages,
+    sessionFactory: (launch) {
+      final session = factory(launch);
+      if (session is _FakeSession) session.hooks = launch.hooks;
+      return session;
+    },
+    approvalTtl: approvalTtl,
+    fallback: (message, notice) async => fallbacks.add((message, notice)),
+  );
+
+  Future<AgentRunView> onlyRun(AgentBroker service) async {
+    final id =
+        (await database.query('SELECT id FROM agent_runs')).single['id']
+            as String;
+    return (await service.runState(id: id, ownerId: 'owner')).value;
+  }
+
+  test('switch off leaves the ordinary observer path untouched', () async {
+    policies.policy = policies.policy.copyWith(enabled: false);
+    var sessions = 0;
+    final service = broker((launch) {
+      sessions++;
+      return _FakeSession.success();
+    });
+    expect(await service.handleAccepted(incoming), isFalse);
+    expect(sessions, 0);
+    expect(await database.query('SELECT * FROM agent_runs'), isEmpty);
+    expect(fallbacks, isEmpty);
+  });
+
+  test(
+    'successful run sequences events and appends encrypted audited answer once',
+    () async {
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          await hooks.emit('text_delta', const {'delta': 'Hel'});
+          await hooks.emit('text_delta', const {'delta': 'lo'});
+          return AgentRunOutcome.completed('Hello');
+        }),
+      );
+      expect(await service.handleAccepted(incoming), isTrue);
+      final run = await onlyRun(service);
+      expect(run.status, AgentRunStatus.completed);
+      expect(run.finalMessageId, isNotNull);
+      expect(run.toolsExecuted, 0);
+      final events = await service.events(id: run.id, ownerId: 'owner');
+      expect(events.value.map((event) => event.seq), [1, 2, 3, 4]);
+      expect(events.value.map((event) => event.type), [
+        'run_started',
+        'text_delta',
+        'text_delta',
+        'run_completed',
+      ]);
+      expect(events.value[1].toJson(), {
+        'seq': 2,
+        'type': 'text_delta',
+        'runId': run.id,
+        'at': clock.now().toUtc().toIso8601String(),
+        'delta': 'Hel',
+      });
+      final page = await messages.since(conversationId: 'direct', afterSeq: 0);
+      expect(page.value.messages.last.body, {
+        'text': 'Hello',
+        'source': 'agent',
+        'activityRefs': <String>[],
+      });
+      final raw = await database.query(
+        "SELECT body FROM messages WHERE sender_id='ai-account'",
+      );
+      expect(raw.single['body'], isNot(contains('Hello')));
+      expect(
+        await database.query(
+          "SELECT * FROM audit_log WHERE action='agent.run.completed'",
+        ),
+        hasLength(1),
+      );
+
+      expect(await service.handleAccepted(incoming), isTrue);
+      expect(await database.query('SELECT * FROM agent_runs'), hasLength(1));
+      expect(
+        await database.query(
+          "SELECT * FROM messages WHERE sender_id='ai-account'",
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'failure before tools uses plain fallback with an explicit no-tools notice',
+    () async {
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          throw StateError('sensitive provider detail');
+        }),
+      );
+      await service.handleAccepted(incoming);
+      final run = await onlyRun(service);
+      expect(run.status, AgentRunStatus.failed);
+      expect(run.errorCode, 'internal');
+      expect(fallbacks, hasLength(1));
+      expect(fallbacks.single.$1.messageId, incoming.messageId);
+      expect(fallbacks.single.$2, contains('未执行任何工具'));
+      final events = await service.events(id: run.id, ownerId: 'owner');
+      final failure = events.value.last.toJson().toString();
+      expect(failure, contains('run_failed'));
+      expect(failure, isNot(contains('sensitive provider detail')));
+    },
+  );
+
+  test('failure after a tool started never claims that no tools ran', () async {
+    final service = broker(
+      (launch) => _FakeSession((hooks) async {
+        await hooks.emit('tool_running', const {
+          'callId': 'call-1',
+          'toolName': 'bash',
+        });
+        return AgentRunOutcome.failed('tool_failed');
+      }),
+    );
+    await service.handleAccepted(incoming);
+    expect(fallbacks, isEmpty);
+    expect((await onlyRun(service)).toolsExecuted, 1);
+  });
+
+  test('approval once is persisted and releases the waiting session', () async {
+    late _FakeSession session;
+    final service = broker((launch) {
+      session = _FakeSession((hooks) async {
+        final decision = await hooks.requestApproval(
+          const AgentApprovalPrompt(
+            callId: 'call-1',
+            toolName: 'bash',
+            tier: 'exec',
+            argumentsSummary: 'echo ok',
+          ),
+        );
+        if (decision == AgentApprovalDecision.once) {
+          await hooks.emit('tool_running', const {
+            'callId': 'call-1',
+            'toolName': 'bash',
+          });
+        }
+        return AgentRunOutcome.completed(decision.name);
+      });
+      return session;
+    });
+    final running = service.handleAccepted(incoming);
+    final approval = await _waitApproval(database);
+    final response = await service.answerApproval(
+      id: approval['run_id'] as String,
+      approvalId: approval['id'] as String,
+      ownerId: 'owner',
+      decision: AgentApprovalResponse.once,
+    );
+    expect(response.isOk, isTrue);
+    await running;
+    final saved = await database.query('SELECT * FROM agent_approvals');
+    expect(saved.single['status'], 'allowed');
+    expect(saved.single['decision'], 'once');
+    expect((await onlyRun(service)).status, AgentRunStatus.completed);
+    expect(session.cancelCalls, 0);
+  });
+
+  test('approval timeout denies by default and never runs the tool', () async {
+    final service = broker(
+      (launch) => _FakeSession((hooks) async {
+        final decision = await hooks.requestApproval(
+          const AgentApprovalPrompt(
+            callId: 'call-timeout',
+            toolName: 'bash',
+            tier: 'exec',
+            argumentsSummary: 'echo no',
+          ),
+        );
+        expect(decision, AgentApprovalDecision.deny);
+        return AgentRunOutcome.completed('denied');
+      }),
+      approvalTtl: const Duration(milliseconds: 20),
+    );
+    await service.handleAccepted(incoming);
+    final approval = await database.query('SELECT * FROM agent_approvals');
+    expect(approval.single['status'], 'expired');
+    expect(approval.single['decision'], 'deny');
+    final run = await onlyRun(service);
+    final events = await service.events(id: run.id, ownerId: 'owner');
+    expect(
+      events.value
+          .lastWhere((event) => event.type == 'approval_resolved')
+          .payload,
+      {
+        'approvalId': approval.single['id'],
+        'callId': 'call-timeout',
+        'decision': 'deny',
+        'reason': 'timeout',
+      },
+    );
+    expect(run.toolsExecuted, 0);
+  });
+
+  test(
+    'cancel stops the active session and records a terminal cancellation',
+    () async {
+      late _FakeSession session;
+      final service = broker((launch) {
+        session = _FakeSession.cancellable();
+        return session;
+      });
+      final running = service.handleAccepted(incoming);
+      await session.started.future;
+      final run = await onlyRun(service);
+      final result = await service.cancel(id: run.id, ownerId: 'owner');
+      expect(result.isOk, isTrue);
+      await running;
+      expect(session.cancelCalls, 1);
+      expect((await onlyRun(service)).status, AgentRunStatus.cancelled);
+      final events = await service.events(id: run.id, ownerId: 'owner');
+      expect(events.value.last.type, 'run_cancelled');
+    },
+  );
+
+  test('run state and cursor reads hide another owner\'s runs', () async {
+    final service = broker((launch) => _FakeSession.success());
+    await service.handleAccepted(incoming);
+    final run = await onlyRun(service);
+    expect(
+      (await service.runState(id: run.id, ownerId: 'other')).isErr,
+      isTrue,
+    );
+    expect((await service.events(id: run.id, ownerId: 'other')).isErr, isTrue);
+    expect(
+      (await service.events(
+        id: run.id,
+        ownerId: 'owner',
+        after: 2,
+      )).value.map((e) => e.seq),
+      [3],
+    );
+  });
+}
+
+Future<Map<String, Object?>> _waitApproval(SqliteDatabase database) async {
+  for (var i = 0; i < 100; i++) {
+    final rows = await database.query(
+      "SELECT * FROM agent_approvals WHERE status='pending'",
+    );
+    if (rows.isNotEmpty) return rows.single;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  throw StateError('Approval was not persisted');
+}
+
+final class _FakeSession implements AgentRunSession {
+  _FakeSession(this._body);
+  factory _FakeSession.success() => _FakeSession((hooks) async {
+    await hooks.emit('text_delta', const {'delta': 'answer'});
+    return AgentRunOutcome.completed('answer');
+  });
+  factory _FakeSession.cancellable() {
+    late _FakeSession session;
+    session = _FakeSession((hooks) async {
+      session.started.complete();
+      await session.finished.future;
+      return AgentRunOutcome.cancelled();
+    });
+    return session;
+  }
+
+  final Future<AgentRunOutcome> Function(AgentRunHooks hooks) _body;
+  final Completer<void> started = Completer<void>();
+  final Completer<void> finished = Completer<void>();
+  int cancelCalls = 0;
+
+  late AgentRunHooks hooks;
+
+  @override
+  Future<AgentRunOutcome> run() => _body(hooks);
+
+  @override
+  void cancel() {
+    cancelCalls++;
+    if (!finished.isCompleted) finished.complete();
+  }
+}
+
+final class _PolicyStore implements AgentPolicyStore {
+  _PolicyStore(this.policy);
+  AgentPolicy policy;
+
+  @override
+  Future<Result<AgentPolicy>> read({
+    required String ownerId,
+    required AiId ai,
+  }) async => Ok(policy);
+
+  @override
+  Future<Result<AgentPolicy>> write({
+    required String ownerId,
+    required AiId ai,
+    required int expectedRevision,
+    required AgentPolicy policy,
+  }) async {
+    this.policy = policy.withRevision(expectedRevision + 1);
+    return Ok(this.policy);
+  }
+}
