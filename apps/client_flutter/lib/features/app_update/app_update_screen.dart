@@ -32,11 +32,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final port = widget.port ?? widget.createPort?.call();
-    _port = port;
-    _ownsPort = widget.port == null && widget.createPort != null;
-    port?.addListener(_changed);
-    port?.initialize();
+    _adopt(widget.port ?? widget.createPort?.call());
   }
 
   @override
@@ -44,7 +40,11 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
     super.didUpdateWidget(oldWidget);
     // 只接受显式传入的 port 更换；createPort 不参与替换，避免路由重建时
     // 重新创建控制器把正在下载/已下载的状态清空。
-    if (widget.port == null || identical(widget.port, _port)) return;
+    if (widget.port == null || identical(widget.port, _port)) {
+      // 还没有控制器（进入本页时未连接/已上锁）时允许再试一次。
+      if (_port == null && widget.port == null) _adopt(widget.createPort?.call());
+      return;
+    }
     final previous = _port;
     previous?.removeListener(_changed);
     previous?.cancelDownload();
@@ -52,9 +52,14 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
       previous?.dispose();
       _ownsPort = false;
     }
-    _port = widget.port;
-    _port?.addListener(_changed);
-    _port?.initialize();
+    _adopt(widget.port);
+  }
+
+  void _adopt(AppUpdatePort? port) {
+    _port = port;
+    _ownsPort = widget.port == null && port != null;
+    port?.addListener(_changed);
+    port?.initialize();
   }
 
   @override
