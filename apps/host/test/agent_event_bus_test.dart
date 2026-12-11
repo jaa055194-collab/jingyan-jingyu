@@ -115,7 +115,7 @@ void main() {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final serving = Future<void>(() async {
         await for (final request in server) {
-          await bus.handleSse(request);
+          unawaited(bus.handleSse(request));
         }
       });
       final client = HttpClient();

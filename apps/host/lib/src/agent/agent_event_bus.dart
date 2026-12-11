@@ -1,0 +1,349 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host_kit/jingyu_host_kit.dart';
+
+import 'agent_broker.dart';
+import 'agent_policy_routes.dart';
+import 'agent_policy_store.dart';
+
+const agentRunRoute = '/api/v1/agent-runs/{runId}';
+const agentRunCancelRoute = '/api/v1/agent-runs/{runId}/cancel';
+const agentRunApprovalRoute =
+    '/api/v1/agent-runs/{runId}/approvals/{approvalId}';
+
+/// Authenticated JSON control routes plus the raw HTTP SSE event surface.
+final class AgentEventBus {
+  AgentEventBus({
+    required AgentRunControl runs,
+    required AgentPolicyStore policies,
+    required Authenticator authenticate,
+  }) : _runs = runs,
+       _policies = policies,
+       _authenticate = authenticate;
+
+  final AgentRunControl _runs;
+  final AgentPolicyStore _policies;
+  final Authenticator _authenticate;
+  final Completer<void> _closed = Completer<void>();
+  bool _closing = false;
+
+  static final RegExp _eventsPath = RegExp(
+    r'^/api/v1/agent-runs/([^/]+)/events$',
+  );
+
+  bool matchesSse(String method, String path) =>
+      method.toUpperCase() == 'GET' && _eventsPath.hasMatch(path);
+
+  void mount(Router router) {
+    mountAgentPolicyRoutes(
+      router,
+      store: _policies,
+      authenticate: _authenticate,
+    );
+    router.get(agentRunRoute, (request) async {
+      final failure = await _recheck(request);
+      if (failure != null) return failure;
+      if (request.query.isNotEmpty || request.body != null) return _invalid();
+      return HostResponse.fromResult(
+        await _runs.runState(
+          id: _runId(request.pathParams['runId']),
+          ownerId: request.principal!.accountId,
+        ),
+        (state) => state.toJson(),
+      );
+    });
+    router.post(agentRunCancelRoute, (request) async {
+      final failure = await _recheck(request);
+      if (failure != null) return failure;
+      if (request.query.isNotEmpty || request.body != null) return _invalid();
+      return HostResponse.fromResult(
+        await _runs.cancel(
+          id: _runId(request.pathParams['runId']),
+          ownerId: request.principal!.accountId,
+        ),
+        (state) => state.toJson(),
+      );
+    });
+    router.post(agentRunApprovalRoute, (request) async {
+      final failure = await _recheck(request);
+      if (failure != null) return failure;
+      final body = request.body;
+      if (request.query.isNotEmpty ||
+          body is! Map<String, Object?> ||
+          body.length != 1 ||
+          body['decision'] is! String) {
+        return _invalid();
+      }
+      final decision = switch (body['decision']) {
+        'once' => AgentApprovalResponse.once,
+        'always' => AgentApprovalResponse.always,
+        'deny' => AgentApprovalResponse.deny,
+        _ => null,
+      };
+      if (decision == null) return _invalid();
+      final id = _runId(request.pathParams['runId']);
+      final approvalId = _runId(request.pathParams['approvalId']);
+      return HostResponse.fromResult(
+        await _runs.answerApproval(
+          id: id,
+          approvalId: approvalId,
+          ownerId: request.principal!.accountId,
+          decision: decision,
+        ),
+        (_) => {
+          'runId': id,
+          'approvalId': approvalId,
+          'decision': decision.name,
+        },
+      );
+    });
+  }
+
+  Future<HostResponse?> _recheck(HostRequest request) async {
+    final current = await _authenticate(request);
+    if (current == null ||
+        current.accountId != request.principal?.accountId ||
+        current.deviceId != request.principal?.deviceId) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unauthenticated, 'Authentication required'),
+      );
+    }
+    return null;
+  }
+
+  HostResponse _invalid() => HostResponse.failure(
+    const Failure(FailureCode.invalidArgument, 'Invalid agent run input'),
+  );
+
+  String _runId(String? raw) {
+    final id = raw == null ? '' : Uri.decodeComponent(raw);
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id)) {
+      throw const FormatException('Invalid agent run id');
+    }
+    return id;
+  }
+
+  /// Synchronous validation prevents an invalid cursor becoming a hidden async
+  /// subscription error. Cancelling this stream only stops event delivery.
+  Stream<AgentEventView> subscribe({
+    required String id,
+    required String ownerId,
+    int after = 0,
+  }) {
+    _runId(id);
+    if (after < 0) throw ArgumentError('Invalid agent event cursor');
+    if (_closing) return const Stream.empty();
+    return _subscribe(id, ownerId, after);
+  }
+
+  Stream<AgentEventView> _subscribe(
+    String id,
+    String ownerId,
+    int initialCursor,
+  ) {
+    var cursor = initialCursor;
+    var stopped = false;
+    var pumping = false;
+    var dirty = false;
+    StreamSubscription<String>? signals;
+    late StreamController<AgentEventView> controller;
+
+    Future<void> pump() async {
+      if (pumping || stopped) return;
+      pumping = true;
+      try {
+        do {
+          dirty = false;
+          final batch = await _runs.events(
+            id: id,
+            ownerId: ownerId,
+            after: cursor,
+          );
+          if (batch.isErr) throw StateError('Agent events unavailable');
+          for (final event in batch.value) {
+            if (stopped) return;
+            if (event.seq <= cursor) continue;
+            cursor = event.seq;
+            controller.add(event);
+          }
+          if (batch.value.length >= 1000) {
+            dirty = true;
+            continue;
+          }
+          final state = await _runs.runState(id: id, ownerId: ownerId);
+          if (state.isErr) throw StateError('Agent run unavailable');
+          if (state.value.status == AgentRunStatus.completed ||
+              state.value.status == AgentRunStatus.failed ||
+              state.value.status == AgentRunStatus.cancelled) {
+            stopped = true;
+            unawaited(signals?.cancel() ?? Future<void>.value());
+            await controller.close();
+            return;
+          }
+        } while (dirty && !stopped);
+      } catch (_) {
+        if (!stopped) {
+          stopped = true;
+          controller.addError(StateError('Agent event stream unavailable'));
+          await controller.close();
+        }
+      } finally {
+        pumping = false;
+        if (dirty && !stopped) unawaited(pump());
+      }
+    }
+
+    controller = StreamController<AgentEventView>(
+      onListen: () {
+        signals = _runs.notifications
+            .where((changedRun) => changedRun == id)
+            .listen((_) {
+              dirty = true;
+              unawaited(pump());
+            });
+        unawaited(
+          _closed.future.then((_) async {
+            if (stopped) return;
+            stopped = true;
+            await signals?.cancel();
+            await controller.close();
+          }),
+        );
+        unawaited(pump());
+      },
+      onCancel: () async {
+        stopped = true;
+        await signals?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  Future<void> handleSse(HttpRequest request) async {
+    final response = request.response;
+    StreamSubscription<AgentEventView>? subscription;
+    Timer? heartbeat;
+    try {
+      if (_closing || !matchesSse(request.method, request.uri.path)) {
+        await _reject(response, HttpStatus.notFound);
+        return;
+      }
+      final match = _eventsPath.firstMatch(request.uri.path)!;
+      final id = _runId(Uri.decodeComponent(match.group(1)!));
+      final query = request.uri.queryParameters;
+      final afterRaw = query['after'];
+      final after = afterRaw == null ? 0 : int.tryParse(afterRaw);
+      if ((query.isNotEmpty && (query.length != 1 || afterRaw == null)) ||
+          after == null ||
+          after < 0) {
+        await _reject(response, HttpStatus.badRequest);
+        return;
+      }
+      final headers = <String, String>{};
+      request.headers.forEach(
+        (name, values) => headers[name.toLowerCase()] = values.join(','),
+      );
+      final hostRequest = HostRequest(
+        method: 'GET',
+        path: request.uri.path,
+        query: query,
+        headers: headers,
+      );
+      final principal = await _authenticate(hostRequest);
+      if (principal == null) {
+        await _reject(response, HttpStatus.unauthorized);
+        return;
+      }
+      final state = await _runs.runState(id: id, ownerId: principal.accountId);
+      if (state.isErr) {
+        await _reject(response, HttpStatus.notFound);
+        return;
+      }
+      response.statusCode = HttpStatus.ok;
+      response.headers.contentType = ContentType(
+        'text',
+        'event-stream',
+        charset: 'utf-8',
+      );
+      response.headers.set('cache-control', 'no-store');
+      response.headers.set('x-accel-buffering', 'no');
+      response.bufferOutput = false;
+      final done = Completer<void>();
+      var transportClosed = false;
+      void transportDone() {
+        transportClosed = true;
+        if (!done.isCompleted) done.complete();
+      }
+
+      unawaited(
+        response.done.then<void>(
+          (_) => transportDone(),
+          onError: (_) => transportDone(),
+        ),
+      );
+      subscription =
+          subscribe(id: id, ownerId: principal.accountId, after: after).listen(
+            (event) {
+              if (transportClosed) return;
+              response.write('id: ${event.seq}\n');
+              response.write('event: ${event.type}\n');
+              response.write('data: ${jsonEncode(event.toJson())}\n\n');
+              unawaited(
+                response.flush().catchError((Object _) => transportDone()),
+              );
+            },
+            onError: (Object _) {
+              if (!done.isCompleted) done.complete();
+            },
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+            cancelOnError: true,
+          );
+      heartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!transportClosed) {
+          response.write(': keepalive\n\n');
+          unawaited(response.flush().catchError((Object _) => transportDone()));
+        }
+      });
+      await Future.any<void>([response.done, done.future]);
+    } on FormatException {
+      await _reject(response, HttpStatus.badRequest);
+    } catch (_) {
+      // Once SSE headers are sent, only closing the transport is safe.
+    } finally {
+      heartbeat?.cancel();
+      await subscription?.cancel();
+      try {
+        await response.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _reject(HttpResponse response, int status) async {
+    try {
+      response.statusCode = status;
+      response.headers.contentType = ContentType.json;
+      response.write(
+        jsonEncode({
+          'error': switch (status) {
+            HttpStatus.unauthorized => 'unauthenticated',
+            HttpStatus.notFound => 'not_found',
+            HttpStatus.badRequest => 'invalid_argument',
+            _ => 'unavailable',
+          },
+        }),
+      );
+      await response.close();
+    } catch (_) {}
+  }
+
+  Future<void> close() async {
+    if (_closing) return;
+    _closing = true;
+    if (!_closed.isCompleted) _closed.complete();
+  }
+}

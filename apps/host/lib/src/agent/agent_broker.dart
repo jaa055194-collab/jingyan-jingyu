@@ -183,8 +183,35 @@ final class AgentEventView {
   };
 }
 
+abstract interface class AgentRunControl {
+  Stream<String> get notifications;
+
+  Future<Result<AgentRunView>> runState({
+    required String id,
+    required String ownerId,
+  });
+
+  Future<Result<List<AgentEventView>>> events({
+    required String id,
+    required String ownerId,
+    int after = 0,
+  });
+
+  Future<Result<AgentRunView>> cancel({
+    required String id,
+    required String ownerId,
+  });
+
+  Future<Result<void>> answerApproval({
+    required String id,
+    required String approvalId,
+    required String ownerId,
+    required AgentApprovalResponse decision,
+  });
+}
+
 /// Owns run state, durable sequence events, approvals and final message writes.
-final class AgentBroker {
+final class AgentBroker implements AgentRunControl {
   AgentBroker({
     required Database database,
     required ColumnCipher cipher,
