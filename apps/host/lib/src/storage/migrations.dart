@@ -4,6 +4,7 @@
 // and group files); M05 500–505 and 506 (AC-12 image first slice); M06 600–613
 // and 615–619 (阶段五人格框架 v2.1); M07 700–703 + 710; M09 800–803 plus 810
 // (time capsules) and 811 (goals); M10 900–907; M12 1200–1206.
+// P1 complete-agent host control plane: 1300–1302.
 // 阶段六新增 217（闪照）、320–323、330–331。
 // The earlier per-module range sketch did not match the actual versions.
 // Check all registered and opt-in migrations before allocating further versions;

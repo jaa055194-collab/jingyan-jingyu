@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'app_update/app_release_response.dart';
+import 'agent/agent_event_bus.dart';
 import 'stream/stream_hub.dart';
 import 'voice/voice_stream.dart';
 
@@ -26,8 +27,16 @@ Future<void> serve(
   Pipeline pipeline, {
   VoiceStreamServer? voiceStreams,
   StreamHub? streams,
+  AgentEventBus? agentEvents,
 }) async {
   await for (final request in server) {
+    if (agentEvents != null &&
+        agentEvents.matchesSse(request.method, request.uri.path)) {
+      // Each Agent SSE connection is independent. Closing it never cancels
+      // the broker-owned run.
+      agentEvents.handleSse(request);
+      continue;
+    }
     if (voiceStreams != null &&
         WebSocketTransformer.isUpgradeRequest(request) &&
         voiceStreams.hub.matches(request.method, request.uri.path)) {
@@ -56,7 +65,10 @@ Future<void> _handle(HttpRequest request, Pipeline pipeline) async {
       await for (final chunk in request) {
         bytes.addAll(chunk);
         if (bytes.length > maxJsonBodyBytes) {
-          await _write(response, const HostResponse(413, json: {'error': 'invalid_argument'}));
+          await _write(
+            response,
+            const HostResponse(413, json: {'error': 'invalid_argument'}),
+          );
           return;
         }
       }
@@ -64,27 +76,37 @@ Future<void> _handle(HttpRequest request, Pipeline pipeline) async {
         try {
           body = jsonDecode(utf8.decode(bytes));
         } on FormatException {
-          await _write(response, const HostResponse(400, json: {'error': 'invalid_argument'}));
+          await _write(
+            response,
+            const HostResponse(400, json: {'error': 'invalid_argument'}),
+          );
           return;
         }
       }
     }
     final headers = <String, String>{};
-    request.headers.forEach((name, values) => headers[name.toLowerCase()] = values.join(','));
-    final result = await pipeline.handle(HostRequest(
-      method: request.method,
-      path: request.uri.path,
-      query: request.uri.queryParameters,
-      headers: headers,
-      body: body,
-      remoteAddress: request.connectionInfo?.remoteAddress.address,
-    ));
+    request.headers.forEach(
+      (name, values) => headers[name.toLowerCase()] = values.join(','),
+    );
+    final result = await pipeline.handle(
+      HostRequest(
+        method: request.method,
+        path: request.uri.path,
+        query: request.uri.queryParameters,
+        headers: headers,
+        body: body,
+        remoteAddress: request.connectionInfo?.remoteAddress.address,
+      ),
+    );
     await _write(response, result);
   } catch (_) {
     // 下载已开始流式发送时，状态码与正文已部分写出；此时只能尽力关闭，
     // 不能再追加一个 500 响应。
     try {
-      await _write(response, const HostResponse(500, json: {'error': 'internal'}));
+      await _write(
+        response,
+        const HostResponse(500, json: {'error': 'internal'}),
+      );
     } catch (_) {}
   }
 }
@@ -112,7 +134,10 @@ Future<void> _writeFile(
   final file = File(filePath);
   try {
     if (!await file.exists()) {
-      await _write(response, const HostResponse(404, json: {'error': 'not_found'}));
+      await _write(
+        response,
+        const HostResponse(404, json: {'error': 'not_found'}),
+      );
       return;
     }
     final length = await file.length();

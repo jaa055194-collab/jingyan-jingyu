@@ -8,6 +8,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'src/accounts/db_authenticator.dart';
+import 'src/agent/agent_event_bus.dart';
+import 'src/composition/agent_modules.dart';
 import 'src/composition/brain_modules.dart';
 import 'src/composition/companion_modules.dart';
 import 'src/composition/conversation_modules.dart';
@@ -46,6 +48,10 @@ export 'src/ai/life/life_service.dart';
 export 'src/audit/audit_log.dart';
 export 'src/accounts/accounts_module.dart';
 export 'src/accounts/db_authenticator.dart';
+export 'src/agent/agent_broker.dart';
+export 'src/agent/agent_event_bus.dart';
+export 'src/agent/agent_module.dart';
+export 'src/agent/agent_policy_store.dart';
 export 'src/config.dart';
 export 'src/creative/capsules/time_capsule_service.dart';
 export 'src/creative/capsules/time_capsules_module.dart';
@@ -112,6 +118,7 @@ class Host {
     this.auth, {
     this.voiceStreams,
     this.streams,
+    this.agentEvents,
   });
 
   final Registry registry;
@@ -124,7 +131,11 @@ class Host {
   /// 普通消息与 AI 回复增量的实时事件流（`Routes.stream`）承载层。
   final StreamHub? streams;
 
+  /// Complete-agent run SSE/event surface; null when the agent module absent.
+  final AgentEventBus? agentEvents;
+
   Future<List<Object>> shutdown() async {
+    await agentEvents?.close();
     await streams?.close();
     return registry.shutdown();
   }
@@ -192,6 +203,16 @@ List<HostModule> defaultModules(
     clock: clock,
     auth: platform.auth,
   ));
+  final agent = composeAgent((
+    storage: platform.storage,
+    clock: clock,
+    dataDir: config.dataDir,
+    auth: platform.auth,
+    messages: conversation.messages,
+    publisher: eventPublisher,
+    workerExecutable: config.modelWorkerExecutable,
+    workerPath: config.modelWorkerPath,
+  ));
   final companion = composeCompanion((
     storage: platform.storage,
     clock: clock,
@@ -227,6 +248,8 @@ List<HostModule> defaultModules(
     semanticMemory: companion.semanticMemory,
     stickyObserver: companion.stickyObserver,
     publisher: eventPublisher,
+    agentBroker: agent.broker,
+    agentFallback: agent.fallbackSlot,
   ));
   final life = composeLife((
     storage: platform.storage,
@@ -275,6 +298,9 @@ List<HostModule> defaultModules(
     conversation.momentsModule,
     conversation.worldModule,
     models.modelsModule,
+    // P1 complete-agent control plane. Its policy is default-off; when on,
+    // broker owns owner-AI private runs before the legacy observer.
+    agent.module,
     voice.voiceModule,
     voice.voiceSessionsModule,
     identity.socialLevelModule,
@@ -394,6 +420,7 @@ Future<Host> buildHost({
     auth,
     voiceStreams: voiceStreams,
     streams: streams,
+    agentEvents: registry.services.maybeGet<AgentEventBus>(),
   );
 }
 

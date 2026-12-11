@@ -22,8 +22,7 @@ Future<void> main() async {
     environment: Platform.environment,
     onVoiceConfigWarning: (reason) =>
         stderr.writeln('Voice runtime disabled: $reason'),
-    onError: (error, stack) =>
-        stderr.writeln('unhandled: $error\n$stack'),
+    onError: (error, stack) => stderr.writeln('unhandled: $error\n$stack'),
   );
   final server = await HttpServer.bind(config.bindAddress, config.port);
   if (host.registry.services.maybeGet<ModelRuntime>() != null) {
@@ -65,5 +64,6 @@ Future<void> main() async {
     host.pipeline,
     voiceStreams: host.voiceStreams,
     streams: host.streams,
+    agentEvents: host.agentEvents,
   );
 }

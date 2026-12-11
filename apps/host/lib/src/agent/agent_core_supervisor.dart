@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:flutter_agent_harness/io.dart';
-import 'package:jingyu_core/jingyu_core.dart';
 
 import '../audit/audit_log.dart';
 import 'agent_broker.dart';
@@ -85,7 +84,7 @@ final class AgentCoreSupervisor {
     }, name: 'jingyu-${launch.id}');
     final sink = _audit == null
         ? null
-        : _AuditTelemetrySink(_audit!, launch.ownerId, launch.id);
+        : _AuditTelemetrySink(_audit, launch.ownerId, launch.id);
     final wired = wireAgentCore(
       profile: profile,
       services: AgentCoreServices(

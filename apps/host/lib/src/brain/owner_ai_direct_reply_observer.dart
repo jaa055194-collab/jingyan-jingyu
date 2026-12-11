@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
+import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -50,6 +51,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.mergeWaiter,
     this.promptAssembler = const PersonaPromptAssembler(),
     this.publisher,
+    this.agentBroker,
   });
 
   final Database database;
@@ -98,6 +100,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Null keeps the legacy buffered reply path and publishes nothing.
   final MessageEventPublisher? publisher;
 
+  /// Optional complete-agent control plane. When its policy accepts a private
+  /// run the broker owns this message; null or an off policy keeps the exact
+  /// legacy reply path unchanged.
+  final AgentBroker? agentBroker;
+
   static const _rules = RulesS1Responder();
 
   /// A rendered domain card above this size is skipped rather than risk the
@@ -111,6 +118,23 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
 
   @override
   Future<void> onAccepted(StoredMessage incoming) async {
+    if (agentBroker != null && await agentBroker!.handleAccepted(incoming)) {
+      return;
+    }
+    await _onAccepted(incoming, allowAgent: false);
+  }
+
+  /// Broker fallback: explicitly bypass the agent switch and retain the legacy
+  /// rules, model binding, freshness fences and encrypted append transaction.
+  Future<void> onAcceptedPlain(StoredMessage incoming, String notice) async {
+    await _onAccepted(incoming, allowAgent: false, fallbackNotice: notice);
+  }
+
+  Future<void> _onAccepted(
+    StoredMessage incoming, {
+    bool allowAgent = true,
+    String? fallbackNotice,
+  }) async {
     OwnerReplyAttemptClaim? claim;
     // Per-invocation preview state. The observer instance is shared, so these
     // must never live on the instance.
@@ -503,6 +527,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             onDelta: previewChunk,
           );
         }
+
         if (domain.unfamiliar) {
           // A known-but-packless domain answers honestly without a model call;
           // no token is spent and no fabricated facts are produced.
@@ -586,7 +611,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           clientMsgId: claim!.requestId,
           kind: MessageKind.text,
           body: {
-            'text': output,
+            'text': fallbackNotice == null
+                ? output
+                : '$fallbackNotice\n\n$output',
             'source': useS1 ? 's1' : 's2',
             'activityRefs': <String>[],
           },

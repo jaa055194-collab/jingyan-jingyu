@@ -16,8 +16,9 @@ void main() {
   late bool revoked;
 
   Future<Principal?> authenticate(HostRequest request) async {
-    if (revoked || request.headers['authorization'] != 'Bearer good')
+    if (revoked || request.headers['authorization'] != 'Bearer good') {
       return null;
+    }
     return const Principal(accountId: 'owner', deviceId: 'device');
   }
 

@@ -254,6 +254,14 @@ final class AgentBroker implements AgentRunControl {
       '${prefix}_${_clock.now().microsecondsSinceEpoch.toRadixString(16)}_'
       '${List<int>.generate(12, (_) => _random.nextInt(256)).map((value) => value.toRadixString(16).padLeft(2, '0')).join()}';
 
+  Future<void> close() async {
+    for (final active in _active.values) {
+      active.cancelRequested = true;
+      active.session?.cancel();
+    }
+    await _notifications.close();
+  }
+
   Future<bool> handleAccepted(StoredMessage incoming) async {
     final existing = await _database.query(
       'SELECT id FROM agent_runs WHERE source_message_id=?',
