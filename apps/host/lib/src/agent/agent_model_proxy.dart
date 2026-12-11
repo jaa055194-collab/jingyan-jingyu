@@ -132,8 +132,9 @@ final class AgentModelProxy {
 
   Future<_BeginResult> _begin() async {
     final policy = await _readPolicy();
-    if (policy == null)
+    if (policy == null) {
       return const _BeginResult(error: 'Agent policy disabled');
+    }
     final budgets = policy.budgets;
     if (_calls >= budgets.maxSteps ||
         _runTokens >= budgets.maxTokens ||

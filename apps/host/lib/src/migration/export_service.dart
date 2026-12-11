@@ -248,8 +248,8 @@ Future<void> _onlineSnapshot(String sourcePath, String snapshotPath) async {
       'SQLite online backup 失败，无法生成一致性快照',
     );
   } finally {
-    target?.dispose();
-    source?.dispose();
+    target?.close();
+    source?.close();
   }
 }
 

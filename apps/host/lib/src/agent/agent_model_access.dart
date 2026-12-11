@@ -16,8 +16,8 @@ import 'agent_core_supervisor.dart';
 
 /// Adapts the host's existing guarded streaming worker transport to the
 /// harness `http.Client` seam. No redirect, no proxy and no unguarded socket.
-final class AgentGuardedHttpClient extends http.BaseClient {
-  AgentGuardedHttpClient(this._request);
+final class AgentGuardedStreamClient extends http.BaseClient {
+  AgentGuardedStreamClient(this._request);
 
   final GuardedChatStreamRequest _request;
 
@@ -120,7 +120,7 @@ final class AgentModelAccess {
     final stream = providerStreamFunction(
       'openai-completions',
       provider.apiKey,
-      httpClient: AgentGuardedHttpClient(_transport.streamRequest),
+      httpClient: AgentGuardedStreamClient(_transport.streamRequest),
       sessionId: () => launch.id,
       cacheRetention: 'short',
     );

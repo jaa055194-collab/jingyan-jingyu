@@ -248,6 +248,7 @@ final class AgentBroker implements AgentRunControl {
   final StreamController<String> _notifications =
       StreamController<String>.broadcast(sync: true);
 
+  @override
   Stream<String> get notifications => _notifications.stream;
 
   String _id(String prefix) =>
@@ -553,6 +554,7 @@ INSERT INTO agent_approvals(
     return decision;
   }
 
+  @override
   Future<Result<void>> answerApproval({
     required String id,
     required String approvalId,
@@ -570,8 +572,9 @@ INSERT INTO agent_approvals(
       "SELECT expires_at FROM agent_approvals WHERE id=? AND run_id=? AND status='pending'",
       [approvalId, id],
     );
-    if (rows.isEmpty)
+    if (rows.isEmpty) {
       return err(FailureCode.conflict, 'Approval is not pending');
+    }
     final expires = DateTime.tryParse(rows.single['expires_at'] as String);
     if (expires == null || !expires.isAfter(_clock.now().toUtc())) {
       await _expireApproval(id, approvalId);
@@ -682,6 +685,7 @@ WHERE id=? AND run_id=? AND status='pending'
     if (!pending.completer.isCompleted) pending.completer.complete(response);
   }
 
+  @override
   Future<Result<AgentRunView>> cancel({
     required String id,
     required String ownerId,
@@ -719,6 +723,7 @@ WHERE id=? AND run_id=? AND status='pending'
     return runState(id: id, ownerId: ownerId);
   }
 
+  @override
   Future<Result<AgentRunView>> runState({
     required String id,
     required String ownerId,
@@ -756,6 +761,7 @@ WHERE id=? AND run_id=? AND status='pending'
         : DateTime.parse(row['completed_at'] as String),
   );
 
+  @override
   Future<Result<List<AgentEventView>>> events({
     required String id,
     required String ownerId,

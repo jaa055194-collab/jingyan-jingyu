@@ -349,7 +349,7 @@ Future<void> _checkPair(Directory stage) async {
       }
       wrapped = value;
     } finally {
-      db.dispose();
+      db.close();
     }
   } on sqlite.SqliteException {
     throw const RecoveryFailure('database_integrity_failed');

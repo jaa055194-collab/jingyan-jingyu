@@ -669,8 +669,8 @@ class _PressureRun {
     } on sqlite.SqliteException catch (error) {
       return error;
     } finally {
-      target?.dispose();
-      source?.dispose();
+      target?.close();
+      source?.close();
     }
   }
 
