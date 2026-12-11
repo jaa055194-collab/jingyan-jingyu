@@ -32,7 +32,8 @@ jobs:
     # main push 不重复跑（PR merge ref 已验证；Windows 按 2 倍计费）；草稿 PR 不跑。
     if: github.event_name != 'push' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: windows-latest
-    timeout-minutes: 30
+    # The expanded Agent-enabled full suite can exceed 30 minutes, matching host-report.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
