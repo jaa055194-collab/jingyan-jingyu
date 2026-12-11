@@ -9,6 +9,7 @@ import 'package:jingyu_plugin_runtime/plugin_trust.dart';
 
 import '../../data/plugin_market_repository.dart';
 import '../../data/plugin_state_store.dart';
+import 'agent_capability_settings.dart';
 import 'plugin_activation_section.dart';
 import 'plugin_runtime_controller.dart';
 import 'plugin_production_service.dart';
@@ -33,8 +34,9 @@ typedef PluginPackagePicker = Future<PickedPluginPackage?> Function();
 /// 激活服务需要在启动、启停、更新、卸载和退出时被驱动，而它自身的状态变化
 /// 又要刷新插件界面，所以装配方拿到 [PluginController.notifyListeners] 后再
 /// 创建服务，避免在 controller 内部硬编码平台 IO 与可信工厂表。
-typedef PluginActivationFactory =
-    PluginActivationService Function(VoidCallback onChanged);
+typedef PluginActivationFactory = PluginActivationService Function(
+  VoidCallback onChanged,
+);
 
 /// 插件中心 UI 控制器：组合 [PluginManager] 与 [PrivatePluginMarket]。
 ///
@@ -57,9 +59,12 @@ class PluginController extends ChangeNotifier
     PluginSlotRegistry? slotRegistry,
     PluginProductionService? production,
     this.trustStore,
+    AgentCapabilityStore? agentCapabilityStore,
     PluginActivationService? activation,
     PluginActivationFactory? activationFactory,
   }) : slots = slotRegistry ?? PluginSlotRegistry(),
+       _agentCapabilityStore =
+           agentCapabilityStore ?? defaultAgentCapabilityStore(packageFiles),
        production =
            production ??
            PluginProductionService(
@@ -77,6 +82,22 @@ class PluginController extends ChangeNotifier
 
   /// 发布者信任配置的设备本地存储（可选；为空时信任只在本进程生效）。
   final PluginTrustStore? trustStore;
+
+  final AgentCapabilityStore? _agentCapabilityStore;
+  bool _agentEnabled = false;
+  bool _agentSettingsLoaded = false;
+  bool _agentSettingsReadFailed = false;
+  String? _agentSettingsError;
+
+  /// Agent 总开关。未恢复、读取失败或已释放时一律按关闭处理。
+  bool get agentEnabled => _agentSettingsLoaded && !_disposed && _agentEnabled;
+
+  /// 设置不可读或写入失败的可读提示；不包含路径或异常正文。
+  String? get agentSettingsError => _agentSettingsError;
+
+  /// 读取失败时禁止覆盖坏快照；单次写入失败仍允许重试。
+  bool get agentSettingsCanChange =>
+      !_disposed && _agentSettingsLoaded && !_agentSettingsReadFailed;
 
   PluginActivationService? _activation;
   PluginTrustState _trust = PluginTrustState.empty;
@@ -206,6 +227,42 @@ class PluginController extends ChangeNotifier
   // Agent / MCP 激活（PluginActivationView）：状态来自注入的激活服务。
   // ---------------------------------------------------------------------------
 
+  Future<void> _restoreAgentCapability() async {
+    final store = _agentCapabilityStore;
+    if (store == null) {
+      _agentSettingsLoaded = true;
+      return;
+    }
+    try {
+      _agentEnabled = await store.load() ?? false;
+      _agentSettingsError = null;
+    } on Object {
+      // A corrupt or unreadable preference must never become an implicit opt-in.
+      _agentEnabled = false;
+      _agentSettingsReadFailed = true;
+      _agentSettingsError = 'Agent 能力设置不可读；请修复本机设置文件后再开启。';
+    } finally {
+      _agentSettingsLoaded = true;
+    }
+  }
+
+  /// Saves first, then publishes the new value. A failed write keeps the old
+  /// setting and never turns an unreadable snapshot into a fresh authorization.
+  Future<bool> setAgentEnabled(bool enabled) => _operationLock.run(() async {
+    if (!agentSettingsCanChange) return false;
+    try {
+      await _agentCapabilityStore?.save(enabled);
+    } on Object {
+      _agentSettingsError = 'Agent 能力设置保存失败，原设置保持不变。';
+      _notify();
+      return false;
+    }
+    _agentEnabled = enabled;
+    _agentSettingsError = null;
+    _notify();
+    return true;
+  });
+
   /// 最近一次激活快照；未注入激活服务时为空快照（界面显示未接入）。
   @override
   PluginActivationSnapshot get activation =>
@@ -250,15 +307,13 @@ class PluginController extends ChangeNotifier
 
   /// 重新尝试激活全部已启用插件。
   @override
-  Future<void> activateAll() => _runActivation(
-    () async => _activation?.activateAll(),
-  );
+  Future<void> activateAll() =>
+      _runActivation(() async => _activation?.activateAll());
 
   /// 撤销全部已激活插件（贡献与 MCP 会话）。
   @override
-  Future<void> deactivateAll() => _runActivation(
-    () async => _activation?.deactivateAll(),
-  );
+  Future<void> deactivateAll() =>
+      _runActivation(() async => _activation?.deactivateAll());
 
   Future<void> _runActivation(Future<void>? Function() action) async {
     if (_activation == null || _disposed) return;
@@ -398,6 +453,7 @@ class PluginController extends ChangeNotifier
       await manager.restore();
       await market.restore();
       await _restoreTrust();
+      await _restoreAgentCapability();
     } finally {
       _initializing = false;
       _ready = true;

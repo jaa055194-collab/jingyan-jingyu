@@ -162,7 +162,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('工具只能通过宿主工具箱 API 调用'),
+        find.textContaining('Agent 能力默认关闭'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('plugin-tool-list')), findsOneWidget);

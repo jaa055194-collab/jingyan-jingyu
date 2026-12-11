@@ -413,6 +413,22 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     return null;
   }
 
+  static String _budgetStatus(OwnerModelProactiveSettings state) {
+    if (state.budgetReady) return 'B3 预算：可用';
+    return switch (state.budgetBlockReason) {
+      'b3NotConfigured' => 'B3 预算：未配置',
+      'b3Exhausted' => 'B3 预算：已耗尽',
+      'b3UsageUnknown' => 'B3 预算：用量未知，待对账',
+      'budgetInvalid' => 'B3 预算：配置无效',
+      _ => 'B3 预算：不可用（宿主未提供原因）',
+    };
+  }
+
+  static String _scheduleStatus(OwnerModelProactiveSettings state) =>
+      state.offsetMinutes == null
+      ? 'UTC 偏移/计划：未设置固定 UTC 偏移'
+      : 'UTC 偏移/计划：已设置 UTC${_signed(state.offsetMinutes!)} · 每日 ${_time(state.localMinute)}';
+
   Widget _field(
     String key,
     TextEditingController controller,
@@ -462,8 +478,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
   static String _readProblemText(ProactiveProblem problem) => switch (problem) {
     ProactiveProblem.refused =>
       '宿主拒绝了读取：该 AI 档案不存在、不可见或当前账号无权限。请先在「我的 AI」确认该 AI 已创建/登记后重试。',
-    ProactiveProblem.malformed =>
-      '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
+    ProactiveProblem.malformed => '宿主响应无法解析，请确认宿主已升级到与客户端匹配的版本后重试。',
     _ => '暂时无法读取，请检查宿主连接后重试。',
   };
 
@@ -537,9 +552,19 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   'last-sent',
                 ),
                 _note(
-                  '预算：${state.budgetReady ? 'B3 可用' : '暂不可用'} · 等级：${state.socialLevel ?? '未设置'}',
-                  'budget-level',
+                  '账户停止：${state.globalBlocked ? '已开启' : '未开启'}',
+                  'gate-global',
                 ),
+                _note(
+                  '社交等级：${state.socialLevel ?? '未设置'}${const {'L3', 'L4'}.contains(state.socialLevel) ? '' : '（需 L3/L4）'}',
+                  'gate-social-level',
+                ),
+                _note(
+                  '私聊许可：${state.chatRevision == null ? '缺失' : '已授权'}',
+                  'gate-direct-consent',
+                ),
+                _note(_budgetStatus(state), 'budget-level'),
+                _note(_scheduleStatus(state), 'gate-schedule'),
                 _note(
                   '静默窗：${_time(state.quietStartMinute)}–${_time(state.quietEndMinute)}${state.quietStartMinute > state.quietEndMinute ? '（跨午夜）' : ''}',
                   'quiet-status',
@@ -640,7 +665,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                         child: const Text('关闭授权（保留设置）'),
                       ),
                     if (!state.enabled)
-                      OutlinedButton(
+                      TextButton(
                         key: const Key('owner-model-proactive-save'),
                         onPressed:
                             canRequest &&
@@ -652,6 +677,8 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                       ),
                   ],
                 ),
+                if (!state.enabled)
+                  const Text('保存设置不会开启主动联系；满足门槛后仍需“复核并授权”并再次确认。'),
                 if (_saveDraft case final pending?) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -719,7 +746,9 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                       Padding(
                         padding: const EdgeInsets.only(top: JySpace.sm),
                         child: JySlab(
-                          key: Key('owner-model-proactive-history-${entry.revision}'),
+                          key: Key(
+                            'owner-model-proactive-history-${entry.revision}',
+                          ),
                           tone: JyTone.raised,
                           padding: const EdgeInsets.all(JySpace.sm),
                           child: Column(
@@ -729,17 +758,22 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                                 '版本 ${entry.revision} · ${_actorLabel(entry.actor)} · ${entry.changedAt.toLocal().toIso8601String()}',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
-                              Text('理由：${entry.reason.isEmpty ? '未记录理由' : entry.reason}'),
+                              Text(
+                                '理由：${entry.reason.isEmpty ? '未记录理由' : entry.reason}',
+                              ),
                               Text('旧值：${_historySummary(entry.before)}'),
                               Text('新值：${_historySummary(entry.after)}'),
                               if (entry.revision < state.revision)
                                 Align(
                                   alignment: AlignmentDirectional.centerStart,
                                   child: TextButton(
-                                    key: Key('owner-model-proactive-revert-${entry.revision}'),
+                                    key: Key(
+                                      'owner-model-proactive-revert-${entry.revision}',
+                                    ),
                                     onPressed: canRequest
                                         ? () => setState(
-                                            () => _revertTarget = entry.revision,
+                                            () =>
+                                                _revertTarget = entry.revision,
                                           )
                                         : null,
                                     child: Text('改回版本 ${entry.revision}'),

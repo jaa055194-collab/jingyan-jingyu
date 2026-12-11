@@ -23,6 +23,7 @@ Map<String, Object?> payload({
   String? level = 'L3',
   int? chatRevision = 1,
   bool budget = true,
+  String? budgetBlockReason,
   String? lastSentAt,
 }) => {
   'revision': revision,
@@ -37,6 +38,7 @@ Map<String, Object?> payload({
   'socialLevel': level,
   'chatRevision': chatRevision,
   'budgetReady': budget,
+  'budgetBlockReason': ?budgetBlockReason,
   'lastSentAt': lastSentAt,
 };
 
@@ -149,11 +151,22 @@ void main() {
     expect(state.reason, '主人调整主动消息设置');
   });
 
+  test('accepts optional B3 diagnostics and legacy omission', () async {
+    response = payload(budget: false, budgetBlockReason: 'b3NotConfigured');
+    expect(await api.readSettings(_ai), isA<ProactiveSettingsLoaded>());
+
+    response = payload(budget: false);
+    expect(await api.readSettings(_ai), isA<ProactiveSettingsLoaded>());
+  });
+
   test(
     'malformed schedule, gate and timestamp responses fail closed',
     () async {
       for (final invalid in [
         payload()..remove('budgetReady'),
+        payload(budget: false, budgetBlockReason: 'notAllowed'),
+        payload(budget: false, budgetBlockReason: 'sensitive-token-details'),
+        payload(budgetBlockReason: 'b3Exhausted'),
         payload(revision: -1),
         payload(local: 1440),
         payload(offset: 841),

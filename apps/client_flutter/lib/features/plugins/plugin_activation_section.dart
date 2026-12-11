@@ -5,9 +5,9 @@
 /// 工具数量与无正文问题。页面插件（page runtime）只标记为页面入口，不被当作
 /// 「Agent/MCP 已运行」。
 ///
-/// 诚实措辞（与 `docs/plugins/12-plugin-agent-mcp.md` §1.2 一致）：
-/// - 现有模型适配器不支持 `tools` / `tool_choice`，本版本不会自动调用插件工具；
-/// - 工具只能通过宿主工具箱 API（`PluginActivationService.tools` / `callTool`）调用；
+/// 工具调用边界：
+/// - Agent 总开关默认关闭；开启后模型只能看到当前已激活的受信任工具；
+/// - 实际调用仍经过 `PluginActivationService.tools` / `callTool` 的权限检查；
 /// - 工具说明与 inputSchema 来自插件，只作为不可信元数据。
 library;
 
@@ -125,8 +125,8 @@ class _ActivationOverview extends StatelessWidget {
               ),
               const SizedBox(height: JySpace.sm),
               Text(
-                '模型适配器尚未支持工具调用（tools / tool_choice）；'
-                '本版本不会自动调用插件工具，工具只能通过宿主工具箱 API 调用。'
+                'Agent 能力默认关闭，可在“设置 → 插件”中开启。'
+                '开启后，模型只能调用当前已激活的受信任工具；'
                 '页面插件（page runtime）不等于 Agent/MCP 已运行。',
                 key: const Key('plugin-activation-honest-note'),
                 style: text.bodySmall?.copyWith(color: palette.text3),
@@ -190,7 +190,7 @@ class _ActivationOverview extends StatelessWidget {
             padding: const EdgeInsets.only(top: JySpace.xs),
             child: Text(
               '工具名与 inputSchema 来自插件，只作为不可信元数据；'
-              '模型侧调用尚未接入。',
+              '仅在 Agent 能力开启时提供给模型。',
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
           ),
@@ -293,7 +293,7 @@ class _BundleActivation extends StatelessWidget {
         ],
         const SizedBox(height: JySpace.sm),
         Text(
-          '模型适配器尚未支持工具调用；工具只能通过宿主工具箱 API 调用。'
+          'Agent 能力默认关闭；开启后，工具调用仍经过宿主权限检查。'
           '页面插件（page runtime）不等于 Agent/MCP 已运行。',
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),

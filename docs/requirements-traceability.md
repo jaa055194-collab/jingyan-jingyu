@@ -522,3 +522,12 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 - 已合并增量对既有部分的补充：**#322** 生产默认 VRM 变成真实可再分发 Seed-san（许可 `VRM Public License 1.0`、`allowRedistribution=true`、`creditNotation=required`，署名保留）；#325 真实室内 GLB 与 #332 门/室内行走待合并。
 
 > 本节保持 append-only：不删除/修改既有 REQ 行；若后续 PR 依序合并，应在本节之后追记新的对账状态并把证据（真机/真实包/推送帧/平台层渲染/门持久化）补入相应 REQ 行。
+
+## 第一波清单 A7 复验与修复（2026-12-11，ticket `agent-route-325d7b64b0ee`）
+
+基线为 `c156089`；本节只补充 REQ-134 的宿主侧门状态一致性证据，不改写上方历史状态。复验确认门路由使用 `DoorRegistry`，而 world 动作与推送快照原使用另一份进程内 map，两条入口互不可见。
+
+- 修复：`WorldModule` 默认装配把同一 `DoorRegistry` 注入 `WorldSyncService`；门动作与推送快照均读写该注册表，不再维护第二份门状态 map。实现位于 `apps/host/lib/src/world/{world_module,sync}.dart`。
+- TDD：新增 `apps/host/test/world_door_sync_test.dart`，覆盖「门路由开门后推送快照可见」与「world 动作开门后门列表可见」。修复前两项实际执行并分别因空快照门列表、空路由门列表失败；修复后 2/2 通过。
+- 回归：Windows / Dart 3.14.0 下，新增门同步测试连同 `world_sync_test`、`world_test`、`world_module_test`、`default_assembly_order_test`、`provider_registry_test`、`host_models_assembly_test` 以 `--concurrency=1` 顺序执行，**87/87 通过**。
+- 边界：门状态仍为进程内，重启复位；本次没有门状态持久化、真实多设备、弱网/重启收敛或 ≤1s P95 延迟证据，不据此升级 REQ-134/REQ-140 或 AC-37 为真机验收通过。

@@ -8,6 +8,7 @@ import '../../creative/creative_time.dart';
 import '../../messages/sqlite_message_store.dart';
 import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
+import '../../models/provider_registry.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
@@ -159,7 +160,11 @@ final class OwnerModelProactive {
     final global = await _stop(tx, owner);
     final grant = await _pair(tx, owner, ai, account);
     final level = await _level(tx, owner, ai);
-    final budgetReady = await _budget(tx, owner, ai, now) != null;
+    final budgetDay = await _budget(tx, owner, ai, now);
+    final budgetReady = budgetDay != null;
+    final budgetBlockReason = budgetReady
+        ? null
+        : await _budgetBlockReason(tx, owner, ai);
     final row = await _settingsRow(tx, owner, ai);
     final delivery = await _delivery(tx, owner, account);
     final revision = row?['revision'] as int? ?? 0;
@@ -269,6 +274,7 @@ due_at=excluded.due_at,observed_through=excluded.observed_through''',
       'socialLevel': level,
       'chatRevision': grant?.revision,
       'budgetReady': budgetReady,
+      'budgetBlockReason': budgetBlockReason,
       'lastSentAt': _at(delivery?['last_at'])?.toIso8601String(),
       if (history != null) 'dailyLimit': effective?['daily_limit'] as int? ?? 3,
       if (history != null) 'actor': latest?.actor,
@@ -1142,6 +1148,56 @@ SELECT conversation_id FROM owner_ai_direct_grants g WHERE owner_account_id=? AN
         dayForClock: (_) =>
             throw StateError('Proactive must use the persisted budget offset'),
       ).ruleGreetingDayInTx(tx, ai, now);
+
+  /// Diagnostics only: classify the existing B3 denial without changing the
+  /// gate. Codes deliberately omit token amounts, providers, keys and request
+  /// metadata. A malformed configuration is not equated with an absent one.
+  Future<String> _budgetBlockReason(Tx tx, String owner, AiId ai) async {
+    final config = (await tx.query(
+      'SELECT daily_tokens,layer_limits,capability_limits,offset_minutes FROM usage_budget WHERE owner_id=? AND ai_id=?',
+      [owner, ai.value],
+    )).singleOrNull;
+    if (config == null || config['offset_minutes'] is! int) {
+      return 'b3NotConfigured';
+    }
+    if ((await tx.query(
+      '''SELECT 1 FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1 LIMIT 1''',
+      [owner, ai.value],
+    )).isNotEmpty) {
+      return 'b3UsageUnknown';
+    }
+    try {
+      final layers = jsonDecode(config['layer_limits']! as String) as Map;
+      final capabilities =
+          jsonDecode(config['capability_limits']! as String) as Map;
+      final budget = UsageBudget(
+        dailyTokens: int.parse(config['daily_tokens']! as String),
+        layerLimits: {
+          for (final layer in BudgetLayer.values)
+            layer: int.parse(layers[layer.name] as String),
+        },
+        capabilityLimits: {
+          for (final cap in ProviderCapability.values)
+            cap: int.parse(capabilities[cap.name] as String),
+        },
+      );
+      if (!budget.isValid ||
+          layers.length != BudgetLayer.values.length ||
+          capabilities.length != ProviderCapability.values.length) {
+        return 'budgetInvalid';
+      }
+      // The gate already denied this configuration. Do not expose usage sums;
+      // callers can distinguish invalid configuration from an exhausted gate.
+      return 'b3Exhausted';
+    } on FormatException {
+      return 'budgetInvalid';
+    } on TypeError {
+      return 'budgetInvalid';
+    } on ArgumentError {
+      return 'budgetInvalid';
+    }
+  }
 
   Future<({bool blocked, int revision})> _stop(Tx tx, String owner) async {
     final row = (await tx.query(

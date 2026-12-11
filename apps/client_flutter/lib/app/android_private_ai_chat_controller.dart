@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../features/model_center/android_local_model_controller.dart';
+import '../net/android_private_model_api.dart';
 import 'android_private_ai_chat_port.dart';
 
 typedef PrivateAiProfile = ({
@@ -27,6 +28,26 @@ typedef PrivateAiSyncExchange = ({
   String assistant,
 });
 typedef _Exchange = ({String id, String user, String assistant, int? seq});
+typedef PrivateAiAgentGenerate = Future<String> Function(
+  String endpoint,
+  String model,
+  String key,
+  String persona,
+  String text,
+  List<({String user, String assistant})> history,
+  List<AgentToolSpec> tools,
+  AgentToolInvoker callTool,
+);
+typedef PrivateAiAgentGenerateStream = Stream<String> Function(
+  String endpoint,
+  String model,
+  String key,
+  String persona,
+  String text,
+  List<({String user, String assistant})> history,
+  List<AgentToolSpec> tools,
+  AgentToolInvoker callTool,
+);
 
 /// One Android route, one previously verified owner/device/AI vault scope.
 /// This controller never uses the ordinary chat outbox or the host model.
@@ -59,6 +80,11 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       List<({String user, String assistant})> history,
     )?
     generateStream,
+    bool Function()? agentEnabled,
+    List<AgentToolSpec> Function()? agentTools,
+    PrivateAiAgentGenerate? generateAgent,
+    PrivateAiAgentGenerateStream? generateAgentStream,
+    AgentToolInvoker? callAgentTool,
     required VoidCallback closeModel,
     required Future<({List<PrivateAiSyncExchange> items, bool hasMore})>
     Function(String profile, int after)
@@ -83,6 +109,11 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
        _parseEndpoint = parseEndpoint,
        _generate = generate,
        _generateStream = generateStream,
+       _agentEnabled = agentEnabled,
+       _agentTools = agentTools,
+       _generateAgent = generateAgent,
+       _generateAgentStream = generateAgentStream,
+       _callAgentTool = callAgentTool,
        _closeModel = closeModel,
        _list = list,
        _push = push,
@@ -116,6 +147,11 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     List<({String user, String assistant})>,
   )?
   _generateStream;
+  final bool Function()? _agentEnabled;
+  final List<AgentToolSpec> Function()? _agentTools;
+  final PrivateAiAgentGenerate? _generateAgent;
+  final PrivateAiAgentGenerateStream? _generateAgentStream;
+  final AgentToolInvoker? _callAgentTool;
   final VoidCallback _closeModel;
   final Future<({List<PrivateAiSyncExchange> items, bool hasMore})> Function(
     String,
@@ -490,7 +526,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
       _pendingUser = text;
       _pendingAssistant = '';
       notifyListeners();
-      final String answer;
+      String answer;
       try {
         if (_deviceLocal.isSelected) {
           final local = await _deviceLocal.replyIfLocal(
@@ -507,18 +543,21 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
             return _reject('请先读取人格并设置手机的模型和 API 密钥。');
           }
           final stream = _generateStream;
-          if (record.streamEnabled && stream != null) {
+          final agentGenerate = _generateAgent;
+          final agentCall = _callAgentTool;
+          final agentTools = (_agentEnabled?.call() ?? false)
+              ? _agentTools?.call() ?? const <AgentToolSpec>[]
+              : const <AgentToolSpec>[];
+          final useAgent =
+              agentGenerate != null &&
+              agentCall != null &&
+              agentTools.isNotEmpty;
+
+          Future<String> collect(Stream<String> deltas) async {
             final streamed = StringBuffer();
             var lastPaint = DateTime.fromMillisecondsSinceEpoch(0);
-            await for (final delta in stream(
-              url,
-              model,
-              key,
-              personaSnapshot,
-              text,
-              history,
-            )) {
-              if (!isCurrent) return false;
+            await for (final delta in deltas) {
+              if (!isCurrent) return '';
               streamed.write(delta);
               _pendingAssistant = streamed.toString();
               // Repaint on a small cadence, not once per network chunk.
@@ -529,16 +568,54 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
                 notifyListeners();
               }
             }
-            answer = streamed.toString();
-          } else {
-            answer = await _generate(
+            return streamed.toString();
+          }
+
+          Future<String> plain() async {
+            if (record.streamEnabled && stream != null) {
+              return collect(
+                stream(url, model, key, personaSnapshot, text, history),
+              );
+            }
+            return _generate(url, model, key, personaSnapshot, text, history);
+          }
+
+          Future<String> agent() async {
+            final agentStream = _generateAgentStream;
+            if (record.streamEnabled && agentStream != null) {
+              return collect(
+                agentStream(
+                  url,
+                  model,
+                  key,
+                  personaSnapshot,
+                  text,
+                  history,
+                  agentTools,
+                  agentCall!,
+                ),
+              );
+            }
+            return agentGenerate!(
               url,
               model,
               key,
               personaSnapshot,
               text,
               history,
+              agentTools,
+              agentCall!,
             );
+          }
+
+          try {
+            answer = useAgent ? await agent() : await plain();
+          } on Object {
+            if (!useAgent || !isCurrent) rethrow;
+            // Agent-only failures never strand the user's turn. Clear any
+            // ephemeral agent preview before starting the ordinary text path.
+            _pendingAssistant = '';
+            answer = await plain();
           }
         }
       } finally {

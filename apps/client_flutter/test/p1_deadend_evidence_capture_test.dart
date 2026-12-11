@@ -36,13 +36,13 @@ Future<void> _loadFonts() async {
   final cjkBytes = File(_cjk).readAsBytesSync();
   final iconBytes = File(_icons).readAsBytesSync();
   for (final family in ['Ahem', 'Roboto', _captureFontFamily]) {
-    await (FontLoader(family)
-          ..addFont(Future.value(ByteData.sublistView(cjkBytes))))
-        .load();
+    await (FontLoader(
+      family,
+    )..addFont(Future.value(ByteData.sublistView(cjkBytes)))).load();
   }
-  await (FontLoader('MaterialIcons')
-        ..addFont(Future.value(ByteData.sublistView(iconBytes))))
-      .load();
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(Future.value(ByteData.sublistView(iconBytes)))).load();
 }
 
 ThemeData _captureTheme() {
@@ -54,15 +54,19 @@ ThemeData _captureTheme() {
 
 Future<void> _capture(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
-  final boundary =
-      tester.renderObject<RenderRepaintBoundary>(find.byKey(_boundary));
-  final image = await boundary.toImage(pixelRatio: 1.0);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(_boundary),
+  );
+  // Flutter's real rasterization and PNG encoding happen outside the test's
+  // fake-async zone; without runAsync this evidence tool can wait forever.
+  final data = await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1.0);
+    return image.toByteData(format: ui.ImageByteFormat.png);
+  });
   final dir = Directory(_directory);
   if (!dir.existsSync()) dir.createSync(recursive: true);
-  File('${dir.path}/$_mode-$name.png').writeAsBytesSync(
-    data!.buffer.asUint8List(),
-  );
+  File('${dir.path}/$_mode-$name.png')
+      .writeAsBytesSync(data!.buffer.asUint8List());
 }
 
 void main() {
@@ -102,7 +106,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('owner-model-proactive-read')));
+    await tester.pumpAndSettle();
     await _capture(tester, 'proactive-budget');
+    await tester.drag(
+      find.byKey(const Key('owner-model-proactive-card')),
+      const Offset(0, -5000),
+    );
+    await tester.pumpAndSettle();
+    await _capture(tester, 'proactive-cta');
   });
 }
 
@@ -133,6 +144,7 @@ class _ProactiveHost extends HostConnection {
       'socialLevel': 'L3',
       'chatRevision': 1,
       'budgetReady': false,
+      if (_mode == 'after') 'budgetBlockReason': 'b3NotConfigured',
       'lastSentAt': null,
     };
   }
