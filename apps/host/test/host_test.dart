@@ -282,6 +282,7 @@ void main() {
         'theater',
         'lifecycle',
         'app_update',
+        'vrm',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

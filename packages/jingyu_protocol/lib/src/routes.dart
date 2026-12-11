@@ -588,6 +588,30 @@ abstract final class Routes {
   /// 的旧客户端不会收到任何 world 帧。
   static const String worldWatch = '$prefix/world/watch';
 
+  // ===== v2.1 E8：VRM 好友可见资产库（仅追加；勿改既有路由） =====
+
+  /// 上传初始化 / 列表：`POST` 创建、`GET` 列表（本人）。
+  static const String vrmAssets = '$prefix/world/vrm/assets';
+
+  /// 分片上传：`POST`（body 仅 `{dataBase64}`，分片 ≤512KiB）。
+  static const String vrmAssetChunks =
+      '$prefix/world/vrm/assets/{assetId}/chunks/{index}';
+
+  /// 完成并校验 sha256/字节数。
+  static const String vrmAssetComplete =
+      '$prefix/world/vrm/assets/{assetId}/complete';
+
+  /// 删除资产（本人）。
+  static const String vrmAsset = '$prefix/world/vrm/assets/{assetId}';
+
+  /// 可见性开关：`PUT {visibility: friends|private}`。
+  static const String vrmAssetVisibility =
+      '$prefix/world/vrm/assets/{assetId}/visibility';
+
+  /// 下载（好友可见；`?owner=<ownerId>` 指定资产所有者）。非好友/拉黑 404。
+  static const String vrmAssetBytes =
+      '$prefix/world/vrm/assets/{assetId}/bytes';
+
   // ---------------------------------------------------------------------------
   // M12 lifecycle（本切片追加；只新增常量，不改既有路径）
   // ---------------------------------------------------------------------------

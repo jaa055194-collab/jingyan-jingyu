@@ -55,6 +55,7 @@ void main() {
       'theater',
       'lifecycle',
       'app_update',
+      'vrm',
     ]);
     expect(
       modules
@@ -170,6 +171,7 @@ void main() {
         907,
         908,
         909,
+        910,
         1200,
         1201,
         1202,

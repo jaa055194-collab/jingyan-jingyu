@@ -158,4 +158,21 @@ ALTER TABLE world_space_rooms ADD COLUMN max_x REAL;
 ALTER TABLE world_space_rooms ADD COLUMN min_z REAL;
 ALTER TABLE world_space_rooms ADD COLUMN max_z REAL;
 '''),
+  // v2.1 E8：VRM 好友可见资产库（字节在 media/ 之外；backup_excluded 供备份/导出索引排除）。
+  // 编号顺延为 910：909 已被室内行走盒占用，迁移号必须唯一。
+  Migration(910, 'vrm friend-visible asset library', '''
+CREATE TABLE vrm_assets (
+  asset_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  sha256 TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  visibility TEXT NOT NULL DEFAULT 'friends' CHECK(visibility IN ('private','friends')),
+  display_name TEXT,
+  backup_excluded INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(owner_id, asset_id)
+);
+CREATE INDEX idx_vrm_assets_owner ON vrm_assets(owner_id);
+'''),
 ];

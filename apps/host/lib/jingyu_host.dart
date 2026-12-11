@@ -308,6 +308,8 @@ List<HostModule> defaultModules(
     lifecycle,
     // 应用内更新：只读安装包目录，放在末尾，不影响既有模块顺序与启动时序。
     platform.appUpdateModule,
+    // v2.1 E8：VRM 好友可见资产库（独立模块，追加在末尾，勿改 world_module/stream_hub）。
+    conversation.vrmModule,
   ];
 }
 
