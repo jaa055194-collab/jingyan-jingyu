@@ -23,10 +23,12 @@ import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
+import '../features/onboarding/room_presets.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/profile/profile_preferences.dart';
+import '../features/world/own_villa_layout.dart';
 import '../features/world/world_offline.dart';
 import '../features/world/world_sync.dart';
 import '../net/account_auth.dart';
@@ -579,8 +581,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _chatEntered = false;
   bool _sessionRejected = false;
   bool _controllersReady = false;
-  String? _error, _selectedConversation, _preview;
+  String? _error, _selectedConversation;
   int _favoriteSelectionRevision = 0;
+
+  /// The room layout generated in this session and not yet confirmed. It only
+  /// exists between a successful `generateRoom` and one `confirmRoom`, and it
+  /// never outlives the session that generated it.
+  _RoomDraft? _roomDraft;
   final _submittedMessageFavorites = <(String, String)>{};
   final _messageWrites = <(ClientShellController, String, String)>{};
   final _unconfirmedMessageWrites = <(ClientShellController, String, String)>{};
@@ -1266,7 +1273,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return ShellPeer(
       accountId: peer,
       peerKey: key,
-      defaultName: peer == null ? ownAiName ?? '' : _peerNames[peer] ?? ownAiName ?? '',
+      defaultName: peer == null
+          ? ownAiName ?? ''
+          : _peerNames[peer] ?? ownAiName ?? '',
       remark: _peerRemarks[key] ?? '',
       isAi: ownAiName != null,
     );
@@ -1314,12 +1323,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final selected = _selected!;
     // A queued item is rendered from the outbox and a dropped one from the
     // failure list, so a local echo only shows while neither represents it.
-    final queued = {
-      for (final item in shell.outbox.items) item.clientMsgId,
-    };
-    final dropped = {
-      for (final drop in shell.dropped) drop.item.clientMsgId,
-    };
+    final queued = {for (final item in shell.outbox.items) item.clientMsgId};
+    final dropped = {for (final drop in shell.dropped) drop.item.clientMsgId};
     final rows = <ShellMessage>[
       for (final message in shell.messagesFor(selected))
         _canonicalShellMessage(message),
@@ -1382,7 +1387,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // until the next flush. The earlier row is the one the host will submit,
     // so later repeats of an id are dropped instead of reaching the list.
     final rendered = <String>{};
-    return [for (final row in rows) if (rendered.add(row.id)) row];
+    return [
+      for (final row in rows)
+        if (rendered.add(row.id)) row,
+    ];
   }
 
   /// One ephemeral AI reply preview row: waiting, streaming or failed.
@@ -2864,7 +2872,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   );
 
   @override
-  String? get roomPreview => _preview;
+  String? get roomPreview {
+    final draft = _roomDraft;
+    if (draft == null ||
+        draft.generation != _generation ||
+        draft.accountId != connectedAccountId) {
+      return null;
+    }
+    return draft.preview;
+  }
+
   Future<void> initialize() async {
     final generation = _generation;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -4245,17 +4262,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final DateTime now = DateTime.now();
     final DateTime? last = _peerNamesReadAt;
     final bool forced = _peerNamesForceRefresh;
-    if (!forced &&
-        last != null &&
-        now.difference(last) < _peerNamesInterval) {
+    if (!forced && last != null && now.difference(last) < _peerNamesInterval) {
       return;
     }
     _peerNamesForceRefresh = false;
     final Map<String, String> next = Map<String, String>.of(_peerNames);
     var changed = false;
     try {
-      for (final FriendContact row
-          in await FriendsApi(sessionConnection).list()) {
+      for (final FriendContact row in await FriendsApi(
+        sessionConnection,
+      ).list()) {
         final String name = normalizePeerName(row.displayName);
         if (name.isNotEmpty && next[row.accountId] != name) {
           next[row.accountId] = name;
@@ -4279,13 +4295,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       try {
         // Resolving the profile is idempotent and grants no consent or
         // dispatch; the persona card read that follows is a plain GET.
-        final OwnedAiProfileIdentity identity = await OwnerAiDirectApi(
-          sessionConnection,
-        ).registerOrResolve(
-          ai.accountId,
-          expectedOwnerAccountId: owner,
-          retryAuthentication: false,
-        );
+        final OwnedAiProfileIdentity identity =
+            await OwnerAiDirectApi(sessionConnection).registerOrResolve(
+              ai.accountId,
+              expectedOwnerAccountId: owner,
+              retryAuthentication: false,
+            );
         if (!_canSync(generation, epoch) ||
             !identical(connection, sessionConnection)) {
           return;
@@ -4512,8 +4527,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (credentials == null || _sessionRejected || locked) {
       throw const FormatException('请先解锁应用并连接宿主登录');
     }
-    final generation = _generation;
-    final sessionStorage = storage;
+    await _enterChat(_generation, storage);
+  });
+
+  /// Persists "chat entered" for [sessionStorage] and publishes it only while
+  /// the same unlocked session still owns that store.
+  Future<void> _enterChat(
+    int generation,
+    ClientPersistence sessionStorage,
+  ) async {
     await writeClientSection(sessionStorage, 'chatEntered', true);
     if (!_current(generation) ||
         locked ||
@@ -4522,7 +4544,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     _chatEntered = true;
     notifyListeners();
-  });
+  }
 
   /// 首次设置的「选择你的形象」：向宿主登记初始形象并启用它。
   ///
@@ -4559,6 +4581,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       throw FormatException('形象设置失败：${error.failure.message}');
     }
   });
+
   /// 设备启用形象后回写宿主引用（kind + modelId），不传模型字节。
   ///
   /// 先读列表再决定登记还是直接启用，避免重复登记同一引用；离线、锁定或会话
@@ -4604,15 +4627,80 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
   }
 
+  /// 初次设置的「创建你的房间」第 1 步：按预设生成可读、确定性的布局预览。
+  ///
+  /// 预览由本机纯函数 [buildOwnVillaRooms] 生成（无网络、无落盘），与
+  /// [confirmRoom] 最终保存的布局是同一份内容。草稿只属于当前会话：换会话、
+  /// 退出或会话被宿主拒绝后 `roomPreview` 立即为空，绝不把旧草稿带进新会话。
   @override
   Future<void> generateRoom(String preset) => _run(() async {
-    if (plugins == null || plugins!.roomGenerators.isEmpty) {
-      throw const HttpException('房间生成插件尚未安装');
+    if (!authenticated || _sessionRejected || locked || _switching) {
+      throw const FormatException('请先解锁应用并连接宿主登录');
     }
+    final generation = _generation;
+    final account = connectedAccountId;
+    // A new request supersedes the previous draft, so a failed one leaves
+    // nothing that could still be confirmed.
+    _roomDraft = null;
+    final selected = onboardingRoomPresets[preset];
+    if (selected == null) throw const FormatException('未知的房间预设');
+    final rooms = await buildOwnVillaRooms(style: selected.style);
+    if (!_current(generation) ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        connectedAccountId != account) {
+      return;
+    }
+    _roomDraft = _RoomDraft(
+      generation: generation,
+      accountId: account!,
+      style: selected.style,
+      preview: describeOwnVillaPreview(
+        label: selected.label,
+        style: selected.style,
+        rooms: rooms,
+      ),
+    );
   });
+
+  /// 初次设置的「创建你的房间」第 2 步：保存刚预览的布局并进入聊天。
+  ///
+  /// 保存走既有链路：先写本机账号加密缓存（pending），在线时再按
+  /// `expectedVersion` CAS 同步到宿主；离线即完整本机保存，联网后由刷新重放。
+  /// 一次确认最多保存一次；会话在保存期间失效（锁定、退出、换会话、宿主拒绝
+  /// 会话）时不进入聊天，也不会把结果写进下一个会话。宿主永久拒绝时安全失败
+  /// 并保留 pending，不伪造成功。
   @override
   Future<void> confirmRoom() => _run(() async {
-    throw const HttpException('宿主房间保存接口尚未提供');
+    if (!authenticated || _sessionRejected || locked || _switching) {
+      throw const FormatException('请先解锁应用并连接宿主登录');
+    }
+    final draft = _roomDraft;
+    if (draft == null ||
+        draft.generation != _generation ||
+        draft.accountId != connectedAccountId) {
+      throw const FormatException('请先生成房间预览');
+    }
+    final world = _offlineWorld;
+    if (world == null) throw const FormatException('本机世界缓存不可用，请重新登录');
+    final generation = _generation;
+    final sessionStorage = storage;
+    // The draft is consumed before the save: a repeated tap, or a session that
+    // goes stale below, can never save the same confirmation twice.
+    _roomDraft = null;
+    await world.saveOwnVilla(style: draft.style);
+    if (!_current(generation) ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !identical(_offlineWorld, world) ||
+        !identical(storage, sessionStorage)) {
+      return;
+    }
+    final notice = world.failedNotice;
+    if (notice != null) throw FormatException(notice);
+    await _enterChat(generation, sessionStorage);
   });
   @override
   bool get canAddMembersToSelectedGroup =>
@@ -5519,9 +5607,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final target = sessionShell ?? shell;
     if (_optimisticSends.isEmpty) return;
     // A permanently failed send is represented by its failure row from now on.
-    final dropped = {
-      for (final drop in target.dropped) drop.item.clientMsgId,
-    };
+    final dropped = {for (final drop in target.dropped) drop.item.clientMsgId};
     _optimisticSends.removeWhere(
       (echo) => echo.clientMsgId != null && dropped.contains(echo.clientMsgId),
     );
@@ -5653,11 +5739,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     unawaited(_connectEventStream(transport, epoch, generation));
   }
 
-  bool _streamCurrent(
-    HostConnection transport,
-    int epoch,
-    int generation,
-  ) =>
+  bool _streamCurrent(HostConnection transport, int epoch, int generation) =>
       !_disposed &&
       generation == _generation &&
       epoch == _streamEpoch &&
@@ -5770,11 +5852,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
   }
 
-  void _onStreamClosed(
-    HostConnection transport,
-    int epoch,
-    int generation,
-  ) {
+  void _onStreamClosed(HostConnection transport, int epoch, int generation) {
     if (!_streamCurrent(transport, epoch, generation)) return;
     _streamReady = false;
     _streamConnecting = false;
@@ -5825,7 +5903,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (conversationId is! String || conversationId.isEmpty) return;
     if (!_current(generation) || !identical(connection, transport)) return;
     if (conversationId != _selected &&
-        !_conversations.any((conversation) => conversation.id == conversationId)) {
+        !_conversations.any(
+          (conversation) => conversation.id == conversationId,
+        )) {
       return;
     }
     final MessageEventFrame message;
@@ -5928,10 +6008,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> _cancelMessageNotification(String conversationId) async {
     if (!_androidNative) return;
     try {
-      await native.invoke<void>(
-        'cancelMessageNotifications',
-        {'conversationId': conversationId},
-      );
+      await native.invoke<void>('cancelMessageNotifications', {
+        'conversationId': conversationId,
+      });
     } catch (_) {
       // Clearing a vanished notification is not an error.
     }
@@ -5950,7 +6029,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!_controllersReady || !authenticated || locked || _sessionRejected) {
       return;
     }
-    if (!_conversations.any((conversation) => conversation.id == conversationId)) {
+    if (!_conversations.any(
+      (conversation) => conversation.id == conversationId,
+    )) {
       return;
     }
     _pendingNotificationConversationId = null;
@@ -5984,7 +6065,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     final now = DateTime.now();
     _aiReplyDrafts.removeWhere(
-      (_, draft) => now.difference(draft.startedAt) > const Duration(minutes: 10),
+      (_, draft) =>
+          now.difference(draft.startedAt) > const Duration(minutes: 10),
     );
     while (_aiReplyDrafts.length >= 24) {
       _aiReplyDrafts.remove(_aiReplyDrafts.keys.first);
@@ -6070,7 +6152,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           entry.key,
     ];
     if (keys.isEmpty) return;
-    if (clientMsgId == null && keys.length > 1) keys.removeRange(1, keys.length);
+    if (clientMsgId == null && keys.length > 1) {
+      keys.removeRange(1, keys.length);
+    }
     for (final key in keys) {
       _aiReplyDrafts.remove(key);
     }
@@ -7246,6 +7330,26 @@ class _AttachmentDraft {
 
 class _SyncInterrupted implements Exception {
   const _SyncInterrupted();
+}
+
+/// One generated room layout waiting for confirmation. It is bound to the
+/// session that generated it, so it can never be confirmed by another one.
+class _RoomDraft {
+  const _RoomDraft({
+    required this.generation,
+    required this.accountId,
+    required this.style,
+    required this.preview,
+  });
+
+  final int generation;
+  final String accountId;
+
+  /// Host `RoomStyle` wire value to save on confirmation.
+  final String style;
+
+  /// Readable description of exactly the layout that will be saved.
+  final String preview;
 }
 
 class _ReadInterrupted implements Exception {

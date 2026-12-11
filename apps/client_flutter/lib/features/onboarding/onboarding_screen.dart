@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
 import 'insecure_http_consent.dart';
+import 'room_presets.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
@@ -381,17 +382,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Wrap(
                       spacing: 8,
                       children: [
-                        for (final item in const {
-                          'quiet': '安静书房',
-                          'creative': '创作空间',
-                          'garden': '花园小屋',
-                        }.entries)
+                        for (final item in onboardingRoomPresets.values)
                           ChoiceChip(
-                            label: Text(item.value),
-                            selected: preset == item.key,
+                            label: Text(item.label),
+                            selected: preset == item.id,
                             onSelected: model.busy
                                 ? null
-                                : (_) => setState(() => preset = item.key),
+                                : (_) => setState(() => preset = item.id),
                           ),
                       ],
                     ),
@@ -426,7 +423,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               model.roomPreview == null ||
                               previewPreset != preset
                           ? null
-                          : model.confirmRoom,
+                          : () async {
+                              model.clearError();
+                              await model.confirmRoom();
+                              if (mounted &&
+                                  model.error == null &&
+                                  widget.onClose != null) {
+                                widget.onClose!();
+                              }
+                            },
                       child: const Text('确认并进入'),
                     ),
                     const SizedBox(height: 12),
