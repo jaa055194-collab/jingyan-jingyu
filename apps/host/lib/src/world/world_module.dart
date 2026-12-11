@@ -46,7 +46,11 @@ class WorldModule extends HostModule {
       layouts: _layouts,
       clock: clock,
     );
-    _sync = sync ?? WorldSyncService(presence: _presence, clock: clock);
+    _sync = sync ?? WorldSyncService(
+      presence: _presence,
+      doors: _doors,
+      clock: clock,
+    );
     _snapshots = WorldSnapshotService(
       presence: _presence,
       layouts: _layouts,

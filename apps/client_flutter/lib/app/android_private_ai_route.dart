@@ -4,6 +4,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/chat/android_private_ai_screen.dart';
+import '../features/plugins/agent_tool_confirmation_dialog.dart';
+import '../features/plugins/plugin_agent_bridge.dart';
 import '../features/plugins/plugin_document.dart';
 import '../features/plugins/plugin_page_screen.dart';
 import '../features/plugins/work_mode_skills.dart';
@@ -45,6 +47,7 @@ class AndroidPrivateAiRoute extends StatefulWidget {
 
 class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
   late final AndroidPrivateAiChatController chat;
+  late final PluginAgentToolBridge _agentBridge;
   final AndroidPrivateModelApi _model = AndroidPrivateModelApi();
   PluginDocumentPayload? _document;
   var _openingWorkbench = false;
@@ -68,6 +71,21 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
         runtime.ownAiAccounts.any(
           (row) => row.accountId == ai.accountId && !row.disabled,
         );
+    _agentBridge = PluginAgentToolBridge(
+      enabled: () =>
+          runtime.pluginControllerReady &&
+          runtime.pluginController.agentEnabled,
+      tools: () => runtime.pluginControllerReady
+          ? runtime.pluginController.agentTools
+          : const [],
+      confirm: _confirmAgentTool,
+      callTool: (name, arguments) {
+        if (!runtime.pluginControllerReady) {
+          throw const AgentToolAccessException();
+        }
+        return runtime.pluginController.callAgentTool(name, arguments);
+      },
+    );
     chat = AndroidPrivateAiChatController(
       aiName: ai.displayName,
       session: runtime,
@@ -96,6 +114,33 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
             text: text,
             history: history,
           ),
+      agentEnabled: () => _agentBridge.enabled,
+      agentTools: () => _agentBridge.tools,
+      callAgentTool: _agentBridge.call,
+      generateAgent:
+          (endpoint, model, key, persona, text, history, tools, callTool) =>
+              _model.replyAgent(
+                endpoint: endpoint,
+                model: model,
+                apiKey: key,
+                persona: persona,
+                text: text,
+                history: history,
+                tools: tools,
+                callTool: callTool,
+              ),
+      generateAgentStream:
+          (endpoint, model, key, persona, text, history, tools, callTool) =>
+              _model.replyAgentStream(
+                endpoint: endpoint,
+                model: model,
+                apiKey: key,
+                persona: persona,
+                text: text,
+                history: history,
+                tools: tools,
+                callTool: callTool,
+              ),
       closeModel: _model.close,
       list: (profile, after) {
         final connection = runtime.connection;
@@ -114,6 +159,16 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
       ),
     );
     unawaited(chat.initialize());
+  }
+
+  Future<bool> _confirmAgentTool(String toolName) async {
+    if (!mounted ||
+        !chat.isCurrent ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
+    final approved = await showAgentToolConfirmation(context, toolName);
+    return mounted && chat.isCurrent && approved;
   }
 
   Future<bool> _presentDocument(PluginDocumentPayload document) async {

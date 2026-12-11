@@ -22,6 +22,7 @@ Map<String, Object?> settingsJson({
   String? socialLevel = 'L3',
   int? chatRevision = 1,
   bool budgetReady = true,
+  String? budgetBlockReason,
   String? lastSentAt,
 }) => {
   'revision': revision,
@@ -36,6 +37,7 @@ Map<String, Object?> settingsJson({
   'socialLevel': socialLevel,
   'chatRevision': chatRevision,
   'budgetReady': budgetReady,
+  'budgetBlockReason': ?budgetBlockReason,
   'lastSentAt': lastSentAt,
 };
 
@@ -140,7 +142,11 @@ Future<void> _enter(WidgetTester t, String id, String text) async {
   await t.pump();
 }
 
-Future<void> _pump(WidgetTester t, _ProactiveConnection host) async {
+Future<void> _pump(
+  WidgetTester t,
+  _ProactiveConnection host, {
+  VoidCallback? onOpenModelAccess,
+}) async {
   await t.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -151,6 +157,7 @@ Future<void> _pump(WidgetTester t, _ProactiveConnection host) async {
             aiLabel: '主动示例 A',
             isCurrent: () => true,
             canContactHost: () => true,
+            onOpenModelAccess: onOpenModelAccess,
           ),
         ),
       ),
@@ -304,31 +311,29 @@ void main() {
     ('malformed', '宿主响应无法解析'),
     ('unavailable', '暂时无法读取'),
   ]) {
-    testWidgets('$name settings read names the real cause and stays retryable', (
-      t,
-    ) async {
-      await _pump(t, host);
-      host.readError = switch (name) {
-        'refused' => HostRequestException(
-          const Failure(FailureCode.forbidden, 'synthetic'),
-        ),
-        'malformed' => const FormatException('bad response'),
-        _ => StateError('closed'),
-      };
-      await _tap(t, 'owner-model-proactive-read');
-      expect(
-        _key('owner-model-proactive-unavailable'),
-        findsOneWidget,
-      );
-      expect(find.textContaining(expected), findsOneWidget);
-      expect(find.textContaining('宿主可能不支持'), findsNothing);
-      // The read button stays available after a failure.
-      expect(_key('owner-model-proactive-read'), findsOneWidget);
-      host.readError = null;
-      await _tap(t, 'owner-model-proactive-read');
-      expect(find.text('未授权模型主动联系'), findsOneWidget);
-      expect(_key('owner-model-proactive-unavailable'), findsNothing);
-    });
+    testWidgets(
+      '$name settings read names the real cause and stays retryable',
+      (t) async {
+        await _pump(t, host);
+        host.readError = switch (name) {
+          'refused' => HostRequestException(
+            const Failure(FailureCode.forbidden, 'synthetic'),
+          ),
+          'malformed' => const FormatException('bad response'),
+          _ => StateError('closed'),
+        };
+        await _tap(t, 'owner-model-proactive-read');
+        expect(_key('owner-model-proactive-unavailable'), findsOneWidget);
+        expect(find.textContaining(expected), findsOneWidget);
+        expect(find.textContaining('宿主可能不支持'), findsNothing);
+        // The read button stays available after a failure.
+        expect(_key('owner-model-proactive-read'), findsOneWidget);
+        host.readError = null;
+        await _tap(t, 'owner-model-proactive-read');
+        expect(find.text('未授权模型主动联系'), findsOneWidget);
+        expect(_key('owner-model-proactive-unavailable'), findsNothing);
+      },
+    );
   }
 
   testWidgets(
@@ -373,48 +378,116 @@ void main() {
     },
   );
 
-  testWidgets('save draft confirmation cancels or stale-edits without writing', (
-    t,
-  ) async {
-    host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
-    await _pump(t, host);
-    await _tap(t, 'owner-model-proactive-read');
-    await _enter(t, 'owner-model-proactive-interval', '144');
-    await _tap(t, 'owner-model-proactive-save');
-    // Editing after arming invalidates the captured confirmation.
-    await _enter(t, 'owner-model-proactive-interval', '150');
-    expect(
-      t
-          .widget<FilledButton>(_key('owner-model-proactive-save-confirm'))
-          .onPressed,
-      isNull,
-    );
-    await _tap(t, 'owner-model-proactive-save-cancel');
-    expect(find.text('确认保存主动联系设置'), findsNothing);
-    expect(host.writes, isEmpty);
-  });
+  testWidgets(
+    'save draft confirmation cancels or stale-edits without writing',
+    (t) async {
+      host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+      await _pump(t, host);
+      await _tap(t, 'owner-model-proactive-read');
+      await _enter(t, 'owner-model-proactive-interval', '144');
+      await _tap(t, 'owner-model-proactive-save');
+      // Editing after arming invalidates the captured confirmation.
+      await _enter(t, 'owner-model-proactive-interval', '150');
+      expect(
+        t
+            .widget<FilledButton>(_key('owner-model-proactive-save-confirm'))
+            .onPressed,
+        isNull,
+      );
+      await _tap(t, 'owner-model-proactive-save-cancel');
+      expect(find.text('确认保存主动联系设置'), findsNothing);
+      expect(host.writes, isEmpty);
+    },
+  );
 
-  testWidgets('save draft needs a valid changed form and stays off when enabled', (
+  testWidgets(
+    'save draft needs a valid changed form and stays off when enabled',
+    (t) async {
+      host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+      await _pump(t, host);
+      await _tap(t, 'owner-model-proactive-read');
+      // Unchanged draft: nothing to save.
+      expect(
+        t.widget<TextButton>(_key('owner-model-proactive-save')).onPressed,
+        isNull,
+      );
+      await _enter(t, 'owner-model-proactive-interval', '59');
+      expect(
+        t.widget<TextButton>(_key('owner-model-proactive-save')).onPressed,
+        isNull,
+      );
+      await _enter(t, 'owner-model-proactive-interval', '144');
+      expect(
+        t.widget<TextButton>(_key('owner-model-proactive-save')).onPressed,
+        isNotNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'all authorization gates show current status and a viable action',
+    (t) async {
+      var opened = 0;
+      host.settings = settingsJson(
+        globalBlocked: true,
+        globalRevision: 2,
+        socialLevel: 'L2',
+        chatRevision: null,
+        budgetReady: false,
+        budgetBlockReason: 'b3NotConfigured',
+      );
+      host.global = {'revision': 2, 'blocked': true};
+      await _pump(t, host, onOpenModelAccess: () => opened++);
+      await _tap(t, 'owner-model-proactive-read');
+
+      expect(find.text('账户停止：已开启'), findsOneWidget);
+      expect(find.text('社交等级：L2（需 L3/L4）'), findsOneWidget);
+      expect(find.text('私聊许可：缺失'), findsOneWidget);
+      expect(find.text('B3 预算：未配置'), findsOneWidget);
+      expect(find.text('UTC 偏移/计划：未设置固定 UTC 偏移'), findsOneWidget);
+      await _tap(t, 'owner-model-proactive-open-model-access');
+      expect(opened, 1);
+      expect(
+        t.widget<FilledButton>(_key('owner-model-proactive-review')).onPressed,
+        isNull,
+      );
+    },
+  );
+
+  for (final (code, expected) in [
+    ('b3NotConfigured', 'B3 预算：未配置'),
+    ('b3Exhausted', 'B3 预算：已耗尽'),
+    ('b3UsageUnknown', 'B3 预算：用量未知，待对账'),
+    ('budgetInvalid', 'B3 预算：配置无效'),
+    (null, 'B3 预算：不可用（宿主未提供原因）'),
+  ]) {
+    testWidgets('budget reason ${code ?? 'legacy'} maps to readable Chinese', (
+      t,
+    ) async {
+      host.settings = settingsJson(budgetReady: false, budgetBlockReason: code);
+      await _pump(t, host);
+      await _tap(t, 'owner-model-proactive-read');
+      expect(find.text(expected), findsOneWidget);
+      expect(find.textContaining('token'), findsNothing);
+      expect(find.textContaining('api_key'), findsNothing);
+    });
+  }
+
+  testWidgets('unauthorized review is primary and draft save stays secondary', (
     t,
   ) async {
-    host.settings = settingsJson(offsetMinutes: 480, budgetReady: false);
+    host.settings = settingsJson(offsetMinutes: 480);
     await _pump(t, host);
     await _tap(t, 'owner-model-proactive-read');
-    // Unchanged draft: nothing to save.
     expect(
-      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
-      isNull,
-    );
-    await _enter(t, 'owner-model-proactive-interval', '59');
-    expect(
-      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
-      isNull,
-    );
-    await _enter(t, 'owner-model-proactive-interval', '144');
-    expect(
-      t.widget<OutlinedButton>(_key('owner-model-proactive-save')).onPressed,
+      t.widget<FilledButton>(_key('owner-model-proactive-review')).onPressed,
       isNotNull,
     );
+    expect(find.text('复核并授权'), findsOneWidget);
+    final save = t.widget<TextButton>(_key('owner-model-proactive-save'));
+    expect(save.onPressed, isNull);
+    expect(find.text('保存设置（保持未授权）'), findsOneWidget);
+    expect(find.textContaining('不会开启主动联系'), findsOneWidget);
   });
 
   testWidgets('authorized card keeps the budget gate and has no draft save', (

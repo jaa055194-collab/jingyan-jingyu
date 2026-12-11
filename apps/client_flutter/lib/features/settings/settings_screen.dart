@@ -717,7 +717,9 @@ class SettingsScreen extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   leading: const JyIconTile(icon: Icons.hub_outlined),
                   title: const Text('模型接入'),
-                  subtitle: const Text('Provider、绑定矩阵、文本 fallback 与用量预算；未接线能力如实标注'),
+                  subtitle: const Text(
+                    'Provider、绑定矩阵、文本 fallback 与用量预算；未接线能力如实标注',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => openModelAccess(context, model),
                 ),
@@ -839,6 +841,27 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '插件'),
             JyGroup(
               children: [
+                if (plugins != null)
+                  ListenableBuilder(
+                    listenable: plugins!,
+                    builder: (context, _) {
+                      final controller = plugins!;
+                      final error = controller.agentSettingsError;
+                      return SwitchListTile(
+                        key: const Key('settings-agent-capability'),
+                        title: const Text('Agent 能力'),
+                        subtitle: Text(
+                          error ?? '允许模型在逐次确认后调用已激活的受信任工具；默认关闭',
+                        ),
+                        value: controller.agentEnabled,
+                        onChanged: controller.agentSettingsCanChange
+                            ? (value) {
+                                unawaited(controller.setAgentEnabled(value));
+                              }
+                            : null,
+                      );
+                    },
+                  ),
                 ListTile(
                   key: const Key('open-plugin-center'),
                   contentPadding: const EdgeInsets.symmetric(
@@ -911,7 +934,8 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       // 用工厂传入：页面自己持有控制器，路由重建不会重建它。
-                      builder: (_) => AppUpdateScreen(createPort: _appUpdatePort),
+                      builder: (_) =>
+                          AppUpdateScreen(createPort: _appUpdatePort),
                     ),
                   ),
                 ),

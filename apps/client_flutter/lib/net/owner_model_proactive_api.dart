@@ -66,6 +66,7 @@ final class OwnerModelProactiveSettings {
     required this.socialLevel,
     required this.chatRevision,
     required this.budgetReady,
+    this.budgetBlockReason,
     required this.lastSentAt,
     this.actor,
     this.changedAt,
@@ -85,6 +86,10 @@ final class OwnerModelProactiveSettings {
   final String? socialLevel;
   final int? chatRevision;
   final bool budgetReady;
+
+  /// Sanitized B3 diagnostic code. Missing for legacy hosts, so it is not used
+  /// as a required field and cannot be used as an enable gate by itself.
+  final String? budgetBlockReason;
   final DateTime? lastSentAt;
 
   /// 最近一次变更来源：主人或她自己（旧宿主可能不返回）。
@@ -125,6 +130,7 @@ final class OwnerModelProactiveSettings {
       'changedAt': null,
       'reason': null,
       'dailyLimit': null,
+      'budgetBlockReason': null,
     };
     final fields = StrictJsonObject(
       json,
@@ -157,6 +163,17 @@ final class OwnerModelProactiveSettings {
     }
     final chatRevision = fields.requiredNullableInt('chatRevision', min: 1);
     final budgetReady = fields.requiredBool('budgetReady');
+    final budgetBlockReason = fields.optionalString('budgetBlockReason');
+    const budgetReasons = {
+      'b3NotConfigured',
+      'b3Exhausted',
+      'b3UsageUnknown',
+      'budgetInvalid',
+    };
+    if (budgetBlockReason != null &&
+        (!budgetReasons.contains(budgetBlockReason) || budgetReady)) {
+      fields.invalid();
+    }
     final lastSentAt = fields.requiredNullableUtc('lastSentAt');
     final actorRaw = fields.optionalString('actor');
     final changedAt = fields.optionalUtc('changedAt');
@@ -201,6 +218,7 @@ final class OwnerModelProactiveSettings {
       socialLevel: socialLevel,
       chatRevision: chatRevision,
       budgetReady: budgetReady,
+      budgetBlockReason: budgetBlockReason,
       lastSentAt: lastSentAt,
       actor: actor,
       changedAt: changedAt,

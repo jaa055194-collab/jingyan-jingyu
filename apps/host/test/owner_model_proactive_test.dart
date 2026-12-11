@@ -50,6 +50,7 @@ void main() {
         'socialLevel': null,
         'chatRevision': null,
         'budgetReady': false,
+        'budgetBlockReason': 'b3NotConfigured',
         'lastSentAt': null,
       });
       expect(await f.ok('GET', _global), {'revision': 0, 'blocked': false});
@@ -126,6 +127,7 @@ void main() {
         'socialLevel': 'L3',
         'chatRevision': 1,
         'budgetReady': true,
+        'budgetBlockReason': null,
         'lastSentAt': null,
       });
       expect(await f.ok('GET', _baseConsent), chat);
@@ -449,6 +451,53 @@ void main() {
     expect(await f.pollAt(_utc(3, 8, 59, 50)), 0);
     expect(await f.pollAt(_utc(3, 9, 0)), 1);
     expect(await f.sync(conversation), hasLength(2));
+  });
+
+  test('budget outage returns only sanitized B3 reason codes', () async {
+    await f.prerequisites();
+    final ready = await f.ok('GET', _settings);
+    expect((ready['budgetReady'], ready['budgetBlockReason']), (true, null));
+
+    await f.budget(b3: 0);
+    expect((await f.ok('GET', _settings))['budgetBlockReason'], 'b3Exhausted');
+
+    await f.db.execute('DELETE FROM usage_budget');
+    expect(
+      (await f.ok('GET', _settings))['budgetBlockReason'],
+      'b3NotConfigured',
+    );
+
+    await f.budget();
+    await f.db.execute(
+      'UPDATE usage_budget SET layer_limits=? WHERE owner_id=? AND ai_id=?',
+      ['{}', _owner, _profile],
+    );
+    expect(
+      (await f.ok('GET', _settings))['budgetBlockReason'],
+      'budgetInvalid',
+    );
+
+    await f.budget();
+    await f.db.execute(
+      '''INSERT INTO usage_ledger
+(owner_id,ai_id,request_id,budget_day,offset_minutes,layer,capability,source_usage_unknown)
+VALUES(?,?,?,?,?,?,?,1)''',
+      [
+        _owner,
+        _profile,
+        'diagnostic-unknown',
+        '2025-12-31',
+        0,
+        'b3Proactive',
+        'chat',
+      ],
+    );
+    final unknown = await f.ok('GET', _settings);
+    expect(
+      (unknown['budgetReady'], unknown['budgetBlockReason']),
+      (false, 'b3UsageUnknown'),
+    );
+    expect(jsonEncode(unknown), isNot(contains('500')));
   });
 
   test(

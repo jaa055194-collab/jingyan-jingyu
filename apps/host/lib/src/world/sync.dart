@@ -20,6 +20,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../world_frame_sink.dart';
+import 'doors.dart' show DoorRegistry;
 import 'presence.dart';
 
 /// 门状态（内存态权威，首期不建表）。
@@ -114,11 +115,14 @@ final class _Watch {
 final class WorldSyncService implements WorldSyncPort {
   WorldSyncService({
     required this.presence,
+    DoorRegistry? doors,
     this.clock = const SystemClock(),
     String? epoch,
-  }) : epoch = epoch ?? 'w${clock.now().microsecondsSinceEpoch}';
+  }) : _doors = doors ?? DoorRegistry(clock: clock),
+       epoch = epoch ?? 'w${clock.now().microsecondsSinceEpoch}';
 
   final PresenceService presence;
+  final DoorRegistry _doors;
   final Clock clock;
 
   /// 宿主进程标识；重启即变化，客户端据此整场景重置（不补造中间轨迹）。
@@ -126,7 +130,6 @@ final class WorldSyncService implements WorldSyncPort {
 
   WorldFrameSink? _sink;
   final Map<String, _Watch> _watch = <String, _Watch>{};
-  final Map<String, Map<String, String>> _doors = <String, Map<String, String>>{};
   final Map<String, int> _seq = <String, int>{};
   final Map<String, String> _lastSig = <String, String>{};
   final Map<String, DateTime> _lastAction = <String, DateTime>{};
@@ -135,7 +138,6 @@ final class WorldSyncService implements WorldSyncPort {
   int _eventSequence = 0;
 
   int get watchCount => _watch.length;
-  int get doorSpaceCount => _doors.length;
 
   @override
   void attachSink(WorldFrameSink sink) => _sink = sink;
@@ -232,7 +234,9 @@ final class WorldSyncService implements WorldSyncPort {
     for (final space in spaces) {
       final raw = await presence.positions(space);
       if (raw.isErr) continue;
-      final doors = _doors[space] ?? const <String, String>{};
+      final doors = <String, String>{
+        for (final door in _doors.list(space)) door.doorId: door.status.wire,
+      };
       final sig = _signature(raw.value, doors);
       if (!force && sig == _lastSig[space]) continue;
       _lastSig[space] = sig;
@@ -440,9 +444,12 @@ final class WorldSyncService implements WorldSyncPort {
       );
       return err(FailureCode.forbidden, 'door_locked');
     }
-    final state =
-        kind == WorldActionKind.doorOpen ? DoorState.open : DoorState.closed;
-    (_doors[space] ??= <String, String>{})[door] = state;
+    final outcome = await _doors.set(
+      spaceId: space,
+      doorId: door,
+      open: kind == WorldActionKind.doorOpen,
+    );
+    final state = outcome.state.status.wire;
     _emitEvent(
       spaceId: space,
       kind: WorldEventKind.doorChanged,
