@@ -1,6 +1,12 @@
 {
   "schemaVersion": 1,
   "edges": [
+    "apps/host/lib/src/agent/agent_broker.dart -> apps/host/lib/src/messages/message_store.dart",
+    "apps/host/lib/src/agent/agent_broker.dart -> apps/host/lib/src/social/owner_ai_direct_consent.dart",
+    "apps/host/lib/src/agent/agent_model_access.dart -> apps/host/lib/src/models/binding_matrix.dart",
+    "apps/host/lib/src/agent/agent_model_access.dart -> apps/host/lib/src/models/binding_params.dart",
+    "apps/host/lib/src/agent/agent_model_access.dart -> apps/host/lib/src/models/openai_chat_adapter.dart",
+    "apps/host/lib/src/agent/agent_model_access.dart -> apps/host/lib/src/models/provider_registry.dart",
     "apps/host/lib/src/ai/context/context_assembler.dart -> apps/host/lib/src/models/openai_chat_adapter.dart",
     "apps/host/lib/src/ai/context/contextual_chat.dart -> apps/host/lib/src/models/model_gateway.dart",
     "apps/host/lib/src/ai/context/contextual_chat.dart -> apps/host/lib/src/models/model_runtime.dart",
@@ -35,6 +41,7 @@
     "apps/host/lib/src/brain/owner_ai_direct_incoming.dart -> apps/host/lib/src/messages/message_store.dart",
     "apps/host/lib/src/brain/owner_ai_direct_incoming.dart -> apps/host/lib/src/messages/sqlite_message_store.dart",
     "apps/host/lib/src/brain/owner_ai_direct_incoming.dart -> apps/host/lib/src/social/owner_ai_direct_consent.dart",
+    "apps/host/lib/src/brain/owner_ai_direct_reply_observer.dart -> apps/host/lib/src/agent/agent_broker.dart",
     "apps/host/lib/src/brain/owner_ai_direct_reply_observer.dart -> apps/host/lib/src/ai/memory/owner_auto_memory.dart",
     "apps/host/lib/src/brain/owner_ai_direct_reply_observer.dart -> apps/host/lib/src/ai/memory/owner_memory_notes.dart",
     "apps/host/lib/src/brain/owner_ai_direct_reply_observer.dart -> apps/host/lib/src/ai/memory/owner_reply_preferences.dart",
