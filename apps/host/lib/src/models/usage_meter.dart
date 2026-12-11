@@ -252,6 +252,55 @@ SELECT 1 FROM usage_ledger WHERE owner_id=? AND ai_id=? AND source_usage_unknown
     }
   }
 
+  /// Read-only, sanitized classification of an existing B3 denial. This method
+  /// never changes the gate or exposes token amounts/provider metadata.
+  Future<String> ruleGreetingBlockReasonInTx(Tx tx, AiId ai) async {
+    final config = (await tx.query(
+      'SELECT daily_tokens,layer_limits,capability_limits,offset_minutes FROM usage_budget WHERE owner_id=? AND ai_id=?',
+      [_ownerId, ai.value],
+    )).singleOrNull;
+    if (config == null || config['offset_minutes'] is! int) {
+      return 'b3NotConfigured';
+    }
+    if ((await tx.query(
+      '''SELECT 1 FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1 LIMIT 1''',
+      [_ownerId, ai.value],
+    )).isNotEmpty) {
+      return 'b3UsageUnknown';
+    }
+    try {
+      final layers = jsonDecode(config['layer_limits']! as String) as Map;
+      final capabilities =
+          jsonDecode(config['capability_limits']! as String) as Map;
+      final budget = UsageBudget(
+        dailyTokens: int.parse(config['daily_tokens']! as String),
+        layerLimits: {
+          for (final layer in BudgetLayer.values)
+            layer: int.parse(layers[layer.name] as String),
+        },
+        capabilityLimits: {
+          for (final cap in ProviderCapability.values)
+            cap: int.parse(capabilities[cap.name] as String),
+        },
+      );
+      if (!budget.isValid ||
+          layers.length != BudgetLayer.values.length ||
+          capabilities.length != ProviderCapability.values.length) {
+        return 'budgetInvalid';
+      }
+      // The gate already denied this configuration. Do not expose usage sums;
+      // callers can distinguish invalid configuration from an exhausted gate.
+      return 'b3Exhausted';
+    } on FormatException {
+      return 'budgetInvalid';
+    } on TypeError {
+      return 'budgetInvalid';
+    } on ArgumentError {
+      return 'budgetInvalid';
+    }
+  }
+
   Future<Result<UsageGate>> _inspect(
     Tx tx,
     AiId ai,
