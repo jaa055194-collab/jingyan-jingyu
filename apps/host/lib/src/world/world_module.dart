@@ -51,6 +51,7 @@ class WorldModule extends HostModule {
       presence: _presence,
       layouts: _layouts,
       clock: clock,
+      journeys: _journeys,
     );
   }
 
