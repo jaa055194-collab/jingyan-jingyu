@@ -13,4 +13,19 @@ CREATE TABLE agent_policies (
   PRIMARY KEY(owner_id, ai_id)
 );
 '''),
+  Migration(1301, 'agent model cost usage companion ledger', '''
+CREATE TABLE agent_model_usage (
+  owner_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  budget_day TEXT NOT NULL,
+  cost_micros INTEGER CHECK(cost_micros IS NULL OR cost_micros >= 0),
+  created_at TEXT NOT NULL,
+  settled_at TEXT,
+  PRIMARY KEY(owner_id, ai_id, request_id)
+);
+CREATE INDEX agent_model_usage_day
+ ON agent_model_usage(owner_id, ai_id, budget_day);
+'''),
 ];
