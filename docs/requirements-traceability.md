@@ -531,3 +531,14 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 - TDD：新增 `apps/host/test/world_door_sync_test.dart`，覆盖「门路由开门后推送快照可见」与「world 动作开门后门列表可见」。修复前两项实际执行并分别因空快照门列表、空路由门列表失败；修复后 2/2 通过。
 - 回归：Windows / Dart 3.14.0 下，新增门同步测试连同 `world_sync_test`、`world_test`、`world_module_test`、`default_assembly_order_test`、`provider_registry_test`、`host_models_assembly_test` 以 `--concurrency=1` 顺序执行，**87/87 通过**。
 - 边界：门状态仍为进程内，重启复位；本次没有门状态持久化、真实多设备、弱网/重启收敛或 ≤1s P95 延迟证据，不据此升级 REQ-134/REQ-140 或 AC-37 为真机验收通过。
+
+## 第一波清单 A2/A8 复验与修复（2026-12-11，ticket `agent-route-325d7b64b0ee`）
+
+基线为 `f15709d`（PR #338 合并后的 main）。本节只追加本批客户端与 CI 证据，不改写上方历史状态。
+
+- A2 修复：`generateRoom` 使用本机确定性生成器产出可读预览，`confirmRoom` 复用 `offlineWorld.saveOwnVilla` 的加密缓存 pending 与在线 `expectedVersion` CAS 保存，成功后进入聊天；草稿绑定当前会话，一次确认最多保存一次。
+- A2 TDD/回归：`apps/client_flutter/test/runtime_onboarding_room_test.dart` 修复前 10/10 行为失败，修复后 10/10 通过；相关 10 文件串行套件为 121 通过、1 个证据脚本按设计 skipped；受影响两份在 lint 修正后复跑 31/31。完整 `flutter analyze --no-pub` 无问题。
+- A2 证据：`apps/client_flutter/evidence/onboarding-room/` 提供 f15709d 基线与新实现的真实 `ClientRuntime`/`WhaleChatApp` Before/After，相同合成宿主、392×844 与浅色主题。
+- A2 边界：预设到风格映射未经产品评审；插件房间生成器、真实宿主、弱网、多设备与 Android 真机未验证，不升级为产品验收通过。
+- A8 修复：`ci.yml` 新增 `android-jvm` 并运行 `:app:testDebugUnitTest`；`android-nightly.yml` 显式授予通知权限后运行 `notify_s1_smoke_test.dart`；`android-http-smoke.yml` 因需要真实宿主与测试账号，改为手工且 secret-gated，不把凭据带入无凭据夜间任务。
+- A8 验证：本机生成 Gradle wrapper 后 JVM 套件 42 项、0 failure、1 skipped；三份 workflow 的 YAML/合同断言通过。夜间设备与 HTTP workflow 尚未在 GitHub/真实宿主执行，不据此声明设备验收通过。

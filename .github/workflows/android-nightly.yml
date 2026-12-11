@@ -12,7 +12,7 @@ permissions:
 jobs:
   android-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PUB_CACHE: ${{ github.workspace }}/.pub-cache
     steps:
@@ -38,5 +38,12 @@ jobs:
           arch: x86_64
           target: default
           script: |
+            set -euo pipefail
             cd apps/client_flutter
             flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+            # S1 needs the real notification permission. Reuse one debug APK and
+            # grant it explicitly instead of relying on an interactive dialog.
+            flutter build apk --debug
+            adb install -r build/app/outputs/flutter-apk/app-debug.apk
+            adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+            flutter test integration_test/notify_s1_smoke_test.dart --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk --timeout=180s

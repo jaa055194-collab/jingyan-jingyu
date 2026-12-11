@@ -131,8 +131,8 @@ PocketFlow 仅在以后确有多分支图编排需求时，作为 Windows/Linux 
 | PC-4 保存与授权 | 未授权态以“复核并授权”为主按钮，保存草稿降为次级并明确不会开启 | 保留原复核确认流程；真机复验待做 |
 | A7 门状态双存储 | 门路由、world 动作和推送快照共享 `DoorRegistry` | 宿主定向回归通过；持久化、多设备、弱网/重启和延迟指标未覆盖 |
 | A1 开机自启动 | 仍存在 | 原生 `setAutostart`/开机广播未接，排入后续小修复 |
-| A2 引导房间 | 仍存在 | 生成/确认仍是空实现或异常，需接已有布局保存链 |
+| A2 引导房间 | 已修复：生成可读确定性预览，确认走既有加密缓存 pending + 在线 CAS 保存后进入聊天 | 10 项端到端自动化与 f15709d 基线 Before/After 通过；预设到风格映射未经产品评审，插件房间生成器与真机仍未接入 |
 | A4 版本字段 | 旧 `+5` 已更新到 `1.0.6+6` | 先核对线上最新 build，再统一发布 bump，不盲改版本 |
 | A5 客户端测试 | 原重复 finder 已改为 scoped；相关定向 55/55 通过 | 仍需 CI 错峰跑全量客户端套件 |
-| A8 Android JVM CI | 仍存在 | 后续把 `testDebugUnitTest` 与通知/HTTP 冒烟纳入 workflow |
+| A8 Android JVM CI | 已接入 `android-jvm`；夜间加入通知 S1；HTTP 冒烟改为手工、secret-gated workflow | 本地 JVM 42 项 0 failure/1 skipped，workflow 合同校验通过；夜间设备与 HTTP workflow 需 CI/真实宿主运行验证 |
 | A9 装配冻结清单 | 仍存在 | 当前测试绿不代表机制已改；另做生成化或显式 golden 流程 |
