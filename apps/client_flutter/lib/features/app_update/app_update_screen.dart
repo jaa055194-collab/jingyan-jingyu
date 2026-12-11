@@ -7,12 +7,17 @@ import 'app_update_controller.dart';
 /// 应用内更新页：检查 → 从宿主下载安装包（校验 SHA-256）→ 调起系统安装程序。
 ///
 /// 只依赖 [AppUpdatePort]；未注入时如实显示不可用，不伪造任何检查结果。
-/// 离开页面时取消仍在进行的下载，避免后台继续写盘。
+/// 页面自己持有控制器（[createPort]），路由重建不会换控制器、取消下载或把
+/// 已下载状态重置回 idle；离开页面时才取消下载并释放控制器。
 class AppUpdateScreen extends StatefulWidget {
-  const AppUpdateScreen({super.key, this.port});
+  const AppUpdateScreen({super.key, this.port, this.createPort});
 
   /// 宿主 + Android 平台驱动的状态机；为空时本页只说明不可用。
   final AppUpdatePort? port;
+
+  /// 只调用一次：本页第一次挂载时创建自己的控制器。
+  /// 返回 null 时本页如实显示不可用（未连接/未解锁/非 Android）。
+  final AppUpdatePort? Function()? createPort;
 
   @override
   State<AppUpdateScreen> createState() => _AppUpdateScreenState();
@@ -20,30 +25,50 @@ class AppUpdateScreen extends StatefulWidget {
 
 class _AppUpdateScreenState extends State<AppUpdateScreen>
     with WidgetsBindingObserver {
+  AppUpdatePort? _port;
+  bool _ownsPort = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.port?.addListener(_changed);
-    final port = widget.port;
-    if (port != null) port.initialize();
+    _adopt(widget.port ?? widget.createPort?.call());
   }
 
   @override
   void didUpdateWidget(AppUpdateScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.port == widget.port) return;
-    oldWidget.port?.removeListener(_changed);
-    oldWidget.port?.cancelDownload();
-    widget.port?.addListener(_changed);
-    widget.port?.initialize();
+    // 只接受显式传入的 port 更换；createPort 不参与替换，避免路由重建时
+    // 重新创建控制器把正在下载/已下载的状态清空。
+    if (widget.port == null || identical(widget.port, _port)) {
+      // 还没有控制器（进入本页时未连接/已上锁）时允许再试一次。
+      if (_port == null && widget.port == null) _adopt(widget.createPort?.call());
+      return;
+    }
+    final previous = _port;
+    previous?.removeListener(_changed);
+    previous?.cancelDownload();
+    if (_ownsPort) {
+      previous?.dispose();
+      _ownsPort = false;
+    }
+    _adopt(widget.port);
+  }
+
+  void _adopt(AppUpdatePort? port) {
+    _port = port;
+    _ownsPort = widget.port == null && port != null;
+    port?.addListener(_changed);
+    port?.initialize();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.port?.removeListener(_changed);
-    widget.port?.cancelDownload();
+    final port = _port;
+    port?.removeListener(_changed);
+    port?.cancelDownload();
+    if (_ownsPort) port?.dispose();
     super.dispose();
   }
 
@@ -51,7 +76,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 从"安装未知应用"设置页返回时，重新读取授权状态。
     if (state == AppLifecycleState.resumed) {
-      widget.port?.refreshInstallPermission();
+      _port?.refreshInstallPermission();
     }
   }
 
@@ -62,7 +87,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final port = widget.port;
+    final port = _port;
     return Scaffold(
       appBar: AppBar(title: const Text('应用更新')),
       body: SafeArea(

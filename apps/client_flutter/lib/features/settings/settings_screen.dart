@@ -910,7 +910,8 @@ class SettingsScreen extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => AppUpdateScreen(port: _appUpdatePort()),
+                      // 用工厂传入：页面自己持有控制器，路由重建不会重建它。
+                      builder: (_) => AppUpdateScreen(createPort: _appUpdatePort),
                     ),
                   ),
                 ),
