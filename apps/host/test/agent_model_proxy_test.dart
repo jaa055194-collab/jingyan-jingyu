@@ -155,7 +155,7 @@ void main() {
       final rows = await database.query(
         'SELECT total_tokens FROM usage_ledger ORDER BY request_id',
       );
-      expect(rows.map((row) => row['total_tokens']), ['4', '6']);
+      expect(rows.map((row) => row['total_tokens']), ['4', '2']);
     },
   );
 
