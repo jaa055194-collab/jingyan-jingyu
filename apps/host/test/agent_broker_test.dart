@@ -11,8 +11,10 @@ import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/social/friendship_migrations.dart';
 import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
+import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
@@ -38,6 +40,8 @@ void main() {
         ...accountsMigrations,
         ...messagesMigrations,
         ownerAiDirectSourceMigration,
+        ...socialMigrations,
+        friendshipMigration,
         privateConversationMigration,
         ownerAiDirectMigration,
         aiIdentityMigration,
