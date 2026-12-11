@@ -195,4 +195,39 @@ void main() {
     await tester.pump();
     expect(port.refreshCalls, 1);
   });
+
+  testWidgets('route rebuild keeps one controller and never cancels the download', (
+    tester,
+  ) async {
+    final port = _FakePort(
+      phase: AppUpdatePhase.downloading,
+      release: _release(),
+      downloadedBytes: 10 * 1024 * 1024,
+      totalBytes: 40 * 1024 * 1024,
+    );
+    var created = 0;
+    AppUpdatePort factory() {
+      created++;
+      return port;
+    }
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(home: AppUpdateScreen(createPort: factory)),
+    );
+    await tester.pump();
+    expect(created, 1);
+
+    // A route/page rebuild passes a fresh widget with the same factory; the
+    // download state must survive because the screen owns one controller.
+    await tester.pumpWidget(
+      MaterialApp(home: AppUpdateScreen(createPort: factory)),
+    );
+    await tester.pump();
+    expect(created, 1);
+    expect(port.initializeCalls, 1);
+    expect(port.cancelCalls, 0);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
 }
