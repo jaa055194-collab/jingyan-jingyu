@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
 import '../../ui/ui.dart';
+import 'public_vrm_panel.dart';
+import 'public_vrm_service.dart';
 import 'world_pill.dart';
 
 /// Honest, read-only status of one host world. No 3D rendering, no model bytes,
@@ -42,11 +44,15 @@ class WorldStatusScreen extends StatefulWidget {
     this.initialSpaceId = '',
     this.load,
     this.title = '世界状态',
+    this.publicVrmService,
   });
 
   final String initialSpaceId;
   final Future<WorldStatusSnapshot> Function(String spaceId)? load;
   final String title;
+
+  /// When provided, opens the account-level public-VRM manager from the app bar.
+  final PublicVrmService? publicVrmService;
 
   /// Sequential GET-only projection. Each section fails independently.
   static Future<WorldStatusSnapshot> loadFrom(
@@ -214,7 +220,21 @@ class _WorldStatusScreenState extends State<WorldStatusScreen> {
     final text = Theme.of(context).textTheme;
     final WorldStatusSnapshot? snapshot = _snapshot;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          if (widget.publicVrmService != null)
+            IconButton(
+              tooltip: '公开 VRM（好友可见）',
+              icon: const Icon(Icons.public),
+              onPressed: () {
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => PublicVrmPanel(service: widget.publicVrmService!),
+                ));
+              },
+            ),
+        ],
+      ),
       body: SafeArea(
         // Top-aligned, full-height scroll area: a short page starts right
         // under the app bar instead of floating in the middle of the body.

@@ -1,5 +1,9 @@
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
@@ -1228,6 +1232,150 @@ class WorldApi {
       return WorldAvatarActive.fromJson(json);
     } on FormatException {
       throw const FormatException('当前形象响应无效');
+    }
+  }
+
+  // ---- v2.1 E8: public VRM assets (friend-visible) ------------------------------
+  // Host routes (apps/host/lib/src/world/vrm_module.dart):
+  //   POST /world/vrm/assets            {assetId, displayName?}
+  //   POST /world/vrm/assets/{id}/chunks/{index}   {dataBase64}（≤512 KiB）
+  //   POST /world/vrm/assets/{id}/complete          {sha256, sizeBytes}
+  //   GET  /world/vrm/assets                        本人资产列表
+  //   DELETE /world/vrm/assets/{id}
+  //   PUT  /world/vrm/assets/{id}/visibility        {visibility: private|friends}
+  //   GET  /world/vrm/assets/{id}/bytes?owner=      本人或好友下载，其他返回 404
+  // The uploader in client_kit (`VrmAssetUploader`) drives these in order; the API
+  // below only projects the wire shape.
+
+  Future<List<VrmPublicAsset>> publicVrmAssets() async {
+    try {
+      final json = await connection.request('GET', Routes.vrmAssets);
+      final assets = json['assets'];
+      if (assets is! List) throw const FormatException('公开 VRM 列表响应无效');
+      return List<VrmPublicAsset>.unmodifiable(assets.map(VrmPublicAsset.fromJson));
+    } on FormatException {
+      throw const FormatException('公开 VRM 列表响应无效');
+    }
+  }
+
+  Future<VrmPublicAsset> createPublicVrmAsset({
+    required String assetId,
+    String? displayName,
+  }) async {
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('资产标识非法');
+    }
+    if (displayName != null && displayName.length > VrmPublicLimits.maxDisplayNameLength) {
+      throw const FormatException('资产显示名过长');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.vrmAssets,
+        body: {'assetId': assetId, 'displayName': ?displayName},
+        retryAuthentication: false,
+      );
+      return VrmPublicAsset.fromJson(json);
+    } on FormatException {
+      throw const FormatException('公开 VRM 初始化响应无效');
+    }
+  }
+
+  Future<void> uploadPublicVrmChunk({
+    required String assetId,
+    required int index,
+    required List<int> bytes,
+  }) async {
+    if (bytes.isEmpty || bytes.length > VrmPublicLimits.chunkBytes) {
+      throw const FormatException('分片大小非法');
+    }
+    if (index < 0) throw const FormatException('分片序号非法');
+    await connection.request(
+      'POST',
+      Routes.vrmAssetChunks
+          .replaceFirst('{assetId}', Uri.encodeComponent(assetId))
+          .replaceFirst('{index}', '$index'),
+      body: {'dataBase64': base64Encode(bytes)},
+      retryAuthentication: false,
+    );
+  }
+
+  Future<VrmPublicAsset> completePublicVrmAsset({
+    required String assetId,
+    required String sha256,
+    required int sizeBytes,
+  }) async {
+    if (!VrmPublicLimits.validSha256(sha256)) {
+      throw const FormatException('资产哈希非法');
+    }
+    if (sizeBytes <= 0 || sizeBytes > VrmPublicLimits.maxModelBytes) {
+      throw const FormatException('资产大小非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.vrmAssetComplete.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+        body: {'sha256': sha256, 'sizeBytes': sizeBytes},
+        retryAuthentication: false,
+      );
+      return VrmPublicAsset.fromJson(json);
+    } on FormatException {
+      throw const FormatException('公开 VRM 完成响应无效');
+    }
+  }
+
+  Future<void> deletePublicVrmAsset(String assetId) async {
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('资产标识非法');
+    }
+    await connection.request(
+      'DELETE',
+      Routes.vrmAsset.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+      retryAuthentication: false,
+      allowEmptySuccess: true,
+    );
+  }
+
+  Future<void> setPublicVrmVisibility(
+    String assetId,
+    VrmAssetVisibility visibility,
+  ) async {
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('资产标识非法');
+    }
+    await connection.request(
+      'PUT',
+      Routes.vrmAssetVisibility.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+      body: {'visibility': visibility.wire},
+      retryAuthentication: false,
+    );
+  }
+
+  /// Download only when the viewer is the owner or a friend. 404 (non-friend /
+  /// blocked / private) intentionally maps to null so callers can fall back.
+  Future<Uint8List?> downloadPublicVrm({
+    required String ownerId,
+    required String assetId,
+  }) async {
+    if (ownerId.isEmpty) throw const FormatException('好友标识非法');
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('资产标识非法');
+    }
+    try {
+      final json = await connection.request(
+        'GET',
+        Routes.vrmAssetBytes.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+        query: {'owner': ownerId},
+        retryAuthentication: false,
+      );
+      final data = json['dataBase64'];
+      if (data is! String) throw const FormatException('好友 VRM 下载响应无效');
+      return base64Decode(data);
+    } on HostRequestException catch (error) {
+      if (error.failure.code == FailureCode.notFound) return null;
+      rethrow;
+    } on FormatException {
+      throw const FormatException('好友 VRM 下载响应无效');
     }
   }
 }
