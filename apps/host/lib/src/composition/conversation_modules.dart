@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../brain/owner_ai_direct_incoming.dart';
@@ -26,10 +28,13 @@ import '../social/social_module.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
 import '../world/journey.dart';
+import '../world/database_visit_access_policy.dart';
 import '../world/sqlite_avatar_registry.dart';
 import '../world/sqlite_presence_service.dart';
 import '../world/sqlite_reception_settings_store.dart';
 import '../world/sqlite_space_layout_store.dart';
+import '../world/sqlite_vrm_asset_store.dart';
+import '../world/vrm_module.dart';
 import '../world/world_module.dart';
 import 'composition_inputs.dart';
 import 'generated_image_delivery.dart';
@@ -58,6 +63,7 @@ typedef ConversationComposition = ({
   GroupToolsModule groupToolsModule,
   MomentsModule momentsModule,
   WorldModule worldModule,
+  VrmAssetModule vrmModule,
   MomentService moments,
   ImageGenerationFriendEligibility imageFriendEligibility,
   ImageGenerationFriendConversationResolver imageFriendConversation,
@@ -311,6 +317,15 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
         database: storage.database,
         clock: clock,
       ),
+      clock: clock,
+    ),
+    // v2.1 E8：VRM 好友可见资产库（字节在 dataDir/vrm，media/ 之外；独立模块）。
+    vrmModule: VrmAssetModule(
+      store: SqliteVrmAssetStore(
+        database: storage.database,
+        rootDirectory: Directory('${inputs.dataDir}/vrm'),
+      ),
+      policy: DatabaseVisitAccessPolicy(database: storage.database),
       clock: clock,
     ),
     imageFriendEligibility: imageFriendEligibility,
