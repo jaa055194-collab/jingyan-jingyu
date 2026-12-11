@@ -311,11 +311,14 @@ void main() {
     'cancel stops the active session and records a terminal cancellation',
     () async {
       late _FakeSession session;
+      final created = Completer<void>();
       final service = broker((launch) {
         session = _FakeSession.cancellable();
+        created.complete();
         return session;
       });
       final running = service.handleAccepted(incoming);
+      await created.future;
       await session.started.future;
       final run = await onlyRun(service);
       final result = await service.cancel(id: run.id, ownerId: 'owner');
