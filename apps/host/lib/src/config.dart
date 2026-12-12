@@ -6,6 +6,9 @@ library;
 
 import 'dart:io';
 
+import 'agent/agent_mcp_allowlist.dart';
+import 'security/url_guard.dart';
+
 /// 宿主配置。
 class HostConfig {
   const HostConfig({
@@ -18,7 +21,14 @@ class HostConfig {
     this.hostAccountId,
     this.hostDeviceId,
     this.appReleaseDir,
+    this.agentMcpAllowlistPath,
   });
+
+  /// Operator-owned absolute file. Assembly awaits DNS validation once.
+  final String? agentMcpAllowlistPath;
+
+  Future<AgentMcpAllowlist> loadAgentMcpAllowlist({UrlGuard? urlGuard}) =>
+      AgentMcpAllowlist.load(path: agentMcpAllowlistPath, urlGuard: urlGuard);
 
   /// 监听地址。部署时改为 LAN/tailnet 地址；不得监听公网（FR-10）。
   final String bindAddress;
@@ -111,6 +121,7 @@ class HostConfig {
       hostAccountId: env['JINGYU_HOST_ACCOUNT_ID'],
       hostDeviceId: env['JINGYU_HOST_DEVICE_ID'],
       appReleaseDir: env['JINGYU_APP_RELEASE_DIR'],
+      agentMcpAllowlistPath: env['JINGYU_AGENT_MCP_ALLOWLIST'],
     );
   }
 }
