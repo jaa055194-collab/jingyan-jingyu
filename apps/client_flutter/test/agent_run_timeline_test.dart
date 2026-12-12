@@ -13,10 +13,15 @@ final class _TimelineApi implements AgentRunsApi {
   final stream = StreamController<AgentRunEvent>.broadcast();
   final commands = <String>[];
   var status = AgentRunStatus.running;
+  int? queuePosition;
 
   @override
-  Future<AgentRunState> getRun(String runId) async =>
-      AgentRunState(runId: runId, status: status, lastSeq: 0);
+  Future<AgentRunState> getRun(String runId) async => AgentRunState(
+    runId: runId,
+    status: status,
+    lastSeq: 0,
+    queuePosition: queuePosition,
+  );
 
   @override
   Stream<AgentRunEvent> events(String runId, {required int after}) =>
@@ -158,6 +163,49 @@ void main() {
     await tester.tap(find.byKey(const Key('agent-run-steering-send')));
     await tester.pump();
     expect(api.commands, contains('steer:run-1:优先只读'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('queued run shows its 1-based queue position and then starts', (
+    tester,
+  ) async {
+    final api = _TimelineApi()
+      ..status = AgentRunStatus.queued
+      ..queuePosition = 2;
+    addTearDown(api.stream.close);
+    final controller = AgentRunController(
+      api: api,
+      clock: () => DateTime.utc(2026, 12, 11, 10, 1),
+    );
+    addTearDown(controller.dispose);
+    await controller.watch('run-1');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: AgentRunTimeline(controller: controller)),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('任务正在排队中（第 2 位）'), findsOneWidget);
+    // The owner can still cancel a queued run through the existing path.
+    expect(find.byKey(const Key('agent-run-cancel')), findsOneWidget);
+
+    api.stream.add(
+      AgentRunEvent.fromJson({
+        'seq': 1,
+        'type': 'run_started',
+        'runId': 'run-1',
+        'at': '2026-12-11T10:00:01Z',
+      }),
+    );
+    // The broadcast stream delivers asynchronously: let the controller apply
+    // the event and the timeline rebuild before asserting the new status.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('任务正在排队中（第 2 位）'), findsNothing);
+    expect(find.text('运行中'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

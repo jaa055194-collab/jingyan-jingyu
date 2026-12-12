@@ -72,4 +72,40 @@ CREATE TABLE agent_approvals (
 CREATE INDEX agent_approvals_pending
  ON agent_approvals(status, expires_at);
 '''),
+  Migration(1303, 'agent run queue status and durable arrival order', '''
+CREATE TABLE agent_runs_v1303 (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  ai_account_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  source_message_id TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK(status IN
+    ('queued','running','awaiting_approval','completed','failed','cancelled')),
+  policy_revision INTEGER NOT NULL,
+  tools_executed INTEGER NOT NULL DEFAULT 0 CHECK(tools_executed >= 0),
+  error_code TEXT,
+  final_message_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  queue_seq INTEGER
+);
+INSERT INTO agent_runs_v1303(
+  id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
+  policy_revision,tools_executed,error_code,final_message_id,created_at,updated_at,completed_at
+) SELECT id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
+  policy_revision,tools_executed,error_code,final_message_id,created_at,updated_at,completed_at
+  FROM agent_runs;
+CREATE TABLE agent_run_events_v1303_backup AS SELECT * FROM agent_run_events;
+CREATE TABLE agent_approvals_v1303_backup AS SELECT * FROM agent_approvals;
+DROP TABLE agent_runs;
+ALTER TABLE agent_runs_v1303 RENAME TO agent_runs;
+CREATE INDEX agent_runs_owner ON agent_runs(owner_id, ai_id, created_at);
+CREATE INDEX agent_runs_queue ON agent_runs(status, queue_seq);
+INSERT INTO agent_run_events SELECT * FROM agent_run_events_v1303_backup;
+INSERT INTO agent_approvals SELECT * FROM agent_approvals_v1303_backup;
+DROP TABLE agent_run_events_v1303_backup;
+DROP TABLE agent_approvals_v1303_backup;
+'''),
 ];
