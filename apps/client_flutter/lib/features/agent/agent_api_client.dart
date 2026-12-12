@@ -66,14 +66,17 @@ final class AgentApiClient implements AgentRunsApi, AgentPolicyApi {
 
   static const _maxJsonBytes = 128 * 1024;
   static const _additiveQuery = {'caps': 'additive'};
+  static const _writeQuery = {'caps': 'additive-write'};
 
   static AgentPolicySnapshot _parsePolicy(
     Map<String, Object?> response,
     String aiId, {
-    required bool extended,
+    required AgentPolicyProjection expected,
   }) {
     final snapshot = AgentPolicySnapshot.fromJson(response, expectedAiId: aiId);
-    if (snapshot.policy.knowsAdditiveCapabilities != extended) {
+    // A 200 whose projection does not match the opt-in the request carried is
+    // a protocol error, never a reason to retry with a narrower projection.
+    if (snapshot.policy.projection != expected) {
       throw const FormatException('Unexpected Agent policy projection');
     }
     return snapshot;
@@ -194,50 +197,61 @@ final class AgentApiClient implements AgentRunsApi, AgentPolicyApi {
   Future<AgentPolicySnapshot> getPolicy(String aiId) async {
     final id = _id(aiId, 'ai');
     final path = '/api/v1/ai-profiles/$id/agent-policy';
-    // Opt in to the extended projection first. Only an old host that rejects
-    // the exact opt-in query (400 invalid argument) falls back to the legacy
-    // v1 read; every other failure surfaces unchanged. A PUT is never retried
-    // or downgraded here.
-    try {
+
+    Future<AgentPolicySnapshot> read(
+      Map<String, String>? query,
+      AgentPolicyProjection projection,
+    ) async {
       final response = await connection.requestBoundedObject(
         'GET',
         path,
-        query: _additiveQuery,
+        query: query,
         maxResponseBytes: _maxJsonBytes,
         expectedStatus: 200,
       );
-      return _parsePolicy(response, id, extended: true);
+      return _parsePolicy(response, id, expected: projection);
+    }
+
+    // Opt in to the widest projection this client understands, then fall back
+    // one published step at a time. A fallback happens ONLY for the exact
+    // opt-in the host rejected with 400 invalid argument: a 500, a parse error
+    // or a projection mismatch on a 200 surfaces unchanged. A PUT is never
+    // retried or downgraded anywhere.
+    try {
+      return await read(_writeQuery, AgentPolicyProjection.additiveWrite);
     } on HostRequestException catch (error) {
       if (error.failure.code != FailureCode.invalidArgument) rethrow;
-      final response = await connection.requestBoundedObject(
-        'GET',
-        path,
-        maxResponseBytes: _maxJsonBytes,
-        expectedStatus: 200,
-      );
-      return _parsePolicy(response, id, extended: false);
     }
+    try {
+      return await read(_additiveQuery, AgentPolicyProjection.additive);
+    } on HostRequestException catch (error) {
+      if (error.failure.code != FailureCode.invalidArgument) rethrow;
+    }
+    return read(null, AgentPolicyProjection.v1);
   }
 
   @override
   Future<AgentPolicySnapshot> putPolicy(String aiId, AgentPolicy policy) async {
     final id = _id(aiId, 'ai');
-    // The wire format follows the snapshot the draft came from: an extended
-    // GET yields an extended save carrying all nine bits; a v1 GET keeps the
-    // legacy closed body and never receives unknown keys. A failed or
-    // ambiguous PUT propagates as-is.
-    final extended = policy.knowsAdditiveCapabilities;
+    // The wire format follows the snapshot the draft came from: a write
+    // snapshot saves all 24 bits, an extended snapshot all nine additive bits,
+    // a v1 snapshot the legacy closed body. A failed or ambiguous PUT
+    // propagates as-is: it is never retried, narrowed or downgraded, because a
+    // write may already have been applied when its response failed.
+    final projection = policy.projection;
+    final (query, body) = switch (projection) {
+      AgentPolicyProjection.additiveWrite => (_writeQuery, policy.toWriteJson()),
+      AgentPolicyProjection.additive => (_additiveQuery, policy.toExtendedJson()),
+      AgentPolicyProjection.v1 => (null, policy.toJson()),
+    };
     final response = await connection.requestBoundedObject(
       'PUT',
       '/api/v1/ai-profiles/$id/agent-policy',
-      body: {
-        ...(extended ? policy.toExtendedJson() : policy.toJson()),
-        'expectedRevision': policy.revision,
-      },
-      query: extended ? _additiveQuery : null,
+      body: {...body, 'expectedRevision': policy.revision},
+      query: query,
       maxResponseBytes: _maxJsonBytes,
       expectedStatus: 200,
     );
-    return _parsePolicy(response, id, extended: extended);
+    return _parsePolicy(response, id, expected: projection);
   }
 }

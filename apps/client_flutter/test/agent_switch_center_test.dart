@@ -302,6 +302,96 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'write projection renders three real-tool write switches and saves them',
+    (tester) async {
+      final api = _FakePolicyApi(
+        AgentPolicySnapshot(
+          aiId: 'ai-1',
+          revision: 2,
+          policy: _writePolicy(),
+        ),
+      );
+      await _pumpCenter(tester, api);
+
+      for (final family in const [
+        ('appWriteMessage', 'send_message'),
+        ('appWriteSchedule', 'create_scheduled_message'),
+        ('appWriteMoment', 'publish_moment'),
+      ]) {
+        final finder = find.byKey(Key('agent-capability-${family.$1}'));
+        await _reveal(tester, finder);
+        expect(finder, findsOneWidget, reason: family.$1);
+        // The subtitle carries the real host tool id, not a synthetic alias.
+        expect(find.text(family.$2), findsOneWidget, reason: family.$2);
+      }
+
+      // The nine additive read families stay visible next to them.
+      final conversations = find.byKey(
+        const Key('agent-capability-appReadConversations'),
+      );
+      await _reveal(tester, conversations);
+      expect(tester.widget<SwitchListTile>(conversations).value, isTrue);
+
+      final message = find.byKey(
+        const Key('agent-capability-appWriteMessage'),
+      );
+      await _reveal(tester, message);
+      expect(tester.widget<SwitchListTile>(message).value, isTrue);
+      final moment = find.byKey(const Key('agent-capability-appWriteMoment'));
+      await _reveal(tester, moment);
+      expect(tester.widget<SwitchListTile>(moment).value, isFalse);
+
+      await tester.tap(moment);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(moment).value, isTrue);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('agent-policy-save')),
+        -240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('agent-policy-save')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(api.saved, hasLength(1));
+      final caps = api.saved.single.toWriteJson()['capabilities']! as Map;
+      expect(caps, hasLength(24));
+      expect(caps['appWriteMessage'], isTrue);
+      expect(caps['appWriteSchedule'], isTrue);
+      expect(caps['appWriteMoment'], isTrue);
+    },
+  );
+
+  testWidgets('a 21-key snapshot hides the write switches', (tester) async {
+    final api = _FakePolicyApi(
+      AgentPolicySnapshot(
+        aiId: 'ai-1',
+        revision: 2,
+        policy: _extendedPolicy(),
+      ),
+    );
+    await _pumpCenter(tester, api);
+
+    await _reveal(tester, find.byKey(const Key('agent-parallel-subagents')));
+    expect(
+      find.byKey(const Key('agent-capability-appReadConversations')),
+      findsOneWidget,
+    );
+    for (final name in const [
+      'appWriteMessage',
+      'appWriteSchedule',
+      'appWriteMoment',
+    ]) {
+      expect(
+        find.byKey(Key('agent-capability-$name')),
+        findsNothing,
+        reason: name,
+      );
+    }
+  });
 }
 
 AgentPolicy _extendedPolicy() => AgentPolicy.fromJson({
@@ -337,6 +427,58 @@ AgentPolicy _extendedPolicy() => AgentPolicy.fromJson({
     'appReadSchedule': false,
     'appReadMoments': false,
     'appReadPersona': false,
+  },
+  'toolGrants': const {'bash': 'ask'},
+  'budgets': const {
+    'maxSteps': 8,
+    'maxToolCalls': 8,
+    'maxTokens': 32768,
+    'maxCostMicros': 1000000,
+    'maxDurationSeconds': 600,
+    'dailyTokens': 100000,
+    'dailyCostMicros': 5000000,
+    'toolCountCap': 16,
+  },
+});
+
+/// The 24-key `caps=additive-write` document: the closed v1 set, the nine
+/// additive P2 read families and the three P3 write families.
+AgentPolicy _writePolicy() => AgentPolicy.fromJson({
+  'version': 1,
+  'revision': 2,
+  'enabled': true,
+  'scenarios': const {
+    'privateChat': true,
+    'groupChat': false,
+    'voice': false,
+    'proactive': false,
+    'schedule': false,
+  },
+  'capabilities': const {
+    'planning': false,
+    'subagents': false,
+    'skills': false,
+    'memoryRead': false,
+    'memoryWrite': false,
+    'fileRead': false,
+    'fileWrite': false,
+    'shell': true,
+    'web': false,
+    'appRead': false,
+    'appWrite': false,
+    'externalMcp': false,
+    'appReadConversations': true,
+    'appReadMessages': false,
+    'appReadGroups': false,
+    'appReadProfile': false,
+    'appReadSearch': false,
+    'appReadFavorites': false,
+    'appReadSchedule': false,
+    'appReadMoments': false,
+    'appReadPersona': false,
+    'appWriteMessage': true,
+    'appWriteSchedule': true,
+    'appWriteMoment': false,
   },
   'toolGrants': const {'bash': 'ask'},
   'budgets': const {

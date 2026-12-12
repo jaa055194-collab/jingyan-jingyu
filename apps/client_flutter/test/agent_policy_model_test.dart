@@ -61,6 +61,13 @@ const _additiveArmed = <String, Object?>{
   'appReadPersona': true,
 };
 
+/// The three P3 write families projected only by `caps=additive-write`.
+const _writeArmed = <String, Object?>{
+  'appWriteMessage': true,
+  'appWriteSchedule': true,
+  'appWriteMoment': false,
+};
+
 void main() {
   test('default policy is private-chat-only, off, shell ask, no subagents', () {
     final policy = AgentPolicy.initial();
@@ -331,4 +338,77 @@ void main() {
       }
     },
   );
+
+  test('write projection parses from the 24-key capability document', () {
+    final raw = _hostPolicy(
+      enabled: true,
+      additive: {..._additiveArmed, ..._writeArmed},
+    );
+    expect((raw['capabilities']! as Map), hasLength(24));
+
+    final decoded = AgentPolicy.fromJson(raw);
+    expect(decoded.knowsAdditiveCapabilities, isTrue);
+    // The write save body carries all 24 bits explicitly; the legacy closed
+    // body never grows any of them.
+    expect(decoded.toWriteJson(), raw);
+    expect((decoded.toJson()['capabilities']! as Map), hasLength(12));
+    final saved = decoded.toWriteJson()['capabilities']! as Map;
+    expect(saved['appWriteMessage'], isTrue);
+    expect(saved['appWriteSchedule'], isTrue);
+    expect(saved['appWriteMoment'], isFalse);
+    // The additive save body stays at its published 21 keys.
+    expect((decoded.toExtendedJson()['capabilities']! as Map), hasLength(21));
+  });
+
+  test('the 12- and 21-key documents stay closed with write bits unknown', () {
+    final v1 = AgentPolicy.fromJson(_hostPolicy(enabled: true));
+    expect(v1.toJson(), _hostPolicy(enabled: true));
+    expect((v1.toJson()['capabilities']! as Map), hasLength(12));
+
+    final additive = AgentPolicy.fromJson(
+      _hostPolicy(enabled: true, additive: _additiveArmed),
+    );
+    expect(additive.toExtendedJson(), _hostPolicy(
+      enabled: true,
+      additive: _additiveArmed,
+    ));
+    expect((additive.toJson()['capabilities']! as Map), hasLength(12));
+  });
+
+  test('partial, unknown or malformed write documents fail closed', () {
+    final full = _hostPolicy(
+      additive: {..._additiveArmed, ..._writeArmed},
+    );
+    final caps = full['capabilities']! as Map;
+    // A 24-key document missing one write bit is not a 21-key additive
+    // document either: it must fail closed, never default.
+    final missingWrite = Map<String, Object?>.from(caps)
+      ..remove('appWriteMoment');
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': missingWrite}),
+      throwsFormatException,
+    );
+    final missingRead = Map<String, Object?>.from(caps)
+      ..remove('appReadMessages');
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': missingRead}),
+      throwsFormatException,
+    );
+    final unknown = {...caps, 'appWriteUnknown': false};
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': unknown}),
+      throwsFormatException,
+    );
+    final malformed = {...caps, 'appWriteMessage': 'yes'};
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': malformed}),
+      throwsFormatException,
+    );
+    // A 25-key document is not a projection the host ever sends.
+    final extra = {...caps, 'appWriteUnknown': false, 'appReadUnknown': false};
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': extra}),
+      throwsFormatException,
+    );
+  });
 }

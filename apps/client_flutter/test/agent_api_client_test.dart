@@ -11,6 +11,7 @@ Map<String, Object?> _hostPolicy({
   int revision = 3,
   bool enabled = true,
   Map<String, Object?>? additive,
+  Map<String, Object?>? write,
 }) => {
   'version': 1,
   'revision': revision,
@@ -36,6 +37,7 @@ Map<String, Object?> _hostPolicy({
     'appWrite': false,
     'externalMcp': false,
     ...?additive,
+    ...?write,
   },
   'toolGrants': const {'bash': 'ask'},
   'budgets': const {
@@ -60,6 +62,13 @@ const _additiveArmed = <String, Object?>{
   'appReadSchedule': false,
   'appReadMoments': false,
   'appReadPersona': false,
+};
+
+/// The three P3 write families, projected only by `caps=additive-write`.
+const _writeArmed = <String, Object?>{
+  'appWriteMessage': true,
+  'appWriteSchedule': true,
+  'appWriteMoment': false,
 };
 
 /// A loopback policy host whose status/body are decided per request, so a test
@@ -289,17 +298,23 @@ void main() {
   );
 
   test(
-    'extended GET and PUT opt in with caps=additive and carry nine bits',
+    'write opt-in GET and PUT carry the 24-key write body',
     () async {
       final host = _PolicyHost((request) {
-        final additive = request.uri.queryParameters['caps'] == 'additive';
+        final caps = request.uri.queryParameters['caps'];
         if (request.method == 'PUT') {
-          return (200, _hostPolicy(revision: 4, additive: _additiveArmed));
+          return (
+            200,
+            _hostPolicy(
+              revision: 4,
+              additive: _additiveArmed,
+              write: _writeArmed,
+            ),
+          );
         }
-        return (
-          200,
-          additive ? _hostPolicy(additive: _additiveArmed) : _hostPolicy(),
-        );
+        return caps == 'additive-write'
+            ? (200, _hostPolicy(additive: _additiveArmed, write: _writeArmed))
+            : (400, {'error': 'invalid_argument'});
       });
       await host.start();
       addTearDown(host.stop);
@@ -307,46 +322,81 @@ void main() {
       final snapshot = await host.api.getPolicy('ai-1');
       expect(snapshot.policy.knowsAdditiveCapabilities, isTrue);
       expect(snapshot.policy.appReadConversationsEnabled, isTrue);
-      expect(snapshot.policy.appReadMessagesEnabled, isTrue);
-      expect(snapshot.policy.appReadGroupsEnabled, isFalse);
-      expect(
-        host.requests,
-        contains('GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive'),
-      );
+      // The write opt-in is tried first; this host rejects every other query.
+      expect(host.requests, [
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
+      ]);
 
-      final saved = await host.api.putPolicy(
-        'ai-1',
-        snapshot.policy.copyWith(appReadMessagesEnabled: false),
-      );
+      final saved = await host.api.putPolicy('ai-1', snapshot.policy);
       expect(saved.revision, 4);
       expect(
-        host.requests,
-        contains('PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive'),
+        host.requests.last,
+        'PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
       );
       final body = host.bodies.last;
       expect(body['expectedRevision'], 3);
       final caps = body['capabilities']! as Map;
-      expect(caps, hasLength(21));
-      expect(caps['appReadMessages'], isFalse);
-      expect(caps['appReadConversations'], isTrue);
-      for (final key in _additiveArmed.keys) {
+      expect(caps, hasLength(24));
+      for (final key in {..._additiveArmed.keys, ..._writeArmed.keys}) {
         expect(caps.containsKey(key), isTrue, reason: key);
+      }
+      expect(caps['appWriteMessage'], isTrue);
+      expect(caps['appWriteSchedule'], isTrue);
+      expect(caps['appWriteMoment'], isFalse);
+      // The PUT format follows the snapshot and is never retried.
+      expect(
+        host.requests.where((request) => request.startsWith('PUT')),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'write opt-in rejected: falls back to caps=additive and stays there',
+    () async {
+      final host = _PolicyHost((request) {
+        final caps = request.uri.queryParameters['caps'];
+        if (request.method == 'PUT') {
+          return (200, _hostPolicy(revision: 4, additive: _additiveArmed));
+        }
+        return caps == 'additive-write'
+            ? (400, {'error': 'invalid_argument'})
+            : (200, _hostPolicy(additive: _additiveArmed));
+      });
+      await host.start();
+      addTearDown(host.stop);
+
+      final snapshot = await host.api.getPolicy('ai-1');
+      expect(snapshot.policy.knowsAdditiveCapabilities, isTrue);
+      expect(host.requests, [
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
+      ]);
+
+      await host.api.putPolicy('ai-1', snapshot.policy);
+      expect(
+        host.requests.last,
+        'PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
+      );
+      final caps = host.bodies.last['capabilities']! as Map;
+      expect(caps, hasLength(21));
+      for (final key in _writeArmed.keys) {
+        expect(caps.containsKey(key), isFalse, reason: key);
       }
     },
   );
 
   test(
-    'old host rejects the opt-in GET; client falls back to v1 only',
+    'both opt-ins rejected: falls back to v1 and keeps the legacy body',
     () async {
       final host = _PolicyHost((request) {
-        final additive = request.uri.queryParameters['caps'] == 'additive';
-        if (request.method == 'GET' && additive) {
+        if (request.method == 'GET' && request.uri.hasQuery) {
           return (400, {'error': 'invalid_argument'});
         }
-        if (request.method == 'PUT') {
-          return (200, _hostPolicy(revision: 4));
-        }
-        return (200, _hostPolicy());
+        return (
+          200,
+          request.method == 'PUT' ? _hostPolicy(revision: 4) : _hostPolicy(),
+        );
       });
       await host.start();
       addTearDown(host.stop);
@@ -354,8 +404,9 @@ void main() {
       final snapshot = await host.api.getPolicy('ai-1');
       expect(snapshot.policy.knowsAdditiveCapabilities, isFalse);
       expect(snapshot.policy.appReadConversationsEnabled, isFalse);
-      // Exactly one opt-in attempt, then one plain v1 GET; nothing else.
+      // Exactly one attempt per opt-in, then one plain v1 GET; nothing else.
       expect(host.requests, [
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
         'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
         'GET /api/v1/ai-profiles/ai-1/agent-policy',
       ]);
@@ -369,15 +420,45 @@ void main() {
       final caps = host.bodies.last['capabilities']! as Map;
       expect(caps, hasLength(12));
       expect(caps.containsKey('appReadConversations'), isFalse);
+      expect(caps.containsKey('appWriteMessage'), isFalse);
     },
   );
 
-  test('a failed extended PUT is never retried or downgraded to v1', () async {
+  test(
+    'a 200 whose projection does not match the write opt-in is an error',
+    () async {
+      // A 12-key answer to the write opt-in is a protocol error, not a
+      // fallback: no second request may follow.
+      final narrow = _PolicyHost((request) => (200, _hostPolicy()));
+      await narrow.start();
+      addTearDown(narrow.stop);
+      await expectLater(narrow.api.getPolicy('ai-1'), throwsFormatException);
+      expect(narrow.requests, [
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
+      ]);
+
+      // A 21-key answer to the write opt-in is a protocol error too.
+      final additiveOnly = _PolicyHost(
+        (request) => (200, _hostPolicy(additive: _additiveArmed)),
+      );
+      await additiveOnly.start();
+      addTearDown(additiveOnly.stop);
+      await expectLater(
+        additiveOnly.api.getPolicy('ai-1'),
+        throwsFormatException,
+      );
+      expect(additiveOnly.requests, [
+        'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
+      ]);
+    },
+  );
+
+  test('a failed write PUT is never retried or downgraded to v1', () async {
     final host = _PolicyHost((request) {
       if (request.method == 'PUT') {
         return (400, {'error': 'invalid_argument'});
       }
-      return (200, _hostPolicy(additive: _additiveArmed));
+      return (200, _hostPolicy(additive: _additiveArmed, write: _writeArmed));
     });
     await host.start();
     addTearDown(host.stop);
@@ -390,23 +471,15 @@ void main() {
     );
     // One PUT attempt, still opted in; no silent plain-body retry.
     final puts = host.requests.where((r) => r.startsWith('PUT')).toList();
-    expect(puts, ['PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive']);
-  });
-
-  test('200 with only v1 keys is not an unsupported extended GET', () async {
-    final host = _PolicyHost((request) => (200, _hostPolicy()));
-    await host.start();
-    addTearDown(host.stop);
-    await expectLater(host.api.getPolicy('ai-1'), throwsFormatException);
-    expect(host.requests, [
-      'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
+    expect(puts, [
+      'PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
     ]);
   });
 
-  test('extended PUT rejects a v1 response without retrying', () async {
+  test('a write PUT answered with a narrower projection is never retried', () async {
     final host = _PolicyHost(
       (request) => request.method == 'GET'
-          ? (200, _hostPolicy(additive: _additiveArmed))
+          ? (200, _hostPolicy(additive: _additiveArmed, write: _writeArmed))
           : (200, _hostPolicy(revision: 4)),
     );
     await host.start();
@@ -417,12 +490,12 @@ void main() {
       throwsFormatException,
     );
     expect(host.requests, [
-      'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
-      'PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
+      'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
+      'PUT /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
     ]);
   });
 
-  test('a non-400 GET failure surfaces without a v1 fallback', () async {
+  test('a non-400 GET failure surfaces without any fallback', () async {
     final host = _PolicyHost((request) => (500, null));
     await host.start();
     addTearDown(host.stop);
@@ -432,7 +505,7 @@ void main() {
       throwsA(isA<HostRequestException>()),
     );
     expect(host.requests, [
-      'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive',
+      'GET /api/v1/ai-profiles/ai-1/agent-policy?caps=additive-write',
     ]);
   });
 }

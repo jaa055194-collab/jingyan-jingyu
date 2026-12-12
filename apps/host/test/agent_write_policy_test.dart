@@ -399,6 +399,76 @@ void main() {
       expect(loaded.value.revision, armed.revision);
     });
 
+    test('write opt-in GET projects 24 keys and a 24-key PUT round-trips', () async {
+      final armed = await armWrites();
+      final fetched = await call('GET', query: {'caps': 'additive-write'});
+      expect(fetched.status, 200);
+      expect(
+        ((fetched.json! as Map)['capabilities']! as Map).keys.toSet(),
+        {..._v1Keys, ..._additiveKeys, ..._writeBits},
+      );
+      final saved = await call(
+        'PUT',
+        query: {'caps': 'additive-write'},
+        body: {
+          ...AgentPolicy.defaults().toJson(),
+          'capabilities': {
+            ...v1Caps(),
+            for (final key in _additiveKeys) key: true,
+            'appWriteMessage': false,
+            'appWriteSchedule': true,
+            'appWriteMoment': true,
+          },
+          'revision': armed.revision,
+          'expectedRevision': armed.revision,
+        },
+      );
+      expect(saved.status, 200, reason: '${saved.json}');
+      expect(
+        ((saved.json! as Map)['capabilities']! as Map).keys.toSet(),
+        {..._v1Keys, ..._additiveKeys, ..._writeBits},
+      );
+      final loaded = await policies.read(ownerId: 'owner', ai: ai);
+      expect(loaded.isOk, isTrue);
+      expect(loaded.value.revision, armed.revision + 1);
+      expect(
+        loaded.value.capabilities[AgentCapability.appWriteMessage],
+        isFalse,
+      );
+      expect(
+        loaded.value.capabilities[AgentCapability.appWriteSchedule],
+        isTrue,
+      );
+      expect(loaded.value.capabilities[AgentCapability.appWriteMoment], isTrue);
+      for (final key in _additiveKeys) {
+        expect(
+          loaded.value.capabilities[AgentCapability.values.byName(key)],
+          isTrue,
+          reason: key,
+        );
+      }
+    });
+
+    test('a 21-key body on the write opt-in is rejected without a write', () async {
+      final armed = await armWrites();
+      final response = await call(
+        'PUT',
+        query: {'caps': 'additive-write'},
+        body: {
+          ...AgentPolicy.defaults().toJson(),
+          'capabilities': {
+            ...v1Caps(),
+            for (final key in _additiveKeys) key: false,
+          },
+          'revision': armed.revision,
+          'expectedRevision': armed.revision,
+        },
+      );
+      expect(response.status, 400);
+      final loaded = await policies.read(ownerId: 'owner', ai: ai);
+      expect(loaded.value.revision, armed.revision);
+    });
+
     test('a v1 save preserves the write bits under the same CAS', () async {
       final armed = await armWrites();
       final response = await call(
