@@ -7,6 +7,9 @@ import '../agent/agent_app_tools.dart';
 import '../agent/agent_broker.dart';
 import '../agent/agent_core_supervisor.dart';
 import '../agent/agent_event_bus.dart';
+import '../agent/agent_mcp_allowlist.dart';
+import '../agent/agent_mcp_tools.dart';
+import '../agent/agent_mcp_transport.dart';
 import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
@@ -30,6 +33,8 @@ typedef AgentInputs = ({
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
+  AgentMcpAllowlist mcpAllowlist,
+  AgentMcpHttp mcpHttp,
 });
 
 typedef AgentComposition = ({
@@ -59,6 +64,9 @@ final class AgentPlainReplyFallbackSlot {
 /// membership and account services the app's own routes authorize with; the
 /// supervisor registers only the families armed in the launch policy, and each
 /// execution re-reads the live policy and writes one bounded audit entry.
+///
+/// The same seam also exposes the operator-allowlisted external MCP tools; an
+/// empty allowlist or a disabled capability registers none of them.
 AgentComposition composeAgent(AgentInputs inputs) {
   final access =
       (inputs.workerExecutable == null) != (inputs.workerPath == null)
@@ -107,6 +115,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
       clock: inputs.clock,
       audit: inputs.storage.auditLog,
     ).tools(),
+    mcpTools: AgentMcpToolProvider(
+      allowlist: inputs.mcpAllowlist,
+      http: inputs.mcpHttp,
+      audit: inputs.storage.auditLog,
+      clock: inputs.clock,
+    ).call,
   );
   final broker = AgentBroker(
     database: inputs.storage.database,

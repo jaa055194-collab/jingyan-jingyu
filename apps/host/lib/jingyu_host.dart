@@ -9,6 +9,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'src/accounts/db_authenticator.dart';
 import 'src/agent/agent_event_bus.dart';
+import 'src/agent/agent_mcp_allowlist.dart';
+import 'src/security/guarded_http.dart';
 import 'src/composition/agent_modules.dart';
 import 'src/composition/brain_modules.dart';
 import 'src/composition/companion_modules.dart';
@@ -50,6 +52,7 @@ export 'src/accounts/accounts_module.dart';
 export 'src/accounts/db_authenticator.dart';
 export 'src/agent/agent_broker.dart';
 export 'src/agent/agent_event_bus.dart';
+export 'src/agent/agent_mcp_allowlist.dart';
 export 'src/agent/agent_module.dart';
 export 'src/agent/agent_policy_store.dart';
 export 'src/config.dart';
@@ -148,6 +151,7 @@ List<HostModule> defaultModules(
   Clock clock, {
   DoubaoVoiceVendorConfig? voiceVendor,
   MessageEventPublisher? eventPublisher,
+  AgentMcpAllowlist agentMcpAllowlist = const AgentMcpAllowlist.empty(),
 }) {
   final vendor = prepareVoice(voiceVendor);
 
@@ -215,6 +219,8 @@ List<HostModule> defaultModules(
     publisher: eventPublisher,
     workerExecutable: config.modelWorkerExecutable,
     workerPath: config.modelWorkerPath,
+    mcpAllowlist: agentMcpAllowlist,
+    mcpHttp: GuardedHttpTransport().request,
   ));
   final companion = composeCompanion((
     storage: platform.storage,
@@ -372,6 +378,7 @@ Future<Host> buildHost({
         clock,
         voiceVendor: voiceVendor,
         eventPublisher: publisherSlot,
+        agentMcpAllowlist: await config.loadAgentMcpAllowlist(),
       );
   for (final module in list) {
     registry.register(module);

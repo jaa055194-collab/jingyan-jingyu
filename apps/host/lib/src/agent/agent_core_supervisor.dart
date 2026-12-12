@@ -9,6 +9,7 @@ import 'package:flutter_agent_harness/io.dart';
 import '../audit/audit_log.dart';
 import 'agent_app_tools.dart';
 import 'agent_broker.dart';
+import 'agent_mcp_tools.dart';
 import 'agent_policy_store.dart';
 
 final class AgentModelConnection {
@@ -41,17 +42,20 @@ final class AgentCoreSupervisor {
     AgentStreamBudgetWrapper? wrapStream,
     AuditLog? audit,
     AgentAppToolFactory? appTools,
+    AgentMcpToolsFactory? mcpTools,
   }) : _workspaceRoot = workspaceRoot,
        _resolveModel = resolveModel,
        _wrapStream = wrapStream,
        _audit = audit,
-       _appTools = appTools;
+       _appTools = appTools,
+       _mcpTools = mcpTools;
 
   final Directory _workspaceRoot;
   final AgentModelResolver _resolveModel;
   final AgentStreamBudgetWrapper? _wrapStream;
   final AuditLog? _audit;
   final AgentAppToolFactory? _appTools;
+  final AgentMcpToolsFactory? _mcpTools;
 
   Future<AgentRunSession> create(AgentRunLaunch launch) async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(launch.id)) {
@@ -60,6 +64,30 @@ final class AgentCoreSupervisor {
     final runRoot = Directory('${_workspaceRoot.absolute.path}/${launch.id}');
     await runRoot.create(recursive: true);
     final connection = await _resolveModel(launch);
+    var mcp = const AgentMcpTools.empty();
+    final factory = _mcpTools;
+    if (factory != null &&
+        launch.policy.capabilityEnabled(AgentCapability.externalMcp)) {
+      try {
+        mcp = await factory(launch);
+      } catch (_) {
+        // An unavailable MCP surface must not prevent the run.
+      }
+    }
+    try {
+      return _createStack(launch, runRoot, connection, mcp);
+    } catch (_) {
+      await mcp.close();
+      rethrow;
+    }
+  }
+
+  AgentRunSession _createStack(
+    AgentRunLaunch launch,
+    Directory runRoot,
+    AgentModelConnection connection,
+    AgentMcpTools mcp,
+  ) {
     final localEnv = LocalExecutionEnv(cwd: runRoot.path);
     final policy = launch.policy;
     final shell = policy.capabilityEnabled(AgentCapability.shell);
@@ -119,14 +147,23 @@ final class AgentCoreSupervisor {
     final wrapper = _wrapStream;
     if (wrapper != null) stream = wrapper(launch, stream);
     final allowedIds = _allowedToolIds(policy);
-    // P2: the read-only app tools are policy-driven, not a constant empty
-    // list. Only armed families are registered, and the shared tool-count cap
-    // covers built-in and app tools together.
-    final appTools = <AgentTool>[
+    // P2: the read-only app tools and the allowlisted external MCP tools are
+    // policy-driven, not a constant empty list. Only armed families are
+    // registered, and the shared tool-count cap covers built-in, app and MCP
+    // tools together.
+    final extraTools = <AgentTool>[
       for (final tool in _appTools?.call(launch) ?? const <AgentTool>[])
         if (_toolEnabled(policy, tool.name)) tool,
+      for (final tool in mcp.tools)
+        if (_toolEnabled(policy, tool.name)) tool,
     ];
-    final appSlots = policy.budgets.toolCountCap - allowedIds.length;
+    final builtinCount = wired.tools
+        .where(
+          (tool) =>
+              allowedIds.contains(toolAvailabilityIdOf(tool.name) ?? tool.name),
+        )
+        .length;
+    final slots = policy.budgets.toolCountCap - builtinCount;
     final stack = wired.buildAgentStack(
       spec: AgentWiringSpec(
         model: connection.model,
@@ -140,9 +177,9 @@ final class AgentCoreSupervisor {
         emptyHiccupMaxBackoff: Duration.zero,
       ),
       streamFunction: stream,
-      additionalTools: appSlots <= 0
-          ? const <AgentTool>[]
-          : appTools.take(appSlots).toList(),
+      additionalTools: slots > 0
+          ? extraTools.take(slots).toList()
+          : const <AgentTool>[],
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
     _applyAvailability(stack, allowedIds, policy.budgets.toolCountCap);
@@ -228,6 +265,7 @@ final class AgentCoreSupervisor {
       localEnv: localEnv,
       runRoot: runRoot,
       state: state,
+      mcp: mcp,
     );
   }
 
@@ -247,11 +285,20 @@ final class AgentCoreSupervisor {
   ) {
     final groups = <String, List<AgentTool>>{};
     for (final tool in stack.registry.agentTools) {
-      final id = toolAvailabilityIdOf(tool.name) ?? tool.name;
+      final id = isAgentMcpTool(tool.name)
+          ? 'mcp'
+          : toolAvailabilityIdOf(tool.name) ?? tool.name;
+      // Built-in, app and MCP tools stay; anything else the stack wired is
+      // removed so an unknown surface can never reach the model.
+      if (!knownToolIds.contains(id) && agentAppToolCapability(id) == null) {
+        stack.registry.unregister(tool.name);
+        continue;
+      }
       groups.putIfAbsent(id, () => []).add(tool);
     }
     final enabled = allowed.toList()..sort();
     final capped = enabled.take(countCap).toSet();
+    if (groups.containsKey('mcp')) capped.add('mcp');
     final capabilities = <String, ToolCapability>{
       for (final id in knownToolIds)
         id: groups.containsKey(id)
@@ -286,7 +333,9 @@ final class AgentCoreSupervisor {
         policy.scenarios[AgentScenario.privateChat] != true) {
       return false;
     }
-    final id = toolAvailabilityIdOf(toolName) ?? toolName;
+    final id = isAgentMcpTool(toolName)
+        ? 'mcp'
+        : toolAvailabilityIdOf(toolName) ?? toolName;
     final appCapability = agentAppToolCapability(id);
     if (appCapability != null) {
       return policy.capabilityEnabled(appCapability);
@@ -339,6 +388,7 @@ final class _SupervisedRun implements AgentRunSession {
     required this.localEnv,
     required this.runRoot,
     required this.state,
+    required this.mcp,
   });
 
   final AgentRunLaunch launch;
@@ -346,10 +396,22 @@ final class _SupervisedRun implements AgentRunSession {
   final LocalExecutionEnv localEnv;
   final Directory runRoot;
   final _SupervisorState state;
+  final AgentMcpTools mcp;
   bool _cancelled = false;
 
   @override
   Future<AgentRunOutcome> run() async {
+    try {
+      if (_cancelled || launch.hooks.isCancellationRequested()) {
+        return AgentRunOutcome.cancelled();
+      }
+      return await _run();
+    } finally {
+      await mcp.close();
+    }
+  }
+
+  Future<AgentRunOutcome> _run() async {
     final sessionRoot = Directory('${runRoot.path}/.ephemeral-session');
     final repo = JsonlSessionRepo(
       fs: localEnv,
@@ -401,9 +463,12 @@ final class _SupervisedRun implements AgentRunSession {
           'callId': event.toolCallId,
           'toolName': event.toolName,
           'isError': event.isError,
-          // App tool results carry the owner's own message bodies; only a
-          // bounded, body-free summary reaches the run event and its audit row.
-          'resultSummary': agentAppToolCapability(event.toolName) != null
+          // App tool results carry the owner's own message bodies and MCP
+          // results carry untrusted external content; only a bounded,
+          // body-free summary reaches the run event and its audit row.
+          'resultSummary': isAgentMcpTool(event.toolName)
+              ? '[External MCP result omitted]'
+              : agentAppToolCapability(event.toolName) != null
               ? agentAppToolResultSummary(
                   event.toolName,
                   event.result,
@@ -503,12 +568,18 @@ final class _AuditTelemetrySink implements AgentTelemetrySink {
 
 /// Bounded argument summary for the approval prompt, run events and audit.
 ///
-/// App tools project their declared scalar arguments only, so a model can never
-/// push message bodies into those surfaces through an undeclared argument.
-String _argumentsSummary(String toolName, Map<String, dynamic> arguments) =>
-    agentAppToolCapability(toolName) != null
-    ? agentAppToolArgumentsSummary(toolName, arguments)
-    : agentAuditSummary(arguments);
+/// App tools project their declared scalar arguments only, and MCP tools only
+/// their argument names and count, so a model can never push message bodies or
+/// external content into those surfaces through an undeclared argument.
+String _argumentsSummary(String toolName, Map<String, dynamic> arguments) {
+  if (isAgentMcpTool(toolName)) {
+    return agentAuditSummary(mcpArgumentMetadata(arguments));
+  }
+  if (agentAppToolCapability(toolName) != null) {
+    return agentAppToolArgumentsSummary(toolName, arguments);
+  }
+  return agentAuditSummary(arguments);
+}
 
 /// JSON-shaped, bounded, secret-key-redacted argument/result audit summary.
 String agentAuditSummary(Object? value) {
