@@ -4,11 +4,13 @@ version: 0.1.0
 publish_to: none
 
 environment:
-  sdk: ^3.9.0
+  sdk: ^3.12.0
 
 dependencies:
   crypto: ^3.0.7
-  sqlite3: ^2.9.4
+  flutter_agent_harness: 1.0.869
+  http: ^1.5.0
+  sqlite3: ^3.9.3
   jingyu_core:
     path: ../../packages/jingyu_core
   jingyu_net_guard:

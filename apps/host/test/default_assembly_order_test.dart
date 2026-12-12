@@ -23,6 +23,7 @@ void main() {
       'moments',
       'world',
       'models',
+      'agent',
       'voice',
       'voice_sessions',
       'social_level',
@@ -179,6 +180,9 @@ void main() {
         1204,
         1205,
         1206,
+        1300,
+        1301,
+        1302,
       ],
     );
   });

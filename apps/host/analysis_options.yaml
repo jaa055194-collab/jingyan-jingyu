@@ -1,0 +1,10 @@
+# 本包因 flutter_agent_harness 依赖要求 Dart 3.12+（pubspec sdk: ^3.12.0）。
+# Dart 3.12 起，prefer_initializing_formals 会对「私有字段 + 公开命名参数」的构造器
+# 建议改用 this._field（私有命名参数）。该写法会把公开构造器的命名参数改成私有，
+# 使跨库调用方无法继续传参，属于公开 API 破坏，因此只对本包关闭这一条 lint，
+# 保留既有构造器签名与代码风格；其余 lint 仍沿用根配置。
+include: ../../analysis_options.yaml
+
+linter:
+  rules:
+    prefer_initializing_formals: false

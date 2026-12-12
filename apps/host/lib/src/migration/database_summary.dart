@@ -86,7 +86,7 @@ final class HostDatabaseReader {
             Map<String, Object?>.from(row),
         ];
       } finally {
-        statement.dispose();
+        statement.close();
       }
     } on sqlite.SqliteException {
       throw MigrationException(
@@ -166,5 +166,5 @@ final class HostDatabaseReader {
     );
   }
 
-  void close() => _db.dispose();
+  void close() => _db.close();
 }

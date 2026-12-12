@@ -72,7 +72,7 @@ void main() {
         () async {
           final path = '${source.path}/host.sqlite';
           final db = sqlite3.open(path);
-          addTearDown(db.dispose);
+          addTearDown(db.close);
           db.execute('CREATE TABLE fixture (id INTEGER)');
           await File('$path.kek').writeAsString('fixture kek');
           expect(await _entries(source), ['host.sqlite', 'host.sqlite.kek']);

@@ -26,6 +26,8 @@ import '../sticky/sticky_chat_banner.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
+import '../agent/agent_run_controller.dart';
+import '../agent/agent_run_timeline.dart';
 import 'image_generation_workbench.dart';
 import 'chat_image_preview.dart';
 import 'chat_mood_strip.dart';
@@ -696,9 +698,18 @@ class ChatPane extends StatefulWidget {
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
     this.plugins,
+    this.agentRun,
+    this.agentModeEnabled,
   });
   final ShellViewModel model;
   final PluginController? plugins;
+
+  /// Complete-Agent run projection. Null keeps the existing chat byte-stable.
+  /// [agentModeEnabled] must already prove that the conversation is the owner's
+  /// canonical private AI chat and that L0/L1 allow it; group chats are blocked
+  /// again here as a final UI boundary.
+  final AgentRunController? agentRun;
+  final bool Function(String conversationId)? agentModeEnabled;
   final VoidCallback? onBack;
   final int openRevision;
 
@@ -1577,6 +1588,11 @@ class _ChatPaneState extends State<ChatPane> {
     final isGroup = model.conversations.any(
       (item) => item.id == conversationId && item.kind == 'group',
     );
+    final agentRun = widget.agentRun;
+    final showAgentRun =
+        agentRun != null &&
+        !isGroup &&
+        widget.agentModeEnabled?.call(conversationId) == true;
     final stickyBinding = isGroup
         ? null
         : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
@@ -1799,6 +1815,7 @@ class _ChatPaneState extends State<ChatPane> {
             revision: _stickyBannerRevision + widget.openRevision,
             visible: widget.visible,
           ),
+        if (showAgentRun) AgentRunTimeline(controller: agentRun),
         if (showVoice && model.assistantVoiceNotice != null)
           Padding(
             key: const Key('assistant-voice-notice'),

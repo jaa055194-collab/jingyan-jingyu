@@ -2,6 +2,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
+import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -29,6 +30,7 @@ import '../models/stateless_owner_chat.dart';
 import '../models/usage_meter.dart';
 import '../social/group_ai_policy.dart';
 import 'composition_inputs.dart';
+import 'agent_modules.dart';
 
 typedef BrainInputs = ({
   StoragePorts storage,
@@ -45,6 +47,8 @@ typedef BrainInputs = ({
   OwnerSemanticMemory? semanticMemory,
   StickyNoteObserver stickyObserver,
   MessageEventPublisher? publisher,
+  AgentBroker? agentBroker,
+  AgentPlainReplyFallbackSlot? agentFallback,
 });
 
 typedef BrainComposition = ({
@@ -108,7 +112,9 @@ BrainComposition composeBrain(BrainInputs inputs) {
     replyDecision: replyDecision,
     chat: inputs.statelessChat,
     publisher: inputs.publisher,
+    agentBroker: inputs.agentBroker,
   );
+  inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
   final s1Dispatch = OwnerS1Dispatch((
     resolve: admission.resolve,
     budget: budgetGate.inspect,

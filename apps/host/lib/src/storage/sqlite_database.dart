@@ -64,7 +64,7 @@ class SqliteDatabase implements Database {
       }
       return SqliteDatabase._(raw, observer);
     } catch (_) {
-      raw.dispose();
+      raw.close();
       rethrow;
     }
   }
@@ -130,7 +130,7 @@ class SqliteDatabase implements Database {
     }
     if (_close != null) return _close!;
     _closing = true;
-    return _close = _tail.then((_) => _db.dispose());
+    return _close = _tail.then((_) => _db.close());
   }
 
   @override
@@ -184,7 +184,7 @@ List<Map<String, Object?>> _query(
       for (final row in statement.select(args)) Map<String, Object?>.from(row),
     ];
   } finally {
-    statement.dispose();
+    statement.close();
   }
 }
 
@@ -194,7 +194,7 @@ int _execute(sqlite.Database db, String sql, List<Object?> args) {
     statement.execute(args);
     return db.updatedRows;
   } finally {
-    statement.dispose();
+    statement.close();
   }
 }
 

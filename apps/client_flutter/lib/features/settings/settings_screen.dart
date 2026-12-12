@@ -31,6 +31,8 @@ import '../lifecycle/backup_quota_screen.dart';
 import '../plugins/plugin_center_screen.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
+import '../agent/agent_api_client.dart';
+import '../agent/agent_switch_center_screen.dart';
 import '../profile/profile_avatar.dart';
 import '../voice/voice_workbench_launcher.dart';
 import 'connection_security_notice.dart';
@@ -584,6 +586,28 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _openAgentSwitchCenter(BuildContext context) {
+    final runtime = model is ClientRuntime ? model as ClientRuntime : null;
+    final connection = runtime?.connection;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AgentSwitchCenterScreen(
+          api: connection == null ? null : AgentApiClient(connection),
+          profiles: [
+            for (final ai in model.ownAiAccounts)
+              if (!ai.disabled &&
+                  model.ownAiDirectState(ai.accountId).profileId?.isNotEmpty ==
+                      true)
+                AgentAiOption(
+                  id: model.ownAiDirectState(ai.accountId).profileId!,
+                  label: ai.displayName,
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -847,7 +871,7 @@ class SettingsScreen extends StatelessWidget {
                     builder: (context, _) {
                       final controller = plugins!;
                       final error = controller.agentSettingsError;
-                      return SwitchListTile(
+                      final tile = SwitchListTile(
                         key: const Key('settings-agent-capability'),
                         title: const Text('Agent 能力'),
                         subtitle: Text(
@@ -859,6 +883,28 @@ class SettingsScreen extends StatelessWidget {
                                 unawaited(controller.setAgentEnabled(value));
                               }
                             : null,
+                      );
+                      if (!controller.agentEnabled) return tile;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          tile,
+                          ListTile(
+                            key: const Key('open-agent-switch-center'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: JySpace.lg,
+                            ),
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            leading: const JyIconTile(
+                              icon: Icons.admin_panel_settings_outlined,
+                            ),
+                            title: const Text('Agent 开关中心'),
+                            subtitle: const Text('按 AI 管理场景、能力、工具授权、预算与审计'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _openAgentSwitchCenter(context),
+                          ),
+                        ],
                       );
                     },
                   ),

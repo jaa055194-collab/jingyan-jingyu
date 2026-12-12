@@ -107,6 +107,49 @@ class HostConnection {
     cancellation: cancellation,
   );
 
+  /// Opens one authenticated server-sent-event stream without redirect or
+  /// authentication replay. Closing the returned stream only unsubscribes the
+  /// client; it never issues a run/tool cancellation.
+  Future<Stream<String>> openTextEventStream(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    final attemptedToken = _token;
+    final request = await client
+        .openUrl('GET', route(path, query))
+        .timeout(const Duration(seconds: 15));
+    request
+      ..followRedirects = false
+      ..headers.set(HttpHeaders.authorizationHeader, 'Bearer $attemptedToken')
+      ..headers.set(HttpHeaders.acceptHeader, 'text/event-stream')
+      ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache')
+      ..headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    final response = await request.close().timeout(const Duration(seconds: 15));
+    final mediaType = response.headers.contentType?.mimeType.toLowerCase();
+    if (response.statusCode != HttpStatus.ok ||
+        mediaType != 'text/event-stream') {
+      try {
+        await response.drain<void>();
+      } on Object {
+        // Only the status/media type crosses this boundary; upstream text does
+        // not become an Agent UI error or log entry.
+      }
+      final code = switch (response.statusCode) {
+        400 => FailureCode.invalidArgument,
+        401 => FailureCode.unauthenticated,
+        403 => FailureCode.forbidden,
+        404 => FailureCode.notFound,
+        409 => FailureCode.conflict,
+        429 => FailureCode.rateLimited,
+        _ => FailureCode.unavailable,
+      };
+      throw HostRequestException(
+        Failure(code, 'Agent 事件流不可用 (${response.statusCode})'),
+      );
+    }
+    return response.transform(utf8.decoder);
+  }
+
   /// One authenticated GET whose raw response body is handed to the caller.
   ///
   /// The in-app updater streams this body straight to disk, so it must not be

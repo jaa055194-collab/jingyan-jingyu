@@ -250,6 +250,7 @@ void main() {
         'moments',
         'world',
         'models',
+        'agent',
         'voice',
         'voice_sessions',
         'social_level',
