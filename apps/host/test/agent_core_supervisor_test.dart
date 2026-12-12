@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide Err, Ok, Result, SqliteDatabase;
+    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
@@ -54,23 +54,26 @@ void main() {
     ),
   );
 
-  AgentCoreSupervisor supervisor(_ScriptedProvider provider) =>
-      AgentCoreSupervisor(
-        workspaceRoot: directory,
-        resolveModel: (run) async => AgentModelConnection(
-          model: const Model(
-            id: 'fake-model',
-            api: 'openai-completions',
-            provider: 'fake',
-            baseUrl: 'https://models.example/v1',
-            contextWindow: 32768,
-            maxTokens: 1024,
-          ),
-          stream: provider.call,
-          keyResolver: const HostKeyResolver(envRead: _noEnvironment),
-        ),
-        audit: audit,
-      );
+  AgentCoreSupervisor supervisor(
+    _ScriptedProvider provider, {
+    AgentRunToolFactory? toolFactory,
+  }) => AgentCoreSupervisor(
+    workspaceRoot: directory,
+    resolveModel: (run) async => AgentModelConnection(
+      model: const Model(
+        id: 'fake-model',
+        api: 'openai-completions',
+        provider: 'fake',
+        baseUrl: 'https://models.example/v1',
+        contextWindow: 32768,
+        maxTokens: 1024,
+      ),
+      stream: provider.call,
+      keyResolver: const HostKeyResolver(envRead: _noEnvironment),
+    ),
+    toolFactory: toolFactory,
+    audit: audit,
+  );
 
   test(
     'fake provider drives two approved tool steps and a final answer',
@@ -189,9 +192,311 @@ void main() {
       expect(running, isEmpty);
     },
   );
+
+  test('app tools are not created or exposed while the capability is off', () async {
+    final spy = _AppToolSpy(['app_search']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-app', 'app_search', const {'query': 'osmanthus'}),
+      _Step.text('no app tools'),
+    ]);
+    var approvals = 0;
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-app-off', (prompt) async {
+        approvals++;
+        return AgentApprovalDecision.once;
+      }),
+    );
+    final outcome = await session.run();
+    expect(spy.factoryCalls, 0);
+    expect(spy.executions, isEmpty);
+    expect(approvals, 0);
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'no app tools');
+    expect(
+      provider.exposedTools.every(
+        (names) => !names.any((name) => name.startsWith('app_')),
+      ),
+      isTrue,
+    );
+    expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+    final result = events.lastWhere((event) => event.$1 == 'tool_result');
+    expect(result.$2['isError'], isTrue);
+  });
+
+  test(
+    'app tool is exposed and executed after a read-tier approval',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.appRead: true},
+      );
+      final spy = _AppToolSpy(['app_search']);
+      final provider = _ScriptedProvider([
+        _Step.app('call-app', 'app_search', const {'query': 'osmanthus'}),
+        _Step.text('done'),
+      ]);
+      final prompts = <AgentApprovalPrompt>[];
+      final session = await supervisor(provider, toolFactory: spy.build).create(
+        launch('run-app-on', (prompt) async {
+          prompts.add(prompt);
+          return AgentApprovalDecision.once;
+        }),
+      );
+      final outcome = await session.run();
+      expect(spy.factoryCalls, 1);
+      expect(spy.executions, [
+        {'query': 'osmanthus'},
+      ]);
+      expect(prompts.single.toolName, 'app_search');
+      expect(prompts.single.tier, 'read');
+      expect(provider.exposedTools.first, contains('app_search'));
+      expect(outcome.status, AgentRunStatus.completed);
+      expect(outcome.answer, 'done');
+      final result = events.lastWhere((event) => event.$1 == 'tool_result');
+      expect(result.$2['isError'], isFalse);
+    },
+  );
+
+  test('denied app tool call never executes', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.appRead: true},
+    );
+    final spy = _AppToolSpy(['app_search']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-app', 'app_search', const {'query': 'osmanthus'}),
+      _Step.text('after denial'),
+    ]);
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-app-deny', (prompt) async => AgentApprovalDecision.deny),
+    );
+    final outcome = await session.run();
+    expect(spy.executions, isEmpty);
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'after denial');
+    expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+    final result = events.lastWhere((event) => event.$1 == 'tool_result');
+    expect(result.$2['isError'], isTrue);
+  });
+
+  test(
+    'app capability revoked during approval blocks execution and fails the run',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.appRead: true},
+      );
+      final spy = _AppToolSpy(['app_search']);
+      final provider = _ScriptedProvider([
+        _Step.app('call-app', 'app_search', const {'query': 'osmanthus'}),
+        _Step.text('unreachable'),
+      ]);
+      final session = await supervisor(provider, toolFactory: spy.build).create(
+        launch('run-app-revoke', (prompt) async {
+          policy = policy.copyWith(
+            capabilities: const {AgentCapability.appRead: false},
+          );
+          return AgentApprovalDecision.once;
+        }),
+      );
+      final outcome = await session.run();
+      expect(spy.executions, isEmpty);
+      expect(outcome.status, AgentRunStatus.failed);
+      expect(outcome.errorCode, 'policy_revoked');
+      expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+    },
+  );
+
+  test('tools outside the P2a read-only set are never exposed', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.appRead: true},
+    );
+    final spy = _AppToolSpy(['app_search', 'app_write', 'mcp__server__call']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-write', 'app_write', const {'text': 'x'}),
+      _Step.app('call-mcp', 'mcp__server__call', const {}),
+      _Step.text('unknown tools refused'),
+    ]);
+    var approvals = 0;
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-app-unknown', (prompt) async {
+        approvals++;
+        return AgentApprovalDecision.once;
+      }),
+    );
+    final outcome = await session.run();
+    expect(approvals, 0);
+    expect(spy.executions, isEmpty);
+    expect(
+      provider.exposedTools.first.where(
+        (name) => name.startsWith('app_') || name.startsWith('mcp'),
+      ),
+      ['app_search'],
+    );
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'unknown tools refused');
+  });
+
+  test('tool-call budget stops the second app tool call', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.appRead: true},
+      budgets: const AgentBudgets(
+        maxSteps: 8,
+        maxToolCalls: 1,
+        maxTokens: 32768,
+        maxCostMicros: 1000000,
+        maxDurationSeconds: 600,
+        dailyTokens: 100000,
+        dailyCostMicros: 5000000,
+        toolCountCap: 16,
+      ),
+    );
+    final spy = _AppToolSpy(['app_search']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-app-1', 'app_search', const {'query': 'one'}),
+      _Step.app('call-app-2', 'app_search', const {'query': 'two'}),
+      _Step.text('unreachable'),
+    ]);
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-app-budget', (prompt) async => AgentApprovalDecision.once),
+    );
+    final outcome = await session.run();
+    expect(spy.executions, hasLength(1));
+    expect(outcome.status, AgentRunStatus.failed);
+    expect(outcome.errorCode, 'budget_exhausted');
+  });
+
+  test('app capability alone does not expose the memory tool', () async {
+    policy = policy.copyWith(
+      capabilities: const {
+        AgentCapability.appRead: true,
+        AgentCapability.memoryRead: false,
+      },
+    );
+    final spy = _AppToolSpy(['app_search', 'app_memory_read']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-memory', 'app_memory_read', const {'query': 'osmanthus'}),
+      _Step.text('memory is off'),
+    ]);
+    var approvals = 0;
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-memory-off', (prompt) async {
+        approvals++;
+        return AgentApprovalDecision.once;
+      }),
+    );
+    final outcome = await session.run();
+    expect(approvals, 0);
+    expect(spy.executions, isEmpty);
+    expect(
+      provider.exposedTools.first.where((name) => name.startsWith('app_')),
+      ['app_search'],
+    );
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'memory is off');
+  });
+
+  test('memory capability alone exposes only the memory tool', () async {
+    policy = policy.copyWith(
+      capabilities: const {
+        AgentCapability.appRead: false,
+        AgentCapability.memoryRead: true,
+      },
+    );
+    final spy = _AppToolSpy(['app_search', 'app_memory_read']);
+    final provider = _ScriptedProvider([
+      _Step.app('call-search', 'app_search', const {'query': 'osmanthus'}),
+      _Step.app('call-memory', 'app_memory_read', const {'query': 'osmanthus'}),
+      _Step.text('memory only'),
+    ]);
+    final prompts = <AgentApprovalPrompt>[];
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-memory-on', (prompt) async {
+        prompts.add(prompt);
+        return AgentApprovalDecision.once;
+      }),
+    );
+    final outcome = await session.run();
+    expect(
+      provider.exposedTools.first.where((name) => name.startsWith('app_')),
+      ['app_memory_read'],
+    );
+    expect(spy.executions, [
+      {'query': 'osmanthus'},
+    ]);
+    expect(prompts.single.toolName, 'app_memory_read');
+    expect(prompts.single.tier, 'read');
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'memory only');
+  });
+
+  test('tool count cap bounds the exposed app tools', () async {
+    policy = policy.copyWith(
+      capabilities: const {
+        AgentCapability.appRead: true,
+        AgentCapability.shell: false,
+      },
+      budgets: const AgentBudgets(
+        maxSteps: 8,
+        maxToolCalls: 8,
+        maxTokens: 32768,
+        maxCostMicros: 1000000,
+        maxDurationSeconds: 600,
+        dailyTokens: 100000,
+        dailyCostMicros: 5000000,
+        toolCountCap: 2,
+      ),
+    );
+    final spy = _AppToolSpy([
+      'app_search',
+      'app_favorites',
+      'app_schedule',
+      'app_moments',
+      'app_memory_read',
+      'app_persona_read',
+    ]);
+    final provider = _ScriptedProvider([
+      _Step.app('call-app', 'app_search', const {'query': 'osmanthus'}),
+      _Step.text('capped'),
+    ]);
+    var approvals = 0;
+    final session = await supervisor(provider, toolFactory: spy.build).create(
+      launch('run-app-cap', (prompt) async {
+        approvals++;
+        return AgentApprovalDecision.once;
+      }),
+    );
+    final outcome = await session.run();
+    expect(provider.exposedTools.first, ['app_favorites', 'app_moments']);
+    expect(approvals, 0);
+    expect(spy.executions, isEmpty);
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'capped');
+  });
 }
 
 String? _noEnvironment(String name) => null;
+
+final class _AppToolSpy {
+  _AppToolSpy(this.names);
+  final List<String> names;
+  final List<Map<String, dynamic>> executions = [];
+  int factoryCalls = 0;
+
+  List<AgentTool> build(AgentRunLaunch launch) {
+    factoryCalls++;
+    return [
+      for (final name in names)
+        AgentTool(
+          name: name,
+          description: 'test app tool $name',
+          parameters: const <String, dynamic>{},
+          tier: ApprovalTier.read,
+          execute: (arguments, cancelToken, onUpdate) async {
+            executions.add(arguments);
+            return ToolExecutionResult.text('{"ok":true}');
+          },
+        ),
+    ];
+  }
+}
 
 final class _Step {
   _Step.tool(String id, String command)
@@ -201,6 +506,10 @@ final class _Step {
         name: 'bash',
         arguments: {'command': command},
       ),
+      text = null;
+  _Step.app(String id, String name, Map<String, dynamic> arguments)
+    : id = id,
+      toolCall = ToolCall(id: id, name: name, arguments: arguments),
       text = null;
   _Step.text(this.text) : id = null, toolCall = null;
 
@@ -212,6 +521,7 @@ final class _Step {
 final class _ScriptedProvider {
   _ScriptedProvider(this.steps);
   final List<_Step> steps;
+  final List<List<String>> exposedTools = [];
   int calls = 0;
 
   AssistantMessageEventStream call(
@@ -220,6 +530,9 @@ final class _ScriptedProvider {
     CancelToken? cancelToken,
   }) {
     final step = steps[calls++];
+    exposedTools.add([
+      for (final tool in context.tools ?? const <Tool>[]) tool.name,
+    ]);
     final stream = AssistantMessageEventStream();
     const usage = Usage(
       input: 2,

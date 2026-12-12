@@ -212,6 +212,11 @@ List<HostModule> defaultModules(
     publisher: eventPublisher,
     workerExecutable: config.modelWorkerExecutable,
     workerPath: config.modelWorkerPath,
+    search: conversation.search,
+    favorites: conversation.favorites,
+    scheduled: conversation.scheduled,
+    moments: conversation.moments,
+    membership: conversation.membership,
   ));
   final companion = composeCompanion((
     storage: platform.storage,

@@ -591,7 +591,8 @@ INSERT INTO agent_approvals(
       response = AgentApprovalDecision.once;
       storedDecision = 'once';
     } else if (allowed && decision == AgentApprovalResponse.always) {
-      if (pending.prompt.tier == 'read') {
+      if (pending.prompt.tier == 'read' &&
+          AgentPolicy.canAlwaysAllow(pending.prompt.toolName)) {
         final updated = await _policyStore.write(
           ownerId: ownerId,
           ai: AiId.parse(active.source.grant.aiProfileId),

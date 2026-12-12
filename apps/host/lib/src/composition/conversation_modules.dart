@@ -69,6 +69,10 @@ typedef ConversationComposition = ({
   ImageGenerationFriendConversationResolver imageFriendConversation,
   GeneratedImageDeliveryHandler imageDelivery,
   GeneratedImageDeliveryService imageDeliveryService,
+  // P2a: the same domain instances are reused by the agent app tools.
+  MessageSearchService search,
+  FavoritesService favorites,
+  ScheduledMessageService scheduled,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -334,5 +338,8 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     imageDelivery: imageDelivery.deliver,
     moments: moments,
     imageDeliveryService: imageDelivery,
+    search: messageSearch,
+    favorites: favorites,
+    scheduled: scheduledMessages,
   );
 }

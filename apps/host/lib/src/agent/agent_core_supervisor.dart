@@ -27,21 +27,41 @@ typedef AgentModelResolver =
 typedef AgentStreamBudgetWrapper =
     StreamFunction Function(AgentRunLaunch launch, StreamFunction inner);
 
+/// Builds the host application tools for one run. Identity always comes from
+/// the [AgentRunLaunch]; the factory never receives model-supplied identity.
+typedef AgentRunToolFactory = List<AgentTool> Function(AgentRunLaunch launch);
+
+/// The complete P2a application read-only surface. A tool whose name is not in
+/// this set is never created, exposed or executed by the supervisor.
+/// `app_memory_read` is gated by the independent memory-read capability; the
+/// other five names are gated by the app-read capability.
+const agentAppToolNames = <String>{
+  'app_search',
+  'app_favorites',
+  'app_schedule',
+  'app_moments',
+  'app_memory_read',
+  'app_persona_read',
+};
+
 /// Creates one isolated in-process harness stack per broker run.
 final class AgentCoreSupervisor {
   AgentCoreSupervisor({
     required Directory workspaceRoot,
     required AgentModelResolver resolveModel,
     AgentStreamBudgetWrapper? wrapStream,
+    AgentRunToolFactory? toolFactory,
     AuditLog? audit,
   }) : _workspaceRoot = workspaceRoot,
        _resolveModel = resolveModel,
        _wrapStream = wrapStream,
+       _toolFactory = toolFactory,
        _audit = audit;
 
   final Directory _workspaceRoot;
   final AgentModelResolver _resolveModel;
   final AgentStreamBudgetWrapper? _wrapStream;
+  final AgentRunToolFactory? _toolFactory;
   final AuditLog? _audit;
 
   Future<AgentRunSession> create(AgentRunLaunch launch) async {
@@ -122,7 +142,7 @@ final class AgentCoreSupervisor {
         emptyHiccupMaxBackoff: Duration.zero,
       ),
       streamFunction: stream,
-      additionalTools: const <AgentTool>[],
+      additionalTools: _appTools(launch, policy),
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
     final allowedIds = _allowedToolIds(policy);
@@ -215,6 +235,33 @@ final class AgentCoreSupervisor {
     if (policy.capabilityEnabled(AgentCapability.shell)) 'bash',
   };
 
+  /// The per-run application tools, created only while their own capability is
+  /// enabled (app-read for the app tools, memory-read for `app_memory_read`),
+  /// limited to the P2a read-only names and to the remaining tool-count budget
+  /// after the harness built-ins.
+  List<AgentTool> _appTools(AgentRunLaunch launch, AgentPolicy policy) {
+    final factory = _toolFactory;
+    if (factory == null ||
+        (!policy.capabilityEnabled(AgentCapability.appRead) &&
+            !policy.capabilityEnabled(AgentCapability.memoryRead))) {
+      return const <AgentTool>[];
+    }
+    final built = <String, AgentTool>{};
+    for (final tool in factory(launch)) {
+      if (agentAppToolNames.contains(tool.name) &&
+          _toolEnabled(policy, tool.name)) {
+        built[tool.name] = tool;
+      }
+    }
+    final remaining =
+        policy.budgets.toolCountCap - _allowedToolIds(policy).length;
+    final names = built.keys.toList()..sort();
+    return [
+      for (final name in names.take(remaining < 0 ? 0 : remaining))
+        built[name]!,
+    ];
+  }
+
   void _applyAvailability(
     WiredAgentStack stack,
     Set<String> allowed,
@@ -271,6 +318,10 @@ final class AgentCoreSupervisor {
         policy.capabilityEnabled(AgentCapability.memoryRead) ||
             policy.capabilityEnabled(AgentCapability.memoryWrite),
       'mcp' => policy.capabilityEnabled(AgentCapability.externalMcp),
+      'app_memory_read' =>
+        policy.capabilityEnabled(AgentCapability.memoryRead),
+      _ when agentAppToolNames.contains(id) =>
+        policy.capabilityEnabled(AgentCapability.appRead),
       _ => false,
     };
   }

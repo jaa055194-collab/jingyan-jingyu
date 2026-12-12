@@ -349,6 +349,72 @@ void main() {
       [3],
     );
   });
+
+  test(
+    'read-tier custom tool always answer stays run-scoped and never throws',
+    () async {
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          final decision = await hooks.requestApproval(
+            const AgentApprovalPrompt(
+              callId: 'call-app',
+              toolName: 'app_search',
+              tier: 'read',
+              argumentsSummary: '{"query":"osmanthus"}',
+            ),
+          );
+          return AgentRunOutcome.completed(decision.name);
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      final approval = await _waitApproval(database);
+      final response = await service.answerApproval(
+        id: approval['run_id'] as String,
+        approvalId: approval['id'] as String,
+        ownerId: 'owner',
+        decision: AgentApprovalResponse.always,
+      );
+      expect(response.isOk, isTrue);
+      await running;
+      final saved = await database.query('SELECT * FROM agent_approvals');
+      expect(saved.single['status'], 'allowed');
+      expect(saved.single['decision'], 'session-allow');
+      expect(policies.policy.grantFor('app_search'), AgentToolGrant.ask);
+      expect(policies.policy.revision, 0);
+    },
+  );
+
+  test(
+    'read-tier built-in always answer is still persisted as a durable grant',
+    () async {
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          final decision = await hooks.requestApproval(
+            const AgentApprovalPrompt(
+              callId: 'call-read',
+              toolName: 'read',
+              tier: 'read',
+              argumentsSummary: '{"path":"notes.txt"}',
+            ),
+          );
+          return AgentRunOutcome.completed(decision.name);
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      final approval = await _waitApproval(database);
+      final response = await service.answerApproval(
+        id: approval['run_id'] as String,
+        approvalId: approval['id'] as String,
+        ownerId: 'owner',
+        decision: AgentApprovalResponse.always,
+      );
+      expect(response.isOk, isTrue);
+      await running;
+      final saved = await database.query('SELECT * FROM agent_approvals');
+      expect(saved.single['decision'], 'always');
+      expect(policies.policy.grantFor('read'), AgentToolGrant.always);
+    },
+  );
 }
 
 Future<Map<String, Object?>> _waitApproval(SqliteDatabase database) async {

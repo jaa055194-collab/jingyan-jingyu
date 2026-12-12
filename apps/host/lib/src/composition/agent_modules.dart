@@ -10,8 +10,16 @@ import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
 import '../agent/agent_policy_store.dart';
+import '../ai/memory/memory_store.dart';
+import '../ai/memory/owner_memory_authorization.dart';
+import '../messages/favorites.dart';
+import '../messages/messages_module.dart';
+import '../messages/scheduled.dart';
+import '../messages/search.dart';
 import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
+import '../moments/moments_service.dart';
+import 'agent_app_tools.dart';
 import 'composition_inputs.dart';
 
 typedef AgentInputs = ({
@@ -23,6 +31,12 @@ typedef AgentInputs = ({
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
+  // P2a application read-only tools reuse the conversation domain instances.
+  MessageSearchService search,
+  FavoritesService favorites,
+  ScheduledMessageService scheduled,
+  MomentService moments,
+  HistoryMembershipCheck membership,
 });
 
 typedef AgentComposition = ({
@@ -84,6 +98,26 @@ AgentComposition composeAgent(AgentInputs inputs) {
       runId: launch.id,
       startedAt: launch.startedAt,
     ).streamFunction,
+    // P2a: the supervisor creates the app tools only while app-read is enabled
+    // and the memory tool only while memory-read is enabled, and rechecks the
+    // same capability before every call.
+    toolFactory: agentAppToolFactory((
+      database: inputs.storage.database,
+      cipher: inputs.storage.cipher,
+      clock: inputs.clock,
+      messages: inputs.messages,
+      search: inputs.search,
+      favorites: inputs.favorites,
+      scheduled: inputs.scheduled,
+      moments: inputs.moments,
+      membership: inputs.membership,
+      memory: MemoryStore(
+        database: inputs.storage.database,
+        cipher: inputs.storage.cipher,
+        clock: inputs.clock,
+        authorizer: const OwnerPrivateMemoryAuthorization(),
+      ),
+    )),
     audit: inputs.storage.auditLog,
   );
   final broker = AgentBroker(

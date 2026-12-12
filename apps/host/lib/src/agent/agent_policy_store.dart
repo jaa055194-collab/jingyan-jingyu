@@ -306,6 +306,11 @@ final class AgentPolicy {
 
   static bool _alwaysAllowable(String toolName) =>
       const {'read', 'ls'}.contains(toolName);
+
+  /// Whether a durable `always` grant may be persisted for [toolName]. Tools
+  /// outside this set stay run-scoped: a one-time confirmation must never turn
+  /// into a permanent authorization for a custom tool.
+  static bool canAlwaysAllow(String toolName) => _alwaysAllowable(toolName);
 }
 
 abstract interface class AgentPolicyStore {

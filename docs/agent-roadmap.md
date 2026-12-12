@@ -136,3 +136,34 @@ PocketFlow 仅在以后确有多分支图编排需求时，作为 Windows/Linux 
 | A5 客户端测试 | 原重复 finder 已改为 scoped；相关定向 55/55 通过 | 仍需 CI 错峰跑全量客户端套件 |
 | A8 Android JVM CI | 已接入 `android-jvm`；夜间加入通知 S1；HTTP 冒烟改为手工、secret-gated workflow | 本地 JVM 42 项 0 failure/1 skipped，workflow 合同校验通过；夜间设备与 HTTP workflow 需 CI/真实宿主运行验证 |
 | A9 装配冻结清单 | 仍存在 | 当前测试绿不代表机制已改；另做生成化或显式 golden 流程 |
+
+## 10. P2a 应用内只读工具（2026-12-12）
+
+### 10.1 交付范围
+
+完整 Agent 在 P1 控制面之上新增六个**应用内只读**工具，全部 `ApprovalTier.read`。能力开关各自独立（默认关闭）：五个应用工具由 `capabilities.appRead` 控制，`app_memory_read` **仅**由 `capabilities.memoryRead` 控制，与 `appRead` 无关。
+
+| 工具 | 能力开关 | 身份来源（仅 launch，不接受模型身份） | 领域服务 | 模型参数 |
+|---|---|---|---|---|
+| `app_search` | `appRead` | `aiAccountId` + 会话成员/历史边界 | `MessageSearchService` | `query`（必填）、`limit` |
+| `app_favorites` | `appRead` | `ownerId` + 实时可见性 | `FavoritesService` | `query`、`limit` |
+| `app_schedule` | `appRead` | owner sender + 当前会话 | `ScheduledMessageService.readOwn` | `scheduledId` |
+| `app_moments` | `appRead` | `aiAccountId` viewer | `MomentService.feed` / `listComments` | `afterSeq`、`limit`、`topic`、`momentId` |
+| `app_memory_read` | `memoryRead` | `MemoryContext(isModelActor: true)` | `MemoryStore` + `OwnerPrivateMemoryAuthorization` | `query`、`limit` |
+| `app_persona_read` | `appRead` | `SqlitePersonaService.forOwner(owner, actor=aiAccount).current(ai)` | `SqlitePersonaService` | 无 |
+
+### 10.2 行为语义
+
+- `AgentCoreSupervisor` 增加可选 per-run `AgentRunToolFactory`，结果作为 `additionalTools` 传入 harness；`appRead` 或 `memoryRead` 任一开启时才调用工厂，且只保留上述六个名字并按各自能力过滤（`app_write`、`mcp__*` 等一律不创建、不暴露、不执行）。`appRead=true, memoryRead=false` 时不暴露记忆工具；`appRead=false, memoryRead=true` 时只暴露记忆工具。
+- 每次 `beforeToolCall` 用新鲜策略复查同一能力；运行中关闭 `appRead` 时该次调用不执行，运行以 `policy_revoked` 失败。
+- 默认授权姿态保持 `ask`；read tier 的自定义工具回答 `always` 不再抛异常，而是降级为本次运行内的 `session-allow`，**不写入持久 `always` 授权**（`AgentPolicy.canAlwaysAllow` 仍只允许 `read`/`ls`）。
+- 工具只接受上表参数；schema 的 `properties` 与执行期白名单一致，任何其它键（含 owner/AI/actor/conversation 身份键）直接拒绝，不进入领域调用。
+- 结果有界：`limit` 1–20（搜索/收藏/动态/记忆），定时消息沿用领域自身的 50 条上限，人格卡每层最多 16 个字段、值截断 300 码点并标记 `truncated`。
+- 闪照消息不进入 `app_search`/`app_favorites`（收藏按实时源消息 kind 复查，读不到源即跳过）；消息命中只回传 `text` 字段，收藏的消息引用只回传源正文 `text`；不返回附件字节、凭证或存储/失败内部细节，异常统一为固定文案的 `AgentAppToolException`。
+- `maxToolCalls` 与 `toolCountCap` 对应用工具同样生效；cap 先满足 harness 内置工具，再按名字序分配应用工具名额。
+
+### 10.3 验证与边界
+
+- 证据：`apps/host/test/agent_app_tools_test.dart`（工具身份/参数/有界/闪照/失败脱敏 + 真实 supervisor 集成）、`agent_core_supervisor_test.dart`（能力开关、记忆独立开关、审批/拒绝、撤权、未知工具、预算、数量上限）、`agent_broker_test.dart`（自定义 read 工具 `always` 不抛、内置 read 仍持久化）。
+- 未覆盖：真实 provider/真实设备验收；`composeAgent` 的接线由类型检查与默认装配测试覆盖，尚无“默认装配 → 真实模型 → 应用工具”的端到端执行证据。
+- P2b 及以后仍不做：外部 MCP、任何写工具、群聊/主动联系/语音场景、自定义工具的持久 `always` 授权、并行子代理。
