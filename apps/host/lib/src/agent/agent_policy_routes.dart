@@ -49,7 +49,9 @@ void mountAgentPolicyRoutes(
     }
     return HostResponse.fromResult(
       await store.read(ownerId: request.principal!.accountId, ai: ai),
-      (policy) => policy.toJson(),
+      // The v1 response shape is closed for the shipped Android switch centre;
+      // additive P2 capability keys stay inside the encrypted payload.
+      (policy) => policy.toWireJson(),
     );
   });
 
@@ -89,7 +91,7 @@ void mountAgentPolicyRoutes(
         expectedRevision: expected,
         policy: policy,
       ),
-      (saved) => saved.toJson(),
+      (saved) => saved.toWireJson(),
     );
   });
 }
