@@ -76,11 +76,10 @@ void main() {
   );
 
   test(
-    'fake provider drives two approved tool steps and a final answer',
+    'redirection is blocked before approval and never writes a file',
     () async {
       final provider = _ScriptedProvider([
         _Step.tool('call-1', 'echo first>first.txt'),
-        _Step.tool('call-2', 'echo second>second.txt'),
         _Step.text('finished'),
       ]);
       final approvals = <String>[];
@@ -93,26 +92,22 @@ void main() {
       final outcome = await session.run();
       expect(outcome.status, AgentRunStatus.completed);
       expect(outcome.answer, 'finished');
-      expect(provider.calls, 3);
-      expect(approvals, ['call-1:bash', 'call-2:bash']);
+      expect(provider.calls, 2);
+      // The C3 shell guard blocks the call before the approval prompt runs, so
+      // an approved-but-dangerous command can never execute.
+      expect(approvals, isEmpty);
       expect(
-        await File('${directory.path}/run-allow/first.txt').readAsString(),
-        'first${Platform.lineTerminator}',
-      );
-      expect(
-        await File('${directory.path}/run-allow/second.txt').readAsString(),
-        'second${Platform.lineTerminator}',
+        await File('${directory.path}/run-allow/first.txt').exists(),
+        isFalse,
       );
       expect(
         events.map((event) => event.$1),
-        containsAll([
-          'tool_requested',
-          'tool_running',
-          'tool_result',
-          'text_delta',
-        ]),
+        containsAll(['tool_requested', 'tool_result', 'text_delta']),
       );
-      expect(events.where((event) => event.$1 == 'tool_running'), hasLength(2));
+      expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+      final result = events.lastWhere((event) => event.$1 == 'tool_result');
+      expect(result.$2['isError'], isTrue);
+      expect(result.$2['resultSummary'], contains('blocked'));
       expect(
         await Directory(
           '${directory.path}/run-allow/.ephemeral-session',
@@ -126,21 +121,21 @@ void main() {
     'denied tool returns an error result to the model without execution',
     () async {
       final provider = _ScriptedProvider([
-        _Step.tool('call-deny', 'echo denied>denied.txt'),
+        _Step.tool('call-deny', 'echo denied'),
         _Step.text('after denial'),
       ]);
+      var approvals = 0;
       final session = await supervisor(provider).create(
         launch('run-deny', (prompt) async {
+          approvals++;
           return AgentApprovalDecision.deny;
         }),
       );
       final outcome = await session.run();
       expect(outcome.status, AgentRunStatus.completed);
       expect(outcome.answer, 'after denial');
-      expect(
-        await File('${directory.path}/run-deny/denied.txt').exists(),
-        isFalse,
-      );
+      expect(approvals, 1);
+      expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
       expect(provider.calls, 2);
       final result = events.lastWhere((event) => event.$1 == 'tool_result');
       expect(result.$2['isError'], isTrue);
@@ -149,7 +144,7 @@ void main() {
 
   test('approval timeout denial never executes the delayed tool', () async {
     final provider = _ScriptedProvider([
-      _Step.tool('call-timeout', 'echo timeout>timeout.txt'),
+      _Step.tool('call-timeout', 'echo timeout'),
       _Step.text('after timeout'),
     ]);
     var expired = false;
@@ -163,10 +158,7 @@ void main() {
     final outcome = await session.run();
     expect(expired, isTrue);
     expect(outcome.status, AgentRunStatus.completed);
-    expect(
-      await File('${directory.path}/run-timeout/timeout.txt').exists(),
-      isFalse,
-    );
+    expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
     expect(provider.calls, 2);
   });
 
@@ -238,7 +230,7 @@ void main() {
     'policy revocation after approval is rechecked before execution',
     () async {
       final provider = _ScriptedProvider([
-        _Step.tool('call-revoke', 'echo revoke>revoke.txt'),
+        _Step.tool('call-revoke', 'echo revoke'),
         _Step.text('after revocation'),
       ]);
       final session = await supervisor(provider).create(
@@ -248,14 +240,116 @@ void main() {
         }),
       );
       await session.run();
-      expect(
-        await File('${directory.path}/run-revoke/revoke.txt').exists(),
-        isFalse,
-      );
       final running = events.where((event) => event.$1 == 'tool_running');
       expect(running, isEmpty);
     },
   );
+
+  group('shell guard', () {
+    test(
+      'every redirection, chaining and expansion shape is blocked before approval',
+      () async {
+        final cases = <(String, String, String?)>[
+          ('redirect', 'echo one>guard-redirect.txt', 'guard-redirect.txt'),
+          ('append', 'echo one>>guard-append.txt', 'guard-append.txt'),
+          (
+            'redirect-spaced',
+            'echo one > guard-spaced.txt',
+            'guard-spaced.txt',
+          ),
+          ('input', 'echo input<input.txt', null),
+          ('pipe', 'printf pipe|more', null),
+          ('semicolon', 'echo one; echo two', null),
+          ('and-and', 'echo one&&echo two', null),
+          ('or-or', 'echo one||echo two', null),
+          ('ampersand', 'echo one&', null),
+          ('backtick', 'echo `pwd`', null),
+          ('command-substitution', 'echo \$(pwd)', null),
+          ('brace-expansion', 'echo \${HOME}', null),
+          ('variable', 'echo \$HOME', null),
+          ('newline', 'echo one\necho two', null),
+          ('carriage-return', 'echo one\recho two', null),
+        ];
+        for (final (name, command, file) in cases) {
+          events.clear();
+          var approvals = 0;
+          final runId = 'run-guard-$name';
+          final provider = _ScriptedProvider([
+            _Step.tool('call-$name', command),
+            _Step.text('continued after $name'),
+          ]);
+          final session = await supervisor(provider).create(
+            launch(runId, (prompt) async {
+              approvals++;
+              return AgentApprovalDecision.once;
+            }),
+          );
+          final outcome = await session.run();
+          expect(outcome.status, AgentRunStatus.completed, reason: name);
+          expect(outcome.answer, 'continued after $name', reason: name);
+          expect(provider.calls, 2, reason: name);
+          // Blocked before the approval hook: no prompt and no execution.
+          expect(approvals, 0, reason: '$name reached approval');
+          expect(
+            events.where((event) => event.$1 == 'tool_running'),
+            isEmpty,
+            reason: name,
+          );
+          final result = events.lastWhere(
+            (event) => event.$1 == 'tool_result',
+          );
+          expect(result.$2['isError'], isTrue, reason: name);
+          final summary = result.$2['resultSummary'] as String? ?? '';
+          expect(summary, contains('blocked'), reason: name);
+          // The fixed reason never echoes the untrusted command text back.
+          expect(summary, isNot(contains(command)), reason: name);
+          if (file != null) {
+            expect(
+              await File('${directory.path}/$runId/$file').exists(),
+              isFalse,
+              reason: '$name wrote $file',
+            );
+          }
+        }
+      },
+    );
+
+    test('plain allowlisted commands still require approval and run', () async {
+      final provider = _ScriptedProvider([
+        _Step.tool('call-echo', 'echo hello'),
+        _Step.tool('call-printf', "printf 'a b'"),
+        _Step.tool('call-pwd', 'pwd'),
+        _Step.text('finished'),
+      ]);
+      final approvals = <String>[];
+      final session = await supervisor(provider).create(
+        launch('run-safe', (prompt) async {
+          approvals.add('${prompt.callId}:${prompt.toolName}');
+          return AgentApprovalDecision.once;
+        }),
+      );
+      final outcome = await session.run();
+      expect(outcome.status, AgentRunStatus.completed);
+      expect(outcome.answer, 'finished');
+      expect(provider.calls, 4);
+      expect(approvals, [
+        'call-echo:bash',
+        'call-printf:bash',
+        'call-pwd:bash',
+      ]);
+      final running = events.where((event) => event.$1 == 'tool_running');
+      expect(running, hasLength(3));
+      final summaries = [
+        for (final event in events)
+          if (event.$1 == 'tool_result') event.$2['resultSummary'] as String,
+      ];
+      expect(summaries, hasLength(3));
+      // The guard never fired: these calls went through approval + execution.
+      for (final summary in summaries) {
+        expect(summary, isNot(contains('blocked')));
+      }
+    });
+  });
 }
 
 String? _noEnvironment(String name) => null;

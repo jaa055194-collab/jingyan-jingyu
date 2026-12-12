@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
@@ -269,6 +270,145 @@ void main() {
     expect(saved.single['decision'], 'once');
     expect((await onlyRun(service)).status, AgentRunStatus.completed);
     expect(session.cancelCalls, 0);
+  });
+
+  test(
+    'tool and approval audit rows carry no command text or file content',
+    () async {
+      const commandMarker = 'COMMAND-TEXT-MARKER';
+      const contentMarker = 'FILE-CONTENT-MARKER';
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          await hooks.emit('tool_requested', {
+            'callId': 'call-shell',
+            'toolName': 'bash',
+            'argumentsSummary': '{"command":"echo $commandMarker"}',
+          });
+          final decision = await hooks.requestApproval(
+            AgentApprovalPrompt(
+              callId: 'call-shell',
+              toolName: 'bash',
+              tier: 'exec',
+              argumentsSummary: 'echo $commandMarker',
+            ),
+          );
+          expect(decision, AgentApprovalDecision.once);
+          await hooks.emit('tool_running', {
+            'callId': 'call-shell',
+            'toolName': 'bash',
+            'argumentsSummary': '{"command":"echo $commandMarker"}',
+          });
+          await hooks.emit('tool_result', {
+            'callId': 'call-shell',
+            'toolName': 'bash',
+            'isError': false,
+            'resultSummary': '["$contentMarker"]',
+          });
+          return AgentRunOutcome.completed('done');
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      final approval = await _waitApproval(database);
+      final response = await service.answerApproval(
+        id: approval['run_id'] as String,
+        approvalId: approval['id'] as String,
+        ownerId: 'owner',
+        decision: AgentApprovalResponse.once,
+      );
+      expect(response.isOk, isTrue);
+      await running;
+
+      // The approval prompt may keep its bounded command text, but the row is
+      // encrypted at rest.
+      final saved = await database.query('SELECT * FROM agent_approvals');
+      expect(saved.single['arguments_summary'], isNot(contains(commandMarker)));
+
+      // Every plaintext audit row stays body-free, approval included.
+      final rows = await database.query(
+        "SELECT action, meta FROM audit_log WHERE action LIKE 'agent.%'",
+      );
+      expect(
+        rows.map((row) => row['action']),
+        containsAll([
+          'agent.run.started',
+          'agent.tool_requested',
+          'agent.approval.resolved',
+          'agent.tool_running',
+          'agent.tool_result',
+          'agent.run.completed',
+        ]),
+      );
+      for (final row in rows) {
+        final meta = row['meta'] as String;
+        expect(
+          meta,
+          isNot(contains(commandMarker)),
+          reason: '${row['action']}',
+        );
+        expect(
+          meta,
+          isNot(contains(contentMarker)),
+          reason: '${row['action']}',
+        );
+      }
+      final toolMetas = [
+        for (final row in rows)
+          if ((row['action'] as String).startsWith('agent.tool_') ||
+              row['action'] == 'agent.approval.resolved')
+            (jsonDecode(row['meta'] as String) as Map).cast<String, Object?>(),
+      ];
+      expect(toolMetas, hasLength(4));
+      for (final meta in toolMetas) {
+        expect(meta.containsKey('argumentsSummary'), isFalse);
+        expect(meta.containsKey('resultSummary'), isFalse);
+        expect(meta['toolName'], 'bash');
+      }
+
+      // The run events keep their current bounded summaries (encrypted at
+      // rest): the model still sees the tool result, only the audit row is
+      // body-free.
+      final run = await onlyRun(service);
+      final events = await service.events(id: run.id, ownerId: 'owner');
+      final requested = events.value.firstWhere(
+        (event) => event.type == 'tool_requested',
+      );
+      expect(requested.payload['argumentsSummary'], contains(commandMarker));
+      final result = events.value.firstWhere(
+        (event) => event.type == 'tool_result',
+      );
+      expect(result.payload['resultSummary'], contains(contentMarker));
+    },
+  );
+
+  test('file contents stay out of audit even without an approval', () async {
+    final service = broker(
+      (launch) => _FakeSession((hooks) async {
+        await hooks.emit('tool_requested', const {
+          'callId': 'blocked',
+          'toolName': 'bash',
+          'argumentsSummary': '{"command":"echo blocked-marker>file"}',
+        });
+        await hooks.emit('tool_result', const {
+          'callId': 'read-call',
+          'toolName': 'read',
+          'isError': false,
+          'resultSummary': '["private-file-marker"]',
+        });
+        return AgentRunOutcome.completed('done');
+      }),
+    );
+    await service.handleAccepted(incoming);
+    final rows = await database.query(
+      "SELECT meta FROM audit_log WHERE action LIKE 'agent.tool_%' ORDER BY id",
+    );
+    expect(rows, hasLength(2));
+    expect(rows.toString(), isNot(contains('marker')));
+    expect(jsonDecode(rows.last['meta'] as String), {
+      'toolName': 'read',
+      'callId': 'read-call',
+      'isError': false,
+      'resultChars': '["private-file-marker"]'.length,
+    });
   });
 
   test('approval timeout denies by default and never runs the tool', () async {

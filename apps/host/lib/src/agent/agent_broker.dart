@@ -679,7 +679,10 @@ WHERE id=? AND run_id=? AND status='pending'
         'toolName': pending.prompt.toolName,
         'decision': decision,
         'reason': reason,
-        'argumentsSummary': _bounded(pending.prompt.argumentsSummary),
+        // C3 audit hygiene: the approval prompt keeps its bounded command
+        // text (it is encrypted at rest in agent_approvals), while the
+        // plaintext audit row only records its size.
+        'argumentsChars': _bounded(pending.prompt.argumentsSummary).length,
       },
     );
     if (!pending.completer.isCompleted) pending.completer.complete(response);
@@ -843,17 +846,6 @@ WHERE id=? AND run_id=? AND status='pending'
         );
       }
       if (type.startsWith('tool_')) {
-        final meta = <String, Object?>{
-          'callId': ?payload['callId'],
-          'toolName': ?payload['toolName'],
-          'isError': ?payload['isError'],
-        };
-        if (payload['argumentsSummary'] case final String summary) {
-          meta['argumentsSummary'] = _bounded(summary);
-        }
-        if (payload['resultSummary'] case final String summary) {
-          meta['resultSummary'] = _bounded(summary);
-        }
         await SqliteAuditLog.recordInTransaction(
           tx,
           AuditEntry(
@@ -862,7 +854,7 @@ WHERE id=? AND run_id=? AND status='pending'
             action: 'agent.$type',
             targetKind: 'agent_run',
             targetId: active.id,
-            meta: meta,
+            meta: _toolAuditMeta(payload),
           ),
         );
       }
@@ -996,4 +988,26 @@ final class _PendingApproval {
 String _bounded(String value) {
   final runes = value.runes.toList();
   return String.fromCharCodes(runes.take(2048));
+}
+
+/// Scalar-only audit metadata for one tool event (C3 audit hygiene).
+///
+/// The run event keeps its current bounded `argumentsSummary`/`resultSummary`
+/// (the event payload is encrypted at rest), but the plaintext `audit_log.meta`
+/// must stay body-free: for the built-in tools those summaries can carry shell
+/// command text, file contents or write payloads, and for app/MCP tools they
+/// can carry owner data. Only the bounded size of each summary is recorded.
+Map<String, Object?> _toolAuditMeta(Map<String, Object?> payload) {
+  final meta = <String, Object?>{
+    'callId': ?payload['callId'],
+    'toolName': ?payload['toolName'],
+    'isError': ?payload['isError'],
+  };
+  if (payload['argumentsSummary'] case final String summary) {
+    meta['argumentsChars'] = _bounded(summary).length;
+  }
+  if (payload['resultSummary'] case final String summary) {
+    meta['resultChars'] = _bounded(summary).length;
+  }
+  return meta;
 }

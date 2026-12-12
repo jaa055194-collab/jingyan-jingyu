@@ -11,6 +11,7 @@ import 'agent_app_tools.dart';
 import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
 import 'agent_policy_store.dart';
+import 'agent_shell_guard.dart';
 
 final class AgentModelConnection {
   const AgentModelConnection({
@@ -95,7 +96,7 @@ final class AgentCoreSupervisor {
       name: 'jingyu-agent',
       backend: CubeBackendMode.policy,
       tools: CubeToolPolicy(
-        allow: shell ? const {'echo', 'printf', 'pwd'} : const <String>{},
+        allow: shell ? agentShellAllowlist : const <String>{},
       ),
       filesystem: CubeFsPolicy(workspace: runRoot.path),
     );
@@ -227,6 +228,17 @@ final class AgentCoreSupervisor {
           reason: 'Agent tool-call budget exhausted',
         );
       }
+      // C3 shell guard: reject redirection, chaining and expansion BEFORE the
+      // approval prompt, so an approved command can never write files through
+      // the shell or read host environment variables into the model context.
+      // The fixed reason keeps the untrusted command text out of the result;
+      // blocking is an ordinary error result, so the run continues.
+      final shellBlock = tool == bashToolName
+          ? agentShellGuardReason(context.toolCall.arguments)
+          : null;
+      if (shellBlock != null) {
+        return BeforeToolCallResult(block: true, reason: shellBlock);
+      }
       final grant = launch.hooks.isSessionAllowed(tool)
           ? AgentToolGrant.sessionAllow
           : fresh.grantFor(tool);
@@ -252,10 +264,7 @@ final class AgentCoreSupervisor {
       await launch.hooks.emit('tool_running', {
         'callId': context.toolCall.id,
         'toolName': tool,
-        'argumentsSummary': _argumentsSummary(
-          tool,
-          context.toolCall.arguments,
-        ),
+        'argumentsSummary': _argumentsSummary(tool, context.toolCall.arguments),
       });
       return outcome;
     };
