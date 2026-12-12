@@ -556,7 +556,10 @@ void main() {
     expect(optedOut['captured'], isFalse);
     expect(await memoryCount(), 0);
 
-    for (var index = 0; index < 50; index++) {
+    const last = {'text': 'last available slot'};
+    final first = await call('write_memory', last);
+    expect(first['captured'], isTrue);
+    for (var index = 0; index < 49; index++) {
       final id = 'seed-$index';
       await db.execute(
         'INSERT INTO encrypted_memory'
@@ -577,6 +580,10 @@ void main() {
     final capped = await call('write_memory', {'text': 'one too many'});
     expect(capped['captured'], isFalse);
     expect(await memoryCount(), 50);
+    expect(await call('write_memory', last), first);
+    expect(await memoryCount(), 50);
+    await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
+    await expectLater(call('write_memory', last), throwsStateError);
   });
 
   test('publish_moment honours visibility and defaults to self', () async {
@@ -906,6 +913,46 @@ void main() {
     );
   });
 
+  const scheduleArgs = {
+    'conversationId': 'direct',
+    'text': 'tea tomorrow',
+    'deliverAt': '2026-12-13T09:00:00.000Z',
+  };
+  const memoryArgs = {'text': 'prefers tea'};
+
+  test('schedule retry uses the same row only within this run', () async {
+    final first = await call('create_scheduled_message', scheduleArgs);
+    final retry = await call('create_scheduled_message', {
+      'text': 'tea tomorrow',
+      'deliverAt': '2026-12-13T09:00:00.000Z',
+      'conversationId': 'direct',
+    });
+    expect(retry['scheduledId'], first['scheduledId']);
+    expect((await db.query('SELECT COUNT(*) AS n FROM scheduled_messages')).single['n'], 1);
+    expect(toolAudits(), hasLength(2));
+    final next = await call('create_scheduled_message', scheduleArgs, launch(runId: 'run-2'));
+    expect(next['scheduledId'], isNot(first['scheduledId']));
+    await db.execute('UPDATE owner_ai_direct_grants SET enabled=0');
+    await expectLater(call('create_scheduled_message', scheduleArgs), throwsStateError);
+  });
+
+  test('memory retry uses one pool slot and source link only within this run', () async {
+    await grantAutoMemory();
+    final first = await call('write_memory', memoryArgs);
+    expect(first['captured'], isTrue);
+    expect(await call('write_memory', memoryArgs), first);
+    expect(await memoryCount(), 1);
+    expect(await db.query('SELECT * FROM memory_source_messages'), [
+      {'memory_id': first['memoryId'], 'source_message_id': sourceMessageId},
+    ]);
+    expect(toolAudits(), hasLength(2));
+    final next = await call('write_memory', memoryArgs, launch(runId: 'run-2'));
+    expect(next['memoryId'], isNot(first['memoryId']));
+    expect(await memoryCount(), 2);
+    await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
+    await expectLater(call('write_memory', memoryArgs), throwsStateError);
+  });
+
   test('an audit failure fails the call and a retry does not duplicate', () async {
     const arguments = {'conversationId': 'direct', 'text': 'osmanthus report'};
     final broken = AgentWriteTools(
@@ -943,6 +990,20 @@ void main() {
       (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
       1,
     );
+
+    await grantAutoMemory();
+    for (final (name, args, table, resultKey) in [
+      ('create_scheduled_message', scheduleArgs, 'scheduled_messages', 'scheduledId'),
+      ('write_memory', memoryArgs, 'encrypted_memory', 'memoryId'),
+    ]) {
+      final tool = broken.tools().singleWhere((tool) => tool.name == name);
+      await expectLater(tool.execute(args, null, null), throwsStateError);
+      final original = (await db.query('SELECT id FROM $table')).single['id'];
+      final retry = await call(name, args);
+      expect(retry[resultKey], original);
+      expect(await db.query('SELECT id FROM $table'), hasLength(1));
+    }
+    expect(await db.query('SELECT * FROM memory_source_messages'), hasLength(1));
   });
 
   test(

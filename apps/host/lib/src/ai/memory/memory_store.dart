@@ -161,18 +161,58 @@ final class MemoryStore {
     id,
   ]);
 
-  Future<Result<MemoryRecord?>> capture(MemoryCandidate candidate) async {
+  static final _captureKeyPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+  Future<Result<MemoryRecord?>> capture(
+    MemoryCandidate candidate, {
+    String? captureKey,
+    int? maxEntries,
+  }) async {
     // This must precede even validation, authorization and transaction creation.
     if (_policy.collectionDecision(userOptedOut: candidate.userOptedOut) ==
         CollectionDecision.deny) {
       return const Ok(null);
     }
+    if (captureKey != null && !_captureKeyPattern.hasMatch(captureKey)) {
+      return err(FailureCode.invalidArgument, 'Invalid memory capture key');
+    }
     if (!_validEntry(candidate.entry) || candidate.body.trim().isEmpty) {
       return err(FailureCode.invalidArgument, 'Invalid memory candidate');
     }
     return _db.transaction((tx) async {
+      final entry = candidate.entry;
+      // A retried call reuses the caller key: re-run capture authorization and
+      // return the existing record instead of storing the same note twice. A
+      // revoked source fails closed even when the row already exists.
+      if (captureKey != null) {
+        final existing = await _byCaptureKey(
+          tx,
+          owningOperatorId: entry.owningOperatorId,
+          aiProfileId: entry.aiProfileId,
+          captureKey: captureKey,
+        );
+        if (existing != null) {
+          if (!await _authorizer.authorizeCapture(tx, candidate)) {
+            return err(FailureCode.forbidden, 'Memory source not authorized');
+          }
+          return Ok(existing);
+        }
+      }
       if (!await _authorizer.authorizeCapture(tx, candidate)) {
         return err(FailureCode.forbidden, 'Memory source not authorized');
+      }
+      // The caller owns the pool bound; a keyed replay above never reaches it,
+      // so a retry is a no-op instead of one more refused capture.
+      if (maxEntries != null) {
+        final count =
+            (await tx.query(
+                  '''SELECT COUNT(*) AS n FROM encrypted_memory
+WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
+AND status IN ('active','pending')''',
+                  [entry.owningOperatorId, entry.aiProfileId, entry.scopeKey],
+                )).single['n']!
+                as int;
+        if (count >= maxEntries) return const Ok(null);
       }
       final tier = _policy.resolveTier(
         candidate.overlappingTiers.isEmpty
@@ -187,28 +227,44 @@ final class MemoryStore {
         24,
         (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
-      final entry = candidate.entry;
       final now = _clock.now();
       final sealed = _cipher.encrypt(candidate.body, aad: _aad(entry, id));
-      await tx.execute(
-        '''INSERT INTO encrypted_memory
+      try {
+        await tx.execute(
+          '''INSERT INTO encrypted_memory
 (id,owning_operator_id,ai_profile_id,source_account_id,about_account_id,
-scope_key,tier,status,evidence,encrypted_body,created_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
-        [
-          id,
-          entry.owningOperatorId,
-          entry.aiProfileId,
-          entry.sourceAccountId,
-          entry.aboutAccountId,
-          entry.scopeKey,
-          tier.name,
-          status.name,
-          candidate.evidence.name,
-          sealed,
-          now.toUtc().toIso8601String(),
-        ],
-      );
+scope_key,tier,status,evidence,encrypted_body,created_at,capture_key)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
+          [
+            id,
+            entry.owningOperatorId,
+            entry.aiProfileId,
+            entry.sourceAccountId,
+            entry.aboutAccountId,
+            entry.scopeKey,
+            tier.name,
+            status.name,
+            candidate.evidence.name,
+            sealed,
+            now.toUtc().toIso8601String(),
+            captureKey,
+          ],
+        );
+      } on Exception {
+        // The unique index is the concurrency backstop: a racing duplicate
+        // aborts only this statement, so the transaction can still return the
+        // winner's row instead of failing the retry.
+        if (captureKey != null) {
+          final raced = await _byCaptureKey(
+            tx,
+            owningOperatorId: entry.owningOperatorId,
+            aiProfileId: entry.aiProfileId,
+            captureKey: captureKey,
+          );
+          if (raced != null) return Ok(raced);
+        }
+        rethrow;
+      }
       for (final source in entry.sourceMessageIds.toSet()) {
         await tx.execute('INSERT INTO memory_source_messages VALUES (?,?)', [
           id,
@@ -226,6 +282,19 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
         ),
       );
     });
+  }
+
+  Future<MemoryRecord?> _byCaptureKey(
+    Tx tx, {
+    required String owningOperatorId,
+    required String aiProfileId,
+    required String captureKey,
+  }) async {
+    final rows = await tx.query(
+      'SELECT * FROM encrypted_memory WHERE owning_operator_id=? AND ai_profile_id=? AND capture_key=?',
+      [owningOperatorId, aiProfileId, captureKey],
+    );
+    return rows.isEmpty ? null : _record(tx, rows.single);
   }
 
   Future<MemoryRecord> _record(Tx tx, Map<String, Object?> row) async {
