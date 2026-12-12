@@ -5,6 +5,7 @@ Map<String, Object?> _hostPolicy({
   bool enabled = false,
   bool privateChat = false,
   bool planning = false,
+  Map<String, Object?>? additive,
   Map<String, Object?> toolGrants = const {'bash': 'ask'},
   Map<String, Object?> budgets = const {
     'maxSteps': 8,
@@ -40,9 +41,24 @@ Map<String, Object?> _hostPolicy({
     'appRead': false,
     'appWrite': false,
     'externalMcp': false,
+    ...?additive,
   },
   'toolGrants': toolGrants,
   'budgets': budgets,
+};
+
+/// The nine additive P2 family keys, all armed, as the extended host
+/// projection carries them.
+const _additiveArmed = <String, Object?>{
+  'appReadConversations': true,
+  'appReadMessages': true,
+  'appReadGroups': true,
+  'appReadProfile': true,
+  'appReadSearch': true,
+  'appReadFavorites': true,
+  'appReadSchedule': true,
+  'appReadMoments': true,
+  'appReadPersona': true,
 };
 
 void main() {
@@ -183,4 +199,136 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('initial policy keeps all nine additive families off and unknown', () {
+    final policy = AgentPolicy.initial();
+    expect(policy.knowsAdditiveCapabilities, isFalse);
+    expect(policy.appReadConversationsEnabled, isFalse);
+    expect(policy.appReadMessagesEnabled, isFalse);
+    expect(policy.appReadGroupsEnabled, isFalse);
+    expect(policy.appReadProfileEnabled, isFalse);
+    expect(policy.appReadSearchEnabled, isFalse);
+    expect(policy.appReadFavoritesEnabled, isFalse);
+    expect(policy.appReadScheduleEnabled, isFalse);
+    expect(policy.appReadMomentsEnabled, isFalse);
+    expect(policy.appReadPersonaEnabled, isFalse);
+    // The legacy PUT body stays the closed 12-capability v1 document.
+    expect(
+      (policy.toJson()['capabilities']! as Map).keys.toSet(),
+      (_hostPolicy()['capabilities']! as Map).keys.toSet(),
+    );
+  });
+
+  test('v1 host document parses with additive families unknown and off', () {
+    final decoded = AgentPolicy.fromJson(_hostPolicy(enabled: true));
+    expect(decoded.knowsAdditiveCapabilities, isFalse);
+    expect(decoded.appReadConversationsEnabled, isFalse);
+    expect(decoded.appReadPersonaEnabled, isFalse);
+    expect(decoded.toJson(), _hostPolicy(enabled: true));
+  });
+
+  test('extended host document parses all nine additive families', () {
+    final raw = _hostPolicy(enabled: true, additive: _additiveArmed);
+    final decoded = AgentPolicy.fromJson(raw);
+    expect(decoded.knowsAdditiveCapabilities, isTrue);
+    expect(decoded.appReadConversationsEnabled, isTrue);
+    expect(decoded.appReadMessagesEnabled, isTrue);
+    expect(decoded.appReadGroupsEnabled, isTrue);
+    expect(decoded.appReadProfileEnabled, isTrue);
+    expect(decoded.appReadSearchEnabled, isTrue);
+    expect(decoded.appReadFavoritesEnabled, isTrue);
+    expect(decoded.appReadScheduleEnabled, isTrue);
+    expect(decoded.appReadMomentsEnabled, isTrue);
+    expect(decoded.appReadPersonaEnabled, isTrue);
+    // The extended save body carries all nine bits explicitly.
+    expect(decoded.toExtendedJson(), raw);
+    // The legacy body never grows the additive keys.
+    expect(
+      (decoded.toJson()['capabilities']! as Map).containsKey(
+        'appReadConversations',
+      ),
+      isFalse,
+    );
+  });
+
+  test('additive families are independently editable and survive copyWith', () {
+    final decoded = AgentPolicy.fromJson(
+      _hostPolicy(enabled: true, additive: _additiveArmed),
+    );
+    final edited = decoded.copyWith(appReadMessagesEnabled: false);
+    expect(edited.knowsAdditiveCapabilities, isTrue);
+    expect(edited.appReadMessagesEnabled, isFalse);
+    expect(edited.appReadConversationsEnabled, isTrue);
+    expect(edited.appReadPersonaEnabled, isTrue);
+    expect(
+      (edited.toExtendedJson()['capabilities']! as Map)['appReadMessages'],
+      isFalse,
+    );
+    // A v1 draft cannot fabricate server knowledge of the families.
+    final legacy = AgentPolicy.initial().copyWith(appReadMessagesEnabled: true);
+    expect(legacy.knowsAdditiveCapabilities, isFalse);
+  });
+
+  test('partial, unknown or malformed additive documents fail closed', () {
+    final full = _hostPolicy(additive: _additiveArmed);
+    final caps = full['capabilities']! as Map;
+    // Missing one of the nine bits is not a valid extended document.
+    final partial = Map<String, Object?>.from(caps)..remove('appReadMessages');
+    expect(
+      () => AgentPolicy.fromJson({...full, 'capabilities': partial}),
+      throwsFormatException,
+    );
+    // An unknown capability key still throws, even alongside valid bits.
+    expect(
+      () => AgentPolicy.fromJson({
+        ...full,
+        'capabilities': {...caps, 'appReadUnknown': false},
+      }),
+      throwsFormatException,
+    );
+    // A non-boolean additive bit throws.
+    expect(
+      () => AgentPolicy.fromJson({
+        ...full,
+        'capabilities': {...caps, 'appReadMessages': 'yes'},
+      }),
+      throwsFormatException,
+    );
+    // Only some additive keys (not all nine) is rejected, not defaulted.
+    expect(
+      () => AgentPolicy.fromJson(
+        _hostPolicy(additive: const {'appReadConversations': true}),
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'additive families map to real host tool ids, not synthetic aliases',
+    () {
+      final families = AgentPolicy.additiveFamilies;
+      expect(families, hasLength(9));
+      expect(families.map((family) => family.toolId).toSet(), {
+        'list_conversations',
+        'read_messages',
+        'list_groups',
+        'get_own_profile',
+        'search_messages',
+        'list_favorites',
+        'list_scheduled_messages',
+        'list_moments',
+        'read_persona',
+      });
+      // read_memory is gated by the existing memoryRead capability, not a new
+      // additive family.
+      expect(
+        families.map((family) => family.capability).contains('memoryRead'),
+        isFalse,
+      );
+      for (final family in families) {
+        expect(family.capability, startsWith('appRead'));
+        expect(family.label, isNotEmpty);
+      }
+    },
+  );
 }

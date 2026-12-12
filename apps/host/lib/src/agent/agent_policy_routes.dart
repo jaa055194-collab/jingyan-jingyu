@@ -5,6 +5,11 @@ import 'agent_policy_store.dart';
 
 const agentPolicyRoute = '/api/v1/ai-profiles/{aiId}/agent-policy';
 
+/// The exact opt-in query that unlocks the extended policy projection. Any
+/// other query string keeps the byte-identical v1 behaviour, because the
+/// shipped Android switch centre parses capabilities as a closed map.
+const additiveCapabilitiesQuery = <String, String>{'caps': 'additive'};
+
 /// Owner-only policy routes with a second live bearer check inside the handler.
 void mountAgentPolicyRoutes(
   Router router, {
@@ -14,6 +19,28 @@ void mountAgentPolicyRoutes(
   HostResponse invalid() => HostResponse.failure(
     const Failure(FailureCode.invalidArgument, 'Invalid agent policy input'),
   );
+
+  final additiveNames = additiveAgentCapabilities
+      .map((capability) => capability.name)
+      .toSet();
+  final allCapabilityNames = AgentCapability.values
+      .map((capability) => capability.name)
+      .toSet();
+  final legacyCapabilityNames = allCapabilityNames.difference(additiveNames);
+  final v1BodyLength = AgentPolicy.defaults().toJson().length + 1;
+
+  bool optedIn(HostRequest request) =>
+      request.query.length == additiveCapabilitiesQuery.length &&
+      request.query['caps'] == additiveCapabilitiesQuery['caps'];
+
+  /// Extended bodies must carry the exact 21-key capability object; v1 bodies
+  /// the exact 12-key closed set. Anything else fails closed before parse.
+  bool capabilitiesExact(Map<String, Object?> policy, Set<String> expected) {
+    final capabilities = policy['capabilities'];
+    if (capabilities is! Map) return false;
+    final keys = capabilities.keys.toSet();
+    return keys.length == expected.length && keys.containsAll(expected);
+  }
 
   Future<HostResponse?> recheck(HostRequest request) async {
     final current = await authenticate(request);
@@ -40,8 +67,9 @@ void mountAgentPolicyRoutes(
     if (failure != null) return failure;
     final ai = profile(request);
     final length = request.headers['content-length'];
+    final extended = optedIn(request);
     if (ai == null ||
-        request.query.isNotEmpty ||
+        (request.query.isNotEmpty && !extended) ||
         request.body != null ||
         (length != null && int.tryParse(length) != 0) ||
         request.headers.containsKey('transfer-encoding')) {
@@ -50,8 +78,9 @@ void mountAgentPolicyRoutes(
     return HostResponse.fromResult(
       await store.read(ownerId: request.principal!.accountId, ai: ai),
       // The v1 response shape is closed for the shipped Android switch centre;
-      // additive P2 capability keys stay inside the encrypted payload.
-      (policy) => policy.toWireJson(),
+      // additive P2 capability keys stay inside the encrypted payload unless
+      // the client explicitly opts in through caps=additive.
+      (policy) => extended ? policy.toExtendedWireJson() : policy.toWireJson(),
     );
   });
 
@@ -60,7 +89,8 @@ void mountAgentPolicyRoutes(
     if (failure != null) return failure;
     final ai = profile(request);
     final body = request.body;
-    if (ai == null || request.query.isNotEmpty || body is! Map) {
+    final extended = optedIn(request);
+    if (ai == null || (request.query.isNotEmpty && !extended) || body is! Map) {
       return invalid();
     }
     final expected = body['expectedRevision'];
@@ -68,9 +98,16 @@ void mountAgentPolicyRoutes(
       for (final entry in body.entries)
         if (entry.key != 'expectedRevision') entry.key as String: entry.value,
     };
-    if (expected is! int ||
-        expected < 0 ||
-        body.length != AgentPolicy.defaults().toJson().length + 1) {
+    if (expected is! int || expected < 0 || body.length != v1BodyLength) {
+      return invalid();
+    }
+    // An extended PUT must carry all nine additive bits explicitly; a v1 PUT
+    // must stay inside the closed capability set, so an extended body can
+    // never slip in without the opt-in.
+    if (!capabilitiesExact(
+      rawPolicy,
+      extended ? allCapabilityNames : legacyCapabilityNames,
+    )) {
       return invalid();
     }
     final AgentPolicy policy;
@@ -84,14 +121,34 @@ void mountAgentPolicyRoutes(
     } on ArgumentError {
       return invalid();
     }
+    final AgentPolicy toStore;
+    if (extended) {
+      toStore = policy;
+    } else {
+      // A legacy v1 save cannot name the additive families; preserve the
+      // currently stored posture under the same CAS instead of silently
+      // resetting it. The strict capability check above guarantees the
+      // submitted document carries none of those keys.
+      final current = await store.read(
+        ownerId: request.principal!.accountId,
+        ai: ai,
+      );
+      if (current.isErr) return HostResponse.fromResult(current);
+      toStore = policy.copyWith(
+        capabilities: {
+          for (final capability in additiveAgentCapabilities)
+            capability: current.value.capabilities[capability] == true,
+        },
+      );
+    }
     return HostResponse.fromResult(
       await store.write(
         ownerId: request.principal!.accountId,
         ai: ai,
         expectedRevision: expected,
-        policy: policy,
+        policy: toStore,
       ),
-      (saved) => saved.toWireJson(),
+      (saved) => extended ? saved.toExtendedWireJson() : saved.toWireJson(),
     );
   });
 }

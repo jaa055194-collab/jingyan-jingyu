@@ -62,7 +62,7 @@ void main() {
       );
       final response = await call(
         'PUT',
-        body: {...requested.toJson(), 'expectedRevision': 0},
+        body: {...requested.toWireJson(), 'expectedRevision': 0},
       );
       expect(response.status, 200);
       expect((response.json! as Map)['revision'], 1);
@@ -70,7 +70,7 @@ void main() {
       expect(
         (await call(
           'PUT',
-          body: {...requested.toJson(), 'expectedRevision': 0},
+          body: {...requested.toWireJson(), 'expectedRevision': 0},
         )).status,
         409,
       );
@@ -78,7 +78,7 @@ void main() {
         (await call(
           'PUT',
           body: {
-            ...requested.toJson(),
+            ...requested.toWireJson(),
             'expectedRevision': 1,
             'unexpected': true,
           },
@@ -98,15 +98,11 @@ void main() {
       );
       final response = await call(
         'PUT',
+        query: const {'caps': 'additive'},
         body: {...requested.toJson(), 'expectedRevision': 0},
       );
       expect(response.status, 200);
-      // The shipped Android switch centre parses capabilities as a closed map,
-      // so the response keeps exactly the pre-P2 keys.
-      expect(
-        ((response.json! as Map)['capabilities']! as Map).keys,
-        (AgentPolicy.defaults().toWireJson()['capabilities']! as Map).keys,
-      );
+      expect(response.json, requested.withRevision(1).toJson());
       expect(
         store.policy.capabilities[AgentCapability.appReadConversations],
         isTrue,
@@ -118,20 +114,17 @@ void main() {
         ),
         isFalse,
       );
-      // A legacy client PUT without the additive keys still parses; the
-      // families it cannot represent fall back to disabled.
+      // A legacy client PUT without the additive keys must not silently reset
+      // the stored P2 bits: the additive posture saved through the extended
+      // contract is preserved under the same CAS.
       final legacy = await call(
         'PUT',
-        body: {
-          ...requested.toWireJson(),
-          'revision': 1,
-          'expectedRevision': 1,
-        },
+        body: {...requested.toWireJson(), 'revision': 1, 'expectedRevision': 1},
       );
       expect(legacy.status, 200);
       expect(
         store.policy.capabilities[AgentCapability.appReadConversations],
-        isFalse,
+        isTrue,
       );
     },
   );
@@ -152,7 +145,7 @@ void main() {
           method: 'PUT',
           path: path,
           headers: const {'authorization': 'Bearer good'},
-          body: {...AgentPolicy.defaults().toJson(), 'expectedRevision': 0},
+          body: {...AgentPolicy.defaults().toWireJson(), 'expectedRevision': 0},
         ),
       );
       expect(response.status, 401);

@@ -263,6 +263,22 @@ final class AgentPolicy {
     },
   };
 
+  /// Extended wire projection for clients that explicitly opted in through the
+  /// `caps=additive` query: identical to [toWireJson] except that the nine
+  /// additive P2 capability families are projected explicitly. It is never
+  /// served by default, so the shipped closed-map parser keeps working.
+  Map<String, Object?> toExtendedWireJson() {
+    final v1 = toWireJson();
+    return {
+      ...v1,
+      'capabilities': {
+        ...(v1['capabilities']! as Map<String, Object?>),
+        for (final capability in additiveAgentCapabilities)
+          capability.name: capabilities[capability] == true,
+      },
+    };
+  }
+
   factory AgentPolicy.parse(Object? raw) {
     final json = _object(raw, 'policy', _keys);
     final version = json['version'];

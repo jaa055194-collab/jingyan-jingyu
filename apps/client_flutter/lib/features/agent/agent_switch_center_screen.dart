@@ -276,6 +276,17 @@ final class _AgentSwitchCenterScreenState
         _capability('appRead', '应用内读工具', draft.appReadEnabled),
         _capability('appWrite', '应用内写工具', draft.appWriteEnabled),
         _capability('externalMcp', '外部 MCP', draft.externalMcpEnabled),
+        // The nine additive P2 read-only families appear only when the host
+        // projected them (extended caps=additive document). On an old host they
+        // are hidden and saves keep the legacy closed body.
+        if (draft.knowsAdditiveCapabilities)
+          for (final family in AgentPolicy.additiveFamilies)
+            _capability(
+              family.capability,
+              family.label,
+              _familyEnabled(draft, family.capability),
+              subtitle: family.toolId,
+            ),
         _switch(
           key: 'agent-parallel-subagents',
           title: '并行子代理（永久关闭）',
@@ -374,13 +385,31 @@ final class _AgentSwitchCenterScreenState
     AgentGrant.always => '始终允许',
   };
 
-  Widget _capability(String name, String title, bool value) => _switch(
+  Widget _capability(
+    String name,
+    String title,
+    bool value, {
+    String subtitle = '默认关闭',
+  }) => _switch(
     key: 'agent-capability-$name',
     title: title,
-    subtitle: '默认关闭',
+    subtitle: subtitle,
     value: value,
     onChanged: (enabled) => _update(_capabilityDraft(name, enabled)),
   );
+
+  bool _familyEnabled(AgentPolicy draft, String name) => switch (name) {
+    'appReadConversations' => draft.appReadConversationsEnabled,
+    'appReadMessages' => draft.appReadMessagesEnabled,
+    'appReadGroups' => draft.appReadGroupsEnabled,
+    'appReadProfile' => draft.appReadProfileEnabled,
+    'appReadSearch' => draft.appReadSearchEnabled,
+    'appReadFavorites' => draft.appReadFavoritesEnabled,
+    'appReadSchedule' => draft.appReadScheduleEnabled,
+    'appReadMoments' => draft.appReadMomentsEnabled,
+    'appReadPersona' => draft.appReadPersonaEnabled,
+    _ => throw ArgumentError.value(name),
+  };
 
   AgentPolicy _capabilityDraft(String name, bool value) {
     final draft = _controller.draft!;
@@ -395,6 +424,17 @@ final class _AgentSwitchCenterScreenState
       'appRead' => draft.copyWith(appReadEnabled: value),
       'appWrite' => draft.copyWith(appWriteEnabled: value),
       'externalMcp' => draft.copyWith(externalMcpEnabled: value),
+      'appReadConversations' => draft.copyWith(
+        appReadConversationsEnabled: value,
+      ),
+      'appReadMessages' => draft.copyWith(appReadMessagesEnabled: value),
+      'appReadGroups' => draft.copyWith(appReadGroupsEnabled: value),
+      'appReadProfile' => draft.copyWith(appReadProfileEnabled: value),
+      'appReadSearch' => draft.copyWith(appReadSearchEnabled: value),
+      'appReadFavorites' => draft.copyWith(appReadFavoritesEnabled: value),
+      'appReadSchedule' => draft.copyWith(appReadScheduleEnabled: value),
+      'appReadMoments' => draft.copyWith(appReadMomentsEnabled: value),
+      'appReadPersona' => draft.copyWith(appReadPersonaEnabled: value),
       _ => throw ArgumentError.value(name),
     };
   }

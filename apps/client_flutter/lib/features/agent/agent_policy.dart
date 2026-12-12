@@ -110,6 +110,17 @@ final class AgentBudget {
   };
 }
 
+/// One additive P2 read-only app-tool family: the capability key that gates it,
+/// the real host tool id it exposes, and a human label. There is no parent
+/// `app_read` grant for these; each family is gated by its own capability bit.
+final class AgentAdditiveFamily {
+  const AgentAdditiveFamily(this.capability, this.toolId, this.label);
+
+  final String capability;
+  final String toolId;
+  final String label;
+}
+
 final class AgentPolicy {
   const AgentPolicy._({
     required this.revision,
@@ -125,10 +136,21 @@ final class AgentPolicy {
     required this.appReadEnabled,
     required this.appWriteEnabled,
     required this.externalMcpEnabled,
+    required this.appReadConversationsEnabled,
+    required this.appReadMessagesEnabled,
+    required this.appReadGroupsEnabled,
+    required this.appReadProfileEnabled,
+    required this.appReadSearchEnabled,
+    required this.appReadFavoritesEnabled,
+    required this.appReadScheduleEnabled,
+    required this.appReadMomentsEnabled,
+    required this.appReadPersonaEnabled,
+    required bool additiveKnown,
     required Map<String, AgentGrant> toolGrants,
     required this.budgets,
     required this.auditDetail,
-  }) : _toolGrants = toolGrants;
+  }) : _additiveKnown = additiveKnown,
+       _toolGrants = toolGrants;
 
   factory AgentPolicy.initial() => const AgentPolicy._(
     revision: 0,
@@ -144,6 +166,16 @@ final class AgentPolicy {
     appReadEnabled: false,
     appWriteEnabled: false,
     externalMcpEnabled: false,
+    appReadConversationsEnabled: false,
+    appReadMessagesEnabled: false,
+    appReadGroupsEnabled: false,
+    appReadProfileEnabled: false,
+    appReadSearchEnabled: false,
+    appReadFavoritesEnabled: false,
+    appReadScheduleEnabled: false,
+    appReadMomentsEnabled: false,
+    appReadPersonaEnabled: false,
+    additiveKnown: false,
     toolGrants: {'bash': AgentGrant.ask},
     budgets: AgentBudget(),
     auditDetail: AgentAuditDetail.metadata,
@@ -164,6 +196,26 @@ final class AgentPolicy {
     AgentToolDefinition('bash', '命令行', AgentToolTier.execute),
   ];
 
+  /// The nine additive P2 read-only app-tool families, in host capability
+  /// order. `read_memory` is intentionally absent: it is gated by the existing
+  /// `memoryRead` capability, not by a new additive bit.
+  static const additiveFamilies = <AgentAdditiveFamily>[
+    AgentAdditiveFamily('appReadConversations', 'list_conversations', '会话列表'),
+    AgentAdditiveFamily('appReadMessages', 'read_messages', '消息读取'),
+    AgentAdditiveFamily('appReadGroups', 'list_groups', '群组列表'),
+    AgentAdditiveFamily('appReadProfile', 'get_own_profile', '本人资料'),
+    AgentAdditiveFamily('appReadSearch', 'search_messages', '消息搜索'),
+    AgentAdditiveFamily('appReadFavorites', 'list_favorites', '收藏列表'),
+    AgentAdditiveFamily('appReadSchedule', 'list_scheduled_messages', '定时消息'),
+    AgentAdditiveFamily('appReadMoments', 'list_moments', '动态列表'),
+    AgentAdditiveFamily('appReadPersona', 'read_persona', '人设读取'),
+  ];
+
+  /// The additive capability keys, derived from [additiveFamilies].
+  static Set<String> get additiveCapabilityNames => {
+    for (final family in additiveFamilies) family.capability,
+  };
+
   final int revision;
   final bool masterEnabled;
   final bool privateChatEnabled;
@@ -177,9 +229,24 @@ final class AgentPolicy {
   final bool appReadEnabled;
   final bool appWriteEnabled;
   final bool externalMcpEnabled;
+  final bool appReadConversationsEnabled;
+  final bool appReadMessagesEnabled;
+  final bool appReadGroupsEnabled;
+  final bool appReadProfileEnabled;
+  final bool appReadSearchEnabled;
+  final bool appReadFavoritesEnabled;
+  final bool appReadScheduleEnabled;
+  final bool appReadMomentsEnabled;
+  final bool appReadPersonaEnabled;
+  final bool _additiveKnown;
   final Map<String, AgentGrant> _toolGrants;
   final AgentBudget budgets;
   final AgentAuditDetail auditDetail;
+
+  /// True only when the host projected the nine additive capability families
+  /// (the extended `caps=additive` document). A v1 snapshot leaves this false,
+  /// so the UI hides the family switches and saves keep the legacy closed body.
+  bool get knowsAdditiveCapabilities => _additiveKnown;
 
   bool get groupChatEnabled => false;
   bool get voiceEnabled => false;
@@ -251,6 +318,16 @@ final class AgentPolicy {
     bool? appReadEnabled,
     bool? appWriteEnabled,
     bool? externalMcpEnabled,
+    bool? appReadConversationsEnabled,
+    bool? appReadMessagesEnabled,
+    bool? appReadGroupsEnabled,
+    bool? appReadProfileEnabled,
+    bool? appReadSearchEnabled,
+    bool? appReadFavoritesEnabled,
+    bool? appReadScheduleEnabled,
+    bool? appReadMomentsEnabled,
+    bool? appReadPersonaEnabled,
+    bool? additiveKnown,
     Map<String, AgentGrant>? toolGrants,
     AgentBudget? budgets,
     AgentAuditDetail? auditDetail,
@@ -268,6 +345,20 @@ final class AgentPolicy {
     appReadEnabled: appReadEnabled ?? this.appReadEnabled,
     appWriteEnabled: appWriteEnabled ?? this.appWriteEnabled,
     externalMcpEnabled: externalMcpEnabled ?? this.externalMcpEnabled,
+    appReadConversationsEnabled:
+        appReadConversationsEnabled ?? this.appReadConversationsEnabled,
+    appReadMessagesEnabled:
+        appReadMessagesEnabled ?? this.appReadMessagesEnabled,
+    appReadGroupsEnabled: appReadGroupsEnabled ?? this.appReadGroupsEnabled,
+    appReadProfileEnabled: appReadProfileEnabled ?? this.appReadProfileEnabled,
+    appReadSearchEnabled: appReadSearchEnabled ?? this.appReadSearchEnabled,
+    appReadFavoritesEnabled:
+        appReadFavoritesEnabled ?? this.appReadFavoritesEnabled,
+    appReadScheduleEnabled:
+        appReadScheduleEnabled ?? this.appReadScheduleEnabled,
+    appReadMomentsEnabled: appReadMomentsEnabled ?? this.appReadMomentsEnabled,
+    appReadPersonaEnabled: appReadPersonaEnabled ?? this.appReadPersonaEnabled,
+    additiveKnown: additiveKnown ?? _additiveKnown,
     toolGrants: Map<String, AgentGrant>.unmodifiable(toolGrants ?? _toolGrants),
     budgets: budgets ?? this.budgets,
     auditDetail: auditDetail ?? this.auditDetail,
@@ -302,6 +393,25 @@ final class AgentPolicy {
       for (final entry in _toolGrants.entries) entry.key: entry.value.wire,
     },
     'budgets': budgets.toJson(),
+  };
+
+  /// The extended save body: the closed v1 document plus all nine additive
+  /// capability bits projected explicitly. Sent only when the host opted in
+  /// through `caps=additive`; the legacy [toJson] body never grows these keys.
+  Map<String, Object?> toExtendedJson() => {
+    ...toJson(),
+    'capabilities': {
+      ...(toJson()['capabilities']! as Map<String, Object?>),
+      'appReadConversations': appReadConversationsEnabled,
+      'appReadMessages': appReadMessagesEnabled,
+      'appReadGroups': appReadGroupsEnabled,
+      'appReadProfile': appReadProfileEnabled,
+      'appReadSearch': appReadSearchEnabled,
+      'appReadFavorites': appReadFavoritesEnabled,
+      'appReadSchedule': appReadScheduleEnabled,
+      'appReadMoments': appReadMomentsEnabled,
+      'appReadPersona': appReadPersonaEnabled,
+    },
   };
 
   factory AgentPolicy.fromJson(Object? raw) {
@@ -362,7 +472,27 @@ final class AgentPolicy {
       'externalMcp',
     };
     final scenarios = object('scenarios', scenarioNames);
-    final capabilities = object('capabilities', capabilityNames);
+    // Capabilities accept exactly the closed v1 set (12 keys) or the extended
+    // set (12 + all nine additive families). A partial additive set, an unknown
+    // key or a non-boolean bit still fails closed.
+    final capabilitiesRaw = json['capabilities'];
+    if (capabilitiesRaw is! Map ||
+        capabilitiesRaw.keys.any((key) => key is! String)) {
+      throw const FormatException('Invalid Agent policy object');
+    }
+    final capabilities = capabilitiesRaw.cast<String, Object?>();
+    final capKeys = capabilities.keys.toSet();
+    final additiveNames = additiveCapabilityNames;
+    final isExtended =
+        capKeys.length == capabilityNames.length + additiveNames.length &&
+        capKeys.containsAll(capabilityNames) &&
+        capKeys.containsAll(additiveNames);
+    final isV1 =
+        capKeys.length == capabilityNames.length &&
+        capKeys.containsAll(capabilityNames);
+    if (!isV1 && !isExtended) {
+      throw const FormatException('Invalid Agent policy fields');
+    }
     bool flag(Map<String, Object?> source, String name) {
       final value = source[name];
       if (value is! bool) {
@@ -412,6 +542,34 @@ final class AgentPolicy {
       appReadEnabled: flag(capabilities, 'appRead'),
       appWriteEnabled: flag(capabilities, 'appWrite'),
       externalMcpEnabled: flag(capabilities, 'externalMcp'),
+      appReadConversationsEnabled: isExtended
+          ? flag(capabilities, 'appReadConversations')
+          : false,
+      appReadMessagesEnabled: isExtended
+          ? flag(capabilities, 'appReadMessages')
+          : false,
+      appReadGroupsEnabled: isExtended
+          ? flag(capabilities, 'appReadGroups')
+          : false,
+      appReadProfileEnabled: isExtended
+          ? flag(capabilities, 'appReadProfile')
+          : false,
+      appReadSearchEnabled: isExtended
+          ? flag(capabilities, 'appReadSearch')
+          : false,
+      appReadFavoritesEnabled: isExtended
+          ? flag(capabilities, 'appReadFavorites')
+          : false,
+      appReadScheduleEnabled: isExtended
+          ? flag(capabilities, 'appReadSchedule')
+          : false,
+      appReadMomentsEnabled: isExtended
+          ? flag(capabilities, 'appReadMoments')
+          : false,
+      appReadPersonaEnabled: isExtended
+          ? flag(capabilities, 'appReadPersona')
+          : false,
+      additiveKnown: isExtended,
       toolGrants: grants,
       budgets: AgentBudget.fromJson(json['budgets']),
     );
