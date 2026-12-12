@@ -94,11 +94,11 @@ void main() {
       expect(approvals, ['call-1:bash', 'call-2:bash']);
       expect(
         await File('${directory.path}/run-allow/first.txt').readAsString(),
-        'first\n',
+        'first${Platform.lineTerminator}',
       );
       expect(
         await File('${directory.path}/run-allow/second.txt').readAsString(),
-        'second\n',
+        'second${Platform.lineTerminator}',
       );
       expect(
         events.map((event) => event.$1),
