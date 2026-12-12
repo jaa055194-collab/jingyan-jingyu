@@ -941,6 +941,9 @@ INSERT INTO agent_approvals(
         [now.toIso8601String(), active.id],
       );
     });
+    final preview = prompt.preview == null
+        ? null
+        : _boundedPreview(prompt.preview!);
     await _emit(active, 'approval_requested', {
       'approvalId': id,
       'callId': prompt.callId,
@@ -953,8 +956,9 @@ INSERT INTO agent_approvals(
       // C1: the owner approves the write with its body in view. This field
       // exists ONLY on approval_requested; the encrypted approval row above,
       // the tool events and every audit row stay body-free.
-      if (prompt.preview != null) 'preview': _boundedPreview(prompt.preview!),
-      if (prompt.preview != null) 'previewTruncated': prompt.previewTruncated,
+      if (preview != null) 'preview': preview.text,
+      if (preview != null)
+        'previewTruncated': prompt.previewTruncated || preview.truncated,
     });
     pending.timer = Timer(approvalTtl, () {
       unawaited(_expireApproval(active.id, id));
@@ -1464,12 +1468,25 @@ String _bounded(String value) {
   return String.fromCharCodes(runes.take(2048));
 }
 
+/// Rune cap of the owner-facing write preview. Mirrors
+/// `agentAppToolPreviewCap` in agent_app_tools.dart; the broker stays
+/// self-sufficient so a prompt built by any caller is bounded the same way.
+const int _previewCap = 280;
+
+final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
+
 /// Server-side re-bound of the owner-facing write preview. The supervisor
 /// already caps it; this keeps the wire bounded even if a future caller does
-/// not.
-String _boundedPreview(String value) {
-  final runes = value.runes.toList();
-  return String.fromCharCodes(runes.take(280));
+/// not: it strips the same control-character class the projector removes, caps
+/// at the same rune count, and reports whether THIS bound cut the text.
+({String text, bool truncated}) _boundedPreview(String value) {
+  final cleaned = value.replaceAll(_previewControls, '');
+  final runes = cleaned.runes.toList();
+  if (runes.length <= _previewCap) return (text: cleaned, truncated: false);
+  return (
+    text: String.fromCharCodes(runes.take(_previewCap)),
+    truncated: true,
+  );
 }
 
 /// Scalar-only audit metadata for one tool event (C3 audit hygiene).

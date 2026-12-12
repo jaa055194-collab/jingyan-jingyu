@@ -695,6 +695,81 @@ void main() {
     });
   });
 
+  test(
+    'a control-laden oversized preview is stripped, capped and flagged truncated',
+    () async {
+      const bodyFree = '{"conversationId":"conv-1","text":"[provided]"}';
+      const marker = 'PREVIEW-MARKER';
+      final filler = 'x' * 300;
+      final raw = '$marker\u0000\u0007\u001f$filler';
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          final decision = await hooks.requestApproval(
+            AgentApprovalPrompt(
+              callId: 'call-1',
+              toolName: 'send_message',
+              tier: 'write',
+              argumentsSummary: bodyFree,
+              preview: raw,
+              previewTruncated: false,
+            ),
+          );
+          expect(decision, AgentApprovalDecision.once);
+          return AgentRunOutcome.completed('done');
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      final approval = await _waitApproval(database);
+      await service.answerApproval(
+        id: approval['run_id'] as String,
+        approvalId: approval['id'] as String,
+        ownerId: 'owner',
+        decision: AgentApprovalResponse.once,
+      );
+      await running;
+
+      final run = await onlyRun(service);
+      final events = (await service.events(id: run.id, ownerId: 'owner')).value;
+      final requested = events.firstWhere(
+        (event) => event.type == 'approval_requested',
+      );
+      final preview = requested.payload['preview'] as String;
+      // The server-side re-bound is self-sufficient: no control character and
+      // no text beyond the 280-rune cap reaches the wire, and the cut is
+      // reported instead of being silent.
+      expect(
+        preview,
+        isNot(matches(RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'))),
+      );
+      expect(preview, startsWith(marker));
+      expect(preview.runes.length, 280);
+      expect(requested.payload['previewTruncated'], isTrue);
+      // The payload keys, the approval row, the tool events and every audit
+      // row are unchanged: the body still rides only approval_requested.
+      for (final event in events.where(
+        (event) => event.type != 'approval_requested',
+      )) {
+        expect(
+          jsonEncode(event.payload),
+          isNot(contains(marker)),
+          reason: event.type,
+        );
+      }
+      final saved = await database.query('SELECT * FROM agent_approvals');
+      expect(saved.single.toString(), isNot(contains(marker)));
+      final rows = await database.query(
+        "SELECT action, meta FROM audit_log WHERE action LIKE 'agent.%'",
+      );
+      for (final row in rows) {
+        expect(
+          row['meta'],
+          isNot(contains(marker)),
+          reason: '${row['action']}',
+        );
+      }
+    },
+  );
+
   test('run state and cursor reads hide another owner\'s runs', () async {
     final service = broker((launch) => _FakeSession.success());
     await service.handleAccepted(incoming);
