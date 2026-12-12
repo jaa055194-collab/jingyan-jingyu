@@ -132,6 +132,7 @@ sudo bash tool/install_host_linux.sh
 | 巡检 | `jingyu-host-health.timer` | 每 5 分钟；host/health/备份年龄/磁盘，失败触发 alert |
 | 月度演练 | `jingyu-host-drill.timer` | 每月 1 日 05:30；解包最新备份并做 `PRAGMA integrity_check` |
 | 运行用户 | `jingyu` | 系统用户，`nologin` |
+| systemd 内存上限 | `/etc/systemd/system/jingyu-host.service.d/10-memory-limit.conf` | 默认启用；只含 `MemoryHigh`/`MemoryMax`，不设置 `CPUQuota` |
 
 脚本会：创建 `jingyu` 用户/组 → 复制程序 → `dart pub get --enforce-lockfile`（缺锁文件直接失败）→ 创建 0700 数据目录与 0600 环境文件 → 安装 host/backup/health/alert/drill systemd 单元 → `systemctl daemon-reload` → 按需 `enable --now` host 与三个 timer，并等待 `/api/v1/health` 通过。备份 timer 默认启用；`--without-backup-timer` 是唯一显式关闭方式（会同时关闭月度 drill，不推荐）。失败时会打印 `systemctl status`、`journalctl` 与包含全部新单元的卸载/回滚命令。
 
@@ -145,6 +146,42 @@ ls -ld /opt/jingyu-host /var/lib/jingyu-host /etc/jingyu/host.env /etc/jingyu/ho
 ```
 
 `--skip-service` 只安装单元、不做 `enable`；初始化/导入数据后，再按脚本末尾提示启用 `jingyu-host.service`、`jingyu-host-health.timer`（以及默认备份和月度 drill timer）。
+
+### 4.1 systemd 内存上限（默认启用，可关闭）
+
+安装器默认为主 unit 写入独立 drop-in `/etc/systemd/system/jingyu-host.service.d/10-memory-limit.conf`，不修改 `tool/systemd/jingyu-host.service`，所以升级重装不会改写主 unit 模板。该 drop-in **只**包含：
+
+```ini
+[Service]
+MemoryHigh=<MemoryMax 的 85%，向下取整到 MiB>M
+MemoryMax=<MemTotal 的 75%，向下取整到 MiB>M
+```
+
+计算规则：
+
+- 先把 `/proc/meminfo` 的 `MemTotal` 向下取整到 MiB；安全上限固定为 `MemTotal - 256 MiB`。
+- 默认 `MemoryMax = floor(75% × MemTotal MiB)`，且不会超过安全上限；`MemoryHigh = floor(85% × MemoryMax)`。
+- `--memory-max <size>` 显式覆盖计算值，要求带 `K/M/G/T` 后缀的整数（如 `768M`、`1G`），并向下取整到 MiB。显式值同样不得大于 `MemTotal - 256 MiB`，越界时安装器在改动系统前失败，不会写入更大的上限。
+- `--no-memory-limit` 不读取 MemTotal、不写入也不删除任何 drop-in，保持主 unit 与升级前的现有行为完全一致。
+- 安装器会打印实际写入的 `MemoryHigh`/`MemoryMax`、MemTotal 与安全上限。
+
+常用操作：
+
+```bash
+# 查看/修改：显式指定 768 MiB 后重装（仍受 MemTotal-256MiB 限制）
+sudo bash tool/install_host_linux.sh --memory-max 768M
+
+# 保持升级前的无内存上限行为；不会创建或删除已有 drop-in
+sudo bash tool/install_host_linux.sh --no-memory-limit
+
+# 手工移除已有 drop-in（需要 daemon-reload 并重启后生效）
+sudo rm -f /etc/systemd/system/jingyu-host.service.d/10-memory-limit.conf
+sudo rmdir /etc/systemd/system/jingyu-host.service.d 2>/dev/null || true
+sudo systemctl daemon-reload
+sudo systemctl restart jingyu-host
+```
+
+达到 `MemoryMax` 时，内核会 OOM-kill 宿主服务进程，systemd 随后按主 unit 的 `Restart=always` 自动重启；因此该上限是保护整机的最后防线，不是容量预留。Agent 的全局单运行闸、队列与 run 限制应让正常用量保持在线以下，不能把 OOM 重启当作常规降级路径。本改动不设置 `CPUQuota` 或其他资源限制。第 11 节关于 journald `SystemMaxUse=500M` 的建议保持不变，仍用于限制日志占用的磁盘空间。
 
 停止/重启与信号：systemd 默认向宿主发送 **SIGTERM**，Ctrl+C / `kill -INT` 则是 **SIGINT**。`apps/host/bin/server.dart` 对两者都做优雅停机（关闭 HTTP 监听并执行 `host.shutdown()` 收起数据库）后 `exit(0)`。所以 `systemctl stop/restart`、`docker stop` 都会走优雅路径，unit 不需要 `KillSignal` 覆盖；请保留足够的 `TimeoutStopSec`（默认 30s），不要在超时后立刻 SIGKILL，否则下次启动要先做 WAL 恢复。冒烟脚本会对 SIGINT 与 SIGTERM 两条路径分别断言「退出码 0、端口释放、重启后数据一致」。
 
@@ -502,7 +539,7 @@ find /var/backups/jingyu -maxdepth 1 -name 'host-*.jyhostpkg' -printf '%TY-%Tm-%
 ## 11. 2C2G 资源注意
 
 - Dart 以 JIT 方式运行 `dart run`，启动时编译脚本会短时吃 CPU/内存；2C2G 够用但不宽裕，务必配 swap。
-- 常驻内存随装配模块、并发连接和消息量变化，用 `systemctl status jingyu-host`（Memory 行）与 `ps -o rss= -C dart` 观察；接近 2G 时升配或限制并发。
+- 常驻内存随装配模块、并发连接和消息量变化，用 `systemctl status jingyu-host`（Memory 行）与 `ps -o rss= -C dart` 观察；接近 2G 时升配或限制并发。默认 systemd 内存上限见第 4.1 节。
 - `media/` 附件增长最快；定期 `du -sh /var/lib/jingyu-host/media`，并确认备份目录与系统盘分开或至少留足空间。
 - 限制 journald 占用，避免日志吃满系统盘：
 
@@ -519,6 +556,7 @@ sudo systemctl restart systemd-journald
 
 - 本文命令按 Linux systemd 发行版编写；本仓库的开发机是 Windows，**没有在真实阿里云实例上跑过**。Linux 包检查与宿主冒烟由 GitHub Actions `ubuntu-latest` 执行；真实部署、域名、备案、TLS、巡检告警投递与月度 drill 需按本文在服务器上验收。
 - `tool/install_host_linux.sh`、`tool/systemd/*` 只做了 `bash -n`、模板渲染与静态审查；首次在服务器执行时请先 `--skip-service` 并逐条看输出。新单元 `jingyu-host-health.*`、`jingyu-host-alert.service`、`jingyu-host-drill.*` 没有在真实 systemd/云主机上执行过；`systemd-analyze verify`、真实定时器和外部 webhook/邮件接收端都需要在目标机另验。
+- 内存上限 drop-in 只做过脚本语法检查与模板渲染；真实服务器尚未验证 cgroup v2 对子模型 worker 的实际计入方式、OOM-kill/restart 行为与合适容量。首次部署应先用 `--skip-service`，核对打印的 MemTotal/MemoryHigh/MemoryMax 后再启动。
 - `tool/linux_host_smoke.sh` 在 Linux 上覆盖 SIGINT 与 SIGTERM 两条优雅停机断言（退出码 0、端口释放、重启后 inode/wrapped_dek 不变）；本机 Windows 只能演练脚本控制流，真实信号路径以 CI `linux-host` 结果为准。
 - 备份/恢复 CLI 的 `export --online`、`verify` 与 `drill --package --work-dir` 已在 `apps/host/tool/host_migrate.dart` 确认；如果未来 CLI 改名，必须同步 `tool/systemd/jingyu-host-backup.sh` 和 `tool/systemd/jingyu-host-drill.sh`。告警投递依赖目标机的 `curl` 配置或 `msmtp` 配置；未配置时只会记录 WARN，不会崩溃重启。
 - 月度 drill 的目录使用 `/var/lib/jingyu-host-drill/<UTC>`（systemd `StateDirectory` 下），而不是需要写 `/var/lib` 根目录的平级目录；这是为了坚持 `User=jingyu` 最小权限。演练目录含恢复数据明文，验收后应人工删除。
