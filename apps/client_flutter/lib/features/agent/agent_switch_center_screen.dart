@@ -287,6 +287,18 @@ final class _AgentSwitchCenterScreenState
               _familyEnabled(draft, family.capability),
               subtitle: family.toolId,
             ),
+        // The three P3 owner-on-behalf write families appear only when the
+        // host projected them (the caps=additive-write document). On a v1 or
+        // additive snapshot they are hidden, and the save body keeps that
+        // narrower closed shape instead of defaulting the write bits off.
+        if (draft.knowsWriteCapabilities)
+          for (final family in AgentPolicy.writeFamilies)
+            _capability(
+              family.capability,
+              family.label,
+              _familyEnabled(draft, family.capability),
+              subtitle: family.toolId,
+            ),
         _switch(
           key: 'agent-parallel-subagents',
           title: '并行子代理（永久关闭）',
@@ -408,6 +420,9 @@ final class _AgentSwitchCenterScreenState
     'appReadSchedule' => draft.appReadScheduleEnabled,
     'appReadMoments' => draft.appReadMomentsEnabled,
     'appReadPersona' => draft.appReadPersonaEnabled,
+    'appWriteMessage' => draft.appWriteMessageEnabled,
+    'appWriteSchedule' => draft.appWriteScheduleEnabled,
+    'appWriteMoment' => draft.appWriteMomentEnabled,
     _ => throw ArgumentError.value(name),
   };
 
@@ -435,6 +450,9 @@ final class _AgentSwitchCenterScreenState
       'appReadSchedule' => draft.copyWith(appReadScheduleEnabled: value),
       'appReadMoments' => draft.copyWith(appReadMomentsEnabled: value),
       'appReadPersona' => draft.copyWith(appReadPersonaEnabled: value),
+      'appWriteMessage' => draft.copyWith(appWriteMessageEnabled: value),
+      'appWriteSchedule' => draft.copyWith(appWriteScheduleEnabled: value),
+      'appWriteMoment' => draft.copyWith(appWriteMomentEnabled: value),
       _ => throw ArgumentError.value(name),
     };
   }

@@ -96,6 +96,16 @@ const Set<AgentCapability> extendedWireAgentCapabilities = {
   ...additiveAgentCapabilities,
 };
 
+/// The exact `caps=additive-write` wire capability set: the 12 required keys,
+/// the nine additive P2 read families and the three P3 write families (24).
+/// Pinned explicitly: this is the ONLY wire document that names a write
+/// family, and it is served only to a client that asked for it by that exact
+/// opt-in value.
+const Set<AgentCapability> writeWireAgentCapabilities = {
+  ...extendedWireAgentCapabilities,
+  ...writeAgentCapabilities,
+};
+
 /// Every family a legacy document may omit (absent means false) and that no
 /// wire document projects: the P2 read families and the P3 write families.
 const Set<AgentCapability> optionalAgentCapabilities = {
@@ -325,6 +335,24 @@ final class AgentPolicy {
       'capabilities': {
         ...(v1['capabilities']! as Map<String, Object?>),
         for (final capability in additiveAgentCapabilities)
+          capability.name: capabilities[capability] == true,
+      },
+    };
+  }
+
+  /// Write wire projection for clients that explicitly opted in through the
+  /// `caps=additive-write` query: identical to [toExtendedWireJson] plus the
+  /// three P3 write capability families (24 keys). It is never served by
+  /// default and never answers a `caps=additive` GET, so neither published
+  /// projection widens. A write PUT carries exactly these 24 keys, so a write
+  /// client owns every stored bit explicitly.
+  Map<String, Object?> toWriteWireJson() {
+    final extended = toExtendedWireJson();
+    return {
+      ...extended,
+      'capabilities': {
+        ...(extended['capabilities']! as Map<String, Object?>),
+        for (final capability in writeAgentCapabilities)
           capability.name: capabilities[capability] == true,
       },
     };

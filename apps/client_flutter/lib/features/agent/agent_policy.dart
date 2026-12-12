@@ -121,6 +121,34 @@ final class AgentAdditiveFamily {
   final String label;
 }
 
+/// One P3 owner-on-behalf write family: the capability key that gates it, the
+/// real host tool id it exposes, and a human label. There is no parent
+/// `app_write` grant for these; each family is gated by its own capability bit
+/// and is projected only by the `caps=additive-write` document.
+final class AgentWriteFamily {
+  const AgentWriteFamily(this.capability, this.toolId, this.label);
+
+  final String capability;
+  final String toolId;
+  final String label;
+}
+
+/// The wire projection a policy snapshot was parsed from. The host projects
+/// exactly one of three closed capability objects, and the save body must
+/// follow the snapshot the draft came from: a v1 save stays at 12 keys, an
+/// additive save at 21, a write save at 24. A draft never widens the document
+/// it came from.
+enum AgentPolicyProjection {
+  /// The closed v1 document: exactly 12 capability keys.
+  v1,
+
+  /// The `caps=additive` document: exactly 21 capability keys.
+  additive,
+
+  /// The `caps=additive-write` document: exactly 24 capability keys.
+  additiveWrite,
+}
+
 final class AgentPolicy {
   const AgentPolicy._({
     required this.revision,
@@ -145,11 +173,14 @@ final class AgentPolicy {
     required this.appReadScheduleEnabled,
     required this.appReadMomentsEnabled,
     required this.appReadPersonaEnabled,
-    required bool additiveKnown,
+    required this.appWriteMessageEnabled,
+    required this.appWriteScheduleEnabled,
+    required this.appWriteMomentEnabled,
+    required AgentPolicyProjection projection,
     required Map<String, AgentGrant> toolGrants,
     required this.budgets,
     required this.auditDetail,
-  }) : _additiveKnown = additiveKnown,
+  }) : _projection = projection,
        _toolGrants = toolGrants;
 
   factory AgentPolicy.initial() => const AgentPolicy._(
@@ -175,7 +206,10 @@ final class AgentPolicy {
     appReadScheduleEnabled: false,
     appReadMomentsEnabled: false,
     appReadPersonaEnabled: false,
-    additiveKnown: false,
+    appWriteMessageEnabled: false,
+    appWriteScheduleEnabled: false,
+    appWriteMomentEnabled: false,
+    projection: AgentPolicyProjection.v1,
     toolGrants: {'bash': AgentGrant.ask},
     budgets: AgentBudget(),
     auditDetail: AgentAuditDetail.metadata,
@@ -216,6 +250,20 @@ final class AgentPolicy {
     for (final family in additiveFamilies) family.capability,
   };
 
+  /// The three P3 owner-on-behalf write families, in host capability order.
+  /// `write_memory` is intentionally absent: it is gated by the existing
+  /// `memoryWrite` capability, not by a new write bit.
+  static const writeFamilies = <AgentWriteFamily>[
+    AgentWriteFamily('appWriteMessage', 'send_message', '消息发送'),
+    AgentWriteFamily('appWriteSchedule', 'create_scheduled_message', '定时消息创建'),
+    AgentWriteFamily('appWriteMoment', 'publish_moment', '动态发布'),
+  ];
+
+  /// The P3 write capability keys, derived from [writeFamilies].
+  static Set<String> get writeCapabilityNames => {
+    for (final family in writeFamilies) family.capability,
+  };
+
   final int revision;
   final bool masterEnabled;
   final bool privateChatEnabled;
@@ -238,15 +286,30 @@ final class AgentPolicy {
   final bool appReadScheduleEnabled;
   final bool appReadMomentsEnabled;
   final bool appReadPersonaEnabled;
-  final bool _additiveKnown;
+  final bool appWriteMessageEnabled;
+  final bool appWriteScheduleEnabled;
+  final bool appWriteMomentEnabled;
+  final AgentPolicyProjection _projection;
   final Map<String, AgentGrant> _toolGrants;
   final AgentBudget budgets;
   final AgentAuditDetail auditDetail;
 
-  /// True only when the host projected the nine additive capability families
-  /// (the extended `caps=additive` document). A v1 snapshot leaves this false,
-  /// so the UI hides the family switches and saves keep the legacy closed body.
-  bool get knowsAdditiveCapabilities => _additiveKnown;
+  /// The projection of the host document this draft was parsed from. A save
+  /// body always follows it, so a draft from a narrow snapshot can never
+  /// fabricate keys the host never projected.
+  AgentPolicyProjection get projection => _projection;
+
+  /// True when the host projected the nine additive capability families (the
+  /// `caps=additive` document, or the wider `caps=additive-write` one). A v1
+  /// snapshot leaves this false, so the UI hides the family switches and saves
+  /// keep the legacy closed body.
+  bool get knowsAdditiveCapabilities => _projection != AgentPolicyProjection.v1;
+
+  /// True only when the host projected the three P3 write families (the
+  /// `caps=additive-write` document). On a narrower snapshot the write
+  /// switches stay hidden and the save body never names a write bit.
+  bool get knowsWriteCapabilities =>
+      _projection == AgentPolicyProjection.additiveWrite;
 
   bool get groupChatEnabled => false;
   bool get voiceEnabled => false;
@@ -327,7 +390,10 @@ final class AgentPolicy {
     bool? appReadScheduleEnabled,
     bool? appReadMomentsEnabled,
     bool? appReadPersonaEnabled,
-    bool? additiveKnown,
+    bool? appWriteMessageEnabled,
+    bool? appWriteScheduleEnabled,
+    bool? appWriteMomentEnabled,
+    AgentPolicyProjection? projection,
     Map<String, AgentGrant>? toolGrants,
     AgentBudget? budgets,
     AgentAuditDetail? auditDetail,
@@ -358,7 +424,12 @@ final class AgentPolicy {
         appReadScheduleEnabled ?? this.appReadScheduleEnabled,
     appReadMomentsEnabled: appReadMomentsEnabled ?? this.appReadMomentsEnabled,
     appReadPersonaEnabled: appReadPersonaEnabled ?? this.appReadPersonaEnabled,
-    additiveKnown: additiveKnown ?? _additiveKnown,
+    appWriteMessageEnabled:
+        appWriteMessageEnabled ?? this.appWriteMessageEnabled,
+    appWriteScheduleEnabled:
+        appWriteScheduleEnabled ?? this.appWriteScheduleEnabled,
+    appWriteMomentEnabled: appWriteMomentEnabled ?? this.appWriteMomentEnabled,
+    projection: projection ?? _projection,
     toolGrants: Map<String, AgentGrant>.unmodifiable(toolGrants ?? _toolGrants),
     budgets: budgets ?? this.budgets,
     auditDetail: auditDetail ?? this.auditDetail,
@@ -413,6 +484,24 @@ final class AgentPolicy {
       'appReadPersona': appReadPersonaEnabled,
     },
   };
+
+  /// The write save body: the closed v1 document plus all nine additive and
+  /// all three P3 write capability bits (24 keys). Sent only when the host
+  /// projected them through `caps=additive-write`; [toJson] and
+  /// [toExtendedJson] never grow these keys, so a v1 or additive save can
+  /// never silently default the write families off.
+  Map<String, Object?> toWriteJson() {
+    final extended = toExtendedJson();
+    return {
+      ...extended,
+      'capabilities': {
+        ...(extended['capabilities']! as Map<String, Object?>),
+        'appWriteMessage': appWriteMessageEnabled,
+        'appWriteSchedule': appWriteScheduleEnabled,
+        'appWriteMoment': appWriteMomentEnabled,
+      },
+    };
+  }
 
   factory AgentPolicy.fromJson(Object? raw) {
     if (raw is! Map || raw.keys.any((key) => key is! String)) {
@@ -472,9 +561,12 @@ final class AgentPolicy {
       'externalMcp',
     };
     final scenarios = object('scenarios', scenarioNames);
-    // Capabilities accept exactly the closed v1 set (12 keys) or the extended
-    // set (12 + all nine additive families). A partial additive set, an unknown
-    // key or a non-boolean bit still fails closed.
+    // Capabilities accept exactly the closed v1 set (12 keys), the extended
+    // set (12 + all nine additive families) or the write set (12 + all nine
+    // additive + all three P3 write families). A partial family set, an
+    // unknown key or a non-boolean bit still fails closed: a 21-key document
+    // with one write key added is NOT the write document, and a 24-key
+    // document missing one read bit is not the additive document.
     final capabilitiesRaw = json['capabilities'];
     if (capabilitiesRaw is! Map ||
         capabilitiesRaw.keys.any((key) => key is! String)) {
@@ -483,16 +575,28 @@ final class AgentPolicy {
     final capabilities = capabilitiesRaw.cast<String, Object?>();
     final capKeys = capabilities.keys.toSet();
     final additiveNames = additiveCapabilityNames;
-    final isExtended =
-        capKeys.length == capabilityNames.length + additiveNames.length &&
-        capKeys.containsAll(capabilityNames) &&
-        capKeys.containsAll(additiveNames);
-    final isV1 =
-        capKeys.length == capabilityNames.length &&
-        capKeys.containsAll(capabilityNames);
-    if (!isV1 && !isExtended) {
+    final writeNames = writeCapabilityNames;
+    final hasRequired = capKeys.containsAll(capabilityNames);
+    final hasAdditive = hasRequired && capKeys.containsAll(additiveNames);
+    final isAdditive =
+        hasAdditive &&
+        capKeys.length == capabilityNames.length + additiveNames.length;
+    final isWrite =
+        hasAdditive &&
+        capKeys.containsAll(writeNames) &&
+        capKeys.length ==
+            capabilityNames.length + additiveNames.length + writeNames.length;
+    final isV1 = hasRequired && capKeys.length == capabilityNames.length;
+    if (!isV1 && !isAdditive && !isWrite) {
       throw const FormatException('Invalid Agent policy fields');
     }
+    final projection = isWrite
+        ? AgentPolicyProjection.additiveWrite
+        : isAdditive
+        ? AgentPolicyProjection.additive
+        : AgentPolicyProjection.v1;
+    // Both wider documents project the additive read families.
+    final isExtended = isAdditive || isWrite;
     bool flag(Map<String, Object?> source, String name) {
       final value = source[name];
       if (value is! bool) {
@@ -569,7 +673,16 @@ final class AgentPolicy {
       appReadPersonaEnabled: isExtended
           ? flag(capabilities, 'appReadPersona')
           : false,
-      additiveKnown: isExtended,
+      appWriteMessageEnabled: isWrite
+          ? flag(capabilities, 'appWriteMessage')
+          : false,
+      appWriteScheduleEnabled: isWrite
+          ? flag(capabilities, 'appWriteSchedule')
+          : false,
+      appWriteMomentEnabled: isWrite
+          ? flag(capabilities, 'appWriteMoment')
+          : false,
+      projection: projection,
       toolGrants: grants,
       budgets: AgentBudget.fromJson(json['budgets']),
     );
