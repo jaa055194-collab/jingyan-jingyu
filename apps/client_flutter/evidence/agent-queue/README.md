@@ -2,17 +2,17 @@
 
 ## Revisions and scope
 
-- **Before**: `e7f89929bc02a7716963c6bbfd9eb11383659885` (`e7f8992`, this branch's base =
-  `origin/main`), captured before any production edit. At capture time only the harness below
-  and the two client test files existed in the tree; `apps/client_flutter/lib` was byte-identical
-  to the base.
-- **After**: `bc188097a0cf127783a59bb6fa68954ec388e5e4` (`bc18809`, the implementation commit of
-  this ticket). The After capture was taken on that commit's tree and re-run once on it: the
-  re-run reproduced the byte size and SHA-256 below exactly. This README and the images are
-  committed in a follow-up commit that changes no production file.
+- **Before**: `2118960b228b7bcc4158871f622d7dc90b00c3c9` (`2118960`, this branch's base =
+  `origin/main` including the C4 tier-wire fix and the C1 approval preview), captured with the
+  base's `apps/client_flutter/lib` and `test` restored, so the baseline is exactly the client
+  this PR starts from.
+- **After**: this branch's implementation tree (`78c9f1ca` … `d2011bda`). Both captures were
+  re-taken on the rebased tree after the base moved, and both reproduced the byte sizes and
+  SHA-256 values below exactly. This README and the images are committed in a follow-up commit
+  that changes no production file.
 - **Harness**: `agent_queue_capture_test.dart`
   (SHA-256 `247f04686808e61feef487c69841a3924f5289c92f5e59c015ee2e9b70d64ec7`, 5960 bytes) is
-  byte-identical for both runs and imports only APIs that already exist at `e7f8992`. It drives
+  byte-identical for both runs and imports only APIs that already exist at `2118960`. It drives
   the real `AgentRunController` + `AgentRunTimeline` through an `AgentRunsApi` fixture that
   answers `getRun` with the ordinary wire JSON of a queued run (`status: queued`,
   `queuePosition: 1`).
