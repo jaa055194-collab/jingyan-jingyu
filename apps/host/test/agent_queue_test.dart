@@ -657,6 +657,126 @@ INSERT INTO agent_approvals(
       ownerId: 'owner-b',
     );
   });
+
+  test(
+    'a queued head whose source is recalled does not stall the queue',
+    () async {
+      final first = await seed('stall-recall-1');
+      final second = await seed('stall-recall-2');
+      final third = await seed('stall-recall-3');
+      final broker = makeBroker();
+      start(broker, first);
+      await waitFor(
+        () async => sessions.length == 1 && sessions.first.started.isCompleted,
+        reason: 'the first run to start',
+      );
+      await broker.handleAccepted(second);
+      await broker.handleAccepted(third);
+      final secondId = await runIdOf(second);
+      final thirdId = await runIdOf(third);
+      expect((await view(broker, secondId)).status, AgentRunStatus.queued);
+      expect((await view(broker, thirdId)).status, AgentRunStatus.queued);
+
+      // The owner recalls the head's source while it is still queued.
+      final recalled = await messages.recall(
+        conversationId: 'direct',
+        messageId: second.messageId,
+        senderId: 'owner',
+      );
+      expect(recalled.isOk, isTrue);
+
+      sessions.first.release.complete();
+      await owned.first;
+      await waitStatus(broker, secondId, AgentRunStatus.failed);
+      expect((await view(broker, secondId)).errorCode, 'source_unavailable');
+      // The run behind the failed head must still get the slot.
+      await waitFor(
+        () async => sessions.length == 2 && sessions[1].started.isCompleted,
+        reason: 'the run behind a failed head to start',
+      );
+      expect(sessions[1].launch.sourceMessageId, third.messageId);
+      sessions[1].release.complete();
+      await waitStatus(broker, thirdId, AgentRunStatus.completed);
+      expect(
+        await database.query("SELECT id FROM agent_runs WHERE status='queued'"),
+        isEmpty,
+        reason: 'no queued run is left stranded behind the failed head',
+      );
+    },
+  );
+
+  test(
+    'a queued head whose policy was revoked does not stall the queue',
+    () async {
+      await database.execute(
+        "INSERT INTO account VALUES ('owner-b', 'Owner B', 'human', 0, 0, 'hash', 0, 0)",
+      );
+      await database.execute(
+        "INSERT INTO account VALUES ('ai-account-b', 'AI B', 'ai', 0, 0, NULL, 0, 0)",
+      );
+      await database.execute(
+        "INSERT INTO ai_operator VALUES ('ai-account-b', 'owner-b')",
+      );
+      await database.execute(
+        "INSERT INTO ai_profile VALUES ('ai-profile-b', 'ai-account-b')",
+      );
+      await database.execute(
+        "INSERT INTO direct_conversations VALUES ('conv-b', 'ai-account-b', 'owner-b', 0)",
+      );
+      await database.execute(
+        "INSERT INTO owner_ai_direct_grants VALUES ('owner-b','ai-profile-b','ai-account-b','conv-b',1,1,0)",
+      );
+      final first = await seed('stall-policy-1');
+      final second = await seed(
+        'stall-policy-2',
+        conversation: 'conv-b',
+        sender: 'owner-b',
+        aiProfile: 'ai-profile-b',
+        aiAccount: 'ai-account-b',
+      );
+      final third = await seed('stall-policy-3');
+      final broker = makeBroker();
+      start(broker, first);
+      await waitFor(
+        () async => sessions.length == 1 && sessions.first.started.isCompleted,
+        reason: 'the first run to start',
+      );
+      await broker.handleAccepted(second);
+      await broker.handleAccepted(third);
+      final secondId = await runIdOf(second);
+      final thirdId = await runIdOf(third);
+      expect((await view(broker, secondId, ownerId: 'owner-b')).status,
+          AgentRunStatus.queued);
+
+      // Only the head's owner turns the capability off while it waits.
+      policies.disabledOwners.add('owner-b');
+
+      sessions.first.release.complete();
+      await owned.first;
+      await waitStatus(
+        broker,
+        secondId,
+        AgentRunStatus.failed,
+        ownerId: 'owner-b',
+      );
+      expect(
+        (await view(broker, secondId, ownerId: 'owner-b')).errorCode,
+        'policy_revoked',
+      );
+      await waitFor(
+        () async => sessions.length == 2 && sessions[1].started.isCompleted,
+        reason: 'the run behind a revoked head to start',
+      );
+      expect(sessions[1].launch.sourceMessageId, third.messageId);
+      sessions[1].release.complete();
+      await waitStatus(broker, thirdId, AgentRunStatus.completed);
+      expect(
+        await database.query("SELECT id FROM agent_runs WHERE status='queued'"),
+        isEmpty,
+        reason: 'no queued run is left stranded behind the revoked head',
+      );
+    },
+  );
 }
 
 /// Inserts a durable run row that simulates a previous host process.
@@ -725,11 +845,18 @@ final class _PolicyStore implements AgentPolicyStore {
   _PolicyStore(this.policy);
   AgentPolicy policy;
 
+  /// Owners whose capability was switched off while their run waited.
+  final Set<String> disabledOwners = <String>{};
+
   @override
   Future<Result<AgentPolicy>> read({
     required String ownerId,
     required AiId ai,
-  }) async => Ok(policy);
+  }) async => Ok(
+    disabledOwners.contains(ownerId)
+        ? policy.copyWith(enabled: false)
+        : policy,
+  );
 
   @override
   Future<Result<AgentPolicy>> write({

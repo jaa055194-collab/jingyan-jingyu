@@ -629,15 +629,27 @@ INSERT INTO agent_runs(
 
   /// Starts the next durably queued run(s) up to the slot capacity. Must run
   /// under the scheduling lock; the session itself runs outside it.
+  ///
+  /// A queued row that cannot start — its source message is gone or recalled,
+  /// its capability was switched off, or it was claimed/cancelled concurrently —
+  /// is failed closed and leaves the queue. The pump therefore keeps taking the
+  /// head until it fills the slot or drains the queue: stopping after one row
+  /// would strand every run behind a head that fails before it starts, because
+  /// nothing else pumps an empty slot. Each pass consumes exactly one row, and
+  /// an unchanged head stops the loop defensively.
   Future<void> _pumpQueueLocked() async {
-    if (_stopped || _active.isNotEmpty) return;
-    final rows = await _database.query(
-      "SELECT * FROM agent_runs WHERE status='queued' ORDER BY queue_seq, id "
-      'LIMIT ?',
-      [agentRunCapacity],
-    );
-    for (final row in rows) {
-      await _startQueued(row);
+    String? lastHead;
+    while (!_stopped && _active.isEmpty) {
+      final rows = await _database.query(
+        "SELECT * FROM agent_runs WHERE status='queued' ORDER BY queue_seq, id "
+        'LIMIT ?',
+        [agentRunCapacity],
+      );
+      if (rows.isEmpty) return;
+      final head = rows.single['id'] as String;
+      if (head == lastHead) return;
+      lastHead = head;
+      await _startQueued(rows.single);
     }
   }
 
