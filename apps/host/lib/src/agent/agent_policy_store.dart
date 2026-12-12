@@ -32,6 +32,11 @@ enum AgentCapability {
   appReadMessages,
   appReadGroups,
   appReadProfile,
+  appReadSearch,
+  appReadFavorites,
+  appReadSchedule,
+  appReadMoments,
+  appReadPersona,
 }
 
 /// Capability keys added after the first shipped v1 policy document. They are
@@ -42,6 +47,11 @@ const Set<AgentCapability> additiveAgentCapabilities = {
   AgentCapability.appReadMessages,
   AgentCapability.appReadGroups,
   AgentCapability.appReadProfile,
+  AgentCapability.appReadSearch,
+  AgentCapability.appReadFavorites,
+  AgentCapability.appReadSchedule,
+  AgentCapability.appReadMoments,
+  AgentCapability.appReadPersona,
 };
 
 /// Durable per-tool posture. Session grants are run-scoped when enforced.

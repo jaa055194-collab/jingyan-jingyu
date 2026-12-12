@@ -18,6 +18,12 @@ const listConversationsTool = 'list_conversations';
 const readMessagesTool = 'read_messages';
 const listGroupsTool = 'list_groups';
 const getOwnProfileTool = 'get_own_profile';
+const searchMessagesTool = 'search_messages';
+const listFavoritesTool = 'list_favorites';
+const listScheduledMessagesTool = 'list_scheduled_messages';
+const listMomentsTool = 'list_moments';
+const readMemoryTool = 'read_memory';
+const readPersonaTool = 'read_persona';
 
 /// Capability gating one read-only app tool, or null for a non-app tool.
 ///
@@ -29,6 +35,12 @@ AgentCapability? agentAppToolCapability(String toolName) =>
       readMessagesTool => AgentCapability.appReadMessages,
       listGroupsTool => AgentCapability.appReadGroups,
       getOwnProfileTool => AgentCapability.appReadProfile,
+      searchMessagesTool => AgentCapability.appReadSearch,
+      listFavoritesTool => AgentCapability.appReadFavorites,
+      listScheduledMessagesTool => AgentCapability.appReadSchedule,
+      listMomentsTool => AgentCapability.appReadMoments,
+      readMemoryTool => AgentCapability.memoryRead,
+      readPersonaTool => AgentCapability.appReadPersona,
       _ => null,
     };
 
@@ -47,6 +59,32 @@ String agentAppToolArgumentsSummary(
     projected['conversationId'] = id is String && _validId(id) ? id : '[invalid]';
     final limit = arguments['limit'];
     if (limit is int) projected['limit'] = limit;
+  }
+  // Free-text filters can contain copied owner data; reveal presence only.
+  void filter(String key) {
+    if (arguments[key] is String) projected[key] = '[provided]';
+  }
+  void integer(String key) {
+    final value = arguments[key];
+    if (value is int) projected[key] = value;
+  }
+  void id(String key) {
+    if (!arguments.containsKey(key)) return;
+    final value = arguments[key];
+    projected[key] = value is String && _validId(value) ? value : '[invalid]';
+  }
+
+  switch (toolName) {
+    case searchMessagesTool || listFavoritesTool || readMemoryTool:
+      filter('query');
+      integer('limit');
+    case listScheduledMessagesTool:
+      id('scheduledId');
+    case listMomentsTool:
+      filter('topic');
+      integer('limit');
+      integer('afterSeq');
+      id('momentId');
   }
   return jsonEncode(projected);
 }
