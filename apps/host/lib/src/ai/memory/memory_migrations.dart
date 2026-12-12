@@ -23,4 +23,11 @@ CREATE TABLE memory_source_messages (
   PRIMARY KEY(memory_id,source_message_id)
 );
 '''),
+  Migration(623, 'memory capture idempotency key', '''
+ALTER TABLE encrypted_memory ADD COLUMN capture_key TEXT
+  CHECK(capture_key IS NULL OR length(capture_key) BETWEEN 1 AND 64);
+CREATE UNIQUE INDEX memory_capture_key
+  ON encrypted_memory(owning_operator_id, ai_profile_id, capture_key)
+  WHERE capture_key IS NOT NULL;
+'''),
 ];

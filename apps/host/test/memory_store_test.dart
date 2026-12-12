@@ -38,7 +38,7 @@ WHERE p.id=? AND o.operator_id=?''',
       [entry.sourceAccountId, entry.aiProfileId, entry.owningOperatorId],
     );
     if (identity.length != 1 ||
-        entry.scopeKey != 'group:profile:room' ||
+        entry.scopeKey != 'group:${entry.aiProfileId}:room' ||
         entry.sourceMessageIds.isEmpty) {
       return false;
     }
@@ -109,13 +109,15 @@ void main() {
     bool optedOut = false,
     EvidenceLevel evidence = EvidenceLevel.userStated,
     String source = 'source',
+    String owner = 'owner',
+    String profile = 'profile',
     List<String> messages = const ['m1'],
   }) => MemoryCandidate(
-    owningOperatorId: 'owner',
-    aiProfileId: 'profile',
+    owningOperatorId: owner,
+    aiProfileId: profile,
     sourceAccountId: source,
-    aboutAccountId: 'owner',
-    scopeKey: 'group:profile:room',
+    aboutAccountId: owner,
+    scopeKey: 'group:$profile:room',
     sourceMessageIds: messages,
     body: body,
     overlappingTiers: tiers,
@@ -135,20 +137,24 @@ void main() {
       migrations: migrations,
     );
     cipher = AesGcmColumnCipher(List.filled(32, 7));
-    for (final id in ['owner', 'source', 'other', 'ai']) {
+    for (final id in ['owner', 'source', 'other', 'ai', 'other-ai', 'second-ai']) {
       await db.execute(
         '''INSERT INTO account
 (id,display_name,kind,is_admin,disabled,password_hash,failed_passwords,locked_until)
 VALUES (?,?,?,0,0,?,0,0)''',
-        [id, id, id == 'ai' ? 'ai' : 'human', id == 'ai' ? null : 'fixture'],
+        [id, id, id.endsWith('ai') ? 'ai' : 'human', id.endsWith('ai') ? null : 'fixture'],
       );
     }
     await db.execute("INSERT INTO ai_operator VALUES ('ai','owner')");
     await db.execute("INSERT INTO ai_profile VALUES ('profile','ai')");
+    await db.execute("INSERT INTO ai_operator VALUES ('other-ai','other')");
+    await db.execute("INSERT INTO ai_profile VALUES ('other-profile','other-ai')");
+    await db.execute("INSERT INTO ai_operator VALUES ('second-ai','owner')");
+    await db.execute("INSERT INTO ai_profile VALUES ('second-profile','second-ai')");
     await db.execute(
       "INSERT INTO social_conversations VALUES ('room','owner','Room','all',0)",
     );
-    for (final id in ['ai', 'source', 'owner']) {
+    for (final id in ['ai', 'other-ai', 'second-ai', 'source', 'owner', 'other']) {
       await db.execute("INSERT INTO social_members VALUES ('room',?,0,1)", [
         id,
       ]);
@@ -163,6 +169,69 @@ VALUES (?,?,?,0,0,?,0,0)''',
     await db.close();
     cipher.dispose();
     await directory.delete(recursive: true);
+  });
+
+  test('capture keys replay one record and remain scoped to owner and AI', () async {
+    final first = (await store.capture(candidate(), captureKey: 'same-key')).value!;
+    final replay = (await store.capture(
+      candidate(body: 'different retry text', messages: ['m1', 'm1']),
+      captureKey: 'same-key',
+    )).value!;
+    expect(replay.id, first.id);
+    expect(replay.createdAt, first.createdAt);
+    expect(await db.query('SELECT * FROM encrypted_memory'), hasLength(1));
+    expect(await db.query('SELECT * FROM memory_source_messages'), [
+      {'memory_id': first.id, 'source_message_id': 'm1'},
+    ]);
+    expect((await store.capture(candidate(), captureKey: null)).isOk, isTrue);
+    expect((await store.capture(candidate(), captureKey: null)).isOk, isTrue);
+    expect(await db.query('SELECT * FROM encrypted_memory'), hasLength(3));
+    final otherOwner = (await store.capture(
+      candidate(owner: 'other', profile: 'other-profile'), captureKey: 'same-key',
+    )).value!;
+    final otherAi = (await store.capture(
+      candidate(profile: 'second-profile'), captureKey: 'same-key',
+    )).value!;
+    expect({otherOwner.id, otherAi.id}, isNot(contains(first.id)));
+    expect(await db.query('SELECT * FROM encrypted_memory'), hasLength(5));
+    for (final key in ['', 'bad key', 'a' * 65]) {
+      expect((await store.capture(candidate(), captureKey: key)).failureOrNull?.code,
+          FailureCode.invalidArgument, reason: key);
+    }
+  });
+
+  test('keyed replay rechecks authorization and opt-out before returning', () async {
+    final first = (await store.capture(candidate(), captureKey: 'replay')).value!;
+    await db.execute("DELETE FROM social_members WHERE account_id='ai'");
+    final revoked = await store.capture(candidate(), captureKey: 'replay');
+    expect(revoked.failureOrNull?.code, FailureCode.forbidden);
+    expect((await store.capture(candidate(optedOut: true), captureKey: 'replay')).value,
+        isNull);
+    expect((await db.query('SELECT id FROM encrypted_memory')).single['id'], first.id);
+  });
+
+  test('a keyed retry preserves the original record and source links', () async {
+    // A keyed retry is not a new pool entry. The production pool-cap placement
+    // is exercised by the write-tool driver; here the original source links and
+    // timestamps must remain untouched even when retry arguments differ.
+    final first = (await store.capture(candidate(), captureKey: 'stable')).value!;
+    clock.advance(const Duration(days: 1));
+    final replay = (await store.capture(candidate(body: 'changed'), captureKey: 'stable')).value!;
+    expect(replay.id, first.id);
+    expect(replay.createdAt, first.createdAt);
+    expect(await db.query('SELECT * FROM memory_source_messages'), hasLength(1));
+  });
+
+  test('a full pool rejects new captures but replays an existing key', () async {
+    const limit = 50;
+    final existing = (await store.capture(candidate(), captureKey: 'existing', maxEntries: limit)).value!;
+    for (var i = 0; i < 49; i++) {
+      expect((await store.capture(candidate(body: 'pool-$i'), maxEntries: limit)).isOk, isTrue);
+    }
+    expect((await store.capture(candidate(body: 'new'), maxEntries: limit)).value, isNull);
+    final replay = await store.capture(candidate(body: 'retry'), captureKey: 'existing', maxEntries: limit);
+    expect(replay.value?.id, existing.id);
+    expect(await db.query('SELECT id FROM encrypted_memory'), hasLength(50));
   });
 
   test('missing classification remains pending and never injects', () async {

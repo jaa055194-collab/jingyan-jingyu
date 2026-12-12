@@ -176,4 +176,11 @@ CREATE INDEX idx_accepted_message_jobs_due
 CREATE INDEX idx_accepted_message_jobs_pending
   ON accepted_message_jobs(state, created_at);
 '''),
+  Migration(219, 'scheduled message client idempotency key', '''
+ALTER TABLE scheduled_messages ADD COLUMN client_scheduled_id TEXT
+  CHECK(client_scheduled_id IS NULL OR length(client_scheduled_id) BETWEEN 1 AND 64);
+CREATE UNIQUE INDEX scheduled_client_id
+  ON scheduled_messages(conversation_id, sender_id, client_scheduled_id)
+  WHERE client_scheduled_id IS NOT NULL;
+'''),
 ];

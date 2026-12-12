@@ -59,6 +59,7 @@ class ScheduledMessageService {
 
   static const _maxDelay = Duration(hours: 24);
   static const _readLimit = 50;
+  static final _clientIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 
   Future<Result<Map<String, Object?>>> schedule({
     required String conversationId,
@@ -67,7 +68,12 @@ class ScheduledMessageService {
     required Map<String, Object?> body,
     required DateTime deliverAt,
     ScheduledAttachmentCheck? attachmentCheck,
+    String? clientScheduledId,
   }) async {
+    final clientId = clientScheduledId;
+    if (clientId != null && !_clientIdPattern.hasMatch(clientId)) {
+      return err(FailureCode.invalidArgument, 'Invalid clientScheduledId');
+    }
     final at = deliverAt.toUtc();
     final String encoded;
     try {
@@ -75,7 +81,6 @@ class ScheduledMessageService {
     } on JsonUnsupportedObjectError {
       return err(FailureCode.invalidArgument, 'Body must be a JSON object');
     }
-    final id = _newId();
     return _database.transaction((tx) async {
       final now = clock.now().toUtc();
       if (!at.isAfter(now)) {
@@ -110,21 +115,51 @@ class ScheduledMessageService {
         );
         if (sendable.isErr) return Err(sendable.failureOrNull!);
       }
-      await tx.execute(
-        '''
-INSERT INTO scheduled_messages(id, conversation_id, sender_id, kind, body, deliver_at, status, created_at)
-VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+      // A retried call reuses the caller key: return the already scheduled row
+      // instead of scheduling the same logical write twice. Access was checked
+      // above, so a revoked sender can never recover a previous row.
+      if (clientId != null) {
+        final existing = await _byClientId(
+          tx,
+          conversationId: conversationId,
+          senderId: senderId,
+          clientId: clientId,
+        );
+        if (existing != null) return Ok(existing);
+      }
+      final id = _newId();
+      try {
+        await tx.execute(
+          '''
+INSERT INTO scheduled_messages(id, conversation_id, sender_id, kind, body, deliver_at, status, created_at, client_scheduled_id)
+VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
 ''',
-        [
-          id,
-          conversationId,
-          senderId,
-          kind.wire,
-          _cipher.encrypt(encoded, aad: 'scheduled_messages:body:$id'),
-          at.toIso8601String(),
-          now.toIso8601String(),
-        ],
-      );
+          [
+            id,
+            conversationId,
+            senderId,
+            kind.wire,
+            _cipher.encrypt(encoded, aad: 'scheduled_messages:body:$id'),
+            at.toIso8601String(),
+            now.toIso8601String(),
+            clientId,
+          ],
+        );
+      } on Exception {
+        // The unique index is the concurrency backstop: a racing duplicate
+        // aborts only this statement, so the transaction can still return the
+        // winner's row instead of failing the retry.
+        if (clientId != null) {
+          final raced = await _byClientId(
+            tx,
+            conversationId: conversationId,
+            senderId: senderId,
+            clientId: clientId,
+          );
+          if (raced != null) return Ok(raced);
+        }
+        rethrow;
+      }
       return Ok({
         'id': id,
         'conversationId': conversationId,
@@ -132,6 +167,26 @@ VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
         'status': 'pending',
       });
     });
+  }
+
+  Future<Map<String, Object?>?> _byClientId(
+    Tx tx, {
+    required String conversationId,
+    required String senderId,
+    required String clientId,
+  }) async {
+    final rows = await tx.query(
+      '''SELECT id, deliver_at, status FROM scheduled_messages
+WHERE conversation_id=? AND sender_id=? AND client_scheduled_id=?''',
+      [conversationId, senderId, clientId],
+    );
+    if (rows.isEmpty) return null;
+    return {
+      'id': rows.single['id'],
+      'conversationId': conversationId,
+      'deliverAt': rows.single['deliver_at'],
+      'status': rows.single['status'],
+    };
   }
 
   /// Sender-only bounded metadata readback. No body or other owner's rows.

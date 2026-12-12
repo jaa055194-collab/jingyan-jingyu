@@ -283,6 +283,48 @@ void main() {
     'deliverAt': deliverAt.toUtc().toIso8601String(),
   });
 
+  test('client schedule keys replay metadata without another row', () async {
+    final group = await createGroup();
+    final otherGroup = await createGroup();
+    await conversations.addMember(
+      actorAccountId: ids['member']!.value, conversationId: group,
+      memberAccountId: ids['other']!.value,
+    );
+    Future<Result<Map<String, Object?>>> schedule(
+      String sender, String conversation, {String? key, String text = 'first'}) {
+      // The fixture derives ids from the fake clock; advance so unkeyed rows
+      // never collide on the primary key and each new row is distinct.
+      clock.advance(const Duration(seconds: 1));
+      return scheduled.schedule(
+          conversationId: conversation, senderId: sender,
+          kind: MessageKind.text, body: {'text': text},
+          deliverAt: clock.now().add(const Duration(hours: 1)),
+          clientScheduledId: key,
+        );
+    }
+    final member = ids['member']!.value;
+    final other = ids['other']!.value;
+    final first = (await schedule(member, group, key: 'same')).value;
+    final replay = (await schedule(member, group, key: 'same', text: 'changed')).value;
+    expect(replay, first);
+    expect(await db.query('SELECT * FROM scheduled_messages'), hasLength(1));
+    expect((await schedule(other, group, key: 'same')).isOk, isTrue);
+    expect((await schedule(member, otherGroup, key: 'same')).isOk, isTrue);
+    expect(await db.query('SELECT * FROM scheduled_messages'), hasLength(3));
+    expect((await schedule(member, group)).isOk, isTrue);
+    expect((await schedule(member, group)).isOk, isTrue);
+    expect(await db.query('SELECT * FROM scheduled_messages'), hasLength(5));
+    for (final key in ['', 'bad key', 'a' * 65]) {
+      expect((await schedule(member, group, key: key)).failureOrNull?.code,
+          FailureCode.invalidArgument, reason: key);
+    }
+    await conversations.removeMember(
+      actorId: member, conversationId: group, targetId: other,
+    );
+    expect((await schedule(other, group, key: 'same')).failureOrNull?.code,
+        FailureCode.notFound);
+  });
+
   test(
     'sender-only scheduled status readback is bounded and never scans a missing conversation',
     () async {

@@ -159,6 +159,10 @@ final class AgentWriteTools {
             kind: MessageKind.text,
             body: _messageBody(text),
             deliverAt: deliverAt,
+            clientScheduledId: _idempotencyKey(
+              createScheduledMessageTool,
+              arguments,
+            ),
           );
           if (result.isErr) {
             if (result.failureOrNull!.code == FailureCode.invalidArgument) {
@@ -197,12 +201,11 @@ final class AgentWriteTools {
           final text = _boundedText(args['text']);
           final optedOut = await _collectionOptedOut(text);
           final scopeKey = 'private:${launch.ai.value}:${launch.ownerId}';
-          if (!optedOut && await _memoryPoolFull(scopeKey)) {
-            return {'captured': false};
-          }
           // Every stamp comes from the authenticated launch, never from the
           // model: the owner-private authorizer accepts only this scope, this
-          // owner as source and the accepted-at source message of this run.
+          // owner as source and the accepted-at source message of this run. The
+          // deterministic key makes a retry a no-op, and the pool bound lives
+          // in capture so a replay never reports a spurious refused capture.
           final captured = await ports.memory.capture(
             MemoryCandidate(
               owningOperatorId: launch.ownerId,
@@ -216,6 +219,8 @@ final class AgentWriteTools {
               evidence: EvidenceLevel.modelClaim,
               userOptedOut: optedOut,
             ),
+            captureKey: _idempotencyKey(writeMemoryTool, arguments),
+            maxEntries: OwnerAutoMemory.maxEntries,
           );
           if (captured.isErr) throw const _Unavailable();
           final record = captured.value;
@@ -352,18 +357,6 @@ final class AgentWriteTools {
     );
     final sourceText = source.isOk ? source.value.body['text'] : null;
     return sourceText is String && memoryCollectionOptedOut(sourceText);
-  }
-
-  /// Mirrors the auto-memory pool bound so one AI's owner-private scope never
-  /// grows past the shared cap through repeated approved writes.
-  Future<bool> _memoryPoolFull(String scopeKey) async {
-    final rows = await ports.database.query(
-      '''SELECT COUNT(*) AS n FROM encrypted_memory
-WHERE owning_operator_id=? AND ai_profile_id=? AND scope_key=?
-AND status IN ('active','pending')''',
-      [launch.ownerId, launch.ai.value, scopeKey],
-    );
-    return (rows.single['n']! as int) >= OwnerAutoMemory.maxEntries;
   }
 
   /// Deterministic idempotency key for one logical write: the run id, the tool
