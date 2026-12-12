@@ -182,11 +182,19 @@ final class AgentRunEvent {
       return value;
     }
 
-    final tierName = string('tier');
-    final tiers = AgentToolTier.values.where((value) => value.name == tierName);
-    if (tierName != null && tiers.isEmpty) {
-      throw const FormatException('Agent event is invalid');
-    }
+    // The tier is the one lenient field of this parser. The host now emits the
+    // client tier vocabulary, but an older host still sends the harness alias
+    // `exec` and a newer host may send a name this build does not know; both
+    // map to the most restrictive client tier so an approval never kills the
+    // run stream. Every other field below stays strict.
+    final tier = switch (json['tier']) {
+      null => null,
+      'read' => AgentToolTier.read,
+      'write' => AgentToolTier.write,
+      'external' => AgentToolTier.external,
+      'execute' || 'exec' => AgentToolTier.execute,
+      _ => AgentToolTier.execute,
+    };
     final decisionName = string('decision');
     final decision = switch (decisionName) {
       null => null,
@@ -215,7 +223,7 @@ final class AgentRunEvent {
       text: string('text') ?? string('delta'),
       toolCallId: string('toolCallId', id: true) ?? string('callId', id: true),
       toolName: string('toolName'),
-      tier: tierName == null ? null : tiers.first,
+      tier: tier,
       argumentsSummary: summary('argumentsSummary'),
       resultSummary: summary('resultSummary'),
       reason: summary('reason'),

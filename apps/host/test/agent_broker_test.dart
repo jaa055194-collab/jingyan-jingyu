@@ -411,6 +411,100 @@ void main() {
     });
   });
 
+  test(
+    'approval_requested emits the client tier while the row keeps the harness tier',
+    () async {
+      const cases = [
+        ('bash', 'exec', 'execute'),
+        ('mcp__weather__get_forecast', 'exec', 'external'),
+        ('read', 'read', 'read'),
+        ('write', 'write', 'write'),
+      ];
+      const commandMarker = 'APPROVAL-COMMAND-MARKER';
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          for (final (index, case_) in cases.indexed) {
+            final decision = await hooks.requestApproval(
+              AgentApprovalPrompt(
+                callId: 'call-$index',
+                toolName: case_.$1,
+                tier: case_.$2,
+                argumentsSummary: 'echo $commandMarker',
+              ),
+            );
+            expect(decision, AgentApprovalDecision.once);
+          }
+          return AgentRunOutcome.completed('done');
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      for (var i = 0; i < cases.length; i++) {
+        final approval = await _waitApproval(database);
+        expect(approval['tool_name'], cases[i].$1);
+        final response = await service.answerApproval(
+          id: approval['run_id'] as String,
+          approvalId: approval['id'] as String,
+          ownerId: 'owner',
+          decision: AgentApprovalResponse.once,
+        );
+        expect(response.isOk, isTrue);
+      }
+      await running;
+
+      final run = await onlyRun(service);
+      final events = (await service.events(id: run.id, ownerId: 'owner')).value;
+      final requested = events
+          .where((event) => event.type == 'approval_requested')
+          .toList();
+      expect(requested.map((event) => event.payload['toolName']), [
+        'bash',
+        'mcp__weather__get_forecast',
+        'read',
+        'write',
+      ]);
+      // The wire carries the client tier vocabulary only.
+      expect(requested.map((event) => event.payload['tier']), [
+        'execute',
+        'external',
+        'read',
+        'write',
+      ]);
+      // No other event field is added or reshaped by the mapping.
+      for (final event in requested) {
+        expect(event.payload.keys.toSet(), {
+          'approvalId',
+          'callId',
+          'toolName',
+          'tier',
+          'argumentsSummary',
+          'expiresAt',
+        });
+      }
+
+      // The persisted row keeps the harness tier the broker logic depends on.
+      final rows = await database.query(
+        'SELECT tool_name,tier FROM agent_approvals',
+      );
+      expect(
+        {for (final row in rows) row['tool_name'] as String: row['tier']},
+        {
+          'bash': 'exec',
+          'mcp__weather__get_forecast': 'exec',
+          'read': 'read',
+          'write': 'write',
+        },
+      );
+
+      // The mapping adds no command text to the audit rows.
+      final audit = await database.query(
+        "SELECT meta FROM audit_log WHERE action LIKE 'agent.%'",
+      );
+      for (final row in audit) {
+        expect(row['meta'], isNot(contains(commandMarker)));
+      }
+    },
+  );
+
   test('approval timeout denies by default and never runs the tool', () async {
     final service = broker(
       (launch) => _FakeSession((hooks) async {

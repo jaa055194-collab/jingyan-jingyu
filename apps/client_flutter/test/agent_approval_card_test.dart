@@ -8,7 +8,11 @@ import 'package:material_ui/material_ui.dart';
 AgentApprovalRequest _request(AgentToolTier tier) => AgentApprovalRequest(
   approvalId: 'approval-1',
   toolCallId: 'call-1',
-  toolName: tier == AgentToolTier.read ? 'file.read' : 'file.write',
+  toolName: switch (tier) {
+    AgentToolTier.read => 'file.read',
+    AgentToolTier.execute => 'bash',
+    _ => 'file.write',
+  },
   tier: tier,
   argumentsSummary: 'path=note.txt\napi_key=unit-test-secret',
   reason: '需要读取今天的安排',
@@ -67,7 +71,11 @@ void main() {
     expect(stopped, isTrue);
   });
 
-  for (final tier in [AgentToolTier.write, AgentToolTier.external]) {
+  for (final tier in [
+    AgentToolTier.write,
+    AgentToolTier.external,
+    AgentToolTier.execute,
+  ]) {
     testWidgets('${tier.name} approval never offers session allow', (
       tester,
     ) async {
@@ -78,6 +86,27 @@ void main() {
       expect(find.text('拒绝并停止'), findsOneWidget);
     });
   }
+
+  testWidgets('execute approval renders its tier and can be decided', (
+    tester,
+  ) async {
+    final decisions = <AgentApprovalDecision>[];
+    var stopped = false;
+    await _pump(
+      tester,
+      _request(AgentToolTier.execute),
+      onDecision: decisions.add,
+      onDenyAndStop: () => stopped = true,
+    );
+
+    expect(find.text('命令行'), findsOneWidget);
+    expect(find.textContaining('写入、外部与命令行'), findsOneWidget);
+
+    await tester.tap(find.text('允许一次'));
+    expect(decisions, [AgentApprovalDecision.once]);
+    await tester.tap(find.text('拒绝并停止'));
+    expect(stopped, isTrue);
+  });
 
   testWidgets('expired approval is denied by timeout and has no actions', (
     tester,
