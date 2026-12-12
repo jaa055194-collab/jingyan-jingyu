@@ -30,6 +30,14 @@ final class AgentApprovalCard extends StatelessWidget {
     AgentToolTier.execute => '命令行',
   };
 
+  /// Per-tool label of the write payload block.
+  static String _previewLabel(String toolName) => switch (toolName) {
+    'send_message' || 'create_scheduled_message' => '即将发送的正文',
+    'write_memory' => '即将记住的内容',
+    'publish_moment' => '即将发布的动态',
+    _ => '即将写入的内容',
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -84,6 +92,38 @@ final class AgentApprovalCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
+            // C1: the write payload the owner is approving, verbatim and
+            // unmasked, above the body-free summary box. Plain text only: no
+            // Markdown and no link parsing, because this is untrusted model
+            // output rendered inside the chat surface.
+            if (request.preview case final preview?) ...[
+              Text(_previewLabel(request.toolName), style: theme.textTheme.labelMedium),
+              const SizedBox(height: 4),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    preview,
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ),
+              if (request.previewTruncated)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '内容较长，已截断显示。',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
             Text('参数摘要（已限长并脱敏）', style: theme.textTheme.labelMedium),
             const SizedBox(height: 4),
             DecoratedBox(
