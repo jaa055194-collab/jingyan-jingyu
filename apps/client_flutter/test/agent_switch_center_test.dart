@@ -224,4 +224,129 @@ void main() {
     );
     expect(entry, findsOneWidget);
   });
+
+  testWidgets(
+    'extended policy renders nine real-tool family switches and saves them',
+    (tester) async {
+      final api = _FakePolicyApi(
+        AgentPolicySnapshot(
+          aiId: 'ai-1',
+          revision: 2,
+          policy: _extendedPolicy(),
+        ),
+      );
+      await _pumpCenter(tester, api);
+
+      for (final family in AgentPolicy.additiveFamilies) {
+        final finder = find.byKey(Key('agent-capability-${family.capability}'));
+        await _reveal(tester, finder);
+        expect(finder, findsOneWidget, reason: family.capability);
+        // The label carries the real host tool id, not a synthetic alias.
+        expect(find.text(family.toolId), findsOneWidget, reason: family.toolId);
+      }
+
+      // The server-armed family reads back as on.
+      final conversations = find.byKey(
+        const Key('agent-capability-appReadConversations'),
+      );
+      await _reveal(tester, conversations);
+      expect(tester.widget<SwitchListTile>(conversations).value, isTrue);
+
+      // Toggle an independent family and save it through the PUT API.
+      final messages = find.byKey(
+        const Key('agent-capability-appReadMessages'),
+      );
+      await _reveal(tester, messages);
+      await tester.tap(messages);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(messages).value, isTrue);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('agent-policy-save')),
+        -240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('agent-policy-save')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(api.saved, hasLength(1));
+      expect(api.saved.single.appReadMessagesEnabled, isTrue);
+      expect(api.saved.single.appReadConversationsEnabled, isTrue);
+      expect(api.saved.single.knowsAdditiveCapabilities, isTrue);
+    },
+  );
+
+  testWidgets('v1 policy hides the additive family switches', (tester) async {
+    final api = _FakePolicyApi(
+      AgentPolicySnapshot(
+        aiId: 'ai-1',
+        revision: 0,
+        policy: AgentPolicy.initial().copyWith(
+          masterEnabled: true,
+          privateChatEnabled: true,
+        ),
+      ),
+    );
+    await _pumpCenter(tester, api);
+
+    // Scroll to the end of the capability group so any family rows would have
+    // been built; on an old host they must not exist at all.
+    await _reveal(tester, find.byKey(const Key('agent-parallel-subagents')));
+    expect(find.byKey(const Key('agent-capability-planning')), findsOneWidget);
+    for (final family in AgentPolicy.additiveFamilies) {
+      expect(
+        find.byKey(Key('agent-capability-${family.capability}')),
+        findsNothing,
+        reason: family.capability,
+      );
+    }
+  });
 }
+
+AgentPolicy _extendedPolicy() => AgentPolicy.fromJson({
+  'version': 1,
+  'revision': 2,
+  'enabled': true,
+  'scenarios': const {
+    'privateChat': true,
+    'groupChat': false,
+    'voice': false,
+    'proactive': false,
+    'schedule': false,
+  },
+  'capabilities': const {
+    'planning': false,
+    'subagents': false,
+    'skills': false,
+    'memoryRead': false,
+    'memoryWrite': false,
+    'fileRead': false,
+    'fileWrite': false,
+    'shell': true,
+    'web': false,
+    'appRead': false,
+    'appWrite': false,
+    'externalMcp': false,
+    'appReadConversations': true,
+    'appReadMessages': false,
+    'appReadGroups': false,
+    'appReadProfile': false,
+    'appReadSearch': false,
+    'appReadFavorites': false,
+    'appReadSchedule': false,
+    'appReadMoments': false,
+    'appReadPersona': false,
+  },
+  'toolGrants': const {'bash': 'ask'},
+  'budgets': const {
+    'maxSteps': 8,
+    'maxToolCalls': 8,
+    'maxTokens': 32768,
+    'maxCostMicros': 1000000,
+    'maxDurationSeconds': 600,
+    'dailyTokens': 100000,
+    'dailyCostMicros': 5000000,
+    'toolCountCap': 16,
+  },
+});
