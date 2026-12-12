@@ -24,8 +24,12 @@ const listScheduledMessagesTool = 'list_scheduled_messages';
 const listMomentsTool = 'list_moments';
 const readMemoryTool = 'read_memory';
 const readPersonaTool = 'read_persona';
+const sendMessageTool = 'send_message';
+const createScheduledMessageTool = 'create_scheduled_message';
+const writeMemoryTool = 'write_memory';
+const publishMomentTool = 'publish_moment';
 
-/// Capability gating one read-only app tool, or null for a non-app tool.
+/// Capability gating one app tool, or null for a non-app tool.
 ///
 /// The supervisor uses this both when it builds the policy-driven
 /// `additionalTools` list and inside its P1 `beforeToolCall` revocation check.
@@ -41,6 +45,10 @@ AgentCapability? agentAppToolCapability(String toolName) =>
       listMomentsTool => AgentCapability.appReadMoments,
       readMemoryTool => AgentCapability.memoryRead,
       readPersonaTool => AgentCapability.appReadPersona,
+      sendMessageTool => AgentCapability.appWriteMessage,
+      createScheduledMessageTool => AgentCapability.appWriteSchedule,
+      writeMemoryTool => AgentCapability.memoryWrite,
+      publishMomentTool => AgentCapability.appWriteMoment,
       _ => null,
     };
 
@@ -74,6 +82,25 @@ String agentAppToolArgumentsSummary(
     projected[key] = value is String && _validId(value) ? value : '[invalid]';
   }
 
+  // A write timestamp is projected only after a bounded shape check, so the
+  // audit and approval prompt can show WHEN without ever carrying prose.
+  void timestamp(String key) {
+    if (!arguments.containsKey(key)) return;
+    final value = arguments[key];
+    projected[key] =
+        value is String && value.length <= 64 && DateTime.tryParse(value) != null
+        ? value
+        : '[invalid]';
+  }
+
+  void enumeration(String key, Set<String> allowed) {
+    if (!arguments.containsKey(key)) return;
+    final value = arguments[key];
+    projected[key] = value is String && allowed.contains(value)
+        ? value
+        : '[invalid]';
+  }
+
   switch (toolName) {
     case searchMessagesTool || listFavoritesTool || readMemoryTool:
       filter('query');
@@ -85,6 +112,19 @@ String agentAppToolArgumentsSummary(
       integer('limit');
       integer('afterSeq');
       id('momentId');
+    case sendMessageTool:
+      id('conversationId');
+      filter('text');
+    case createScheduledMessageTool:
+      id('conversationId');
+      filter('text');
+      timestamp('deliverAt');
+    case writeMemoryTool:
+      filter('text');
+    case publishMomentTool:
+      filter('text');
+      enumeration('visibility', const {'self', 'friends', 'all'});
+      filter('topic');
   }
   return jsonEncode(projected);
 }

@@ -99,10 +99,13 @@ void main() {
       final response = await call(
         'PUT',
         query: const {'caps': 'additive'},
-        body: {...requested.toJson(), 'expectedRevision': 0},
+        // The extended wire body is the closed 21-key projection, never the
+        // full internal toJson(): trusted-store-only families (P3 writes)
+        // must not ride the published client contract.
+        body: {...requested.toExtendedWireJson(), 'expectedRevision': 0},
       );
       expect(response.status, 200);
-      expect(response.json, requested.withRevision(1).toJson());
+      expect(response.json, requested.withRevision(1).toExtendedWireJson());
       expect(
         store.policy.capabilities[AgentCapability.appReadConversations],
         isTrue,

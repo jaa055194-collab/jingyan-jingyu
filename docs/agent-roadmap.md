@@ -136,3 +136,14 @@ PocketFlow 仅在以后确有多分支图编排需求时，作为 Windows/Linux 
 | A5 客户端测试 | 原重复 finder 已改为 scoped；相关定向 55/55 通过 | 仍需 CI 错峰跑全量客户端套件 |
 | A8 Android JVM CI | 已接入 `android-jvm`；夜间加入通知 S1；HTTP 冒烟改为手工、secret-gated workflow | 本地 JVM 42 项 0 failure/1 skipped，workflow 合同校验通过；夜间设备与 HTTP workflow 需 CI/真实宿主运行验证 |
 | A9 装配冻结清单 | 仍存在 | 当前测试绿不代表机制已改；另做生成化或显式 golden 流程 |
+
+## 10. P3 方向决定（2026-12-12）
+
+- **决定来源**：orchestrator 依用户常设授权（“按约定持续推进，合并找 dsh”）作出；不再等待用户确认。
+- **应用内写工具以 owner 名义（AI 代发）执行**：每次调用强制审批（写/执行/外发不可 `always`），并写一条有界审计；复用现有领域授权（成员可发帖、定时消息 sender 校验、记忆 owner-private 授权、动态要求人类作者）；**AI 不以自身身份发布**。
+- **P3b（工作区文件读写）暂缓**：harness 的 `policy` 后端自述为“词法检查，不是 shell 解析器，也不是隔离”，`CubeFsGuard` 自认存在 check-then-open 竞态；Windows 侧另有未执行验证的静态风险（`CubeFsPolicy._resolve` 对非 `/` 开头的 workspace 递归、词法切分只认 `/`、厂商符号链接回归在 Windows 被跳过）。当前 run 目录不 canonicalize、不删除（只清 `.ephemeral-session`），`agent-workspaces` 不在导出/导入范围、也不随 AI/owner 离场清理；宿主没有 canonical 包含、符号链接/连接点防护、配额、每工作区锁与删除。**沙箱命令行不交付**：`kernel` 只包裹被派生的子命令且需要 `homeDir`（宿主未传，会被拒绝而非降级），Windows `enforces=false`，进程内文件工具无法获得 OS 级隔离。现有 `shell` 沿用 P1 默认（开启但 `bash` 为 `ask`，仅 `echo/printf/pwd`），**不得扩大命令面**。
+- **P3b 的安全路径（待决后实施）**：宿主持有的逻辑文件，作为新的默认关闭 app 工具经既有 `appTools` 接缝暴露；名称按 member-path 规则校验（相对 POSIX，拒绝绝对/反斜杠/冒号/控制字符/`.`/`..`/保留设备名/超长段），存储用 SQLite + `ColumnCipher` 或不由模型输入拼接的 dataDir 子树；存储层强制单文件与每 AI 配额；每 (owner, AI) 进程内互斥；逐次审批，参数摘要只投影 id、结果摘要不含正文；纳入离场清理并明确导出/导入口径。不改 harness cube、不动 shell。真实宿主目录与受限执行器各自作为后续独立分片。
+- **分片**：P3a 应用内写工具（进行中）；P3b 暂缓，待下列产品决定；P3c 客户端开关（复用 #349 的 `caps=additive` opt-in wire 扩展）。
+- **P3b 待决产品问题**：工作区是 owner 可见功能还是内部草稿；AI 删除 / owner 离场 / 策略关闭后的保留；备份与迁移是否纳入；配额数值与超限行为；文件内容是否允许出现在审批卡与审计（`audit_log.meta` 为明文 JSON）；`shell` 是否保持默认开启（已发布客户端每次保存都硬编码 `shell: true`）；在 Windows 无 OS 级隔离、其余平台仅词法策略的前提下是否仍要沙箱命令行；同一 AI 是否允许并发运行（当前仅靠单 worker 调度器串行，且会阻塞消息队列至多 10 分钟）。
+- **污点规则**：外部/不可信来源的工具结果不得在无显式审批下触发写入或外发。写工具一律逐次审批（`write`/`edit`/`bash` 不可 `always`，session-allow 仍映射为 prompt），该规则由此满足；当前没有来源/污点标记。
+- **已知限制/未决**：领域层不支持 AI 自身身份发布；记忆 `capture` 只接受可信分类器候选，写入需正确标记来源；定时消息在调度后的撤权语义；`echo/printf` 重定向是独立于 `fileWrite` 的写文件路径（现有测试即断言仅开 shell 也能写文件），`echo $VAR` 会把宿主环境变量带进工具结果与模型；内置工具的参数/结果摘要（最多 2 KiB 文件内容或命令文本）会写入明文 `audit_log.meta`。
