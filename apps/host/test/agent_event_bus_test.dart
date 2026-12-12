@@ -5,7 +5,13 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_event_bus.dart';
+import 'package:jingyu_host/src/agent/agent_owner_files.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
+import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/messages/attachments.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:test/test.dart';
 
@@ -13,6 +19,9 @@ void main() {
   late _Runs runs;
   late AgentEventBus bus;
   late Router router;
+  late Directory directory;
+  late SqliteDatabase db;
+  late AesGcmColumnCipher cipher;
   late bool revoked;
 
   Future<Principal?> authenticate(HostRequest request) async {
@@ -22,19 +31,42 @@ void main() {
     return const Principal(accountId: 'owner', deviceId: 'device');
   }
 
-  setUp(() {
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('agent-event-bus-');
+    db = await SqliteDatabase.open(
+      '${directory.path}/host.sqlite',
+      migrations: defaultMigrationPlan(),
+    );
+    cipher = AesGcmColumnCipher(List<int>.generate(32, (index) => index));
+    final attachments = AttachmentService(
+      database: db,
+      cipher: cipher,
+      mediaDir: '${directory.path}/media',
+    );
+    final ownerFiles = AgentOwnerFileService(
+      database: db,
+      cipher: cipher,
+      clock: const SystemClock(),
+      attachments: agentOwnerFileAttachmentPort(attachments),
+    );
     runs = _Runs();
     revoked = false;
     bus = AgentEventBus(
       runs: runs,
       policies: _Policies(),
+      ownerFiles: ownerFiles,
       authenticate: authenticate,
     );
     router = Router();
     bus.mount(router);
   });
 
-  tearDown(() async => bus.close());
+  tearDown(() async {
+    await bus.close();
+    await db.close();
+    cipher.dispose();
+    if (await directory.exists()) await directory.delete(recursive: true);
+  });
 
   test(
     'cursor replay and live delivery survive subscriber disconnect without cancel',

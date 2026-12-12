@@ -6,6 +6,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'agent_broker.dart';
+import 'agent_owner_files.dart';
+import 'agent_owner_file_routes.dart';
 import 'agent_policy_routes.dart';
 import 'agent_policy_store.dart';
 
@@ -19,13 +21,16 @@ final class AgentEventBus {
   AgentEventBus({
     required AgentRunControl runs,
     required AgentPolicyStore policies,
+    required AgentOwnerFileService ownerFiles,
     required Authenticator authenticate,
   }) : _runs = runs,
        _policies = policies,
+       _ownerFiles = ownerFiles,
        _authenticate = authenticate;
 
   final AgentRunControl _runs;
   final AgentPolicyStore _policies;
+  final AgentOwnerFileService _ownerFiles;
   final Authenticator _authenticate;
   final Completer<void> _closed = Completer<void>();
   bool _closing = false;
@@ -38,6 +43,11 @@ final class AgentEventBus {
       method.toUpperCase() == 'GET' && _eventsPath.hasMatch(path);
 
   void mount(Router router) {
+    mountAgentOwnerFileRoutes(
+      router,
+      service: _ownerFiles,
+      authenticate: _authenticate,
+    );
     mountAgentPolicyRoutes(
       router,
       store: _policies,

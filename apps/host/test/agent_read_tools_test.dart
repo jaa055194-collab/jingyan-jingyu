@@ -10,13 +10,16 @@ import 'package:jingyu_host/src/accounts/password_hasher.dart';
 import 'package:jingyu_host/src/agent/agent_app_tools.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
+import 'package:jingyu_host/src/agent/agent_owner_files.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_store.dart';
 import 'package:jingyu_host/src/ai/memory/owner_memory_authorization.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
+import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/agent_read_tools.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/messages/attachments.dart';
 import 'package:jingyu_host/src/messages/favorites.dart';
 import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/search.dart';
@@ -41,6 +44,8 @@ const _toolArguments = <String, Set<String>>{
   'list_moments': {'afterSeq', 'limit', 'topic', 'momentId'},
   'read_memory': {'query', 'limit'},
   'read_persona': <String>{},
+  'list_files': {'limit'},
+  'read_file': {'attachmentId'},
 };
 
 /// Identity the model must never be able to supply.
@@ -73,6 +78,7 @@ void main() {
   late SqliteMessageStore messages;
   late FavoritesService favorites;
   late CombinedMembership membership;
+  late AgentOwnerFileService ownerFiles;
   late AgentReadToolPorts ports;
   late InMemoryAuditLog audit;
   late List<(String, Map<String, Object?>)> events;
@@ -421,6 +427,18 @@ void main() {
       ),
     );
     expect(initialized.isOk, isTrue, reason: '${initialized.failureOrNull}');
+    final attachments = AttachmentService(
+      database: db,
+      cipher: cipher,
+      mediaDir: '${directory.path}/media',
+      clock: clock,
+    );
+    ownerFiles = AgentOwnerFileService(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      attachments: agentOwnerFileAttachmentPort(attachments),
+    );
 
     ports = (
       database: db,
@@ -437,6 +455,7 @@ void main() {
         clock: clock,
         authorizer: const OwnerPrivateMemoryAuthorization(),
       ),
+      ownerFiles: ownerFiles,
     );
   });
 
@@ -460,6 +479,7 @@ void main() {
       for (final bit in additiveAgentCapabilities) bit: true,
 
       AgentCapability.memoryRead: true,
+      AgentCapability.appWriteOwnerFiles: true,
       ...capabilities,
     },
     budgets: budgets,
@@ -519,12 +539,17 @@ void main() {
       if (entry.action == 'agent.app_tool.call') entry,
   ];
 
-  test('factory exposes exactly the six owner-scoped read tools', () {
+  test('factory exposes exactly the eight owner-scoped read tools', () {
     final tools = toolsFor(launch()).tools();
     expect(tools.map((tool) => tool.name).toSet(), _toolArguments.keys.toSet());
     for (final tool in tools) {
       final properties = (tool.parameters['properties'] as Map).keys.toSet();
-      expect(tool.tier, ApprovalTier.exec);
+      expect(
+        tool.tier,
+        tool.name == 'list_files' || tool.name == 'read_file'
+            ? ApprovalTier.read
+            : ApprovalTier.exec,
+      );
       expect(properties, _toolArguments[tool.name], reason: tool.name);
     }
   });
@@ -667,7 +692,8 @@ void main() {
     final tool = toolFor(launch(), 'list_favorites');
     Future<List<Object?>> ids() async {
       final result = await tool.execute(const {}, null, null);
-      final body = jsonDecode((result.content.single as TextContent).text) as Map;
+      final body =
+          jsonDecode((result.content.single as TextContent).text) as Map;
       return rows(body['favorites']).map((item) => item['id']).toList();
     }
 
@@ -884,6 +910,19 @@ void main() {
         clock: clock,
         authorizer: const OwnerPrivateMemoryAuthorization(),
       ),
+      ownerFiles: AgentOwnerFileService(
+        database: broken,
+        cipher: cipher,
+        clock: clock,
+        attachments: agentOwnerFileAttachmentPort(
+          AttachmentService(
+            database: broken,
+            cipher: cipher,
+            mediaDir: '${directory.path}/broken-media',
+            clock: clock,
+          ),
+        ),
+      ),
     );
     const arguments = {
       'search_messages': {'query': 'osmanthus'},
@@ -892,6 +931,8 @@ void main() {
       'list_moments': <String, dynamic>{},
       'read_memory': <String, dynamic>{},
       'read_persona': <String, dynamic>{},
+      'list_files': <String, dynamic>{},
+      'read_file': {'attachmentId': 'att-1'},
     };
     final brokenTools = AgentReadTools(
       launch: launch(),
@@ -1001,6 +1042,7 @@ void main() {
         final memoryOnly = policyWith(
           capabilities: {
             for (final bit in additiveAgentCapabilities) bit: false,
+            AgentCapability.appWriteOwnerFiles: false,
           },
         );
         final second = _ScriptedProvider([
@@ -1091,6 +1133,43 @@ void main() {
       expect(summary, isNot(contains('sk-live-secret')));
     });
   });
+  test(
+    'list_files returns metadata only and read_file returns owner text without audit content',
+    () async {
+      final saved = await ownerFiles.save(
+        ownerId: 'owner',
+        runId: 'run-file',
+        idempotencyKey: 'key-file',
+        name: 'note.txt',
+        mime: 'text/plain',
+        content: utf8.encode('secret'),
+      );
+      expect(saved.isOk, isTrue);
+      final id = saved.value.attachmentId;
+      final listed = await call('list_files');
+      final files = listed['files']! as List;
+      expect(files, hasLength(1));
+      expect((files.single as Map)['attachmentId'], id);
+      expect((files.single as Map).containsKey('text'), isFalse);
+      await expectLater(
+        toolFor(launch(), 'list_files').execute({'limit': 51}, null, null),
+        throwsArgumentError,
+      );
+      final read = await call('read_file', {'attachmentId': id});
+      expect(read['text'], 'secret');
+      expect(
+        jsonEncode(toolAudits().map((entry) => entry.meta).toList()),
+        isNot(contains('secret')),
+      );
+      await expectLater(
+        toolFor(
+          launch(ownerId: 'other'),
+          'read_file',
+        ).execute({'attachmentId': id}, null, null),
+        throwsStateError,
+      );
+    },
+  );
 }
 
 String? _noEnvironment(String name) => null;

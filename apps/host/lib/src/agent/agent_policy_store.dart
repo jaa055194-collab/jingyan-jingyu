@@ -46,6 +46,7 @@ enum AgentCapability {
   appWriteMessage,
   appWriteSchedule,
   appWriteMoment,
+  appWriteOwnerFiles,
 }
 
 /// Capability keys added after the first shipped v1 policy document. They are
@@ -111,6 +112,7 @@ const Set<AgentCapability> writeWireAgentCapabilities = {
 const Set<AgentCapability> optionalAgentCapabilities = {
   ...additiveAgentCapabilities,
   ...writeAgentCapabilities,
+  AgentCapability.appWriteOwnerFiles,
 };
 
 /// Durable per-tool posture. Session grants are run-scoped when enforced.

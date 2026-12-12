@@ -1,0 +1,389 @@
+import 'package:crypto/crypto.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+
+import '../storage/cipher.dart';
+import '../storage/database.dart';
+
+/// Composition-owned attachment boundary. Kept in the agent module so no
+/// concrete AttachmentService edge is needed here.
+typedef AgentOwnerFileAttachmentPort = ({
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String mime,
+    required int size,
+    required String kind,
+    String? conversationId,
+  })
+  initiateUpload,
+  Future<Result<void>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+    required int index,
+    required List<int> bytes,
+  })
+  uploadChunk,
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+    String? expectedSha256,
+  })
+  completeUpload,
+  Future<Result<void>> Function({
+    required String ownerAccountId,
+    required String uploadId,
+  })
+  abortUpload,
+  Future<Result<void>> Function({
+    required String ownerAccountId,
+    required String attachmentId,
+  })
+  deleteAttachment,
+  Future<Result<Map<String, Object?>>> Function({
+    required String ownerAccountId,
+    required String attachmentId,
+    int maxBytes,
+  })
+  readTextContent,
+});
+
+final class AgentOwnerFilePolicy {
+  const AgentOwnerFilePolicy({
+    this.maxContentBytes = 256 * 1024,
+    this.maxReadBytes = 256 * 1024,
+    this.maxOwnerBytes = 64 * 1024 * 1024,
+    this.maxOwnerFiles = 100,
+    this.maxWritesPerRun = 8,
+    this.maxListLimit = 50,
+  });
+
+  final int maxContentBytes;
+  final int maxReadBytes;
+  final int maxOwnerBytes;
+  final int maxOwnerFiles;
+  final int maxWritesPerRun;
+  final int maxListLimit;
+}
+
+final class OwnerFileItem {
+  const OwnerFileItem({
+    required this.attachmentId,
+    required this.name,
+    required this.mime,
+    required this.size,
+    required this.createdAt,
+    required this.duplicate,
+  });
+
+  final String attachmentId;
+  final String name;
+  final String mime;
+  final int size;
+  final DateTime createdAt;
+  final bool duplicate;
+
+  Map<String, Object?> toJson({bool includeDuplicate = false}) => {
+    'attachmentId': attachmentId,
+    'name': name,
+    'mime': mime,
+    'size': size,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    if (includeDuplicate) 'duplicate': duplicate,
+  };
+}
+
+final class OwnerFileContent {
+  const OwnerFileContent({
+    required this.item,
+    required this.sha256,
+    required this.bytes,
+  });
+
+  final OwnerFileItem item;
+  final String sha256;
+  final List<int> bytes;
+}
+
+final class AgentOwnerFileService {
+  AgentOwnerFileService({
+    required Database database,
+    required ColumnCipher cipher,
+    required Clock clock,
+    required this.attachments,
+    this.policy = const AgentOwnerFilePolicy(),
+  }) : _database = database,
+       _cipher = cipher,
+       _clock = clock;
+
+  final Database _database;
+  final ColumnCipher _cipher;
+  final Clock _clock;
+  final AgentOwnerFileAttachmentPort attachments;
+  final AgentOwnerFilePolicy policy;
+
+  static const allowedMimes = <String>{
+    'text/plain',
+    'text/markdown',
+    'text/csv',
+    'text/html',
+    'application/json',
+    'application/xml',
+  };
+
+  Future<Result<OwnerFileItem>> save({
+    required String ownerId,
+    required String runId,
+    required String idempotencyKey,
+    required String name,
+    required String mime,
+    required List<int> content,
+  }) async {
+    final invalid = _validateInput(
+      ownerId,
+      runId,
+      idempotencyKey,
+      name,
+      mime,
+      content,
+    );
+    if (invalid != null) return Err(invalid);
+    String? uploadId;
+    String? attachmentId;
+    try {
+      final existing = await _database.query(
+        'SELECT * FROM owner_files WHERE owner_id=? AND idempotency_key=?',
+        [ownerId, idempotencyKey],
+      );
+      if (existing.isNotEmpty) {
+        return Ok(_item(existing.single, duplicate: true));
+      }
+      final totals = await _database.query(
+        'SELECT COUNT(*) AS files,COALESCE(SUM(size),0) AS bytes '
+        'FROM owner_files WHERE owner_id=?',
+        [ownerId],
+      );
+      final runCount = await _database.query(
+        'SELECT COUNT(*) AS n FROM owner_files WHERE owner_id=? AND run_id=?',
+        [ownerId, runId],
+      );
+      if ((totals.single['files']! as int) >= policy.maxOwnerFiles ||
+          (totals.single['bytes']! as int) + content.length >
+              policy.maxOwnerBytes ||
+          (runCount.single['n']! as int) >= policy.maxWritesPerRun) {
+        return err(FailureCode.rateLimited, 'owner_file_budget_exceeded');
+      }
+
+      final initiated = await attachments.initiateUpload(
+        ownerAccountId: ownerId,
+        mime: mime,
+        size: content.length,
+        kind: 'text',
+      );
+      if (initiated.isErr) return Err(initiated.failureOrNull!);
+      uploadId = initiated.value['uploadId']! as String;
+      final chunk = await attachments.uploadChunk(
+        ownerAccountId: ownerId,
+        uploadId: uploadId,
+        index: 0,
+        bytes: content,
+      );
+      if (chunk.isErr) {
+        await _abort(ownerId, uploadId);
+        return Err(chunk.failureOrNull!);
+      }
+      final digest = sha256.convert(content).toString();
+      final completed = await attachments.completeUpload(
+        ownerAccountId: ownerId,
+        uploadId: uploadId,
+        expectedSha256: digest,
+      );
+      if (completed.isErr) {
+        await _abort(ownerId, uploadId);
+        return Err(completed.failureOrNull!);
+      }
+      attachmentId = completed.value['id']! as String;
+      final createdAt = _clock.now().toUtc().toIso8601String();
+      await _database.execute(
+        'INSERT INTO owner_files'
+        '(owner_id,attachment_id,run_id,idempotency_key,name,mime,size,created_at) '
+        'VALUES(?,?,?,?,?,?,?,?)',
+        [
+          ownerId,
+          attachmentId,
+          runId,
+          idempotencyKey,
+          _cipher.encrypt(name, aad: _nameAad(ownerId, attachmentId)),
+          mime,
+          content.length,
+          createdAt,
+        ],
+      );
+      return Ok(
+        OwnerFileItem(
+          attachmentId: attachmentId,
+          name: name,
+          mime: mime,
+          size: content.length,
+          createdAt: DateTime.parse(createdAt),
+          duplicate: false,
+        ),
+      );
+    } catch (_) {
+      if (uploadId != null) await _abort(ownerId, uploadId);
+      if (attachmentId != null) {
+        await attachments.deleteAttachment(
+          ownerAccountId: ownerId,
+          attachmentId: attachmentId,
+        );
+        await _database.execute(
+          'DELETE FROM owner_files WHERE owner_id=? AND attachment_id=?',
+          [ownerId, attachmentId],
+        );
+      }
+      return err(FailureCode.internal, 'owner_file_save_failed');
+    }
+  }
+
+  Future<Result<List<OwnerFileItem>>> list({
+    required String ownerId,
+    int limit = 20,
+  }) async {
+    if (limit < 1 || limit > policy.maxListLimit) {
+      return err(FailureCode.invalidArgument, 'invalid owner file limit');
+    }
+    try {
+      validateId(ownerId, kind: 'account');
+    } on FormatException {
+      return err(FailureCode.notFound, 'owner file not found');
+    }
+    final rows = await _database.query(
+      'SELECT * FROM owner_files WHERE owner_id=? '
+      'ORDER BY created_at DESC,attachment_id DESC LIMIT ?',
+      [ownerId, limit],
+    );
+    return Ok([for (final row in rows) _item(row)]);
+  }
+
+  Future<Result<OwnerFileContent>> read({
+    required String ownerId,
+    required String attachmentId,
+  }) async {
+    try {
+      validateId(ownerId, kind: 'account');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.notFound, 'owner file not found');
+    }
+    final rows = await _database.query(
+      'SELECT * FROM owner_files WHERE owner_id=? AND attachment_id=?',
+      [ownerId, attachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'owner file not found');
+    final item = _item(rows.single);
+    final result = await attachments.readTextContent(
+      ownerAccountId: ownerId,
+      attachmentId: attachmentId,
+      maxBytes: policy.maxReadBytes,
+    );
+    if (result.isErr) return Err(result.failureOrNull!);
+    final value = result.value;
+    final bytes = value['bytes'];
+    final digest = value['sha256'];
+    if (bytes is! List<int> ||
+        digest is! String ||
+        value['size'] != item.size) {
+      return err(FailureCode.internal, 'owner file is unreadable');
+    }
+    return Ok(OwnerFileContent(item: item, sha256: digest, bytes: bytes));
+  }
+
+  Future<Result<void>> delete({
+    required String ownerId,
+    required String attachmentId,
+  }) async {
+    try {
+      validateId(ownerId, kind: 'account');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.notFound, 'owner file not found');
+    }
+    final rows = await _database.query(
+      'SELECT attachment_id FROM owner_files WHERE owner_id=? AND attachment_id=?',
+      [ownerId, attachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'owner file not found');
+    final deleted = await attachments.deleteAttachment(
+      ownerAccountId: ownerId,
+      attachmentId: attachmentId,
+    );
+    if (deleted.isErr) return Err(deleted.failureOrNull!);
+    await _database.execute(
+      'DELETE FROM owner_files WHERE owner_id=? AND attachment_id=?',
+      [ownerId, attachmentId],
+    );
+    return const Ok(null);
+  }
+
+  Future<void> _abort(String ownerId, String uploadId) async {
+    try {
+      await attachments.abortUpload(
+        ownerAccountId: ownerId,
+        uploadId: uploadId,
+      );
+    } catch (_) {
+      // The original failure remains authoritative; pending slots are never
+      // intentionally left behind on the normal error path.
+    }
+  }
+
+  Failure? _validateInput(
+    String ownerId,
+    String runId,
+    String key,
+    String name,
+    String mime,
+    List<int> content,
+  ) {
+    try {
+      validateId(ownerId, kind: 'account');
+      if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(runId) ||
+          key.isEmpty ||
+          key.length > 256) {
+        return const Failure(FailureCode.invalidArgument, 'invalid owner file');
+      }
+    } on FormatException {
+      return const Failure(FailureCode.invalidArgument, 'invalid owner file');
+    }
+    if (name.trim() != name ||
+        name.isEmpty ||
+        name.runes.length > 200 ||
+        name.contains('/') ||
+        name.contains('\\') ||
+        name.runes.any((rune) => rune < 0x20 || rune == 0x7f) ||
+        !allowedMimes.contains(mime) ||
+        content.length > policy.maxContentBytes) {
+      return const Failure(FailureCode.invalidArgument, 'invalid owner file');
+    }
+    return null;
+  }
+
+  String _nameAad(String ownerId, String attachmentId) =>
+      'ownerFile:name:$ownerId:$attachmentId';
+
+  OwnerFileItem _item(Map<String, Object?> row, {bool duplicate = false}) {
+    final ownerId = row['owner_id']! as String;
+    final attachmentId = row['attachment_id']! as String;
+    final name = _cipher.decrypt(
+      row['name']! as String,
+      aad: _nameAad(ownerId, attachmentId),
+    );
+    if (name.isErr) throw StateError('Stored owner file name is unreadable');
+    return OwnerFileItem(
+      attachmentId: attachmentId,
+      name: name.value,
+      mime: row['mime']! as String,
+      size: row['size']! as int,
+      createdAt: DateTime.parse(row['created_at']! as String).toUtc(),
+      duplicate: duplicate,
+    );
+  }
+}

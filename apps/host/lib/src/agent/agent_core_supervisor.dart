@@ -12,6 +12,7 @@ import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
 import 'agent_policy_store.dart';
 import 'agent_shell_guard.dart';
+import 'agent_workspace.dart';
 
 final class AgentModelConnection {
   const AgentModelConnection({
@@ -57,6 +58,7 @@ final class AgentCoreSupervisor {
   final AuditLog? _audit;
   final AgentAppToolFactory? _appTools;
   final AgentMcpToolsFactory? _mcpTools;
+  final AgentWorkspaceQuotaBook _quotaBook = AgentWorkspaceQuotaBook();
 
   Future<AgentRunSession> create(AgentRunLaunch launch) async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(launch.id)) {
@@ -64,21 +66,30 @@ final class AgentCoreSupervisor {
     }
     final runRoot = Directory('${_workspaceRoot.absolute.path}/${launch.id}');
     await runRoot.create(recursive: true);
-    final connection = await _resolveModel(launch);
-    var mcp = const AgentMcpTools.empty();
-    final factory = _mcpTools;
-    if (factory != null &&
-        launch.policy.capabilityEnabled(AgentCapability.externalMcp)) {
-      try {
-        mcp = await factory(launch);
-      } catch (_) {
-        // An unavailable MCP surface must not prevent the run.
-      }
-    }
+    AgentMcpTools mcp = const AgentMcpTools.empty();
     try {
-      return _createStack(launch, runRoot, connection, mcp);
+      final connection = await _resolveModel(launch);
+      final factory = _mcpTools;
+      if (factory != null &&
+          launch.policy.capabilityEnabled(AgentCapability.externalMcp)) {
+        try {
+          mcp = await factory(launch);
+        } catch (_) {
+          // An unavailable MCP surface must not prevent the run.
+        }
+      }
+      try {
+        return _createStack(launch, runRoot, connection, mcp);
+      } catch (_) {
+        await mcp.close();
+        rethrow;
+      }
     } catch (_) {
-      await mcp.close();
+      try {
+        if (await runRoot.exists()) await runRoot.delete(recursive: true);
+      } catch (_) {
+        // The original creation failure remains authoritative.
+      }
       rethrow;
     }
   }
@@ -89,7 +100,15 @@ final class AgentCoreSupervisor {
     AgentModelConnection connection,
     AgentMcpTools mcp,
   ) {
-    final localEnv = LocalExecutionEnv(cwd: runRoot.path);
+    final localEnv = AgentQuotaExecutionEnv(
+      LocalExecutionEnv(cwd: runRoot.path),
+      quota: AgentWorkspaceQuota(
+        workspaceRoot: _workspaceRoot,
+        runRoot: runRoot,
+        ownerId: launch.ownerId,
+        book: _quotaBook,
+      ),
+    );
     final policy = launch.policy;
     final shell = policy.capabilityEnabled(AgentCapability.shell);
     final spec = CubeSpec(
@@ -410,7 +429,7 @@ final class _SupervisedRun implements AgentRunSession {
 
   final AgentRunLaunch launch;
   final WiredAgentStack stack;
-  final LocalExecutionEnv localEnv;
+  final ExecutionEnv localEnv;
   final Directory runRoot;
   final _SupervisorState state;
   final AgentMcpTools mcp;
@@ -424,7 +443,11 @@ final class _SupervisedRun implements AgentRunSession {
       }
       return await _run();
     } finally {
-      await mcp.close();
+      try {
+        await mcp.close();
+      } finally {
+        if (await runRoot.exists()) await runRoot.delete(recursive: true);
+      }
     }
   }
 
@@ -513,9 +536,6 @@ final class _SupervisedRun implements AgentRunSession {
     } finally {
       deadline?.cancel();
       unsubscribe();
-      if (await sessionRoot.exists()) {
-        await sessionRoot.delete(recursive: true);
-      }
     }
     if (_cancelled || launch.hooks.isCancellationRequested()) {
       return AgentRunOutcome.cancelled();

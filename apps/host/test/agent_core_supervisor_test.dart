@@ -204,23 +204,26 @@ void main() {
       _Step.named('call-app-off', 'list_conversations'),
       _Step.text('after refusal'),
     ]);
-    final session = await supervisor(
-      provider,
-      appTools: (run) => [
-        AgentTool(
-          name: 'list_conversations',
-          description: 'fake read-only app tool',
-          parameters: const {
-            'type': 'object',
-            'properties': <String, dynamic>{},
-          },
-          execute: (arguments, cancelToken, onUpdate) async {
-            executions++;
-            return ToolExecutionResult.text('{"conversations": []}');
-          },
-        ),
-      ],
-    ).create(launch('run-app-off', (prompt) async => AgentApprovalDecision.once));
+    final session =
+        await supervisor(
+          provider,
+          appTools: (run) => [
+            AgentTool(
+              name: 'list_conversations',
+              description: 'fake read-only app tool',
+              parameters: const {
+                'type': 'object',
+                'properties': <String, dynamic>{},
+              },
+              execute: (arguments, cancelToken, onUpdate) async {
+                executions++;
+                return ToolExecutionResult.text('{"conversations": []}');
+              },
+            ),
+          ],
+        ).create(
+          launch('run-app-off', (prompt) async => AgentApprovalDecision.once),
+        );
     await session.run();
     expect(executions, 0);
     expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
@@ -295,9 +298,7 @@ void main() {
             isEmpty,
             reason: name,
           );
-          final result = events.lastWhere(
-            (event) => event.$1 == 'tool_result',
-          );
+          final result = events.lastWhere((event) => event.$1 == 'tool_result');
           expect(result.$2['isError'], isTrue, reason: name);
           final summary = result.$2['resultSummary'] as String? ?? '';
           expect(summary, contains('blocked'), reason: name);
@@ -349,6 +350,49 @@ void main() {
         expect(summary, isNot(contains('blocked')));
       }
     });
+    test('completed run deletes the entire transient run directory', () async {
+      final provider = _ScriptedProvider([_Step.text('done')]);
+      final runRoot = Directory('${directory.path}/run-complete');
+      final session = await supervisor(
+        provider,
+      ).create(launch('run-complete', (_) async => AgentApprovalDecision.once));
+      File('${runRoot.path}/scratch.txt').writeAsStringSync('transient');
+      expect(await session.run(), isNotNull);
+      expect(await runRoot.exists(), isFalse);
+    });
+
+    test('cancelled run deletes the entire transient run directory', () async {
+      final provider = _ScriptedProvider([_Step.text('done')]);
+      final runRoot = Directory('${directory.path}/run-cancelled');
+      final session = await supervisor(provider).create(
+        launch('run-cancelled', (_) async => AgentApprovalDecision.once),
+      );
+      session.cancel();
+      final outcome = await session.run();
+      expect(outcome.status, AgentRunStatus.cancelled);
+      expect(await runRoot.exists(), isFalse);
+    });
+
+    test(
+      'model creation failure also deletes the transient run directory',
+      () async {
+        final broken = AgentCoreSupervisor(
+          workspaceRoot: directory,
+          resolveModel: (_) async => throw StateError('no model'),
+        );
+        final runRoot = Directory('${directory.path}/run-create-failure');
+        await expectLater(
+          broken.create(
+            launch(
+              'run-create-failure',
+              (_) async => AgentApprovalDecision.once,
+            ),
+          ),
+          throwsStateError,
+        );
+        expect(await runRoot.exists(), isFalse);
+      },
+    );
   });
 }
 
