@@ -12,6 +12,7 @@ import '../social/owner_ai_direct_consent.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
+import 'agent_approval_tier.dart';
 import 'agent_policy_store.dart';
 
 enum AgentRunStatus {
@@ -537,7 +538,9 @@ INSERT INTO agent_approvals(
       'approvalId': id,
       'callId': prompt.callId,
       'toolName': prompt.toolName,
-      'tier': prompt.tier,
+      // The row above keeps the harness tier; only the wire carries the
+      // client tier name the switch centre can parse.
+      'tier': clientApprovalTier(prompt.tier, prompt.toolName),
       'argumentsSummary': _bounded(prompt.argumentsSummary),
       'expiresAt': expires.toIso8601String(),
     });

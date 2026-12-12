@@ -495,6 +495,52 @@ void main() {
     ]);
   });
 
+  test('an exec-tier approval keeps the SSE stream alive', () async {
+    final sse = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => sse.close(force: true));
+    final connection = HostConnection(
+      Uri.parse('http://127.0.0.1:${sse.port}'),
+      'access-token',
+    );
+    addTearDown(() => connection.client.close(force: true));
+    sse.listen((request) async {
+      request.response.headers.contentType = ContentType(
+        'text',
+        'event-stream',
+        charset: 'utf-8',
+      );
+      request.response.write(
+        'data: {"seq":1,"type":"approval_requested","runId":"run-1",'
+        '"at":"2026-12-11T10:00:00Z","approvalId":"approval-1","callId":"call-1",'
+        '"toolName":"bash","tier":"exec","argumentsSummary":"echo ok",'
+        '"expiresAt":"2026-12-11T10:02:00Z"}\n\n',
+      );
+      request.response.write(
+        'data: {"seq":2,"type":"approval_requested","runId":"run-1",'
+        '"at":"2026-12-11T10:00:01Z","approvalId":"approval-2","callId":"call-2",'
+        '"toolName":"mcp__weather__get_forecast","tier":"future-tier",'
+        '"argumentsSummary":"city=X","expiresAt":"2026-12-11T10:02:00Z"}\n\n',
+      );
+      request.response.write(
+        'data: {"seq":3,"type":"run_completed","runId":"run-1",'
+        '"at":"2026-12-11T10:00:02Z"}\n\n',
+      );
+      await request.response.close();
+    });
+
+    // The stream must deliver every event; an unknown tier may never kill it.
+    final events = await AgentApiClient(
+      connection,
+    ).events('run-1', after: 0).toList();
+    expect(events.map((event) => event.seq), [1, 2, 3]);
+    expect(events[0].type, AgentRunEventType.approvalRequested);
+    expect(events[0].tier, AgentToolTier.execute);
+    expect(events[0].toolName, 'bash');
+    expect(events[1].tier, AgentToolTier.execute);
+    expect(events[1].toolName, 'mcp__weather__get_forecast');
+    expect(events[2].type, AgentRunEventType.runCompleted);
+  });
+
   test('a non-400 GET failure surfaces without any fallback', () async {
     final host = _PolicyHost((request) => (500, null));
     await host.start();

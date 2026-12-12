@@ -223,4 +223,59 @@ void main() {
       );
     },
   );
+
+  test('an exec-tier approval event creates a decidable approval', () async {
+    final api = _FakeRunsApi();
+    final controller = AgentRunController(api: api);
+    addTearDown(controller.dispose);
+    await controller.watch('run-1');
+    final stream = api.streams.single;
+
+    stream.add(
+      AgentRunEvent.fromJson(const {
+        'seq': 8,
+        'type': 'approval_requested',
+        'runId': 'run-1',
+        'at': '2026-12-11T10:00:08Z',
+        'toolCallId': 'call-1',
+        'toolName': 'bash',
+        'tier': 'exec',
+        'argumentsSummary': 'echo ok',
+        'reason': '需要批准',
+        'approvalId': 'approval-1',
+        'expiresAt': '2026-12-11T10:02:00Z',
+      }),
+    );
+    stream.add(
+      AgentRunEvent.fromJson(const {
+        'seq': 9,
+        'type': 'approval_requested',
+        'runId': 'run-1',
+        'at': '2026-12-11T10:00:09Z',
+        'toolCallId': 'call-2',
+        'toolName': 'mcp__weather__get_forecast',
+        'tier': 'future-tier',
+        'argumentsSummary': 'city=X',
+        'reason': '需要批准',
+        'approvalId': 'approval-2',
+        'expiresAt': '2026-12-11T10:02:00Z',
+      }),
+    );
+    await _flush();
+
+    // The stream stays alive and both approvals are actionable.
+    expect(controller.cursor, 9);
+    expect(controller.approvals, hasLength(2));
+    final bash = controller.approvals.firstWhere(
+      (approval) => approval.approvalId == 'approval-1',
+    );
+    final mcp = controller.approvals.firstWhere(
+      (approval) => approval.approvalId == 'approval-2',
+    );
+    expect(bash.tier, AgentToolTier.execute);
+    expect(mcp.tier, AgentToolTier.execute);
+    expect(bash.offersSessionAllow, isFalse);
+    expect(bash.toolName, 'bash');
+    expect(mcp.toolName, 'mcp__weather__get_forecast');
+  });
 }
