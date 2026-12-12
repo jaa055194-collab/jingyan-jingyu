@@ -36,12 +36,20 @@ final class AgentApprovalPrompt {
     required this.toolName,
     required this.tier,
     required this.argumentsSummary,
+    this.preview,
+    this.previewTruncated = false,
   });
 
   final String callId;
   final String toolName;
   final String tier;
   final String argumentsSummary;
+
+  /// Owner-facing preview of the write payload, or null when the tool has no
+  /// body to show. It reaches ONLY the approval_requested run event: the
+  /// approval row, the tool events and every audit row stay body-free.
+  final String? preview;
+  final bool previewTruncated;
 }
 
 final class AgentRunHooks {
@@ -543,6 +551,11 @@ INSERT INTO agent_approvals(
       'tier': clientApprovalTier(prompt.tier, prompt.toolName),
       'argumentsSummary': _bounded(prompt.argumentsSummary),
       'expiresAt': expires.toIso8601String(),
+      // C1: the owner approves the write with its body in view. This field
+      // exists ONLY on approval_requested; the encrypted approval row above,
+      // the tool events and every audit row stay body-free.
+      if (prompt.preview != null) 'preview': _boundedPreview(prompt.preview!),
+      if (prompt.preview != null) 'previewTruncated': prompt.previewTruncated,
     });
     pending.timer = Timer(approvalTtl, () {
       unawaited(_expireApproval(active.id, id));
@@ -991,6 +1004,14 @@ final class _PendingApproval {
 String _bounded(String value) {
   final runes = value.runes.toList();
   return String.fromCharCodes(runes.take(2048));
+}
+
+/// Server-side re-bound of the owner-facing write preview. The supervisor
+/// already caps it; this keeps the wire bounded even if a future caller does
+/// not.
+String _boundedPreview(String value) {
+  final runes = value.runes.toList();
+  return String.fromCharCodes(runes.take(280));
 }
 
 /// Scalar-only audit metadata for one tool event (C3 audit hygiene).

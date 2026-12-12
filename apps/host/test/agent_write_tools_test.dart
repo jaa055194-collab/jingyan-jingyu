@@ -6,6 +6,7 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/message_event_publisher.dart';
+import 'package:jingyu_host/src/agent/agent_app_tools.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
@@ -944,6 +945,61 @@ void main() {
     );
   });
 
+  test(
+    'the preview projector covers only the four write tools and caps at 280 runes',
+    () {
+      for (final tool in const [
+        'send_message',
+        'create_scheduled_message',
+        'write_memory',
+        'publish_moment',
+      ]) {
+        expect(
+          agentAppToolPreview(tool, const {'text': 'osmanthus'}).text,
+          'osmanthus',
+          reason: tool,
+        );
+      }
+      // Read tools, MCP tools and built-ins never project a body.
+      for (final tool in const [
+        'read_messages',
+        'list_conversations',
+        'bash',
+        'write',
+        'mcp__weather__get_forecast',
+      ]) {
+        expect(
+          agentAppToolPreview(tool, const {'text': 'osmanthus'}).text,
+          isNull,
+          reason: tool,
+        );
+      }
+      // A missing or non-string body projects nothing at all.
+      expect(agentAppToolPreview('send_message', const {}).text, isNull);
+      expect(
+        agentAppToolPreview('send_message', const {'text': 7}).text,
+        isNull,
+      );
+      // Control characters never reach the preview.
+      expect(
+        agentAppToolPreview('send_message', const {'text': 'a\u0000b\u0007c'})
+            .text,
+        'abc',
+      );
+      final long = agentAppToolPreview('write_memory', {
+        'text': List<String>.filled(300, 'a').join(),
+      });
+      expect(long.text!.runes.length, 280);
+      expect(long.truncated, isTrue);
+      expect(
+        agentAppToolPreview('write_memory', {
+          'text': List<String>.filled(280, 'a').join(),
+        }).truncated,
+        isFalse,
+      );
+    },
+  );
+
   group('supervisor gating', () {
     AgentCoreSupervisor supervisor(_ScriptedProvider provider) =>
         AgentCoreSupervisor(
@@ -1048,6 +1104,39 @@ void main() {
       final summary = result.$2['resultSummary']! as String;
       expect(summary, contains('send_message'));
       expect(summary, isNot(contains('osmanthus secret')));
+    });
+
+    test('the approval prompt previews the body while events stay body-free', () async {
+      await drive(
+        [
+          _Step.app('call', 'send_message', const {
+            'conversationId': 'direct',
+            'text': 'osmanthus secret',
+          }),
+          _Step.text('sent'),
+        ],
+        policyWith(),
+        runId: 'run-preview',
+      );
+      final prompt = prompts.single;
+      expect(prompt.preview, 'osmanthus secret');
+      expect(prompt.previewTruncated, isFalse);
+      // The body-free summary every event and audit row uses is unchanged.
+      expect(prompt.argumentsSummary, contains('[provided]'));
+      expect(prompt.argumentsSummary, isNot(contains('osmanthus')));
+      for (final event in events.where(
+        (event) => event.$1.startsWith('tool_'),
+      )) {
+        expect(
+          jsonEncode(event.$2),
+          isNot(contains('osmanthus secret')),
+          reason: event.$1,
+        );
+      }
+      expect(
+        jsonEncode([for (final entry in toolAudits()) entry.meta]),
+        isNot(contains('osmanthus')),
+      );
     });
   });
 }

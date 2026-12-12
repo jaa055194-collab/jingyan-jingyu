@@ -147,3 +147,16 @@ PocketFlow 仅在以后确有多分支图编排需求时，作为 Windows/Linux 
 - **P3b 待决产品问题**：工作区是 owner 可见功能还是内部草稿；AI 删除 / owner 离场 / 策略关闭后的保留；备份与迁移是否纳入；配额数值与超限行为；文件内容是否允许出现在审批卡与审计（`audit_log.meta` 为明文 JSON）；`shell` 是否保持默认开启（已发布客户端每次保存都硬编码 `shell: true`）；在 Windows 无 OS 级隔离、其余平台仅词法策略的前提下是否仍要沙箱命令行；同一 AI 是否允许并发运行（当前仅靠单 worker 调度器串行，且会阻塞消息队列至多 10 分钟）。
 - **污点规则**：外部/不可信来源的工具结果不得在无显式审批下触发写入或外发。写工具一律逐次审批（`write`/`edit`/`bash` 不可 `always`，session-allow 仍映射为 prompt），该规则由此满足；当前没有来源/污点标记。
 - **已知限制/未决**：领域层不支持 AI 自身身份发布；记忆 `capture` 只接受可信分类器候选，写入需正确标记来源；定时消息在调度后的撤权语义；`echo/printf` 重定向是独立于 `fileWrite` 的写文件路径（现有测试即断言仅开 shell 也能写文件），`echo $VAR` 会把宿主环境变量带进工具结果与模型；内置工具的参数/结果摘要（最多 2 KiB 文件内容或命令文本）会写入明文 `audit_log.meta`。
+
+## 11. C1 审批卡显示写入正文（2026-12-12）
+
+- **决定**：owner 在批准 `send_message` / `create_scheduled_message` / `write_memory` / `publish_moment` 之前必须看到正文。宿主新增 `agentAppToolPreview(toolName, arguments)`，只对这四个 owner 代发写工具投影 `arguments['text']`（剥离控制字符、按 280 rune 截断并带 `previewTruncated`）；读工具、MCP 与内置工具一律返回 null。
+- **边界**：preview 只进入 `approval_requested` 运行事件（服务端再按 280 rune 收敛一次）。`agent_approvals` 行、`tool_requested` / `tool_running` / `tool_result` 事件、`agent.approval.resolved` 与工具审计的 `audit_log.meta` 全部保持无正文（仍只有 `[provided]` 与 `argumentsChars` / `resultChars`）。`_argumentsSummary` 与 `agentAppToolArgumentsSummary` 逐字节不变。运行事件本就加密落库（AES-GCM，AAD `agent_event:runId:seq`）并按 cursor 重放，因此**无需 schema 变更与迁移**，重连仍能看到 preview。
+- **客户端**：只在 `approval_requested` 且 tier 为 write 时接受 `preview` / `previewTruncated`；类型宽容（非法值丢弃预览但保留事件，绝不断流），再按 280 rune 截断；**不做掩码**——看不清正文的批准不构成知情同意。卡片在既有“参数摘要（已限长并脱敏）”之上渲染纯文本块（无 Markdown、无链接解析，8 行省略，截断时给出提示），审批决定后仍保留 preview。
+- **隐私取舍**：
+  1. 运行事件没有保留期与删除路径，preview 会随事件长期存在，**包括被拒绝或超时拒绝的写入**；它只在静态加密下保存，未新增任何明文落点。
+  2. 事件流本来就持久化 `text_delta` 分片，正文并非第一次进入运行事件；preview 只是把“即将被写入的正文”提前暴露给 owner。
+  3. 明文审计边界未变：`audit_log.meta` 仍只有标量，不含正文。
+  4. 卡片内嵌在聊天流中，因此取小上限（280 rune / 8 行）以控制溢出与误触。
+  5. 不写入 `agent_approvals` 行（该行当前只写不读），避免把正文扩散到第二个存储。
+- **未决**：preview 没有独立的保留期、撤回或清除路径；若后续要求“拒绝后清除”，需要事件保留策略与迁移，属于独立分片。

@@ -565,6 +565,136 @@ void main() {
     },
   );
 
+  test(
+    'the write preview rides only the approval_requested event',
+    () async {
+      const bodyMarker = 'OSMANTHUS-PREVIEW-MARKER';
+      const bodyFree = '{"conversationId":"conv-1","text":"[provided]"}';
+      final service = broker(
+        (launch) => _FakeSession((hooks) async {
+          await hooks.emit('tool_requested', const {
+            'callId': 'call-1',
+            'toolName': 'send_message',
+            'argumentsSummary': bodyFree,
+          });
+          final decision = await hooks.requestApproval(
+            const AgentApprovalPrompt(
+              callId: 'call-1',
+              toolName: 'send_message',
+              tier: 'write',
+              argumentsSummary: bodyFree,
+              preview: bodyMarker,
+              previewTruncated: false,
+            ),
+          );
+          expect(decision, AgentApprovalDecision.once);
+          await hooks.emit('tool_running', const {
+            'callId': 'call-1',
+            'toolName': 'send_message',
+            'argumentsSummary': bodyFree,
+          });
+          await hooks.emit('tool_result', const {
+            'callId': 'call-1',
+            'toolName': 'send_message',
+            'isError': false,
+            'resultSummary': '{"tool":"send_message","resultChars":1}',
+          });
+          return AgentRunOutcome.completed('done');
+        }),
+      );
+      final running = service.handleAccepted(incoming);
+      final approval = await _waitApproval(database);
+      final response = await service.answerApproval(
+        id: approval['run_id'] as String,
+        approvalId: approval['id'] as String,
+        ownerId: 'owner',
+        decision: AgentApprovalResponse.once,
+      );
+      expect(response.isOk, isTrue);
+      await running;
+
+      final run = await onlyRun(service);
+      final events = (await service.events(id: run.id, ownerId: 'owner')).value;
+      final requested = events.firstWhere(
+        (event) => event.type == 'approval_requested',
+      );
+      expect(requested.payload['preview'], bodyMarker);
+      expect(requested.payload['previewTruncated'], isFalse);
+      // No other run event carries the body, and their summaries keep the
+      // body-free `[provided]` marker.
+      for (final event in events.where(
+        (event) => event.type != 'approval_requested',
+      )) {
+        expect(
+          jsonEncode(event.payload),
+          isNot(contains(bodyMarker)),
+          reason: event.type,
+        );
+      }
+      final toolRequested = events.firstWhere(
+        (event) => event.type == 'tool_requested',
+      );
+      expect(toolRequested.payload['argumentsSummary'], contains('[provided]'));
+
+      // The persisted approval row stays body-free (it is write-only today).
+      final saved = await database.query('SELECT * FROM agent_approvals');
+      expect(saved.single.toString(), isNot(contains(bodyMarker)));
+      // Every plaintext audit row stays body-free, approval included.
+      final rows = await database.query(
+        "SELECT action, meta FROM audit_log WHERE action LIKE 'agent.%'",
+      );
+      for (final row in rows) {
+        expect(
+          row['meta'],
+          isNot(contains(bodyMarker)),
+          reason: '${row['action']}',
+        );
+      }
+    },
+  );
+
+  test('an approval without a preview adds no payload field', () async {
+    final service = broker(
+      (launch) => _FakeSession((hooks) async {
+        final decision = await hooks.requestApproval(
+          const AgentApprovalPrompt(
+            callId: 'call-read',
+            toolName: 'read_messages',
+            tier: 'read',
+            argumentsSummary: '{"conversationId":"conv-1","limit":5}',
+          ),
+        );
+        expect(decision, AgentApprovalDecision.once);
+        return AgentRunOutcome.completed('done');
+      }),
+    );
+    final running = service.handleAccepted(incoming);
+    final approval = await _waitApproval(database);
+    await service.answerApproval(
+      id: approval['run_id'] as String,
+      approvalId: approval['id'] as String,
+      ownerId: 'owner',
+      decision: AgentApprovalResponse.once,
+    );
+    await running;
+
+    final run = await onlyRun(service);
+    final events = (await service.events(id: run.id, ownerId: 'owner')).value;
+    final requested = events.firstWhere(
+      (event) => event.type == 'approval_requested',
+    );
+    expect(requested.payload.containsKey('preview'), isFalse);
+    expect(requested.payload.containsKey('previewTruncated'), isFalse);
+    expect(requested.payload.keys.toSet(), {
+      'approvalId',
+      'callId',
+      'toolName',
+      'tier',
+      'argumentsSummary',
+      'expiresAt',
+    });
+  });
+
   test('run state and cursor reads hide another owner\'s runs', () async {
     final service = broker((launch) => _FakeSession.success());
     await service.handleAccepted(incoming);

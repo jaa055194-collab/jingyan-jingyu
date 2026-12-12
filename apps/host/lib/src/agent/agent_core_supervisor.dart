@@ -187,6 +187,10 @@ final class AgentCoreSupervisor {
     final manager = ApprovalManager(
       mode: ApprovalMode.alwaysAsk,
       prompt: (request) async {
+        final preview = agentAppToolPreview(
+          request.toolName,
+          request.arguments,
+        );
         final decision = await launch.hooks.requestApproval(
           AgentApprovalPrompt(
             callId: _currentCallId(stack.agent),
@@ -196,6 +200,10 @@ final class AgentCoreSupervisor {
               request.toolName,
               request.arguments,
             ),
+            // C1: only the approval prompt carries the write body; the tool
+            // events and every audit row keep the body-free summary.
+            preview: preview.text,
+            previewTruncated: preview.truncated,
           ),
         );
         return switch (decision) {

@@ -129,6 +129,56 @@ String agentAppToolArgumentsSummary(
   return jsonEncode(projected);
 }
 
+/// Rune cap of the owner-facing write preview.
+const agentAppToolPreviewCap = 280;
+
+/// Bounded, owner-facing preview of the body a write tool is about to use.
+///
+/// The approval prompt is the one surface where the owner must see the text
+/// before approving it. Only the four owner-on-behalf write tools project a
+/// body: read tools, MCP tools and built-ins never do, and a missing or
+/// non-string `text` projects nothing. Control characters are stripped and the
+/// text is sliced to [agentAppToolPreviewCap] runes, because the card is inline
+/// in the chat surface.
+///
+/// This is deliberately NOT used by [agentAppToolArgumentsSummary]: the run
+/// events and every audit row stay body-free (`[provided]`).
+final class AgentAppToolPreview {
+  const AgentAppToolPreview(this.text, this.truncated);
+
+  final String? text;
+  final bool truncated;
+}
+
+final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
+
+AgentAppToolPreview agentAppToolPreview(
+  String toolName,
+  Map<String, dynamic> arguments,
+) {
+  const writeTools = {
+    sendMessageTool,
+    createScheduledMessageTool,
+    writeMemoryTool,
+    publishMomentTool,
+  };
+  if (!writeTools.contains(toolName)) {
+    return const AgentAppToolPreview(null, false);
+  }
+  final raw = arguments['text'];
+  if (raw is! String) return const AgentAppToolPreview(null, false);
+  final cleaned = raw.replaceAll(_previewControls, '');
+  final runes = cleaned.runes.toList();
+  if (runes.isEmpty) return const AgentAppToolPreview(null, false);
+  if (runes.length <= agentAppToolPreviewCap) {
+    return AgentAppToolPreview(cleaned, false);
+  }
+  return AgentAppToolPreview(
+    String.fromCharCodes(runes.take(agentAppToolPreviewCap)),
+    true,
+  );
+}
+
 /// Bounded, body-free result summary for the app tools.
 ///
 /// The P1 supervisor summarizes built-in tool results by their text content.

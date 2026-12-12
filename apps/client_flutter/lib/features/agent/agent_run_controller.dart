@@ -284,6 +284,8 @@ final class AgentRunController extends ChangeNotifier {
       argumentsSummary: event.argumentsSummary ?? '',
       reason: event.reason ?? '',
       expiresAt: expiresAt,
+      preview: event.preview,
+      previewTruncated: event.previewTruncated,
     );
     _entries.add(
       AgentTimelineEntry(

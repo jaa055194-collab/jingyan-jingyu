@@ -71,6 +71,8 @@ final class AgentApprovalRequest {
     required this.expiresAt,
     this.resolvedDecision,
     this.deniedByTimeout = false,
+    this.preview,
+    this.previewTruncated = false,
   });
 
   final String approvalId;
@@ -82,6 +84,11 @@ final class AgentApprovalRequest {
   final DateTime expiresAt;
   final AgentApprovalDecision? resolvedDecision;
   final bool deniedByTimeout;
+
+  /// The write payload the owner is about to approve, verbatim and unmasked.
+  /// Null on every non-write approval and on a malformed host value.
+  final String? preview;
+  final bool previewTruncated;
 
   bool get isResolved => resolvedDecision != null || deniedByTimeout;
 
@@ -103,6 +110,10 @@ final class AgentApprovalRequest {
     expiresAt: expiresAt,
     resolvedDecision: resolvedDecision ?? this.resolvedDecision,
     deniedByTimeout: deniedByTimeout ?? this.deniedByTimeout,
+    // The preview outlives the decision: the owner keeps seeing what they
+    // approved (or denied) after approval_resolved.
+    preview: preview,
+    previewTruncated: previewTruncated,
   );
 }
 
@@ -125,6 +136,8 @@ final class AgentRunEvent {
     this.decision,
     this.ok,
     this.message,
+    this.preview,
+    this.previewTruncated = false,
   });
 
   final int seq;
@@ -144,6 +157,16 @@ final class AgentRunEvent {
   final AgentApprovalDecision? decision;
   final bool? ok;
   final String? message;
+
+  /// The write payload of an approval_requested event, verbatim. It is never
+  /// masked: an approval the owner cannot read is not an informed approval.
+  final String? preview;
+  final bool previewTruncated;
+
+  /// Rune cap applied again on the client, whatever the host sent.
+  static const previewCap = 280;
+
+  static final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
   static const _types = <String, AgentRunEventType>{
     'run_started': AgentRunEventType.runStarted,
@@ -214,6 +237,28 @@ final class AgentRunEvent {
       return value == null ? null : AgentSafeSummary.summarize(value);
     }
 
+    // C1 write preview. Only an approval_requested event with a write tier may
+    // carry it, and the value is type-tolerant: a malformed preview is dropped
+    // and the event still parses, so a bad host field can never kill the run
+    // stream. The text is re-capped here and deliberately NOT masked — an
+    // approval the owner cannot read is not an informed approval.
+    String? preview;
+    var previewTruncated = false;
+    if (rawType == 'approval_requested' && tier == AgentToolTier.write) {
+      final rawPreview = json['preview'];
+      if (rawPreview is String) {
+        final runes = rawPreview
+            .replaceAll(_previewControls, '')
+            .runes
+            .toList();
+        if (runes.isNotEmpty) {
+          previewTruncated =
+              json['previewTruncated'] == true || runes.length > previewCap;
+          preview = String.fromCharCodes(runes.take(previewCap));
+        }
+      }
+    }
+
     return AgentRunEvent(
       seq: seq,
       runId: runId,
@@ -232,6 +277,8 @@ final class AgentRunEvent {
       decision: decision,
       ok: ok as bool? ?? (isError == null ? null : !(isError as bool)),
       message: summary('message') ?? summary('errorCode'),
+      preview: preview,
+      previewTruncated: previewTruncated,
     );
   }
 
