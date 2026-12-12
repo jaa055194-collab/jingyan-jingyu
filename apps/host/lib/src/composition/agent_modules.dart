@@ -26,6 +26,7 @@ import '../messages/message_store.dart';
 import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
 import 'agent_read_tools.dart';
+import 'agent_write_tools.dart';
 import 'composition_inputs.dart';
 
 typedef AgentInputs = ({
@@ -76,6 +77,11 @@ final class AgentPlainReplyFallbackSlot {
 /// supervisor registers only the families armed in the launch policy, and each
 /// execution re-reads the live policy and writes one bounded audit entry.
 ///
+/// P3a registers the owner-on-behalf write tools through the same seam: every
+/// call is write-tier (so the approval gate asks), acts as the launch owner,
+/// reuses the existing domain authorization and writes the same bounded audit
+/// row. They stay default-off until a trusted save arms their family.
+///
 /// The same seam also exposes the operator-allowlisted external MCP tools; an
 /// empty allowlist or a disabled capability registers none of them.
 AgentComposition composeAgent(AgentInputs inputs) {
@@ -99,6 +105,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
     cipher: inputs.storage.cipher,
     clock: inputs.clock,
   );
+  final memory = MemoryStore(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    clock: inputs.clock,
+    authorizer: const OwnerPrivateMemoryAuthorization(),
+  );
   final readPorts = (
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -108,12 +120,16 @@ AgentComposition composeAgent(AgentInputs inputs) {
     scheduled: inputs.scheduled,
     moments: inputs.moments,
     membership: inputs.membership,
-    memory: MemoryStore(
-      database: inputs.storage.database,
-      cipher: inputs.storage.cipher,
-      clock: inputs.clock,
-      authorizer: const OwnerPrivateMemoryAuthorization(),
-    ),
+    memory: memory,
+  );
+  final writePorts = (
+    database: inputs.storage.database,
+    store: inputs.messages,
+    membership: inputs.membership,
+    scheduled: inputs.scheduled,
+    moments: inputs.moments,
+    memory: memory,
+    publisher: inputs.publisher,
   );
   final fallbackSlot = AgentPlainReplyFallbackSlot();
   final supervisor = AgentCoreSupervisor(
@@ -145,6 +161,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
       ).tools(),
       ...AgentReadTools(
         ports: readPorts,
+        launch: launch,
+        clock: inputs.clock,
+        audit: inputs.storage.auditLog,
+      ).tools(),
+      ...AgentWriteTools(
+        ports: writePorts,
         launch: launch,
         clock: inputs.clock,
         audit: inputs.storage.auditLog,

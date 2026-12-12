@@ -20,13 +20,15 @@ void mountAgentPolicyRoutes(
     const Failure(FailureCode.invalidArgument, 'Invalid agent policy input'),
   );
 
-  final additiveNames = additiveAgentCapabilities
+  // Both wire capability sets are pinned explicit constants, never derived
+  // from AgentCapability.values: internal families added after the published
+  // client (the P3 write bits) must not widen either closed-map contract.
+  final legacyCapabilityNames = requiredAgentCapabilities
       .map((capability) => capability.name)
       .toSet();
-  final allCapabilityNames = AgentCapability.values
+  final extendedCapabilityNames = extendedWireAgentCapabilities
       .map((capability) => capability.name)
       .toSet();
-  final legacyCapabilityNames = allCapabilityNames.difference(additiveNames);
   final v1BodyLength = AgentPolicy.defaults().toJson().length + 1;
 
   bool optedIn(HostRequest request) =>
@@ -103,10 +105,11 @@ void mountAgentPolicyRoutes(
     }
     // An extended PUT must carry all nine additive bits explicitly; a v1 PUT
     // must stay inside the closed capability set, so an extended body can
-    // never slip in without the opt-in.
+    // never slip in without the opt-in. A body naming the trusted-store-only
+    // P3 write families matches neither closed set and fails here.
     if (!capabilitiesExact(
       rawPolicy,
-      extended ? allCapabilityNames : legacyCapabilityNames,
+      extended ? extendedCapabilityNames : legacyCapabilityNames,
     )) {
       return invalid();
     }
@@ -121,26 +124,26 @@ void mountAgentPolicyRoutes(
     } on ArgumentError {
       return invalid();
     }
-    final AgentPolicy toStore;
-    if (extended) {
-      toStore = policy;
-    } else {
-      // A legacy v1 save cannot name the additive families; preserve the
-      // currently stored posture under the same CAS instead of silently
-      // resetting it. The strict capability check above guarantees the
-      // submitted document carries none of those keys.
-      final current = await store.read(
-        ownerId: request.principal!.accountId,
-        ai: ai,
-      );
-      if (current.isErr) return HostResponse.fromResult(current);
-      toStore = policy.copyWith(
-        capabilities: {
-          for (final capability in additiveAgentCapabilities)
-            capability: current.value.capabilities[capability] == true,
-        },
-      );
-    }
+    // Neither wire document can name every stored family: a v1 save cannot
+    // name any additive or write family, and an extended save cannot name the
+    // P3 write families. Preserve the posture of exactly those keys from the
+    // current snapshot under the same CAS instead of silently resetting it.
+    // The strict capability check above guarantees the submitted document
+    // carries none of the preserved keys.
+    final current = await store.read(
+      ownerId: request.principal!.accountId,
+      ai: ai,
+    );
+    if (current.isErr) return HostResponse.fromResult(current);
+    final preserved = extended
+        ? writeAgentCapabilities
+        : optionalAgentCapabilities;
+    final toStore = policy.copyWith(
+      capabilities: {
+        for (final capability in preserved)
+          capability: current.value.capabilities[capability] == true,
+      },
+    );
     return HostResponse.fromResult(
       await store.write(
         ownerId: request.principal!.accountId,

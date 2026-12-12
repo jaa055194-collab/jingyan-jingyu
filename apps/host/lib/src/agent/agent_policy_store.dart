@@ -37,6 +37,15 @@ enum AgentCapability {
   appReadSchedule,
   appReadMoments,
   appReadPersona,
+
+  /// P3 owner-on-behalf write tools, one switch per tool family. Every one
+  /// defaults to false, parses as optional-false and is projected by NEITHER
+  /// wire document: the shipped v1 parser accepts exactly 12 capability keys
+  /// and the shipped `caps=additive` parser exactly 21. They are armed through
+  /// the trusted store API until a client that knows those keys ships.
+  appWriteMessage,
+  appWriteSchedule,
+  appWriteMoment,
 }
 
 /// Capability keys added after the first shipped v1 policy document. They are
@@ -52,6 +61,46 @@ const Set<AgentCapability> additiveAgentCapabilities = {
   AgentCapability.appReadSchedule,
   AgentCapability.appReadMoments,
   AgentCapability.appReadPersona,
+};
+
+/// The capability keys every shipped v1 policy document must carry. Pinned
+/// explicitly: [AgentCapability.values] grows with internal families that the
+/// published closed-map parsers cannot accept.
+const Set<AgentCapability> requiredAgentCapabilities = {
+  AgentCapability.planning,
+  AgentCapability.subagents,
+  AgentCapability.skills,
+  AgentCapability.memoryRead,
+  AgentCapability.memoryWrite,
+  AgentCapability.fileRead,
+  AgentCapability.fileWrite,
+  AgentCapability.shell,
+  AgentCapability.web,
+  AgentCapability.appRead,
+  AgentCapability.appWrite,
+  AgentCapability.externalMcp,
+};
+
+/// P3 write families: default-off, optional on parse, trusted-store-only.
+const Set<AgentCapability> writeAgentCapabilities = {
+  AgentCapability.appWriteMessage,
+  AgentCapability.appWriteSchedule,
+  AgentCapability.appWriteMoment,
+};
+
+/// The exact extended (`caps=additive`) wire capability set: the 12 required
+/// keys plus the nine additive P2 read families. Pinned explicitly so a new
+/// internal family can never widen the published client contract.
+const Set<AgentCapability> extendedWireAgentCapabilities = {
+  ...requiredAgentCapabilities,
+  ...additiveAgentCapabilities,
+};
+
+/// Every family a legacy document may omit (absent means false) and that no
+/// wire document projects: the P2 read families and the P3 write families.
+const Set<AgentCapability> optionalAgentCapabilities = {
+  ...additiveAgentCapabilities,
+  ...writeAgentCapabilities,
 };
 
 /// Durable per-tool posture. Session grants are run-scoped when enforced.
@@ -251,14 +300,14 @@ final class AgentPolicy {
   /// The shipped Android switch centre parses `capabilities` as a CLOSED map:
   /// an unknown key or a changed key count throws in its `fromJson`. The v1
   /// response therefore keeps exactly the pre-P2 capability keys, so existing
-  /// clients keep parsing. The additive P2 app-tool families stay in the
-  /// encrypted payload ([toJson]) and are enabled through the trusted store
-  /// API until a client that knows those keys ships.
+  /// clients keep parsing. The additive P2 app-tool families and the P3 write
+  /// families stay in the encrypted payload ([toJson]) and are enabled through
+  /// the trusted store API until a client that knows those keys ships.
   Map<String, Object?> toWireJson() => {
     ...toJson(),
     'capabilities': {
       for (final entry in capabilities.entries)
-        if (!additiveAgentCapabilities.contains(entry.key))
+        if (!optionalAgentCapabilities.contains(entry.key))
           entry.key.name: entry.value,
     },
   };
@@ -266,7 +315,9 @@ final class AgentPolicy {
   /// Extended wire projection for clients that explicitly opted in through the
   /// `caps=additive` query: identical to [toWireJson] except that the nine
   /// additive P2 capability families are projected explicitly. It is never
-  /// served by default, so the shipped closed-map parser keeps working.
+  /// served by default, so the shipped closed-map parser keeps working. The
+  /// P3 write families are deliberately NOT projected: the shipped extended
+  /// parser accepts exactly these 21 keys.
   Map<String, Object?> toExtendedWireJson() {
     final v1 = toWireJson();
     return {
@@ -535,8 +586,9 @@ ON CONFLICT(owner_id,ai_id) DO UPDATE SET revision=excluded.revision,
   }
 }
 
-/// Strict capability object: every pre-P2 key is required, additive P2 keys
-/// are optional, unknown keys are rejected. A missing additive key is disabled.
+/// Strict capability object: every pre-P2 key is required, the additive P2
+/// read and P3 write keys are optional, unknown keys are rejected. A missing
+/// optional key is disabled.
 Map<String, Object?> _capabilities(Object? raw) {
   if (raw is! Map) {
     throw const FormatException('Invalid agent capabilities object');
@@ -550,9 +602,8 @@ Map<String, Object?> _capabilities(Object? raw) {
     }
     result[key] = entry.value;
   }
-  for (final capability in AgentCapability.values) {
-    if (!additiveAgentCapabilities.contains(capability) &&
-        !result.containsKey(capability.name)) {
+  for (final capability in requiredAgentCapabilities) {
+    if (!result.containsKey(capability.name)) {
       throw FormatException('Missing agent capability ${capability.name}');
     }
   }
