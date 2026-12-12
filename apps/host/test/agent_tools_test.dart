@@ -312,6 +312,36 @@ void main() {
       expect(AgentPolicy.parse(wire).toJson(), full);
     });
 
+    test('new owner reads persist privately without expanding v1', () async {
+      const gates = {
+        'search_messages': 'appReadSearch',
+        'list_favorites': 'appReadFavorites',
+        'list_scheduled_messages': 'appReadSchedule',
+        'list_moments': 'appReadMoments',
+        'read_persona': 'appReadPersona',
+        'read_memory': 'memoryRead',
+      };
+      final wire = policy.toWireJson();
+      final legacy = AgentPolicy.parse(wire);
+      for (final entry in gates.entries) {
+        expect(toolAvailabilityIdOf(entry.key), isNull, reason: entry.key);
+        final capability = agentAppToolCapability(entry.key);
+        expect(capability?.name, entry.value, reason: entry.key);
+        expect(legacy.capabilityEnabled(capability!), isFalse);
+      }
+      final armed = policy.copyWith(capabilities: {
+        for (final name in gates.values)
+          if (name != 'memoryRead') AgentCapability.values.byName(name): true,
+      });
+      expect(armed.toWireJson(), wire);
+      final saved = await policies.write(
+        ownerId: 'owner-a', ai: aiA, expectedRevision: 0, policy: armed,
+      );
+      expect(saved.isOk, isTrue);
+      final loaded = await policies.read(ownerId: 'owner-a', ai: aiA);
+      expect(loaded.value.capabilities, armed.capabilities);
+    });
+
     test('store round trip persists additive capabilities encrypted', () async {
       final written = await policies.write(
         ownerId: 'owner-a',

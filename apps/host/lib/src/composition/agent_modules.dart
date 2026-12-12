@@ -14,11 +14,18 @@ import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
 import '../agent/agent_policy_store.dart';
+import '../ai/memory/memory_store.dart';
+import '../ai/memory/owner_memory_authorization.dart';
+import '../messages/favorites.dart';
+import '../messages/scheduled.dart';
+import '../messages/search.dart';
+import '../moments/moments_service.dart';
 import '../messages/messages_module.dart';
 import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
 import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
+import 'agent_read_tools.dart';
 import 'composition_inputs.dart';
 
 typedef AgentInputs = ({
@@ -30,6 +37,10 @@ typedef AgentInputs = ({
   PrivateConversations direct,
   ConversationService conversations,
   HistoryMembershipCheck membership,
+  MessageSearchService search,
+  FavoritesService favorites,
+  ScheduledMessageService scheduled,
+  MomentService moments,
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
@@ -88,6 +99,22 @@ AgentComposition composeAgent(AgentInputs inputs) {
     cipher: inputs.storage.cipher,
     clock: inputs.clock,
   );
+  final readPorts = (
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    messages: inputs.messages,
+    search: inputs.search,
+    favorites: inputs.favorites,
+    scheduled: inputs.scheduled,
+    moments: inputs.moments,
+    membership: inputs.membership,
+    memory: MemoryStore(
+      database: inputs.storage.database,
+      cipher: inputs.storage.cipher,
+      clock: inputs.clock,
+      authorizer: const OwnerPrivateMemoryAuthorization(),
+    ),
+  );
   final fallbackSlot = AgentPlainReplyFallbackSlot();
   final supervisor = AgentCoreSupervisor(
     workspaceRoot: Directory('${inputs.dataDir}/agent-workspaces'),
@@ -105,16 +132,24 @@ AgentComposition composeAgent(AgentInputs inputs) {
       startedAt: launch.startedAt,
     ).streamFunction,
     audit: inputs.storage.auditLog,
-    appTools: (launch) => AgentAppTools(
-      launch: launch,
-      direct: inputs.direct,
-      groups: inputs.conversations,
-      membership: inputs.membership,
-      messages: inputs.messages,
-      accounts: inputs.auth.accounts,
-      clock: inputs.clock,
-      audit: inputs.storage.auditLog,
-    ).tools(),
+    appTools: (launch) => [
+      ...AgentAppTools(
+        launch: launch,
+        direct: inputs.direct,
+        groups: inputs.conversations,
+        membership: inputs.membership,
+        messages: inputs.messages,
+        accounts: inputs.auth.accounts,
+        clock: inputs.clock,
+        audit: inputs.storage.auditLog,
+      ).tools(),
+      ...AgentReadTools(
+        ports: readPorts,
+        launch: launch,
+        clock: inputs.clock,
+        audit: inputs.storage.auditLog,
+      ).tools(),
+    ],
     mcpTools: AgentMcpToolProvider(
       allowlist: inputs.mcpAllowlist,
       http: inputs.mcpHttp,
