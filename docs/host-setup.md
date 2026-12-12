@@ -128,7 +128,7 @@ dart run tool/voice_smoke.dart --data-dir $data
 宿主也可以运行在 Linux（Alibaba Cloud Linux 3、Ubuntu 22.04/24.04 等 systemd 发行版）：`apps/host` 用 Dart 运行，数据目录与 Windows 相同，但 KEK 改为 0600 的 POSIX 文件（不再使用 DPAPI），因此**不能只复制 `host.sqlite.kek`**，换平台/换机请用加密迁移包（`tool/host_migrate.dart export/import`）迁移数据与密钥。
 
 - 完整步骤（安装 Dart、systemd 服务、首次初始化、防火墙最小放行、域名/TLS、ICP 备案、备份 timer、迁移与回滚、验收清单、2C2G 资源注意）：见 [Linux 部署运维手册](linux-deployment.md)。
-- 一键安装脚本：`sudo bash tool/install_host_linux.sh [--skip-service] [--prefix ...] [--data-dir ...]`；默认安装并启用每日加密备份 timer（需先配置 root-only 口令，`--without-backup-timer` 可跳过），健康巡检/告警与月度恢复演练单元在 `tool/systemd/`。
+- 一键安装脚本：`sudo bash tool/install_host_linux.sh [--skip-service] [--prefix ...] [--data-dir ...]`；默认安装并启用每日加密备份 timer（需先配置 root-only 口令，`--without-backup-timer` 可跳过），健康巡检/告警与月度恢复演练单元在 `tool/systemd/`。默认还会写入 systemd `MemoryHigh`/`MemoryMax` drop-in；`--memory-max <size>` 可显式指定（不得大于 `MemTotal-256MiB`），`--no-memory-limit` 保持升级前的无上限行为。计算、修改/移除和 OOM/restart 后果见 [Linux 部署运维手册](linux-deployment.md) 第 4.1 节。
 - Linux 包检查与真实宿主冒烟由 CI 的 `linux-host`（`ubuntu-latest`）执行：`bash tool/check_linux.sh`；本机 Linux 可用 `bash tool/linux_host_smoke.sh` 复核。
 - 客户端默认引导 HTTPS：同机环回 HTTP 始终可用，跨设备/公网默认受信 HTTPS；登录页「使用 HTTP（明文）」开关经风险二次确认后，才允许公网 IP 直连明文 HTTP（用户自担风险）。自签 `https://<IP>` 不被当作受信证书。
 - Windows 专属的停机恢复工具 `apps/host/tool/age_sqlite_recovery.dart` 在 Linux 不适用；Linux 请使用 `host_migrate.dart`。

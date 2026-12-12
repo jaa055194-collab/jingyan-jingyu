@@ -22,6 +22,8 @@
 #   --source <dir>        从哪个仓库目录安装，默认本脚本所在仓库根目录
 #   --skip-service        只安装文件与配置，不 enable/start systemd 服务
 #   --skip-pub-get        跳过 dart pub get（例如已离线准备好 .dart_tool）
+#   --memory-max <size>   显式指定 MemoryMax（如 768M、1G）；不得超过 MemTotal-256MiB
+#   --no-memory-limit     不写入内存上限 drop-in，保持现有 unit 行为
 #   --without-backup-timer
 #                         显式关闭默认启用的备份 timer 与月度 drill（不推荐）
 #   --with-backup-timer   兼容旧参数；备份 timer 现已默认启用
@@ -55,6 +57,15 @@ ALERT_ENV_FILE="$ENV_DIR/host-alert.env"
 ALERT_STATE_DIR=/var/lib/jingyu-host-alert-state
 DRILL_STATE_DIR=/var/lib/jingyu-host-drill
 SYSTEMD_DIR=/etc/systemd/system
+MEMORY_DROP_IN_DIR="$SYSTEMD_DIR/jingyu-host.service.d"
+MEMORY_DROP_IN="$MEMORY_DROP_IN_DIR/10-memory-limit.conf"
+MEMORY_MAX_ARG=""
+MEMORY_MAX_SET=0
+MEMORY_NO_LIMIT_SET=0
+MEMORY_TOTAL_MIB=0
+MEMORY_MAX_MIB=0
+MEMORY_HIGH_MIB=0
+MEMORY_SAFE_CAP_MIB=0
 STEP="初始化"
 
 log() { printf '[install] %s\n' "$*"; }
@@ -81,6 +92,8 @@ usage() {
   --source <dir>        仓库目录，默认本脚本所在仓库根目录
   --skip-service        只安装文件与配置，不 enable/start 服务
   --skip-pub-get        跳过 dart pub get
+  --memory-max <size>   显式指定 MemoryMax（如 768M、1G），不得超过 MemTotal-256MiB
+  --no-memory-limit     不写入内存上限 drop-in，保持现有 unit 行为
   --without-backup-timer
                         显式关闭默认启用的备份 timer 与月度 drill（不推荐）
   --with-backup-timer   兼容旧参数；备份 timer 现已默认启用
@@ -88,10 +101,83 @@ usage() {
 
 默认启用每日加密备份、每 5 分钟巡检与每月恢复演练。备份 timer 要求先配置
 /etc/jingyu/host-backup.env（0600）中的口令，否则安装失败；确实不启用时请显式
-传 --without-backup-timer。
+传 --without-backup-timer。默认还会写入 systemd 内存上限 drop-in；确需保持现有
+unit 行为时请显式传 --no-memory-limit。
 
 首次部署与数据迁移请同时阅读 docs/linux-deployment.md。
 USAGE
+}
+
+memory_total_mib() {
+  local meminfo="${1:-/proc/meminfo}" total
+  [ -r "$meminfo" ] || fail "无法读取 MemTotal：$meminfo"
+  total="$(awk '$1 == "MemTotal:" { print int($2 / 1024); found = 1; exit } END { if (!found) exit 1 }' "$meminfo")" ||
+    fail "无法解析 MemTotal：$meminfo"
+  case "$total" in
+  '' | *[!0-9]*) fail "MemTotal 不是整数 MiB：$total" ;;
+  esac
+  [ "$total" -gt 0 ] || fail "MemTotal 必须大于 0 MiB"
+  printf '%s' "$total"
+}
+
+memory_size_to_mib() {
+  local value="$1" number multiplier bytes
+  case "$value" in
+  *K) number="${value%K}"; multiplier=1024 ;;
+  *M) number="${value%M}"; multiplier=1048576 ;;
+  *G) number="${value%G}"; multiplier=$((1024 * 1048576)) ;;
+  *T) number="${value%T}"; multiplier=$((1024 * 1024 * 1048576)) ;;
+  *) fail "--memory-max 必须带 K/M/G/T 后缀：$value" ;;
+  esac
+  case "$number" in
+  '' | *[!0-9]*) fail "--memory-max 必须是带 K/M/G/T 后缀的整数：$value" ;;
+  esac
+  [ "${#number}" -le 6 ] || fail "--memory-max 数值过大：$value"
+  bytes=$((10#$number * multiplier))
+  printf '%s' "$((bytes / 1048576))"
+}
+
+prepare_memory_limits() {
+  local meminfo="${1:-/proc/meminfo}" requested
+  MEMORY_TOTAL_MIB="$(memory_total_mib "$meminfo")"
+  MEMORY_SAFE_CAP_MIB=$((MEMORY_TOTAL_MIB - 256))
+  [ "$MEMORY_SAFE_CAP_MIB" -gt 0 ] ||
+    fail "MemTotal=$MEMORY_TOTAL_MIB MiB，无法保留 256 MiB 系统余量"
+  if [ "$MEMORY_MAX_SET" -eq 1 ]; then
+    requested="$(memory_size_to_mib "$MEMORY_MAX_ARG")"
+    [ "$requested" -gt 0 ] || fail "--memory-max 必须至少为 1 MiB：$MEMORY_MAX_ARG"
+    [ "$requested" -le "$MEMORY_SAFE_CAP_MIB" ] ||
+      fail "--memory-max=$MEMORY_MAX_ARG 超过安全上限 MemTotal-256MiB=$MEMORY_SAFE_CAP_MIB MiB"
+    MEMORY_MAX_MIB="$requested"
+  else
+    MEMORY_MAX_MIB=$((MEMORY_TOTAL_MIB * 75 / 100))
+    [ "$MEMORY_MAX_MIB" -le "$MEMORY_SAFE_CAP_MIB" ] ||
+      MEMORY_MAX_MIB="$MEMORY_SAFE_CAP_MIB"
+  fi
+  MEMORY_HIGH_MIB=$((MEMORY_MAX_MIB * 85 / 100))
+  [ "$MEMORY_HIGH_MIB" -gt 0 ] || fail "计算得到的 MemoryHigh 必须大于 0 MiB"
+}
+
+render_memory_drop_in() {
+  local src="$1" dst="$2" memory_high="$3" memory_max="$4"
+  [ -f "$src" ] || fail "缺少内存上限 drop-in 模板：$src"
+  sed \
+    -e "s#@MEMORY_HIGH@#$memory_high#g" \
+    -e "s#@MEMORY_MAX@#$memory_max#g" \
+    "$src" >"$dst"
+  if grep -q '@[A-Z_][A-Z_]*@' "$dst"; then
+    fail "内存上限 drop-in 仍有未替换的占位符：$src"
+  fi
+}
+
+install_memory_drop_in() {
+  local src="$SOURCE_DIR/tool/systemd/jingyu-host-memory.conf" tmp
+  tmp="$(mktemp "${TMPDIR:-/tmp}/jingyu-memory.XXXXXX")"
+  render_memory_drop_in "$src" "$tmp" "$MEMORY_HIGH_MIB" "$MEMORY_MAX_MIB"
+  install -d -m 0755 -o root -g root "$MEMORY_DROP_IN_DIR"
+  install -m 0644 -o root -g root "$tmp" "$MEMORY_DROP_IN"
+  rm -f "$tmp"
+  log "已安装 $MEMORY_DROP_IN：MemoryHigh=${MEMORY_HIGH_MIB}M MemoryMax=${MEMORY_MAX_MIB}M（MemTotal=${MEMORY_TOTAL_MIB}M，安全上限=${MEMORY_SAFE_CAP_MIB}M）"
 }
 
 on_error() {
@@ -182,6 +268,16 @@ while [ "$#" -gt 0 ]; do
     SKIP_PUB_GET=1
     shift
     ;;
+  --memory-max)
+    [ "$#" -ge 2 ] || fail "--memory-max 需要一个大小参数（如 768M、1G）"
+    MEMORY_MAX_ARG="$2"
+    MEMORY_MAX_SET=1
+    shift 2
+    ;;
+  --no-memory-limit)
+    MEMORY_NO_LIMIT_SET=1
+    shift
+    ;;
   --with-backup-timer)
     # 兼容旧参数：备份 timer 已默认启用。
     WITH_BACKUP_TIMER=1
@@ -200,6 +296,9 @@ while [ "$#" -gt 0 ]; do
     ;;
   esac
 done
+
+[ "$MEMORY_MAX_SET" -eq 0 ] || [ "$MEMORY_NO_LIMIT_SET" -eq 0 ] ||
+  fail "--memory-max 与 --no-memory-limit 不能同时使用"
 
 # ---- 参数校验 ----
 [ "$(id -u)" -eq 0 ] || fail "请用 root 运行：sudo bash tool/install_host_linux.sh ..."
@@ -248,6 +347,12 @@ fi
   fail "未找到宿主源码：$SOURCE_DIR/apps/host/bin/server.dart（用 --source 指定仓库目录）"
 [ -f "$SOURCE_DIR/tool/systemd/jingyu-host.service" ] ||
   fail "未找到 systemd 模板：$SOURCE_DIR/tool/systemd/"
+if [ "$MEMORY_NO_LIMIT_SET" -eq 0 ]; then
+  [ -f "$SOURCE_DIR/tool/systemd/jingyu-host-memory.conf" ] ||
+    fail "未找到内存上限 drop-in 模板：$SOURCE_DIR/tool/systemd/jingyu-host-memory.conf"
+  STEP="计算内存上限"
+  prepare_memory_limits /proc/meminfo
+fi
 
 # ---- 备份口令校验 ----
 # 备份 timer 默认启用。缺口令时必须在改动系统之前失败，而不是装完才发现没有备份。
@@ -602,6 +707,9 @@ render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-drill.service" \
   "$SYSTEMD_DIR/jingyu-host-drill.service"
 render_unit "$SOURCE_DIR/tool/systemd/jingyu-host-drill.timer" \
   "$SYSTEMD_DIR/jingyu-host-drill.timer"
+if [ "$MEMORY_NO_LIMIT_SET" -eq 0 ]; then
+  install_memory_drop_in
+fi
 systemctl daemon-reload || fail "systemctl daemon-reload 失败"
 
 if [ "$SKIP_SERVICE" -eq 1 ]; then
