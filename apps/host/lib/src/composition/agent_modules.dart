@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../../message_event_publisher.dart';
+import '../agent/agent_app_tools.dart';
 import '../agent/agent_broker.dart';
 import '../agent/agent_core_supervisor.dart';
 import '../agent/agent_event_bus.dart';
@@ -10,8 +11,11 @@ import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
 import '../agent/agent_policy_store.dart';
+import '../messages/messages_module.dart';
 import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
+import '../social/conversation_service.dart';
+import '../social/private_conversations.dart';
 import 'composition_inputs.dart';
 
 typedef AgentInputs = ({
@@ -20,6 +24,9 @@ typedef AgentInputs = ({
   String dataDir,
   AuthPorts auth,
   SqliteMessageStore messages,
+  PrivateConversations direct,
+  ConversationService conversations,
+  HistoryMembershipCheck membership,
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
@@ -45,8 +52,13 @@ final class AgentPlainReplyFallbackSlot {
   }
 }
 
-/// Composes the complete-agent control plane. No app tool is registered; only
-/// the harness built-ins narrowed by switches are available.
+/// Composes the complete-agent control plane.
+///
+/// P2 registers the read-only, owner-scoped app tools through the supervisor's
+/// `additionalTools` seam. The tools reuse the very same conversation, group,
+/// membership and account services the app's own routes authorize with; the
+/// supervisor registers only the families armed in the launch policy, and each
+/// execution re-reads the live policy and writes one bounded audit entry.
 AgentComposition composeAgent(AgentInputs inputs) {
   final access =
       (inputs.workerExecutable == null) != (inputs.workerPath == null)
@@ -85,6 +97,16 @@ AgentComposition composeAgent(AgentInputs inputs) {
       startedAt: launch.startedAt,
     ).streamFunction,
     audit: inputs.storage.auditLog,
+    appTools: (launch) => AgentAppTools(
+      launch: launch,
+      direct: inputs.direct,
+      groups: inputs.conversations,
+      membership: inputs.membership,
+      messages: inputs.messages,
+      accounts: inputs.auth.accounts,
+      clock: inputs.clock,
+      audit: inputs.storage.auditLog,
+    ).tools(),
   );
   final broker = AgentBroker(
     database: inputs.storage.database,

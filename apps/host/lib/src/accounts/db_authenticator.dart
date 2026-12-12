@@ -321,6 +321,25 @@ class AccountsDomain {
     );
   });
 
+  /// Trusted host read of one account's own public profile fields.
+  ///
+  /// Callers supply an already authenticated account id (the in-process agent
+  /// passes the run's owner), never an actor taken from request JSON or model
+  /// arguments. Only the fields the app's own UI already exposes for that
+  /// account are returned: credential hashes, lockout counters, device/token
+  /// material and other accounts' rows are never included.
+  Future<Result<Map<String, Object?>>> ownProfile(AccountId id) =>
+      store.transaction((s) {
+        final account = s.accounts[id.value];
+        if (account == null || !_active(account)) return _missing();
+        return Ok(<String, Object?>{
+          'accountId': account['id'],
+          'displayName': account['displayName'],
+          'kind': account['kind'],
+          'isAdmin': account['isAdmin'] == true,
+        });
+      });
+
   Future<Result<AccountId>> redeem(
     String code, {
     required String displayName,

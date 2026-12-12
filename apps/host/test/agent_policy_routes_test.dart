@@ -89,6 +89,54 @@ void main() {
   );
 
   test(
+    'additive app capabilities persist while the v1 response stays closed',
+    () async {
+      final requested = AgentPolicy.defaults().copyWith(
+        enabled: true,
+        scenarios: const {AgentScenario.privateChat: true},
+        capabilities: const {AgentCapability.appReadConversations: true},
+      );
+      final response = await call(
+        'PUT',
+        body: {...requested.toJson(), 'expectedRevision': 0},
+      );
+      expect(response.status, 200);
+      // The shipped Android switch centre parses capabilities as a closed map,
+      // so the response keeps exactly the pre-P2 keys.
+      expect(
+        ((response.json! as Map)['capabilities']! as Map).keys,
+        (AgentPolicy.defaults().toWireJson()['capabilities']! as Map).keys,
+      );
+      expect(
+        store.policy.capabilities[AgentCapability.appReadConversations],
+        isTrue,
+      );
+      final fetched = await call('GET');
+      expect(
+        ((fetched.json! as Map)['capabilities']! as Map).containsKey(
+          'appReadConversations',
+        ),
+        isFalse,
+      );
+      // A legacy client PUT without the additive keys still parses; the
+      // families it cannot represent fall back to disabled.
+      final legacy = await call(
+        'PUT',
+        body: {
+          ...requested.toWireJson(),
+          'revision': 1,
+          'expectedRevision': 1,
+        },
+      );
+      expect(legacy.status, 200);
+      expect(
+        store.policy.capabilities[AgentCapability.appReadConversations],
+        isFalse,
+      );
+    },
+  );
+
+  test(
     'revocation between pipeline and route authentication fails closed',
     () async {
       final pipeline = Pipeline(

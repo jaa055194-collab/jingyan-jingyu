@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
   "edges": [
+    "apps/host/lib/src/agent/agent_app_tools.dart -> apps/host/lib/src/accounts/db_authenticator.dart",
+    "apps/host/lib/src/agent/agent_app_tools.dart -> apps/host/lib/src/messages/message_store.dart",
+    "apps/host/lib/src/agent/agent_app_tools.dart -> apps/host/lib/src/messages/messages_module.dart",
+    "apps/host/lib/src/agent/agent_app_tools.dart -> apps/host/lib/src/social/conversation_service.dart",
+    "apps/host/lib/src/agent/agent_app_tools.dart -> apps/host/lib/src/social/private_conversations.dart",
     "apps/host/lib/src/agent/agent_broker.dart -> apps/host/lib/src/messages/message_store.dart",
     "apps/host/lib/src/agent/agent_broker.dart -> apps/host/lib/src/social/owner_ai_direct_consent.dart",
     "apps/host/lib/src/agent/agent_model_access.dart -> apps/host/lib/src/models/binding_matrix.dart",

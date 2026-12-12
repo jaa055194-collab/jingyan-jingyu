@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide Err, Ok, Result, SqliteDatabase;
+    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
@@ -54,23 +54,26 @@ void main() {
     ),
   );
 
-  AgentCoreSupervisor supervisor(_ScriptedProvider provider) =>
-      AgentCoreSupervisor(
-        workspaceRoot: directory,
-        resolveModel: (run) async => AgentModelConnection(
-          model: const Model(
-            id: 'fake-model',
-            api: 'openai-completions',
-            provider: 'fake',
-            baseUrl: 'https://models.example/v1',
-            contextWindow: 32768,
-            maxTokens: 1024,
-          ),
-          stream: provider.call,
-          keyResolver: const HostKeyResolver(envRead: _noEnvironment),
-        ),
-        audit: audit,
-      );
+  AgentCoreSupervisor supervisor(
+    _ScriptedProvider provider, {
+    AgentAppToolFactory? appTools,
+  }) => AgentCoreSupervisor(
+    workspaceRoot: directory,
+    resolveModel: (run) async => AgentModelConnection(
+      model: const Model(
+        id: 'fake-model',
+        api: 'openai-completions',
+        provider: 'fake',
+        baseUrl: 'https://models.example/v1',
+        contextWindow: 32768,
+        maxTokens: 1024,
+      ),
+      stream: provider.call,
+      keyResolver: const HostKeyResolver(envRead: _noEnvironment),
+    ),
+    audit: audit,
+    appTools: appTools,
+  );
 
   test(
     'fake provider drives two approved tool steps and a final answer',
@@ -167,6 +170,70 @@ void main() {
     expect(provider.calls, 2);
   });
 
+  test('an armed app capability makes the app tool callable', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.appReadConversations: true},
+    );
+    var executions = 0;
+    final provider = _ScriptedProvider([
+      _Step.named('call-app', 'list_conversations'),
+      _Step.text('app tool answered'),
+    ]);
+    final session = await supervisor(
+      provider,
+      appTools: (run) => [
+        AgentTool(
+          name: 'list_conversations',
+          description: 'fake read-only app tool',
+          parameters: const {
+            'type': 'object',
+            'properties': <String, dynamic>{},
+          },
+          execute: (arguments, cancelToken, onUpdate) async {
+            executions++;
+            return ToolExecutionResult.text('{"conversations": []}');
+          },
+        ),
+      ],
+    ).create(launch('run-app', (prompt) async => AgentApprovalDecision.once));
+    final outcome = await session.run();
+    expect(outcome.status, AgentRunStatus.completed);
+    expect(outcome.answer, 'app tool answered');
+    expect(executions, 1);
+    expect(
+      events.where((event) => event.$1 == 'tool_running').single.$2['toolName'],
+      'list_conversations',
+    );
+  });
+
+  test('a default-off app capability never executes the app tool', () async {
+    var executions = 0;
+    final provider = _ScriptedProvider([
+      _Step.named('call-app-off', 'list_conversations'),
+      _Step.text('after refusal'),
+    ]);
+    final session = await supervisor(
+      provider,
+      appTools: (run) => [
+        AgentTool(
+          name: 'list_conversations',
+          description: 'fake read-only app tool',
+          parameters: const {
+            'type': 'object',
+            'properties': <String, dynamic>{},
+          },
+          execute: (arguments, cancelToken, onUpdate) async {
+            executions++;
+            return ToolExecutionResult.text('{"conversations": []}');
+          },
+        ),
+      ],
+    ).create(launch('run-app-off', (prompt) async => AgentApprovalDecision.once));
+    await session.run();
+    expect(executions, 0);
+    expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+  });
+
   test(
     'policy revocation after approval is rechecked before execution',
     () async {
@@ -201,6 +268,10 @@ final class _Step {
         name: 'bash',
         arguments: {'command': command},
       ),
+      text = null;
+  _Step.named(String id, String name)
+    : id = id,
+      toolCall = ToolCall(id: id, name: name, arguments: const {}),
       text = null;
   _Step.text(this.text) : id = null, toolCall = null;
 

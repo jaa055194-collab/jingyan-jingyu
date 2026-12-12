@@ -24,7 +24,25 @@ enum AgentCapability {
   appRead,
   appWrite,
   externalMcp,
+
+  /// P2 read-only in-process app tools, one switch per tool family. Every one
+  /// defaults to false and is additive on the v1 wire: a payload written by an
+  /// older client simply omits the key, which parses as disabled.
+  appReadConversations,
+  appReadMessages,
+  appReadGroups,
+  appReadProfile,
 }
+
+/// Capability keys added after the first shipped v1 policy document. They are
+/// optional on parse (absent means false) so legacy encrypted payloads and
+/// legacy client PUTs keep working; unknown keys are still rejected.
+const Set<AgentCapability> additiveAgentCapabilities = {
+  AgentCapability.appReadConversations,
+  AgentCapability.appReadMessages,
+  AgentCapability.appReadGroups,
+  AgentCapability.appReadProfile,
+};
 
 /// Durable per-tool posture. Session grants are run-scoped when enforced.
 enum AgentToolGrant {
@@ -218,6 +236,23 @@ final class AgentPolicy {
     'budgets': budgets.toJson(),
   };
 
+  /// HTTP v1 projection of [toJson], used by the policy routes.
+  ///
+  /// The shipped Android switch centre parses `capabilities` as a CLOSED map:
+  /// an unknown key or a changed key count throws in its `fromJson`. The v1
+  /// response therefore keeps exactly the pre-P2 capability keys, so existing
+  /// clients keep parsing. The additive P2 app-tool families stay in the
+  /// encrypted payload ([toJson]) and are enabled through the trusted store
+  /// API until a client that knows those keys ships.
+  Map<String, Object?> toWireJson() => {
+    ...toJson(),
+    'capabilities': {
+      for (final entry in capabilities.entries)
+        if (!additiveAgentCapabilities.contains(entry.key))
+          entry.key.name: entry.value,
+    },
+  };
+
   factory AgentPolicy.parse(Object? raw) {
     final json = _object(raw, 'policy', _keys);
     final version = json['version'];
@@ -231,11 +266,7 @@ final class AgentPolicy {
       'scenarios',
       AgentScenario.values.map((value) => value.name).toSet(),
     );
-    final capabilitiesRaw = _object(
-      json['capabilities'],
-      'capabilities',
-      AgentCapability.values.map((value) => value.name).toSet(),
-    );
+    final capabilitiesRaw = _capabilities(json['capabilities']);
     final scenarios = <AgentScenario, bool>{};
     for (final scenario in AgentScenario.values) {
       final value = scenariosRaw[scenario.name];
@@ -247,12 +278,13 @@ final class AgentPolicy {
     }
     final capabilities = <AgentCapability, bool>{};
     for (final capability in AgentCapability.values) {
+      final present = capabilitiesRaw.containsKey(capability.name);
       final value = capabilitiesRaw[capability.name];
-      if (value is! bool ||
+      if (present && value is! bool ||
           capability == AgentCapability.subagents && value == true) {
         throw FormatException('Invalid agent capability ${capability.name}');
       }
-      capabilities[capability] = value;
+      capabilities[capability] = present ? value as bool : false;
     }
     final grantsRaw = json['toolGrants'];
     if (grantsRaw is! Map || grantsRaw.length > 64) {
@@ -475,6 +507,30 @@ ON CONFLICT(owner_id,ai_id) DO UPDATE SET revision=excluded.revision,
       return false;
     }
   }
+}
+
+/// Strict capability object: every pre-P2 key is required, additive P2 keys
+/// are optional, unknown keys are rejected. A missing additive key is disabled.
+Map<String, Object?> _capabilities(Object? raw) {
+  if (raw is! Map) {
+    throw const FormatException('Invalid agent capabilities object');
+  }
+  final known = AgentCapability.values.map((value) => value.name).toSet();
+  final result = <String, Object?>{};
+  for (final entry in raw.entries) {
+    final key = entry.key;
+    if (key is! String || !known.contains(key)) {
+      throw const FormatException('Unknown agent capabilities field');
+    }
+    result[key] = entry.value;
+  }
+  for (final capability in AgentCapability.values) {
+    if (!additiveAgentCapabilities.contains(capability) &&
+        !result.containsKey(capability.name)) {
+      throw FormatException('Missing agent capability ${capability.name}');
+    }
+  }
+  return result;
 }
 
 Map<String, Object?> _object(Object? raw, String where, Set<String> keys) {

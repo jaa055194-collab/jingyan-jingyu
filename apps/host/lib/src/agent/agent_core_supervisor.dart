@@ -7,6 +7,7 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
 import 'package:flutter_agent_harness/io.dart';
 
 import '../audit/audit_log.dart';
+import 'agent_app_tools.dart';
 import 'agent_broker.dart';
 import 'agent_policy_store.dart';
 
@@ -27,6 +28,11 @@ typedef AgentModelResolver =
 typedef AgentStreamBudgetWrapper =
     StreamFunction Function(AgentRunLaunch launch, StreamFunction inner);
 
+/// Builds the run's read-only app tools. The supervisor keeps only the tools
+/// whose capability is armed in the launch policy, so a default-off policy
+/// registers none of them.
+typedef AgentAppToolFactory = List<AgentTool> Function(AgentRunLaunch launch);
+
 /// Creates one isolated in-process harness stack per broker run.
 final class AgentCoreSupervisor {
   AgentCoreSupervisor({
@@ -34,15 +40,18 @@ final class AgentCoreSupervisor {
     required AgentModelResolver resolveModel,
     AgentStreamBudgetWrapper? wrapStream,
     AuditLog? audit,
+    AgentAppToolFactory? appTools,
   }) : _workspaceRoot = workspaceRoot,
        _resolveModel = resolveModel,
        _wrapStream = wrapStream,
-       _audit = audit;
+       _audit = audit,
+       _appTools = appTools;
 
   final Directory _workspaceRoot;
   final AgentModelResolver _resolveModel;
   final AgentStreamBudgetWrapper? _wrapStream;
   final AuditLog? _audit;
+  final AgentAppToolFactory? _appTools;
 
   Future<AgentRunSession> create(AgentRunLaunch launch) async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(launch.id)) {
@@ -109,6 +118,15 @@ final class AgentCoreSupervisor {
     var stream = connection.stream;
     final wrapper = _wrapStream;
     if (wrapper != null) stream = wrapper(launch, stream);
+    final allowedIds = _allowedToolIds(policy);
+    // P2: the read-only app tools are policy-driven, not a constant empty
+    // list. Only armed families are registered, and the shared tool-count cap
+    // covers built-in and app tools together.
+    final appTools = <AgentTool>[
+      for (final tool in _appTools?.call(launch) ?? const <AgentTool>[])
+        if (_toolEnabled(policy, tool.name)) tool,
+    ];
+    final appSlots = policy.budgets.toolCountCap - allowedIds.length;
     final stack = wired.buildAgentStack(
       spec: AgentWiringSpec(
         model: connection.model,
@@ -122,10 +140,11 @@ final class AgentCoreSupervisor {
         emptyHiccupMaxBackoff: Duration.zero,
       ),
       streamFunction: stream,
-      additionalTools: const <AgentTool>[],
+      additionalTools: appSlots <= 0
+          ? const <AgentTool>[]
+          : appTools.take(appSlots).toList(),
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
-    final allowedIds = _allowedToolIds(policy);
     _applyAvailability(stack, allowedIds, policy.budgets.toolCountCap);
     final manager = ApprovalManager(
       mode: ApprovalMode.alwaysAsk,
@@ -135,7 +154,10 @@ final class AgentCoreSupervisor {
             callId: _currentCallId(stack.agent),
             toolName: request.toolName,
             tier: request.tier.name,
-            argumentsSummary: agentAuditSummary(request.arguments),
+            argumentsSummary: _argumentsSummary(
+              request.toolName,
+              request.arguments,
+            ),
           ),
         );
         return switch (decision) {
@@ -193,7 +215,10 @@ final class AgentCoreSupervisor {
       await launch.hooks.emit('tool_running', {
         'callId': context.toolCall.id,
         'toolName': tool,
-        'argumentsSummary': agentAuditSummary(context.toolCall.arguments),
+        'argumentsSummary': _argumentsSummary(
+          tool,
+          context.toolCall.arguments,
+        ),
       });
       return outcome;
     };
@@ -262,6 +287,10 @@ final class AgentCoreSupervisor {
       return false;
     }
     final id = toolAvailabilityIdOf(toolName) ?? toolName;
+    final appCapability = agentAppToolCapability(id);
+    if (appCapability != null) {
+      return policy.capabilityEnabled(appCapability);
+    }
     return switch (id) {
       'read' || 'ls' => policy.capabilityEnabled(AgentCapability.fileRead),
       'write' || 'edit' => policy.capabilityEnabled(AgentCapability.fileWrite),
@@ -358,7 +387,10 @@ final class _SupervisedRun implements AgentRunSession {
               await launch.hooks.emit('tool_requested', {
                 'callId': block.id,
                 'toolName': block.name,
-                'argumentsSummary': agentAuditSummary(block.arguments),
+                'argumentsSummary': _argumentsSummary(
+                  block.name,
+                  block.arguments,
+                ),
               });
             }
           }
@@ -369,10 +401,18 @@ final class _SupervisedRun implements AgentRunSession {
           'callId': event.toolCallId,
           'toolName': event.toolName,
           'isError': event.isError,
-          'resultSummary': agentAuditSummary([
-            for (final block in event.result.content)
-              if (block is TextContent) block.text,
-          ]),
+          // App tool results carry the owner's own message bodies; only a
+          // bounded, body-free summary reaches the run event and its audit row.
+          'resultSummary': agentAppToolCapability(event.toolName) != null
+              ? agentAppToolResultSummary(
+                  event.toolName,
+                  event.result,
+                  event.isError,
+                )
+              : agentAuditSummary([
+                  for (final block in event.result.content)
+                    if (block is TextContent) block.text,
+                ]),
         });
       }
     });
@@ -460,6 +500,15 @@ final class _AuditTelemetrySink implements AgentTelemetrySink {
     );
   }
 }
+
+/// Bounded argument summary for the approval prompt, run events and audit.
+///
+/// App tools project their declared scalar arguments only, so a model can never
+/// push message bodies into those surfaces through an undeclared argument.
+String _argumentsSummary(String toolName, Map<String, dynamic> arguments) =>
+    agentAppToolCapability(toolName) != null
+    ? agentAppToolArgumentsSummary(toolName, arguments)
+    : agentAuditSummary(arguments);
 
 /// JSON-shaped, bounded, secret-key-redacted argument/result audit summary.
 String agentAuditSummary(Object? value) {
