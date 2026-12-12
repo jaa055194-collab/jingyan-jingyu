@@ -101,6 +101,7 @@ final class _AgentRunTimelineState extends State<AgentRunTimeline> {
       final running = state == null || !state.isTerminal;
       final status = switch (state?.status) {
         null => '正在连接',
+        AgentRunStatus.queued => '任务正在排队中（第 ${state?.queuePosition ?? 1} 位）',
         AgentRunStatus.running => controller.connected ? '运行中' : '正在恢复',
         AgentRunStatus.awaitingApproval => '等待审批',
         AgentRunStatus.completed => '运行已完成',

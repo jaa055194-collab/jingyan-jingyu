@@ -3,33 +3,50 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'agent_policy.dart';
 import 'agent_redaction.dart';
 
-enum AgentRunStatus { running, awaitingApproval, completed, failed, cancelled }
+enum AgentRunStatus {
+  queued,
+  running,
+  awaitingApproval,
+  completed,
+  failed,
+  cancelled,
+}
 
 final class AgentRunState {
   const AgentRunState({
     required this.runId,
     required this.status,
     required this.lastSeq,
+    this.queuePosition,
   });
 
   final String runId;
   final AgentRunStatus status;
   final int lastSeq;
 
-  bool get isTerminal => status != AgentRunStatus.running;
+  /// 1-based position among the host's durably queued runs; null unless queued.
+  final int? queuePosition;
+
+  bool get isTerminal =>
+      status == AgentRunStatus.completed ||
+      status == AgentRunStatus.failed ||
+      status == AgentRunStatus.cancelled;
 
   factory AgentRunState.fromJson(Map<String, Object?> json) {
     final runId = json['runId'];
     final status = json['status'];
     final lastSeq = json['lastSeq'] ?? 0;
+    final position = json['queuePosition'];
     if (runId is! String ||
         status is! String ||
         lastSeq is! int ||
-        lastSeq < 0) {
+        lastSeq < 0 ||
+        (position != null && (position is! int || position < 1))) {
       throw const FormatException('Agent run state is invalid');
     }
     validateId(runId, kind: 'run');
     const statuses = <String, AgentRunStatus>{
+      'queued': AgentRunStatus.queued,
       'running': AgentRunStatus.running,
       'awaiting_approval': AgentRunStatus.awaitingApproval,
       'completed': AgentRunStatus.completed,
@@ -40,12 +57,18 @@ final class AgentRunState {
     if (parsed == null) {
       throw const FormatException('Agent run state is invalid');
     }
-    return AgentRunState(runId: runId, status: parsed, lastSeq: lastSeq);
+    return AgentRunState(
+      runId: runId,
+      status: parsed,
+      lastSeq: lastSeq,
+      queuePosition: position as int?,
+    );
   }
 }
 
 enum AgentRunEventType {
   runStarted,
+  runQueued,
   textDelta,
   toolRequested,
   toolRunning,
@@ -138,6 +161,7 @@ final class AgentRunEvent {
     this.message,
     this.preview,
     this.previewTruncated = false,
+    this.queuePosition,
   });
 
   final int seq;
@@ -168,8 +192,12 @@ final class AgentRunEvent {
 
   static final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
+  /// 1-based queue position carried by a `run_queued` event.
+  final int? queuePosition;
+
   static const _types = <String, AgentRunEventType>{
     'run_started': AgentRunEventType.runStarted,
+    'run_queued': AgentRunEventType.runQueued,
     'text_delta': AgentRunEventType.textDelta,
     'tool_requested': AgentRunEventType.toolRequested,
     'tool_running': AgentRunEventType.toolRunning,
@@ -229,7 +257,10 @@ final class AgentRunEvent {
     final expires = string('expiresAt');
     final ok = json['ok'];
     final isError = json['isError'];
-    if ((ok != null && ok is! bool) || (isError != null && isError is! bool)) {
+    final position = json['position'];
+    if ((ok != null && ok is! bool) ||
+        (isError != null && isError is! bool) ||
+        (position != null && (position is! int || position < 1))) {
       throw const FormatException('Agent event is invalid');
     }
     String? summary(String name) {
@@ -279,6 +310,7 @@ final class AgentRunEvent {
       message: summary('message') ?? summary('errorCode'),
       preview: preview,
       previewTruncated: previewTruncated,
+      queuePosition: position as int?,
     );
   }
 

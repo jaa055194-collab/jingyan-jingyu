@@ -145,10 +145,25 @@ final class AgentRunController extends ChangeNotifier {
       runId: event.runId,
       status: previous?.status ?? AgentRunStatus.running,
       lastSeq: event.seq,
+      queuePosition: previous?.queuePosition,
     );
 
     switch (event.type) {
+      case AgentRunEventType.runQueued:
+        // The host owns the durable queue: the position comes from the event,
+        // the event carries no message content.
+        _state = AgentRunState(
+          runId: event.runId,
+          status: AgentRunStatus.queued,
+          lastSeq: event.seq,
+          queuePosition: event.queuePosition,
+        );
       case AgentRunEventType.runStarted:
+        _state = AgentRunState(
+          runId: event.runId,
+          status: AgentRunStatus.running,
+          lastSeq: event.seq,
+        );
         _entries.add(
           AgentTimelineEntry(
             seq: event.seq,

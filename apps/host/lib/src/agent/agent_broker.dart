@@ -16,6 +16,7 @@ import 'agent_approval_tier.dart';
 import 'agent_policy_store.dart';
 
 enum AgentRunStatus {
+  queued('queued'),
   running('running'),
   awaitingApproval('awaiting_approval'),
   completed('completed'),
@@ -25,6 +26,21 @@ enum AgentRunStatus {
   const AgentRunStatus(this.wire);
   final String wire;
 }
+
+/// The global synchronous run slot. Capacity is one: a run occupies the slot
+/// for its whole lifetime (running AND awaiting_approval).
+const int agentRunCapacity = 1;
+
+/// Maximum number of durably queued runs waiting behind the active run. This
+/// is a capacity guard, not a time limit: a queued run waits as long as needed.
+const int agentMaxQueuedRuns = 50;
+
+/// Fixed neutral error code when the durable queue is full.
+const String agentQueueFullErrorCode = 'queue_full';
+
+/// Fixed reason for a run that had already started when the host died. Such a
+/// run is failed closed and never silently re-executed.
+const String agentHostRestartErrorCode = 'host_restart';
 
 enum AgentApprovalDecision { once, always, deny }
 
@@ -115,10 +131,13 @@ abstract interface class AgentRunSession {
   void cancel();
 }
 
-typedef AgentRunSessionFactory =
-    FutureOr<AgentRunSession> Function(AgentRunLaunch launch);
-typedef AgentPlainReplyFallback =
-    Future<void> Function(StoredMessage message, String notice);
+typedef AgentRunSessionFactory = FutureOr<AgentRunSession> Function(
+  AgentRunLaunch launch,
+);
+typedef AgentPlainReplyFallback = Future<void> Function(
+  StoredMessage message,
+  String notice,
+);
 
 final class AgentRunView {
   const AgentRunView({
@@ -136,6 +155,7 @@ final class AgentRunView {
     this.errorCode,
     this.finalMessageId,
     this.completedAt,
+    this.queuePosition,
   });
 
   final String id;
@@ -153,6 +173,9 @@ final class AgentRunView {
   final String? finalMessageId;
   final DateTime? completedAt;
 
+  /// 1-based position among the durably queued runs; null when not queued.
+  final int? queuePosition;
+
   Map<String, Object?> toJson() => {
     'runId': id,
     'aiId': aiId,
@@ -165,6 +188,7 @@ final class AgentRunView {
     'errorCode': ?errorCode,
     'finalMessageId': ?finalMessageId,
     'completedAt': ?completedAt?.toUtc().toIso8601String(),
+    'queuePosition': ?queuePosition,
   };
 }
 
@@ -254,17 +278,109 @@ final class AgentBroker implements AgentRunControl {
   final Duration approvalTtl;
   final Random _random = Random.secure();
   final Map<String, _ActiveRun> _active = {};
+
+  /// Serializes slot admission, queue pumping and crash recovery so the single
+  /// slot can never be double-claimed, even when accepted messages interleave.
+  Future<void> _queueTail = Future.value();
+  bool _recovered = false;
+  bool _stopped = false;
   final StreamController<String> _notifications =
       StreamController<String>.broadcast(sync: true);
 
   @override
   Stream<String> get notifications => _notifications.stream;
 
+  /// Rebuilds the durable queue after a host restart. Called once at startup
+  /// (AgentModule.start) and idempotently before the first new run.
+  ///
+  /// Runs that had already started are failed closed with [agentHostRestartErrorCode]
+  /// and are never re-executed; only runs that were still queued resume, in
+  /// their durable arrival order.
+  Future<void> recover() => _serialized(_recoverLocked);
+
+  Future<void> _recoverLocked() async {
+    if (_recovered || _stopped) return;
+    _recovered = true;
+    final now = _clock.now().toUtc();
+    final started = await _database.query(
+      "SELECT * FROM agent_runs WHERE status IN ('running','awaiting_approval') "
+      'ORDER BY queue_seq, id',
+    );
+    for (final row in started) {
+      final id = row['id'] as String;
+      final ownerId = row['owner_id'] as String;
+      final toolsExecuted = row['tools_executed'] as int;
+      await _database.transaction((tx) async {
+        final updated = await tx.execute(
+          "UPDATE agent_runs SET status='failed',error_code=?,completed_at=?,"
+          "updated_at=? WHERE id=? AND status IN ('running','awaiting_approval')",
+          [
+            agentHostRestartErrorCode,
+            now.toIso8601String(),
+            now.toIso8601String(),
+            id,
+          ],
+        );
+        if (updated != 1) return;
+        await tx.execute(
+          "UPDATE agent_approvals SET status='denied',decision='deny',"
+          'resolved_at=? WHERE run_id=? AND status=?',
+          [now.toIso8601String(), id, 'pending'],
+        );
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(seq),0)+1 AS next FROM agent_run_events WHERE run_id=?',
+          [id],
+        );
+        await _insertEvent(
+          tx,
+          id,
+          seqRows.single['next'] as int,
+          'run_failed',
+          {
+            'errorCode': agentHostRestartErrorCode,
+            'toolsExecuted': toolsExecuted,
+            'fallback': false,
+          },
+          now,
+        );
+        await SqliteAuditLog.recordInTransaction(
+          tx,
+          AuditEntry(
+            at: now,
+            actorId: ownerId,
+            action: 'agent.run.failed',
+            targetKind: 'agent_run',
+            targetId: id,
+            meta: {
+              'errorCode': agentHostRestartErrorCode,
+              'toolsExecuted': toolsExecuted,
+            },
+          ),
+        );
+      });
+      _notifications.add(id);
+    }
+    await _pumpQueueLocked();
+  }
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _queueTail = _queueTail.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      }
+    });
+    return completer.future;
+  }
+
   String _id(String prefix) =>
       '${prefix}_${_clock.now().microsecondsSinceEpoch.toRadixString(16)}_'
       '${List<int>.generate(12, (_) => _random.nextInt(256)).map((value) => value.toRadixString(16).padLeft(2, '0')).join()}';
 
   Future<void> close() async {
+    _stopped = true;
     for (final active in _active.values) {
       active.cancelRequested = true;
       active.session?.cancel();
@@ -273,6 +389,11 @@ final class AgentBroker implements AgentRunControl {
   }
 
   Future<bool> handleAccepted(StoredMessage incoming) async {
+    if (_stopped) return false;
+    // The durable queue is rebuilt before any new admission, even when the
+    // host never called start(): a run that had already started is failed
+    // closed first and only queued runs resume.
+    await recover();
     final existing = await _database.query(
       'SELECT id FROM agent_runs WHERE source_message_id=?',
       [incoming.messageId],
@@ -281,8 +402,8 @@ final class AgentBroker implements AgentRunControl {
     final source = await _loadSource(incoming);
     if (source == null) return false;
     final policyResult = await _policyStore.read(
-      ownerId: source.grant.ownerAccountId,
-      ai: AiId.parse(source.grant.aiProfileId),
+      ownerId: source.ownerAccountId,
+      ai: AiId.parse(source.aiProfileId),
     );
     if (policyResult.isErr ||
         !policyResult.value.enabled ||
@@ -292,78 +413,201 @@ final class AgentBroker implements AgentRunControl {
     final policy = policyResult.value;
     final id = _id('ar');
     final now = _clock.now().toUtc();
+    final (owned, active) = await _serialized(
+      () => _admitRun(id, incoming, source, policy, now),
+    );
+    if (!owned) return false;
+    if (active == null) return true; // durably queued, or queue-full rejection
+    await _runActive(active);
+    return true;
+  }
+
+  /// Slot admission under the scheduling lock: either start immediately, queue
+  /// durably in arrival order, or reject when the durable queue is full.
+  Future<(bool, _ActiveRun?)> _admitRun(
+    String id,
+    StoredMessage incoming,
+    _AgentSource source,
+    AgentPolicy policy,
+    DateTime now,
+  ) async {
+    if (_stopped) return (false, null);
+    final queuedRows = await _database.query(
+      "SELECT COUNT(*) AS n FROM agent_runs WHERE status='queued'",
+    );
+    final queuedCount = queuedRows.single['n'] as int;
+    if (queuedCount >= agentMaxQueuedRuns) {
+      await _rejectQueuedRun(id, incoming, source, policy, now);
+      return (true, null);
+    }
+    final busy = _active.isNotEmpty || queuedCount > 0;
     final active = _ActiveRun(id, incoming, source, policy, now);
     try {
       await _database.transaction((tx) async {
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
+        );
         await tx.execute(
           '''
 INSERT INTO agent_runs(
  id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
- policy_revision,tools_executed,created_at,updated_at
-) VALUES(?,?,?,?,?,?,'running',?,0,?,?)
+ policy_revision,tools_executed,created_at,updated_at,queue_seq
+) VALUES(?,?,?,?,?,?,?,?,0,?,?,?)
 ''',
           [
             id,
-            source.grant.ownerAccountId,
-            source.grant.aiProfileId,
-            source.grant.aiAccountId,
-            source.grant.conversationId,
+            source.ownerAccountId,
+            source.aiProfileId,
+            source.aiAccountId,
+            source.conversationId,
             incoming.messageId,
+            busy ? 'queued' : 'running',
             policy.revision,
             now.toIso8601String(),
             now.toIso8601String(),
+            seqRows.single['next'] as int,
           ],
         );
-        await _insertEvent(tx, id, 1, 'run_started', {
-          'aiId': source.grant.aiProfileId,
-          'conversationId': source.grant.conversationId,
-          'sourceMessageId': incoming.messageId,
-          'policyRevision': policy.revision,
-        }, now);
-        await SqliteAuditLog.recordInTransaction(
-          tx,
-          AuditEntry(
-            at: now,
-            actorId: source.grant.ownerAccountId,
-            action: 'agent.run.started',
-            targetKind: 'agent_run',
-            targetId: id,
-            meta: {'policyRevision': policy.revision},
-          ),
-        );
+        if (busy) {
+          final positionRows = await tx.query(
+            "SELECT COUNT(*) AS n FROM agent_runs WHERE status='queued'",
+          );
+          final position = positionRows.single['n'] as int;
+          await _insertEvent(tx, id, 1, 'run_queued', {
+            'position': position,
+          }, now);
+          await SqliteAuditLog.recordInTransaction(
+            tx,
+            AuditEntry(
+              at: now,
+              actorId: source.ownerAccountId,
+              action: 'agent.run.queued',
+              targetKind: 'agent_run',
+              targetId: id,
+              meta: {'position': position},
+            ),
+          );
+        } else {
+          await _insertEvent(tx, id, 1, 'run_started', {
+            'aiId': source.aiProfileId,
+            'conversationId': source.conversationId,
+            'sourceMessageId': incoming.messageId,
+            'policyRevision': policy.revision,
+          }, now);
+          await SqliteAuditLog.recordInTransaction(
+            tx,
+            AuditEntry(
+              at: now,
+              actorId: source.ownerAccountId,
+              action: 'agent.run.started',
+              targetKind: 'agent_run',
+              targetId: id,
+              meta: {'policyRevision': policy.revision},
+            ),
+          );
+        }
       });
     } catch (_) {
       final duplicate = await _database.query(
         'SELECT id FROM agent_runs WHERE source_message_id=?',
         [incoming.messageId],
       );
-      if (duplicate.isNotEmpty) return true;
-      return false;
+      return (duplicate.isNotEmpty, null);
     }
-    _active[id] = active;
     _notifications.add(id);
-    active.hooks = AgentRunHooks(
-      emit: (type, payload) => _emit(active, type, payload),
-      requestApproval: (prompt) => _requestApproval(active, prompt),
-      readPolicy: () => _freshPolicy(active),
-      isSessionAllowed: (tool) => active.sessionAllowed.contains(tool),
-      isCancellationRequested: () => active.cancelRequested,
-    );
-    try {
-      final session = await _sessionFactory(
-        AgentRunLaunch(
-          id: id,
-          ownerId: source.grant.ownerAccountId,
-          ai: AiId.parse(source.grant.aiProfileId),
-          aiAccountId: source.grant.aiAccountId,
-          conversationId: source.grant.conversationId,
-          sourceMessageId: incoming.messageId,
-          text: source.text,
-          policy: policy,
-          startedAt: now,
-          hooks: active.hooks,
+    if (busy) return (true, null);
+    _active[id] = active;
+    active.hooks = _hooks(active);
+    return (true, active);
+  }
+
+  /// A full durable queue is a capacity rejection, never a silent drop: the run
+  /// is recorded as failed with a fixed neutral code and the owner still gets a
+  /// plain reply. No model call or workspace stack is created.
+  Future<void> _rejectQueuedRun(
+    String id,
+    StoredMessage incoming,
+    _AgentSource source,
+    AgentPolicy policy,
+    DateTime now,
+  ) async {
+    await _database.transaction((tx) async {
+      final seqRows = await tx.query(
+        'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
+      );
+      await tx.execute(
+        '''
+INSERT INTO agent_runs(
+ id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
+ policy_revision,tools_executed,error_code,created_at,updated_at,completed_at,queue_seq
+) VALUES(?,?,?,?,?,?,'failed',?,0,?,?,?,?,?)
+''',
+        [
+          id,
+          source.ownerAccountId,
+          source.aiProfileId,
+          source.aiAccountId,
+          source.conversationId,
+          incoming.messageId,
+          policy.revision,
+          agentQueueFullErrorCode,
+          now.toIso8601String(),
+          now.toIso8601String(),
+          now.toIso8601String(),
+          seqRows.single['next'] as int,
+        ],
+      );
+      await _insertEvent(tx, id, 1, 'run_failed', {
+        'errorCode': agentQueueFullErrorCode,
+        'toolsExecuted': 0,
+        'fallback': true,
+      }, now);
+      await SqliteAuditLog.recordInTransaction(
+        tx,
+        AuditEntry(
+          at: now,
+          actorId: source.ownerAccountId,
+          action: 'agent.run.failed',
+          targetKind: 'agent_run',
+          targetId: id,
+          meta: {'errorCode': agentQueueFullErrorCode, 'toolsExecuted': 0},
         ),
       );
+    });
+    _notifications.add(id);
+    try {
+      await _fallback(incoming, '当前排队任务已满，本条消息未进入 Agent 队列，请稍后重试；已改用普通回复。');
+    } catch (_) {
+      // The original accepted message remains durable; no unsafe retry.
+    }
+  }
+
+  AgentRunHooks _hooks(_ActiveRun active) => AgentRunHooks(
+    emit: (type, payload) => _emit(active, type, payload),
+    requestApproval: (prompt) => _requestApproval(active, prompt),
+    readPolicy: () => _freshPolicy(active),
+    isSessionAllowed: (tool) => active.sessionAllowed.contains(tool),
+    isCancellationRequested: () => active.cancelRequested,
+  );
+
+  AgentRunLaunch _launchFor(_ActiveRun active) => AgentRunLaunch(
+    id: active.id,
+    ownerId: active.source.ownerAccountId,
+    ai: AiId.parse(active.source.aiProfileId),
+    aiAccountId: active.source.aiAccountId,
+    conversationId: active.source.conversationId,
+    sourceMessageId: active.incoming.messageId,
+    text: active.source.text,
+    policy: active.policy,
+    startedAt: active.startedAt,
+    hooks: active.hooks,
+  );
+
+  /// Runs one admitted session to completion and ALWAYS releases the slot, so a
+  /// later queued run can start on every terminal path (end, cancel, error).
+  Future<void> _runActive(_ActiveRun active) async {
+    try {
+      final session = await _sessionFactory(_launchFor(active));
       active.session = session;
       if (active.cancelRequested) session.cancel();
       await _execute(active, session);
@@ -376,9 +620,154 @@ INSERT INTO agent_runs(
           pending.completer.complete(AgentApprovalDecision.deny);
         }
       }
-      _active.remove(id);
+      _active.remove(active.id);
+      await _pumpQueue();
     }
-    return true;
+  }
+
+  Future<void> _pumpQueue() => _serialized(_pumpQueueLocked);
+
+  /// Starts the next durably queued run(s) up to the slot capacity. Must run
+  /// under the scheduling lock; the session itself runs outside it.
+  Future<void> _pumpQueueLocked() async {
+    if (_stopped || _active.isNotEmpty) return;
+    final rows = await _database.query(
+      "SELECT * FROM agent_runs WHERE status='queued' ORDER BY queue_seq, id "
+      'LIMIT ?',
+      [agentRunCapacity],
+    );
+    for (final row in rows) {
+      await _startQueued(row);
+    }
+  }
+
+  /// Claims and starts one queued run, keeping its original launch identity so
+  /// model resolution still uses the submitting AI's binding.
+  Future<void> _startQueued(Map<String, Object?> row) async {
+    final id = row['id'] as String;
+    final ownerId = row['owner_id'] as String;
+    final aiId = row['ai_id'] as String;
+    final aiAccountId = row['ai_account_id'] as String;
+    final conversationId = row['conversation_id'] as String;
+    final sourceMessageId = row['source_message_id'] as String;
+    final now = _clock.now().toUtc();
+    final messageResult = await _messages.read(
+      conversationId: conversationId,
+      messageId: sourceMessageId,
+    );
+    if (messageResult.isErr) {
+      await _failQueued(id, ownerId, 'source_unavailable', now);
+      return;
+    }
+    final message = messageResult.value;
+    final body = message.body;
+    if (message.kind != MessageKind.text ||
+        body['recalled'] == true ||
+        body['text'] is! String ||
+        (body['text'] as String).trim().isEmpty) {
+      await _failQueued(id, ownerId, 'source_unavailable', now);
+      return;
+    }
+    final policyResult = await _policyStore.read(
+      ownerId: ownerId,
+      ai: AiId.parse(aiId),
+    );
+    if (policyResult.isErr ||
+        !policyResult.value.enabled ||
+        policyResult.value.scenarios[AgentScenario.privateChat] != true) {
+      await _failQueued(id, ownerId, 'policy_revoked', now);
+      return;
+    }
+    final source = _AgentSource(
+      ownerAccountId: ownerId,
+      aiProfileId: aiId,
+      aiAccountId: aiAccountId,
+      conversationId: conversationId,
+      text: body['text'] as String,
+    );
+    final active = _ActiveRun(id, message, source, policyResult.value, now);
+    try {
+      await _database.transaction((tx) async {
+        final updated = await tx.execute(
+          "UPDATE agent_runs SET status='running',updated_at=?,error_code=NULL "
+          "WHERE id=? AND status='queued'",
+          [now.toIso8601String(), id],
+        );
+        if (updated != 1) throw StateError('Queued run already claimed');
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(seq),0)+1 AS next FROM agent_run_events WHERE run_id=?',
+          [id],
+        );
+        await _insertEvent(
+          tx,
+          id,
+          seqRows.single['next'] as int,
+          'run_started',
+          {
+            'aiId': aiId,
+            'conversationId': conversationId,
+            'sourceMessageId': sourceMessageId,
+            'policyRevision': policyResult.value.revision,
+          },
+          now,
+        );
+        await SqliteAuditLog.recordInTransaction(
+          tx,
+          AuditEntry(
+            at: now,
+            actorId: ownerId,
+            action: 'agent.run.started',
+            targetKind: 'agent_run',
+            targetId: id,
+            meta: {'policyRevision': policyResult.value.revision},
+          ),
+        );
+      });
+    } catch (_) {
+      // Claimed or cancelled concurrently: nothing to run.
+      return;
+    }
+    _active[id] = active;
+    active.hooks = _hooks(active);
+    _notifications.add(id);
+    unawaited(_runActive(active));
+  }
+
+  Future<void> _failQueued(
+    String id,
+    String ownerId,
+    String code,
+    DateTime now,
+  ) async {
+    await _database.transaction((tx) async {
+      final updated = await tx.execute(
+        "UPDATE agent_runs SET status='failed',error_code=?,completed_at=?,"
+        "updated_at=? WHERE id=? AND status='queued'",
+        [code, now.toIso8601String(), now.toIso8601String(), id],
+      );
+      if (updated != 1) return;
+      final seqRows = await tx.query(
+        'SELECT COALESCE(MAX(seq),0)+1 AS next FROM agent_run_events WHERE run_id=?',
+        [id],
+      );
+      await _insertEvent(tx, id, seqRows.single['next'] as int, 'run_failed', {
+        'errorCode': code,
+        'toolsExecuted': 0,
+        'fallback': false,
+      }, now);
+      await SqliteAuditLog.recordInTransaction(
+        tx,
+        AuditEntry(
+          at: now,
+          actorId: ownerId,
+          action: 'agent.run.failed',
+          targetKind: 'agent_run',
+          targetId: id,
+          meta: {'errorCode': code, 'toolsExecuted': 0},
+        ),
+      );
+    });
+    _notifications.add(id);
   }
 
   Future<void> _execute(_ActiveRun active, AgentRunSession session) async {
@@ -409,8 +798,8 @@ INSERT INTO agent_runs(
       return;
     }
     final appended = await _messages.append(
-      conversationId: active.source.grant.conversationId,
-      senderId: active.source.grant.aiAccountId,
+      conversationId: active.source.conversationId,
+      senderId: active.source.aiAccountId,
       clientMsgId: 'agent_${active.id}',
       kind: MessageKind.text,
       body: {'text': answer, 'source': 'agent', 'activityRefs': <String>[]},
@@ -434,7 +823,7 @@ WHERE id=?
       ],
     );
     await _audit(
-      active.source.grant.ownerAccountId,
+      active.source.ownerAccountId,
       'agent.run.completed',
       active.id,
       {'messageId': message.messageId, 'toolsExecuted': active.toolsExecuted},
@@ -459,12 +848,10 @@ WHERE id=?
       'toolsExecuted': active.toolsExecuted,
       'fallback': active.toolsExecuted == 0 && !active.messageAppended,
     });
-    await _audit(
-      active.source.grant.ownerAccountId,
-      'agent.run.failed',
-      active.id,
-      {'errorCode': code, 'toolsExecuted': active.toolsExecuted},
-    );
+    await _audit(active.source.ownerAccountId, 'agent.run.failed', active.id, {
+      'errorCode': code,
+      'toolsExecuted': active.toolsExecuted,
+    });
     if (active.toolsExecuted == 0 && !active.messageAppended) {
       try {
         await _fallback(active.incoming, 'Agent 运行失败，已改用普通回复；本次未执行任何工具。');
@@ -490,8 +877,8 @@ WHERE id=?
   Future<AgentPolicy?> _freshPolicy(_ActiveRun active) async {
     try {
       final result = await _policyStore.read(
-        ownerId: active.source.grant.ownerAccountId,
-        ai: AiId.parse(active.source.grant.aiProfileId),
+        ownerId: active.source.ownerAccountId,
+        ai: AiId.parse(active.source.aiProfileId),
       );
       if (result.isErr ||
           !result.value.enabled ||
@@ -610,7 +997,7 @@ INSERT INTO agent_approvals(
       if (pending.prompt.tier == 'read') {
         final updated = await _policyStore.write(
           ownerId: ownerId,
-          ai: AiId.parse(active.source.grant.aiProfileId),
+          ai: AiId.parse(active.source.aiProfileId),
           expectedRevision: policy!.revision,
           policy: policy.copyWith(
             toolGrants: {pending.prompt.toolName: AgentToolGrant.always},
@@ -687,7 +1074,7 @@ WHERE id=? AND run_id=? AND status='pending'
       'reason': reason,
     });
     await _audit(
-      active.source.grant.ownerAccountId,
+      active.source.ownerAccountId,
       'agent.approval.resolved',
       active.id,
       {
@@ -715,6 +1102,35 @@ WHERE id=? AND run_id=? AND status='pending'
         state.value.status == AgentRunStatus.failed ||
         state.value.status == AgentRunStatus.cancelled) {
       return state;
+    }
+    if (state.value.status == AgentRunStatus.queued) {
+      // A queued run leaves the durable queue; the next queued run starts.
+      final now = _clock.now().toUtc();
+      await _serialized(() async {
+        await _database.transaction((tx) async {
+          final updated = await tx.execute(
+            "UPDATE agent_runs SET status='cancelled',completed_at=?,updated_at=? "
+            "WHERE id=? AND status='queued'",
+            [now.toIso8601String(), now.toIso8601String(), id],
+          );
+          if (updated != 1) return;
+          final seqRows = await tx.query(
+            'SELECT COALESCE(MAX(seq),0)+1 AS next FROM agent_run_events WHERE run_id=?',
+            [id],
+          );
+          await _insertEvent(
+            tx,
+            id,
+            seqRows.single['next'] as int,
+            'run_cancelled',
+            {'reason': 'user_cancelled'},
+            now,
+          );
+        });
+        _notifications.add(id);
+      });
+      await _pumpQueue();
+      return runState(id: id, ownerId: ownerId);
     }
     final active = _active[id];
     if (active == null) {
@@ -753,32 +1169,44 @@ WHERE id=? AND run_id=? AND status='pending'
     );
     if (rows.isEmpty) return err(FailureCode.notFound, 'Agent run not found');
     try {
-      return Ok(_runView(rows.single));
+      final row = rows.single;
+      int? position;
+      if (row['status'] == 'queued') {
+        final count = await _database.query(
+          "SELECT COUNT(*) AS n FROM agent_runs WHERE status='queued' "
+          'AND queue_seq IS NOT NULL AND queue_seq <= ?',
+          [row['queue_seq']],
+        );
+        position = count.single['n'] as int;
+      }
+      return Ok(_runView(row, queuePosition: position));
     } catch (_) {
       return err(FailureCode.internal, 'Agent run unavailable');
     }
   }
 
-  AgentRunView _runView(Map<String, Object?> row) => AgentRunView(
-    id: row['id'] as String,
-    ownerId: row['owner_id'] as String,
-    aiId: row['ai_id'] as String,
-    aiAccountId: row['ai_account_id'] as String,
-    conversationId: row['conversation_id'] as String,
-    sourceMessageId: row['source_message_id'] as String,
-    status: AgentRunStatus.values.singleWhere(
-      (value) => value.wire == row['status'],
-    ),
-    policyRevision: row['policy_revision'] as int,
-    toolsExecuted: row['tools_executed'] as int,
-    createdAt: DateTime.parse(row['created_at'] as String),
-    updatedAt: DateTime.parse(row['updated_at'] as String),
-    errorCode: row['error_code'] as String?,
-    finalMessageId: row['final_message_id'] as String?,
-    completedAt: row['completed_at'] == null
-        ? null
-        : DateTime.parse(row['completed_at'] as String),
-  );
+  AgentRunView _runView(Map<String, Object?> row, {int? queuePosition}) =>
+      AgentRunView(
+        id: row['id'] as String,
+        ownerId: row['owner_id'] as String,
+        aiId: row['ai_id'] as String,
+        aiAccountId: row['ai_account_id'] as String,
+        conversationId: row['conversation_id'] as String,
+        sourceMessageId: row['source_message_id'] as String,
+        status: AgentRunStatus.values.singleWhere(
+          (value) => value.wire == row['status'],
+        ),
+        policyRevision: row['policy_revision'] as int,
+        toolsExecuted: row['tools_executed'] as int,
+        createdAt: DateTime.parse(row['created_at'] as String),
+        updatedAt: DateTime.parse(row['updated_at'] as String),
+        errorCode: row['error_code'] as String?,
+        finalMessageId: row['final_message_id'] as String?,
+        completedAt: row['completed_at'] == null
+            ? null
+            : DateTime.parse(row['completed_at'] as String),
+        queuePosition: queuePosition,
+      );
 
   @override
   Future<Result<List<AgentEventView>>> events({
@@ -834,6 +1262,7 @@ WHERE id=? AND run_id=? AND status='pending'
     Map<String, Object?> payload,
   ) async {
     const types = {
+      'run_queued',
       'text_delta',
       'tool_requested',
       'tool_running',
@@ -866,7 +1295,7 @@ WHERE id=? AND run_id=? AND status='pending'
           tx,
           AuditEntry(
             at: now,
-            actorId: active.source.grant.ownerAccountId,
+            actorId: active.source.ownerAccountId,
             action: 'agent.$type',
             targetKind: 'agent_run',
             targetId: active.id,
@@ -967,13 +1396,30 @@ WHERE m.message_id=? AND m.conversation_id=? AND m.sender_id=? AND m.seq=?
             (body['text'] as String).trim().isEmpty) {
           return null;
         }
-        return _AgentSource(grant, body['text'] as String);
+        return _AgentSource(
+          ownerAccountId: grant.ownerAccountId,
+          aiProfileId: grant.aiProfileId,
+          aiAccountId: grant.aiAccountId,
+          conversationId: grant.conversationId,
+          text: body['text'] as String,
+        );
       });
 }
 
+/// The durable launch identity of one run. The queue never re-resolves a
+/// different AI/model binding: a resumed run keeps exactly these ids.
 final class _AgentSource {
-  const _AgentSource(this.grant, this.text);
-  final OwnerAiDirectGrant grant;
+  const _AgentSource({
+    required this.ownerAccountId,
+    required this.aiProfileId,
+    required this.aiAccountId,
+    required this.conversationId,
+    required this.text,
+  });
+  final String ownerAccountId;
+  final String aiProfileId;
+  final String aiAccountId;
+  final String conversationId;
   final String text;
 }
 

@@ -64,6 +64,7 @@ AgentRunEvent _event(
   String? approvalId,
   AgentApprovalDecision? decision,
   bool? ok,
+  int? position,
 }) => AgentRunEvent.fromJson({
   'seq': seq,
   'type': type,
@@ -80,6 +81,7 @@ AgentRunEvent _event(
   'expiresAt': '2026-12-11T10:02:00Z',
   'decision': ?decision?.name,
   'ok': ?ok,
+  'position': ?position,
 });
 
 Future<void> _flush() => Future<void>.delayed(Duration.zero);
@@ -197,6 +199,39 @@ void main() {
         api.requests.where((request) => request.startsWith('cancel:')),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'queued state and run_queued event carry the 1-based queue position',
+    () async {
+      final api = _FakeRunsApi();
+      api.state = AgentRunState.fromJson(const {
+        'runId': 'run-1',
+        'status': 'queued',
+        'lastSeq': 7,
+        'queuePosition': 2,
+      });
+      final controller = AgentRunController(api: api);
+      addTearDown(controller.dispose);
+      await controller.watch('run-1');
+
+      expect(controller.state?.status, AgentRunStatus.queued);
+      expect(controller.state?.queuePosition, 2);
+      // A queued run is not terminal: the client must keep the event stream
+      // open so the positions and the eventual start are observed.
+      expect(api.cursors, [7]);
+      final stream = api.streams.single;
+
+      stream.add(_event(8, 'run_queued', position: 1));
+      await _flush();
+      expect(controller.state?.status, AgentRunStatus.queued);
+      expect(controller.state?.queuePosition, 1);
+
+      stream.add(_event(9, 'run_started'));
+      await _flush();
+      expect(controller.state?.status, AgentRunStatus.running);
+      expect(controller.state?.queuePosition, isNull);
     },
   );
 

@@ -33,6 +33,14 @@ final class AgentModule extends HostModule {
   void mount(Router router) => events.mount(router);
 
   @override
+  Future<void> start() async {
+    // The queue is server-side durable state: rebuild it once storage is up
+    // and before the first message can arrive, failing any run that had
+    // already started closed. configure() must stay IO-free.
+    await broker.recover();
+  }
+
+  @override
   Future<void> stop() async {
     await events.close();
     await broker.close();
