@@ -8,6 +8,7 @@ import '../agent/agent_broker.dart';
 import '../agent/agent_core_supervisor.dart';
 import '../agent/agent_event_bus.dart';
 import '../agent/agent_mcp_allowlist.dart';
+import '../agent/agent_owner_files.dart';
 import '../agent/agent_mcp_tools.dart';
 import '../agent/agent_mcp_transport.dart';
 import '../agent/agent_model_access.dart';
@@ -17,6 +18,7 @@ import '../agent/agent_policy_store.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
 import '../messages/favorites.dart';
+import '../messages/attachments.dart';
 import '../messages/scheduled.dart';
 import '../messages/search.dart';
 import '../moments/moments_service.dart';
@@ -25,6 +27,7 @@ import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
 import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
+import 'agent_owner_file_ports.dart';
 import 'agent_read_tools.dart';
 import 'agent_write_tools.dart';
 import 'composition_inputs.dart';
@@ -42,6 +45,7 @@ typedef AgentInputs = ({
   FavoritesService favorites,
   ScheduledMessageService scheduled,
   MomentService moments,
+  AttachmentService attachments,
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
@@ -111,6 +115,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
     clock: inputs.clock,
     authorizer: const OwnerPrivateMemoryAuthorization(),
   );
+  final ownerFiles = AgentOwnerFileService(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    clock: inputs.clock,
+    attachments: agentOwnerFileAttachmentPort(inputs.attachments),
+  );
   final readPorts = (
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -121,6 +131,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     moments: inputs.moments,
     membership: inputs.membership,
     memory: memory,
+    ownerFiles: ownerFiles,
   );
   final writePorts = (
     database: inputs.storage.database,
@@ -130,6 +141,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     moments: inputs.moments,
     memory: memory,
     publisher: inputs.publisher,
+    ownerFiles: ownerFiles,
   );
   final fallbackSlot = AgentPlainReplyFallbackSlot();
   final supervisor = AgentCoreSupervisor(
@@ -193,6 +205,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
   final events = AgentEventBus(
     runs: broker,
     policies: policies,
+    ownerFiles: ownerFiles,
     authenticate: inputs.auth.authenticate,
   );
   final module = AgentModule(

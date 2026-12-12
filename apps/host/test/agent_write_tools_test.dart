@@ -9,12 +9,15 @@ import 'package:jingyu_host/message_event_publisher.dart';
 import 'package:jingyu_host/src/agent/agent_app_tools.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
+import 'package:jingyu_host/src/agent/agent_owner_files.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_store.dart';
 import 'package:jingyu_host/src/ai/memory/owner_memory_authorization.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
+import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/agent_write_tools.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/messages/attachments.dart';
 import 'package:jingyu_host/src/messages/messages_module.dart';
 import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -35,6 +38,7 @@ const _toolArguments = <String, Set<String>>{
   'create_scheduled_message': {'conversationId', 'text', 'deliverAt'},
   'write_memory': {'text'},
   'publish_moment': {'text', 'visibility', 'topic'},
+  'save_file': {'name', 'mime', 'text'},
 };
 
 /// Identity the model must never be able to supply.
@@ -73,6 +77,7 @@ void main() {
   late ScheduledMessageService scheduled;
   late MomentService moments;
   late MemoryStore memory;
+  late AgentOwnerFileService ownerFiles;
   late AgentWriteToolPorts ports;
   late InMemoryAuditLog audit;
   late _RecordingPublisher publisher;
@@ -128,6 +133,23 @@ void main() {
       cipher: cipher,
       clock: clock,
       authorizer: const OwnerPrivateMemoryAuthorization(),
+    );
+    final attachments = AttachmentService(
+      database: db,
+      cipher: cipher,
+      mediaDir: '${directory.path}/media',
+      clock: clock,
+    );
+    ownerFiles = AgentOwnerFileService(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      attachments: agentOwnerFileAttachmentPort(attachments),
+      policy: const AgentOwnerFilePolicy(
+        maxOwnerBytes: 10,
+        maxOwnerFiles: 2,
+        maxWritesPerRun: 1,
+      ),
     );
 
     for (final (id, kind, operator) in [
@@ -194,6 +216,7 @@ void main() {
       moments: moments,
       memory: memory,
       publisher: publisher,
+      ownerFiles: ownerFiles,
     );
   });
 
@@ -215,10 +238,12 @@ void main() {
       "INSERT INTO model_bindings(owner_id,ai_profile_id,capability,provider_id,model) "
       "VALUES ('owner','agent-ai','chat','p1','m1')",
     );
-    final epoch = (await db.query(
-      "SELECT epoch FROM owner_auto_memory_target_epochs "
-      "WHERE owner_id='owner' AND ai_profile_id='agent-ai'",
-    )).single['epoch']! as String;
+    final epoch =
+        (await db.query(
+              "SELECT epoch FROM owner_auto_memory_target_epochs "
+              "WHERE owner_id='owner' AND ai_profile_id='agent-ai'",
+            )).single['epoch']!
+            as String;
     final token = sha256
         .convert(
           utf8.encode(
@@ -261,6 +286,7 @@ void main() {
       AgentCapability.appWriteMessage: true,
       AgentCapability.appWriteSchedule: true,
       AgentCapability.appWriteMoment: true,
+      AgentCapability.appWriteOwnerFiles: true,
       AgentCapability.memoryWrite: true,
       ...capabilities,
     },
@@ -307,11 +333,10 @@ void main() {
     Map<String, dynamic> arguments = const {},
     AgentRunLaunch? run,
   ]) async {
-    final result = await toolFor(run ?? launch(), name).execute(
-      arguments,
-      null,
-      null,
-    );
+    final result = await toolFor(
+      run ?? launch(),
+      name,
+    ).execute(arguments, null, null);
     final text = (result.content.single as TextContent).text;
     return (jsonDecode(text) as Map).cast<String, Object?>();
   }
@@ -323,15 +348,18 @@ void main() {
 
   Future<int> messageCount(String conversationId) async =>
       (await db.query(
-        'SELECT COUNT(*) AS n FROM messages WHERE conversation_id=?',
-        [conversationId],
-      )).single['n']! as int;
+            'SELECT COUNT(*) AS n FROM messages WHERE conversation_id=?',
+            [conversationId],
+          )).single['n']!
+          as int;
 
   Future<int> memoryCount() async =>
-      (await db.query('SELECT COUNT(*) AS n FROM encrypted_memory'))
-          .single['n']! as int;
+      (await db.query(
+            'SELECT COUNT(*) AS n FROM encrypted_memory',
+          )).single['n']!
+          as int;
 
-  test('factory exposes exactly the four owner-on-behalf write tools', () {
+  test('factory exposes exactly the five owner-on-behalf write tools', () {
     final tools = toolsFor(launch()).tools();
     expect(tools.map((tool) => tool.name).toSet(), _toolArguments.keys.toSet());
     for (final tool in tools) {
@@ -339,26 +367,33 @@ void main() {
       expect(toolAvailabilityIdOf(tool.name), isNull, reason: tool.name);
       final properties = (tool.parameters['properties'] as Map).keys.toSet();
       expect(properties, _toolArguments[tool.name], reason: tool.name);
-      expect(tool.parameters['additionalProperties'], isFalse, reason: tool.name);
-    }
-  });
-
-  test('every write tool refuses arguments outside its documented keys', () async {
-    for (final tool in toolsFor(launch()).tools()) {
-      final allowed = _toolArguments[tool.name]!;
-      final foreign = <String, dynamic>{
-        for (final entry in _everyArgument.entries)
-          if (!allowed.contains(entry.key)) entry.key: entry.value,
-      };
-      await expectLater(
-        tool.execute(foreign, null, null),
-        throwsA(isA<ArgumentError>()),
+      expect(
+        tool.parameters['additionalProperties'],
+        isFalse,
         reason: tool.name,
       );
     }
-    expect(await messageCount('room'), 0);
-    expect(await memoryCount(), 0);
   });
+
+  test(
+    'every write tool refuses arguments outside its documented keys',
+    () async {
+      for (final tool in toolsFor(launch()).tools()) {
+        final allowed = _toolArguments[tool.name]!;
+        final foreign = <String, dynamic>{
+          for (final entry in _everyArgument.entries)
+            if (!allowed.contains(entry.key)) entry.key: entry.value,
+        };
+        await expectLater(
+          tool.execute(foreign, null, null),
+          throwsA(isA<ArgumentError>()),
+          reason: tool.name,
+        );
+      }
+      expect(await messageCount('room'), 0);
+      expect(await memoryCount(), 0);
+    },
+  );
 
   test('identity is never taken from the model', () async {
     for (final tool in toolsFor(launch()).tools()) {
@@ -379,31 +414,34 @@ void main() {
     }
   });
 
-  test('send_message appends one bounded text message as the launch owner', () async {
-    final before = await messageCount('direct');
-    final result = await call('send_message', {
-      'conversationId': 'direct',
-      'text': 'osmanthus report',
-    });
-    expect(result['conversationId'], 'direct');
-    expect(result['messageId'], isA<String>());
-    expect(await messageCount('direct'), before + 1);
-    final stored = await messages.read(
-      conversationId: 'direct',
-      messageId: result['messageId']! as String,
-    );
-    expect(stored.isOk, isTrue);
-    expect(stored.value.senderId, 'owner');
-    expect(stored.value.kind, MessageKind.text);
-    expect(stored.value.body, {
-      'text': 'osmanthus report',
-      'source': 'agent',
-      'activityRefs': <String>[],
-    });
-    expect(publisher.published, hasLength(1));
-    expect(toolAudits().single.meta['outcome'], 'ok');
-    expect(toolAudits().single.meta['capability'], 'appWriteMessage');
-  });
+  test(
+    'send_message appends one bounded text message as the launch owner',
+    () async {
+      final before = await messageCount('direct');
+      final result = await call('send_message', {
+        'conversationId': 'direct',
+        'text': 'osmanthus report',
+      });
+      expect(result['conversationId'], 'direct');
+      expect(result['messageId'], isA<String>());
+      expect(await messageCount('direct'), before + 1);
+      final stored = await messages.read(
+        conversationId: 'direct',
+        messageId: result['messageId']! as String,
+      );
+      expect(stored.isOk, isTrue);
+      expect(stored.value.senderId, 'owner');
+      expect(stored.value.kind, MessageKind.text);
+      expect(stored.value.body, {
+        'text': 'osmanthus report',
+        'source': 'agent',
+        'activityRefs': <String>[],
+      });
+      expect(publisher.published, hasLength(1));
+      expect(toolAudits().single.meta['outcome'], 'ok');
+      expect(toolAudits().single.meta['capability'], 'appWriteMessage');
+    },
+  );
 
   test('send_message reaches a group the owner can post in', () async {
     final result = await call('send_message', {
@@ -446,21 +484,24 @@ void main() {
     );
   });
 
-  test('a launch for another owner cannot write into this owner chat', () async {
-    final other = launch(ownerId: 'other');
-    await expectLater(
-      call('send_message', {
-        'conversationId': 'direct',
-        'text': 'not mine',
-      }, other),
-      throwsA(isA<StateError>()),
-    );
-    await expectLater(
-      call('write_memory', {'text': 'not mine'}, other),
-      throwsA(isA<StateError>()),
-    );
-    expect(await memoryCount(), 0);
-  });
+  test(
+    'a launch for another owner cannot write into this owner chat',
+    () async {
+      final other = launch(ownerId: 'other');
+      await expectLater(
+        call('send_message', {
+          'conversationId': 'direct',
+          'text': 'not mine',
+        }, other),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        call('write_memory', {'text': 'not mine'}, other),
+        throwsA(isA<StateError>()),
+      );
+      expect(await memoryCount(), 0);
+    },
+  );
 
   test('past, malformed and missing deliverAt are refused', () async {
     for (final deliverAt in [
@@ -491,100 +532,122 @@ void main() {
     expect(rows.single['n'], 0);
   });
 
-  test('create_scheduled_message schedules as the owner without attachments', () async {
-    final result = await call('create_scheduled_message', {
-      'conversationId': 'direct',
-      'text': 'later osmanthus',
-      'deliverAt': '2026-12-13T09:00:00.000Z',
-    });
-    expect(result['scheduledId'], isA<String>());
-    expect(result['status'], 'pending');
-    final rows = await db.query(
-      'SELECT sender_id,kind,body FROM scheduled_messages WHERE id=?',
-      [result['scheduledId']],
-    );
-    expect(rows.single['sender_id'], 'owner');
-    expect(rows.single['kind'], 'text');
-    final body =
-        jsonDecode(
-          cipher.decrypt(
-            rows.single['body']! as String,
-            aad: 'scheduled_messages:body:${result['scheduledId']}',
-          ).value,
-        )
-        as Map;
-    expect(body.keys.toSet(), {'text', 'source', 'activityRefs'});
-    expect(body['text'], 'later osmanthus');
-    expect(toolAudits().single.meta['capability'], 'appWriteSchedule');
-  });
-
-  test('write_memory fails closed without owner-private authorization', () async {
-    await expectLater(
-      call('write_memory', {'text': 'owner likes osmanthus'}),
-      throwsA(isA<StateError>()),
-    );
-    expect(await memoryCount(), 0);
-    expect(toolAudits().single.meta['outcome'], 'error');
-  });
-
-  test('write_memory captures a pending owner-private note when authorized', () async {
-    await grantAutoMemory();
-    final result = await call('write_memory', {
-      'text': 'owner likes osmanthus',
-    });
-    expect(result['captured'], isTrue);
-    expect(result['status'], 'pending');
-    final rows = await db.query(
-      'SELECT owning_operator_id,ai_profile_id,source_account_id,scope_key,tier,status,evidence '
-      'FROM encrypted_memory WHERE id=?',
-      [result['memoryId']],
-    );
-    expect(rows.single['owning_operator_id'], 'owner');
-    expect(rows.single['ai_profile_id'], 'agent-ai');
-    expect(rows.single['source_account_id'], 'owner');
-    expect(rows.single['scope_key'], 'private:agent-ai:owner');
-    expect(rows.single['tier'], 't0');
-    expect(rows.single['status'], 'pending');
-    expect(rows.single['evidence'], 'modelClaim');
-    expect(toolAudits().single.meta['capability'], 'memoryWrite');
-    expect(jsonEncode(toolAudits().single.meta), isNot(contains('osmanthus')));
-  });
-
-  test('write_memory honours the standing opt-out and the shared pool cap', () async {
-    await grantAutoMemory();
-    final optedOut = await call('write_memory', {'text': '别记这件事'});
-    expect(optedOut['captured'], isFalse);
-    expect(await memoryCount(), 0);
-
-    const last = {'text': 'last available slot'};
-    final first = await call('write_memory', last);
-    expect(first['captured'], isTrue);
-    for (var index = 0; index < 49; index++) {
-      final id = 'seed-$index';
-      await db.execute(
-        'INSERT INTO encrypted_memory'
-        '(id,owning_operator_id,ai_profile_id,source_account_id,about_account_id,'
-        'scope_key,tier,status,evidence,encrypted_body,created_at) '
-        "VALUES (?, 'owner','agent-ai','owner','owner','private:agent-ai:owner',"
-        "'t0','active','userStated',?,?)",
-        [
-          id,
-          cipher.encrypt(
-            'seed',
-            aad: jsonEncode(['owner', 'agent-ai', 'private:agent-ai:owner', id]),
-          ),
-          clock.now().toUtc().toIso8601String(),
-        ],
+  test(
+    'create_scheduled_message schedules as the owner without attachments',
+    () async {
+      final result = await call('create_scheduled_message', {
+        'conversationId': 'direct',
+        'text': 'later osmanthus',
+        'deliverAt': '2026-12-13T09:00:00.000Z',
+      });
+      expect(result['scheduledId'], isA<String>());
+      expect(result['status'], 'pending');
+      final rows = await db.query(
+        'SELECT sender_id,kind,body FROM scheduled_messages WHERE id=?',
+        [result['scheduledId']],
       );
-    }
-    final capped = await call('write_memory', {'text': 'one too many'});
-    expect(capped['captured'], isFalse);
-    expect(await memoryCount(), 50);
-    expect(await call('write_memory', last), first);
-    expect(await memoryCount(), 50);
-    await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
-    await expectLater(call('write_memory', last), throwsStateError);
-  });
+      expect(rows.single['sender_id'], 'owner');
+      expect(rows.single['kind'], 'text');
+      final body =
+          jsonDecode(
+                cipher
+                    .decrypt(
+                      rows.single['body']! as String,
+                      aad: 'scheduled_messages:body:${result['scheduledId']}',
+                    )
+                    .value,
+              )
+              as Map;
+      expect(body.keys.toSet(), {'text', 'source', 'activityRefs'});
+      expect(body['text'], 'later osmanthus');
+      expect(toolAudits().single.meta['capability'], 'appWriteSchedule');
+    },
+  );
+
+  test(
+    'write_memory fails closed without owner-private authorization',
+    () async {
+      await expectLater(
+        call('write_memory', {'text': 'owner likes osmanthus'}),
+        throwsA(isA<StateError>()),
+      );
+      expect(await memoryCount(), 0);
+      expect(toolAudits().single.meta['outcome'], 'error');
+    },
+  );
+
+  test(
+    'write_memory captures a pending owner-private note when authorized',
+    () async {
+      await grantAutoMemory();
+      final result = await call('write_memory', {
+        'text': 'owner likes osmanthus',
+      });
+      expect(result['captured'], isTrue);
+      expect(result['status'], 'pending');
+      final rows = await db.query(
+        'SELECT owning_operator_id,ai_profile_id,source_account_id,scope_key,tier,status,evidence '
+        'FROM encrypted_memory WHERE id=?',
+        [result['memoryId']],
+      );
+      expect(rows.single['owning_operator_id'], 'owner');
+      expect(rows.single['ai_profile_id'], 'agent-ai');
+      expect(rows.single['source_account_id'], 'owner');
+      expect(rows.single['scope_key'], 'private:agent-ai:owner');
+      expect(rows.single['tier'], 't0');
+      expect(rows.single['status'], 'pending');
+      expect(rows.single['evidence'], 'modelClaim');
+      expect(toolAudits().single.meta['capability'], 'memoryWrite');
+      expect(
+        jsonEncode(toolAudits().single.meta),
+        isNot(contains('osmanthus')),
+      );
+    },
+  );
+
+  test(
+    'write_memory honours the standing opt-out and the shared pool cap',
+    () async {
+      await grantAutoMemory();
+      final optedOut = await call('write_memory', {'text': '别记这件事'});
+      expect(optedOut['captured'], isFalse);
+      expect(await memoryCount(), 0);
+
+      const last = {'text': 'last available slot'};
+      final first = await call('write_memory', last);
+      expect(first['captured'], isTrue);
+      for (var index = 0; index < 49; index++) {
+        final id = 'seed-$index';
+        await db.execute(
+          'INSERT INTO encrypted_memory'
+          '(id,owning_operator_id,ai_profile_id,source_account_id,about_account_id,'
+          'scope_key,tier,status,evidence,encrypted_body,created_at) '
+          "VALUES (?, 'owner','agent-ai','owner','owner','private:agent-ai:owner',"
+          "'t0','active','userStated',?,?)",
+          [
+            id,
+            cipher.encrypt(
+              'seed',
+              aad: jsonEncode([
+                'owner',
+                'agent-ai',
+                'private:agent-ai:owner',
+                id,
+              ]),
+            ),
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+      }
+      final capped = await call('write_memory', {'text': 'one too many'});
+      expect(capped['captured'], isFalse);
+      expect(await memoryCount(), 50);
+      expect(await call('write_memory', last), first);
+      expect(await memoryCount(), 50);
+      await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
+      await expectLater(call('write_memory', last), throwsStateError);
+    },
+  );
 
   test('publish_moment honours visibility and defaults to self', () async {
     final self = await call('publish_moment', {'text': 'tea day'});
@@ -645,7 +708,10 @@ void main() {
     );
     expect(await messageCount('direct'), 1); // only the seeded source
     expect(await memoryCount(), 0);
-    expect((await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'], 0);
+    expect(
+      (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
+      0,
+    );
   });
 
   test('one bounded audit row per call never carries a body', () async {
@@ -698,10 +764,7 @@ void main() {
     final afterFirst = await messageCount('direct');
     current = null;
     await expectLater(
-      call('send_message', {
-        'conversationId': 'direct',
-        'text': 'second',
-      }, run),
+      call('send_message', {'conversationId': 'direct', 'text': 'second'}, run),
       throwsA(isA<StateError>()),
     );
     expect(await messageCount('direct'), afterFirst);
@@ -731,132 +794,152 @@ void main() {
     expect(await memoryCount(), 0);
   });
 
-  test('an ambiguous deliverAt without an explicit UTC offset is refused', () async {
-    for (final raw in [
-      '2026-12-13T09:00:00',
-      '2026-12-13 09:00:00',
-      '2026-12-13',
-    ]) {
-      await expectLater(
-        call('create_scheduled_message', {
-          'conversationId': 'direct',
-          'text': 'later',
-          'deliverAt': raw,
-        }),
-        throwsA(isA<ArgumentError>()),
-        reason: raw,
+  test(
+    'an ambiguous deliverAt without an explicit UTC offset is refused',
+    () async {
+      for (final raw in [
+        '2026-12-13T09:00:00',
+        '2026-12-13 09:00:00',
+        '2026-12-13',
+      ]) {
+        await expectLater(
+          call('create_scheduled_message', {
+            'conversationId': 'direct',
+            'text': 'later',
+            'deliverAt': raw,
+          }),
+          throwsA(isA<ArgumentError>()),
+          reason: raw,
+        );
+      }
+      expect(
+        (await db.query(
+          'SELECT COUNT(*) AS n FROM scheduled_messages',
+        )).single['n'],
+        0,
       );
-    }
-    expect(
-      (await db.query('SELECT COUNT(*) AS n FROM scheduled_messages'))
-          .single['n'],
-      0,
-    );
-  });
+    },
+  );
 
-  test('a future deliverAt with an explicit offset is normalized to UTC', () async {
-    final result = await call('create_scheduled_message', {
-      'conversationId': 'direct',
-      'text': 'later',
-      'deliverAt': '2026-12-13T17:00:00+08:00',
-    });
-    expect(result['deliverAt'], '2026-12-13T09:00:00.000Z');
-  });
-
-  test('write_memory never collects from a message saying do not remember', () async {
-    final refusedSource = await messages.append(
-      conversationId: 'direct',
-      senderId: 'owner',
-      clientMsgId: 'source-opt-out',
-      kind: MessageKind.text,
-      body: const {'text': '别记我的口味'},
-    );
-    expect(refusedSource.isOk, isTrue);
-    await grantAutoMemory();
-    await db.execute(
-      'INSERT INTO owner_ai_direct_sources'
-      '(source_message_id,owner_account_id,ai_profile_id,ai_account_id,conversation_id,grant_revision) '
-      'VALUES (?,?,?,?,?,?)',
-      [
-        refusedSource.value.message.messageId,
-        'owner',
-        'agent-ai',
-        'ai-account',
-        'direct',
-        1,
-      ],
-    );
-    final run = AgentRunLaunch(
-      id: 'run-opt-out',
-      ownerId: 'owner',
-      ai: AiId.parse('agent-ai'),
-      aiAccountId: 'ai-account',
-      conversationId: 'direct',
-      sourceMessageId: refusedSource.value.message.messageId,
-      text: 'hello',
-      policy: policyWith(),
-      startedAt: clock.now(),
-      hooks: AgentRunHooks(
-        emit: (type, payload) async => events.add((type, payload)),
-        requestApproval: (prompt) async => AgentApprovalDecision.once,
-        readPolicy: () async => policyWith(),
-        isSessionAllowed: (toolName) => false,
-        isCancellationRequested: () => false,
-      ),
-    );
-    final result = await call('write_memory', {'text': 'owner likes tea'}, run);
-    expect(result['captured'], isFalse);
-    expect(await memoryCount(), 0);
-  });
-
-  test('send_message cannot use read history access as posting access', () async {
-    final direct = PrivateConversations(db: db, clock: clock);
-    final readOnly = _ReadOnlyMembership(membership);
-    expect(await direct.canRead('owner', 'direct'), isTrue);
-    final readOnlyTools = AgentWriteTools(
-      launch: launch(),
-      ports: (
-        database: db,
-        store: messages,
-        membership: readOnly,
-        scheduled: scheduled,
-        moments: moments,
-        memory: memory,
-        publisher: publisher,
-      ),
-      clock: clock,
-      audit: audit,
-    );
-    expect(await readOnly.canPost('owner', 'direct'), isFalse);
-    expect(await readOnly.canRead('owner', 'direct'), isTrue);
-    await expectLater(
-      readOnlyTools.tools()
-          .singleWhere((tool) => tool.name == 'send_message')
-          .execute(
-            const {'conversationId': 'direct', 'text': 'must not post'},
-            null,
-            null,
-          ),
-      throwsA(isA<StateError>()),
-    );
-    expect(await messageCount('direct'), 1);
-  });
-
-  test('a denied or stale posting floor never reaches the message append', () async {
-    final before = await messageCount('direct');
-    await db.execute(
-      "UPDATE owner_ai_direct_grants SET enabled=0 WHERE conversation_id='direct'",
-    );
-    await expectLater(
-      call('send_message', {
+  test(
+    'a future deliverAt with an explicit offset is normalized to UTC',
+    () async {
+      final result = await call('create_scheduled_message', {
         'conversationId': 'direct',
-        'text': 'must not post',
-      }),
-      throwsA(isA<StateError>()),
-    );
-    expect(await messageCount('direct'), before);
-    expect(publisher.published, isEmpty);
-  });
+        'text': 'later',
+        'deliverAt': '2026-12-13T17:00:00+08:00',
+      });
+      expect(result['deliverAt'], '2026-12-13T09:00:00.000Z');
+    },
+  );
+
+  test(
+    'write_memory never collects from a message saying do not remember',
+    () async {
+      final refusedSource = await messages.append(
+        conversationId: 'direct',
+        senderId: 'owner',
+        clientMsgId: 'source-opt-out',
+        kind: MessageKind.text,
+        body: const {'text': '别记我的口味'},
+      );
+      expect(refusedSource.isOk, isTrue);
+      await grantAutoMemory();
+      await db.execute(
+        'INSERT INTO owner_ai_direct_sources'
+        '(source_message_id,owner_account_id,ai_profile_id,ai_account_id,conversation_id,grant_revision) '
+        'VALUES (?,?,?,?,?,?)',
+        [
+          refusedSource.value.message.messageId,
+          'owner',
+          'agent-ai',
+          'ai-account',
+          'direct',
+          1,
+        ],
+      );
+      final run = AgentRunLaunch(
+        id: 'run-opt-out',
+        ownerId: 'owner',
+        ai: AiId.parse('agent-ai'),
+        aiAccountId: 'ai-account',
+        conversationId: 'direct',
+        sourceMessageId: refusedSource.value.message.messageId,
+        text: 'hello',
+        policy: policyWith(),
+        startedAt: clock.now(),
+        hooks: AgentRunHooks(
+          emit: (type, payload) async => events.add((type, payload)),
+          requestApproval: (prompt) async => AgentApprovalDecision.once,
+          readPolicy: () async => policyWith(),
+          isSessionAllowed: (toolName) => false,
+          isCancellationRequested: () => false,
+        ),
+      );
+      final result = await call('write_memory', {
+        'text': 'owner likes tea',
+      }, run);
+      expect(result['captured'], isFalse);
+      expect(await memoryCount(), 0);
+    },
+  );
+
+  test(
+    'send_message cannot use read history access as posting access',
+    () async {
+      final direct = PrivateConversations(db: db, clock: clock);
+      final readOnly = _ReadOnlyMembership(membership);
+      expect(await direct.canRead('owner', 'direct'), isTrue);
+      final readOnlyTools = AgentWriteTools(
+        launch: launch(),
+        ports: (
+          database: db,
+          store: messages,
+          membership: readOnly,
+          scheduled: scheduled,
+          moments: moments,
+          memory: memory,
+          publisher: publisher,
+          ownerFiles: ownerFiles,
+        ),
+        clock: clock,
+        audit: audit,
+      );
+      expect(await readOnly.canPost('owner', 'direct'), isFalse);
+      expect(await readOnly.canRead('owner', 'direct'), isTrue);
+      await expectLater(
+        readOnlyTools
+            .tools()
+            .singleWhere((tool) => tool.name == 'send_message')
+            .execute(
+              const {'conversationId': 'direct', 'text': 'must not post'},
+              null,
+              null,
+            ),
+        throwsA(isA<StateError>()),
+      );
+      expect(await messageCount('direct'), 1);
+    },
+  );
+
+  test(
+    'a denied or stale posting floor never reaches the message append',
+    () async {
+      final before = await messageCount('direct');
+      await db.execute(
+        "UPDATE owner_ai_direct_grants SET enabled=0 WHERE conversation_id='direct'",
+      );
+      await expectLater(
+        call('send_message', {
+          'conversationId': 'direct',
+          'text': 'must not post',
+        }),
+        throwsA(isA<StateError>()),
+      );
+      expect(await messageCount('direct'), before);
+      expect(publisher.published, isEmpty);
+    },
+  );
 
   test('an audit failure fails the call closed', () async {
     final broken = AgentWriteTools(
@@ -882,36 +965,46 @@ void main() {
     }
   });
 
-  test('send_message retry of the same call appends only one message', () async {
-    // One instance serves the whole run, so the key must be deterministic
-    // across calls, not a per-instance counter.
-    final send = toolsFor(launch()).tools()
-        .singleWhere((tool) => tool.name == 'send_message');
-    const arguments = {'conversationId': 'direct', 'text': 'osmanthus report'};
-    Future<String> messageId() async {
-      final result = await send.execute(arguments, null, null);
-      final json =
-          jsonDecode((result.content.single as TextContent).text) as Map;
-      return json['messageId']! as String;
-    }
+  test(
+    'send_message retry of the same call appends only one message',
+    () async {
+      // One instance serves the whole run, so the key must be deterministic
+      // across calls, not a per-instance counter.
+      final send = toolsFor(
+        launch(),
+      ).tools().singleWhere((tool) => tool.name == 'send_message');
+      const arguments = {
+        'conversationId': 'direct',
+        'text': 'osmanthus report',
+      };
+      Future<String> messageId() async {
+        final result = await send.execute(arguments, null, null);
+        final json =
+            jsonDecode((result.content.single as TextContent).text) as Map;
+        return json['messageId']! as String;
+      }
 
-    final first = await messageId();
-    final second = await messageId();
-    expect(second, first);
-    expect(await messageCount('direct'), 2); // seeded source + one send
-    expect(publisher.published, hasLength(1));
-  });
+      final first = await messageId();
+      final second = await messageId();
+      expect(second, first);
+      expect(await messageCount('direct'), 2); // seeded source + one send
+      expect(publisher.published, hasLength(1));
+    },
+  );
 
-  test('publish_moment retry of the same call publishes only one moment', () async {
-    const arguments = {'text': 'tea day', 'visibility': 'self'};
-    final first = await call('publish_moment', arguments);
-    final second = await call('publish_moment', arguments);
-    expect(second['momentId'], first['momentId']);
-    expect(
-      (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
-      1,
-    );
-  });
+  test(
+    'publish_moment retry of the same call publishes only one moment',
+    () async {
+      const arguments = {'text': 'tea day', 'visibility': 'self'};
+      final first = await call('publish_moment', arguments);
+      final second = await call('publish_moment', arguments);
+      expect(second['momentId'], first['momentId']);
+      expect(
+        (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
+        1,
+      );
+    },
+  );
 
   const scheduleArgs = {
     'conversationId': 'direct',
@@ -928,83 +1021,118 @@ void main() {
       'conversationId': 'direct',
     });
     expect(retry['scheduledId'], first['scheduledId']);
-    expect((await db.query('SELECT COUNT(*) AS n FROM scheduled_messages')).single['n'], 1);
-    expect(toolAudits(), hasLength(2));
-    final next = await call('create_scheduled_message', scheduleArgs, launch(runId: 'run-2'));
-    expect(next['scheduledId'], isNot(first['scheduledId']));
-    await db.execute('UPDATE owner_ai_direct_grants SET enabled=0');
-    await expectLater(call('create_scheduled_message', scheduleArgs), throwsStateError);
-  });
-
-  test('memory retry uses one pool slot and source link only within this run', () async {
-    await grantAutoMemory();
-    final first = await call('write_memory', memoryArgs);
-    expect(first['captured'], isTrue);
-    expect(await call('write_memory', memoryArgs), first);
-    expect(await memoryCount(), 1);
-    expect(await db.query('SELECT * FROM memory_source_messages'), [
-      {'memory_id': first['memoryId'], 'source_message_id': sourceMessageId},
-    ]);
-    expect(toolAudits(), hasLength(2));
-    final next = await call('write_memory', memoryArgs, launch(runId: 'run-2'));
-    expect(next['memoryId'], isNot(first['memoryId']));
-    expect(await memoryCount(), 2);
-    await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
-    await expectLater(call('write_memory', memoryArgs), throwsStateError);
-  });
-
-  test('an audit failure fails the call and a retry does not duplicate', () async {
-    const arguments = {'conversationId': 'direct', 'text': 'osmanthus report'};
-    final broken = AgentWriteTools(
-      launch: launch(),
-      ports: ports,
-      clock: clock,
-      audit: _BrokenAuditLog(),
-    );
-    await expectLater(
-      broken.tools()
-          .singleWhere((tool) => tool.name == 'send_message')
-          .execute(arguments, null, null),
-      throwsA(isA<StateError>()),
-    );
-    // The domain write committed before the audit failed; the retry reuses the
-    // same deterministic key and must not append a second message.
-    await call('send_message', arguments);
-    expect(await messageCount('direct'), 2);
-
-    const momentArguments = {'text': 'tea day'};
-    final brokenMoment = AgentWriteTools(
-      launch: launch(),
-      ports: ports,
-      clock: clock,
-      audit: _BrokenAuditLog(),
-    );
-    await expectLater(
-      brokenMoment.tools()
-          .singleWhere((tool) => tool.name == 'publish_moment')
-          .execute(momentArguments, null, null),
-      throwsA(isA<StateError>()),
-    );
-    await call('publish_moment', momentArguments);
     expect(
-      (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
+      (await db.query(
+        'SELECT COUNT(*) AS n FROM scheduled_messages',
+      )).single['n'],
       1,
     );
-
-    await grantAutoMemory();
-    for (final (name, args, table, resultKey) in [
-      ('create_scheduled_message', scheduleArgs, 'scheduled_messages', 'scheduledId'),
-      ('write_memory', memoryArgs, 'encrypted_memory', 'memoryId'),
-    ]) {
-      final tool = broken.tools().singleWhere((tool) => tool.name == name);
-      await expectLater(tool.execute(args, null, null), throwsStateError);
-      final original = (await db.query('SELECT id FROM $table')).single['id'];
-      final retry = await call(name, args);
-      expect(retry[resultKey], original);
-      expect(await db.query('SELECT id FROM $table'), hasLength(1));
-    }
-    expect(await db.query('SELECT * FROM memory_source_messages'), hasLength(1));
+    expect(toolAudits(), hasLength(2));
+    final next = await call(
+      'create_scheduled_message',
+      scheduleArgs,
+      launch(runId: 'run-2'),
+    );
+    expect(next['scheduledId'], isNot(first['scheduledId']));
+    await db.execute('UPDATE owner_ai_direct_grants SET enabled=0');
+    await expectLater(
+      call('create_scheduled_message', scheduleArgs),
+      throwsStateError,
+    );
   });
+
+  test(
+    'memory retry uses one pool slot and source link only within this run',
+    () async {
+      await grantAutoMemory();
+      final first = await call('write_memory', memoryArgs);
+      expect(first['captured'], isTrue);
+      expect(await call('write_memory', memoryArgs), first);
+      expect(await memoryCount(), 1);
+      expect(await db.query('SELECT * FROM memory_source_messages'), [
+        {'memory_id': first['memoryId'], 'source_message_id': sourceMessageId},
+      ]);
+      expect(toolAudits(), hasLength(2));
+      final next = await call(
+        'write_memory',
+        memoryArgs,
+        launch(runId: 'run-2'),
+      );
+      expect(next['memoryId'], isNot(first['memoryId']));
+      expect(await memoryCount(), 2);
+      await db.execute('UPDATE owner_auto_memory_settings SET enabled=0');
+      await expectLater(call('write_memory', memoryArgs), throwsStateError);
+    },
+  );
+
+  test(
+    'an audit failure fails the call and a retry does not duplicate',
+    () async {
+      const arguments = {
+        'conversationId': 'direct',
+        'text': 'osmanthus report',
+      };
+      final broken = AgentWriteTools(
+        launch: launch(),
+        ports: ports,
+        clock: clock,
+        audit: _BrokenAuditLog(),
+      );
+      await expectLater(
+        broken
+            .tools()
+            .singleWhere((tool) => tool.name == 'send_message')
+            .execute(arguments, null, null),
+        throwsA(isA<StateError>()),
+      );
+      // The domain write committed before the audit failed; the retry reuses the
+      // same deterministic key and must not append a second message.
+      await call('send_message', arguments);
+      expect(await messageCount('direct'), 2);
+
+      const momentArguments = {'text': 'tea day'};
+      final brokenMoment = AgentWriteTools(
+        launch: launch(),
+        ports: ports,
+        clock: clock,
+        audit: _BrokenAuditLog(),
+      );
+      await expectLater(
+        brokenMoment
+            .tools()
+            .singleWhere((tool) => tool.name == 'publish_moment')
+            .execute(momentArguments, null, null),
+        throwsA(isA<StateError>()),
+      );
+      await call('publish_moment', momentArguments);
+      expect(
+        (await db.query('SELECT COUNT(*) AS n FROM moments')).single['n'],
+        1,
+      );
+
+      await grantAutoMemory();
+      for (final (name, args, table, resultKey) in [
+        (
+          'create_scheduled_message',
+          scheduleArgs,
+          'scheduled_messages',
+          'scheduledId',
+        ),
+        ('write_memory', memoryArgs, 'encrypted_memory', 'memoryId'),
+      ]) {
+        final tool = broken.tools().singleWhere((tool) => tool.name == name);
+        await expectLater(tool.execute(args, null, null), throwsStateError);
+        final original = (await db.query('SELECT id FROM $table')).single['id'];
+        final retry = await call(name, args);
+        expect(retry[resultKey], original);
+        expect(await db.query('SELECT id FROM $table'), hasLength(1));
+      }
+      expect(
+        await db.query('SELECT * FROM memory_source_messages'),
+        hasLength(1),
+      );
+    },
+  );
 
   test(
     'the preview projector covers only the four write tools and caps at 280 runes',
@@ -1043,8 +1171,9 @@ void main() {
       );
       // Control characters never reach the preview.
       expect(
-        agentAppToolPreview('send_message', const {'text': 'a\u0000b\u0007c'})
-            .text,
+        agentAppToolPreview('send_message', const {
+          'text': 'a\u0000b\u0007c',
+        }).text,
         'abc',
       );
       final long = agentAppToolPreview('write_memory', {
@@ -1098,28 +1227,32 @@ void main() {
       return session.run();
     }
 
-    test('capability off exposes no write tool and asks for no approval', () async {
-      final off = policyWith(
-        capabilities: const {
-          AgentCapability.appWriteMessage: false,
-          AgentCapability.appWriteSchedule: false,
-          AgentCapability.appWriteMoment: false,
-          AgentCapability.memoryWrite: false,
-        },
-      );
-      final provider = _ScriptedProvider([
-        _Step.app('off', 'send_message', const {
-          'conversationId': 'direct',
-          'text': 'intrude',
-        }),
-        _Step.text('done'),
-      ]);
-      await (await supervisor(provider).create(launch(policy: off))).run();
-      expect(provider.available, isEmpty);
-      expect(prompts, isEmpty);
-      expect(toolAudits(), isEmpty);
-      expect(await messageCount('direct'), 1);
-    });
+    test(
+      'capability off exposes no write tool and asks for no approval',
+      () async {
+        final off = policyWith(
+          capabilities: const {
+            AgentCapability.appWriteMessage: false,
+            AgentCapability.appWriteSchedule: false,
+            AgentCapability.appWriteMoment: false,
+            AgentCapability.appWriteOwnerFiles: false,
+            AgentCapability.memoryWrite: false,
+          },
+        );
+        final provider = _ScriptedProvider([
+          _Step.app('off', 'send_message', const {
+            'conversationId': 'direct',
+            'text': 'intrude',
+          }),
+          _Step.text('done'),
+        ]);
+        await (await supervisor(provider).create(launch(policy: off))).run();
+        expect(provider.available, isEmpty);
+        expect(prompts, isEmpty);
+        expect(toolAudits(), isEmpty);
+        expect(await messageCount('direct'), 1);
+      },
+    );
 
     test('a denied approval performs no write', () async {
       final before = await messageCount('direct');
@@ -1143,62 +1276,162 @@ void main() {
       expect(publisher.published, isEmpty);
     });
 
-    test('an approved call writes once as the owner with one body-free audit', () async {
-      final before = await messageCount('direct');
-      await drive(
-        [
-          _Step.app('call', 'send_message', const {
-            'conversationId': 'direct',
-            'text': 'osmanthus secret',
-          }),
-          _Step.text('sent'),
-        ],
-        policyWith(),
-        runId: 'run-allow',
-      );
-      expect(prompts.single.tier, 'write');
-      expect(await messageCount('direct'), before + 1);
-      expect(toolAudits(), hasLength(1));
-      expect(toolAudits().single.meta['outcome'], 'ok');
-      expect(jsonEncode(toolAudits().single.meta), isNot(contains('osmanthus')));
-      final result = events.lastWhere((event) => event.$1 == 'tool_result');
-      final summary = result.$2['resultSummary']! as String;
-      expect(summary, contains('send_message'));
-      expect(summary, isNot(contains('osmanthus secret')));
-    });
-
-    test('the approval prompt previews the body while events stay body-free', () async {
-      await drive(
-        [
-          _Step.app('call', 'send_message', const {
-            'conversationId': 'direct',
-            'text': 'osmanthus secret',
-          }),
-          _Step.text('sent'),
-        ],
-        policyWith(),
-        runId: 'run-preview',
-      );
-      final prompt = prompts.single;
-      expect(prompt.preview, 'osmanthus secret');
-      expect(prompt.previewTruncated, isFalse);
-      // The body-free summary every event and audit row uses is unchanged.
-      expect(prompt.argumentsSummary, contains('[provided]'));
-      expect(prompt.argumentsSummary, isNot(contains('osmanthus')));
-      for (final event in events.where(
-        (event) => event.$1.startsWith('tool_'),
-      )) {
-        expect(
-          jsonEncode(event.$2),
-          isNot(contains('osmanthus secret')),
-          reason: event.$1,
+    test(
+      'an approved call writes once as the owner with one body-free audit',
+      () async {
+        final before = await messageCount('direct');
+        await drive(
+          [
+            _Step.app('call', 'send_message', const {
+              'conversationId': 'direct',
+              'text': 'osmanthus secret',
+            }),
+            _Step.text('sent'),
+          ],
+          policyWith(),
+          runId: 'run-allow',
         );
-      }
-      expect(
-        jsonEncode([for (final entry in toolAudits()) entry.meta]),
-        isNot(contains('osmanthus')),
-      );
+        expect(prompts.single.tier, 'write');
+        expect(await messageCount('direct'), before + 1);
+        expect(toolAudits(), hasLength(1));
+        expect(toolAudits().single.meta['outcome'], 'ok');
+        expect(
+          jsonEncode(toolAudits().single.meta),
+          isNot(contains('osmanthus')),
+        );
+        final result = events.lastWhere((event) => event.$1 == 'tool_result');
+        final summary = result.$2['resultSummary']! as String;
+        expect(summary, contains('send_message'));
+        expect(summary, isNot(contains('osmanthus secret')));
+      },
+    );
+
+    test(
+      'the approval prompt previews the body while events stay body-free',
+      () async {
+        await drive(
+          [
+            _Step.app('call', 'send_message', const {
+              'conversationId': 'direct',
+              'text': 'osmanthus secret',
+            }),
+            _Step.text('sent'),
+          ],
+          policyWith(),
+          runId: 'run-preview',
+        );
+        final prompt = prompts.single;
+        expect(prompt.preview, 'osmanthus secret');
+        expect(prompt.previewTruncated, isFalse);
+        // The body-free summary every event and audit row uses is unchanged.
+        expect(prompt.argumentsSummary, contains('[provided]'));
+        expect(prompt.argumentsSummary, isNot(contains('osmanthus')));
+        for (final event in events.where(
+          (event) => event.$1.startsWith('tool_'),
+        )) {
+          expect(
+            jsonEncode(event.$2),
+            isNot(contains('osmanthus secret')),
+            reason: event.$1,
+          );
+        }
+        expect(
+          jsonEncode([for (final entry in toolAudits()) entry.meta]),
+          isNot(contains('osmanthus')),
+        );
+      },
+    );
+  });
+  test('save_file saves only to the launch owner attachment library', () async {
+    final result = await call('save_file', const {
+      'name': 'note.txt',
+      'mime': 'text/plain',
+      'text': 'secret',
     });
+    expect(result['attachmentId'], isNotEmpty);
+    expect(result['duplicate'], isFalse);
+    final row = (await db.query('SELECT * FROM attachments')).single;
+    expect(row['owner_account_id'], 'owner');
+    expect(row['kind'], 'text');
+    expect(row['conversation_id'], isNull);
+    expect(toolAudits(), hasLength(1));
+    expect(toolAudits().single.meta['outcome'], 'ok');
+    expect(
+      jsonEncode(toolAudits().single.meta),
+      isNot(contains('owner secret text')),
+    );
+  });
+
+  test('save_file policy denial writes nothing', () async {
+    await expectLater(
+      toolFor(
+        launch(
+          readPolicy: () async => policyWith(
+            capabilities: {AgentCapability.appWriteOwnerFiles: false},
+          ),
+        ),
+        'save_file',
+      ).execute(
+        const {
+          'name': 'denied.txt',
+          'mime': 'text/plain',
+          'text': 'must not persist',
+        },
+        null,
+        null,
+      ),
+      throwsStateError,
+    );
+    expect(await db.query('SELECT * FROM owner_files'), isEmpty);
+    expect(await db.query('SELECT * FROM attachments'), isEmpty);
+  });
+
+  test(
+    'save_file audit failure rolls back saved attachment and index',
+    () async {
+      final broken = AgentWriteTools(
+        launch: launch(),
+        ports: ports,
+        clock: clock,
+        audit: _BrokenAuditLog(),
+      );
+      await expectLater(
+        broken
+            .tools()
+            .singleWhere((tool) => tool.name == 'save_file')
+            .execute(
+              const {
+                'name': 'rollback.txt',
+                'mime': 'text/plain',
+                'text': 'rollback',
+              },
+              null,
+              null,
+            ),
+        throwsStateError,
+      );
+      expect(await db.query('SELECT * FROM owner_files'), isEmpty);
+      expect(await db.query('SELECT * FROM attachments'), isEmpty);
+      final media = Directory('${directory.path}/media/owner');
+      if (await media.exists()) {
+        expect(await media.list(recursive: true).length, 0);
+      }
+    },
+  );
+
+  test('save_file budget error is fixed and neutral', () async {
+    final first = await call('save_file', const {
+      'name': 'first.txt',
+      'mime': 'text/plain',
+      'text': '1234567890',
+    });
+    expect(first['attachmentId'], isNotEmpty);
+    final result = await call('save_file', const {
+      'name': 'second.txt',
+      'mime': 'text/plain',
+      'text': 'x',
+    });
+    expect(result['error'], 'owner_file_budget_exceeded');
   });
 }
 
@@ -1228,8 +1461,10 @@ final class _BrokenAuditLog implements AuditLog {
       throw StateError('audit unavailable');
 
   @override
-  Future<List<AuditEntry>> forTarget(String targetKind, String targetId) async =>
-      const [];
+  Future<List<AuditEntry>> forTarget(
+    String targetKind,
+    String targetId,
+  ) async => const [];
 }
 
 /// Reading the history is allowed while posting is denied: send_message must

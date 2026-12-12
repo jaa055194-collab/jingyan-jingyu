@@ -1032,6 +1032,66 @@ class AttachmentService {
         sawData;
   }
 
+  /// Reads a bounded owner text attachment for the in-process owner-file port.
+  /// This is intentionally not a generic binary download surface.
+  Future<Result<AttachmentContent>> readOwnTextContent({
+    required String ownerAccountId,
+    required String attachmentId,
+    int maxBytes = 256 * 1024,
+  }) async {
+    const allowedMimes = {
+      'text/plain',
+      'text/markdown',
+      'text/csv',
+      'text/html',
+      'application/json',
+      'application/xml',
+    };
+    try {
+      validateId(ownerAccountId, kind: 'account');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (maxBytes < 0 || maxBytes > 1024 * 1024) {
+      return err(FailureCode.invalidArgument, 'invalid text byte limit');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id,kind,mime,size,sha256,rel_path '
+      'FROM attachments WHERE id=?',
+      [attachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['owner_account_id'] != ownerAccountId ||
+        row['kind'] != 'text' ||
+        mime is! String ||
+        !allowedMimes.contains(mime) ||
+        declared is! int ||
+        declared < 0 ||
+        declared > maxBytes ||
+        digest is! String ||
+        relPath is! String) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final bytes = await _readBoundedBlob(File('$_mediaDir/$relPath'), declared);
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    return Ok(
+      AttachmentContent(
+        mime: mime,
+        size: declared,
+        sha256: digest,
+        bytes: bytes,
+      ),
+    );
+  }
+
   /// 删除附件（仅 owner）：删行并尽力删除 blob 文件。
   Future<Result<void>> deleteAttachment({
     required String ownerAccountId,

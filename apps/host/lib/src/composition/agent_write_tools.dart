@@ -9,6 +9,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../message_event_publisher.dart';
 import '../agent/agent_app_tools.dart';
 import '../agent/agent_broker.dart';
+import '../agent/agent_owner_files.dart';
 import '../agent/agent_policy_store.dart';
 import '../ai/memory/memory_collection_gate.dart';
 import '../ai/memory/memory_store.dart';
@@ -30,6 +31,7 @@ typedef AgentWriteToolPorts = ({
   MomentService moments,
   MemoryStore memory,
   MessageEventPublisher? publisher,
+  AgentOwnerFileService ownerFiles,
 });
 
 const _maxTextRunes = 500;
@@ -54,7 +56,13 @@ final class AgentWriteTools {
   final Clock clock;
   final AuditLog audit;
 
-  List<AgentTool> tools() => [_send(), _schedule(), _memory(), _moment()];
+  List<AgentTool> tools() => [
+    _send(),
+    _schedule(),
+    _memory(),
+    _moment(),
+    _saveTextFile(),
+  ];
 
   AgentTool _send() => AgentTool(
     name: sendMessageTool,
@@ -281,21 +289,102 @@ final class AgentWriteTools {
             }
             throw const _NotVisible();
           }
-          return {
-            'momentId': published.value['id'],
-            'visibility': visibility,
-          };
+          return {'momentId': published.value['id'], 'visibility': visibility};
         }),
+  );
+
+  AgentTool _saveTextFile() => AgentTool(
+    name: saveFileTool,
+    tier: ApprovalTier.write,
+    description:
+        'Save ONE UTF-8 text file into the owner\'s own attachment library, '
+        'never into the agent workspace. Needs explicit approval. The content '
+        'is at most 256 KiB. The result is a durable attachment id, not a message.',
+    parameters: const {
+      'type': 'object',
+      'properties': {
+        'name': {
+          'type': 'string',
+          'description':
+              'Display filename, 1..200 chars, no separators/control chars.',
+        },
+        'mime': {
+          'type': 'string',
+          'description':
+              'text/plain, text/markdown, text/csv, text/html, application/json or application/xml.',
+        },
+        'text': {'type': 'string', 'description': 'The UTF-8 file content.'},
+      },
+      'required': ['name', 'mime', 'text'],
+      'additionalProperties': false,
+    },
+    execute: (arguments, cancelToken, onUpdate) {
+      OwnerFileItem? saved;
+      return _guard(
+        saveFileTool,
+        arguments,
+        () async {
+          final args = _arguments(saveFileTool, arguments, const {
+            'name',
+            'mime',
+            'text',
+          });
+          final name = _ownerFileName(args['name']);
+          final mime = _ownerFileMime(args['mime']);
+          final content = _ownerFileText(args['text']);
+          final result = await ports.ownerFiles.save(
+            ownerId: launch.ownerId,
+            runId: launch.id,
+            idempotencyKey: _idempotencyKey(saveFileTool, args),
+            name: name,
+            mime: mime,
+            content: content,
+          );
+          if (result.isErr) {
+            final failure = result.failureOrNull!;
+            if (failure.code == FailureCode.rateLimited) {
+              return {'error': 'owner_file_budget_exceeded', 'captured': false};
+            }
+            if (failure.code == FailureCode.invalidArgument) {
+              throw const _InvalidArguments();
+            }
+            throw const _Unavailable();
+          }
+          saved = result.value;
+          return {
+            ...saved!.toJson(includeDuplicate: true),
+            'captured': !saved!.duplicate,
+          };
+        },
+        rollback: () async {
+          final item = saved;
+          if (item != null && !item.duplicate) {
+            await ports.ownerFiles.delete(
+              ownerId: launch.ownerId,
+              attachmentId: item.attachmentId,
+            );
+          }
+        },
+      );
+    },
   );
 
   Future<ToolExecutionResult> _guard(
     String tool,
     Map<String, dynamic> arguments,
-    Future<Map<String, Object?>> Function() body,
-  ) async {
+    Future<Map<String, Object?>> Function() body, {
+    Future<void> Function()? rollback,
+  }) async {
     final capability = agentAppToolCapability(tool)!;
     var outcome = 'error';
     var itemCount = 0;
+    var rolledBack = false;
+    Future<void> rollbackOnce() async {
+      if (rollback == null || rolledBack) return;
+      rolledBack = true;
+      await rollback();
+    }
+
     try {
       // The same revocation discipline as the supervisor's beforeToolCall
       // hook: re-read the live policy immediately before touching owner data.
@@ -310,15 +399,20 @@ final class AgentWriteTools {
       }
       final payload = await body();
       itemCount = payload['captured'] == false ? 0 : 1;
-      outcome = 'ok';
+      outcome = payload['error'] == 'owner_file_budget_exceeded'
+          ? 'budget_exceeded'
+          : 'ok';
       return ToolExecutionResult.text(jsonEncode(payload));
     } on _InvalidArguments {
       outcome = 'invalid_argument';
+      await rollbackOnce();
       throw ArgumentError('Invalid $tool arguments');
     } on _NotVisible {
       outcome = 'not_visible';
+      await rollbackOnce();
       throw StateError('$tool is unavailable');
     } catch (_) {
+      await rollbackOnce();
       throw StateError('$tool is unavailable');
     } finally {
       // An audit failure is also fail-closed: no success reaches the model.
@@ -341,6 +435,7 @@ final class AgentWriteTools {
           ),
         );
       } catch (_) {
+        await rollbackOnce();
         throw StateError('$tool is unavailable');
       }
     }
@@ -418,6 +513,33 @@ Map<String, dynamic> _arguments(
     if (!allowed.contains(key)) throw const _InvalidArguments();
   }
   return arguments;
+}
+
+String _ownerFileName(Object? raw) {
+  if (raw is! String ||
+      raw.trim() != raw ||
+      raw.isEmpty ||
+      raw.runes.length > 200 ||
+      raw.contains('/') ||
+      raw.contains('\\') ||
+      raw.runes.any((rune) => rune < 0x20 || rune == 0x7f)) {
+    throw const _InvalidArguments();
+  }
+  return raw;
+}
+
+String _ownerFileMime(Object? raw) {
+  if (raw is! String || !AgentOwnerFileService.allowedMimes.contains(raw)) {
+    throw const _InvalidArguments();
+  }
+  return raw;
+}
+
+List<int> _ownerFileText(Object? raw) {
+  if (raw is! String) throw const _InvalidArguments();
+  final bytes = utf8.encode(raw);
+  if (bytes.length > 256 * 1024) throw const _InvalidArguments();
+  return bytes;
 }
 
 String _conversationId(Object? raw) {
