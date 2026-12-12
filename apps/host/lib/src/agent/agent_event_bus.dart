@@ -9,6 +9,7 @@ import 'agent_broker.dart';
 import 'agent_policy_routes.dart';
 import 'agent_policy_store.dart';
 
+const agentRunsRoute = '/api/v1/agent-runs';
 const agentRunRoute = '/api/v1/agent-runs/{runId}';
 const agentRunCancelRoute = '/api/v1/agent-runs/{runId}/cancel';
 const agentRunApprovalRoute =
@@ -43,6 +44,25 @@ final class AgentEventBus {
       store: _policies,
       authenticate: _authenticate,
     );
+    router.get(agentRunsRoute, (request) async {
+      final failure = await _recheck(request);
+      if (failure != null) return failure;
+      if (request.body != null ||
+          request.query.keys.any((key) => key != 'limit' && key != 'aiId')) {
+        return _invalid();
+      }
+      final rawLimit = request.query['limit'];
+      final limit = rawLimit == null ? 20 : int.tryParse(rawLimit);
+      if (limit == null) return _invalid();
+      return HostResponse.fromResult(
+        await _runs.recentRuns(
+          ownerId: request.principal!.accountId,
+          aiId: request.query['aiId'],
+          limit: limit,
+        ),
+        (runs) => {'runs': [for (final run in runs) run.toJson()]},
+      );
+    });
     router.get(agentRunRoute, (request) async {
       final failure = await _recheck(request);
       if (failure != null) return failure;

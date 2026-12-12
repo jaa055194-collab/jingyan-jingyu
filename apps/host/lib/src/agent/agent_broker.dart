@@ -224,6 +224,15 @@ abstract interface class AgentRunControl {
     required String ownerId,
   });
 
+  /// P4 run history: the caller's own recent runs, newest first. Metadata only;
+  /// no message body, tool arguments or event payloads are projected. [aiId]
+  /// optionally narrows to one AI profile; [limit] is bounded to 1..50.
+  Future<Result<List<AgentRunView>>> recentRuns({
+    required String ownerId,
+    String? aiId,
+    int limit = 20,
+  });
+
   Future<Result<List<AgentEventView>>> events({
     required String id,
     required String ownerId,
@@ -1198,6 +1207,40 @@ WHERE id=? AND run_id=? AND status='pending'
       return Ok(_runView(row, queuePosition: position));
     } catch (_) {
       return err(FailureCode.internal, 'Agent run unavailable');
+    }
+  }
+
+  @override
+  Future<Result<List<AgentRunView>>> recentRuns({
+    required String ownerId,
+    String? aiId,
+    int limit = 20,
+  }) async {
+    if (limit < 1 || limit > 50) {
+      return err(FailureCode.invalidArgument, 'Invalid agent run limit');
+    }
+    if (aiId != null && !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(aiId)) {
+      return err(FailureCode.invalidArgument, 'Invalid agent id');
+    }
+    // Uses the existing agent_runs_owner(owner_id, ai_id, created_at) index.
+    final rows = aiId == null
+        ? await _database.query(
+            'SELECT * FROM agent_runs WHERE owner_id=? '
+            'ORDER BY created_at DESC, id DESC LIMIT ?',
+            [ownerId, limit],
+          )
+        : await _database.query(
+            'SELECT * FROM agent_runs WHERE owner_id=? AND ai_id=? '
+            'ORDER BY created_at DESC, id DESC LIMIT ?',
+            [ownerId, aiId, limit],
+          );
+    try {
+      // queuePosition is intentionally not projected here: the history list is
+      // a single bounded query, and a queued run's live position is available
+      // from runState. No body or event payload is ever read for this view.
+      return Ok([for (final row in rows) _runView(row)]);
+    } catch (_) {
+      return err(FailureCode.internal, 'Agent runs unavailable');
     }
   }
 
