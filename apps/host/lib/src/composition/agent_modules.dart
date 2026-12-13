@@ -15,6 +15,7 @@ import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
 import '../agent/agent_policy_store.dart';
+import '../agent/agent_usage_report.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
 import '../messages/favorites.dart';
@@ -206,6 +207,10 @@ AgentComposition composeAgent(AgentInputs inputs) {
     runs: broker,
     policies: policies,
     ownerFiles: ownerFiles,
+    usage: SqliteAgentUsageReport(
+      database: inputs.storage.database,
+      clock: inputs.clock,
+    ),
     authenticate: inputs.auth.authenticate,
   );
   final module = AgentModule(

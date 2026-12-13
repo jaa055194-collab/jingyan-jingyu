@@ -7,6 +7,7 @@ import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_event_bus.dart';
 import 'package:jingyu_host/src/agent/agent_owner_files.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_usage_report.dart';
 import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/messages/attachments.dart';
@@ -17,6 +18,7 @@ import 'package:test/test.dart';
 
 void main() {
   late _Runs runs;
+  late _Usage usage;
   late AgentEventBus bus;
   late Router router;
   late Directory directory;
@@ -50,11 +52,13 @@ void main() {
       attachments: agentOwnerFileAttachmentPort(attachments),
     );
     runs = _Runs();
+    usage = _Usage();
     revoked = false;
     bus = AgentEventBus(
       runs: runs,
       policies: _Policies(),
       ownerFiles: ownerFiles,
+      usage: usage,
       authenticate: authenticate,
     );
     router = Router();
@@ -137,6 +141,59 @@ void main() {
 
       revoked = true;
       expect((await call('GET', '/api/v1/agent-runs/run-1')).status, 401);
+    },
+  );
+
+  test(
+    'agent usage route is owner-scoped, bounded and rejects malformed input',
+    () async {
+      final pipeline = Pipeline(router: router, authenticate: authenticate);
+      Future<HostResponse> call(
+        String path, {
+        Map<String, String> query = const {},
+        Object? body,
+      }) => pipeline.handle(
+        HostRequest(
+          method: 'GET',
+          path: path,
+          query: query,
+          headers: const {'authorization': 'Bearer good'},
+          body: body,
+        ),
+      );
+
+      final ok = await call(
+        '/api/v1/agent-usage',
+        query: const {'days': '7', 'aiId': 'agent-ai'},
+      );
+      expect(ok.status, 200);
+      // The owner comes from the authenticated principal, never the request.
+      expect(usage.lastCall, ('owner', 'agent-ai', 7));
+
+      final defaulted = await call('/api/v1/agent-usage');
+      expect(defaulted.status, 200);
+      expect(usage.lastCall, ('owner', null, defaultAgentUsageDays));
+
+      for (final query in const <Map<String, String>>[
+        {'days': '0'},
+        {'days': '31'},
+        {'days': 'seven'},
+        {'aiId': 'not a valid id'},
+        {'unknown': '1'},
+      ]) {
+        expect(
+          (await call('/api/v1/agent-usage', query: query)).status,
+          400,
+          reason: 'query $query must be rejected',
+        );
+      }
+      expect(
+        (await call('/api/v1/agent-usage', body: const {'days': 7})).status,
+        400,
+      );
+
+      revoked = true;
+      expect((await call('/api/v1/agent-usage')).status, 401);
     },
   );
 
@@ -395,4 +452,36 @@ final class _Policies implements AgentPolicyStore {
     required int expectedRevision,
     required AgentPolicy policy,
   }) async => throw UnimplementedError();
+}
+
+final class _Usage implements AgentUsageReport {
+  (String, String?, int)? lastCall;
+
+  @override
+  Future<Result<AgentUsageView>> read({
+    required String ownerId,
+    String? aiId,
+    int days = defaultAgentUsageDays,
+  }) async {
+    lastCall = (ownerId, aiId, days);
+    return Ok(
+      AgentUsageView(
+        windowDays: days,
+        offsetMinutes: 0,
+        startDay: '2026-12-10',
+        endDay: '2026-12-11',
+        aiId: aiId,
+        totals: AgentUsageTotals(
+          inputTokens: BigInt.from(3),
+          outputTokens: BigInt.from(2),
+          totalTokens: BigInt.from(5),
+          costMicros: 1500,
+          requests: 1,
+          unknownUsageRequests: 0,
+          unsettledCostRows: 0,
+        ),
+        days: const [],
+      ),
+    );
+  }
 }
