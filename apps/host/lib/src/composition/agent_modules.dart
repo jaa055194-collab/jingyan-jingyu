@@ -15,6 +15,8 @@ import '../agent/agent_model_access.dart';
 import '../agent/agent_model_proxy.dart';
 import '../agent/agent_module.dart';
 import '../agent/agent_policy_store.dart';
+import '../agent/agent_scheduler.dart';
+import '../agent/agent_schedules.dart';
 import '../agent/agent_usage_report.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
@@ -30,6 +32,7 @@ import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
 import 'agent_owner_file_ports.dart';
 import 'agent_read_tools.dart';
+import 'agent_scheduled_delivery_sqlite.dart';
 import 'agent_write_tools.dart';
 import 'composition_inputs.dart';
 
@@ -59,6 +62,8 @@ typedef AgentComposition = ({
   AgentBroker broker,
   AgentPolicyStore policies,
   AgentEventBus events,
+  AgentScheduleStore schedules,
+  AgentScheduler scheduler,
   AgentPlainReplyFallbackSlot fallbackSlot,
 });
 
@@ -110,6 +115,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
     cipher: inputs.storage.cipher,
     clock: inputs.clock,
   );
+  final schedules = SqliteAgentScheduleStore(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    clock: inputs.clock,
+    audit: inputs.storage.auditLog,
+  );
   final memory = MemoryStore(
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -145,6 +156,15 @@ AgentComposition composeAgent(AgentInputs inputs) {
     ownerFiles: ownerFiles,
   );
   final fallbackSlot = AgentPlainReplyFallbackSlot();
+  // P4-t2 answer delivery is a cross-module adapter (agent port ← messages
+  // kernel + social consent grant), so it is composed here and injected as the
+  // broker's narrow `AgentScheduledAnswerDelivery` port. The agent module never
+  // imports the message store or the consent service.
+  final scheduledDelivery = SqliteAgentScheduledDelivery(
+    database: inputs.storage.database,
+    messages: inputs.messages,
+    clock: inputs.clock,
+  );
   final supervisor = AgentCoreSupervisor(
     workspaceRoot: Directory('${inputs.dataDir}/agent-workspaces'),
     resolveModel: access == null
@@ -154,7 +174,14 @@ AgentComposition composeAgent(AgentInputs inputs) {
       inner: inner,
       database: inputs.storage.database,
       clock: inputs.clock,
-      policyStore: policies,
+      // P4: a scheduled run re-reads its policy through a capping decorator, so
+      // the per-schedule token/cost/duration caps hold at every model call.
+      policyStore: launch.scheduled == null
+          ? policies
+          : AgentCappedPolicyStore(
+              inner: policies,
+              caps: launch.scheduled!.caps,
+            ),
       ownerId: launch.ownerId,
       ai: launch.ai,
       runId: launch.id,
@@ -202,6 +229,14 @@ AgentComposition composeAgent(AgentInputs inputs) {
     approvalTtl: const Duration(minutes: 2),
     fallback: fallbackSlot.call,
     publisher: inputs.publisher,
+    schedules: schedules,
+    delivery: scheduledDelivery,
+  );
+  final scheduler = AgentScheduler(
+    schedules: schedules,
+    fire: broker.admitScheduled,
+    clock: inputs.clock,
+    audit: inputs.storage.auditLog,
   );
   final events = AgentEventBus(
     runs: broker,
@@ -212,17 +247,22 @@ AgentComposition composeAgent(AgentInputs inputs) {
       clock: inputs.clock,
     ),
     authenticate: inputs.auth.authenticate,
+    schedules: schedules,
+    clock: inputs.clock,
   );
   final module = AgentModule(
     broker: broker,
     policies: policies,
     events: events,
+    scheduler: scheduler,
   );
   return (
     module: module,
     broker: broker,
     policies: policies,
     events: events,
+    schedules: schedules,
+    scheduler: scheduler,
     fallbackSlot: fallbackSlot,
   );
 }

@@ -97,6 +97,36 @@ WHERE g.owner_account_id=? AND g.conversation_id=? AND g.enabled=1
     );
   }
 
+  /// Resolves the canonical owner↔AI direct conversation from the owner's own
+  /// enabled consent grant for [aiProfileId].
+  ///
+  /// Deliberately a pure resolution: it never creates a conversation and never
+  /// opens consent. A caller that needs the owner's private chat (for example a
+  /// scheduled answer delivery) therefore fails closed instead of inventing one.
+  /// The returned grant has been re-checked by [resolveInTx], so the canonical
+  /// `direct_conversations` pair, the enabled tag, a live AI operator and the
+  /// owner's own human account are all still true at this instant.
+  static Future<OwnerAiDirectGrant?> resolveForAiInTx(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiProfileId,
+  }) async {
+    if (!await _installed(tx)) return null;
+    final rows = await tx.query(
+      'SELECT conversation_id FROM owner_ai_direct_grants '
+      'WHERE owner_account_id=? AND ai_profile_id=? AND enabled=1',
+      [ownerAccountId, aiProfileId],
+    );
+    if (rows.length != 1) return null;
+    final grant = await resolveInTx(
+      tx,
+      ownerAccountId: ownerAccountId,
+      conversationId: rows.single['conversation_id'] as String,
+    );
+    if (grant == null || grant.aiProfileId != aiProfileId) return null;
+    return grant;
+  }
+
   static Future<bool> taggedReadInTx(
     Tx tx,
     Map<String, Object?> tag,

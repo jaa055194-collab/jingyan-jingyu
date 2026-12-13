@@ -126,4 +126,49 @@ CREATE INDEX owner_files_owner_created
  ON owner_files(owner_id, created_at, attachment_id);
 CREATE INDEX owner_files_run ON owner_files(owner_id, run_id);
 '''),
+  Migration(1305, 'unattended scheduled agent runs', '''
+CREATE TABLE agent_schedules (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  ai_id TEXT NOT NULL REFERENCES ai_profile(id),
+  schema_version INTEGER NOT NULL CHECK(schema_version = 1),
+  prompt TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  recurrence TEXT NOT NULL CHECK(recurrence IN ('once','daily','weekly')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  allowed_tool_ids TEXT NOT NULL,
+  budget_caps TEXT NOT NULL,
+  last_run_id TEXT,
+  last_status TEXT,
+  last_fired_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX agent_schedules_owner
+ ON agent_schedules(owner_id, ai_id, created_at);
+CREATE INDEX agent_schedules_due ON agent_schedules(enabled, due_at);
+ALTER TABLE agent_runs ADD COLUMN origin TEXT NOT NULL DEFAULT 'chat';
+ALTER TABLE agent_runs ADD COLUMN schedule_id TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_answer TEXT;
+CREATE INDEX agent_runs_schedule ON agent_runs(schedule_id, created_at);
+'''),
+  // P4-t2: delivering a scheduled answer into the owner's own private chat.
+  // `deliver_to_chat` is the explicit per-schedule toggle and is DEFAULT OFF, so
+  // every existing schedule keeps storing its answer encrypted on the run row
+  // exactly as before. The two delivery columns are the visible outcome of the
+  // delivery attempt: a failed delivery is a stored status, never a silent drop.
+  Migration(1306, 'scheduled answer delivery', '''
+ALTER TABLE agent_schedules ADD COLUMN deliver_to_chat INTEGER NOT NULL DEFAULT 0 CHECK(deliver_to_chat IN (0,1));
+ALTER TABLE agent_schedules ADD COLUMN last_delivery_status TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_delivery_status TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_delivery_error TEXT;
+'''),
+  // P4-t1 fix: a one-off schedule auto-disables once its occurrence is
+  // consumed, which is indistinguishable from the owner switching it off. The
+  // consumed occurrence is recorded durably so a one-off run that had to QUEUE
+  // behind a busy slot still starts when the slot frees, while a run whose
+  // schedule the owner switched off still fails closed.
+  Migration(1307, 'scheduled occurrence consumption', '''
+ALTER TABLE agent_schedules ADD COLUMN consumed_occurrence_at TEXT;
+'''),
 ];

@@ -14,6 +14,8 @@ import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'agent_approval_tier.dart';
 import 'agent_policy_store.dart';
+import 'agent_schedules.dart';
+import 'agent_scheduled_delivery.dart';
 
 enum AgentRunStatus {
   queued('queued'),
@@ -97,6 +99,7 @@ final class AgentRunLaunch {
     required this.policy,
     required this.startedAt,
     required this.hooks,
+    this.scheduled,
   });
 
   final String id;
@@ -109,6 +112,13 @@ final class AgentRunLaunch {
   final AgentPolicy policy;
   final DateTime startedAt;
   final AgentRunHooks hooks;
+
+  /// Non-null only for an unattended scheduled run. It is the structural
+  /// constraint the supervisor registers tools against; null means an ordinary
+  /// owner-AI chat run with the full policy surface.
+  final AgentScheduledRun? scheduled;
+
+  bool get isScheduled => scheduled != null;
 }
 
 final class AgentRunOutcome {
@@ -156,6 +166,8 @@ final class AgentRunView {
     this.finalMessageId,
     this.completedAt,
     this.queuePosition,
+    this.deliveryStatus,
+    this.deliveryErrorCode,
   });
 
   final String id;
@@ -176,6 +188,14 @@ final class AgentRunView {
   /// 1-based position among the durably queued runs; null when not queued.
   final int? queuePosition;
 
+  /// Outcome of the scheduled-answer delivery (`delivered` / `failed`); null
+  /// when delivery never applied: an interactive run, a schedule whose toggle
+  /// is off, or a run that has not completed.
+  final String? deliveryStatus;
+
+  /// Fixed neutral code of a failed delivery; null unless delivery failed.
+  final String? deliveryErrorCode;
+
   Map<String, Object?> toJson() => {
     'runId': id,
     'aiId': aiId,
@@ -189,6 +209,8 @@ final class AgentRunView {
     'finalMessageId': ?finalMessageId,
     'completedAt': ?completedAt?.toUtc().toIso8601String(),
     'queuePosition': ?queuePosition,
+    'deliveryStatus': ?deliveryStatus,
+    'deliveryErrorCode': ?deliveryErrorCode,
   };
 }
 
@@ -262,6 +284,8 @@ final class AgentBroker implements AgentRunControl {
     required MessageStore messages,
     required AgentRunSessionFactory sessionFactory,
     required AgentPlainReplyFallback fallback,
+    AgentScheduleStore? schedules,
+    AgentScheduledAnswerDelivery? delivery,
     this.publisher,
     this.approvalTtl = const Duration(minutes: 2),
   }) : _database = database,
@@ -270,7 +294,9 @@ final class AgentBroker implements AgentRunControl {
        _policyStore = policyStore,
        _messages = messages,
        _sessionFactory = sessionFactory,
-       _fallback = fallback {
+       _fallback = fallback,
+       _schedules = schedules,
+       _delivery = delivery {
     if (approvalTtl <= Duration.zero) {
       throw ArgumentError('Approval TTL must be positive');
     }
@@ -283,10 +309,22 @@ final class AgentBroker implements AgentRunControl {
   final MessageStore _messages;
   final AgentRunSessionFactory _sessionFactory;
   final AgentPlainReplyFallback _fallback;
+
+  /// Durable scheduled-run source. When null, a durable scheduled run that is
+  /// resumed from the queue fails closed instead of re-running with stale
+  /// constraints.
+  final AgentScheduleStore? _schedules;
+
+  /// Delivers a completed scheduled answer into the owner's own private chat
+  /// with the same AI. The host composer injects the SQLite adapter; a harness
+  /// that assembles no delivery port still fails an armed delivery visibly
+  /// instead of dropping the answer.
+  final AgentScheduledAnswerDelivery? _delivery;
   final MessageEventPublisher? publisher;
   final Duration approvalTtl;
   final Random _random = Random.secure();
   final Map<String, _ActiveRun> _active = {};
+  final List<Completer<void>> _idleWaiters = [];
 
   /// Serializes slot admission, queue pumping and crash recovery so the single
   /// slot can never be double-claimed, even when accepted messages interleave.
@@ -368,6 +406,23 @@ final class AgentBroker implements AgentRunControl {
         );
       });
       _notifications.add(id);
+      final scheduleId = row['schedule_id'] as String?;
+      if (scheduleId != null) {
+        final occurrence = _scheduledOccurrence(
+          row['source_message_id'] as String,
+        );
+        await _schedules?.markOutcome(
+          id: scheduleId,
+          runId: id,
+          status: AgentRunStatus.failed.wire,
+        );
+        await _auditSchedule(ownerId, 'agent.schedule.failed', scheduleId, id, {
+          'errorCode': agentHostRestartErrorCode,
+          'toolsExecuted': toolsExecuted,
+          if (occurrence != null)
+            'occurrenceAt': occurrence.toUtc().toIso8601String(),
+        });
+      }
     }
     await _pumpQueueLocked();
   }
@@ -395,6 +450,30 @@ final class AgentBroker implements AgentRunControl {
       active.session?.cancel();
     }
     await _notifications.close();
+  }
+
+  /// Completes once no run occupies the slot and the durable queue is empty.
+  /// Used by the scheduler tests and by graceful shutdown; never on the hot
+  /// path, so an idle broker returns immediately.
+  Future<void> idle() async {
+    while (!_stopped) {
+      final queued = await _database.query(
+        "SELECT COUNT(*) AS n FROM agent_runs WHERE status='queued'",
+      );
+      if (_active.isEmpty && (queued.single['n'] as int) == 0) return;
+      final waiter = Completer<void>();
+      _idleWaiters.add(waiter);
+      await waiter.future.timeout(const Duration(seconds: 30), onTimeout: () {});
+    }
+  }
+
+  void _signalIdle() {
+    if (_active.isNotEmpty || _idleWaiters.isEmpty) return;
+    final waiters = List<Completer<void>>.of(_idleWaiters);
+    _idleWaiters.clear();
+    for (final waiter in waiters) {
+      if (!waiter.isCompleted) waiter.complete();
+    }
   }
 
   Future<bool> handleAccepted(StoredMessage incoming) async {
@@ -599,17 +678,317 @@ INSERT INTO agent_runs(
     isCancellationRequested: () => active.cancelRequested,
   );
 
+  /// Fires one due schedule occurrence through the same admission path as a
+  /// chat run.
+  ///
+  /// The occurrence is identified by [AgentScheduledRun.occurrenceSourceId],
+  /// which is written to the UNIQUE `agent_runs.source_message_id` column: one
+  /// due time can therefore start at most one run, across restarts as well.
+  /// [run] is also the structural constraint the supervisor registers tools
+  /// against, so a scheduled run can only ever expose read-tier tools.
+  Future<AgentScheduledAdmission> admitScheduled(
+    AgentSchedule schedule,
+    AgentScheduledRun run,
+  ) async {
+    if (_stopped) {
+      return const AgentScheduledAdmission(
+        AgentScheduledLaunchState.rejected,
+        errorCode: 'host_stopped',
+      );
+    }
+    await recover();
+    final AiId ai;
+    try {
+      ai = AiId.parse(schedule.aiId);
+    } on FormatException {
+      return _rejectScheduled(schedule, run, 'schedule_invalid');
+    }
+    final policyResult = await _policyStore.read(
+      ownerId: schedule.ownerId,
+      ai: ai,
+    );
+    if (policyResult.isErr ||
+        !policyResult.value.enabled ||
+        policyResult.value.scenarios[AgentScenario.privateChat] != true) {
+      return _rejectScheduled(schedule, run, 'policy_revoked');
+    }
+    final live = policyResult.value;
+    final now = _clock.now().toUtc();
+    final source = _AgentSource(
+      ownerAccountId: schedule.ownerId,
+      aiProfileId: schedule.aiId,
+      aiAccountId: schedule.aiAccountId,
+      conversationId: run.sentinelConversationId,
+      sourceMessageId: run.occurrenceSourceId,
+      text: schedule.prompt,
+    );
+    final id = _id('ar');
+    final (state, active, rejectCode) = await _serialized(
+      () => _admitScheduledLocked(id, run, source, live, now),
+    );
+    if (state == AgentScheduledLaunchState.duplicate) {
+      return const AgentScheduledAdmission.duplicate();
+    }
+    if (state == AgentScheduledLaunchState.rejected) {
+      return _rejectScheduled(schedule, run, rejectCode ?? 'admission_failed');
+    }
+    // The schedule's durable "this is my latest run" pointer is written BEFORE
+    // the run executes, so the terminal status below always lands on it.
+    await _schedules?.declareRun(
+      id: schedule.id,
+      runId: id,
+      status: state == AgentScheduledLaunchState.queued
+          ? AgentRunStatus.queued.wire
+          : AgentRunStatus.running.wire,
+    );
+    await _auditSchedule(
+      schedule.ownerId,
+      'agent.schedule.fired',
+      schedule.id,
+      id,
+      {
+        'occurrenceAt': run.occurrenceAt.toUtc().toIso8601String(),
+        'state': state.name,
+        'allowedTools': run.allowedToolIds.length,
+      },
+    );
+    if (active == null) {
+      return AgentScheduledAdmission(
+        AgentScheduledLaunchState.queued,
+        runId: id,
+      );
+    }
+    await _runActive(active);
+    return AgentScheduledAdmission(
+      AgentScheduledLaunchState.started,
+      runId: id,
+    );
+  }
+
+  /// Slot admission for a scheduled occurrence under the scheduling lock,
+  /// mirroring [_admitRun]: start, queue durably, or report the duplicate.
+  Future<(AgentScheduledLaunchState, _ActiveRun?, String?)> _admitScheduledLocked(
+    String id,
+    AgentScheduledRun run,
+    _AgentSource source,
+    AgentPolicy live,
+    DateTime now,
+  ) async {
+    if (_stopped) {
+      return (AgentScheduledLaunchState.rejected, null, 'host_stopped');
+    }
+    final policy = live.copyWith(budgets: run.caps.clampBudgets(live.budgets));
+    // Structural read-tier gate: [run] already intersected the stored allowlist
+    // with the read tier, so an empty set means this schedule may use no tool
+    // at all. It fails visibly instead of paying for a model call that can only
+    // refuse. (A schedule whose families are merely disarmed by the live policy
+    // is caught by the supervisor, which knows the capability mapping.)
+    if (run.allowedToolIds.isEmpty) {
+      return (
+        AgentScheduledLaunchState.rejected,
+        null,
+        'scheduled_no_read_tools',
+      );
+    }
+    final queuedRows = await _database.query(
+      "SELECT COUNT(*) AS n FROM agent_runs WHERE status='queued'",
+    );
+    final queuedCount = queuedRows.single['n'] as int;
+    if (queuedCount >= agentMaxQueuedRuns) {
+      return (AgentScheduledLaunchState.rejected, null, agentQueueFullErrorCode);
+    }
+    final busy = _active.isNotEmpty || queuedCount > 0;
+    final active = _ActiveRun(id, null, source, policy, now, scheduled: run);
+    try {
+      await _database.transaction((tx) async {
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
+        );
+        await tx.execute(
+          '''
+INSERT INTO agent_runs(
+ id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
+ policy_revision,tools_executed,created_at,updated_at,queue_seq,origin,schedule_id
+) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,'scheduled',?)
+''',
+          [
+            id,
+            source.ownerAccountId,
+            source.aiProfileId,
+            source.aiAccountId,
+            source.conversationId,
+            source.sourceMessageId,
+            busy ? 'queued' : 'running',
+            policy.revision,
+            now.toIso8601String(),
+            now.toIso8601String(),
+            seqRows.single['next'] as int,
+            run.scheduleId,
+          ],
+        );
+        await _insertEvent(
+          tx,
+          id,
+          1,
+          busy ? 'run_queued' : 'run_started',
+          {
+            'aiId': source.aiProfileId,
+            'scheduleId': run.scheduleId,
+            'origin': 'scheduled',
+            'policyRevision': policy.revision,
+            'tools': run.allowedToolIds.toList()..sort(),
+          },
+          now,
+        );
+        await SqliteAuditLog.recordInTransaction(
+          tx,
+          AuditEntry(
+            at: now,
+            actorId: source.ownerAccountId,
+            action: busy ? 'agent.run.queued' : 'agent.run.started',
+            targetKind: 'agent_run',
+            targetId: id,
+            meta: {
+              'policyRevision': policy.revision,
+              'scheduleId': run.scheduleId,
+              'origin': 'scheduled',
+            },
+          ),
+        );
+      });
+    } catch (_) {
+      final existing = await _database.query(
+        'SELECT id FROM agent_runs WHERE source_message_id=?',
+        [source.sourceMessageId],
+      );
+      if (existing.isNotEmpty) {
+        return (AgentScheduledLaunchState.duplicate, null, null);
+      }
+      return (AgentScheduledLaunchState.rejected, null, 'admission_failed');
+    }
+    _notifications.add(id);
+    if (busy) return (AgentScheduledLaunchState.queued, null, null);
+    _active[id] = active;
+    active.hooks = _hooks(active);
+    return (AgentScheduledLaunchState.started, active, null);
+  }
+
+  /// A refused occurrence is never a silent drop: a failed run row (which is
+  /// also the idempotency claim), a `run_failed` event and two audit rows make
+  /// it visible, and the schedule's `last_status` follows.
+  Future<AgentScheduledAdmission> _rejectScheduled(
+    AgentSchedule schedule,
+    AgentScheduledRun run,
+    String rawCode,
+  ) async {
+    final code = RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(rawCode)
+        ? rawCode
+        : 'admission_failed';
+    final now = _clock.now().toUtc();
+    final id = _id('ar');
+    var claimed = false;
+    try {
+      await _database.transaction((tx) async {
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
+        );
+        await tx.execute(
+          '''
+INSERT INTO agent_runs(
+ id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
+ policy_revision,tools_executed,error_code,created_at,updated_at,completed_at,
+ queue_seq,origin,schedule_id
+) VALUES(?,?,?,?,?,?,'failed',?,0,?,?,?,?,?,'scheduled',?)
+''',
+          [
+            id,
+            schedule.ownerId,
+            schedule.aiId,
+            schedule.aiAccountId,
+            run.sentinelConversationId,
+            run.occurrenceSourceId,
+            0,
+            code,
+            now.toIso8601String(),
+            now.toIso8601String(),
+            now.toIso8601String(),
+            seqRows.single['next'] as int,
+            run.scheduleId,
+          ],
+        );
+        await _insertEvent(tx, id, 1, 'run_failed', {
+          'errorCode': code,
+          'toolsExecuted': 0,
+          'fallback': false,
+          'scheduleId': run.scheduleId,
+        }, now);
+        await SqliteAuditLog.recordInTransaction(
+          tx,
+          AuditEntry(
+            at: now,
+            actorId: schedule.ownerId,
+            action: 'agent.run.failed',
+            targetKind: 'agent_run',
+            targetId: id,
+            meta: {
+              'errorCode': code,
+              'toolsExecuted': 0,
+              'scheduleId': run.scheduleId,
+            },
+          ),
+        );
+      });
+      claimed = true;
+    } catch (_) {
+      final existing = await _database.query(
+        'SELECT id FROM agent_runs WHERE source_message_id=?',
+        [run.occurrenceSourceId],
+      );
+      if (existing.isNotEmpty) {
+        return const AgentScheduledAdmission.duplicate();
+      }
+    }
+    if (!claimed) {
+      return AgentScheduledAdmission(
+        AgentScheduledLaunchState.rejected,
+        errorCode: code,
+      );
+    }
+    await _schedules?.declareRun(
+      id: schedule.id,
+      runId: id,
+      status: AgentRunStatus.failed.wire,
+    );
+    await _auditSchedule(
+      schedule.ownerId,
+      'agent.schedule.failed',
+      schedule.id,
+      id,
+      {
+        'errorCode': code,
+        'occurrenceAt': run.occurrenceAt.toUtc().toIso8601String(),
+      },
+    );
+    _notifications.add(id);
+    return AgentScheduledAdmission(
+      AgentScheduledLaunchState.rejected,
+      runId: id,
+      errorCode: code,
+    );
+  }
+
   AgentRunLaunch _launchFor(_ActiveRun active) => AgentRunLaunch(
     id: active.id,
     ownerId: active.source.ownerAccountId,
     ai: AiId.parse(active.source.aiProfileId),
     aiAccountId: active.source.aiAccountId,
     conversationId: active.source.conversationId,
-    sourceMessageId: active.incoming.messageId,
+    sourceMessageId: active.source.sourceMessageId,
     text: active.source.text,
     policy: active.policy,
     startedAt: active.startedAt,
     hooks: active.hooks,
+    scheduled: active.scheduled,
   );
 
   /// Runs one admitted session to completion and ALWAYS releases the slot, so a
@@ -631,6 +1010,7 @@ INSERT INTO agent_runs(
       }
       _active.remove(active.id);
       await _pumpQueue();
+      _signalIdle();
     }
   }
 
@@ -672,6 +1052,19 @@ INSERT INTO agent_runs(
     final conversationId = row['conversation_id'] as String;
     final sourceMessageId = row['source_message_id'] as String;
     final now = _clock.now().toUtc();
+    if (row['origin'] == 'scheduled') {
+      await _startQueuedScheduled(
+        id: id,
+        ownerId: ownerId,
+        aiId: aiId,
+        aiAccountId: aiAccountId,
+        conversationId: conversationId,
+        sourceMessageId: sourceMessageId,
+        scheduleId: row['schedule_id'] as String?,
+        now: now,
+      );
+      return;
+    }
     final messageResult = await _messages.read(
       conversationId: conversationId,
       messageId: sourceMessageId,
@@ -680,6 +1073,7 @@ INSERT INTO agent_runs(
       await _failQueued(id, ownerId, 'source_unavailable', now);
       return;
     }
+
     final message = messageResult.value;
     final body = message.body;
     if (message.kind != MessageKind.text ||
@@ -704,6 +1098,7 @@ INSERT INTO agent_runs(
       aiProfileId: aiId,
       aiAccountId: aiAccountId,
       conversationId: conversationId,
+      sourceMessageId: sourceMessageId,
       text: body['text'] as String,
     );
     final active = _ActiveRun(id, message, source, policyResult.value, now);
@@ -754,17 +1149,200 @@ INSERT INTO agent_runs(
     unawaited(_runActive(active));
   }
 
+  /// Resumes one durably queued scheduled occurrence. The prompt, the
+  /// read-tier constraints and the delivery toggle are re-read from the
+  /// schedule, so it runs with what the owner has armed now, never with stale
+  /// permissions.
+  ///
+  /// An EXHAUSTED one-off is the one exception: it auto-disables itself when
+  /// its occurrence is consumed ([AgentSchedule.consumed]), and its queued run
+  /// must still start — otherwise queueing a one-off behind a busy slot would
+  /// silently lose it. Only the owner switching an armed schedule off fails
+  /// closed. Every failure path records the schedule outcome and one
+  /// `agent.schedule.failed` audit row, never only a run-level failure.
+  Future<void> _startQueuedScheduled({
+    required String id,
+    required String ownerId,
+    required String aiId,
+    required String aiAccountId,
+    required String conversationId,
+    required String sourceMessageId,
+    required String? scheduleId,
+    required DateTime now,
+  }) async {
+    final store = _schedules;
+    final occurrence = _scheduledOccurrence(sourceMessageId);
+    if (store == null || scheduleId == null || occurrence == null) {
+      await _failQueued(
+        id,
+        ownerId,
+        'schedule_unavailable',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    final AgentSchedule schedule;
+    try {
+      final read = await store.read(ownerId: ownerId, id: scheduleId);
+      if (read.isErr) {
+        await _failQueued(
+          id,
+          ownerId,
+          'schedule_unavailable',
+          now,
+          scheduleId: scheduleId,
+        );
+        return;
+      }
+      schedule = read.value;
+    } catch (_) {
+      await _failQueued(
+        id,
+        ownerId,
+        'schedule_unavailable',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    if (!schedule.enabled && !schedule.consumed(occurrence)) {
+      await _failQueued(
+        id,
+        ownerId,
+        'schedule_disabled',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    final AiId ai;
+    try {
+      ai = AiId.parse(aiId);
+    } on FormatException {
+      await _failQueued(
+        id,
+        ownerId,
+        'schedule_unavailable',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    final policyResult = await _policyStore.read(ownerId: ownerId, ai: ai);
+    if (policyResult.isErr ||
+        !policyResult.value.enabled ||
+        policyResult.value.scenarios[AgentScenario.privateChat] != true) {
+      await _failQueued(
+        id,
+        ownerId,
+        'policy_revoked',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    final run = schedule.runFor(occurrence);
+    if (run.allowedToolIds.isEmpty) {
+      await _failQueued(
+        id,
+        ownerId,
+        'scheduled_no_read_tools',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    final live = policyResult.value;
+    final source = _AgentSource(
+      ownerAccountId: ownerId,
+      aiProfileId: aiId,
+      aiAccountId: aiAccountId,
+      conversationId: conversationId,
+      sourceMessageId: sourceMessageId,
+      text: schedule.prompt,
+    );
+    final active = _ActiveRun(
+      id,
+      null,
+      source,
+      live.copyWith(budgets: run.caps.clampBudgets(live.budgets)),
+      now,
+      scheduled: run,
+    );
+    try {
+      await _database.transaction((tx) async {
+        final updated = await tx.execute(
+          "UPDATE agent_runs SET status='running',updated_at=?,error_code=NULL "
+          "WHERE id=? AND status='queued'",
+          [now.toIso8601String(), id],
+        );
+        if (updated != 1) throw StateError('Queued run already claimed');
+        final seqRows = await tx.query(
+          'SELECT COALESCE(MAX(seq),0)+1 AS next FROM agent_run_events WHERE run_id=?',
+          [id],
+        );
+        await _insertEvent(
+          tx,
+          id,
+          seqRows.single['next'] as int,
+          'run_started',
+          {
+            'aiId': aiId,
+            'scheduleId': schedule.id,
+            'origin': 'scheduled',
+            'policyRevision': active.policy.revision,
+            'tools': run.allowedToolIds.toList()..sort(),
+          },
+          now,
+        );
+        await SqliteAuditLog.recordInTransaction(
+          tx,
+          AuditEntry(
+            at: now,
+            actorId: ownerId,
+            action: 'agent.run.started',
+            targetKind: 'agent_run',
+            targetId: id,
+            meta: {
+              'policyRevision': active.policy.revision,
+              'scheduleId': schedule.id,
+              'origin': 'scheduled',
+            },
+          ),
+        );
+      });
+    } catch (_) {
+      // Claimed or cancelled concurrently: nothing to run.
+      return;
+    }
+    _active[id] = active;
+    active.hooks = _hooks(active);
+    _notifications.add(id);
+    unawaited(_runActive(active));
+  }
+
+  /// Fails a queued run closed and leaves the queue.
+  ///
+  /// A scheduled queue failure is also a SCHEDULE failure, so it is recorded on
+  /// both surfaces in the same transaction: the schedule's `last_status` stops
+  /// being `queued` (it becomes `failed`, guarded on the run this schedule
+  /// started) and one `agent.schedule.failed` audit row is written. A run-level
+  /// failure alone would leave the owner looking at a schedule that appears to
+  /// still be waiting.
   Future<void> _failQueued(
     String id,
     String ownerId,
     String code,
-    DateTime now,
-  ) async {
+    DateTime now, {
+    String? scheduleId,
+  }) async {
+    final at = now.toIso8601String();
     await _database.transaction((tx) async {
       final updated = await tx.execute(
         "UPDATE agent_runs SET status='failed',error_code=?,completed_at=?,"
         "updated_at=? WHERE id=? AND status='queued'",
-        [code, now.toIso8601String(), now.toIso8601String(), id],
+        [code, at, at, id],
       );
       if (updated != 1) return;
       final seqRows = await tx.query(
@@ -784,7 +1362,28 @@ INSERT INTO agent_runs(
           action: 'agent.run.failed',
           targetKind: 'agent_run',
           targetId: id,
-          meta: {'errorCode': code, 'toolsExecuted': 0},
+          meta: {'errorCode': code, 'toolsExecuted': 0, 'scheduleId': ?scheduleId},
+        ),
+      );
+      if (scheduleId == null) return;
+      // Guarded on `last_run_id`: a newer occurrence already owning the
+      // schedule row must never be relabelled by this stale run. The audit row
+      // is written either way, because this run's failure is a fact.
+      await tx.execute(
+        "UPDATE agent_schedules SET last_status='failed',updated_at=? "
+        'WHERE id=? AND last_run_id=?',
+        [at, scheduleId, id],
+      );
+      await SqliteAuditLog.recordInTransaction(
+        tx,
+        AuditEntry(
+          at: now,
+          actorId: ownerId,
+          action: 'agent.schedule.failed',
+          targetKind: 'agent_schedule',
+          targetId: scheduleId,
+          // Body-free: a neutral code, an id and a status, nothing else.
+          meta: {'runId': id, 'errorCode': code, 'status': 'failed'},
         ),
       );
     });
@@ -816,6 +1415,51 @@ INSERT INTO agent_runs(
     }
     if (answer == null || answer.trim().isEmpty) {
       await _fail(active, 'empty_answer');
+      return;
+    }
+    if (active.scheduled != null) {
+      // A scheduled run has no conversation write surface of its own: its
+      // answer is kept encrypted on the run row. When (and only when) the
+      // owner armed the schedule's delivery toggle, the same bounded answer is
+      // also appended into the owner's own private direct conversation with
+      // this AI — never a group, never another account, never externally.
+      final scheduled = active.scheduled!;
+      final bounded = _boundedAnswer(answer);
+      await _database.execute(
+        "UPDATE agent_runs SET scheduled_answer=? WHERE id=?",
+        [
+          _cipher.encrypt(
+            bounded,
+            aad: 'agent_run_answer:${active.id}',
+          ),
+          active.id,
+        ],
+      );
+      final delivery = scheduled.deliverToChat
+          ? await _deliverScheduledAnswer(active, bounded)
+          : null;
+      await _terminal(active, AgentRunStatus.completed);
+      await _audit(active.source.ownerAccountId, 'agent.run.completed', active.id, {
+        'toolsExecuted': active.toolsExecuted,
+        'scheduleId': scheduled.scheduleId,
+        'answerChars': answer.runes.length,
+        'deliveryStatus': ?delivery?.status,
+      });
+      final delivered = delivery?.messagePayload;
+      if (delivered != null) {
+        // The canonical row reaches the owner's live clients exactly like a
+        // normal reply; a publisher failure never changes the stored message.
+        try {
+          publisher?.publishMessageEvent(delivered);
+        } catch (_) {}
+      }
+      await _emit(active, 'run_completed', {
+        'toolsExecuted': active.toolsExecuted,
+        'answerChars': answer.runes.length,
+        'scheduleId': scheduled.scheduleId,
+        'deliveryStatus': ?delivery?.status,
+        'finalMessageId': ?delivery?.messageId,
+      });
       return;
     }
     final appended = await _messages.append(
@@ -858,6 +1502,64 @@ WHERE id=?
     });
   }
 
+  /// Delivers one completed scheduled answer into the owner's own private chat
+  /// with the same AI. Never throws: the delivery implementation records the
+  /// run/schedule delivery status and one audit row, and a host without a
+  /// delivery port records the same failure surfaces here.
+  Future<AgentDeliveryReport> _deliverScheduledAnswer(
+    _ActiveRun active,
+    String answer,
+  ) async {
+    final scheduled = active.scheduled!;
+    final delivery = _delivery;
+    if (delivery == null) {
+      await _recordDeliveryFailure(active, 'delivery_unavailable');
+      return const AgentDeliveryReport.failed('delivery_unavailable');
+    }
+    try {
+      return await delivery.deliver(
+        runId: active.id,
+        scheduleId: scheduled.scheduleId,
+        ownerId: active.source.ownerAccountId,
+        aiProfileId: active.source.aiProfileId,
+        aiAccountId: active.source.aiAccountId,
+        answer: answer,
+      );
+    } catch (_) {
+      await _recordDeliveryFailure(active, 'delivery_internal');
+      return const AgentDeliveryReport.failed('delivery_internal');
+    }
+  }
+
+  /// Fallback failure recording for a host assembled without a delivery port.
+  /// The P4-t1 surfaces are reused: the run row, the schedule row and one
+  /// body-free audit row.
+  Future<void> _recordDeliveryFailure(_ActiveRun active, String code) async {
+    final scheduled = active.scheduled!;
+    final now = _clock.now().toUtc().toIso8601String();
+    try {
+      await _database.execute(
+        'UPDATE agent_runs SET scheduled_delivery_status=?,'
+        'scheduled_delivery_error=?,updated_at=? WHERE id=?',
+        [agentDeliveryFailed, code, now, active.id],
+      );
+      await _schedules?.markDelivery(
+        id: scheduled.scheduleId,
+        runId: active.id,
+        status: agentDeliveryFailed,
+      );
+      await _auditSchedule(
+        active.source.ownerAccountId,
+        'agent.schedule.delivery_failed',
+        scheduled.scheduleId,
+        active.id,
+        {'status': agentDeliveryFailed, 'errorCode': code},
+      );
+    } catch (_) {
+      // Storage unavailable: the answer is still on the run row.
+    }
+  }
+
   Future<void> _fail(_ActiveRun active, String rawCode) async {
     if (active.terminal) return;
     final code = RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(rawCode)
@@ -873,9 +1575,11 @@ WHERE id=?
       'errorCode': code,
       'toolsExecuted': active.toolsExecuted,
     });
-    if (active.toolsExecuted == 0 && !active.messageAppended) {
+    if (active.toolsExecuted == 0 &&
+        !active.messageAppended &&
+        active.incoming != null) {
       try {
-        await _fallback(active.incoming, 'Agent 运行失败，已改用普通回复；本次未执行任何工具。');
+        await _fallback(active.incoming!, 'Agent 运行失败，已改用普通回复；本次未执行任何工具。');
       } catch (_) {
         // The original accepted message remains durable; no unsafe retry.
       }
@@ -893,6 +1597,26 @@ WHERE id=?
       'UPDATE agent_runs SET status=?,error_code=?,updated_at=?,completed_at=? WHERE id=?',
       [status.wire, errorCode, now, now, active.id],
     );
+    final scheduled = active.scheduled;
+    if (scheduled == null) return;
+    // The schedule row is the durable, owner-visible outcome: last_status is
+    // the terminal run status, and every terminal path leaves an audit row.
+    await _schedules?.markOutcome(
+      id: scheduled.scheduleId,
+      runId: active.id,
+      status: status.wire,
+    );
+    await _auditSchedule(
+      active.source.ownerAccountId,
+      'agent.schedule.${status.wire}',
+      scheduled.scheduleId,
+      active.id,
+      {
+        'errorCode': ?errorCode,
+        'toolsExecuted': active.toolsExecuted,
+        'occurrenceAt': scheduled.occurrenceAt.toUtc().toIso8601String(),
+      },
+    );
   }
 
   Future<AgentPolicy?> _freshPolicy(_ActiveRun active) async {
@@ -906,7 +1630,14 @@ WHERE id=?
           result.value.scenarios[AgentScenario.privateChat] != true) {
         return null;
       }
-      return result.value;
+      final live = result.value;
+      final scheduled = active.scheduled;
+      if (scheduled == null) return live;
+      // Rewriting the budgets here is what makes the per-run caps hold at every
+      // later policy re-read inside the harness, not only at admission.
+      return live.copyWith(
+        budgets: scheduled.caps.clampBudgets(live.budgets),
+      );
     } catch (_) {
       return null;
     }
@@ -916,6 +1647,9 @@ WHERE id=?
     _ActiveRun active,
     AgentApprovalPrompt prompt,
   ) async {
+    // Unattended: no human can answer, so a scheduled run may never park a
+    // pending approval. Deny before the row is written.
+    if (active.scheduled != null) return AgentApprovalDecision.deny;
     if (active.cancelRequested || await _freshPolicy(active) == null) {
       return AgentApprovalDecision.deny;
     }
@@ -1265,6 +1999,8 @@ WHERE id=? AND run_id=? AND status='pending'
             ? null
             : DateTime.parse(row['completed_at'] as String),
         queuePosition: queuePosition,
+        deliveryStatus: row['scheduled_delivery_status'] as String?,
+        deliveryErrorCode: row['scheduled_delivery_error'] as String?,
       );
 
   @override
@@ -1411,6 +2147,26 @@ WHERE id=? AND run_id=? AND status='pending'
     ),
   );
 
+  /// Schedule-scoped audit row: the durable, owner-visible outcome of a
+  /// scheduled occurrence, keyed by the schedule and carrying the run id.
+  /// Body-free by construction: callers pass counts and ids only.
+  Future<void> _auditSchedule(
+    String actor,
+    String action,
+    String scheduleId,
+    String runId,
+    Map<String, Object?> meta,
+  ) => SqliteAuditLog(_database).record(
+    AuditEntry(
+      at: _clock.now(),
+      actorId: actor,
+      action: action,
+      targetKind: 'agent_schedule',
+      targetId: scheduleId,
+      meta: {'runId': runId, ...meta},
+    ),
+  );
+
   Future<_AgentSource?> _loadSource(StoredMessage incoming) =>
       _database.transaction((tx) async {
         final grant = await OwnerAiDirectConsent.resolveInTx(
@@ -1460,6 +2216,7 @@ WHERE m.message_id=? AND m.conversation_id=? AND m.sender_id=? AND m.seq=?
           aiProfileId: grant.aiProfileId,
           aiAccountId: grant.aiAccountId,
           conversationId: grant.conversationId,
+          sourceMessageId: incoming.messageId,
           text: body['text'] as String,
         );
       });
@@ -1473,22 +2230,37 @@ final class _AgentSource {
     required this.aiProfileId,
     required this.aiAccountId,
     required this.conversationId,
+    required this.sourceMessageId,
     required this.text,
   });
   final String ownerAccountId;
   final String aiProfileId;
   final String aiAccountId;
   final String conversationId;
+  final String sourceMessageId;
   final String text;
 }
 
 final class _ActiveRun {
-  _ActiveRun(this.id, this.incoming, this.source, this.policy, this.startedAt);
+  _ActiveRun(
+    this.id,
+    this.incoming,
+    this.source,
+    this.policy,
+    this.startedAt, {
+    this.scheduled,
+  });
   final String id;
-  final StoredMessage incoming;
+
+  /// Null for a scheduled run: it has no triggering message and therefore no
+  /// plain-reply fallback.
+  final StoredMessage? incoming;
   final _AgentSource source;
   final AgentPolicy policy;
   final DateTime startedAt;
+
+  /// Non-null only for an unattended scheduled run.
+  final AgentScheduledRun? scheduled;
   late AgentRunHooks hooks;
   AgentRunSession? session;
   final Map<String, _PendingApproval> approvals = {};
@@ -1509,6 +2281,24 @@ final class _PendingApproval {
 String _bounded(String value) {
   final runes = value.runes.toList();
   return String.fromCharCodes(runes.take(2048));
+}
+
+/// Rune cap of the answer a scheduled run stores encrypted on its run row. The
+/// answer is never delivered to a conversation (a scheduled run is read-only),
+/// so this is a bounded record, not a message body.
+const int _scheduledAnswerCap = 8192;
+
+String _boundedAnswer(String value) =>
+    String.fromCharCodes(value.runes.take(_scheduledAnswerCap));
+
+/// Recovers the due occurrence of a queued scheduled run from its synthetic
+/// `source_message_id` (`scheduled:<scheduleId>:<occurrenceMs>`).
+DateTime? _scheduledOccurrence(String sourceMessageId) {
+  final parts = sourceMessageId.split(':');
+  if (parts.length != 3 || parts.first != 'scheduled') return null;
+  final millis = int.tryParse(parts[2]);
+  if (millis == null) return null;
+  return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
 }
 
 /// Rune cap of the owner-facing write preview. Mirrors
