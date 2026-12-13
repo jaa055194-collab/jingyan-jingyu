@@ -9,6 +9,7 @@ import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
+import '../ai/companion/owner_about_me_context.dart';
 import '../ai/persona/skipped_messages.dart';
 import '../ai/prediction/reply_decision.dart';
 import '../ai/prediction/reply_merge.dart';
@@ -45,6 +46,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.memoryNotes,
     this.autoMemory,
     this.semanticMemory,
+    this.aboutMeContext,
     this.liveness,
     this.attempts = const OwnerReplyAttempts(),
     this.replyDecision,
@@ -77,6 +79,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Optional default-off Kurolace ranking of the already-authorized auto-memory
   /// candidates. A null result leaves the exact latest-first entries unchanged.
   final OwnerSemanticMemory? semanticMemory;
+
+  /// Optional per-AI "use my saved about-me summary in this AI's replies"
+  /// switch. Default on; null keeps the ordinary reply path unchanged.
+  final OwnerAboutMeContext? aboutMeContext;
 
   /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the 1-4s
   /// pacing delay and a single-turn domain card. Null keeps the ordinary reply
@@ -306,6 +312,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       OwnerMemoryNoteUse? memoryUse;
       OwnerAutoMemoryUse? autoMemoryUse;
       SemanticMemoryUse? semanticUse;
+      OwnerAboutMeContextUse? aboutMeUse;
       String output;
       if (useS1) {
         // Admission owns the real B1 hard-stop check. Never invent token usage.
@@ -352,7 +359,22 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           final auto = autoMemory == null
               ? null
               : await autoMemory!.forSourceInTx(tx, grant, incoming.messageId);
-          return _PreparedPreference(use, memory, auto);
+          // The saved about-me summary is owner-authored profile text, not a
+          // source-message quote: it needs no source stamp, but the per-AI
+          // switch and the live recipient are captured here and re-checked
+          // before the model call and again inside the publish transaction.
+          final aboutMeRead = aboutMeContext == null
+              ? null
+              : await aboutMeContext!.forTurnInTx(
+                  tx,
+                  owner: grant.ownerAccountId,
+                  aiId: grant.aiProfileId,
+                  aiAccountId: grant.aiAccountId,
+                );
+          final aboutMe = aboutMeRead == null || aboutMeRead.isErr
+              ? null
+              : aboutMeRead.value;
+          return _PreparedPreference(use, memory, auto, aboutMe);
         });
         if (prepared == null) {
           endPreview(errorCode: FailureCode.conflict.name);
@@ -366,6 +388,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         final use = prepared.preferences;
         final notes = prepared.memory;
         final auto = prepared.autoMemory;
+        final aboutMe = prepared.aboutMe;
+        aboutMeUse = aboutMe;
         preferenceUse = use;
         memoryUse = notes;
         autoMemoryUse = auto;
@@ -378,7 +402,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               );
         final semantic = semanticUse;
         final semanticService = semanticMemory;
-        final needsAdmission = use != null || notes != null || auto != null;
+        final needsAdmission =
+            use != null || notes != null || auto != null || aboutMeUse != null;
         Future<bool> admission(
           Tx tx, {
           required AiId ai,
@@ -394,6 +419,14 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                 notes.matchesRecipient(providerId, model, baseUrl)) &&
             (auto == null ||
                 auto.matchesRecipient(providerId, model, baseUrl)) &&
+            (aboutMeUse == null ||
+                (aboutMeUse.matchesRecipient(providerId, model, baseUrl) &&
+                    await aboutMeContext!.isFreshInTx(
+                      tx,
+                      owner: grant.ownerAccountId,
+                      aiId: grant.aiProfileId,
+                      use: aboutMeUse,
+                    ))) &&
             await _fresh(tx, incoming, grant, text, binding) &&
             (use == null ||
                 await preferences!.isFreshInTx(
@@ -503,6 +536,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               preferenceChoices: use?.choices,
               memoryNotes: notes?.notes,
               autoMemoryEntries: semantic?.entries ?? auto?.entries,
+              aboutMeSummary: aboutMeUse?.summary,
               predictionSlip: slip,
               includeStoredPersona: includePersona,
               dispatchAdmission: needsAdmission ? admission : null,
@@ -521,6 +555,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             preferenceChoices: use?.choices,
             memoryNotes: notes?.notes,
             autoMemoryEntries: semantic?.entries ?? auto?.entries,
+            aboutMeSummary: aboutMeUse?.summary,
             predictionSlip: slip,
             includeStoredPersona: includePersona,
             dispatchAdmission: needsAdmission ? admission : null,
@@ -595,6 +630,13 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   grant.ownerAccountId,
                   grant.aiProfileId,
                   semanticUse,
+                )) ||
+            (aboutMeUse != null &&
+                !await aboutMeContext!.isFreshInTx(
+                  tx,
+                  owner: grant.ownerAccountId,
+                  aiId: grant.aiProfileId,
+                  use: aboutMeUse,
                 ))) {
           await _finish(
             tx,
@@ -900,8 +942,14 @@ final class _MergedInput {
 }
 
 final class _PreparedPreference {
-  const _PreparedPreference(this.preferences, this.memory, this.autoMemory);
+  const _PreparedPreference(
+    this.preferences,
+    this.memory,
+    this.autoMemory,
+    this.aboutMe,
+  );
   final OwnerReplyPreferenceUse? preferences;
   final OwnerMemoryNoteUse? memory;
   final OwnerAutoMemoryUse? autoMemory;
+  final OwnerAboutMeContextUse? aboutMe;
 }

@@ -436,6 +436,16 @@ void main() {
     await pump(tester, AboutMeScreen(api: api, aiAccountId: 'ai-1'));
     expect(find.byKey(const Key('about-me-failed')), findsOneWidget);
     expect(find.byKey(const Key('about-me-retry')), findsOneWidget);
-    expect(connection.requests.length, 1);
+    expect(
+      connection.requests
+          .where((entry) => entry.$2.endsWith('/about-me'))
+          .length,
+      1,
+    );
+    expect(
+      connection.requests.length,
+      2,
+      reason: 'one profile read and one about-me-context read, no auto-retry',
+    );
   });
 }

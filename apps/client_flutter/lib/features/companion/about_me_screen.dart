@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
@@ -31,6 +33,9 @@ class AboutMeScreen extends StatefulWidget {
 
 class _AboutMeScreenState extends State<AboutMeScreen> {
   AboutMeSnapshot? _snapshot;
+  AboutMeContextSettings? _context;
+  bool _contextBusy = false;
+  bool _contextFailed = false;
   bool _loading = false;
   bool _failed = false;
   bool _fromCache = false;
@@ -77,6 +82,9 @@ class _AboutMeScreenState extends State<AboutMeScreen> {
     setState(() {
       _sessionInvalid = true;
       _snapshot = null;
+      _context = null;
+      _contextBusy = false;
+      _contextFailed = false;
       _loading = false;
       _failed = false;
       _notice = null;
@@ -94,6 +102,7 @@ class _AboutMeScreenState extends State<AboutMeScreen> {
         !_sessionMatches) {
       return;
     }
+    unawaited(_loadContext());
     setState(() {
       _loading = true;
       _failed = false;
@@ -114,6 +123,89 @@ class _AboutMeScreenState extends State<AboutMeScreen> {
         _loading = false;
         _failed = true;
       });
+    }
+  }
+
+  Future<void> _loadContext() async {
+    final api = widget.api;
+    final aiId = widget.aiAccountId;
+    if (api == null || aiId == null || !mounted || !_sessionMatches) return;
+    try {
+      final settings = await api.aboutMeContext(aiId);
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _context = settings;
+        _contextFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _context = null;
+        _contextFailed = true;
+      });
+    }
+  }
+
+  Future<void> _toggleContext(bool enabled) async {
+    final api = widget.api;
+    final aiId = widget.aiAccountId;
+    final current = _context;
+    if (api == null ||
+        aiId == null ||
+        current == null ||
+        _contextBusy ||
+        _fromCache ||
+        !_sessionMatches) {
+      return;
+    }
+    if (enabled && !current.enabled) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          key: const Key('about-me-context-disclosure'),
+          title: const Text('在对话中使用关于我？'),
+          content: const Text(
+            '开启后，你保存的关于我会用于这个 AI 的对话。\n\n'
+            '只会注入 ≤120 字摘要；关闭后这个 AI 的对话不再使用关于我。',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('about-me-context-cancel'),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('about-me-context-confirm'),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('确认开启'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted || !_sessionMatches) return;
+    }
+    setState(() => _contextBusy = true);
+    try {
+      final saved = await api.setAboutMeContext(
+        aiId,
+        expectedRevision: current.revision,
+        enabled: enabled,
+      );
+      if (!mounted || !_sessionMatches) return;
+      setState(() {
+        _context = saved;
+        _contextFailed = false;
+        _notice = enabled
+            ? '已开启：这个 AI 的对话会使用关于我。'
+            : '已关闭：这个 AI 的对话不再使用关于我。';
+      });
+    } catch (_) {
+      if (!mounted || !_sessionMatches) return;
+      setState(
+        () => _notice = '开关保存失败或结果未知，请刷新后重试；不会自动重试。',
+      );
+    } finally {
+      if (mounted) setState(() => _contextBusy = false);
     }
   }
 
@@ -293,6 +385,53 @@ class _AboutMeScreenState extends State<AboutMeScreen> {
               '${snapshot.updatedAt == null ? '' : ' · 更新于 ${formatCompanionMoment(snapshot.updatedAt!)}'}',
               key: const Key('about-me-revision'),
               style: text.bodySmall?.copyWith(color: palette.text3),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: JySpace.md),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: JySlab(
+                  key: const Key('about-me-context-card'),
+                  child: _context == null
+                      ? Text(
+                          _contextFailed
+                              ? '暂时无法读取「在对话中使用关于我」开关，请刷新后重试。'
+                              : '正在读取对话开关…',
+                          key: const Key('about-me-context-status'),
+                          style: text.bodyMedium?.copyWith(color: palette.text2),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SwitchListTile(
+                              key: const Key('about-me-context-switch'),
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('在对话中使用关于我'),
+                              subtitle: Text(
+                                _context!.enabled
+                                    ? '已开启：保存的关于我会用于这个 AI 的对话。'
+                                    : '已关闭：这个 AI 的对话不会使用关于我。',
+                              ),
+                              value: _context!.enabled,
+                              onChanged: _contextBusy || _fromCache
+                                  ? null
+                                  : (value) => _toggleContext(value),
+                            ),
+                            if (_context!.defaults)
+                              Text(
+                                '当前为默认开启（尚未显式确认）。开启后，你保存的关于我会用于这个 AI 的对话；'
+                                '不需要可随时关闭。',
+                                key: const Key('about-me-context-default-note'),
+                                style: text.bodySmall?.copyWith(
+                                  color: palette.text3,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ),
             ),
           ),
           if (profile.isEmpty)

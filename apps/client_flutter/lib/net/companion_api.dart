@@ -178,6 +178,43 @@ final class AboutMeSnapshot {
   }
 }
 
+/// 每 AI「在对话中使用关于我」开关（默认开；无行时 defaults 为 true）。
+final class AboutMeContextSettings {
+  const AboutMeContextSettings({
+    required this.revision,
+    required this.enabled,
+    required this.defaults,
+    this.updatedAt,
+  });
+
+  final int revision;
+  final bool enabled;
+
+  /// True when the host has no stored row yet and is serving the product
+  /// default (enabled). The first explicit confirmation writes a row.
+  final bool defaults;
+  final DateTime? updatedAt;
+
+  static AboutMeContextSettings fromJson(Object? value) {
+    if (value is! Map ||
+        value['revision'] is! int ||
+        value['enabled'] is! bool ||
+        value['defaults'] is! bool) {
+      throw const FormatException('关于我对话开关响应无效');
+    }
+    final updatedAt = value['updatedAt'];
+    if (updatedAt != null && updatedAt is! String) {
+      throw const FormatException('关于我对话开关响应无效');
+    }
+    return AboutMeContextSettings(
+      revision: value['revision'] as int,
+      enabled: value['enabled'] as bool,
+      defaults: value['defaults'] as bool,
+      updatedAt: updatedAt == null ? null : DateTime.parse(updatedAt as String),
+    );
+  }
+}
+
 /// 一条档案修改历史。
 final class AboutMeHistoryItem {
   const AboutMeHistoryItem({
@@ -711,7 +748,6 @@ final class InboxSnapshot {
 /// 严格访问宿主「记忆与陪伴」路由。
 final class CompanionApi {
   CompanionApi(this.connection, {this.cache});
-
   final HostConnection connection;
 
   /// 可选的本机只读缓存：GET 成功即写入；宿主不可达时回退到上次原文。
@@ -746,8 +782,7 @@ final class CompanionApi {
     return AboutMeSnapshot.fromJson(json);
   }
 
-  Future<List<AboutMeHistoryItem>> aboutMeHistory(String aiId) async {
-    final json = await _read(
+  Future<List<AboutMeHistoryItem>> aboutMeHistory(String aiId) async {    final json = await _read(
       Routes.aiAboutMeHistory,
       _aiPath(Routes.aiAboutMeHistory, aiId),
     );
@@ -768,6 +803,28 @@ final class CompanionApi {
       body: {'revision': revision},
     );
     return AboutMeSnapshot.fromJson(json);
+  }
+
+  /// 每 AI「在对话中使用关于我」开关：读取（默认开）与 CAS 写入。
+  Future<AboutMeContextSettings> aboutMeContext(String aiId) async {
+    final json = await _read(
+      Routes.aiAboutMeContext,
+      _aiPath(Routes.aiAboutMeContext, aiId),
+    );
+    return AboutMeContextSettings.fromJson(json);
+  }
+
+  Future<AboutMeContextSettings> setAboutMeContext(
+    String aiId, {
+    required int expectedRevision,
+    required bool enabled,
+  }) async {
+    final json = await _write(
+      'PUT',
+      _aiPath(Routes.aiAboutMeContext, aiId),
+      body: {'expectedRevision': expectedRevision, 'enabled': enabled},
+    );
+    return AboutMeContextSettings.fromJson(json);
   }
 
   // ---- FR-52 日记 ----
