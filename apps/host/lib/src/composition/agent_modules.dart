@@ -32,6 +32,7 @@ import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
 import 'agent_owner_file_ports.dart';
 import 'agent_read_tools.dart';
+import 'agent_scheduled_delivery_sqlite.dart';
 import 'agent_write_tools.dart';
 import 'composition_inputs.dart';
 
@@ -155,6 +156,15 @@ AgentComposition composeAgent(AgentInputs inputs) {
     ownerFiles: ownerFiles,
   );
   final fallbackSlot = AgentPlainReplyFallbackSlot();
+  // P4-t2 answer delivery is a cross-module adapter (agent port ← messages
+  // kernel + social consent grant), so it is composed here and injected as the
+  // broker's narrow `AgentScheduledAnswerDelivery` port. The agent module never
+  // imports the message store or the consent service.
+  final scheduledDelivery = SqliteAgentScheduledDelivery(
+    database: inputs.storage.database,
+    messages: inputs.messages,
+    clock: inputs.clock,
+  );
   final supervisor = AgentCoreSupervisor(
     workspaceRoot: Directory('${inputs.dataDir}/agent-workspaces'),
     resolveModel: access == null
@@ -220,6 +230,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     fallback: fallbackSlot.call,
     publisher: inputs.publisher,
     schedules: schedules,
+    delivery: scheduledDelivery,
   );
   final scheduler = AgentScheduler(
     schedules: schedules,

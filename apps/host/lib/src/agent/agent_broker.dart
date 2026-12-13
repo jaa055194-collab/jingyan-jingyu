@@ -8,7 +8,6 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../audit/audit_log.dart';
 import '../../message_event_publisher.dart';
 import '../messages/message_store.dart';
-import '../messages/sqlite_message_store.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -297,27 +296,11 @@ final class AgentBroker implements AgentRunControl {
        _sessionFactory = sessionFactory,
        _fallback = fallback,
        _schedules = schedules,
-       _delivery = delivery ?? _defaultDelivery(database, messages, clock) {
+       _delivery = delivery {
     if (approvalTtl <= Duration.zero) {
       throw ArgumentError('Approval TTL must be positive');
     }
   }
-
-  /// P4-t2 delivery is the SQLite one by default: it appends through the same
-  /// encrypted message store every chat reply uses. A harness whose message
-  /// store is not the SQLite kernel gets no delivery, and every armed delivery
-  /// still fails visibly rather than silently dropping the answer.
-  static AgentScheduledAnswerDelivery? _defaultDelivery(
-    Database database,
-    MessageStore messages,
-    Clock clock,
-  ) => messages is SqliteMessageStore
-      ? SqliteAgentScheduledDelivery(
-          database: database,
-          messages: messages,
-          clock: clock,
-        )
-      : null;
 
   final Database _database;
   final ColumnCipher _cipher;
@@ -333,8 +316,9 @@ final class AgentBroker implements AgentRunControl {
   final AgentScheduleStore? _schedules;
 
   /// Delivers a completed scheduled answer into the owner's own private chat
-  /// with the same AI. Null only when the host has no SQLite message store; a
-  /// schedule with the toggle on then fails visibly instead of dropping it.
+  /// with the same AI. The host composer injects the SQLite adapter; a harness
+  /// that assembles no delivery port still fails an armed delivery visibly
+  /// instead of dropping the answer.
   final AgentScheduledAnswerDelivery? _delivery;
   final MessageEventPublisher? publisher;
   final Duration approvalTtl;
@@ -1461,12 +1445,12 @@ INSERT INTO agent_runs(
         'answerChars': answer.runes.length,
         'deliveryStatus': ?delivery?.status,
       });
-      final delivered = delivery?.message;
+      final delivered = delivery?.messagePayload;
       if (delivered != null) {
         // The canonical row reaches the owner's live clients exactly like a
         // normal reply; a publisher failure never changes the stored message.
         try {
-          publisher?.publishMessageEvent(delivered.toPayload());
+          publisher?.publishMessageEvent(delivered);
         } catch (_) {}
       }
       await _emit(active, 'run_completed', {
@@ -1474,7 +1458,7 @@ INSERT INTO agent_runs(
         'answerChars': answer.runes.length,
         'scheduleId': scheduled.scheduleId,
         'deliveryStatus': ?delivery?.status,
-        'finalMessageId': ?delivered?.messageId,
+        'finalMessageId': ?delivery?.messageId,
       });
       return;
     }

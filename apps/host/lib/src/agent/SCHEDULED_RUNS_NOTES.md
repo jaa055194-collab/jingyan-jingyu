@@ -31,8 +31,9 @@ Product decisions already taken by the owner:
 - [x] Tests under `apps/host/test/` for P4-t1.
 - [x] Migration 1306: `deliver_to_chat` (DEFAULT 0), `last_delivery_status`,
       `agent_runs.scheduled_delivery_status/_error`.
-- [x] `agent_scheduled_delivery.dart`: resolve → append → record in ONE
-      transaction, one body-free audit row per attempt.
+- [x] `agent_scheduled_delivery.dart`: the delivery port; the SQLite adapter
+      (composition) does resolve → append → record in ONE transaction, one
+      body-free audit row per attempt.
 - [x] Routes: `deliverToChat` accepted at create (optional, strictly boolean,
       default off) and its own `POST …/delivery` toggle; both exposed in JSON.
 - [x] Broker: completed scheduled run delivers only when armed; a failed
@@ -170,7 +171,13 @@ auto-disables when its occurrence is consumed, and its queued run still starts
 - `lib/src/agent/agent_migrations.dart` — migrations 1305, 1306, 1307.
 - `lib/src/agent/agent_schedules.dart` — model/store/read tier/caps/consumption.
 - `lib/src/agent/agent_schedule_routes.dart` — owner-scoped routes (+ delivery).
-- `lib/src/agent/agent_scheduled_delivery.dart` — P4-t2 answer delivery.
+- `lib/src/agent/agent_scheduled_delivery.dart` — P4-t2 delivery **port**
+  (`AgentScheduledAnswerDelivery`, report, wire constants). No store/social
+  import: the agent module stays independent of M03/M05.
+- `lib/src/composition/agent_scheduled_delivery_sqlite.dart` — the P4-t2
+  cross-module adapter (resolve grant → append message → record outcome in one
+  transaction), composed in the composition root and injected into the broker,
+  exactly like the generated-image append guard.
 - `lib/src/agent/agent_scheduler.dart` — due-tick scheduler.
 - `lib/src/agent/agent_broker.dart` — scheduled admission, queue, outcomes,
   delivery call and the run view.

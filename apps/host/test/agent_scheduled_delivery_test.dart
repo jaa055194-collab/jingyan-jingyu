@@ -23,6 +23,7 @@ import 'package:jingyu_host/src/agent/agent_policy_store.dart';
 import 'package:jingyu_host/src/agent/agent_scheduled_delivery.dart';
 import 'package:jingyu_host/src/agent/agent_schedules.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
+import 'package:jingyu_host/src/composition/agent_scheduled_delivery_sqlite.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
@@ -131,6 +132,13 @@ void main() {
       fallback: (message, notice) async =>
           fail('scheduled runs have no fallback'),
       schedules: schedules,
+      // Exactly the wiring the host composer does: the cross-module SQLite
+      // adapter is injected as the broker's delivery port.
+      delivery: SqliteAgentScheduledDelivery(
+        database: database,
+        messages: messages,
+        clock: clock,
+      ),
     );
     brokers.add(service);
     return service;
@@ -408,10 +416,10 @@ void main() {
       expect(repeated.delivered, isTrue);
       expect(repeated.conversationId, 'direct');
       expect(await database.query('SELECT * FROM messages'), hasLength(1));
-      expect(
-        repeated.message!.messageId,
-        (await runRow(runId))['final_message_id'],
-      );
+      expect(repeated.messageId, (await runRow(runId))['final_message_id']);
+      // The report carries the canonical payload shape the stream hub expects.
+      expect(repeated.messagePayload?['messageId'], repeated.messageId);
+      expect(repeated.messagePayload?['conversationId'], 'direct');
     },
   );
 
