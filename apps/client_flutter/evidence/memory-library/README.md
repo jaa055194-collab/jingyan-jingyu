@@ -2,8 +2,8 @@
 
 ## 修订与范围
 
-- **Before**：`82311dd78738110c6317cb0fe7dc0076cb158d01`（P3 分支 base，#372/#373 已合并）。基线「记忆与陪伴」入口页没有记忆库入口，也没有记忆库页面。
-- **After**：分支 `agent/p3/memory-fix-trige-51da69e961b1`（P3 实现）。
+- **Before**：`00f764e96cc157f352b8382c4dd54d0bcfa58ed6`（本 PR rebase 后的 base，已含 #374/#375：624、627 与 `owner_about_me_context`、`owner_history_backfill`）。基线「记忆与陪伴」入口页没有记忆库入口，也没有记忆库页面。
+- **After**：分支 `agent/p3/memory-fix-trige-51da69e961b1` rebase 到 `00f764e9` 之后的头（含证据提交）。
 - 真实 Flutter widget 渲染（`matchesGoldenFile` 落盘），不是 mockup；**不是 Android 模拟器/真机截图**，也不证明真实宿主端到端。
 
 ## 固定条件
@@ -31,8 +31,8 @@
 
 | 文件 | 字节 | SHA-256 |
 |---|---:|---|
-| `before/companion-home-baseline.png` | 51676 | `1f4e870e7c49162b7c5e20a2e8e929178e5234c1ceaf2777c6a30b61a3fcafb6` |
-| `after/companion-home-entry.png` | 45213 | `8d8d0cb802b12d8ebe393ee8964d643e5661a6612bf774879ec0dd2fcf1da235` |
+| `before/companion-home-baseline.png` | 45867 | `2e875750d788df0977614e437ad3a4cd44d2d5bd4ae7d02d0460f911a4e5e750` |
+| `after/companion-home-entry.png` | 44836 | `fa983d6ecc0a25e09a26a97158f746cf5566be2f9f0332900497040b13ff96b4` |
 | `after/memory-library.png` | 45974 | `2159ee71f9d38c4c43f292131a3240dd7c31a136a65875abf4eb556841ac191a` |
 | `after/memory-library-unauthorized.png` | 19353 | `24753e8867b490b539b7d5b0aa785999a6b3933e8969203ee0181dfe4db5013b` |
 
@@ -46,7 +46,7 @@ flutter test --no-pub --update-goldens `
   test/memory_library_evidence_capture_test.dart
 ```
 
-Before 图由同一视口/主题/数据在基线 `82311dd7` 的临时工作树中渲染（基线只渲染入口页），产物复制到本目录 `before/`；基线工作树在取证后已删除。
+Before 图由同一视口/主题/数据在基线 `00f764e9` 的临时工作树中渲染（基线只渲染入口页），产物复制到本目录 `before/`；基线工作树在取证后已删除。
 
 ## 已知限制
 
