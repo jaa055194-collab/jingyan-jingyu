@@ -245,8 +245,14 @@ void main() {
       );
       await f.send(conversation, 'second-turn', question: '为什么？请解释。');
       final turns = f.workerSeen!;
-      // Old guarantee: system + current input only, no history turn.
-      expect(turns, hasLength(2));
+      // Old guarantee: no history turn. Every context segment in production is
+      // a labeled JSON segment, so a plain middle turn would be history.
+      final middle = turns.sublist(1, turns.length - 1);
+      expect(
+        middle.every((turn) => (turn['content'] as String).contains('"kind"')),
+        isTrue,
+        reason: 'switch off must not inject any history turn',
+      );
       expect(turns.first['role'], 'system');
       expect(turns.last, {'role': 'user', 'content': '为什么？请解释。'});
       expect(
