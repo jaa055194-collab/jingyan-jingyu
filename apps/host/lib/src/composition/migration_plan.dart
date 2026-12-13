@@ -16,6 +16,7 @@ import '../ai/memory/owner_auto_memory_migration.dart';
 import '../ai/memory/owner_memory_notes_migration.dart';
 import '../ai/memory/owner_reply_preferences_migration.dart';
 import '../ai/memory/semantic_memory_migration.dart';
+import '../ai/summary/conversation_summary_migration.dart';
 import '../ai/persona/persona_migrations.dart';
 import '../ai/social_level/social_level_migrations.dart';
 import '../android_private_chat/android_private_chat_migration.dart';
@@ -104,6 +105,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   momentsSeqRepairMigration,
   semanticMemoryMigration,
   ownerHistoryBackfillMigration,
+  conversationSummaryMigration,
   androidPrivateChatMigration,
   ...brainMigrations,
   lifePersonaSyncMigration,

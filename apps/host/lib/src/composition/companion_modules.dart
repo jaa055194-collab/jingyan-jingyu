@@ -19,6 +19,8 @@ import '../ai/memory/owner_memory_notes_module.dart';
 import '../ai/memory/owner_memory_library.dart';
 import '../ai/memory/owner_memory_library_module.dart';
 import '../ai/memory/owner_memory_authorization.dart';
+import '../ai/summary/owner_conversation_summary.dart';
+import '../ai/summary/owner_conversation_summary_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
 import '../brain/semantic_memory.dart';
@@ -56,6 +58,7 @@ typedef CompanionComposition = ({
   OwnerHistoryBackfill historyBackfill,
   OwnerAboutMeContext aboutMeContext,
   OwnerMemoryLibrary memoryLibrary,
+  OwnerConversationSummary conversationSummary,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
@@ -64,6 +67,7 @@ typedef CompanionComposition = ({
   OwnerHistoryBackfillModule ownerHistoryBackfillModule,
   OwnerAboutMeContextModule ownerAboutMeContextModule,
   OwnerMemoryLibraryModule ownerMemoryLibraryModule,
+  OwnerConversationSummaryModule ownerConversationSummaryModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -141,6 +145,23 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
         conversationId: grant.conversationId,
         revision: grant.revision,
         targetToken: target?.token,
+      );
+    },
+  );
+  final conversationSummary = OwnerConversationSummary(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    resolveGrant: (tx, {required ownerAccountId, required aiProfileId}) async {
+      final grant = await OwnerAiDirectConsent.resolveForAiInTx(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiProfileId: aiProfileId,
+      );
+      if (grant == null) return null;
+      return (
+        conversationId: grant.conversationId,
+        revision: grant.revision,
       );
     },
   );
@@ -236,6 +257,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     historyBackfill: historyBackfill,
     aboutMeContext: ownerAboutMeContext,
     memoryLibrary: memoryLibrary,
+    conversationSummary: conversationSummary,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -263,6 +285,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerMemoryLibraryModule: OwnerMemoryLibraryModule(
       memoryLibrary,
+      inputs.auth.authenticate,
+    ),
+    ownerConversationSummaryModule: OwnerConversationSummaryModule(
+      conversationSummary,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(
