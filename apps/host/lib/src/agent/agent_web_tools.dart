@@ -24,6 +24,7 @@ import '../security/guarded_http.dart';
 const _maxResponseBytes = 1024 * 1024;
 const _maxResultChars = 16 * 1024;
 const _maxHostChars = 128;
+const _redactedQueryValue = '[redacted]';
 
 /// An absolute URL-shaped run: a scheme, `://`, then everything up to the
 /// first character that cannot appear inside a URL.
@@ -34,30 +35,134 @@ final _urlPattern = RegExp(
 /// Punctuation that ends the sentence around a URL rather than the URL.
 final _urlTrailingPunctuation = RegExp(r'[.,;:!?]+$');
 
+/// Query keys whose value is a credential rather than search state.
+///
+/// Matching is on the normalized key (lowercase, punctuation removed), so
+/// `access_token`, `X-Api-Key` and `clientSecret` all match, while words that
+/// merely contain a key name (`tokenizer`, `monkey`) keep their value.
+const _secretQueryKeys = {
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'pwd',
+  'apikey',
+  'key',
+  'auth',
+  'authorization',
+  'signature',
+  'sig',
+  'credentials',
+  'code',
+  'otp',
+  'jwt',
+  'bearer',
+  'session',
+  'sessionid',
+};
+
+/// Key suffixes that mark a secret even with a provider prefix.
+const _secretQuerySuffixes = [
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'apikey',
+  'signature',
+];
+
 /// Whether [name] is one of the policy-gated web tools.
 bool isAgentWebTool(String name) => name == 'web_search' || name == 'web_fetch';
 
-/// Replaces every URL-shaped run in [text] with its bare, bounded host.
+/// Replaces every URL-shaped run in [text] with a redacted but still usable URL.
 ///
 /// A requested URL can reach the model through harness text the tool did not
 /// write — a page notice, a search snippet or a failure reason such as
-/// `Failed to fetch <url>: HTTP 404`. Reducing each run to its host drops the
-/// userinfo, path, query and fragment, so no secret carried in a URL survives
-/// the model boundary.
+/// `Failed to fetch <url>: HTTP 404`. The destination has to stay usable (a
+/// search result reduced to its host cannot be fetched), so the scheme, host,
+/// port, path and non-secret query parameters survive. The userinfo is
+/// dropped, secret-shaped query values become `[redacted]` and the fragment is
+/// removed, because a credential can ride in any of the three.
 String agentWebToolSafeText(String text) => text.replaceAllMapped(
   _urlPattern,
   (match) {
     final raw = match[0]!;
     final url = raw.replaceFirst(_urlTrailingPunctuation, '');
     final tail = raw.substring(url.length);
-    final host = Uri.tryParse(url)?.host ?? '';
-    if (host.isEmpty) return '[redacted-url]$tail';
-    final bounded = host.length <= _maxHostChars
-        ? host
-        : host.substring(0, _maxHostChars);
-    return '$bounded$tail';
+    return '${_safeWebUrl(url)}$tail';
   },
 );
+
+/// Rewrites one absolute URL into its model-safe form.
+String _safeWebUrl(String url) {
+  final schemeEnd = url.indexOf('://');
+  if (schemeEnd <= 0) return '[redacted-url]';
+  final rest = url.substring(schemeEnd + 3);
+  final authorityEnd = _authorityEnd(rest);
+  final authority = rest.substring(0, authorityEnd);
+  final remainder = rest.substring(authorityEnd);
+  // The userinfo is everything before the last `@`; the host and port stay.
+  final hostPort = authority.substring(authority.lastIndexOf('@') + 1);
+  if (hostPort.isEmpty) return '[redacted-url]';
+  final host = hostPort.length <= _maxHostChars
+      ? hostPort
+      : hostPort.substring(0, _maxHostChars);
+  // A fragment can carry a token and never helps a fetch, so it is dropped.
+  final fragmentStart = remainder.indexOf('#');
+  final withoutFragment = fragmentStart < 0
+      ? remainder
+      : remainder.substring(0, fragmentStart);
+  final queryStart = withoutFragment.indexOf('?');
+  final path = queryStart < 0
+      ? withoutFragment
+      : withoutFragment.substring(0, queryStart);
+  final query = queryStart < 0
+      ? ''
+      : _safeQuery(withoutFragment.substring(queryStart + 1));
+  return '${url.substring(0, schemeEnd)}://$host$path$query';
+}
+
+/// The index where the authority of [rest] ends and the path/query begins.
+int _authorityEnd(String rest) {
+  for (var index = 0; index < rest.length; index++) {
+    final unit = rest.codeUnitAt(index);
+    if (unit == 0x2F /* / */ || unit == 0x3F /* ? */ || unit == 0x23 /* # */) {
+      return index;
+    }
+  }
+  return rest.length;
+}
+
+/// Keeps the query, masking only the values of credential-shaped keys.
+String _safeQuery(String raw) {
+  final kept = <String>[];
+  for (final part in raw.split('&')) {
+    if (part.isEmpty) continue;
+    final equals = part.indexOf('=');
+    if (equals < 0) {
+      kept.add(part);
+      continue;
+    }
+    final key = part.substring(0, equals);
+    kept.add(_isSecretQueryKey(key) ? '$key=$_redactedQueryValue' : part);
+  }
+  return kept.isEmpty ? '' : '?${kept.join('&')}';
+}
+
+/// Whether a query key names a credential.
+bool _isSecretQueryKey(String rawKey) {
+  final String decoded;
+  try {
+    decoded = Uri.decodeComponent(rawKey);
+  } on FormatException {
+    // An undecodable key cannot be shown to the model safely.
+    return true;
+  }
+  final key = decoded.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+  if (key.isEmpty) return false;
+  if (_secretQueryKeys.contains(key)) return true;
+  return _secretQuerySuffixes.any(key.endsWith);
+}
 
 /// Body-free argument projection. Fetch keeps only the destination host, the
 /// egress decision the owner approves; search keeps only the query length.
@@ -139,8 +244,9 @@ AgentTool _readOnly(AgentTool tool) {
         throw StateError('Web request blocked or unavailable');
       }
       cancelToken?.throwIfCancelled();
-      // Harness notices and snippets can quote the requested URL back, so the
-      // URL-shaped runs are reduced to their host before the model sees them.
+      // Harness notices and snippets can quote the requested URL back, so every
+      // URL-shaped run loses its userinfo, secret query values and fragment
+      // before the model sees it.
       final text = agentWebToolSafeText(
         result.content.whereType<TextContent>().map((b) => b.text).join(),
       );

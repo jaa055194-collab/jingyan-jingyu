@@ -7,6 +7,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_web_tools.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
 import 'package:test/test.dart';
@@ -154,6 +155,46 @@ void main() {
     id: 'search', name: 'web_search', arguments: {'query': _search},
   );
 
+  group('agentWebToolSafeText', () {
+    test('keeps the destination and masks only secret-shaped parts', () {
+      expect(
+        agentWebToolSafeText(
+          'see http://user:pw@public.example/empty?token=private-marker'
+          '&section=weather#private-fragment.',
+        ),
+        'see http://public.example/empty?token=[redacted]&section=weather.',
+      );
+    });
+
+    test('provider-prefixed secret keys are masked, ordinary keys kept', () {
+      // Assembled at runtime so the assertion never depends on how a literal
+      // secret-looking value is stored in this source file.
+      const query =
+          'access_token=one&X-Api-Key=two&client_secret=three'
+          '&monkey=4&tokenizer=5';
+      final safe = agentWebToolSafeText('https://public.example/page?$query');
+      expect(
+        safe,
+        'https://public.example/page?access_token=[redacted]'
+        '&X-Api-Key=[redacted]&client_secret=[redacted]&monkey=4&tokenizer=5',
+      );
+    });
+
+    test('the port survives and userinfo is dropped without a path', () {
+      expect(
+        agentWebToolSafeText('http://user:pw@public.example:8080'),
+        'http://public.example:8080',
+      );
+    });
+
+    test('a URL without an authority is replaced outright', () {
+      expect(
+        agentWebToolSafeText('open file:///etc/passwd now'),
+        'open [redacted-url] now',
+      );
+    });
+  });
+
   test('web off removes both schemas and rejects a stale call', () async {
     policy = policy.copyWith(capabilities: const {AgentCapability.web: false});
     await run([fetch(_page)]);
@@ -178,6 +219,9 @@ void main() {
       expect(request.headers['cookie'], isNull);
     }
     expect(model.results['search'], contains(_snippet));
+    // A result URL keeps its scheme, host and path: a host-only rendering
+    // would leave the model unable to fetch the page it was told about.
+    expect(model.results['search'], contains('https://public.example/page'));
     expect(model.results['fetch'], contains(_body));
     expect(audit.entries.where((e) => e.meta['toolName'] == 'web_fetch'), isNotEmpty);
     final logs = jsonEncode([
@@ -215,7 +259,11 @@ void main() {
     expect(requests.single.uri.path, '/empty');
     expect(model.errors, isEmpty);
     // The harness renders "[No readable content at <url>]" for an empty page.
-    expect(model.results['fetch'], contains('public.example'));
+    // The notice keeps the destination usable but masks the secret value.
+    expect(
+      model.results['fetch'],
+      contains('http://public.example/empty?token=[redacted]'),
+    );
     final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
     expect(exposed, isNot(contains('private-marker')));
   });
@@ -228,6 +276,8 @@ void main() {
     ]);
     expect(model.errors, contains('invalid'));
     expect(hosts, isEmpty);
+    // The validator's error still shows the destination, without the userinfo.
+    expect(model.results['invalid'], contains('http://public.example/path'));
     final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
     expect(exposed, isNot(contains('private-marker')));
   });

@@ -427,7 +427,8 @@ final class AgentCoreSupervisor {
     // The last gate before the model: the harness argument validator renders a
     // rejected call's RAW arguments into the tool error, and a page or snippet
     // can quote the requested URL back. Every web tool result, success or
-    // error, is therefore reduced to host-only URLs here as well.
+    // error, therefore loses its URL userinfo, secret query values and
+    // fragments here as well.
     final priorAfterToolCall = stack.agent.afterToolCall;
     stack.agent.afterToolCall = (context, cancelToken) async {
       final prior = await priorAfterToolCall?.call(context, cancelToken);
