@@ -277,6 +277,23 @@ void main() {
     expect(safe, isNot(contains('private-marker')));
   });
 
+  test('plaintext and encoded nested URLs in one value are both sanitized', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https://u:p@safe.example/path,'
+      'https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('a percent-encoded nested URL in a path cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/redirect/'
+      'https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
   test('redaction is idempotent', () {
     const input =
         'see https://private-marker@public.example/foo(bar)/page'

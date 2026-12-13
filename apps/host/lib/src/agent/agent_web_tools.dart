@@ -259,7 +259,7 @@ String _safeQuery(String raw, int depth) {
     }
     final key = part.substring(0, equals);
     if (!_isSecretQueryKey(key)) {
-      kept.add('$key=${_safeNestedValue(part.substring(equals + 1), depth)}');
+      kept.add('$key=${_safeNestedText(part.substring(equals + 1), depth)}');
     } else {
       // Idempotent: an already-masked value stays masked once, so a second
       // pass (wrapper + afterToolCall gate) cannot stack [redacted] markers.
@@ -272,22 +272,20 @@ String _safeQuery(String raw, int depth) {
   return kept.isEmpty ? '' : '?${kept.join('&')}';
 }
 
-/// Sanitizes text nested inside a URL. At the depth limit the whole run is
-/// masked instead of trusted, so a deeply nested URL cannot hide a secret.
-String _safeNestedText(String text, int depth) => depth >= _maxNestedUrlDepth
-    ? _redactedQueryValue
-    : agentWebToolSafeText(text, depth: depth + 1);
-
-/// Sanitizes one non-secret query value, raw or percent-encoded: a nested URL
-/// must not carry its own secret query behind an innocuous outer key.
-String _safeNestedValue(String value, int depth) {
+/// Sanitizes text nested inside a URL: raw and percent-encoded nested URLs
+/// alike. Decoding runs on the ORIGINAL text even when a plaintext URL already
+/// changed, so one value can carry both shapes and no secret slips through.
+/// At the depth limit the whole run is masked instead of trusted.
+String _safeNestedText(String text, int depth) {
   if (depth >= _maxNestedUrlDepth) return _redactedQueryValue;
-  final safe = agentWebToolSafeText(value, depth: depth + 1);
-  if (safe != value || !value.contains('%')) return safe;
+  final safe = agentWebToolSafeText(text, depth: depth + 1);
+  if (!text.contains('%')) return safe;
   try {
-    final decoded = Uri.decodeComponent(value);
+    final decoded = Uri.decodeComponent(text);
     final sanitized = agentWebToolSafeText(decoded, depth: depth + 1);
-    return sanitized == decoded ? value : Uri.encodeComponent(sanitized);
+    // Only a real change justifies showing the decoded form (which keeps the
+    // URL's slashes and path structure instead of re-encoding them).
+    return sanitized == decoded ? safe : sanitized;
   } on FormatException {
     return safe;
   }
