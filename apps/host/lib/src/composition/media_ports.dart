@@ -322,14 +322,23 @@ AsrBindingResolver asrBindingResolverFor({
   );
 };
 
-/// 记忆语义检索：有 embedding 绑定走 Provider 向量排序；无绑定/失败时回退
-/// [localFallback]（现有本地 Kurolace），都不行则抛错让上层保持最新优先。
+/// 远程 embedding 的独立授权：与每 AI 语义开关、embedding 绑定分开，
+/// 缺省（null）或返回 false 时绝不把 query/候选正文发给 Provider。
+/// 本机登记端口（`localPort != null`）只发本机，不受此授权约束。
+typedef RemoteEmbeddingAuthorization =
+    Future<bool> Function(String owner, AiId ai);
+
+/// 记忆语义检索：有 embedding 绑定且另有远程授权时走 Provider 向量排序；
+/// 无绑定、无授权或失败时回退 [localFallback]（现有本地 Kurolace），都不行
+/// 则抛错让上层保持最新优先。云端 Provider 的 query/候选正文是明文外发，
+/// 因此**没有独立授权时一律不走云端**；本地 Kurolace 仍是默认路径。
 ContextualMemorySemanticRanker embeddingRankFor({
   required Database database,
   required ColumnCipher cipher,
   required UrlGuard urlGuard,
   required Clock clock,
   MediaHttpRequest? request,
+  RemoteEmbeddingAuthorization? remoteAuthorized,
   Future<List<int>> Function(String query, List<String> candidates)?
   localFallback,
 }) {
@@ -355,6 +364,14 @@ ContextualMemorySemanticRanker embeddingRankFor({
         return Err<List<List<double>>>(failure);
       }
       final target = resolved.value;
+      // 云端 embedding 会把记忆/查询正文以明文发给第三方；必须另有独立
+      // 授权。未授权时抛给 rank 的 catch，走本地 Kurolace 或最新优先。
+      if (target.localPort == null) {
+        final authorized = remoteAuthorized;
+        if (authorized == null || !await authorized(owner, ai)) {
+          throw StateError('remote embedding not authorized');
+        }
+      }
       return OpenAiCompatibleEmbeddingAdapter.withRequest(
         _requestFor(target, request),
       ).embed(

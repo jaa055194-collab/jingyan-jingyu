@@ -147,4 +147,29 @@ void main() {
     );
     expect(candidate!.body, '新消息');
   });
+
+  test('unrequested AI outreach never previews its text', () {
+    for (final source in const [
+      'owner_model_proactive',
+      'owner_rule_greeting',
+      'scheduled',
+    ]) {
+      final gate = MessageNotificationGate();
+      final candidate = consider(
+        gate,
+        body: {'text': '今晚想你了', 'source': source},
+      );
+      expect(candidate, isNotNull, reason: source);
+      expect(candidate!.body, '新消息', reason: source);
+    }
+  });
+
+  test('ordinary AI replies keep the text preview', () {
+    final gate = MessageNotificationGate();
+    final candidate = consider(
+      gate,
+      body: const {'text': '我在呢', 'source': 's2'},
+    );
+    expect(candidate!.body, '我在呢');
+  });
 }
