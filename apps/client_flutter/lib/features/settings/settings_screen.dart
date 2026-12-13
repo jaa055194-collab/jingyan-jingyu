@@ -595,6 +595,7 @@ class SettingsScreen extends StatelessWidget {
         builder: (_) => AgentSwitchCenterScreen(
           api: client,
           historyApi: client,
+          usageApi: client,
           profiles: [
             for (final ai in model.ownAiAccounts)
               if (!ai.disabled &&

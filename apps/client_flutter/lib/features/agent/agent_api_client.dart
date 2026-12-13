@@ -6,6 +6,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../../net/host_connection.dart';
 import 'agent_policy.dart';
 import 'agent_run_models.dart';
+import 'agent_usage.dart';
 
 abstract interface class AgentRunsApi {
   Future<AgentRunState> getRun(String runId);
@@ -77,7 +78,8 @@ final class AgentPolicySnapshot {
 /// Runs live on the host. [events] is only a subscription: cancelling its
 /// subscription closes the SSE response and never calls [cancelRun]. A caller
 /// reconnects with the last applied sequence number in `after`.
-final class AgentApiClient implements AgentRunHistoryApi, AgentPolicyApi {
+final class AgentApiClient
+    implements AgentRunHistoryApi, AgentPolicyApi, AgentUsageApi {
   AgentApiClient(this.connection);
 
   final HostConnection connection;
@@ -239,6 +241,35 @@ final class AgentApiClient implements AgentRunHistoryApi, AgentPolicyApi {
       body: {'text': value},
       retryAuthentication: false,
       allowEmptySuccess: true,
+    );
+  }
+
+  @override
+  Future<AgentUsageReport> readUsage({
+    int days = defaultAgentUsageDays,
+    String? aiId,
+  }) async {
+    // Caller-supplied window and scope are validated before the request, so an
+    // out-of-range value is a programming error rather than a host outcome.
+    if (days < minAgentUsageDays || days > maxAgentUsageDays) {
+      throw ArgumentError.value(days, 'days', 'Agent usage window is 1..30');
+    }
+    if (aiId != null && !isValidAgentUsageAiId(aiId)) {
+      throw ArgumentError.value(aiId, 'aiId', 'Invalid Agent AI id');
+    }
+    // One read-only GET: no retry loop, no owner selector and no estimate. The
+    // owner scope comes from the authenticated principal on the host side.
+    final response = await connection.requestBoundedObject(
+      'GET',
+      '/api/v1/agent-usage',
+      query: {'days': '$days', 'aiId': ?aiId},
+      maxResponseBytes: _maxJsonBytes,
+      expectedStatus: 200,
+    );
+    return AgentUsageReport.fromJson(
+      response,
+      expectedDays: days,
+      expectedAiId: aiId,
     );
   }
 

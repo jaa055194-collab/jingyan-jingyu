@@ -7,6 +7,8 @@ import 'agent_api_client.dart';
 import 'agent_policy.dart';
 import 'agent_policy_controller.dart';
 import 'agent_run_history_screen.dart';
+import 'agent_usage.dart';
+import 'agent_usage_screen.dart';
 
 final class AgentAiOption {
   const AgentAiOption({required this.id, required this.label});
@@ -23,6 +25,7 @@ final class AgentSwitchCenterScreen extends StatefulWidget {
     required this.api,
     required this.profiles,
     this.historyApi,
+    this.usageApi,
   });
 
   final AgentPolicyApi? api;
@@ -31,6 +34,10 @@ final class AgentSwitchCenterScreen extends StatefulWidget {
   /// Read-only run history for the selected AI. Null (no host connection)
   /// leaves the history entry visible but disabled.
   final AgentRunHistoryApi? historyApi;
+
+  /// Read-only usage and cost for the selected AI. Null (no host connection)
+  /// leaves the usage entry visible but disabled.
+  final AgentUsageApi? usageApi;
 
   @override
   State<AgentSwitchCenterScreen> createState() =>
@@ -125,6 +132,24 @@ final class _AgentSwitchCenterScreenState
     );
   }
 
+  void _openUsage() {
+    final api = widget.usageApi;
+    if (api == null) return;
+    String? label;
+    for (final profile in widget.profiles) {
+      if (profile.id == _aiId) label = profile.label;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AgentUsageScreen(
+          api: api,
+          aiId: _aiId.isEmpty ? null : _aiId,
+          aiLabel: label,
+        ),
+      ),
+    );
+  }
+
   AgentBudget? _readBudget(AgentBudget current) {
     int? number(String name) {
       final value = int.tryParse(_budgetControllers[name]!.text.trim());
@@ -184,6 +209,16 @@ final class _AgentSwitchCenterScreenState
             subtitle: const Text('最近运行的状态、时间与工具调用'),
             trailing: const Icon(Icons.chevron_right),
             onTap: widget.historyApi == null ? null : _openRunHistory,
+          ),
+          ListTile(
+            key: const Key('agent-usage-entry'),
+            contentPadding: EdgeInsets.zero,
+            enabled: widget.usageApi != null,
+            leading: const JyIconTile(icon: Icons.pie_chart_outline),
+            title: const Text('Agent 用量与成本'),
+            subtitle: const Text('已记录预算日的 token 与已结算成本'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: widget.usageApi == null ? null : _openUsage,
           ),
           const Divider(height: JySpace.xl),
           if (widget.profiles.length > 1)
