@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide Err, Ok, Result, SqliteDatabase;
+    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
+import 'package:jingyu_host/src/agent/agent_broker.dart';
+import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
+import 'package:jingyu_host/src/audit/audit_log.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/agent/agent_migrations.dart';
@@ -86,6 +89,233 @@ void main() {
   Future<AssistantMessage> invoke(AgentModelProxy proxy) => proxy
       .streamFunction(model, Context(messages: [UserMessage.text('hello')]))
       .result;
+
+  group('automatic run compaction', () {
+    late InMemoryAuditLog audit;
+    final approvals = <String>[];
+    final calls = <(Model, Context)>[];
+    final deltas = <Object?>[];
+    final executions = <String>[];
+
+    Future<AgentRunOutcome> run({
+      required int maxSteps,
+      bool stopAtThreshold = false,
+    }) async {
+      audit = InMemoryAuditLog(clock: clock);
+      approvals.clear();
+      calls.clear();
+      deltas.clear();
+      executions.clear();
+      policies.policy = policies.policy.copyWith(
+        capabilities: const {AgentCapability.appReadConversations: true},
+        budgets: _budgets(
+          maxSteps: maxSteps,
+          maxTokens: 100000,
+          dailyTokens: 100000,
+        ),
+      );
+      var turn = 0;
+      AssistantMessageEventStream respond(
+        Model bound,
+        Context context, {
+        CancelToken? cancelToken,
+      }) {
+        calls.add((bound, context));
+        final summary = context.systemPrompt == defaultCompactionPrompts.system;
+        if (!summary) turn++;
+        final tool = !summary && turn <= (stopAtThreshold ? 2 : 4);
+        final total = summary
+            ? 777
+            : switch (turn) {
+                1 => 3,
+                2 => 15576,
+                3 => 16577,
+                _ => 1000,
+              };
+        final reason = tool ? StopReason.toolUse : StopReason.stop;
+        final text = summary ? 'private-summary' : 'done';
+        final message = AssistantMessage(
+          content: [
+            if (tool)
+              ToolCall(
+                id: 'call-$turn',
+                name: 'list_conversations',
+                arguments: {'cursor': 'private-arg-$turn'},
+              )
+            else
+              TextContent(text: text),
+          ],
+          api: bound.api,
+          provider: bound.provider,
+          model: bound.id,
+          usage: Usage(
+            input: total - 1,
+            output: 1,
+            totalTokens: total,
+            cacheRead: 0,
+            cacheWrite: 0,
+            cost: const UsageCost(),
+          ),
+          stopReason: reason,
+          timestamp: clock.now(),
+        );
+        final stream = AssistantMessageEventStream(traced: false)
+          ..push(StartEvent(partial: message));
+        if (!tool) {
+          stream.push(
+            TextDeltaEvent(contentIndex: 0, delta: text, partial: message),
+          );
+        }
+        return stream
+          ..push(DoneEvent(reason: reason, message: message))
+          ..end();
+      }
+
+      final supervisor = AgentCoreSupervisor(
+        workspaceRoot: directory,
+        audit: audit,
+        resolveModel: (_) async => AgentModelConnection(
+          model: model,
+          stream: respond,
+          keyResolver: HostKeyResolver(envRead: (_) => null),
+        ),
+        wrapStream: (launch, inner) => AgentModelProxy(
+          inner: inner,
+          database: database,
+          clock: clock,
+          policyStore: policies,
+          ownerId: launch.ownerId,
+          ai: ai,
+          runId: launch.id,
+          startedAt: launch.startedAt,
+        ).streamFunction,
+        appTools: (_) => [
+          AgentTool(
+            name: 'list_conversations',
+            description: 'controlled context',
+            parameters: const {
+              'type': 'object',
+              'properties': {
+                'cursor': {'type': 'string'},
+              },
+            },
+            execute: (arguments, cancelToken, onUpdate) async {
+              executions.add(arguments['cursor'] as String);
+              // 9k, 9k and 8k estimated tokens. The last two requests reach
+              // exactly 24576, then 24577. Keeping 16k retains only pair 3.
+              final chars = turn == 3 ? 32000 : 36000;
+              return ToolExecutionResult.text(
+                'private-result-$turn'.padRight(chars, 'x'),
+              );
+            },
+          ),
+        ],
+      );
+      final session = await supervisor.create(
+        AgentRunLaunch(
+          id: 'run-compact',
+          ownerId: 'owner',
+          ai: ai,
+          aiAccountId: 'ai-account',
+          conversationId: 'direct',
+          sourceMessageId: 'source',
+          text: 'private-request',
+          policy: policies.policy,
+          startedAt: clock.now(),
+          hooks: AgentRunHooks(
+            emit: (type, data) async {
+              if (type == 'text_delta') deltas.add(data['delta']);
+            },
+            requestApproval: (prompt) async {
+              approvals.add(prompt.callId);
+              return prompt.callId == 'call-4'
+                  ? AgentApprovalDecision.deny
+                  : AgentApprovalDecision.once;
+            },
+            readPolicy: () async => policies.policy,
+            isSessionAllowed: (_) => false,
+            isCancellationRequested: () => false,
+          ),
+        ),
+      );
+      return session.run();
+    }
+
+    test(
+      'folds only above 75%, retains recent pairs and audits counts only',
+      () async {
+        final outcome = await run(maxSteps: 8);
+        expect(outcome.answer, 'done');
+        expect(calls, hasLength(6));
+        expect(calls.every((c) => identical(c.$1, model)), isTrue);
+        expect(calls[3].$2.systemPrompt, defaultCompactionPrompts.system);
+        expect(calls[3].$2.tools, isNull);
+        for (final (_, context) in calls.skip(4)) {
+          final results = context.messages.whereType<ToolResultMessage>().map(
+            (m) => m.toolCallId,
+          );
+          expect(results.first, 'call-3');
+          expect(
+            context.messages
+                .whereType<UserMessage>()
+                .map((m) => m.content.toString())
+                .join(),
+            contains('private-summary'),
+          );
+        }
+        expect(approvals, ['call-1', 'call-2', 'call-3', 'call-4']);
+        expect(executions, ['private-arg-1', 'private-arg-2', 'private-arg-3']);
+        expect(deltas, ['done']);
+        final rows = await audit.forTarget('agent_run', 'run-compact');
+        expect(rows.map((e) => e.meta).join(), isNot(contains('private-')));
+        final meta = rows
+            .singleWhere((e) => e.action == 'agent.compaction')
+            .meta;
+        expect(meta.values.every((v) => v is int || v is bool), isTrue);
+        expect(meta['tokensBefore'], 24577);
+        expect(meta['tokensAfter'], lessThan(16384));
+      },
+    );
+
+    test('keeps the full transcript at exactly the 75% trigger', () async {
+      final outcome = await run(maxSteps: 3, stopAtThreshold: true);
+      expect(outcome.answer, 'done');
+      expect(calls, hasLength(3));
+      expect(
+        calls.last.$2.messages.whereType<ToolResultMessage>().map(
+          (m) => m.toolCallId,
+        ),
+        ['call-1', 'call-2'],
+      );
+      expect(
+        (await audit.forTarget(
+          'agent_run',
+          'run-compact',
+        )).where((e) => e.action == 'agent.compaction'),
+        isEmpty,
+      );
+    });
+
+    test(
+      'summary settles as a model step and exhausts the same run budget',
+      () async {
+        final outcome = await run(maxSteps: 4);
+        expect(outcome.status, AgentRunStatus.failed);
+        expect(calls, hasLength(4));
+        expect(calls.last.$2.systemPrompt, defaultCompactionPrompts.system);
+        expect(approvals, ['call-1', 'call-2', 'call-3']);
+        final rows = await database.query(
+          "SELECT total_tokens FROM usage_ledger WHERE layer='agent' AND source_usage_unknown=0 ORDER BY request_id",
+        );
+        expect(rows.map((row) => row['total_tokens']), [
+          '3',
+          '15576',
+          '16577',
+          '777',
+        ]);
+      },
+    );
+  });
 
   test('settles real usage under the distinct agent ledger layer', () async {
     final provider = _ScriptedProvider([
