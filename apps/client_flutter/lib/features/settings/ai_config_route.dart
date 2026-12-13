@@ -11,6 +11,7 @@ import '../../net/model_diagnostics_api.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_auto_memory_api.dart';
+import '../../net/owner_history_context_api.dart';
 import '../../net/owner_memory_notes_api.dart';
 import '../../net/owner_model_proactive_api.dart';
 import '../../net/owner_reply_preferences_api.dart';
@@ -159,6 +160,9 @@ void openAiConfigEditor(
     semanticMemory: connection == null
         ? null
         : OwnerSemanticMemoryApi(connection),
+    historyContext: connection == null
+        ? null
+        : OwnerHistoryContextApi(connection),
     modelProactive: connection == null
         ? null
         : OwnerModelProactiveApi(connection),
