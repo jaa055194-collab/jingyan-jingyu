@@ -298,6 +298,8 @@ final class AgentCoreSupervisor {
     return _SupervisedRun(
       launch: launch,
       stack: stack,
+      stream: stream,
+      audit: _audit,
       localEnv: localEnv,
       runRoot: runRoot,
       state: state,
@@ -421,6 +423,8 @@ final class _SupervisedRun implements AgentRunSession {
   _SupervisedRun({
     required this.launch,
     required this.stack,
+    required this.stream,
+    required this.audit,
     required this.localEnv,
     required this.runRoot,
     required this.state,
@@ -429,6 +433,8 @@ final class _SupervisedRun implements AgentRunSession {
 
   final AgentRunLaunch launch;
   final WiredAgentStack stack;
+  final StreamFunction stream;
+  final AuditLog? audit;
   final ExecutionEnv localEnv;
   final Directory runRoot;
   final _SupervisorState state;
@@ -469,6 +475,43 @@ final class _SupervisedRun implements AgentRunSession {
     final session = await repo.create(
       JsonlSessionCreateOptions(cwd: runRoot.path),
     );
+    final agent = stack.agent;
+    final model = agent.state.model;
+    // Host only: trigger above 75%, keep about half the window. No CLI,
+    // project or client settings and no secondary model or provider.
+    final wiring = resolveCompactionHostWiring(
+      mainModel: model,
+      settingsOverride: CompactionSettings(
+        enabled: true,
+        reserveTokens: model.contextWindow ~/ 4,
+        keepRecentTokens: model.contextWindow ~/ 2,
+      ),
+    );
+    final summarize = streamFunctionSummarizer(stream, model);
+    final hooks = _CompactionHooks(audit, launch);
+    agent.windowReserveTokens = () => wiring.settings.reserveTokens;
+    // The low-level loop retains a separate full transcript. Always send
+    // the live projection, including on turns after the fold. MessageEnd
+    // has already appended every completed message to this run's session.
+    agent.transformContext = (messages, cancelToken) async {
+      cancelToken?.throwIfCancelled();
+      if (state.turns > 1) {
+        await AutoCompactor(
+          session: session,
+          state: agent.state,
+          window: wiring.window,
+          settings: wiring.settings,
+          summary: summarize,
+          mainSummary: summarize,
+          smolModel: null,
+          hooks: hooks,
+          maxAttempts: 1,
+          maxPasses: 2,
+          runToken: cancelToken,
+        ).run();
+      }
+      return agent.state.messages;
+    };
     Timer? deadline;
     late final void Function() unsubscribe;
     unsubscribe = stack.agent.subscribe((event, cancelToken) async {
@@ -576,6 +619,46 @@ final class _SupervisedRun implements AgentRunSession {
     _cancelled = true;
     stack.agent.abort();
   }
+}
+
+// Harness telemetry has no compaction kind. Count one row per real fold
+// or local trim; never forward deltas, summary, error or reason strings.
+final class _CompactionHooks extends AutoCompactorHooks {
+  _CompactionHooks(this.audit, this.launch);
+  final AuditLog? audit;
+  final AgentRunLaunch launch;
+
+  @override
+  void onPass(AutoCompactorPass pass) {
+    if (!pass.ok || (pass.summary == null && pass.droppedMessages == 0)) return;
+    unawaited(
+      audit
+          ?.record(
+            AuditEntry(
+              at: DateTime.now().toUtc(),
+              actorId: launch.ownerId,
+              action: 'agent.compaction',
+              targetKind: 'agent_run',
+              targetId: launch.id,
+              meta: {
+                'tokensBefore': pass.tokensBefore,
+                'tokensAfter': pass.tokensAfter,
+                'droppedMessages': pass.droppedMessages,
+              },
+            ),
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
+  @override
+  void onRetry(int attempt, int maxAttempts, Duration backoff, Object error) {}
+
+  @override
+  void onDone(int passes, int tokens, {String? reason}) {}
+
+  @override
+  void onBothRolesFailed(Object lastError) {}
 }
 
 final class _AuditTelemetrySink implements AgentTelemetrySink {
