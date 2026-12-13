@@ -319,12 +319,12 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       HistoryContextUse? historyUse;
       List<OwnerDirectHistoryPair>? historyPairs;
       var historySent = false;
-      var historyActive = false;
       // P1-1: recent complete turns are loaded and fenced in their own short
       // transactions **before** the preview starts, so a stream never begins
       // with history that is no longer authorized or visible. S1 never loads
       // history.
       if (!useS1 && chat != null && historyContext != null && history != null) {
+        try {
         final batchIds = <String>{
           incoming.messageId,
           if (batch != null) ...batch.map((message) => message.messageId),
@@ -380,8 +380,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           if (stillOk) {
             historyUse = loaded.$1;
             historyPairs = loaded.$2;
-            historyActive = true;
           }
+        }
+        } catch (_) {
+          // History is optional context: any unexpected failure while loading or
+          // fencing it must fail closed (no history) and never break the reply.
         }
       }
       // The reply is decided: announce the attempt before any generation work,
@@ -482,12 +485,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               );
         final semantic = semanticUse;
         final semanticService = semanticMemory;
+        // History never forces an admission and never blocks one: its safety is
+        // enforced by the pre-send fence (drop history) and the publish fence
+        // (discard). A history problem must never turn into "no reply".
         final needsAdmission =
-            use != null ||
-            notes != null ||
-            auto != null ||
-            aboutMeUse != null ||
-            historyActive;
+            use != null || notes != null || auto != null || aboutMeUse != null;
         Future<bool> admission(
           Tx tx, {
           required AiId ai,
@@ -510,15 +512,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                       owner: grant.ownerAccountId,
                       aiId: grant.aiProfileId,
                       use: aboutMeUse,
-                    ))) &&
-            (!historyActive ||
-                historyUse == null ||
-                (historyUse.matchesRecipient(providerId, model, baseUrl) &&
-                    await historyContext!.isFreshInTx(
-                      tx,
-                      owner: grant.ownerAccountId,
-                      aiId: grant.aiProfileId,
-                      use: historyUse,
                     ))) &&
             await _fresh(tx, incoming, grant, text, binding) &&
             (use == null ||
@@ -702,7 +695,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               // Local validation failed and no provider call was made, so the
               // optional history can be dropped. A provider-side error never
               // takes this path: the counter would have moved.
-              historyActive = false;
               historySent = false;
               result = await dispatch(system, null, true);
             }

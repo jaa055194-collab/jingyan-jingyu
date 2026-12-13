@@ -307,11 +307,14 @@ final class StatelessOwnerChat {
             ) &&
             values.fold<int>(0, (sum, value) => sum + utf8.encode(value).length) <=
                 1024);
+    // History is optional context and must never change the admission pairing:
+    // a history problem can only mean "send without history", never "do not
+    // send". The caller fences history before the call and again before
+    // publishing.
     if (((preferenceChoices == null &&
                 memoryNotes == null &&
                 autoMemoryEntries == null &&
-                aboutMeSummary == null &&
-                history == null) !=
+                aboutMeSummary == null) !=
             (dispatchAdmission == null)) ||
         preferenceChoices?.isEmpty == true ||
         !boundedSegments(memoryNotes) ||
