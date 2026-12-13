@@ -311,6 +311,25 @@ void main() {
     expect(finished.failureCode, FailureCode.conflict);
   });
 
+  test('S1 neither loads nor injects history while S2 does', () async {
+    await publishEarlierTurn();
+    // S1: a curated simple greeting answers without any model call, so no
+    // history can be loaded or injected.
+    final s1 = await send(text: '你好');
+    await compose().onAccepted(s1);
+    expect(calls, 0, reason: 'S1 must not call the model');
+    expect(receivedTurns, isEmpty);
+    expect((await rows()).last.body['text'], '你好呀');
+    expect((await rows()).last.body['source'], 's1');
+
+    // Same fixture, S2 input: the earlier complete turn is injected.
+    final s2 = await send(text: '为什么这样？');
+    await compose().onAccepted(s2);
+    expect(calls, 1);
+    expect(receivedTurns.any((turn) => turn.content == '上一句'), isTrue);
+    expect(receivedTurns.any((turn) => turn.content == '上一答'), isTrue);
+  });
+
   test('a recalled history source before publish discards the reply', () async {
     await publishEarlierTurn();
     duringModelCall = () async {
