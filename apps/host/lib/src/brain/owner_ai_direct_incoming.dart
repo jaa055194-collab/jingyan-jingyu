@@ -5,6 +5,7 @@ import '../messages/message_store.dart';
 import '../messages/sqlite_message_store.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
+import '../storage/image_vision_ports.dart';
 
 /// Trusted incoming append adapter. Tagged conversations are reauthorized in
 /// the same transaction that commits the message and its source consent stamp.
@@ -14,11 +15,14 @@ class OwnerAiDirectIncoming {
   OwnerAiDirectIncoming({
     required Database database,
     required SqliteMessageStore messages,
+    ImageSourceStamper? imageStamper,
   }) : _database = database,
-       _messages = messages;
+       _messages = messages,
+       _imageStamper = imageStamper;
 
   final Database _database;
   final SqliteMessageStore _messages;
+  final ImageSourceStamper? _imageStamper;
 
   Future<Result<AppendResult>> append({
     required String conversationId,
@@ -83,6 +87,27 @@ VALUES(?,?,?,?,?,?)''',
           grant.revision,
         ],
       );
+    }
+    // 图片理解使用完全独立的接受戳，与文本来源戳互不推定；接受路径不为
+    // 未授权的图片写任何派生，且盖章失败绝不回滚消息本身。
+    final stamper = _imageStamper;
+    if (stamper != null &&
+        message.senderId == grant.ownerAccountId &&
+        message.kind == MessageKind.image) {
+      try {
+        await stamper(
+          tx: tx,
+          sourceMessageId: message.messageId,
+          ownerAccountId: grant.ownerAccountId,
+          aiProfileId: grant.aiProfileId,
+          aiAccountId: grant.aiAccountId,
+          conversationId: message.conversationId,
+          grantRevision: grant.revision,
+          body: message.body,
+        );
+      } catch (_) {
+        // 无戳=无视觉资格；消息仍是正常聊天消息。
+      }
     }
     return result;
   });

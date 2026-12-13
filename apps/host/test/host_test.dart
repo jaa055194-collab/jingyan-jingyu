@@ -265,6 +265,7 @@ void main() {
         'owner_memory_library',
         'owner_conversation_summary',
         'owner_history_context',
+        'owner_image_vision',
         'companion',
         'sticky_notes',
         'brain',

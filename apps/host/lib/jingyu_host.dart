@@ -19,6 +19,7 @@ import 'src/composition/creative_modules.dart';
 import 'src/composition/identity_modules.dart';
 import 'src/composition/image_producer_module.dart';
 import 'src/composition/image_producers.dart';
+import 'src/composition/image_vision_modules.dart';
 import 'src/composition/lifecycle_modules.dart';
 import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
@@ -28,6 +29,8 @@ import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
+
+import 'src/storage/image_vision_ports.dart';
 import 'src/config.dart';
 import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
@@ -167,6 +170,8 @@ List<HostModule> defaultModules(
     migrations: defaultMigrationPlan(),
     onAccountRevoked: (accountId) => voiceRooms.revokeAccount(accountId),
   ));
+  // 图片接受戳晚于消息模块装配：先建槽位，图片模块就绪后回填。
+  final imageStamperSlot = ImageSourceStamperSlot();
   final conversation = composeConversation((
     storage: platform.storage,
     clock: clock,
@@ -176,6 +181,7 @@ List<HostModule> defaultModules(
       conversationId: conversationId,
       accountId: accountId,
     ),
+    imageStamper: imageStamperSlot,
   ));
   final models = composeModels(
     (
@@ -238,6 +244,13 @@ List<HostModule> defaultModules(
     attachments: conversation.attachments,
     runtime: models.runtime,
   ));
+  final imageVision = composeImageVision((
+    storage: platform.storage,
+    clock: clock,
+    auth: platform.auth,
+    attachments: conversation.attachments,
+  ));
+  imageStamperSlot.stamper = imageVision.service.stampInTx;
   // AC-12 producers are only assembled when the image-generation attachment
   // port exists; no silent provider dispatch happens without it.
   final imageGenerationForOwner = models.imageGenerationForOwner;
@@ -335,6 +348,7 @@ List<HostModule> defaultModules(
     companion.ownerMemoryLibraryModule,
     companion.ownerConversationSummaryModule,
     companion.ownerHistoryContextModule,
+    imageVision.module,
     companion.companionModule,
     companion.stickyNoteModule,
     brain.brainLivenessModule,

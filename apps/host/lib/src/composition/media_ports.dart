@@ -17,6 +17,9 @@
 /// 未绑定返回 null 让调用方保持既有路径，绝不伪造可用。
 library;
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../ai/memory/embedding_ranker.dart';
@@ -29,6 +32,7 @@ import '../security/guarded_http.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/image_vision_ports.dart';
 import '../voice/openai_voice_adapter.dart';
 import '../voice/vision_understanding.dart';
 import '../voice/voice_gateway.dart';
@@ -225,6 +229,117 @@ VisionUnderstanding visionUnderstandingFor({
         mime: mime,
       ),
 );
+
+int _recipientEpoch(List<String> parts) {
+  final digest = sha256.convert(utf8.encode(parts.join('\u0000'))).bytes;
+  return (digest[0] << 24 | digest[1] << 16 | digest[2] << 8 | digest[3]) &
+      0x7fffffff;
+}
+
+/// P5：每 AI 的视觉/聊天接收方快照。epoch 变化即表示接收方换绑，必须让
+/// 已保存的图片许可与接受戳失效；远程目标在未授权时只报告状态，不出站。
+ImageRecipientResolver imageRecipientFor({
+  required Database database,
+  required ColumnCipher cipher,
+  required UrlGuard urlGuard,
+  required Clock clock,
+}) => ({required ownerId, required aiProfileId}) async {
+  VisionModelTarget? target;
+  try {
+    final resolved = await visionTargetsFor(
+      database: database,
+      cipher: cipher,
+      urlGuard: urlGuard,
+      clock: clock,
+    )(owner: AccountId.parse(ownerId), ai: AiId.parse(aiProfileId));
+    if (resolved.isOk) target = resolved.value;
+  } on FormatException {
+    target = null;
+  }
+  final remote = target != null && target.localPort == null;
+  final label = target == null
+      ? 'none'
+      : target.localPort == null
+      ? 'cloud:${target.providerId}'
+      : 'local:${target.localPort}';
+  final visionEpoch = target == null
+      ? _recipientEpoch(['none', ownerId, aiProfileId])
+      : _recipientEpoch([
+          'vision',
+          target.providerId,
+          target.model,
+          target.baseUrl,
+          '${target.localPort}',
+        ]);
+  int chatEpoch;
+  try {
+    final binding = await BindingMatrix.forOwner(
+      ownerId,
+      database,
+    ).resolve(AiId.parse(aiProfileId), ProviderCapability.chat);
+    chatEpoch = binding.isOk
+        ? _recipientEpoch(['chat', binding.value.providerId, binding.value.model])
+        : _recipientEpoch(['chat-none', ownerId, aiProfileId]);
+  } on Object {
+    chatEpoch = _recipientEpoch(['chat-none', ownerId, aiProfileId]);
+  }
+  return ImageRecipient(
+    visionEpoch: visionEpoch,
+    chatEpoch: chatEpoch,
+    label: label,
+    remote: remote,
+    available: target != null,
+  );
+};
+
+/// P5：图片描述端口。授权/字节校验已由图片模块完成；这里只解析目标并再次
+/// 拒绝未经独立授权的远程目标，保证没有授权时**零出站**。
+ImageDescribePort imageDescribeFor({
+  required Database database,
+  required ColumnCipher cipher,
+  required UrlGuard urlGuard,
+  required Clock clock,
+  MediaHttpRequest? request,
+}) =>
+    ({
+      required ownerId,
+      required aiProfileId,
+      required bytes,
+      required mime,
+      required allowRemote,
+      required remoteRecipient,
+    }) async {
+      final resolved = await visionTargetsFor(
+        database: database,
+        cipher: cipher,
+        urlGuard: urlGuard,
+        clock: clock,
+      )(owner: AccountId.parse(ownerId), ai: AiId.parse(aiProfileId));
+      if (resolved case Err<VisionModelTarget>(:final failure)) {
+        return Err<String>(failure);
+      }
+      final target = resolved.value;
+      if (target.localPort == null) {
+        final label = 'cloud:${target.providerId}';
+        if (!allowRemote || remoteRecipient != label) {
+          return err<String>(FailureCode.forbidden, '远程视觉未授权');
+        }
+      }
+      return OpenAiCompatibleVisionAdapter.withRequest(
+        _requestFor((
+          providerId: target.providerId,
+          baseUrl: target.baseUrl,
+          apiKey: target.apiKey,
+          localPort: target.localPort,
+        ), request),
+      ).describe(
+        baseUrl: Uri.parse(target.baseUrl),
+        apiKey: target.apiKey,
+        model: target.model,
+        imageBytes: bytes,
+        mime: mime,
+      );
+    };
 
 /// TTS 绑定接缝：有绑定 → 该 Provider 的真适配器；无绑定 → `Ok(null)` 走旧路径。
 TtsBindingResolver ttsBindingResolverFor({
