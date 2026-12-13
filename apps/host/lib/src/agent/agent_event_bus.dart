@@ -10,12 +10,14 @@ import 'agent_owner_files.dart';
 import 'agent_owner_file_routes.dart';
 import 'agent_policy_routes.dart';
 import 'agent_policy_store.dart';
+import 'agent_usage_report.dart';
 
 const agentRunsRoute = '/api/v1/agent-runs';
 const agentRunRoute = '/api/v1/agent-runs/{runId}';
 const agentRunCancelRoute = '/api/v1/agent-runs/{runId}/cancel';
 const agentRunApprovalRoute =
     '/api/v1/agent-runs/{runId}/approvals/{approvalId}';
+const agentUsageRoute = '/api/v1/agent-usage';
 
 /// Authenticated JSON control routes plus the raw HTTP SSE event surface.
 final class AgentEventBus {
@@ -23,15 +25,18 @@ final class AgentEventBus {
     required AgentRunControl runs,
     required AgentPolicyStore policies,
     required AgentOwnerFileService ownerFiles,
+    required AgentUsageReport usage,
     required Authenticator authenticate,
   }) : _runs = runs,
        _policies = policies,
        _ownerFiles = ownerFiles,
+       _usage = usage,
        _authenticate = authenticate;
 
   final AgentRunControl _runs;
   final AgentPolicyStore _policies;
   final AgentOwnerFileService _ownerFiles;
+  final AgentUsageReport _usage;
   final Authenticator _authenticate;
   final Completer<void> _closed = Completer<void>();
   bool _closing = false;
@@ -71,6 +76,35 @@ final class AgentEventBus {
           limit: limit,
         ),
         (runs) => {'runs': [for (final run in runs) run.toJson()]},
+      );
+    });
+    router.get(agentUsageRoute, (request) async {
+      final failure = await _recheck(request);
+      if (failure != null) return failure;
+      // Owner scope comes from the principal only: any owner/AI selector in the
+      // body or an unknown query key is a client defect, not a filter.
+      if (request.body != null ||
+          request.query.keys.any((key) => key != 'days' && key != 'aiId')) {
+        return _invalid();
+      }
+      final rawDays = request.query['days'];
+      final days = rawDays == null ? defaultAgentUsageDays : int.tryParse(rawDays);
+      if (days == null ||
+          days < minAgentUsageDays ||
+          days > maxAgentUsageDays) {
+        return _invalid();
+      }
+      final aiId = request.query['aiId'];
+      if (aiId != null && !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(aiId)) {
+        return _invalid();
+      }
+      return HostResponse.fromResult(
+        await _usage.read(
+          ownerId: request.principal!.accountId,
+          aiId: aiId,
+          days: days,
+        ),
+        (usage) => usage.toJson(),
       );
     });
     router.get(agentRunRoute, (request) async {
