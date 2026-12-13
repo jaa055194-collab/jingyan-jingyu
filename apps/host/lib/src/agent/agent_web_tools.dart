@@ -290,8 +290,10 @@ String _safeNestedText(String text, int depth) {
     final String decoded;
     try {
       decoded = Uri.decodeComponent(current);
-    } on FormatException {
-      break;
+    } catch (_) {
+      // An undecodable value cannot be shown to the model safely: mask it
+      // rather than letting the raw (possibly secret) text through.
+      return _redactedQueryValue;
     }
     if (decoded == current) break;
     current = decoded;
@@ -300,7 +302,9 @@ String _safeNestedText(String text, int depth) {
     // keeps the URL's slashes and path structure.
     if (layerSafe != current) output = layerSafe;
   }
-  return output;
+  // Encoding still present after the peeling budget: fail closed instead of
+  // trusting a value that may hide a further encoded secret.
+  return current.contains('%') ? _redactedQueryValue : output;
 }
 
 /// Whether a query key names a credential, decoding every encoding layer.
@@ -310,13 +314,16 @@ bool _isSecretQueryKey(String rawKey) {
     final String decoded;
     try {
       decoded = Uri.decodeComponent(key);
-    } on FormatException {
+    } catch (_) {
       // An undecodable key cannot be shown to the model safely.
       return true;
     }
     if (decoded == key) break;
     key = decoded;
   }
+  // A key that still carries escapes after the budget is not a normal key:
+  // treat it as a credential rather than guessing it is safe to expose.
+  if (key.contains('%')) return true;
   final normalized = key.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
   if (normalized.isEmpty) return false;
   if (_secretQueryKeys.contains(normalized)) return true;

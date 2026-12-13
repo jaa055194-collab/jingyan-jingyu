@@ -309,6 +309,24 @@ void main() {
     expect(safe, isNot(contains('private-marker')));
   });
 
+  test('an invalid percent escape fails closed instead of leaking', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?next=abc%ZZtoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('encoding beyond the peeling budget fails closed', () {
+    var nested = 'https://evil.example/?token=private-marker';
+    for (var round = 0; round < 5; round++) {
+      nested = Uri.encodeComponent(nested);
+    }
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?next=$nested',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
   test('redaction is idempotent', () {
     const input =
         'see https://private-marker@public.example/foo(bar)/page'
