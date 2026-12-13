@@ -294,6 +294,21 @@ void main() {
     expect(safe, isNot(contains('private-marker')));
   });
 
+  test('a double-encoded nested URL cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https%253A%2F%2Fevil.example%2F%253Ftoken%253Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('a double-encoded secret query key cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?%2574oken=private-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
   test('redaction is idempotent', () {
     const input =
         'see https://private-marker@public.example/foo(bar)/page'

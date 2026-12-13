@@ -29,6 +29,9 @@ const _redactedQueryValue = '[redacted]';
 /// How deep nested URLs are sanitized before a value is masked outright.
 const _maxNestedUrlDepth = 8;
 
+/// How many percent-decoding layers are peeled before giving up.
+const _maxDecodeRounds = 4;
+
 /// Whether [unit] may continue a URL scheme (RFC 3986: ALPHA / DIGIT / +-. ).
 bool _isSchemeUnit(int unit) =>
     (unit >= 0x41 && unit <= 0x5A) ||
@@ -273,37 +276,51 @@ String _safeQuery(String raw, int depth) {
 }
 
 /// Sanitizes text nested inside a URL: raw and percent-encoded nested URLs
-/// alike. Decoding runs on the ORIGINAL text even when a plaintext URL already
-/// changed, so one value can carry both shapes and no secret slips through.
-/// At the depth limit the whole run is masked instead of trusted.
+/// alike, including double-encoded ones. Every decoding layer is peeled from
+/// the ORIGINAL text and sanitized, so one value can carry plaintext, single-
+/// and double-encoded URLs at once. A deeper layer that actually changed
+/// supersedes the outer one, because it also covers what the outer layer could
+/// not see. At the depth limit the whole run is masked instead of trusted.
 String _safeNestedText(String text, int depth) {
   if (depth >= _maxNestedUrlDepth) return _redactedQueryValue;
-  final safe = agentWebToolSafeText(text, depth: depth + 1);
-  if (!text.contains('%')) return safe;
-  try {
-    final decoded = Uri.decodeComponent(text);
-    final sanitized = agentWebToolSafeText(decoded, depth: depth + 1);
-    // Only a real change justifies showing the decoded form (which keeps the
-    // URL's slashes and path structure instead of re-encoding them).
-    return sanitized == decoded ? safe : sanitized;
-  } on FormatException {
-    return safe;
+  var output = agentWebToolSafeText(text, depth: depth + 1);
+  var current = text;
+  for (var round = 0; round < _maxDecodeRounds; round++) {
+    if (!current.contains('%')) break;
+    final String decoded;
+    try {
+      decoded = Uri.decodeComponent(current);
+    } on FormatException {
+      break;
+    }
+    if (decoded == current) break;
+    current = decoded;
+    final layerSafe = agentWebToolSafeText(current, depth: depth + 1);
+    // Only a real change justifies showing the deeper decoded form, which
+    // keeps the URL's slashes and path structure.
+    if (layerSafe != current) output = layerSafe;
   }
+  return output;
 }
 
-/// Whether a query key names a credential.
+/// Whether a query key names a credential, decoding every encoding layer.
 bool _isSecretQueryKey(String rawKey) {
-  final String decoded;
-  try {
-    decoded = Uri.decodeComponent(rawKey);
-  } on FormatException {
-    // An undecodable key cannot be shown to the model safely.
-    return true;
+  var key = rawKey;
+  for (var round = 0; round < _maxDecodeRounds; round++) {
+    final String decoded;
+    try {
+      decoded = Uri.decodeComponent(key);
+    } on FormatException {
+      // An undecodable key cannot be shown to the model safely.
+      return true;
+    }
+    if (decoded == key) break;
+    key = decoded;
   }
-  final key = decoded.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
-  if (key.isEmpty) return false;
-  if (_secretQueryKeys.contains(key)) return true;
-  return _secretQuerySuffixes.any(key.endsWith);
+  final normalized = key.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+  if (normalized.isEmpty) return false;
+  if (_secretQueryKeys.contains(normalized)) return true;
+  return _secretQuerySuffixes.any(normalized.endsWith);
 }
 
 /// The model-boundary gate for web tool results, composed as an
