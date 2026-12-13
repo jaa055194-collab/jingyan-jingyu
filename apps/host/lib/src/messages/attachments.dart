@@ -437,58 +437,73 @@ class AttachmentService {
     final finalFile = File('${_ownerDir(ownerAccountId)}/$attachmentId');
     await part.rename(finalFile.path);
 
-    // Only small blobs are read back for text extraction; large binaries are not
-    // parsed (marked unsupported) to bound memory use.
-    final ExtractResult extracted;
-    if (declared <= _maxExtractInputBytes) {
-      extracted = AttachmentTextExtractor.extract(
-        mime: row['mime'] as String,
-        bytes: await finalFile.readAsBytes(),
-      );
-    } else {
-      extracted = const ExtractResult(ExtractStatus.unsupported);
-    }
-    String? sealedText;
-    if (extracted.status == ExtractStatus.extracted && extracted.text != null) {
-      sealedText = _cipher.encrypt(
-        extracted.text!,
-        aad: 'attachments:text:$attachmentId',
-      );
-    }
-    final extractionStatus = extracted.status.name;
+    // From here on the bytes are the final blob, not a re-appendable part. Any
+    // failure (extraction, sealing, or the metadata transaction) must remove it:
+    // a blob with no attachments row would be an unreachable orphan that only a
+    // departure purge could reclaim.
+    try {
+      // Only small blobs are read back for text extraction; large binaries are
+      // not parsed (marked unsupported) to bound memory use.
+      final ExtractResult extracted;
+      if (declared <= _maxExtractInputBytes) {
+        extracted = AttachmentTextExtractor.extract(
+          mime: row['mime'] as String,
+          bytes: await finalFile.readAsBytes(),
+        );
+      } else {
+        extracted = const ExtractResult(ExtractStatus.unsupported);
+      }
+      String? sealedText;
+      if (extracted.status == ExtractStatus.extracted &&
+          extracted.text != null) {
+        sealedText = _cipher.encrypt(
+          extracted.text!,
+          aad: 'attachments:text:$attachmentId',
+        );
+      }
+      final extractionStatus = extracted.status.name;
 
-    await _database.transaction((tx) async {
-      await tx.execute(
-        'INSERT INTO attachments('
-        'id, owner_account_id, conversation_id, kind, mime, size, sha256, '
-        'rel_path, width, height, duration_ms, extracted_text, '
-        'extraction_status, created_at'
-        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)',
-        [
-          attachmentId,
-          ownerAccountId,
-          row['conversation_id'],
-          row['kind'],
-          row['mime'],
-          declared,
-          digest,
-          '$ownerAccountId/$attachmentId',
-          sealedText,
-          extractionStatus,
-          clock.now().toUtc().toIso8601String(),
-        ],
-      );
-      await tx.execute(
-        "UPDATE attachment_uploads SET status = 'completed' WHERE id = ?",
-        [uploadId],
-      );
-    });
-    return Ok(<String, Object?>{
-      'id': attachmentId,
-      'size': declared,
-      'sha256': digest,
-      'extractionStatus': extractionStatus,
-    });
+      await _database.transaction((tx) async {
+        await tx.execute(
+          'INSERT INTO attachments('
+          'id, owner_account_id, conversation_id, kind, mime, size, sha256, '
+          'rel_path, width, height, duration_ms, extracted_text, '
+          'extraction_status, created_at'
+          ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)',
+          [
+            attachmentId,
+            ownerAccountId,
+            row['conversation_id'],
+            row['kind'],
+            row['mime'],
+            declared,
+            digest,
+            '$ownerAccountId/$attachmentId',
+            sealedText,
+            extractionStatus,
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+        await tx.execute(
+          "UPDATE attachment_uploads SET status = 'completed' WHERE id = ?",
+          [uploadId],
+        );
+      });
+      return Ok(<String, Object?>{
+        'id': attachmentId,
+        'size': declared,
+        'sha256': digest,
+        'extractionStatus': extractionStatus,
+      });
+    } catch (_) {
+      try {
+        if (await finalFile.exists()) await finalFile.delete();
+      } catch (_) {
+        // The original failure remains authoritative; the caller still fails
+        // closed and a departure purge bounds any surviving orphan.
+      }
+      rethrow;
+    }
   }
 
   /// 中止一次尚未完成的 pending 上传（仅 owner）。
@@ -1030,6 +1045,66 @@ class AttachmentService {
         sawFileType &&
         sawMovie &&
         sawData;
+  }
+
+  /// Reads a bounded owner text attachment for the in-process owner-file port.
+  /// This is intentionally not a generic binary download surface.
+  Future<Result<AttachmentContent>> readOwnTextContent({
+    required String ownerAccountId,
+    required String attachmentId,
+    int maxBytes = 256 * 1024,
+  }) async {
+    const allowedMimes = {
+      'text/plain',
+      'text/markdown',
+      'text/csv',
+      'text/html',
+      'application/json',
+      'application/xml',
+    };
+    try {
+      validateId(ownerAccountId, kind: 'account');
+      validateId(attachmentId, kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (maxBytes < 0 || maxBytes > 1024 * 1024) {
+      return err(FailureCode.invalidArgument, 'invalid text byte limit');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id,kind,mime,size,sha256,rel_path '
+      'FROM attachments WHERE id=?',
+      [attachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['owner_account_id'] != ownerAccountId ||
+        row['kind'] != 'text' ||
+        mime is! String ||
+        !allowedMimes.contains(mime) ||
+        declared is! int ||
+        declared < 0 ||
+        declared > maxBytes ||
+        digest is! String ||
+        relPath is! String) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final bytes = await _readBoundedBlob(File('$_mediaDir/$relPath'), declared);
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    return Ok(
+      AttachmentContent(
+        mime: mime,
+        size: declared,
+        sha256: digest,
+        bytes: bytes,
+      ),
+    );
   }
 
   /// 删除附件（仅 owner）：删行并尽力删除 blob 文件。

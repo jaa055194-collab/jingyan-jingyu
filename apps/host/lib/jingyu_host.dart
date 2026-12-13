@@ -220,6 +220,7 @@ List<HostModule> defaultModules(
     favorites: conversation.favorites,
     scheduled: conversation.scheduled,
     moments: conversation.moments,
+    attachments: conversation.attachments,
     publisher: eventPublisher,
     workerExecutable: config.modelWorkerExecutable,
     workerPath: config.modelWorkerPath,

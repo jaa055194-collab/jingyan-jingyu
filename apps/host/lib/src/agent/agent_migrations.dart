@@ -108,4 +108,22 @@ INSERT INTO agent_approvals SELECT * FROM agent_approvals_v1303_backup;
 DROP TABLE agent_run_events_v1303_backup;
 DROP TABLE agent_approvals_v1303_backup;
 '''),
+  Migration(1304, 'owner files metadata and idempotency', '''
+CREATE TABLE owner_files (
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL CHECK(size >= 0),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(owner_id, attachment_id)
+);
+CREATE UNIQUE INDEX owner_files_idempotency
+ ON owner_files(owner_id, idempotency_key);
+CREATE INDEX owner_files_owner_created
+ ON owner_files(owner_id, created_at, attachment_id);
+CREATE INDEX owner_files_run ON owner_files(owner_id, run_id);
+'''),
 ];
