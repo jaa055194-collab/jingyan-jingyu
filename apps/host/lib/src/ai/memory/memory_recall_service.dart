@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import '../../messages/blind_index.dart';
-import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import 'memory_collection_gate.dart';
@@ -10,6 +8,7 @@ import 'memory_embedding_store.dart';
 import 'memory_recall_fusion.dart';
 import 'memory_recall_log.dart';
 import 'memory_recall_plan.dart';
+import 'memory_recall_ports.dart';
 import 'memory_recall_types.dart';
 
 /// Local embedder port. `null` means the model is not available: semantic
@@ -20,13 +19,6 @@ typedef LocalEmbedder = Future<List<double>?> Function(String text);
 /// when the reranker is unavailable. Scores are relative, never probabilities.
 typedef LocalReranker =
     Future<List<double>?> Function(String query, List<String> texts);
-
-/// Purpose authorisation port. The default denies everything, so no caller can
-/// get private evidence without an explicit, separately authorised purpose.
-typedef RecallPurposeAuthorizer =
-    Future<bool> Function(Tx tx, RecallRequest request);
-
-Future<bool> denyRecallPurpose(Tx tx, RecallRequest request) async => false;
 
 Future<bool> allowRecallPurpose(Tx tx, RecallRequest request) async => true;
 
@@ -53,29 +45,36 @@ final class MemoryRecallService {
   MemoryRecallService({
     required Database database,
     required ColumnCipher cipher,
-    required BlindIndexService blindIndex,
+    required RecallTokenizer tokenizer,
+    required RecallTokenHasher tokenHasher,
     required MemoryEmbeddingStore embeddings,
     required LocalEmbedder embedder,
     LocalReranker? reranker,
+    RecallGrantVerifier? grantVerifier,
     RecallPurposeAuthorizer? authorizer,
     MemoryRecallLog? log,
-    this.planner = const MemoryRecallPlanner(),
+    MemoryRecallPlanner? planner,
     this.rerankerModelKey,
   }) : _database = database,
        _cipher = cipher,
-       _blindIndex = blindIndex,
+       _tokenizer = tokenizer,
+       _tokenHasher = tokenHasher,
        _embeddings = embeddings,
        _embedder = embedder,
        _reranker = reranker,
+       _grantVerifier = grantVerifier ?? denyRecallGrant,
        _authorizer = authorizer ?? denyRecallPurpose,
-       _log = log;
+       _log = log,
+       planner = planner ?? MemoryRecallPlanner(tokenizer: tokenizer);
 
   final Database _database;
   final ColumnCipher _cipher;
-  final BlindIndexService _blindIndex;
+  final RecallTokenizer _tokenizer;
+  final RecallTokenHasher _tokenHasher;
   final MemoryEmbeddingStore _embeddings;
   final LocalEmbedder _embedder;
   final LocalReranker? _reranker;
+  final RecallGrantVerifier _grantVerifier;
   final RecallPurposeAuthorizer _authorizer;
   final MemoryRecallLog? _log;
   final MemoryRecallPlanner planner;
@@ -267,17 +266,11 @@ final class MemoryRecallService {
   Future<String> _authorize(RecallRequest request) => _database.transaction((
     tx,
   ) async {
-    final grant = await OwnerAiDirectConsent.resolveInTx(
-      tx,
-      ownerAccountId: request.ownerAccountId,
-      conversationId: request.conversationId,
-    );
-    if (grant == null ||
-        grant.aiProfileId != request.aiProfileId ||
-        grant.aiAccountId != request.aiAccountId ||
-        grant.revision != request.grantRevision) {
-      return 'blockedStale';
-    }
+    // The grant resolver is injected (P1-4 composition), so this module never
+    // imports the social module and cannot drift from the live grant rules.
+    final grant = await _grantVerifier(tx, request);
+    if (grant == RecallGrantCheck.stale) return 'blockedStale';
+    if (grant == RecallGrantCheck.denied) return 'notAuthorized';
     return await _authorizer(tx, request) ? 'ok' : 'notAuthorized';
   });
 
@@ -358,7 +351,7 @@ ORDER BY created_at DESC, id DESC LIMIT ?''',
       );
       if (plain.isErr) continue;
       if (memoryCollectionOptedOut(plain.value)) continue;
-      final itemTokens = BlindIndexService.tokensFor(plain.value);
+      final itemTokens = _tokenizer(plain.value);
       if (itemTokens.isEmpty) continue;
       final overlap = queryTokens.intersection(itemTokens).length;
       if (overlap == 0) continue;
@@ -440,7 +433,7 @@ ORDER BY e.updated_at DESC LIMIT ?''',
     RecallRequest request,
     RecallPlan plan,
   ) async {
-    final hmacs = await _blindIndex.tokenHmacs(plan.tokens);
+    final hmacs = await _tokenHasher(plan.tokens);
     if (hmacs.isErr || hmacs.value.isEmpty) return const [];
     final excluded = <String>{
       ...request.batchMessageIds,
@@ -491,7 +484,7 @@ ORDER BY matched DESC, m.seq DESC LIMIT ?''',
       final id = row['message_id']! as String;
       final text = await _readMessageText(id);
       if (text == null || memoryCollectionOptedOut(text)) continue;
-      final itemTokens = BlindIndexService.tokensFor(text);
+      final itemTokens = _tokenizer(text);
       final overlap = plan.tokens.toSet().intersection(itemTokens).length;
       if (overlap == 0) continue;
       final score = overlap / plan.tokens.length;

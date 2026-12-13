@@ -18,6 +18,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_log.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_types.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_incoming.dart';
@@ -151,7 +152,22 @@ Future<void> main(List<String> args) async {
     final service = MemoryRecallService(
       database: database,
       cipher: cipher,
-      blindIndex: blind,
+      tokenizer: BlindIndexService.tokensFor,
+      tokenHasher: blind.tokenHmacs,
+      grantVerifier: (tx, request) async {
+        final grant = await OwnerAiDirectConsent.resolveInTx(
+          tx,
+          ownerAccountId: request.ownerAccountId,
+          conversationId: request.conversationId,
+        );
+        if (grant == null ||
+            grant.aiProfileId != request.aiProfileId ||
+            grant.aiAccountId != request.aiAccountId ||
+            grant.revision != request.grantRevision) {
+          return RecallGrantCheck.stale;
+        }
+        return RecallGrantCheck.allowed;
+      },
       embeddings: embeddings,
       // Lexical-only baseline: no local model, no network.
       embedder: (_) async => null,

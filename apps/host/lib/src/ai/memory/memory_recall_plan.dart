@@ -1,7 +1,6 @@
 import 'memory_collection_gate.dart';
+import 'memory_recall_ports.dart';
 import 'memory_recall_types.dart';
-
-import '../../messages/blind_index.dart';
 
 /// A pure query plan: whether this turn should recall, and the bounded lexical
 /// query. Planning never widens authorisation: the service still derives the
@@ -24,7 +23,11 @@ final class RecallPlan {
 /// model may ask for recall through its own purpose, but it can neither force
 /// a recall over an opt-out nor widen the scope.
 final class MemoryRecallPlanner {
-  const MemoryRecallPlanner();
+  const MemoryRecallPlanner({required this.tokenizer});
+
+  /// Injected by the composition root: recall never imports the index module,
+  /// and query-time tokens stay identical to index-time tokens.
+  final RecallTokenizer tokenizer;
 
   static const int maxQueryUnits = 200;
   static const int maxTokens = 24;
@@ -62,8 +65,8 @@ final class MemoryRecallPlanner {
     return text;
   }
 
-  static List<String> queryTokens(String query) {
-    final tokens = BlindIndexService.tokensFor(query).toList();
+  List<String> queryTokens(String query) {
+    final tokens = tokenizer(query).toList();
     if (tokens.length > maxTokens) return tokens.sublist(0, maxTokens);
     return List.unmodifiable(tokens);
   }

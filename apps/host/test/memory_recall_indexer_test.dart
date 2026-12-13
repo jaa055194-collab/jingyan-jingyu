@@ -8,6 +8,7 @@ import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_indexer.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_migrations.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_types.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_incoming.dart';
@@ -150,7 +151,18 @@ void main() {
     final service = MemoryRecallService(
       database: db,
       cipher: cipher,
-      blindIndex: blind,
+      tokenizer: BlindIndexService.tokensFor,
+      tokenHasher: blind.tokenHmacs,
+      grantVerifier: (tx, request) async {
+        final rows = await tx.query(
+          'SELECT revision FROM owner_ai_direct_grants WHERE owner_account_id=?',
+          [request.ownerAccountId],
+        );
+        if (rows.length != 1 || rows.single['revision'] != request.grantRevision) {
+          return RecallGrantCheck.stale;
+        }
+        return RecallGrantCheck.allowed;
+      },
       embeddings: embeddings,
       embedder: _embed,
       authorizer: allowRecallPurpose,

@@ -3,6 +3,7 @@ import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart'
 import 'package:jingyu_host/src/ai/memory/memory_recall_fusion.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_plan.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_types.dart';
+import 'package:jingyu_host/src/messages/blind_index.dart';
 import 'package:test/test.dart';
 
 RecallCandidate candidate(RecallSourceKind kind, String id, double score) =>
@@ -27,7 +28,7 @@ RecallEvidence evidence(
 );
 
 void main() {
-  const planner = MemoryRecallPlanner();
+  const planner = MemoryRecallPlanner(tokenizer: BlindIndexService.tokensFor);
 
   group('plan', () {
     test('greetings and comfort skip unless they point at a memory', () {

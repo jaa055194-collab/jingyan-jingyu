@@ -8,6 +8,7 @@ import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_log.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_migrations.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_types.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_incoming.dart';
@@ -25,6 +26,7 @@ import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
@@ -394,8 +396,24 @@ void main() {
   );
 }
 
-final class _FlatReranker {
-  const _FlatReranker(this.value);
+Future<RecallGrantCheck> _verifyGrant(Tx tx, RecallRequest request) async {
+  final rows = await tx.query(
+    'SELECT owner_account_id, ai_profile_id, ai_account_id, revision '
+    'FROM owner_ai_direct_grants WHERE owner_account_id=? AND conversation_id=?',
+    [request.ownerAccountId, request.conversationId],
+  );
+  if (rows.length != 1) return RecallGrantCheck.stale;
+  final row = rows.single;
+  if (row['owner_account_id'] != request.ownerAccountId ||
+      row['ai_profile_id'] != request.aiProfileId ||
+      row['ai_account_id'] != request.aiAccountId ||
+      row['revision'] != request.grantRevision) {
+    return RecallGrantCheck.stale;
+  }
+  return RecallGrantCheck.allowed;
+}
+
+final class _FlatReranker {  const _FlatReranker(this.value);
   final double value;
 
   Future<List<double>?> call(String query, List<String> texts) async =>
@@ -625,7 +643,9 @@ final class _Fixture {
     final service = MemoryRecallService(
       database: db,
       cipher: cipher,
-      blindIndex: blind,
+      tokenizer: BlindIndexService.tokensFor,
+      tokenHasher: blind.tokenHmacs,
+      grantVerifier: _verifyGrant,
       embeddings: embeddings,
       embedder: effectiveEmbedder,
       reranker: reranker,
