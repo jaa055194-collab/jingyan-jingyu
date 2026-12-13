@@ -85,9 +85,9 @@ final class AgentWorkspaceQuota {
   }
 
   int? _directoryBytes(Directory root) {
-    if (!root.existsSync()) return 0;
     var total = 0;
     try {
+      if (!root.existsSync()) return 0;
       for (final entity in root.listSync(recursive: true, followLinks: false)) {
         if (entity is File &&
             entity.statSync().type == FileSystemEntityType.file) {
@@ -99,7 +99,8 @@ final class AgentWorkspaceQuota {
         }
       }
     } on FileSystemException {
-      // Unmeasurable: null makes checkWrite deny instead of guessing a size.
+      // Any measurement failure (stat, listing or a nested lookup) makes
+      // checkWrite deny instead of guessing a size.
       return null;
     }
     return total;
