@@ -16,6 +16,9 @@ import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_auto_memory_module.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_memory_notes_module.dart';
+import '../ai/memory/owner_memory_library.dart';
+import '../ai/memory/owner_memory_library_module.dart';
+import '../ai/memory/owner_memory_authorization.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
 import '../brain/semantic_memory.dart';
@@ -26,6 +29,7 @@ import '../creative/sticky/sticky_service.dart';
 import '../messages/attachments.dart';
 import '../models/model_runtime.dart';
 import '../moments/moments_service.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'companion_ports.dart';
 import 'composition_inputs.dart';
@@ -51,6 +55,7 @@ typedef CompanionComposition = ({
   OwnerSemanticMemory semanticMemory,
   OwnerHistoryBackfill historyBackfill,
   OwnerAboutMeContext aboutMeContext,
+  OwnerMemoryLibrary memoryLibrary,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
@@ -58,6 +63,7 @@ typedef CompanionComposition = ({
   OwnerSemanticMemoryModule ownerSemanticMemoryModule,
   OwnerHistoryBackfillModule ownerHistoryBackfillModule,
   OwnerAboutMeContextModule ownerAboutMeContextModule,
+  OwnerMemoryLibraryModule ownerMemoryLibraryModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -119,6 +125,24 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     clock: clock,
     aboutMe: aboutMeService,
+  );
+  final memoryLibrary = OwnerMemoryLibrary(
+    database: storage.database,
+    cipher: storage.cipher,
+    resolveGrant: (tx, {required ownerAccountId, required aiProfileId}) async {
+      final grant = await OwnerAiDirectConsent.resolveForAiInTx(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiProfileId: aiProfileId,
+      );
+      if (grant == null) return null;
+      final target = await OwnerAutoMemoryTarget.targetInTx(tx, grant);
+      return (
+        conversationId: grant.conversationId,
+        revision: grant.revision,
+        targetToken: target?.token,
+      );
+    },
   );
   final diaryService = DiaryService(
     database: storage.database,
@@ -211,6 +235,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     semanticMemory: semanticMemory,
     historyBackfill: historyBackfill,
     aboutMeContext: ownerAboutMeContext,
+    memoryLibrary: memoryLibrary,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -234,6 +259,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerAboutMeContextModule: OwnerAboutMeContextModule(
       ownerAboutMeContext,
+      inputs.auth.authenticate,
+    ),
+    ownerMemoryLibraryModule: OwnerMemoryLibraryModule(
+      memoryLibrary,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(

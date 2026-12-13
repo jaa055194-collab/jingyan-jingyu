@@ -1,0 +1,211 @@
+import 'dart:io';
+
+import 'package:client_flutter/app/app_theme.dart';
+import 'package:client_flutter/features/companion/memory_library_screen.dart';
+import 'package:client_flutter/net/host_connection.dart';
+import 'package:client_flutter/net/owner_memory_library_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakeConnection extends HostConnection {
+  _FakeConnection() : super(Uri.parse('http://fixture.invalid'), 'fixture');
+
+  final List<({String method, String path})> calls = [];
+  bool unauthorized = false;
+  bool failReads = false;
+
+  @override
+  Future<Map<String, Object?>> request(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    Map<String, String>? query,
+    bool retryAuthentication = true,
+    bool allowEmptySuccess = false,
+  }) async {
+    calls.add((method: method, path: path));
+    if (method != 'GET') {
+      throw StateError('the memory library page must never write');
+    }
+    if (unauthorized) {
+      throw const HostRequestException(
+        Failure(FailureCode.forbidden, 'Memory library not authorized'),
+      );
+    }
+    if (failReads) throw const SocketException('offline');
+    if (path.contains('/context')) {
+      return {
+        'available': true,
+        'tokenAccounting': 'unavailable',
+        'window': 'last_20_messages',
+        'recentMessages': 4,
+        'recentBytes': 2048,
+        'memoryBytes': 1024,
+      };
+    }
+    if (path.contains('/health')) {
+      return {
+        'available': true,
+        'generation': 'g1',
+        'settingsRevision': 1,
+        'gates': [
+          {'id': 'memory_capture', 'state': 'granted', 'reason': 'enabled'},
+          {'id': 'summaries', 'state': 'not_connected', 'reason': 'table_missing'},
+        ],
+      };
+    }
+    if (path.contains('/memories/')) {
+      return {
+        'available': true,
+        'id': 'm-1',
+        'tier': 't0',
+        'status': 'active',
+        'evidence': 'userStated',
+        'createdAt': '2026-01-01T00:00:00.000Z',
+        'text': '记住我喜欢桂花',
+        'sourceCount': 1,
+        'sources': [
+          {'messageId': 'msg-1', 'sentAt': '2026-01-01T00:00:00.000Z'},
+        ],
+      };
+    }
+    if (path.contains('/memories')) {
+      return {
+        'available': true,
+        'items': [
+          {
+            'id': 'm-1',
+            'tier': 't0',
+            'status': 'active',
+            'createdAt': '2026-01-01T00:00:00.000Z',
+            'preview': '记住我喜欢桂花',
+          },
+        ],
+        'nextAfter': null,
+      };
+    }
+    return {
+      'available': false,
+      'reason': 'summaries_not_delivered',
+      'items': const <Object?>[],
+      'nextAfter': null,
+    };
+  }
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  _FakeConnection connection, {
+  Object? Function()? sessionContext,
+  Listenable? sessionChanges,
+  String? aiAccountId = 'ai-1',
+}) async {
+  tester.view.physicalSize = const Size(390, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(Brightness.light),
+      home: MemoryLibraryScreen(
+        api: aiAccountId == null
+            ? null
+            : OwnerMemoryLibraryApi(connection),
+        aiAccountId: aiAccountId,
+        aiDisplayName: '小鲸',
+        sessionContext: sessionContext,
+        sessionChanges: sessionChanges,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('shows bytes-only context, gates, previews and not-connected layers',
+      (tester) async {
+    final connection = _FakeConnection();
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    expect(find.byKey(const Key('memory-library-context')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-health')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-gate-summaries')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-item-m-1')), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory-library-summaries-not-connected')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('未接入'), findsWidgets);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
+  });
+
+  testWidgets('a detail read shows text and source handles only', (tester) async {
+    final connection = _FakeConnection();
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    await tester.tap(find.byKey(const Key('memory-library-item-m-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('memory-library-detail')), findsOneWidget);
+    expect(find.text('记住我喜欢桂花'), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory-library-detail-sources')),
+      findsOneWidget,
+    );
+    expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
+  });
+
+  testWidgets('an unauthorized grant shows no entry or count', (tester) async {
+    final connection = _FakeConnection()..unauthorized = true;
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    expect(find.byKey(const Key('memory-library-unauthorized')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-body')), findsNothing);
+    expect(find.byKey(const Key('memory-library-item-m-1')), findsNothing);
+  });
+
+  testWidgets('an unreachable host never falls back to cached content',
+      (tester) async {
+    final connection = _FakeConnection()..failReads = true;
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    expect(find.byKey(const Key('memory-library-failed')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-body')), findsNothing);
+  });
+
+  testWidgets('without a host connection the page stays unbound', (tester) async {
+    final connection = _FakeConnection();
+    addTearDown(connection.close);
+    await _pump(tester, connection, aiAccountId: null);
+
+    expect(find.byKey(const Key('memory-library-unbound')), findsOneWidget);
+    expect(connection.calls, isEmpty);
+  });
+
+  testWidgets('a locked or switched session clears the page', (tester) async {
+    final connection = _FakeConnection();
+    addTearDown(connection.close);
+    final session = ValueNotifier<Object?>(Object());
+    await _pump(
+      tester,
+      connection,
+      sessionContext: () => session.value,
+      sessionChanges: session,
+    );
+    expect(find.byKey(const Key('memory-library-body')), findsOneWidget);
+
+    session.value = Object();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('memory-library-session-invalid')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('memory-library-body')), findsNothing);
+  });
+}

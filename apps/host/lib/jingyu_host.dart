@@ -328,6 +328,7 @@ List<HostModule> defaultModules(
     companion.ownerSemanticMemoryModule,
     companion.ownerHistoryBackfillModule,
     companion.ownerAboutMeContextModule,
+    companion.ownerMemoryLibraryModule,
     companion.companionModule,
     companion.stickyNoteModule,
     brain.brainLivenessModule,
