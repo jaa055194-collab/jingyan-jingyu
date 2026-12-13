@@ -473,11 +473,35 @@ VALUES(?,?,'memory.private','memory',?,?)''',
         (tx) => _prepareCandidate(tx, incoming),
       );
       if (candidate == null) return;
-      await _store.capture(candidate);
+      // A replayed observer call or a retried dispatch for the same accepted
+      // source reuses the original memory instead of storing a second one. The
+      // store still re-runs the opt-out gate and capture authorization for a
+      // keyed replay, so a revoked source fails closed.
+      await _store.capture(candidate, captureKey: _captureKey(candidate.entry));
     } catch (_) {
       // Ignore: capture is best-effort and the source append already committed.
     }
   }
+
+  /// Stable idempotency key for one accepted source of this owner and AI.
+  ///
+  /// Hashing keeps the key inside the `capture_key` charset (`[A-Za-z0-9_-]`,
+  /// 1..64) and carries no plaintext. Migration 623's partial unique index is
+  /// `(owning_operator_id, ai_profile_id, capture_key)`, so the owner and the
+  /// profile are already part of the scope; the source ids make a different
+  /// accepted message a different memory.
+  static String _captureKey(MemoryEntry entry) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode(<String>[
+            'owner-auto-memory:v1',
+            entry.owningOperatorId,
+            entry.aiProfileId,
+            ...([...entry.sourceMessageIds]..sort()),
+          ]),
+        ),
+      )
+      .toString();
 
   /// `AcceptedMessageObserver` adapter so the composition root can register the
   /// service in the existing post-commit fanout without another class.

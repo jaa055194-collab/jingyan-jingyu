@@ -167,6 +167,108 @@ void main() {
     expect(owner.single['owner_account_id'], 'admin');
   });
 
+  test('记忆来源边先于消息删除：离场不报外键错且无残留', () async {
+    await seedAccount('admin', admin: true);
+    await seedAccount('u1');
+    await database.execute(
+      "INSERT INTO social_conversations (id, owner_account_id, name, history_visibility, created_at) VALUES ('g1','u1','群','all',0)",
+    );
+    await database.execute(
+      "INSERT INTO social_members (conversation_id, account_id, joined_at, first_visible_seq) VALUES ('g1','u1',0,1)",
+    );
+    await database.execute(
+      "INSERT INTO social_members (conversation_id, account_id, joined_at, first_visible_seq) VALUES ('g1','admin',0,1)",
+    );
+    // m1 正常、m2 已撤回、m3 属于他人；m2 覆盖撤回后仍被离场删除的路径。
+    for (final row in [
+      ('m1', 1, 'u1', 'c1', null),
+      ('m2', 2, 'u1', 'c2', '2026-12-04T00:00:01.000Z'),
+      ('m3', 3, 'admin', 'c3', null),
+    ]) {
+      await database.execute(
+        '''INSERT INTO messages (message_id, conversation_id, seq, sender_id,
+           client_msg_id, kind, body, sent_at, recalled_at)
+           VALUES (?, 'g1', ?, ?, ?, 'text', 'sealed',
+                   '2026-12-04T00:00:00.000Z', ?)''',
+        [row.$1, row.$2, row.$3, row.$4, row.$5],
+      );
+    }
+    await database.execute(
+      "INSERT INTO message_heads (conversation_id, seq) VALUES ('g1',3)",
+    );
+    for (final ai in ['u1-ai', 'admin-ai']) {
+      await database.execute(
+        '''INSERT INTO account
+           (id, display_name, kind, is_admin, disabled, password_hash,
+            failed_passwords, locked_until)
+           VALUES (?, ?, 'ai', 0, 0, NULL, 0, 0)''',
+        [ai, 'AI $ai'],
+      );
+      await database.execute(
+        'INSERT INTO ai_profile (id, account_id) VALUES (?, ?)',
+        ['profile-$ai', ai],
+      );
+      await database.execute(
+        'INSERT INTO ai_operator (ai_id, operator_id) VALUES (?, ?)',
+        [ai, ai == 'u1-ai' ? 'u1' : 'admin'],
+      );
+    }
+    // 离场用户自己的记忆（来源=自己的正常/撤回消息）；另一账号的记忆
+    // （来源=自己的消息 + 一条指向离场用户消息的跨账号边，只有按来源消息
+    // 清理的子语句能覆盖它，否则删父行仍会外键失败）。
+    await database.execute(
+      '''INSERT INTO encrypted_memory
+         (id, owning_operator_id, ai_profile_id, source_account_id, scope_key,
+          tier, status, evidence, encrypted_body, created_at)
+         VALUES ('mem-u1','u1','profile-u1-ai','u1','chat','t1','active',
+                 'userStated','sealed','2026-12-04T00:00:00.000Z')''',
+    );
+    await database.execute(
+      '''INSERT INTO encrypted_memory
+         (id, owning_operator_id, ai_profile_id, source_account_id, scope_key,
+          tier, status, evidence, encrypted_body, created_at)
+         VALUES ('mem-admin','admin','profile-admin-ai','admin','chat','t1',
+                 'active','userStated','sealed','2026-12-04T00:00:00.000Z')''',
+    );
+    for (final edge in [
+      ('mem-u1', 'm1'),
+      ('mem-u1', 'm2'),
+      ('mem-admin', 'm3'),
+      ('mem-admin', 'm1'),
+    ]) {
+      await database.execute(
+        'INSERT INTO memory_source_messages (memory_id, source_message_id) VALUES (?, ?)',
+        [edge.$1, edge.$2],
+      );
+    }
+
+    final store = SqliteDepartureStore(database: database);
+    // 修复前：DELETE FROM messages 执行时 memory_source_messages 仍引用这些行，
+    // FOREIGN KEY constraint failed 会让整个离场事务回滚。
+    await store.purge('u1', aiDisposition: AiDisposition.delete);
+
+    expect(await count('messages', 'sender_id = ?', ['u1']), 0);
+    expect(await count('encrypted_memory', 'owning_operator_id = ?', ['u1']), 0);
+    expect(
+      await count(
+        'memory_source_messages',
+        'memory_id = ?',
+        ['mem-u1'],
+      ),
+      0,
+    );
+    // 他人记忆保留；指向离场用户消息的跨账号边已清除，只留自己的来源边。
+    expect(await count('encrypted_memory', "id = 'mem-admin'"), 1);
+    expect(await count('memory_source_messages', "memory_id = 'mem-admin'"), 1);
+    expect(
+      await count(
+        'memory_source_messages',
+        "memory_id = 'mem-admin' AND source_message_id = 'm3'",
+      ),
+      1,
+    );
+  });
+
   test('缺少生产表时显式拒绝（fail-closed），不写台账', () async {
     final missingPath = '${dir.path}/missing.sqlite';
     final missing = await SqliteDatabase.open(
