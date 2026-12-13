@@ -86,6 +86,8 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     clock: clock,
     // 旧路径：内置 Kurolace；contextualRanker 提供时优先（有 embedding 绑定走
     // Provider 向量检索，无绑定/失败回退 Kurolace，均不可用则保持最新优先）。
+    // P0-C：云端 embedding 是明文外发，必须另有独立远程授权；在 M2 的每 AI
+    // 召回授权落地前不注入 remoteAuthorized，默认拒绝云端出站，仅走本机路径。
     ranker: kurolaceRanker,
     contextualRanker: embeddingRankFor(
       database: storage.database,

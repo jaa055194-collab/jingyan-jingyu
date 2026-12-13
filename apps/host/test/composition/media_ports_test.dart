@@ -466,7 +466,69 @@ VALUES (?, ?, 1, ?, 'local-model', 'Local model',
   });
 
   group('embedding ranker', () {
-    test('bound embedding ranks candidates through the provider', () async {
+    test(
+      'explicitly authorized remote embedding ranks candidates through the provider',
+      () async {
+        await bind(ProviderCapability.embedding, 'embedding-model-1');
+        final ranker = embeddingRankFor(
+          database: db,
+          cipher: cipher,
+          urlGuard: guard,
+          clock: clock,
+          request: server.request,
+          remoteAuthorized: (_, _) async => true,
+        );
+        final order = await ranker(_owner, _ai, '桂花', const ['猫', '桂花香']);
+        expect(order.first, 1);
+        final call = server.calls.single;
+        expect(call.uri.toString(), 'https://media.example/v1/embeddings');
+        expect(call.headers['authorization'], 'Bearer media-secret');
+        final payload = jsonDecode(utf8.decode(call.body!)) as Map;
+        expect(payload['model'], 'embedding-model-1');
+        expect(payload['input'], ['桂花', '猫', '桂花香']);
+      },
+    );
+
+    test('remote embedding without independent authorization sends nothing '
+        'and uses the local ranker', () async {
+      await bind(ProviderCapability.embedding, 'embedding-model-1');
+      final fallbackCalls = <String>[];
+      final ranker = embeddingRankFor(
+        database: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        request: server.request,
+        localFallback: (query, candidates) async {
+          fallbackCalls.add(query);
+          return [for (var i = candidates.length - 1; i >= 0; i--) i];
+        },
+      );
+      final order = await ranker(_owner, _ai, '桂花', const ['猫', '桂花香']);
+      expect(order, [1, 0]);
+      expect(fallbackCalls, ['桂花']);
+      expect(server.calls, isEmpty);
+    });
+
+    test('remote embedding without authorization and without local fallback '
+        'never reaches the provider', () async {
+      await bind(ProviderCapability.embedding, 'embedding-model-1');
+      final ranker = embeddingRankFor(
+        database: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        request: server.request,
+      );
+      await expectLater(
+        () => ranker(_owner, _ai, '桂花', const ['猫', '桂花香']),
+        throwsA(isA<StateError>()),
+      );
+      expect(server.calls, isEmpty);
+    });
+
+    test('local provider embedding needs no remote authorization', () async {
+      await makeLocal('http://127.0.0.1:8099/v1');
       await bind(ProviderCapability.embedding, 'embedding-model-1');
       final ranker = embeddingRankFor(
         database: db,
@@ -477,12 +539,8 @@ VALUES (?, ?, 1, ?, 'local-model', 'Local model',
       );
       final order = await ranker(_owner, _ai, '桂花', const ['猫', '桂花香']);
       expect(order.first, 1);
-      final call = server.calls.single;
-      expect(call.uri.toString(), 'https://media.example/v1/embeddings');
-      expect(call.headers['authorization'], 'Bearer media-secret');
-      final payload = jsonDecode(utf8.decode(call.body!)) as Map;
-      expect(payload['model'], 'embedding-model-1');
-      expect(payload['input'], ['桂花', '猫', '桂花香']);
+      expect(server.calls, hasLength(1));
+      expect(server.calls.single.uri.host, '127.0.0.1');
     });
 
     test(

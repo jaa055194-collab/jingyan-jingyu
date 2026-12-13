@@ -54,6 +54,15 @@ class MessageNotificationGate {
   final int maxTitleLength;
   final int maxBodyLength;
 
+  /// Host provenance for messages the owner did not ask for in the open chat:
+  /// AI proactive sends (`mp_`), rule greetings (`rg_`) and scheduled agent
+  /// deliveries (`schdlv_`). Their text must never be previewed.
+  static const Set<String> _neutralSources = {
+    'owner_model_proactive',
+    'owner_rule_greeting',
+    'scheduled',
+  };
+
   final Map<String, int> _lastSeq = {};
 
   MessageNotificationCandidate? consider({
@@ -98,6 +107,8 @@ class MessageNotificationGate {
   void reset() => _lastSeq.clear();
 
   static String _preview(String kindWire, Map<String, Object?> body) {
+    final source = body['source'];
+    if (source is String && _neutralSources.contains(source)) return '新消息';
     if (kindWire == 'text') {
       final text = body['text'];
       if (text is String) {
