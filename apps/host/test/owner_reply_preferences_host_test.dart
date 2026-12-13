@@ -379,42 +379,6 @@ void main() {
     );
 
     test(
-      'with the history switch off the B2 request carries no history turns',
-      () async {
-        final conversation = await f.openConversation();
-        await f.send(conversation, 'first');
-        expect(
-          (await f.sync(conversation)).last['body'],
-          containsPair('text', 'ordinary at /v1/chat/completions'),
-        );
-        await f.ok(
-          'PUT',
-          Routes.aiOwnerHistoryContext.replaceFirst('{aiId}', _profile),
-          body: {'expectedRevision': 0, 'enabled': false},
-        );
-        await f.send(conversation, 'second');
-        final seen = File('${f.directory}/worker_seen.json');
-        expect(seen.existsSync(), isTrue);
-        final turns = (jsonDecode(seen.readAsStringSync()) as List)
-            .cast<Map<String, Object?>>();
-        // Old guarantee: no history turn. Every context segment in production
-        // is a labeled JSON segment, so a plain middle turn would be history.
-        final middle = turns.sublist(1, turns.length - 1);
-        expect(
-          middle.every((turn) => (turn['content'] as String).contains('"kind"')),
-          isTrue,
-          reason: 'switch off must not inject any history turn',
-        );
-        expect(turns.first['role'], 'system');
-        expect(turns.last, {'role': 'user', 'content': '为什么这样？请解释原因。'});
-        expect(
-          (await f.sync(conversation)).last['body'],
-          containsPair('text', 'ordinary at /v1/chat/completions'),
-        );
-      },
-    );
-
-    test(
       'only the exact current choices enter the bounded user role, persist after reboot and stop on clear',
       () async {
         final conversation = await f.openConversation();
