@@ -26,9 +26,6 @@ const _maxResultChars = 16 * 1024;
 const _maxHostChars = 128;
 const _redactedQueryValue = '[redacted]';
 
-/// Punctuation that ends the sentence around a URL rather than the URL.
-final _urlTrailingPunctuation = RegExp(r'[.,;:!?]+$');
-
 /// Whether [unit] may continue a URL scheme (RFC 3986: ALPHA / DIGIT / +-. ).
 bool _isSchemeUnit(int unit) =>
     (unit >= 0x41 && unit <= 0x5A) ||
@@ -135,7 +132,7 @@ String agentWebToolSafeText(String text) {
     }
     final end = _urlCandidateEnd(text, schemeEnd + 3);
     final raw = text.substring(start, end);
-    final url = raw.replaceFirst(_urlTrailingPunctuation, '');
+    final url = _trimUrlTail(raw);
     final tail = raw.substring(url.length);
     buffer.write(text.substring(copied, start));
     buffer.write(_safeWebUrl(url));
@@ -145,30 +142,61 @@ String agentWebToolSafeText(String text) {
   }
 }
 
-/// The end of the URL-shaped run beginning after `://` at [authorityStart].
-/// Balanced `[]` and `()` stay inside the run (IPv6 hosts, RFC 3986 paths);
-/// an unmatched closing bracket ends it, so prose parentheses stay outside.
+/// The end of the URL-shaped run beginning after `://` at [authorityStart]:
+/// the next hard delimiter. An unmatched `)` or `]` inside a path or query
+/// cannot cut the run short — [_trimUrlTail] removes the sentence tail after
+/// the whole run has been seen, so no secret query value escapes.
 int _urlCandidateEnd(String text, int authorityStart) {
-  var square = 0;
-  var round = 0;
   var index = authorityStart;
-  while (index < text.length) {
-    final unit = text.codeUnitAt(index);
-    if (!_isUrlUnit(unit)) break;
-    if (unit == 0x5B) {
-      square++;
-    } else if (unit == 0x5D) {
-      if (square == 0) break;
-      square--;
-    } else if (unit == 0x28) {
-      round++;
-    } else if (unit == 0x29) {
-      if (round == 0) break;
-      round--;
-    }
+  while (index < text.length && _isUrlUnit(text.codeUnitAt(index))) {
     index++;
   }
   return index;
+}
+
+/// Trims what belongs to the sentence around a URL from the end of [raw].
+/// Trailing sentence punctuation always goes; a closing bracket goes only when
+/// the candidate has more closers than openers, so balanced brackets (IPv6
+/// hosts, RFC 3986 paths) stay inside the URL while a prose `)` or `]` at the
+/// end of a sentence stays outside it.
+String _trimUrlTail(String raw) {
+  var end = raw.length;
+  while (end > 0 && _isSentencePunctuation(raw.codeUnitAt(end - 1))) {
+    end--;
+  }
+  var round = _countUnit(raw, 0x28) - _countUnit(raw, 0x29);
+  var square = _countUnit(raw, 0x5B) - _countUnit(raw, 0x5D);
+  while (end > 0) {
+    final unit = raw.codeUnitAt(end - 1);
+    if (unit == 0x29 && round < 0) {
+      round++;
+      end--;
+    } else if (unit == 0x5D && square < 0) {
+      square++;
+      end--;
+    } else {
+      break;
+    }
+  }
+  return raw.substring(0, end);
+}
+
+/// Whether [unit] is punctuation that ends the sentence around a URL.
+bool _isSentencePunctuation(int unit) =>
+    unit == 0x2E || // .
+    unit == 0x2C || // ,
+    unit == 0x3B || // ;
+    unit == 0x3A || // :
+    unit == 0x21 || // !
+    unit == 0x3F; // ?
+
+/// How often [unit] occurs in [text].
+int _countUnit(String text, int unit) {
+  var count = 0;
+  for (var index = 0; index < text.length; index++) {
+    if (text.codeUnitAt(index) == unit) count++;
+  }
+  return count;
 }
 
 /// Rewrites one absolute URL into its model-safe form.

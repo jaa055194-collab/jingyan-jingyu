@@ -232,6 +232,24 @@ void main() {
     );
   });
 
+  test('an unpaired closing parenthesis cannot hide a secret query', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/page?x=a)&token=private-marker',
+      ),
+      'https://public.example/page?x=a)&token=[redacted]',
+    );
+  });
+
+  test('an unpaired closing bracket cannot hide a secret query', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/a]b?token=private-marker',
+      ),
+      'https://public.example/a]b?token=[redacted]',
+    );
+  });
+
   test('redaction is idempotent', () {
     const input =
         'see https://private-marker@public.example/foo(bar)/page'
