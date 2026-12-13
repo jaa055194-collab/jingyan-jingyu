@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
+    hide AgentCapability, SqliteDatabase;
 import 'package:flutter_agent_harness/io.dart';
 
 import '../audit/audit_log.dart';
@@ -12,6 +12,7 @@ import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
 import 'agent_policy_store.dart';
 import 'agent_shell_guard.dart';
+import 'agent_skill_registry.dart';
 import 'agent_workspace.dart';
 
 final class AgentModelConnection {
@@ -45,12 +46,16 @@ final class AgentCoreSupervisor {
     AuditLog? audit,
     AgentAppToolFactory? appTools,
     AgentMcpToolsFactory? mcpTools,
+    HostSkillRegistry skills = const HostSkillRegistry.empty(),
   }) : _workspaceRoot = workspaceRoot,
        _resolveModel = resolveModel,
        _wrapStream = wrapStream,
        _audit = audit,
        _appTools = appTools,
-       _mcpTools = mcpTools;
+       _mcpTools = mcpTools,
+       _skills = skills;
+
+  final HostSkillRegistry _skills;
 
   final Directory _workspaceRoot;
   final AgentModelResolver _resolveModel;
@@ -136,8 +141,10 @@ final class AgentCoreSupervisor {
         HostCapability.onDeviceProviders,
       })
         capability: const CapabilityOffState('disabled by the P1 host profile'),
-      if (!policy.capabilityEnabled(AgentCapability.skills))
-        HostCapability.skills: const CapabilityOffState('skills switch is off'),
+      if (_skills.isEmpty || !_toolEnabled(policy, hostSkillReadToolName))
+        HostCapability.skills: const CapabilityOffState(
+          'no enabled host skills',
+        ),
     }, name: 'jingyu-${launch.id}');
     final sink = _audit == null
         ? null
@@ -145,7 +152,7 @@ final class AgentCoreSupervisor {
     final wired = wireAgentCore(
       profile: profile,
       services: AgentCoreServices(
-        baseEnv: localEnv,
+        baseEnv: _WithoutSkillPointers(localEnv),
         sandbox: SandboxServices(
           spec: spec,
           os: Platform.operatingSystem,
@@ -184,6 +191,45 @@ final class AgentCoreSupervisor {
         )
         .length;
     final slots = policy.budgets.toolCountCap - builtinCount;
+    final exposeSkills =
+        !_skills.isEmpty && _skillAllowed(policy) && slots > extraTools.length;
+    final catalog = exposeSkills ? _skills.catalog : '';
+    final state = _SupervisorState()..skillsVisible = exposeSkills;
+    final inner = stream;
+    if (exposeSkills) {
+      stream = (model, context, {cancelToken}) => inner(
+        model,
+        Context(
+          systemPrompt: state.skillsVisible
+              ? '${context.systemPrompt}\n\n$catalog'
+              : context.systemPrompt,
+          tools: state.skillsVisible
+              ? context.tools
+              : context.tools
+                    ?.where((tool) => tool.name != hostSkillReadToolName)
+                    .toList(),
+          messages: state.skillsVisible
+              ? context.messages
+              : [
+                  for (final message in context.messages)
+                    if (message is ToolResultMessage &&
+                        message.toolName == hostSkillReadToolName)
+                      ToolResultMessage(
+                        toolCallId: message.toolCallId,
+                        toolName: message.toolName,
+                        content: const [
+                          TextContent(text: 'Skill access revoked'),
+                        ],
+                        isError: true,
+                        timestamp: message.timestamp,
+                      )
+                    else
+                      message,
+                ],
+        ),
+        cancelToken: cancelToken,
+      );
+    }
     final stack = wired.buildAgentStack(
       spec: AgentWiringSpec(
         model: connection.model,
@@ -197,9 +243,17 @@ final class AgentCoreSupervisor {
         emptyHiccupMaxBackoff: Duration.zero,
       ),
       streamFunction: stream,
-      additionalTools: slots > 0
-          ? extraTools.take(slots).toList()
-          : const <AgentTool>[],
+      additionalTools: [
+        if (slots > 0) ...extraTools.take(slots),
+        if (exposeSkills)
+          _skills.readTool(
+            permitted: () async {
+              final allowed = _skillAllowed(await launch.hooks.readPolicy());
+              if (!allowed) state.skillsVisible = false;
+              return allowed && state.skillsVisible;
+            },
+          ),
+      ],
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
     _applyAvailability(stack, allowedIds, policy.budgets.toolCountCap);
@@ -234,11 +288,14 @@ final class AgentCoreSupervisor {
     );
     attachApproval(stack.agent, manager);
     final approvedHook = stack.agent.beforeToolCall;
-    final state = _SupervisorState();
     stack.agent.beforeToolCall = (context, cancelToken) async {
       final tool = context.toolCall.name;
       final fresh = await launch.hooks.readPolicy();
-      if (!_toolEnabled(fresh, tool) ||
+      if (state.skillsVisible && !_skillAllowed(fresh)) {
+        state.skillsVisible = false;
+      }
+      if ((tool == hostSkillReadToolName && !state.skillsVisible) ||
+          !_toolEnabled(fresh, tool) ||
           fresh?.grantFor(tool) == AgentToolGrant.deny) {
         state.fatalError = 'policy_revoked';
         stack.agent.abort();
@@ -260,6 +317,13 @@ final class AgentCoreSupervisor {
       // the shell or read host environment variables into the model context.
       // The fixed reason keeps the untrusted command text out of the result;
       // blocking is an ordinary error result, so the run continues.
+      final path = context.toolCall.arguments['path'];
+      if (tool == 'read' && path is String && path.startsWith('builtin://')) {
+        return const BeforeToolCallResult(
+          block: true,
+          reason: 'Package skills are not available',
+        );
+      }
       final shellBlock = tool == bashToolName
           ? agentShellGuardReason(context.toolCall.arguments)
           : null;
@@ -278,7 +342,11 @@ final class AgentCoreSupervisor {
       final outcome = await approvedHook?.call(context, cancelToken);
       if (outcome?.block == true) return outcome;
       final after = await launch.hooks.readPolicy();
-      if (!_toolEnabled(after, tool) ||
+      if (state.skillsVisible && !_skillAllowed(after)) {
+        state.skillsVisible = false;
+      }
+      if ((tool == hostSkillReadToolName && !state.skillsVisible) ||
+          !_toolEnabled(after, tool) ||
           after?.grantFor(tool) == AgentToolGrant.deny) {
         state.fatalError = 'policy_revoked';
         stack.agent.abort();
@@ -328,7 +396,9 @@ final class AgentCoreSupervisor {
           : toolAvailabilityIdOf(tool.name) ?? tool.name;
       // Built-in, app and MCP tools stay; anything else the stack wired is
       // removed so an unknown surface can never reach the model.
-      if (!knownToolIds.contains(id) && agentAppToolCapability(id) == null) {
+      if (!knownToolIds.contains(id) &&
+          agentAppToolCapability(id) == null &&
+          id != hostSkillReadToolName) {
         stack.registry.unregister(tool.name);
         continue;
       }
@@ -365,6 +435,13 @@ final class AgentCoreSupervisor {
     };
   }
 
+  static bool _skillAllowed(AgentPolicy? policy) =>
+      policy != null &&
+      policy.enabled &&
+      policy.scenarios[AgentScenario.privateChat] == true &&
+      policy.capabilityEnabled(AgentCapability.skills) &&
+      policy.grantFor(hostSkillReadToolName) != AgentToolGrant.deny;
+
   bool _toolEnabled(AgentPolicy? policy, String toolName) {
     if (policy == null ||
         !policy.enabled ||
@@ -379,6 +456,7 @@ final class AgentCoreSupervisor {
       return policy.capabilityEnabled(appCapability);
     }
     return switch (id) {
+      hostSkillReadToolName => _skillAllowed(policy),
       'read' || 'ls' => policy.capabilityEnabled(AgentCapability.fileRead),
       'write' || 'edit' => policy.capabilityEnabled(AgentCapability.fileWrite),
       'bash' => policy.capabilityEnabled(AgentCapability.shell),
@@ -413,7 +491,24 @@ final class AgentCoreSupervisor {
   }
 }
 
+// A missing file's .pointer sibling can resolve to a compiled-in skill
+// independently of the read tool's URI check and the host profile.
+final class _WithoutSkillPointers extends ForwardingFs {
+  _WithoutSkillPointers(super.delegate);
+
+  @override
+  Future<Result<String, FileError>> readTextFile(String path) async {
+    if (path.endsWith('.pointer')) {
+      return const Err(
+        FileError(FileErrorCode.notFound, 'Pointer unavailable'),
+      );
+    }
+    return super.readTextFile(path);
+  }
+}
+
 final class _SupervisorState {
+  bool skillsVisible = false;
   int turns = 0;
   int toolCalls = 0;
   String? fatalError;
@@ -516,6 +611,9 @@ final class _SupervisedRun implements AgentRunSession {
     late final void Function() unsubscribe;
     unsubscribe = stack.agent.subscribe((event, cancelToken) async {
       final policy = await launch.hooks.readPolicy();
+      if (state.skillsVisible && !AgentCoreSupervisor._skillAllowed(policy)) {
+        state.skillsVisible = false;
+      }
       if (event is TurnStartEvent) {
         state.turns++;
         if (policy == null) {
@@ -557,7 +655,9 @@ final class _SupervisedRun implements AgentRunSession {
           // App tool results carry the owner's own message bodies and MCP
           // results carry untrusted external content; only a bounded,
           // body-free summary reaches the run event and its audit row.
-          'resultSummary': isAgentMcpTool(event.toolName)
+          'resultSummary': event.toolName == hostSkillReadToolName
+              ? '[Skill result omitted]'
+              : isAgentMcpTool(event.toolName)
               ? '[External MCP result omitted]'
               : agentAppToolCapability(event.toolName) != null
               ? agentAppToolResultSummary(
@@ -700,6 +800,7 @@ final class _AuditTelemetrySink implements AgentTelemetrySink {
 /// their argument names and count, so a model can never push message bodies or
 /// external content into those surfaces through an undeclared argument.
 String _argumentsSummary(String toolName, Map<String, dynamic> arguments) {
+  if (toolName == hostSkillReadToolName) return '[Skill arguments omitted]';
   if (isAgentMcpTool(toolName)) {
     return agentAuditSummary(mcpArgumentMetadata(arguments));
   }

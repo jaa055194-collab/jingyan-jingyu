@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
@@ -7,6 +10,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_skill_registry.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
 import 'package:test/test.dart';
 
@@ -34,8 +38,10 @@ void main() {
 
   AgentRunLaunch launch(
     String runId,
-    Future<AgentApprovalDecision> Function(AgentApprovalPrompt prompt) approve,
-  ) => AgentRunLaunch(
+    Future<AgentApprovalDecision> Function(AgentApprovalPrompt prompt)
+    approve, {
+    void Function(String kind)? onEmit,
+  }) => AgentRunLaunch(
     id: runId,
     ownerId: 'owner',
     ai: AiId.parse('agent-ai'),
@@ -46,7 +52,10 @@ void main() {
     policy: policy,
     startedAt: clock.now(),
     hooks: AgentRunHooks(
-      emit: (type, payload) async => events.add((type, payload)),
+      emit: (type, payload) async {
+        events.add((type, payload));
+        onEmit?.call(type);
+      },
       requestApproval: approve,
       readPolicy: () async => policy.enabled ? policy : null,
       isSessionAllowed: (_) => false,
@@ -57,7 +66,9 @@ void main() {
   AgentCoreSupervisor supervisor(
     _ScriptedProvider provider, {
     AgentAppToolFactory? appTools,
+    HostSkillRegistry skills = const HostSkillRegistry.empty(),
   }) => AgentCoreSupervisor(
+    skills: skills,
     workspaceRoot: directory,
     resolveModel: (run) async => AgentModelConnection(
       model: const Model(
@@ -248,6 +259,286 @@ void main() {
     },
   );
 
+  test('workspace reads cannot load package skills by URI', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.fileRead: true},
+    );
+    const uri = 'builtin://skills/create-goal/SKILL.md';
+    final provider = _ScriptedProvider([
+      _Step.named('direct', 'read', {'path': uri}),
+      _Step.text('done'),
+    ]);
+    final session = await supervisor(
+      provider,
+    ).create(launch('file-read', (_) async => AgentApprovalDecision.once));
+    expect((await session.run()).status, AgentRunStatus.completed);
+    expect(
+      events.singleWhere((event) => event.$1 == 'tool_result').$2['isError'],
+      isTrue,
+    );
+  });
+
+  Future<AgentRunOutcome> runSkills(
+    _ScriptedProvider provider, {
+    HostSkillRegistry registry = const HostSkillRegistry.empty(),
+    Future<AgentApprovalDecision> Function(AgentApprovalPrompt)? approve,
+  }) async {
+    final session = await supervisor(provider, skills: registry).create(
+      launch('run-skills', approve ?? (_) async => AgentApprovalDecision.once),
+    );
+    return session.run();
+  }
+
+  HostSkillRegistry fixtureRegistry() => HostSkillRegistry.load([
+    HostSkillPin(
+      name: 'fixture',
+      sha256Hex: _pin(_fixture),
+      bytes: utf8.encode(_fixture),
+    ),
+  ]);
+
+  test('a registered skill is hidden when the switch is off', () async {
+    final provider = _ScriptedProvider([_Step.text('done')]);
+    await runSkills(provider, registry: fixtureRegistry());
+    expect(
+      provider.contexts.single.systemPrompt,
+      isNot(contains('<available_skills>')),
+    );
+    expect(
+      provider.contexts.single.tools!.map((tool) => tool.name),
+      isNot(contains('read_skill')),
+    );
+  });
+
+  test('an enabled empty registry exposes no tools or catalog', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.skills: true},
+    );
+    final provider = _ScriptedProvider([_Step.text('done')]);
+    await runSkills(provider);
+    expect(
+      provider.contexts.single.systemPrompt,
+      isNot(contains('<available_skills>')),
+    );
+    expect(
+      provider.contexts.single.tools!.map((tool) => tool.name),
+      isNot(contains('read_skill')),
+    );
+  });
+
+  test('only pinned, bounded, inert skill documents load', () {
+    final registry = fixtureRegistry();
+    expect(registry.versions, {'fixture': _pin(_fixture)});
+    for (final text in [
+      '$_fixture${'x' * 32769}',
+      _fixture.replaceFirst(
+        'description:',
+        'allowed-tools: bash\ndescription:',
+      ),
+      _fixture.replaceFirst(
+        'description:',
+        'disallowed-tools: bash\ndescription:',
+      ),
+    ]) {
+      expect(
+        () => HostSkillRegistry.load([
+          HostSkillPin(
+            name: 'fixture',
+            sha256Hex: _pin(text),
+            bytes: utf8.encode(text),
+          ),
+        ]),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => HostSkillRegistry.load([
+        HostSkillPin(
+          name: 'fixture',
+          sha256Hex: _pin(_fixture),
+          bytes: utf8.encode('$_fixture!'),
+        ),
+      ]),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'skill bodies are disclosed only as tool data, never in audit summaries',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.skills: true},
+      );
+      final provider = _ScriptedProvider([
+        _Step.named('load', 'read_skill', {
+          'path': 'host-skill://fixture/SKILL.md',
+        }),
+        _Step.named('invalid', 'read_skill', {'path': 'argument-canary'}),
+        _Step.text('done'),
+      ]);
+      expect(
+        (await runSkills(provider, registry: fixtureRegistry())).status,
+        AgentRunStatus.completed,
+      );
+      expect(
+        provider.contexts.first.systemPrompt,
+        contains('<available_skills>'),
+      );
+      for (final context in provider.contexts) {
+        expect(context.systemPrompt, isNot(contains('body-canary')));
+      }
+      final results = provider.contexts.last.messages
+          .whereType<ToolResultMessage>();
+      final result = results.singleWhere(
+        (message) => message.toolCallId == 'load',
+      );
+      expect(
+        results
+            .singleWhere((message) => message.toolCallId == 'invalid')
+            .isError,
+        isTrue,
+      );
+      expect(result.isError, isFalse);
+      expect(
+        result.content.whereType<TextContent>().single.text,
+        contains('body-canary'),
+      );
+      expect(audit.entries, isNotEmpty);
+      for (final text in [
+        events.toString(),
+        ...audit.entries.map((entry) => entry.meta.toString()),
+      ]) {
+        expect(text, isNot(contains('body-canary')));
+        expect(text, isNot(contains('argument-canary')));
+      }
+    },
+  );
+
+  test('a full tool cap leaves no skill tool or catalog', () async {
+    policy = policy.copyWith(
+      capabilities: const {AgentCapability.skills: true},
+      budgets: AgentBudgets.parse({
+        ...policy.budgets.toJson(),
+        'toolCountCap': 1,
+      }),
+    );
+    final provider = _ScriptedProvider([_Step.text('done')]);
+    await runSkills(provider, registry: fixtureRegistry());
+    expect(provider.contexts.single.tools!.map((tool) => tool.name), ['bash']);
+    expect(
+      provider.contexts.single.systemPrompt,
+      isNot(contains('<available_skills>')),
+    );
+  });
+
+  test(
+    'revocation between turns removes skill metadata, schema and prior body',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.skills: true},
+      );
+      final provider = _ScriptedProvider([
+        _Step.named('load', 'read_skill', {
+          'path': 'host-skill://fixture/SKILL.md',
+        }),
+        _Step.text('done'),
+      ]);
+      final outcome = await supervisor(provider, skills: fixtureRegistry())
+          .create(
+            launch(
+              'revoke-surface',
+              (_) async => AgentApprovalDecision.once,
+              onEmit: (kind) {
+                if (kind == 'tool_result') {
+                  policy = policy.copyWith(
+                    capabilities: const {AgentCapability.skills: false},
+                  );
+                }
+              },
+            ),
+          );
+      expect((await outcome.run()).status, AgentRunStatus.completed);
+      expect(provider.contexts, hasLength(2));
+      expect(
+        provider.contexts.last.systemPrompt,
+        isNot(contains('<available_skills>')),
+      );
+      expect(
+        provider.contexts.last.tools!.map((tool) => tool.name),
+        isNot(contains('read_skill')),
+      );
+      expect(
+        provider.contexts.last.messages
+            .whereType<ToolResultMessage>()
+            .single
+            .toJson()
+            .toString(),
+        isNot(contains('body-canary')),
+      );
+    },
+  );
+
+  test(
+    'skill reads keep read-tier prompts and cannot bypass denial or revocation',
+    () async {
+      for (final revoke in [false, true]) {
+        policy = policy.copyWith(
+          capabilities: const {AgentCapability.skills: true},
+        );
+        final provider = _ScriptedProvider([
+          _Step.named('load', 'read_skill', {
+            'path': 'host-skill://fixture/SKILL.md',
+          }),
+          _Step.text('done'),
+        ]);
+        final tiers = <String>[];
+        final outcome = await runSkills(
+          provider,
+          registry: fixtureRegistry(),
+          approve: (prompt) async {
+            tiers.add(prompt.tier);
+            if (!revoke) return AgentApprovalDecision.deny;
+            policy = policy.copyWith(
+              capabilities: const {AgentCapability.skills: false},
+            );
+            return AgentApprovalDecision.once;
+          },
+        );
+        expect(tiers, ['read']);
+        expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+        expect(
+          outcome.status,
+          revoke ? AgentRunStatus.failed : AgentRunStatus.completed,
+        );
+      }
+    },
+  );
+
+  test(
+    'revocation before a skill call blocks the read tier before execution',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.skills: true},
+      );
+      final provider =
+          _ScriptedProvider([
+              _Step.named('load', 'read_skill', {
+                'path': 'host-skill://fixture/SKILL.md',
+              }),
+            ])
+            ..afterRequest = (_) {
+              policy = policy.copyWith(
+                capabilities: const {AgentCapability.skills: false},
+              );
+            };
+      expect(
+        (await runSkills(provider, registry: fixtureRegistry())).status,
+        AgentRunStatus.failed,
+      );
+      expect(events.where((event) => event.$1 == 'tool_running'), isEmpty);
+    },
+  );
+
   group('shell guard', () {
     test(
       'every redirection, chaining and expansion shape is blocked before approval',
@@ -403,9 +694,9 @@ void main() {
         }
         final provider = _ScriptedProvider([_Step.text('done')]);
         final runRoot = Directory('${directory.path}/run-locked');
-        final session = await supervisor(provider).create(
-          launch('run-locked', (_) async => AgentApprovalDecision.once),
-        );
+        final session = await supervisor(
+          provider,
+        ).create(launch('run-locked', (_) async => AgentApprovalDecision.once));
         final locked = File('${runRoot.path}/locked.txt');
         locked.writeAsStringSync('locked');
         final handle = await locked.open(mode: FileMode.append);
@@ -422,6 +713,15 @@ void main() {
   });
 }
 
+const _fixture = '''---
+name: fixture
+description: Fixture metadata
+---
+body-canary
+''';
+
+String _pin(String text) => sha256.convert(utf8.encode(text)).toString();
+
 String? _noEnvironment(String name) => null;
 
 final class _Step {
@@ -433,10 +733,13 @@ final class _Step {
         arguments: {'command': command},
       ),
       text = null;
-  _Step.named(String id, String name)
-    : id = id,
-      toolCall = ToolCall(id: id, name: name, arguments: const {}),
-      text = null;
+  _Step.named(
+    String id,
+    String name, [
+    Map<String, dynamic> arguments = const {},
+  ]) : id = id,
+       toolCall = ToolCall(id: id, name: name, arguments: arguments),
+       text = null;
   _Step.text(this.text) : id = null, toolCall = null;
 
   final String? id;
@@ -448,13 +751,17 @@ final class _ScriptedProvider {
   _ScriptedProvider(this.steps);
   final List<_Step> steps;
   int calls = 0;
+  final contexts = <Context>[];
+  void Function(int calls)? afterRequest;
 
   AssistantMessageEventStream call(
     Model model,
     Context context, {
     CancelToken? cancelToken,
   }) {
+    contexts.add(context);
     final step = steps[calls++];
+    afterRequest?.call(calls);
     final stream = AssistantMessageEventStream();
     const usage = Usage(
       input: 2,
