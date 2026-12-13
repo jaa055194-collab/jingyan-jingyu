@@ -9,10 +9,10 @@ import 'package:jingyu_host/src/ai/companion/owner_about_me_context.dart';
 import 'package:jingyu_host/src/ai/companion/owner_about_me_context_migration.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
-import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
-import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
+import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts_migration.dart';
+import 'package:jingyu_host/src/composition/owner_about_me_context_adapter.dart';
 import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -68,7 +68,7 @@ void main() {
     resolveBinding: (_) async => Ok(pinned),
     chat: chat,
     attempts: const OwnerReplyAttempts(),
-    aboutMeContext: aboutMeContext,
+    aboutMeContext: aboutMeContextPortFor(aboutMeContext),
   );
 
   Future<StoredMessage> send({String text = '为什么这样？'}) async {

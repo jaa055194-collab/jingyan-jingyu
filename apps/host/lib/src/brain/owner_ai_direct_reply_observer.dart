@@ -9,7 +9,6 @@ import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
-import '../ai/companion/owner_about_me_context.dart';
 import '../ai/persona/skipped_messages.dart';
 import '../ai/prediction/reply_decision.dart';
 import '../ai/prediction/reply_merge.dart';
@@ -24,6 +23,7 @@ import '../social/owner_ai_direct_consent.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'classifier.dart';
+import 'owner_about_me_context_port.dart';
 import 'owner_reply_attempts.dart';
 import 'owner_reply_liveness.dart';
 import 'router.dart';
@@ -82,7 +82,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
 
   /// Optional per-AI "use my saved about-me summary in this AI's replies"
   /// switch. Default on; null keeps the ordinary reply path unchanged.
-  final OwnerAboutMeContext? aboutMeContext;
+  final OwnerAboutMeContextPort? aboutMeContext;
 
   /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the 1-4s
   /// pacing delay and a single-turn domain card. Null keeps the ordinary reply
@@ -312,7 +312,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       OwnerMemoryNoteUse? memoryUse;
       OwnerAutoMemoryUse? autoMemoryUse;
       SemanticMemoryUse? semanticUse;
-      OwnerAboutMeContextUse? aboutMeUse;
+      AboutMeContextUse? aboutMeUse;
       String output;
       if (useS1) {
         // Admission owns the real B1 hard-stop check. Never invent token usage.
@@ -951,5 +951,5 @@ final class _PreparedPreference {
   final OwnerReplyPreferenceUse? preferences;
   final OwnerMemoryNoteUse? memory;
   final OwnerAutoMemoryUse? autoMemory;
-  final OwnerAboutMeContextUse? aboutMe;
+  final AboutMeContextUse? aboutMe;
 }
