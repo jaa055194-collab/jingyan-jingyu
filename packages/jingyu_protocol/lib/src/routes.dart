@@ -262,6 +262,12 @@ abstract final class Routes {
   static const String aiOwnerAutoMemorySemantic =
       '$prefix/ai-profiles/{aiId}/owner-auto-memory/semantic';
 
+  /// One-time, bounded history backfill authorization: GET reads the current
+  /// grant, POST estimates / creates / consumes / revokes it. It never carries
+  /// message text, memory or summaries.
+  static const String aiOwnerHistoryBackfill =
+      '$prefix/ai-profiles/{aiId}/owner-history-backfill';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。

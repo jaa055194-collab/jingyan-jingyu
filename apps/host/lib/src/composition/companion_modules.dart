@@ -6,6 +6,8 @@ import '../ai/companion/companion_module.dart';
 import '../ai/companion/diary.dart';
 import '../ai/companion/image_approval.dart';
 import '../ai/companion/proposal_inbox.dart';
+import '../ai/history/owner_history_backfill.dart';
+import '../ai/history/owner_history_backfill_module.dart';
 import '../ai/memory/kurolace_assets.dart';
 import '../ai/memory/kurolace_runtime.dart';
 import '../ai/memory/owner_auto_memory.dart';
@@ -45,11 +47,13 @@ typedef CompanionComposition = ({
   OwnerMemoryNotes memoryNotes,
   OwnerAutoMemory autoMemory,
   OwnerSemanticMemory semanticMemory,
+  OwnerHistoryBackfill historyBackfill,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
   OwnerAutoMemoryModule ownerAutoMemoryModule,
   OwnerSemanticMemoryModule ownerSemanticMemoryModule,
+  OwnerHistoryBackfillModule ownerHistoryBackfillModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -100,6 +104,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     cipher: storage.cipher,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
+  );
+  final historyBackfill = OwnerHistoryBackfill(
+    database: storage.database,
+    clock: clock,
   );
   final diaryService = DiaryService(
     database: storage.database,
@@ -190,6 +198,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     memoryNotes: ownerMemoryNotes,
     autoMemory: ownerAutoMemory,
     semanticMemory: semanticMemory,
+    historyBackfill: historyBackfill,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -205,6 +214,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerSemanticMemoryModule: OwnerSemanticMemoryModule(
       semanticMemory,
+      inputs.auth.authenticate,
+    ),
+    ownerHistoryBackfillModule: OwnerHistoryBackfillModule(
+      historyBackfill,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(
