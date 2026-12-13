@@ -187,10 +187,13 @@ void main() {
     expect(received.last.content, '你好');
   });
 
-  test('history requires a dispatch admission', () async {
+  test('history never requires a dispatch admission', () async {
+    // History is optional context and must never block the dispatch: without
+    // any other optional segment the call goes out without an admission.
     final result = await ask(history: twoTurns);
-    expect(result.failureOrNull?.code, FailureCode.invalidArgument);
-    expect(calls, 0);
+    expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+    expect(calls, 1);
+    expect(received[1].content, '上一句');
   });
 
   test('malformed history is rejected before any provider call', () async {
@@ -215,7 +218,7 @@ void main() {
       ],
     ];
     for (final history in cases) {
-      final result = await ask(history: history, dispatchAdmission: admission);
+      final result = await ask(history: history);
       expect(
         result.failureOrNull?.code,
         FailureCode.invalidArgument,
@@ -227,11 +230,7 @@ void main() {
 
   test('history counts against the input cap without truncation', () async {
     final tight = build(maxInputBytes: 64);
-    final result = await ask(
-      history: twoTurns,
-      dispatchAdmission: admission,
-      withFacade: tight,
-    );
+    final result = await ask(history: twoTurns, withFacade: tight);
     expect(result.failureOrNull?.code, FailureCode.invalidArgument);
     expect(calls, 0);
   });
@@ -249,7 +248,6 @@ void main() {
       expectedModel: 'pinned-model',
       maxTokens: 32,
       history: twoTurns,
-      dispatchAdmission: admission,
       onDelta: deltas.add,
     );
     expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
