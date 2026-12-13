@@ -6,6 +6,7 @@ import '../../ui/ui.dart';
 import 'agent_api_client.dart';
 import 'agent_policy.dart';
 import 'agent_policy_controller.dart';
+import 'agent_run_history_screen.dart';
 
 final class AgentAiOption {
   const AgentAiOption({required this.id, required this.label});
@@ -21,10 +22,15 @@ final class AgentSwitchCenterScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.profiles,
+    this.historyApi,
   });
 
   final AgentPolicyApi? api;
   final List<AgentAiOption> profiles;
+
+  /// Read-only run history for the selected AI. Null (no host connection)
+  /// leaves the history entry visible but disabled.
+  final AgentRunHistoryApi? historyApi;
 
   @override
   State<AgentSwitchCenterScreen> createState() =>
@@ -108,6 +114,17 @@ final class _AgentSwitchCenterScreenState
     });
   }
 
+  void _openRunHistory() {
+    final api = widget.historyApi;
+    if (api == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            AgentRunHistoryScreen(api: api, aiId: _aiId.isEmpty ? null : _aiId),
+      ),
+    );
+  }
+
   AgentBudget? _readBudget(AgentBudget current) {
     int? number(String name) {
       final value = int.tryParse(_budgetControllers[name]!.text.trim());
@@ -159,6 +176,16 @@ final class _AgentSwitchCenterScreenState
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          ListTile(
+            key: const Key('agent-run-history-entry'),
+            contentPadding: EdgeInsets.zero,
+            leading: const JyIconTile(icon: Icons.history),
+            title: const Text('Agent 运行历史'),
+            subtitle: const Text('最近运行的状态、时间与工具调用'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: widget.historyApi == null ? null : _openRunHistory,
+          ),
+          const Divider(height: JySpace.xl),
           if (widget.profiles.length > 1)
             DropdownButtonFormField<String>(
               key: const Key('agent-profile-selector'),

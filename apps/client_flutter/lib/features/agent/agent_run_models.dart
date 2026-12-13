@@ -3,13 +3,35 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'agent_policy.dart';
 import 'agent_redaction.dart';
 
+/// One host-owned run status.
+///
+/// The wire names are a closed set: a value this build does not know rejects
+/// the payload instead of rendering an unlabelled state.
 enum AgentRunStatus {
-  queued,
-  running,
-  awaitingApproval,
-  completed,
-  failed,
-  cancelled,
+  queued('queued'),
+  running('running'),
+  awaitingApproval('awaiting_approval'),
+  completed('completed'),
+  failed('failed'),
+  cancelled('cancelled');
+
+  const AgentRunStatus(this.wire);
+
+  /// The exact string the host projects for this status.
+  final String wire;
+
+  /// True once the host will not emit another event for the run.
+  bool get isTerminal =>
+      this == AgentRunStatus.completed ||
+      this == AgentRunStatus.failed ||
+      this == AgentRunStatus.cancelled;
+
+  static AgentRunStatus parse(Object? raw) {
+    for (final value in values) {
+      if (value.wire == raw) return value;
+    }
+    throw const FormatException('Agent run state is invalid');
+  }
 }
 
 final class AgentRunState {
@@ -27,10 +49,7 @@ final class AgentRunState {
   /// 1-based position among the host's durably queued runs; null unless queued.
   final int? queuePosition;
 
-  bool get isTerminal =>
-      status == AgentRunStatus.completed ||
-      status == AgentRunStatus.failed ||
-      status == AgentRunStatus.cancelled;
+  bool get isTerminal => status.isTerminal;
 
   factory AgentRunState.fromJson(Map<String, Object?> json) {
     final runId = json['runId'];
@@ -45,24 +64,168 @@ final class AgentRunState {
       throw const FormatException('Agent run state is invalid');
     }
     validateId(runId, kind: 'run');
-    const statuses = <String, AgentRunStatus>{
-      'queued': AgentRunStatus.queued,
-      'running': AgentRunStatus.running,
-      'awaiting_approval': AgentRunStatus.awaitingApproval,
-      'completed': AgentRunStatus.completed,
-      'failed': AgentRunStatus.failed,
-      'cancelled': AgentRunStatus.cancelled,
-    };
-    final parsed = statuses[status];
-    if (parsed == null) {
-      throw const FormatException('Agent run state is invalid');
-    }
     return AgentRunState(
       runId: runId,
-      status: parsed,
+      status: AgentRunStatus.parse(status),
       lastSeq: lastSeq,
       queuePosition: position as int?,
     );
+  }
+}
+
+/// One metadata-only row of the owner's Agent run history.
+///
+/// The host projects this view from its `agent_runs` table and never reads a
+/// message body, tool argument or event payload for it. Parsing is strict: a
+/// wrong type, an unknown status, a non-UTC timestamp or a negative counter
+/// rejects the page instead of rendering a half-trusted row.
+final class AgentRunSummary {
+  const AgentRunSummary({
+    required this.runId,
+    required this.aiId,
+    required this.conversationId,
+    required this.status,
+    required this.policyRevision,
+    required this.toolsExecuted,
+    required this.createdAt,
+    required this.updatedAt,
+    this.completedAt,
+    this.errorCode,
+    this.finalMessageId,
+  });
+
+  /// Smallest page size the host list route accepts.
+  static const minLimit = 1;
+
+  /// Largest page size the host list route accepts.
+  static const maxLimit = 50;
+
+  /// Page size used when the caller does not narrow it.
+  static const defaultLimit = 20;
+
+  /// A fixed host failure code is short; a longer string is not a code this
+  /// build can attribute, so the row is rejected.
+  static const _maxErrorCodeLength = 128;
+
+  final String runId;
+  final String aiId;
+  final String conversationId;
+  final AgentRunStatus status;
+  final int policyRevision;
+  final int toolsExecuted;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// Set once the host finished the run; absent while it is still active.
+  final DateTime? completedAt;
+
+  /// The host's fixed neutral failure code, e.g. `queue_full`.
+  final String? errorCode;
+
+  /// The message the host appended for a successful run, when it did.
+  final String? finalMessageId;
+
+  bool get isTerminal => status.isTerminal;
+
+  factory AgentRunSummary.fromJson(Object? raw) {
+    if (raw is! Map || raw.keys.any((key) => key is! String)) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    final json = raw.cast<String, Object?>();
+    final runId = json['runId'];
+    final aiId = json['aiId'];
+    final conversationId = json['conversationId'];
+    final policyRevision = json['policyRevision'];
+    final toolsExecuted = json['toolsExecuted'];
+    final errorCode = json['errorCode'];
+    final finalMessageId = json['finalMessageId'];
+    if (runId is! String ||
+        aiId is! String ||
+        conversationId is! String ||
+        policyRevision is! int ||
+        policyRevision < 0 ||
+        toolsExecuted is! int ||
+        toolsExecuted < 0 ||
+        (errorCode != null &&
+            (errorCode is! String ||
+                errorCode.isEmpty ||
+                errorCode.length > _maxErrorCodeLength)) ||
+        (finalMessageId != null && finalMessageId is! String)) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    validateId(runId, kind: 'run');
+    validateId(aiId, kind: 'ai');
+    validateId(conversationId, kind: 'conversation');
+    if (finalMessageId case final String messageId) {
+      validateId(messageId, kind: 'message');
+    }
+    final createdAt = _timestamp(json['createdAt']);
+    final updatedAt = _timestamp(json['updatedAt']);
+    final rawCompletedAt = json['completedAt'];
+    final completedAt = rawCompletedAt == null
+        ? null
+        : _timestamp(rawCompletedAt);
+    if (updatedAt.isBefore(createdAt) ||
+        (completedAt != null && completedAt.isBefore(createdAt))) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    return AgentRunSummary(
+      runId: runId,
+      aiId: aiId,
+      conversationId: conversationId,
+      status: AgentRunStatus.parse(json['status']),
+      policyRevision: policyRevision,
+      toolsExecuted: toolsExecuted,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      completedAt: completedAt,
+      errorCode: errorCode as String?,
+      finalMessageId: finalMessageId as String?,
+    );
+  }
+
+  static DateTime _timestamp(Object? value) {
+    if (value is! String || !value.endsWith('Z')) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    return parsed.toUtc();
+  }
+}
+
+/// The newest-first page returned by `GET /api/v1/agent-runs`.
+///
+/// The host already scopes rows to the authenticated owner; this parser only
+/// enforces the bounded, metadata-only shape and the documented order.
+final class AgentRunHistoryPage {
+  const AgentRunHistoryPage(this.runs);
+
+  final List<AgentRunSummary> runs;
+
+  bool get isEmpty => runs.isEmpty;
+
+  factory AgentRunHistoryPage.fromJson(Object? raw) {
+    if (raw is! Map || raw.keys.any((key) => key is! String)) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    final rows = raw.cast<String, Object?>()['runs'];
+    if (rows is! List || rows.length > AgentRunSummary.maxLimit) {
+      throw const FormatException('Agent run history is invalid');
+    }
+    final runs = <AgentRunSummary>[
+      for (final row in rows) AgentRunSummary.fromJson(row),
+    ];
+    for (var index = 1; index < runs.length; index++) {
+      // The host orders by `created_at DESC, id DESC`. A page that breaks that
+      // order cannot be presented as "newest first" without lying about it.
+      if (runs[index].createdAt.isAfter(runs[index - 1].createdAt)) {
+        throw const FormatException('Agent run history order is invalid');
+      }
+    }
+    return AgentRunHistoryPage(List<AgentRunSummary>.unmodifiable(runs));
   }
 }
 

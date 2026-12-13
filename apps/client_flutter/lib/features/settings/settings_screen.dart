@@ -589,10 +589,12 @@ class SettingsScreen extends StatelessWidget {
   void _openAgentSwitchCenter(BuildContext context) {
     final runtime = model is ClientRuntime ? model as ClientRuntime : null;
     final connection = runtime?.connection;
+    final client = connection == null ? null : AgentApiClient(connection);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AgentSwitchCenterScreen(
-          api: connection == null ? null : AgentApiClient(connection),
+          api: client,
+          historyApi: client,
           profiles: [
             for (final ai in model.ownAiAccounts)
               if (!ai.disabled &&
