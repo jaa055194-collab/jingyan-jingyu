@@ -4,12 +4,14 @@ import '../../app/status_panel.dart';
 import '../../data/offline_sticky_repository.dart';
 import '../../net/companion_api.dart';
 import '../../net/own_ai_api.dart';
+import '../../net/owner_history_backfill_api.dart';
 import '../../net/sticky_api.dart';
 import '../../ui/ui.dart';
 import '../sticky/sticky_notes_screen.dart';
 import 'about_me_screen.dart';
 import 'companion_common.dart';
 import 'diary_screen.dart';
+import 'history_backfill_screen.dart';
 import 'proposal_inbox_screen.dart';
 import 'schedule_screen.dart';
 
@@ -353,6 +355,21 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                 onTap: () => _open(
                   (api, ai) => ScheduleScreen(
                     api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-history-backfill'),
+                icon: Icons.history_outlined,
+                title: '历史回填',
+                subtitle: '一次性授权旧对话范围；默认不回填，执行即用尽',
+                onTap: () => _open(
+                  (api, ai) => HistoryBackfillScreen(
+                    api: OwnerHistoryBackfillApi(api.connection),
                     aiAccountId: ai.accountId,
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,

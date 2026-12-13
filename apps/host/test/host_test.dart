@@ -260,6 +260,7 @@ void main() {
         'owner_memory_notes',
         'owner_auto_memory',
         'owner_semantic_memory',
+        'owner_history_backfill',
         'companion',
         'sticky_notes',
         'brain',
