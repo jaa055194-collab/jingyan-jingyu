@@ -23,6 +23,24 @@ abstract interface class AgentRunsApi {
   Future<void> steer(String runId, String text);
 }
 
+/// The owner-scoped, read-only Agent run history surface.
+///
+/// The host bounds a page to [AgentRunSummary.minLimit]..[AgentRunSummary.maxLimit]
+/// rows and returns metadata only: a row never contains message text, tool
+/// arguments or event payloads. Detail reads and run control stay on the same
+/// [AgentRunsApi] the live timeline already uses.
+abstract interface class AgentRunHistoryApi implements AgentRunsApi {
+  /// The newest-first page, optionally narrowed to one AI profile.
+  ///
+  /// [limit] outside 1..50 is a caller bug and throws [ArgumentError] before any
+  /// request is sent: silently clamping would hide it and page differently than
+  /// the caller asked.
+  Future<List<AgentRunSummary>> listRuns({
+    int limit = AgentRunSummary.defaultLimit,
+    String? aiId,
+  });
+}
+
 abstract interface class AgentPolicyApi {
   Future<AgentPolicySnapshot> getPolicy(String aiId);
 
@@ -59,7 +77,7 @@ final class AgentPolicySnapshot {
 /// Runs live on the host. [events] is only a subscription: cancelling its
 /// subscription closes the SSE response and never calls [cancelRun]. A caller
 /// reconnects with the last applied sequence number in `after`.
-final class AgentApiClient implements AgentRunsApi, AgentPolicyApi {
+final class AgentApiClient implements AgentRunHistoryApi, AgentPolicyApi {
   AgentApiClient(this.connection);
 
   final HostConnection connection;
@@ -67,6 +85,7 @@ final class AgentApiClient implements AgentRunsApi, AgentPolicyApi {
   static const _maxJsonBytes = 128 * 1024;
   static const _additiveQuery = {'caps': 'additive'};
   static const _writeQuery = {'caps': 'additive-write'};
+  static const _runsPath = '/api/v1/agent-runs';
 
   static AgentPolicySnapshot _parsePolicy(
     Map<String, Object?> response,
@@ -96,6 +115,36 @@ final class AgentApiClient implements AgentRunsApi, AgentPolicyApi {
     final state = AgentRunState.fromJson(response);
     if (state.runId != id) throw const FormatException('Agent run id mismatch');
     return state;
+  }
+
+  @override
+  Future<List<AgentRunSummary>> listRuns({
+    int limit = AgentRunSummary.defaultLimit,
+    String? aiId,
+  }) async {
+    if (limit < AgentRunSummary.minLimit || limit > AgentRunSummary.maxLimit) {
+      throw ArgumentError.value(
+        limit,
+        'limit',
+        'Agent run history limit must be 1..50',
+      );
+    }
+    final id = aiId == null ? null : _id(aiId, 'ai');
+    final response = await connection.requestBoundedObject(
+      'GET',
+      _runsPath,
+      query: {'limit': '$limit', 'aiId': ?id},
+      maxResponseBytes: _maxJsonBytes,
+      expectedStatus: 200,
+    );
+    final history = AgentRunHistoryPage.fromJson(response);
+    if (id != null && history.runs.any((run) => run.aiId != id)) {
+      // The host owns the filter. A row from another AI means this response
+      // does not answer this request, so it is a protocol error rather than a
+      // row the UI quietly drops.
+      throw const FormatException('Agent run history narrowed to another AI');
+    }
+    return history.runs;
   }
 
   @override
