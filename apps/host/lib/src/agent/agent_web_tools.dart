@@ -26,11 +26,21 @@ const _maxResultChars = 16 * 1024;
 const _maxHostChars = 128;
 const _redactedQueryValue = '[redacted]';
 
-/// The start of an absolute URL: a scheme followed by `://`.
-final _urlStartPattern = RegExp(r'[A-Za-z][A-Za-z0-9+.\-]*://');
-
 /// Punctuation that ends the sentence around a URL rather than the URL.
 final _urlTrailingPunctuation = RegExp(r'[.,;:!?]+$');
+
+/// Whether [unit] may continue a URL scheme (RFC 3986: ALPHA / DIGIT / +-. ).
+bool _isSchemeUnit(int unit) =>
+    (unit >= 0x41 && unit <= 0x5A) ||
+    (unit >= 0x61 && unit <= 0x7A) ||
+    (unit >= 0x30 && unit <= 0x39) ||
+    unit == 0x2B ||
+    unit == 0x2E ||
+    unit == 0x2D;
+
+/// Whether [unit] may start a URL scheme (RFC 3986: ALPHA).
+bool _isSchemeLetter(int unit) =>
+    (unit >= 0x41 && unit <= 0x5A) || (unit >= 0x61 && unit <= 0x7A);
 
 /// Whether [unit] may appear inside a URL-shaped run in prose.
 bool _isUrlUnit(int unit) =>
@@ -102,18 +112,37 @@ bool isAgentWebTool(String name) => name == 'web_search' || name == 'web_fetch';
 String agentWebToolSafeText(String text) {
   final buffer = StringBuffer();
   var copied = 0;
-  for (final match in _urlStartPattern.allMatches(text)) {
-    final start = match.start;
-    final raw = text.substring(start, _urlCandidateEnd(text, match.end));
+  var searchFrom = 0;
+  while (true) {
+    // Locate each `://` in one forward pass, then walk back over the scheme.
+    // A regex over a long non-URL run would backtrack quadratically, and a
+    // 64 KiB tool result must stay bounded.
+    final schemeEnd = text.indexOf('://', searchFrom);
+    if (schemeEnd < 0) {
+      buffer.write(text.substring(copied));
+      return buffer.toString();
+    }
+    var start = schemeEnd;
+    while (start > 0 && _isSchemeUnit(text.codeUnitAt(start - 1))) {
+      start--;
+    }
+    while (start < schemeEnd && !_isSchemeLetter(text.codeUnitAt(start))) {
+      start++;
+    }
+    if (start >= schemeEnd) {
+      searchFrom = schemeEnd + 3;
+      continue;
+    }
+    final end = _urlCandidateEnd(text, schemeEnd + 3);
+    final raw = text.substring(start, end);
     final url = raw.replaceFirst(_urlTrailingPunctuation, '');
     final tail = raw.substring(url.length);
     buffer.write(text.substring(copied, start));
     buffer.write(_safeWebUrl(url));
     buffer.write(tail);
-    copied = start + raw.length;
+    copied = end;
+    searchFrom = end;
   }
-  buffer.write(text.substring(copied));
-  return buffer.toString();
 }
 
 /// The end of the URL-shaped run beginning after `://` at [authorityStart].

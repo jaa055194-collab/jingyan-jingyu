@@ -241,8 +241,22 @@ void main() {
   });
 
   test('a long non-URL run cannot make redaction quadratic', () {
+    // An unterminated scheme-looking prefix plus non-URL text must stay linear.
     final input = 'a' * 65536;
+    final stopwatch = Stopwatch()..start();
     expect(agentWebToolSafeText(input), input);
+    stopwatch.stop();
+    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('many links in one snippet are all redacted', () {
+    final links = [
+      for (var index = 0; index < 200; index++)
+        'https://public.example/page$index?token=private-marker',
+    ].join(' ');
+    final safe = agentWebToolSafeText(links);
+    expect(safe, isNot(contains('private-marker')));
+    expect(RegExp(r'token=\[redacted\]').allMatches(safe), hasLength(200));
   });
 
   // A minimal afterToolCall context: only the tool name and the result text
