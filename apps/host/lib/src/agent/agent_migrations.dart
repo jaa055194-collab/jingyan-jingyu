@@ -126,4 +126,30 @@ CREATE INDEX owner_files_owner_created
  ON owner_files(owner_id, created_at, attachment_id);
 CREATE INDEX owner_files_run ON owner_files(owner_id, run_id);
 '''),
+  Migration(1305, 'unattended scheduled agent runs', '''
+CREATE TABLE agent_schedules (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES account(id),
+  ai_id TEXT NOT NULL REFERENCES ai_profile(id),
+  schema_version INTEGER NOT NULL CHECK(schema_version = 1),
+  prompt TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  recurrence TEXT NOT NULL CHECK(recurrence IN ('once','daily','weekly')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  allowed_tool_ids TEXT NOT NULL,
+  budget_caps TEXT NOT NULL,
+  last_run_id TEXT,
+  last_status TEXT,
+  last_fired_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX agent_schedules_owner
+ ON agent_schedules(owner_id, ai_id, created_at);
+CREATE INDEX agent_schedules_due ON agent_schedules(enabled, due_at);
+ALTER TABLE agent_runs ADD COLUMN origin TEXT NOT NULL DEFAULT 'chat';
+ALTER TABLE agent_runs ADD COLUMN schedule_id TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_answer TEXT;
+CREATE INDEX agent_runs_schedule ON agent_runs(schedule_id, created_at);
+'''),
 ];

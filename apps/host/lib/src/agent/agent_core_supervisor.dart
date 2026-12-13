@@ -13,6 +13,7 @@ import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
 import 'agent_plan.dart';
 import 'agent_policy_store.dart';
+import 'agent_schedules.dart';
 import 'agent_shell_guard.dart';
 import 'agent_skill_registry.dart';
 import 'agent_web_tools.dart';
@@ -81,7 +82,10 @@ final class AgentCoreSupervisor {
     try {
       final connection = await _resolveModel(launch);
       final factory = _mcpTools;
+      // P4: an unattended scheduled run never touches the external MCP
+      // surface — not even when the owner's policy arms it.
       if (factory != null &&
+          !launch.isScheduled &&
           launch.policy.capabilityEnabled(AgentCapability.externalMcp)) {
         try {
           mcp = await factory(launch);
@@ -181,7 +185,17 @@ final class AgentCoreSupervisor {
     var stream = connection.stream;
     final wrapper = _wrapStream;
     if (wrapper != null) stream = wrapper(launch, stream);
-    final allowedIds = _allowedToolIds(policy);
+    final scheduled = launch.scheduled;
+    var allowedIds = _allowedToolIds(policy);
+    if (scheduled != null) {
+      // P4: the built-in surface is intersected with the read-tier allowlist
+      // before the stack is built, so `bash`/`write`/`edit` are never wired at
+      // all — not merely blocked at call time.
+      allowedIds = {
+        for (final id in allowedIds)
+          if (scheduled.allows(id)) id,
+      };
+    }
     final builtinCount = wired.tools
         .where(
           (tool) =>
@@ -193,14 +207,28 @@ final class AgentCoreSupervisor {
     // or giving fetch a filesystem. Both tools share one availability ID, but
     // each costs a slot in the same budget as built-ins, app and MCP tools.
     final extraTools = <AgentTool>[
-      if (web && slots >= 2) ...agentWebTools(transport: _webTransport),
+      // P4: a scheduled run never reaches the outbound-network family either:
+      // `web_search` is outside its read tier, so it is never registered.
+      if (web && slots >= 2 && _scheduledAllows(scheduled, 'web_search'))
+        ...agentWebTools(transport: _webTransport),
       for (final tool in _appTools?.call(launch) ?? const <AgentTool>[])
-        if (!isAgentWebTool(tool.name) && _toolEnabled(policy, tool.name)) tool,
+        if (!isAgentWebTool(tool.name) &&
+            _toolEnabled(policy, tool.name) &&
+            _scheduledAllows(scheduled, _toolId(tool.name)))
+          tool,
       for (final tool in mcp.tools)
-        if (!isAgentWebTool(tool.name) && _toolEnabled(policy, tool.name)) tool,
+        if (!isAgentWebTool(tool.name) &&
+            _toolEnabled(policy, tool.name) &&
+            _scheduledAllows(scheduled, _toolId(tool.name)))
+          tool,
     ];
+    // P4: a scheduled run has no skill surface — the host skill read tool is
+    // outside the read tier, so its catalog and its tool stay unregistered.
     final exposeSkills =
-        !_skills.isEmpty && _skillAllowed(policy) && slots > extraTools.length;
+        scheduled == null &&
+        !_skills.isEmpty &&
+        _skillAllowed(policy) &&
+        slots > extraTools.length;
     final catalog = exposeSkills ? _skills.catalog : '';
     final state = _SupervisorState()..skillsVisible = exposeSkills;
     final inner = stream;
@@ -264,10 +292,22 @@ final class AgentCoreSupervisor {
       ],
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
-    _applyAvailability(stack, allowedIds, policy.budgets.toolCountCap);
+    _applyAvailability(
+      stack,
+      allowedIds,
+      policy.budgets.toolCountCap,
+      only: scheduled,
+    );
+    final exposedScheduledIds = scheduled == null
+        ? null
+        : _exposedScheduledIds(stack, scheduled);
     final manager = ApprovalManager(
       mode: ApprovalMode.alwaysAsk,
       prompt: (request) async {
+        // P4: unattended runs can never ask. This is defense in depth — the
+        // structural registration above already removed every tool that could
+        // reach this prompt with a write/exec tier.
+        if (scheduled != null) return ApprovalDecision.deny;
         final preview = agentAppToolPreview(
           request.toolName,
           request.arguments,
@@ -298,6 +338,17 @@ final class AgentCoreSupervisor {
     final approvedHook = stack.agent.beforeToolCall;
     stack.agent.beforeToolCall = (context, cancelToken) async {
       final tool = context.toolCall.name;
+      // P4 hard gate: a scheduled run may only ever execute a read-tier tool
+      // its own schedule allowed. Anything else aborts the run (fail closed),
+      // even if a tool instance somehow survived registration.
+      if (scheduled != null && !scheduled.allows(_toolId(tool))) {
+        state.fatalError = 'scheduled_tool_denied';
+        stack.agent.abort();
+        return const BeforeToolCallResult(
+          block: true,
+          reason: 'Scheduled runs are restricted to read-tier tools',
+        );
+      }
       final fresh = await launch.hooks.readPolicy();
       if (state.skillsVisible && !_skillAllowed(fresh)) {
         state.skillsVisible = false;
@@ -344,8 +395,10 @@ final class AgentCoreSupervisor {
       manager.setOverride(tool, switch (grant) {
         AgentToolGrant.deny => ApprovalPolicy.deny,
         AgentToolGrant.always => ApprovalPolicy.allow,
-        AgentToolGrant.ask ||
-        AgentToolGrant.sessionAllow => ApprovalPolicy.prompt,
+        // A scheduled run has no approver: its read-tier tools (and only those,
+        // see the gate above) run without a prompt; a deny still wins.
+        AgentToolGrant.ask || AgentToolGrant.sessionAllow =>
+          scheduled == null ? ApprovalPolicy.prompt : ApprovalPolicy.allow,
       });
       final outcome = await approvedHook?.call(context, cancelToken);
       if (outcome?.block == true) return outcome;
@@ -384,6 +437,7 @@ final class AgentCoreSupervisor {
       // model connection and its budget-wrapped stream function, so it can
       // never reach a different provider or bypass the run budget.
       model: connection.model,
+      exposedScheduledIds: exposedScheduledIds,
     );
   }
 
@@ -398,21 +452,34 @@ final class AgentCoreSupervisor {
     if (policy.capabilityEnabled(AgentCapability.web)) 'web_search',
   };
 
+  /// The availability id of one wired tool, exactly as `_applyAvailability`
+  /// derives it.
+  String _toolId(String toolName) => isAgentMcpTool(toolName)
+      ? 'mcp'
+      : toolAvailabilityIdOf(toolName) ?? toolName;
+
   void _applyAvailability(
     WiredAgentStack stack,
     Set<String> allowed,
-    int countCap,
-  ) {
+    int countCap, {
+    AgentScheduledRun? only,
+  }) {
     final groups = <String, List<AgentTool>>{};
     for (final tool in stack.registry.agentTools) {
-      final id = isAgentMcpTool(tool.name)
-          ? 'mcp'
-          : toolAvailabilityIdOf(tool.name) ?? tool.name;
+      final id = _toolId(tool.name);
       // Built-in, app and MCP tools stay; anything else the stack wired is
       // removed so an unknown surface can never reach the model.
       if (!knownToolIds.contains(id) &&
           agentAppToolCapability(id) == null &&
           id != hostSkillReadToolName) {
+        stack.registry.unregister(tool.name);
+        continue;
+      }
+      // P4 structural restriction: a scheduled run keeps ONLY the read-tier
+      // families its own schedule allowed. Every other family — write, exec,
+      // MCP, and any surface this host did not anticipate — is removed from the
+      // registry here, before the model can ever see it.
+      if (only != null && !only.allows(id)) {
         stack.registry.unregister(tool.name);
         continue;
       }
@@ -429,7 +496,7 @@ final class AgentCoreSupervisor {
         remaining -= size;
       }
     }
-    if (groups.containsKey('mcp')) capped.add('mcp');
+    if (only == null && groups.containsKey('mcp')) capped.add('mcp');
     final capabilities = <String, ToolCapability>{
       for (final id in knownToolIds)
         id: groups.containsKey(id)
@@ -464,6 +531,23 @@ final class AgentCoreSupervisor {
       policy.scenarios[AgentScenario.privateChat] == true &&
       policy.capabilityEnabled(AgentCapability.skills) &&
       policy.grantFor(hostSkillReadToolName) != AgentToolGrant.deny;
+
+  /// True for a chat run; for a scheduled run, true only when the schedule's
+  /// own read-tier allowlist covers [toolId]. Registration consults this so a
+  /// policy-armed family can never be wired into an unattended run.
+  static bool _scheduledAllows(AgentScheduledRun? run, String toolId) =>
+      run == null || run.allows(toolId);
+
+  /// The read-tier tool ids actually registered for a scheduled run, after the
+  /// structural restriction and the availability gate. Empty means the run has
+  /// nothing to work with and must fail visibly instead of silently answering.
+  Set<String> _exposedScheduledIds(
+    WiredAgentStack stack,
+    AgentScheduledRun run,
+  ) => {
+    for (final tool in stack.registry.agentTools)
+      if (run.allows(_toolId(tool.name))) _toolId(tool.name),
+  };
 
   bool _toolEnabled(AgentPolicy? policy, String toolName) {
     if (policy == null ||
@@ -548,6 +632,7 @@ final class _SupervisedRun implements AgentRunSession {
     required this.state,
     required this.mcp,
     required this.model,
+    this.exposedScheduledIds,
   });
 
   final AgentRunLaunch launch;
@@ -561,6 +646,9 @@ final class _SupervisedRun implements AgentRunSession {
   final Model model;
   final CancelTokenSource _planCancel = CancelTokenSource();
   List<String> _planSteps = const <String>[];
+
+  /// Read-tier ids actually registered for a scheduled run; null for a chat run.
+  final Set<String>? exposedScheduledIds;
   bool _cancelled = false;
 
   @override
@@ -588,6 +676,12 @@ final class _SupervisedRun implements AgentRunSession {
   }
 
   Future<AgentRunOutcome> _run() async {
+    // P4: a scheduled run that registered no read-tier tool has nothing to work
+    // with. That is a visible failure, never a silent text-only "success" that
+    // looks like the schedule ran.
+    if (exposedScheduledIds != null && exposedScheduledIds!.isEmpty) {
+      return AgentRunOutcome.failed('no_read_tools');
+    }
     final sessionRoot = Directory('${runRoot.path}/.ephemeral-session');
     final repo = JsonlSessionRepo(
       fs: localEnv,

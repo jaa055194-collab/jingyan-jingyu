@@ -10,6 +10,8 @@ import 'agent_owner_files.dart';
 import 'agent_owner_file_routes.dart';
 import 'agent_policy_routes.dart';
 import 'agent_policy_store.dart';
+import 'agent_schedule_routes.dart';
+import 'agent_schedules.dart';
 import 'agent_usage_report.dart';
 
 const agentRunsRoute = '/api/v1/agent-runs';
@@ -27,17 +29,26 @@ final class AgentEventBus {
     required AgentOwnerFileService ownerFiles,
     required AgentUsageReport usage,
     required Authenticator authenticate,
+    AgentScheduleStore? schedules,
+    Clock clock = const SystemClock(),
   }) : _runs = runs,
        _policies = policies,
        _ownerFiles = ownerFiles,
        _usage = usage,
-       _authenticate = authenticate;
+       _authenticate = authenticate,
+       _schedules = schedules,
+       _clock = clock;
 
   final AgentRunControl _runs;
   final AgentPolicyStore _policies;
   final AgentOwnerFileService _ownerFiles;
   final AgentUsageReport _usage;
   final Authenticator _authenticate;
+
+  /// Null when the host assembled no schedule surface; the routes are then not
+  /// mounted at all rather than mounted over a missing store.
+  final AgentScheduleStore? _schedules;
+  final Clock _clock;
   final Completer<void> _closed = Completer<void>();
   bool _closing = false;
 
@@ -59,6 +70,15 @@ final class AgentEventBus {
       store: _policies,
       authenticate: _authenticate,
     );
+    final schedules = _schedules;
+    if (schedules != null) {
+      mountAgentScheduleRoutes(
+        router,
+        store: schedules,
+        clock: _clock,
+        authenticate: _authenticate,
+      );
+    }
     router.get(agentRunsRoute, (request) async {
       final failure = await _recheck(request);
       if (failure != null) return failure;
