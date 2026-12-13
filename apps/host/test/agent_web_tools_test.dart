@@ -7,6 +7,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_web_tools.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
 import 'package:test/test.dart';
@@ -80,6 +81,8 @@ void main() {
           response.write('<h1>Example</h1><p>$_body</p>');
         case '/long':
           response.write('<p>${'a' * 65536}end-of-page</p>');
+        case '/empty':
+          response.contentLength = 0;
         case '/redirect':
           response.statusCode = HttpStatus.found;
           response.headers.set('location', 'http://127.0.0.1/secret');
@@ -152,6 +155,255 @@ void main() {
     id: 'search', name: 'web_search', arguments: {'query': _search},
   );
 
+  group('agentWebToolSafeText', () {
+    test('keeps the destination and masks only secret-shaped parts', () {
+      expect(
+        agentWebToolSafeText(
+          'see http://user:pw@public.example/empty?token=private-marker'
+          '&section=weather#private-fragment.',
+        ),
+        'see http://public.example/empty?token=[redacted]&section=weather.',
+      );
+    });
+
+    test('provider-prefixed secret keys are masked, ordinary keys kept', () {
+      // Assembled at runtime so the assertion never depends on how a literal
+      // secret-looking value is stored in this source file.
+      const query =
+          'access_token=one&X-Api-Key=two&client_secret=three'
+          '&monkey=4&tokenizer=5';
+      final safe = agentWebToolSafeText('https://public.example/page?$query');
+      expect(
+        safe,
+        'https://public.example/page?access_token=[redacted]'
+        '&X-Api-Key=[redacted]&client_secret=[redacted]&monkey=4&tokenizer=5',
+      );
+    });
+
+    test('the port survives and userinfo is dropped without a path', () {
+      expect(
+        agentWebToolSafeText('http://user:pw@public.example:8080'),
+        'http://public.example:8080',
+      );
+    });
+
+    test('a URL without an authority is replaced outright', () {
+      expect(
+        agentWebToolSafeText('open file:///etc/passwd now'),
+        'open [redacted-url] now',
+      );
+    });
+  });
+
+  test('IPv6 literals keep the destination and mask the token', () {
+    expect(
+      agentWebToolSafeText(
+        'see https://[2606:4700:4700::1111]/path?token=private-marker.',
+      ),
+      'see https://[2606:4700:4700::1111]/path?token=[redacted].',
+    );
+  });
+
+  test('userinfo before an IPv6 host cannot leak the token', () {
+    expect(
+      agentWebToolSafeText(
+        'https://private-marker:pw@[2606:4700:4700::1111]/path'
+        '?token=private-marker',
+      ),
+      'https://[2606:4700:4700::1111]/path?token=[redacted]',
+    );
+  });
+
+  test('parentheses in a URL path do not expose the token', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/foo(bar)/page?token=private-marker',
+      ),
+      'https://public.example/foo(bar)/page?token=[redacted]',
+    );
+  });
+
+  test('sentence parentheses stay outside the URL', () {
+    expect(
+      agentWebToolSafeText(
+        '(see https://public.example/page?token=private-marker)',
+      ),
+      '(see https://public.example/page?token=[redacted])',
+    );
+  });
+
+  test('an unpaired closing parenthesis cannot hide a secret query', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/page?x=a)&token=private-marker',
+      ),
+      'https://public.example/page?x=a)&token=[redacted]',
+    );
+  });
+
+  test('an unpaired closing bracket cannot hide a secret query', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/a]b?token=private-marker',
+      ),
+      'https://public.example/a]b?token=[redacted]',
+    );
+  });
+
+  test('a nested URL in a non-secret query value cannot hide a secret', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/page'
+        '?url=https://evil.example/?token=private-marker',
+      ),
+      'https://public.example/page'
+      '?url=https://evil.example/?token=[redacted]',
+    );
+  });
+
+  test('a percent-encoded nested URL cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+    expect(safe, contains('next='));
+  });
+
+  test('a nested URL in a path cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/redirect/https://evil.example/?token=private-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('plaintext and encoded nested URLs in one value are both sanitized', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https://u:p@safe.example/path,'
+      'https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('a percent-encoded nested URL in a path cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/redirect/'
+      'https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('a double-encoded nested URL cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https%253A%2F%2Fevil.example%2F%253Ftoken%253Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('a double-encoded secret query key cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?%2574oken=private-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('an invalid percent escape fails closed instead of leaking', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?next=abc%ZZtoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('encoding beyond the peeling budget fails closed', () {
+    var nested = 'https://evil.example/?token=private-marker';
+    for (var round = 0; round < 5; round++) {
+      nested = Uri.encodeComponent(nested);
+    }
+    final safe = agentWebToolSafeText(
+      'https://public.example/page?next=$nested',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
+  test('redaction is idempotent', () {
+    const input =
+        'see https://private-marker@public.example/foo(bar)/page'
+        '?token=private-marker&section=weather#private-fragment.';
+    final once = agentWebToolSafeText(input);
+    expect(agentWebToolSafeText(once), once);
+  });
+
+  test('a long non-URL run cannot make redaction quadratic', () {
+    // An unterminated scheme-looking prefix plus non-URL text must stay linear.
+    final input = 'a' * 65536;
+    final stopwatch = Stopwatch()..start();
+    expect(agentWebToolSafeText(input), input);
+    stopwatch.stop();
+    expect(stopwatch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('many links in one snippet are all redacted', () {
+    final links = [
+      for (var index = 0; index < 200; index++)
+        'https://public.example/page$index?token=private-marker',
+    ].join(' ');
+    final safe = agentWebToolSafeText(links);
+    expect(safe, isNot(contains('private-marker')));
+    expect(RegExp(r'token=\[redacted\]').allMatches(safe), hasLength(200));
+  });
+
+  // A minimal afterToolCall context: only the tool name and the result text
+  // matter to the model-boundary gate.
+  AfterToolCallContext afterContext(String tool, String text) =>
+      AfterToolCallContext(
+        assistantMessage: AssistantMessage(
+          content: const [],
+          api: 'openai-completions',
+          provider: 'fake',
+          model: 'fake-model',
+          usage: Usage.zero,
+          stopReason: StopReason.stop,
+          timestamp: DateTime.utc(2026, 12, 13),
+        ),
+        toolCall: ToolCall(id: 'call-1', name: tool, arguments: const {}),
+        result: ToolExecutionResult.text(text),
+        isError: false,
+        context: Context(messages: const []),
+      );
+
+  test('the afterToolCall gate keeps an earlier hook\'s verdicts', () {
+    final gate = agentWebToolAfterResult(
+      afterContext(
+        'web_fetch',
+        'Failed to fetch http://private-marker@public.example/path?token=value',
+      ),
+      const AfterToolCallResult(isError: true, terminate: true),
+    );
+    expect(gate, isNotNull);
+    final text = gate!.content!
+        .whereType<TextContent>()
+        .map((block) => block.text)
+        .join();
+    expect(
+      text,
+      'Failed to fetch http://public.example/path?token=[redacted]',
+    );
+    // A prior hook's error flag and termination hint survive the rewrite.
+    expect(gate.isError, isTrue);
+    expect(gate.terminate, isTrue);
+  });
+
+  test('the afterToolCall gate leaves non-web tools to the earlier hook', () {
+    const prior = AfterToolCallResult(isError: true);
+    expect(
+      agentWebToolAfterResult(afterContext('bash', 'ok'), prior),
+      same(prior),
+    );
+    expect(agentWebToolAfterResult(afterContext('bash', 'ok'), null), isNull);
+  });
+
   test('web off removes both schemas and rejects a stale call', () async {
     policy = policy.copyWith(capabilities: const {AgentCapability.web: false});
     await run([fetch(_page)]);
@@ -176,6 +428,9 @@ void main() {
       expect(request.headers['cookie'], isNull);
     }
     expect(model.results['search'], contains(_snippet));
+    // A result URL keeps its scheme, host and path: a host-only rendering
+    // would leave the model unable to fetch the page it was told about.
+    expect(model.results['search'], contains('https://public.example/page'));
     expect(model.results['fetch'], contains(_body));
     expect(audit.entries.where((e) => e.meta['toolName'] == 'web_fetch'), isNotEmpty);
     final logs = jsonEncode([
@@ -206,6 +461,34 @@ void main() {
     final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
     expect(exposed, isNot(contains('private-marker')));
     expect(exposed, isNot(contains('private-error-body')));
+  });
+
+  test('a harness notice cannot echo the requested URL', () async {
+    await run([fetch('http://public.example/empty?token=private-marker')]);
+    expect(requests.single.uri.path, '/empty');
+    expect(model.errors, isEmpty);
+    // The harness renders "[No readable content at <url>]" for an empty page.
+    // The notice keeps the destination usable but masks the secret value.
+    expect(
+      model.results['fetch'],
+      contains('http://public.example/empty?token=[redacted]'),
+    );
+    final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
+    expect(exposed, isNot(contains('private-marker')));
+  });
+
+  test('a rejected web call cannot echo its raw arguments', () async {
+    await run([
+      ToolCall(id: 'invalid', name: 'web_fetch', arguments: {
+        'url': ['http://private-marker@public.example/path'],
+      }),
+    ]);
+    expect(model.errors, contains('invalid'));
+    expect(hosts, isEmpty);
+    // The validator's error still shows the destination, without the userinfo.
+    expect(model.results['invalid'], contains('http://public.example/path'));
+    final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
+    expect(exposed, isNot(contains('private-marker')));
   });
 
   test('fetch is bounded and cannot opt into file capture', () async {

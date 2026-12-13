@@ -432,6 +432,73 @@ void main() {
   });
 
   test(
+    'skills and web share the tool-count slots without exceeding the cap',
+    () async {
+      // A built-in costs a slot only when its capability is armed, so the three
+      // built-ins under this budget are switched on explicitly: bash, read, ls.
+      policy = policy.copyWith(
+        capabilities: const {
+          AgentCapability.skills: true,
+          AgentCapability.web: true,
+          AgentCapability.shell: true,
+          AgentCapability.fileRead: true,
+        },
+      );
+      Future<(List<String>, String)> runWithCap(int cap) async {
+        policy = policy.copyWith(
+          budgets: AgentBudgets.parse({
+            ...policy.budgets.toJson(),
+            'toolCountCap': cap,
+          }),
+        );
+        final provider = _ScriptedProvider([_Step.text('done')]);
+        final outcome = await runSkills(provider, registry: fixtureRegistry());
+        expect(outcome.status, AgentRunStatus.completed);
+        return (
+          [
+            for (final tool in provider.contexts.single.tools ?? const <Tool>[])
+              tool.name,
+          ],
+          provider.contexts.single.systemPrompt!,
+        );
+      }
+
+      // One free slot: the two-tool web family cannot be admitted, so the
+      // single-tool skill family takes the slot and the run stays at the cap.
+      final (oneSlot, onePrompt) = await runWithCap(4);
+      expect(oneSlot, unorderedEquals(['bash', 'read', 'ls', 'read_skill']));
+      expect(oneSlot, hasLength(4));
+      expect(onePrompt, contains('<available_skills>'));
+
+      // Two free slots: web fits as a unit and skills no longer do, still capped.
+      final (twoSlots, twoPrompt) = await runWithCap(5);
+      expect(
+        twoSlots,
+        unorderedEquals(['bash', 'read', 'ls', 'web_search', 'web_fetch']),
+      );
+      expect(twoSlots, hasLength(5));
+      expect(twoPrompt, isNot(contains('<available_skills>')));
+
+      // Three free slots: both families register, exactly at the cap.
+      final (all, allPrompt) = await runWithCap(6);
+      expect(
+        all,
+        unorderedEquals([
+          'bash',
+          'read',
+          'ls',
+          'web_search',
+          'web_fetch',
+          'read_skill',
+        ]),
+      );
+      expect(all, hasLength(6));
+      expect(allPrompt, contains('<available_skills>'));
+      expect(allPrompt, contains('host-skill://fixture/SKILL.md'));
+    },
+  );
+
+  test(
     'revocation between turns removes skill metadata, schema and prior body',
     () async {
       policy = policy.copyWith(
