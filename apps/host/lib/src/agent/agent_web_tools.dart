@@ -26,6 +26,9 @@ const _maxResultChars = 16 * 1024;
 const _maxHostChars = 128;
 const _redactedQueryValue = '[redacted]';
 
+/// How deep nested URLs are sanitized before a value is masked outright.
+const _maxNestedUrlDepth = 8;
+
 /// Whether [unit] may continue a URL scheme (RFC 3986: ALPHA / DIGIT / +-. ).
 bool _isSchemeUnit(int unit) =>
     (unit >= 0x41 && unit <= 0x5A) ||
@@ -105,8 +108,10 @@ bool isAgentWebTool(String name) => name == 'web_search' || name == 'web_fetch';
 /// search result reduced to its host cannot be fetched), so the scheme, host,
 /// port, path and non-secret query parameters survive. The userinfo is
 /// dropped, secret-shaped query values become `[redacted]` and the fragment is
-/// removed, because a credential can ride in any of the three.
-String agentWebToolSafeText(String text) {
+/// removed, because a credential can ride in any of the three. A URL nested in
+/// a path or a non-secret query value is sanitized again, so
+/// `?url=https://evil/?token=secret` cannot hide behind an innocuous outer key.
+String agentWebToolSafeText(String text, {int depth = 0}) {
   final buffer = StringBuffer();
   var copied = 0;
   var searchFrom = 0;
@@ -135,7 +140,7 @@ String agentWebToolSafeText(String text) {
     final url = _trimUrlTail(raw);
     final tail = raw.substring(url.length);
     buffer.write(text.substring(copied, start));
-    buffer.write(_safeWebUrl(url));
+    buffer.write(_safeWebUrl(url, depth));
     buffer.write(tail);
     copied = end;
     searchFrom = end;
@@ -200,7 +205,7 @@ int _countUnit(String text, int unit) {
 }
 
 /// Rewrites one absolute URL into its model-safe form.
-String _safeWebUrl(String url) {
+String _safeWebUrl(String url, int depth) {
   final schemeEnd = url.indexOf('://');
   if (schemeEnd <= 0) return '[redacted-url]';
   final rest = url.substring(schemeEnd + 3);
@@ -219,12 +224,14 @@ String _safeWebUrl(String url) {
       ? remainder
       : remainder.substring(0, fragmentStart);
   final queryStart = withoutFragment.indexOf('?');
-  final path = queryStart < 0
-      ? withoutFragment
-      : withoutFragment.substring(0, queryStart);
+  // A path can itself carry a nested URL (`/redirect/https://evil/?token=…`).
+  final path = _safeNestedText(
+    queryStart < 0 ? withoutFragment : withoutFragment.substring(0, queryStart),
+    depth,
+  );
   final query = queryStart < 0
       ? ''
-      : _safeQuery(withoutFragment.substring(queryStart + 1));
+      : _safeQuery(withoutFragment.substring(queryStart + 1), depth);
   return '${url.substring(0, schemeEnd)}://$host$path$query';
 }
 
@@ -239,19 +246,20 @@ int _authorityEnd(String rest) {
   return rest.length;
 }
 
-/// Keeps the query, masking only the values of credential-shaped keys.
-String _safeQuery(String raw) {
+/// Keeps the query, masking the values of credential-shaped keys and
+/// sanitizing nested URLs inside the values that are kept.
+String _safeQuery(String raw, int depth) {
   final kept = <String>[];
   for (final part in raw.split('&')) {
     if (part.isEmpty) continue;
     final equals = part.indexOf('=');
     if (equals < 0) {
-      kept.add(part);
+      kept.add(_safeNestedText(part, depth));
       continue;
     }
     final key = part.substring(0, equals);
     if (!_isSecretQueryKey(key)) {
-      kept.add(part);
+      kept.add('$key=${_safeNestedValue(part.substring(equals + 1), depth)}');
     } else {
       // Idempotent: an already-masked value stays masked once, so a second
       // pass (wrapper + afterToolCall gate) cannot stack [redacted] markers.
@@ -262,6 +270,27 @@ String _safeQuery(String raw) {
     }
   }
   return kept.isEmpty ? '' : '?${kept.join('&')}';
+}
+
+/// Sanitizes text nested inside a URL. At the depth limit the whole run is
+/// masked instead of trusted, so a deeply nested URL cannot hide a secret.
+String _safeNestedText(String text, int depth) => depth >= _maxNestedUrlDepth
+    ? _redactedQueryValue
+    : agentWebToolSafeText(text, depth: depth + 1);
+
+/// Sanitizes one non-secret query value, raw or percent-encoded: a nested URL
+/// must not carry its own secret query behind an innocuous outer key.
+String _safeNestedValue(String value, int depth) {
+  if (depth >= _maxNestedUrlDepth) return _redactedQueryValue;
+  final safe = agentWebToolSafeText(value, depth: depth + 1);
+  if (safe != value || !value.contains('%')) return safe;
+  try {
+    final decoded = Uri.decodeComponent(value);
+    final sanitized = agentWebToolSafeText(decoded, depth: depth + 1);
+    return sanitized == decoded ? value : Uri.encodeComponent(sanitized);
+  } on FormatException {
+    return safe;
+  }
 }
 
 /// Whether a query key names a credential.

@@ -250,6 +250,33 @@ void main() {
     );
   });
 
+  test('a nested URL in a non-secret query value cannot hide a secret', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/page'
+        '?url=https://evil.example/?token=private-marker',
+      ),
+      'https://public.example/page'
+      '?url=https://evil.example/?token=[redacted]',
+    );
+  });
+
+  test('a percent-encoded nested URL cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/page'
+      '?next=https%3A%2F%2Fevil.example%2F%3Ftoken%3Dprivate-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+    expect(safe, contains('next='));
+  });
+
+  test('a nested URL in a path cannot hide a secret', () {
+    final safe = agentWebToolSafeText(
+      'https://public.example/redirect/https://evil.example/?token=private-marker',
+    );
+    expect(safe, isNot(contains('private-marker')));
+  });
+
   test('redaction is idempotent', () {
     const input =
         'see https://private-marker@public.example/foo(bar)/page'
