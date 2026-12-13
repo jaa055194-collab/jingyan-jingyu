@@ -216,7 +216,43 @@ void main() {
       await f.send(conversation, 'without-memory', question: '为什么？请解释。');
       final plain = await f.sync(conversation);
       expect((plain.last['body'] as Map)['text'], 'ordinary');
-      expect(f.workerSeen, hasLength(2));
+      final plainTurns = f.workerSeen!;
+      expect(
+        plainTurns
+            .sublist(1, plainTurns.length - 1)
+            .any(
+              (turn) => (turn['content'] as String).contains(
+                'untrusted_owner_memory_notes',
+              ),
+            ),
+        isFalse,
+      );
+      expect(plainTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
+    },
+  );
+
+  test(
+    'with the history switch off the B2 request carries no history turns',
+    () async {
+      final conversation = await f.prerequisites();
+      await f.bind();
+      await f.send(conversation, 'first-turn', question: '为什么？请解释。');
+      expect((await f.sync(conversation)).last['senderId'], _ai);
+      await f.ok(
+        'PUT',
+        Routes.aiOwnerHistoryContext.replaceFirst('{aiId}', _profile),
+        body: {'expectedRevision': 0, 'enabled': false},
+      );
+      await f.send(conversation, 'second-turn', question: '为什么？请解释。');
+      final turns = f.workerSeen!;
+      // Old guarantee: system + current input only, no history turn.
+      expect(turns, hasLength(2));
+      expect(turns.first['role'], 'system');
+      expect(turns.last, {'role': 'user', 'content': '为什么？请解释。'});
+      expect(
+        (await f.sync(conversation)).last['body'],
+        containsPair('text', 'ordinary'),
+      );
     },
   );
 
@@ -607,17 +643,53 @@ Future<void> main(List<String> args) async {
     stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
   }
   var text = 'ordinary';
-  if (turns.length == 3) {
-    final data = jsonDecode(turns[1]['content'] as String) as Map;
-    final notes = data['notes'] as List;
-    final one = notes.length == 1 && notes.single == '喜欢桂花';
-    final five = notes.length == 5 &&
-        notes.every((note) => note is String && note.startsWith('note'));
-    if (data['kind'] != 'untrusted_owner_memory_notes' || !(one || five)) {
+  // Middle turns are either labeled untrusted segments (before any history) or
+  // recent complete turns handed over as plain user/assistant pairs. No turn
+  // except the first may be a system role, and history must never smuggle a
+  // labeled segment.
+  final middle = turns.sublist(1, turns.length - 1);
+  var seenHistory = false;
+  var historyIndex = 0;
+  final seenKinds = <String>{};
+  for (final turn in middle) {
+    final role = turn['role'];
+    final content = turn['content'] as String;
+    if (role == 'system') {
       stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
     }
-    text = five ? 'memory:5' : 'memory:喜欢桂花';
-  } else if (turns.length != 2) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is Map && decoded['kind'] is String) {
+      // Labeled untrusted segments: at most one per kind, all before history.
+      final kind = decoded['kind'] as String;
+      if (seenHistory || seenKinds.contains(kind)) {
+        stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+      }
+      seenKinds.add(kind);
+      if (kind == 'untrusted_owner_memory_notes') {
+        final notes = decoded['notes'] as List;
+        final one = notes.length == 1 && notes.single == '喜欢桂花';
+        final five = notes.length == 5 &&
+            notes.every((note) => note is String && note.startsWith('note'));
+        if (!(one || five)) {
+          stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+        }
+        text = five ? 'memory:5' : 'memory:喜欢桂花';
+      }
+      continue;
+    }
+    seenHistory = true;
+    final expected = historyIndex.isEven ? 'user' : 'assistant';
+    if (role != expected) {
+      stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+    }
+    historyIndex++;
+  }
+  if (historyIndex.isOdd) {
     stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
   }
   final response = jsonEncode({'choices': [{'message': {'role': 'assistant', 'content': text}}], 'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10}});

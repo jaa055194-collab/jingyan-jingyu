@@ -379,6 +379,36 @@ void main() {
     );
 
     test(
+      'with the history switch off the B2 request carries no history turns',
+      () async {
+        final conversation = await f.openConversation();
+        await f.send(conversation, 'first');
+        expect(
+          (await f.sync(conversation)).last['body'],
+          containsPair('text', 'ordinary at /v1/chat/completions'),
+        );
+        await f.ok(
+          'PUT',
+          Routes.aiOwnerHistoryContext.replaceFirst('{aiId}', _profile),
+          body: {'expectedRevision': 0, 'enabled': false},
+        );
+        await f.send(conversation, 'second');
+        final seen = File('${f.directory}/worker_seen.json');
+        expect(seen.existsSync(), isTrue);
+        final turns = (jsonDecode(seen.readAsStringSync()) as List)
+            .cast<Map<String, Object?>>();
+        // Old guarantee: system + current input only, no history turn.
+        expect(turns, hasLength(2));
+        expect(turns.first['role'], 'system');
+        expect(turns.last, {'role': 'user', 'content': '为什么这样？请解释原因。'});
+        expect(
+          (await f.sync(conversation)).last['body'],
+          containsPair('text', 'ordinary at /v1/chat/completions'),
+        );
+      },
+    );
+
+    test(
       'only the exact current choices enter the bounded user role, persist after reboot and stop on clear',
       () async {
         final conversation = await f.openConversation();
@@ -928,6 +958,7 @@ Future<void> main() async {
   final request = jsonDecode(await stdin.transform(utf8.decoder).join()) as Map;
   final payload = jsonDecode(utf8.decode(base64Decode(request['body'] as String))) as Map;
   final turns = payload['messages'] as List;
+  File('$directory/worker_seen.json').writeAsStringSync(jsonEncode(turns));
   if (request['method'] != 'POST' || payload['model'] != 'fixture-model' ||
       payload['max_tokens'] != 512 || turns.first['role'] != 'system' ||
       (turns.first['content'] as String).contains('untrusted_owner_reply_preferences') ||
@@ -936,16 +967,54 @@ Future<void> main() async {
     return;
   }
   var style = 'ordinary';
-  if (turns.length == 3 && turns[1]['role'] == 'user') {
-    final data = jsonDecode(turns[1]['content'] as String) as Map;
-    final choices = data['choices'] as Map;
-    if (data['kind'] != 'untrusted_owner_reply_preferences' || choices.length != 2 ||
-        utf8.encode(turns[1]['content'] as String).length > 512) {
+  // Middle turns are either labeled untrusted segments (before any history) or
+  // recent complete turns handed over as plain user/assistant pairs. No turn
+  // except the first may be a system role, and history must never smuggle a
+  // labeled segment.
+  final middle = turns.sublist(1, turns.length - 1);
+  var seenHistory = false;
+  var historyIndex = 0;
+  final seenKinds = <String>{};
+  for (final turn in middle) {
+    final role = turn['role'];
+    final content = turn['content'] as String;
+    if (role == 'system') {
       stdout.writeln('{"ok":false,"code":"unavailable"}');
       return;
     }
-    style = '${choices['length']} ${choices['format']}';
-  } else if (turns.length != 2) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is Map && decoded['kind'] is String) {
+      // Labeled untrusted segments: at most one per kind, all before history.
+      final kind = decoded['kind'] as String;
+      if (seenHistory || seenKinds.contains(kind)) {
+        stdout.writeln('{"ok":false,"code":"unavailable"}');
+        return;
+      }
+      seenKinds.add(kind);
+      if (kind == 'untrusted_owner_reply_preferences') {
+        final choices = decoded['choices'] as Map;
+        if (choices.length != 2 || utf8.encode(content).length > 512) {
+          stdout.writeln('{"ok":false,"code":"unavailable"}');
+          return;
+        }
+        style = '${choices['length']} ${choices['format']}';
+      }
+      continue;
+    }
+    seenHistory = true;
+    final expected = historyIndex.isEven ? 'user' : 'assistant';
+    if (role != expected) {
+      stdout.writeln('{"ok":false,"code":"unavailable"}');
+      return;
+    }
+    historyIndex++;
+  }
+  if (historyIndex.isOdd) {
     stdout.writeln('{"ok":false,"code":"unavailable"}');
     return;
   }
