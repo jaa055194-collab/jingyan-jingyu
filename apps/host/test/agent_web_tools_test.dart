@@ -195,6 +195,56 @@ void main() {
     });
   });
 
+  test('IPv6 literals keep the destination and mask the token', () {
+    expect(
+      agentWebToolSafeText(
+        'see https://[2606:4700:4700::1111]/path?token=private-marker.',
+      ),
+      'see https://[2606:4700:4700::1111]/path?token=[redacted].',
+    );
+  });
+
+  test('userinfo before an IPv6 host cannot leak the token', () {
+    expect(
+      agentWebToolSafeText(
+        'https://private-marker:pw@[2606:4700:4700::1111]/path'
+        '?token=private-marker',
+      ),
+      'https://[2606:4700:4700::1111]/path?token=[redacted]',
+    );
+  });
+
+  test('parentheses in a URL path do not expose the token', () {
+    expect(
+      agentWebToolSafeText(
+        'https://public.example/foo(bar)/page?token=private-marker',
+      ),
+      'https://public.example/foo(bar)/page?token=[redacted]',
+    );
+  });
+
+  test('sentence parentheses stay outside the URL', () {
+    expect(
+      agentWebToolSafeText(
+        '(see https://public.example/page?token=private-marker)',
+      ),
+      '(see https://public.example/page?token=[redacted])',
+    );
+  });
+
+  test('redaction is idempotent', () {
+    const input =
+        'see https://private-marker@public.example/foo(bar)/page'
+        '?token=private-marker&section=weather#private-fragment.';
+    final once = agentWebToolSafeText(input);
+    expect(agentWebToolSafeText(once), once);
+  });
+
+  test('a long non-URL run cannot make redaction quadratic', () {
+    final input = 'a' * 65536;
+    expect(agentWebToolSafeText(input), input);
+  });
+
   // A minimal afterToolCall context: only the tool name and the result text
   // matter to the model-boundary gate.
   AfterToolCallContext afterContext(String tool, String text) =>

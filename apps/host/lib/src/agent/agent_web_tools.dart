@@ -26,14 +26,30 @@ const _maxResultChars = 16 * 1024;
 const _maxHostChars = 128;
 const _redactedQueryValue = '[redacted]';
 
-/// An absolute URL-shaped run: a scheme, `://`, then everything up to the
-/// first character that cannot appear inside a URL.
-final _urlPattern = RegExp(
-  r'''[A-Za-z][A-Za-z0-9+.\-]*://[^\s<>"'`\[\]{}()\\^|]+''',
-);
+/// The start of an absolute URL: a scheme followed by `://`.
+final _urlStartPattern = RegExp(r'[A-Za-z][A-Za-z0-9+.\-]*://');
 
 /// Punctuation that ends the sentence around a URL rather than the URL.
 final _urlTrailingPunctuation = RegExp(r'[.,;:!?]+$');
+
+/// Whether [unit] may appear inside a URL-shaped run in prose.
+bool _isUrlUnit(int unit) =>
+    (unit >= 0x21 && unit <= 0x7E && !_isUrlDelimiter(unit)) || unit > 0x7F;
+
+/// Characters that delimit a URL in surrounding prose. Square brackets and
+/// parentheses are handled as balanced pairs by [_urlCandidateEnd], because
+/// IPv6 literals and RFC 3986 paths legitimately contain them.
+bool _isUrlDelimiter(int unit) =>
+    unit == 0x22 || // "
+    unit == 0x27 || // '
+    unit == 0x3C || // <
+    unit == 0x3E || // >
+    unit == 0x5C || // \
+    unit == 0x5E || // ^
+    unit == 0x60 || // `
+    unit == 0x7B || // {
+    unit == 0x7D || // }
+    unit == 0x7C; // |
 
 /// Query keys whose value is a credential rather than search state.
 ///
@@ -83,15 +99,48 @@ bool isAgentWebTool(String name) => name == 'web_search' || name == 'web_fetch';
 /// port, path and non-secret query parameters survive. The userinfo is
 /// dropped, secret-shaped query values become `[redacted]` and the fragment is
 /// removed, because a credential can ride in any of the three.
-String agentWebToolSafeText(String text) => text.replaceAllMapped(
-  _urlPattern,
-  (match) {
-    final raw = match[0]!;
+String agentWebToolSafeText(String text) {
+  final buffer = StringBuffer();
+  var copied = 0;
+  for (final match in _urlStartPattern.allMatches(text)) {
+    final start = match.start;
+    final raw = text.substring(start, _urlCandidateEnd(text, match.end));
     final url = raw.replaceFirst(_urlTrailingPunctuation, '');
     final tail = raw.substring(url.length);
-    return '${_safeWebUrl(url)}$tail';
-  },
-);
+    buffer.write(text.substring(copied, start));
+    buffer.write(_safeWebUrl(url));
+    buffer.write(tail);
+    copied = start + raw.length;
+  }
+  buffer.write(text.substring(copied));
+  return buffer.toString();
+}
+
+/// The end of the URL-shaped run beginning after `://` at [authorityStart].
+/// Balanced `[]` and `()` stay inside the run (IPv6 hosts, RFC 3986 paths);
+/// an unmatched closing bracket ends it, so prose parentheses stay outside.
+int _urlCandidateEnd(String text, int authorityStart) {
+  var square = 0;
+  var round = 0;
+  var index = authorityStart;
+  while (index < text.length) {
+    final unit = text.codeUnitAt(index);
+    if (!_isUrlUnit(unit)) break;
+    if (unit == 0x5B) {
+      square++;
+    } else if (unit == 0x5D) {
+      if (square == 0) break;
+      square--;
+    } else if (unit == 0x28) {
+      round++;
+    } else if (unit == 0x29) {
+      if (round == 0) break;
+      round--;
+    }
+    index++;
+  }
+  return index;
+}
 
 /// Rewrites one absolute URL into its model-safe form.
 String _safeWebUrl(String url) {
@@ -144,7 +193,16 @@ String _safeQuery(String raw) {
       continue;
     }
     final key = part.substring(0, equals);
-    kept.add(_isSecretQueryKey(key) ? '$key=$_redactedQueryValue' : part);
+    if (!_isSecretQueryKey(key)) {
+      kept.add(part);
+    } else {
+      // Idempotent: an already-masked value stays masked once, so a second
+      // pass (wrapper + afterToolCall gate) cannot stack [redacted] markers.
+      final value = part.substring(equals + 1);
+      kept.add(
+        value == _redactedQueryValue ? part : '$key=$_redactedQueryValue',
+      );
+    }
   }
   return kept.isEmpty ? '' : '?${kept.join('&')}';
 }
