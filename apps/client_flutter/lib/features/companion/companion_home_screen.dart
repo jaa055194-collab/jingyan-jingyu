@@ -5,6 +5,7 @@ import '../../data/offline_sticky_repository.dart';
 import '../../net/companion_api.dart';
 import '../../net/own_ai_api.dart';
 import '../../net/owner_history_backfill_api.dart';
+import '../../net/owner_memory_library_api.dart';
 import '../../net/sticky_api.dart';
 import '../../ui/ui.dart';
 import '../sticky/sticky_notes_screen.dart';
@@ -12,6 +13,7 @@ import 'about_me_screen.dart';
 import 'companion_common.dart';
 import 'diary_screen.dart';
 import 'history_backfill_screen.dart';
+import 'memory_library_screen.dart';
 import 'proposal_inbox_screen.dart';
 import 'schedule_screen.dart';
 
@@ -324,6 +326,21 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                 onTap: () => _open(
                   (api, ai) => AboutMeScreen(
                     api: api,
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-memory-library'),
+                icon: Icons.library_books_outlined,
+                title: '记忆库',
+                subtitle: '只读：上下文用量、健康度、长期记忆与情景摘要',
+                onTap: () => _open(
+                  (api, ai) => MemoryLibraryScreen(
+                    api: OwnerMemoryLibraryApi(api.connection),
                     aiAccountId: ai.accountId,
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,

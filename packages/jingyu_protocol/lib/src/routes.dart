@@ -268,6 +268,20 @@ abstract final class Routes {
   static const String aiOwnerHistoryBackfill =
       '$prefix/ai-profiles/{aiId}/owner-history-backfill';
 
+  /// 每 AI 只读「记忆库」：只挂 GET，不接受任何写方法。
+  static const String aiMemoryLibraryContext =
+      '$prefix/ai-profiles/{aiId}/memory-library/context';
+  static const String aiMemoryLibraryHealth =
+      '$prefix/ai-profiles/{aiId}/memory-library/health';
+  static const String aiMemoryLibraryMemories =
+      '$prefix/ai-profiles/{aiId}/memory-library/memories';
+  static const String aiMemoryLibraryMemoryItem =
+      '$prefix/ai-profiles/{aiId}/memory-library/memories/{memoryId}';
+  static const String aiMemoryLibrarySummaries =
+      '$prefix/ai-profiles/{aiId}/memory-library/summaries';
+  static const String aiMemoryLibrarySummaryItem =
+      '$prefix/ai-profiles/{aiId}/memory-library/summaries/{summaryId}';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。

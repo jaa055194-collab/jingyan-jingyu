@@ -123,15 +123,22 @@ void main() {
     expect(find.text('记忆与陪伴'), findsOneWidget);
     expect(find.byKey(const Key('companion-ai-selector')), findsOneWidget);
     expect(find.byKey(const Key('open-about-me')), findsOneWidget);
+    expect(find.byKey(const Key('open-memory-library')), findsOneWidget);
     expect(find.byKey(const Key('open-diary')), findsOneWidget);
     expect(find.byKey(const Key('open-schedule')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-history-backfill')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-history-backfill')), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const Key('open-proposal-inbox')),
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('open-history-backfill')), findsOneWidget);
     expect(find.byKey(const Key('open-proposal-inbox')), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();

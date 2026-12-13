@@ -262,6 +262,7 @@ void main() {
         'owner_semantic_memory',
         'owner_history_backfill',
         'owner_about_me_context',
+        'owner_memory_library',
         'companion',
         'sticky_notes',
         'brain',
