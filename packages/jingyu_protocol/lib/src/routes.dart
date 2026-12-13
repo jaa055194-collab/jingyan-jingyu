@@ -220,6 +220,11 @@ abstract final class Routes {
   /// Owner's manually confirmed encrypted memory notes and separate use grant.
   static const String aiOwnerMemoryNotes =
       '$prefix/ai-profiles/{aiId}/owner-memory-notes';
+
+  /// 每 AI「把近期对话历史交给模型」开关：GET 读取（默认开），PUT CAS 写入。
+  /// 只存开关与 revision，不接受任何消息正文或模型输出。
+  static const String aiOwnerHistoryContext =
+      '$prefix/ai-profiles/{aiId}/owner-history-context';
   static const String aiOwnerMemoryNote =
       '$prefix/ai-profiles/{aiId}/owner-memory-notes/{noteId}';
   static const String aiOwnerMemoryNoteSettings =
