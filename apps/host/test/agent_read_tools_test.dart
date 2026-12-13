@@ -12,14 +12,22 @@ import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_owner_files.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_schedules.dart';
+import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_log.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_types.dart';
 import 'package:jingyu_host/src/ai/memory/memory_store.dart';
 import 'package:jingyu_host/src/ai/memory/owner_memory_authorization.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
+import 'package:jingyu_host/src/composition/agent_modules.dart';
 import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/agent_read_tools.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/messages/attachments.dart';
+import 'package:jingyu_host/src/messages/blind_index.dart';
 import 'package:jingyu_host/src/messages/favorites.dart';
 import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/search.dart';
@@ -80,6 +88,8 @@ void main() {
   late CombinedMembership membership;
   late AgentOwnerFileService ownerFiles;
   late AgentReadToolPorts ports;
+  late BlindIndexService blind;
+  late MemoryEmbeddingStore embeddings;
   late InMemoryAuditLog audit;
   late List<(String, Map<String, Object?>)> events;
   late List<AgentApprovalPrompt> prompts;
@@ -91,6 +101,39 @@ void main() {
   late String friendScheduledId;
   late String longBody;
   late List<String> roomMessageIds;
+
+  AgentMemoryRecall agentRecall({
+    RecallPurposeAuthorizer? authorizer,
+    RecallGrantVerifier? grantVerifier,
+  }) => composeAgentMemoryRecall(
+    database: db,
+    clock: clock,
+    service: MemoryRecallService(
+      database: db,
+      cipher: cipher,
+      tokenizer: BlindIndexService.tokensFor,
+      tokenHasher: blind.tokenHmacs,
+      embeddings: embeddings,
+      embedder: (_) async => null,
+      grantVerifier: grantVerifier ?? agentRecallGrantVerifier,
+      authorizer: authorizer ?? allowRecallPurpose,
+      log: MemoryRecallLog(database: db, clock: clock),
+    ),
+  );
+
+  AgentReadToolPorts portsWith(AgentMemoryRecall recall) => (
+    database: ports.database,
+    cipher: ports.cipher,
+    messages: ports.messages,
+    search: ports.search,
+    favorites: ports.favorites,
+    scheduled: ports.scheduled,
+    moments: ports.moments,
+    membership: ports.membership,
+    memory: ports.memory,
+    recall: recall,
+    ownerFiles: ports.ownerFiles,
+  );
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('agent-read-tools-');
@@ -104,6 +147,13 @@ void main() {
     events = [];
     prompts = [];
     messages = SqliteMessageStore(database: db, cipher: cipher, clock: clock);
+    blind = BlindIndexService(database: db, cipher: cipher);
+    embeddings = MemoryEmbeddingStore(
+      database: db,
+      cipher: cipher,
+      modelKey: 'kurolace:test:4:v1',
+      clock: clock,
+    );
     final conversations = ConversationService(
       database: db,
       clock: clock,
@@ -455,6 +505,7 @@ void main() {
         clock: clock,
         authorizer: const OwnerPrivateMemoryAuthorization(),
       ),
+      recall: agentRecall(),
       ownerFiles: ownerFiles,
     );
   });
@@ -533,6 +584,18 @@ void main() {
   List<Map<String, Object?>> rows(Object? value) => [
     for (final row in value! as List) (row as Map).cast<String, Object?>(),
   ];
+
+  Future<String> invokeRaw(
+    AgentReadTools tools,
+    String name, [
+    Map<String, dynamic> arguments = const {},
+  ]) async {
+    final result = await tools
+        .tools()
+        .singleWhere((tool) => tool.name == name)
+        .execute(arguments, null, null);
+    return (result.content.single as TextContent).text;
+  }
 
   List<AuditEntry> toolAudits() => [
     for (final entry in audit.entries)
@@ -784,24 +847,151 @@ void main() {
     expect(encoded, isNot(contains('bytes')));
   });
 
-  test('read_memory returns only active owner-private memories', () async {
-    final all = rows((await call('read_memory'))['memories']);
-    expect(all.map((memory) => memory['id']).toSet(), {
-      'mem-owner-t0',
-      'mem-owner-t1',
-    });
-    final filtered = rows(
-      (await call('read_memory', {'query': 'osmanthus'}))['memories'],
-    );
-    expect(filtered.map((memory) => memory['id']), ['mem-owner-t0']);
-    final encoded = jsonEncode(all);
-    expect(encoded, isNot(contains('pending')));
-    expect(encoded, isNot(contains('t2')));
-    expect(encoded, isNot(contains('group')));
-    expect(encoded, isNot(contains('other')));
+  test('read_memory returns verified handles and never identity or source ids',
+      () async {
+    final result = await call('read_memory', const {'query': 'osmanthus'});
+    expect(result['status'], 'ok');
+    final memories = rows(result['memories']);
+    expect(memories.map((memory) => memory['handle']), ['mem:mem-owner-t0']);
+    for (final memory in memories) {
+      expect(memory.keys.toSet().difference(const {
+        'handle',
+        'date',
+        'evidence',
+        'text',
+      }), isEmpty);
+    }
+    final encoded = jsonEncode(result);
+    for (final forbidden in [
+      'sourceAccountId',
+      'ownerAccountId',
+      'aiProfileId',
+      'conversationId',
+      'private:',
+      'ai-account',
+      'agent-ai',
+      'direct',
+      'grantRevision',
+    ]) {
+      expect(encoded, isNot(contains(forbidden)), reason: forbidden);
+    }
     await expectLater(
-      call('read_memory', {'limit': 21}),
+      call('read_memory', const {'limit': 21}),
       throwsA(isA<ArgumentError>()),
+    );
+  });
+
+  test('read_memory canary: T2, pending, group and cross-owner never leak',
+      () async {
+    for (final query in ['osmanthus', 't2 osmanthus', 'other osmanthus']) {
+      final memories = rows(
+        (await call('read_memory', {'query': query}))['memories'],
+      );
+      expect(
+        memories.map((memory) => memory['handle']),
+        ['mem:mem-owner-t0'],
+        reason: query,
+      );
+    }
+  });
+
+  test('read_memory denies when the per-AI recall authorization is missing',
+      () async {
+    final denied = AgentReadTools(
+      launch: launch(),
+      ports: portsWith(agentRecall(authorizer: denyRecallPurpose)),
+      clock: clock,
+      audit: audit,
+    );
+    final payload = await invokeRaw(
+      denied,
+      'read_memory',
+      const {'query': 'osmanthus'},
+    );
+    final result = (jsonDecode(payload) as Map).cast<String, Object?>();
+    expect(result['status'], 'denied');
+    expect(rows(result['memories']), isEmpty);
+    expect(payload, isNot(contains('owner likes osmanthus')));
+  });
+
+  test('read_memory blocks a stale grant without returning anything', () async {
+    final stale = AgentReadTools(
+      launch: launch(),
+      ports: portsWith(
+        agentRecall(
+          grantVerifier: (tx, request) async => RecallGrantCheck.stale,
+        ),
+      ),
+      clock: clock,
+      audit: audit,
+    );
+    final payload = await invokeRaw(
+      stale,
+      'read_memory',
+      const {'query': 'osmanthus'},
+    );
+    expect(payload, contains('"status":"stale"'));
+    expect(payload, isNot(contains('owner likes osmanthus')));
+  });
+
+  test('read_memory never prefetches and needs a query to search', () async {
+    var calls = 0;
+    final counting = AgentReadTools(
+      launch: launch(),
+      ports: portsWith(({
+        required ownerAccountId,
+        required aiProfileId,
+        required aiAccountId,
+        required conversationId,
+        required query,
+        required limit,
+      }) async {
+        calls++;
+        return const RecallOutcome(
+          status: RecallStatus.noEvidence,
+          items: [],
+          omitted: [],
+          requestId: 'agent-recall',
+          latencyMs: 0,
+          channelCounts: {},
+        );
+      }),
+      clock: clock,
+      audit: audit,
+    );
+    for (final (name, args) in [
+      ('read_persona', <String, dynamic>{}),
+      ('search_messages', <String, dynamic>{'query': 'osmanthus'}),
+    ]) {
+      final tool = counting.tools().singleWhere((tool) => tool.name == name);
+      await tool.execute(args, null, null);
+    }
+    expect(calls, 0, reason: 'other tools never trigger retrieval');
+    final noQuery = await invokeRaw(counting, 'read_memory');
+    expect(calls, 1);
+    expect(noQuery, contains('"memories":[]'));
+    // The real service plans an empty tool query as "not needed": no index
+    // read, no evidence, neutral status.
+    final planned = await call('read_memory');
+    expect(planned['status'], 'denied');
+    expect(planned['reason'], 'notNeeded');
+    expect(rows(planned['memories']), isEmpty);
+  });
+
+  test('scheduled runs never expose private recall', () {
+    expect(agentScheduledReadToolIds, isNot(contains('read_memory')));
+    expect(
+      const [
+        'read',
+        'ls',
+        'list_conversations',
+        'read_messages',
+        'search_messages',
+        'read_persona',
+        'list_files',
+        'read_file',
+      ].every(agentScheduledReadToolIds.contains),
+      isTrue,
     );
   });
 
@@ -910,6 +1100,14 @@ void main() {
         clock: clock,
         authorizer: const OwnerPrivateMemoryAuthorization(),
       ),
+      recall: ({
+        required String ownerAccountId,
+        required String aiProfileId,
+        required String aiAccountId,
+        required String conversationId,
+        required String query,
+        required int limit,
+      }) async => throw StateError('recall unavailable'),
       ownerFiles: AgentOwnerFileService(
         database: broken,
         cipher: cipher,

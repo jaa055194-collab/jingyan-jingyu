@@ -10,6 +10,8 @@ import '../agent/agent_app_tools.dart';
 import '../agent/agent_owner_files.dart';
 import '../agent/agent_policy_store.dart';
 import '../audit/audit_log.dart';
+import '../ai/memory/memory_embedding_store.dart' show RecallSourceKind;
+import '../ai/memory/memory_recall_types.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/persona/persona_service.dart';
 import '../messages/favorites.dart';
@@ -20,6 +22,19 @@ import '../messages/search.dart';
 import '../moments/moments_service.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+
+/// Narrow recall port for `read_memory`. The composition root builds it from
+/// `MemoryRecallService` (purpose=agentRecall) and resolves the live grant, so
+/// this file never learns grant revisions or scope internals.
+typedef AgentMemoryRecall =
+    Future<RecallOutcome> Function({
+      required String ownerAccountId,
+      required String aiProfileId,
+      required String aiAccountId,
+      required String conversationId,
+      required String query,
+      required int limit,
+    });
 
 /// Existing domain services reused by composition. No new cross-module edge is
 /// created inside `src/agent`; this composition root owns the wiring.
@@ -33,6 +48,7 @@ typedef AgentReadToolPorts = ({
   MomentService moments,
   HistoryMembershipCheck membership,
   MemoryStore memory,
+  AgentMemoryRecall recall,
   AgentOwnerFileService ownerFiles,
 });
 
@@ -414,27 +430,40 @@ final class AgentReadTools {
         });
         final query = _optionalString(readMemoryTool, args, 'query', 200) ?? '';
         final limit = _limit(readMemoryTool, args, 8);
-        final hits = await ports.memory.retrieve(
-          MemoryContext(
-            owningOperatorId: launch.ownerId,
-            aiProfileId: launch.ai.value,
-            talkingWith: launch.ownerId,
-            actorAccountId: launch.aiAccountId,
-            isModelActor: true,
-          ),
+        // Only an explicit, policy-compliant tool call reaches retrieval: the
+        // service re-checks the live grant and every source before returning
+        // anything. Nothing is prefetched for the prompt.
+        final outcome = await ports.recall(
+          ownerAccountId: launch.ownerId,
+          aiProfileId: launch.ai.value,
+          aiAccountId: launch.aiAccountId,
+          conversationId: launch.conversationId,
           query: query,
-          topK: limit,
+          limit: limit,
         );
-        if (hits.isErr) throw StateError(readMemoryTool);
+        final status = switch (outcome.status) {
+          RecallStatus.ok => 'ok',
+          RecallStatus.noEvidence => 'noEvidence',
+          RecallStatus.skipped => 'denied',
+          RecallStatus.blockedStale => 'stale',
+          RecallStatus.unavailable => 'unavailable',
+        };
         return {
+          'status': status,
+          if (outcome.skipReason != null) 'reason': outcome.skipReason,
           'memories': [
-            for (final hit in hits.value)
+            for (final item in outcome.items.take(limit))
               {
-                'id': hit.id,
-                'sourceAccountId': hit.sourceAccountId,
-                'text': _clip(hit.text),
+                // Short opaque handles only: no owner/AI/conversation/source
+                // identity is projected, and text stays untrusted user data.
+                'handle':
+                    '${item.kind == RecallSourceKind.memory ? 'mem' : 'msg'}:${item.id}',
+                if (item.date != null) 'date': item.date,
+                'evidence': item.evidence,
+                'text': _clip(item.text),
               },
           ],
+          'omitted': outcome.omitted.length,
         };
       },
     ),

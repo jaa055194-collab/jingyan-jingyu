@@ -18,8 +18,14 @@ import '../agent/agent_policy_store.dart';
 import '../agent/agent_scheduler.dart';
 import '../agent/agent_schedules.dart';
 import '../agent/agent_usage_report.dart';
+import '../ai/memory/memory_embedding_store.dart';
+import '../ai/memory/memory_recall_log.dart';
+import '../ai/memory/memory_recall_ports.dart';
+import '../ai/memory/memory_recall_service.dart';
+import '../ai/memory/memory_recall_types.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
+import '../messages/blind_index.dart';
 import '../messages/favorites.dart';
 import '../messages/attachments.dart';
 import '../messages/scheduled.dart';
@@ -29,7 +35,9 @@ import '../messages/messages_module.dart';
 import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
 import '../social/conversation_service.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
+import '../storage/database.dart';
 import 'agent_owner_file_ports.dart';
 import 'agent_read_tools.dart';
 import 'agent_scheduled_delivery_sqlite.dart';
@@ -127,6 +135,38 @@ AgentComposition composeAgent(AgentInputs inputs) {
     clock: inputs.clock,
     authorizer: const OwnerPrivateMemoryAuthorization(),
   );
+  final blindIndex = BlindIndexService(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+  );
+  final recallService = MemoryRecallService(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    tokenizer: BlindIndexService.tokensFor,
+    tokenHasher: blindIndex.tokenHmacs,
+    embeddings: MemoryEmbeddingStore(
+      database: inputs.storage.database,
+      cipher: inputs.storage.cipher,
+      modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
+      clock: inputs.clock,
+    ),
+    // Semantic channels stay off until the local Kurolace runtime is wired at
+    // this composition root; no remote provider embedding is ever called here.
+    embedder: (_) async => null,
+    grantVerifier: agentRecallGrantVerifier,
+    // Per-AI recall authorization has not landed yet: default deny, so an
+    // unattended or unauthorised call can never read owner-private evidence.
+    authorizer: denyRecallPurpose,
+    log: MemoryRecallLog(
+      database: inputs.storage.database,
+      clock: inputs.clock,
+    ),
+  );
+  final recall = composeAgentMemoryRecall(
+    database: inputs.storage.database,
+    clock: inputs.clock,
+    service: recallService,
+  );
   final ownerFiles = AgentOwnerFileService(
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -143,6 +183,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     moments: inputs.moments,
     membership: inputs.membership,
     memory: memory,
+    recall: recall,
     ownerFiles: ownerFiles,
   );
   final writePorts = (
@@ -265,4 +306,80 @@ AgentComposition composeAgent(AgentInputs inputs) {
     scheduler: scheduler,
     fallbackSlot: fallbackSlot,
   );
+}
+
+/// Re-checks the live owner↔AI grant inside the recall transaction. The
+/// service compares the snapshot revision, so a rebind or revoke is detected
+/// before any evidence leaves.
+Future<RecallGrantCheck> agentRecallGrantVerifier(
+  Tx tx,
+  RecallRequest request,
+) async {
+  final grant = await OwnerAiDirectConsent.resolveInTx(
+    tx,
+    ownerAccountId: request.ownerAccountId,
+    conversationId: request.conversationId,
+  );
+  if (grant == null ||
+      grant.aiProfileId != request.aiProfileId ||
+      grant.aiAccountId != request.aiAccountId ||
+      grant.revision != request.grantRevision) {
+    return RecallGrantCheck.stale;
+  }
+  return RecallGrantCheck.allowed;
+}
+
+/// Resolves the current grant revision for an agent tool call and runs one
+/// recall under `purpose=agentRecall`. An absent or mismatched grant returns
+/// `blockedStale` without touching any evidence.
+AgentMemoryRecall composeAgentMemoryRecall({
+  required Database database,
+  required Clock clock,
+  required MemoryRecallService service,
+}) {
+  return ({
+    required String ownerAccountId,
+    required String aiProfileId,
+    required String aiAccountId,
+    required String conversationId,
+    required String query,
+    required int limit,
+  }) async {
+    final grant = await database.transaction(
+      (tx) => OwnerAiDirectConsent.resolveInTx(
+        tx,
+        ownerAccountId: ownerAccountId,
+        conversationId: conversationId,
+      ),
+    );
+    if (grant == null ||
+        grant.aiProfileId != aiProfileId ||
+        grant.aiAccountId != aiAccountId) {
+      return const RecallOutcome(
+        status: RecallStatus.blockedStale,
+        items: [],
+        omitted: [],
+        requestId: 'agent-recall',
+        latencyMs: 0,
+        channelCounts: {},
+      );
+    }
+    return service.recall(
+      RecallRequest(
+        ownerAccountId: ownerAccountId,
+        aiProfileId: aiProfileId,
+        aiAccountId: aiAccountId,
+        conversationId: conversationId,
+        grantRevision: grant.revision,
+        purpose: RecallPurpose.agentRecall,
+        currentText: query,
+        requestId: 'agent-recall',
+        now: clock.now(),
+        limits: RecallLimits(
+          maxSelectedMemories: limit,
+          maxSelectedMessages: limit,
+        ),
+      ),
+    );
+  };
 }

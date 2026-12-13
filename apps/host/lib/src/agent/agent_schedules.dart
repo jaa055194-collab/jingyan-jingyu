@@ -23,7 +23,8 @@ import 'agent_policy_store.dart';
 ///
 /// Deliberately absent: every write family (`write`, `edit`, the P3 app write
 /// tools), `bash` and the background-job family, `web_search` (outbound
-/// network), `mcp` (external tool surface) and `task` (subagents).
+/// network), `mcp` (external tool surface), `task` (subagents) and
+/// `read_memory` — private recall is never available to an unattended run.
 const Set<String> agentScheduledReadToolIds = {
   'read',
   'ls',
@@ -35,7 +36,6 @@ const Set<String> agentScheduledReadToolIds = {
   'list_favorites',
   'list_scheduled_messages',
   'list_moments',
-  'read_memory',
   'read_persona',
   'list_files',
   'read_file',
