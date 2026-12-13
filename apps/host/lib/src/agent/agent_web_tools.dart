@@ -23,9 +23,41 @@ import '../security/guarded_http.dart';
 
 const _maxResponseBytes = 1024 * 1024;
 const _maxResultChars = 16 * 1024;
+const _maxHostChars = 128;
+
+/// An absolute URL-shaped run: a scheme, `://`, then everything up to the
+/// first character that cannot appear inside a URL.
+final _urlPattern = RegExp(
+  r'''[A-Za-z][A-Za-z0-9+.\-]*://[^\s<>"'`\[\]{}()\\^|]+''',
+);
+
+/// Punctuation that ends the sentence around a URL rather than the URL.
+final _urlTrailingPunctuation = RegExp(r'[.,;:!?]+$');
 
 /// Whether [name] is one of the policy-gated web tools.
 bool isAgentWebTool(String name) => name == 'web_search' || name == 'web_fetch';
+
+/// Replaces every URL-shaped run in [text] with its bare, bounded host.
+///
+/// A requested URL can reach the model through harness text the tool did not
+/// write — a page notice, a search snippet or a failure reason such as
+/// `Failed to fetch <url>: HTTP 404`. Reducing each run to its host drops the
+/// userinfo, path, query and fragment, so no secret carried in a URL survives
+/// the model boundary.
+String agentWebToolSafeText(String text) => text.replaceAllMapped(
+  _urlPattern,
+  (match) {
+    final raw = match[0]!;
+    final url = raw.replaceFirst(_urlTrailingPunctuation, '');
+    final tail = raw.substring(url.length);
+    final host = Uri.tryParse(url)?.host ?? '';
+    if (host.isEmpty) return '[redacted-url]$tail';
+    final bounded = host.length <= _maxHostChars
+        ? host
+        : host.substring(0, _maxHostChars);
+    return '$bounded$tail';
+  },
+);
 
 /// Body-free argument projection. Fetch keeps only the destination host, the
 /// egress decision the owner approves; search keeps only the query length.
@@ -107,10 +139,14 @@ AgentTool _readOnly(AgentTool tool) {
         throw StateError('Web request blocked or unavailable');
       }
       cancelToken?.throwIfCancelled();
-      final text = result.content.whereType<TextContent>().map((b) => b.text).join();
+      // Harness notices and snippets can quote the requested URL back, so the
+      // URL-shaped runs are reduced to their host before the model sees them.
+      final text = agentWebToolSafeText(
+        result.content.whereType<TextContent>().map((b) => b.text).join(),
+      );
       // Search limits result count, not title or URL size; fetch may append
       // notices after truncation. Bound both at the model boundary.
-      if (text.length <= _maxResultChars) return result;
+      if (text.length <= _maxResultChars) return ToolExecutionResult.text(text);
       return ToolExecutionResult.text(
         '${String.fromCharCodes(text.runes.take(_maxResultChars - 20))}\n[truncated]',
       );

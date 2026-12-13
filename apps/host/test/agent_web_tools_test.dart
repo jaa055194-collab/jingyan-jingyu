@@ -80,6 +80,8 @@ void main() {
           response.write('<h1>Example</h1><p>$_body</p>');
         case '/long':
           response.write('<p>${'a' * 65536}end-of-page</p>');
+        case '/empty':
+          response.contentLength = 0;
         case '/redirect':
           response.statusCode = HttpStatus.found;
           response.headers.set('location', 'http://127.0.0.1/secret');
@@ -206,6 +208,28 @@ void main() {
     final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
     expect(exposed, isNot(contains('private-marker')));
     expect(exposed, isNot(contains('private-error-body')));
+  });
+
+  test('a harness notice cannot echo the requested URL', () async {
+    await run([fetch('http://public.example/empty?token=private-marker')]);
+    expect(requests.single.uri.path, '/empty');
+    expect(model.errors, isEmpty);
+    // The harness renders "[No readable content at <url>]" for an empty page.
+    expect(model.results['fetch'], contains('public.example'));
+    final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
+    expect(exposed, isNot(contains('private-marker')));
+  });
+
+  test('a rejected web call cannot echo its raw arguments', () async {
+    await run([
+      ToolCall(id: 'invalid', name: 'web_fetch', arguments: {
+        'url': ['http://private-marker@public.example/path'],
+      }),
+    ]);
+    expect(model.errors, contains('invalid'));
+    expect(hosts, isEmpty);
+    final exposed = '${model.results}${jsonEncode(events)}${audit.entries.map((row) => row.meta)}';
+    expect(exposed, isNot(contains('private-marker')));
   });
 
   test('fetch is bounded and cannot opt into file capture', () async {

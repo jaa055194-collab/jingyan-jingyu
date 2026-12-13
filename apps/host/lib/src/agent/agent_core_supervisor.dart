@@ -424,6 +424,23 @@ final class AgentCoreSupervisor {
       });
       return outcome;
     };
+    // The last gate before the model: the harness argument validator renders a
+    // rejected call's RAW arguments into the tool error, and a page or snippet
+    // can quote the requested URL back. Every web tool result, success or
+    // error, is therefore reduced to host-only URLs here as well.
+    final priorAfterToolCall = stack.agent.afterToolCall;
+    stack.agent.afterToolCall = (context, cancelToken) async {
+      final prior = await priorAfterToolCall?.call(context, cancelToken);
+      if (!isAgentWebTool(context.toolCall.name)) return prior;
+      return AfterToolCallResult(
+        content: [
+          for (final block in prior?.content ?? context.result.content)
+            block is TextContent
+                ? TextContent(text: agentWebToolSafeText(block.text))
+                : block,
+        ],
+      );
+    };
     return _SupervisedRun(
       launch: launch,
       stack: stack,
