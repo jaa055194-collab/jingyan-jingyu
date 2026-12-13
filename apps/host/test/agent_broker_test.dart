@@ -125,6 +125,85 @@ void main() {
     return (await service.runState(id: id, ownerId: 'owner')).value;
   }
 
+  Future<void> insertRun(
+    String id, {
+    String owner = 'owner',
+    String ai = 'agent-ai',
+    String status = 'completed',
+    required String createdAt,
+  }) async {
+    await database.execute(
+      'INSERT INTO agent_runs(id,owner_id,ai_id,ai_account_id,conversation_id,'
+      'source_message_id,status,policy_revision,tools_executed,created_at,updated_at)'
+      ' VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      [
+        id,
+        owner,
+        ai,
+        'ai-account',
+        'direct',
+        'src-$id',
+        status,
+        1,
+        0,
+        createdAt,
+        createdAt,
+      ],
+    );
+  }
+
+  test('recentRuns returns only the owner runs newest first and honors limit', () async {
+    final service = broker((launch) => throw UnimplementedError());
+    await insertRun('r-old', createdAt: '2026-12-11T10:00:00.000Z');
+    await insertRun('r-new', createdAt: '2026-12-11T12:00:00.000Z');
+    await insertRun('r-mid', createdAt: '2026-12-11T11:00:00.000Z');
+    await insertRun(
+      'r-other',
+      owner: 'other-owner',
+      createdAt: '2026-12-11T13:00:00.000Z',
+    );
+    final all = await service.recentRuns(ownerId: 'owner');
+    expect(all.isOk, isTrue);
+    expect(all.value.map((run) => run.id), ['r-new', 'r-mid', 'r-old']);
+    final limited = await service.recentRuns(ownerId: 'owner', limit: 2);
+    expect(limited.value.map((run) => run.id), ['r-new', 'r-mid']);
+    final foreign = await service.recentRuns(ownerId: 'other-owner');
+    expect(foreign.value.map((run) => run.id), ['r-other']);
+  });
+
+  test('recentRuns filters by aiId and rejects invalid limit or aiId', () async {
+    final service = broker((launch) => throw UnimplementedError());
+    await insertRun('r-a', ai: 'agent-ai', createdAt: '2026-12-11T10:00:00.000Z');
+    await insertRun('r-b', ai: 'other-ai', createdAt: '2026-12-11T11:00:00.000Z');
+    final filtered = await service.recentRuns(ownerId: 'owner', aiId: 'agent-ai');
+    expect(filtered.value.map((run) => run.id), ['r-a']);
+    expect((await service.recentRuns(ownerId: 'owner', limit: 0)).isErr, isTrue);
+    expect((await service.recentRuns(ownerId: 'owner', limit: 51)).isErr, isTrue);
+    expect(
+      (await service.recentRuns(ownerId: 'owner', aiId: 'bad id!')).isErr,
+      isTrue,
+    );
+  });
+
+  test('recentRuns projects metadata only, never message body', () async {
+    final service = broker((launch) => throw UnimplementedError());
+    await insertRun('r-meta', createdAt: '2026-12-11T10:00:00.000Z');
+    final view = (await service.recentRuns(ownerId: 'owner')).value.single;
+    final json = view.toJson();
+    expect(json['runId'], 'r-meta');
+    expect(
+      json.keys,
+      isNot(
+        anyOf(
+          contains('text'),
+          contains('body'),
+          contains('sourceMessageId'),
+          contains('ownerId'),
+        ),
+      ),
+    );
+  });
+
   test('switch off leaves the ordinary observer path untouched', () async {
     policies.policy = policies.policy.copyWith(enabled: false);
     var sessions = 0;

@@ -109,6 +109,69 @@ void main() {
   );
 
   test(
+    'run history list route is owner-scoped, bounded and metadata-only',
+    () async {
+      final pipeline = Pipeline(router: router, authenticate: authenticate);
+      Future<HostResponse> call(
+        String path, {
+        Map<String, String> query = const {},
+        Object? body,
+      }) => pipeline.handle(
+        HostRequest(
+          method: 'GET',
+          path: path,
+          query: query,
+          headers: const {'authorization': 'Bearer good'},
+          body: body,
+        ),
+      );
+      runs.history = [
+        AgentRunView(
+          id: 'run-9',
+          ownerId: 'owner',
+          aiId: 'agent-ai',
+          aiAccountId: 'ai-account',
+          conversationId: 'direct',
+          sourceMessageId: 'source',
+          status: AgentRunStatus.completed,
+          policyRevision: 1,
+          toolsExecuted: 2,
+          createdAt: DateTime.utc(2026, 12, 11, 12),
+          updatedAt: DateTime.utc(2026, 12, 11, 12),
+          completedAt: DateTime.utc(2026, 12, 11, 12),
+        ),
+      ];
+      final ok = await call('/api/v1/agent-runs');
+      expect(ok.status, 200);
+      expect(runs.lastRecentRuns, ('owner', null, 20));
+      final list = (ok.json! as Map)['runs'] as List;
+      expect(list, hasLength(1));
+      expect((list.single as Map)['runId'], 'run-9');
+      // Metadata only: no body, tool arguments or event payload keys.
+      expect(
+        (list.single as Map).keys,
+        isNot(anyOf(contains('text'), contains('body'), contains('delta'))),
+      );
+
+      expect(
+        (await call('/api/v1/agent-runs', query: {'limit': '5', 'aiId': 'agent-ai'}))
+            .status,
+        200,
+      );
+      expect(runs.lastRecentRuns, ('owner', 'agent-ai', 5));
+
+      expect((await call('/api/v1/agent-runs', query: {'limit': '0'})).status, 400);
+      expect((await call('/api/v1/agent-runs', query: {'limit': '51'})).status, 400);
+      expect((await call('/api/v1/agent-runs', query: {'limit': 'abc'})).status, 400);
+      expect((await call('/api/v1/agent-runs', query: {'other': '1'})).status, 400);
+      expect((await call('/api/v1/agent-runs', body: {})).status, 400);
+
+      revoked = true;
+      expect((await call('/api/v1/agent-runs')).status, 401);
+    },
+  );
+
+  test(
     'raw HTTP SSE authenticates and emits stable id event data frames',
     () async {
       runs.addEvent(_event(1, 'run_started'));
@@ -198,6 +261,8 @@ final class _Runs implements AgentRunControl {
   int cancelCalls = 0;
   (String, AgentApprovalResponse)? lastApproval;
   AgentRunStatus status = AgentRunStatus.running;
+  (String, String?, int)? lastRecentRuns;
+  List<AgentRunView> history = [];
 
   @override
   Stream<String> get notifications => changes.stream;
@@ -246,6 +311,20 @@ final class _Runs implements AgentRunControl {
         updatedAt: DateTime.utc(2026, 12, 11, 12),
       ),
     );
+  }
+
+  @override
+  Future<Result<List<AgentRunView>>> recentRuns({
+    required String ownerId,
+    String? aiId,
+    int limit = 20,
+  }) async {
+    lastRecentRuns = (ownerId, aiId, limit);
+    if (limit < 1 || limit > 50) {
+      return err(FailureCode.invalidArgument, 'Invalid agent run limit');
+    }
+    if (ownerId != 'owner') return const Ok([]);
+    return Ok(history);
   }
 
   @override
