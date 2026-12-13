@@ -57,7 +57,7 @@ Map<String, Object?> _payload({
     final quiet = i >= days - emptyDays;
     buckets.add({
       'day': key,
-      if (aiId != null) 'aiId': aiId,
+      'aiId': ?aiId,
       ...quiet
           ? _bucket()
           : _bucket(
@@ -80,7 +80,7 @@ Map<String, Object?> _payload({
     'offsetMinutes': 480,
     'startDay': buckets.first['day'],
     'endDay': buckets.last['day'],
-    if (aiId != null) 'aiId': aiId,
+    'aiId': ?aiId,
     'totals': _bucket(
       input: inputSum.toString(),
       output: outputSum.toString(),

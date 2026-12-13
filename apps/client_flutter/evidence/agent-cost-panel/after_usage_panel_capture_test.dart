@@ -59,7 +59,7 @@ Map<String, Object?> _payload({
     for (var i = 0; i < dates.length; i++)
       {
         'day': dates[i],
-        if (aiId != null) 'aiId': aiId,
+        'aiId': ?aiId,
         ...(i < 2
             ? _bucket()
             : _bucket(
@@ -80,7 +80,7 @@ Map<String, Object?> _payload({
     'offsetMinutes': 480,
     'startDay': dates.first,
     'endDay': end,
-    if (aiId != null) 'aiId': aiId,
+    'aiId': ?aiId,
     'totals': _bucket(
       input: (BigInt.from(18400) * BigInt.from(active)).toString(),
       output: (BigInt.from(6200) * BigInt.from(active)).toString(),

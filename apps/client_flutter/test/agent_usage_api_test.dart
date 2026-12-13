@@ -63,7 +63,7 @@ Map<String, Object?> _payload({
         '${day.day.toString().padLeft(2, '0')}';
     buckets.add({
       'day': key,
-      if (aiId != null) 'aiId': aiId,
+      'aiId': ?aiId,
       ..._bucket(
         input: input,
         output: output,
@@ -91,7 +91,7 @@ Map<String, Object?> _payload({
     'offsetMinutes': 480,
     'startDay': buckets.first['day'],
     'endDay': buckets.last['day'],
-    if (aiId != null) 'aiId': aiId,
+    'aiId': ?aiId,
     'totals': totals,
     'days': buckets,
     'incomplete': unknownUsageRequests * days > 0 || unsettledCostRows * days > 0,
