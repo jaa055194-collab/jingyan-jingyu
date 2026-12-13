@@ -282,6 +282,16 @@ abstract final class Routes {
   static const String aiMemoryLibrarySummaryItem =
       '$prefix/ai-profiles/{aiId}/memory-library/summaries/{summaryId}';
 
+  /// P4 摘要巩固（首版本地）：列表/详情只读；开关与显式生成为显式写方法。
+  static const String aiOwnerSummaries =
+      '$prefix/ai-profiles/{aiId}/owner-summaries';
+  static const String aiOwnerSummaryItem =
+      '$prefix/ai-profiles/{aiId}/owner-summaries/{summaryId}';
+  static const String aiOwnerSummarySettings =
+      '$prefix/ai-profiles/{aiId}/owner-summaries/settings';
+  static const String aiOwnerSummaryConsolidate =
+      '$prefix/ai-profiles/{aiId}/owner-summaries/consolidate';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。

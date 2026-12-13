@@ -263,6 +263,7 @@ void main() {
         'owner_history_backfill',
         'owner_about_me_context',
         'owner_memory_library',
+        'owner_conversation_summary',
         'companion',
         'sticky_notes',
         'brain',
