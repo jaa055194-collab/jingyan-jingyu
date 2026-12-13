@@ -99,4 +99,50 @@ void main() {
       expect((await current.writeFile('new.txt', 'ok')).isOk, isTrue);
     },
   );
+
+  test(
+    'an unmeasurable directory fails closed even for a shrinking overwrite',
+    () async {
+      if (Platform.isWindows) {
+        // POSIX permission denial is exercised by the Linux host CI; a Windows
+        // ACL denial is not simulated here.
+        return;
+      }
+      final root = Directory('${directory.path}/run')
+        ..createSync(recursive: true);
+      final quota = AgentWorkspaceQuota(
+        workspaceRoot: directory,
+        runRoot: root,
+        ownerId: 'owner',
+        book: AgentWorkspaceQuotaBook(),
+        maxRunBytes: 100,
+        maxOwnerBytes: 100,
+        maxTotalBytes: 100,
+      );
+      final current = AgentQuotaExecutionEnv(
+        LocalExecutionEnv(cwd: root.path),
+        quota: quota,
+      );
+      expect((await current.writeFile('a.txt', '12345678')).isOk, isTrue);
+      final chmod = await Process.run('chmod', ['000', directory.path]);
+      if (chmod.exitCode != 0) return;
+      try {
+        directory.listSync();
+        return; // still readable (e.g. running as root): cannot simulate
+      } on FileSystemException {
+        // expected: the workspace is now unmeasurable
+      }
+      try {
+        // A shrinking overwrite: the old sentinel arithmetic
+        // (cap - existing + incoming) would have passed; it must now be denied.
+        final denied = await current.writeFile('a.txt', 'x');
+        expect(denied.isErr, isTrue);
+        expect(denied.errorOrNull?.code, FileErrorCode.permissionDenied);
+        final fresh = await current.writeFile('b.txt', 'x');
+        expect(fresh.isErr, isTrue);
+      } finally {
+        await Process.run('chmod', ['700', directory.path]);
+      }
+    },
+  );
 }

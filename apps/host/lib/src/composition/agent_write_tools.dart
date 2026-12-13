@@ -358,11 +358,22 @@ final class AgentWriteTools {
         },
         rollback: () async {
           final item = saved;
-          if (item != null && !item.duplicate) {
-            await ports.ownerFiles.delete(
+          if (item == null || item.duplicate) return;
+          // Compensation: the audit failure that triggers a rollback is often a
+          // DB failure, so one immediate retry is worth attempting before the
+          // call is reported as failed with a possibly-surviving file.
+          var result = await ports.ownerFiles.delete(
+            ownerId: launch.ownerId,
+            attachmentId: item.attachmentId,
+          );
+          if (result.isErr) {
+            result = await ports.ownerFiles.delete(
               ownerId: launch.ownerId,
               attachmentId: item.attachmentId,
             );
+          }
+          if (result.isErr) {
+            throw StateError('owner file rollback failed');
           }
         },
       );
@@ -379,10 +390,17 @@ final class AgentWriteTools {
     var outcome = 'error';
     var itemCount = 0;
     var rolledBack = false;
+    var rollbackFailed = false;
     Future<void> rollbackOnce() async {
       if (rollback == null || rolledBack) return;
       rolledBack = true;
-      await rollback();
+      try {
+        await rollback();
+      } catch (_) {
+        // A failed rollback is recorded as a bounded scalar on the audit row;
+        // it must never mask the original failure or turn it into success.
+        rollbackFailed = true;
+      }
     }
 
     try {
@@ -430,6 +448,7 @@ final class AgentWriteTools {
               'outcome': outcome,
               'itemCount': itemCount,
               'truncated': false,
+              'rollbackFailed': rollbackFailed,
               'argsSummary': agentAppToolArgumentsSummary(tool, arguments),
             },
           ),

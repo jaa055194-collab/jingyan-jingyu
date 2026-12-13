@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_owner_file_routes.dart';
 import 'package:jingyu_host/src/agent/agent_owner_files.dart';
@@ -294,6 +295,68 @@ void main() {
     expect(item.attachmentId, isNotEmpty);
   });
 
+  test(
+    'a sealing failure after the part rename removes the final blob',
+    () async {
+      final broken = AttachmentService(
+        database: db,
+        cipher: _ThrowOnSealCipher(cipher),
+        mediaDir: '${directory.path}/media',
+        clock: clock,
+        newId: () => 'orphan-check-id',
+      );
+      final initiated = await broken.initiateUpload(
+        ownerAccountId: 'owner',
+        mime: 'text/plain',
+        size: 5,
+        kind: 'text',
+      );
+      expect(initiated.isOk, isTrue, reason: '${initiated.failureOrNull}');
+      final uploadId = initiated.value['uploadId']! as String;
+      final chunk = await broken.uploadChunk(
+        ownerAccountId: 'owner',
+        uploadId: uploadId,
+        index: 0,
+        bytes: utf8.encode('hello'),
+      );
+      expect(chunk.isOk, isTrue);
+      await expectLater(
+        broken.completeUpload(
+          ownerAccountId: 'owner',
+          uploadId: uploadId,
+          expectedSha256: sha256.convert(utf8.encode('hello')).toString(),
+        ),
+        throwsStateError,
+      );
+      expect(await db.query('SELECT * FROM attachments'), isEmpty);
+      final ownerDir = Directory('${directory.path}/media/owner');
+      expect(
+        await ownerDir.list().toList(),
+        isEmpty,
+        reason: 'no orphan blob or part may survive a post-rename failure',
+      );
+    },
+  );
+
+  test('deleting a saved file does not refund the per-run write budget', () async {
+    final first = await save();
+    final deleted = await service.delete(
+      ownerId: 'owner',
+      attachmentId: first.attachmentId,
+    );
+    expect(deleted.isOk, isTrue);
+    final again = await service.save(
+      ownerId: 'owner',
+      runId: 'run-1',
+      idempotencyKey: 'key-after-delete',
+      name: 'again.txt',
+      mime: 'text/plain',
+      content: utf8.encode('x'),
+    );
+    expect(again.isErr, isTrue);
+    expect(again.failureOrNull?.code, FailureCode.rateLimited);
+  });
+
   test('new internal capability stays out of all shipped wire projections', () {
     final policy = AgentPolicy.defaults();
     expect(
@@ -307,4 +370,19 @@ void main() {
     );
     expect((policy.toWriteWireJson()['capabilities']! as Map), hasLength(24));
   });
+}
+
+/// Fails only at the sealing step, i.e. after `_completeUpload` has already
+/// renamed the `.part` into the final blob, to exercise post-rename cleanup.
+final class _ThrowOnSealCipher implements ColumnCipher {
+  _ThrowOnSealCipher(this._inner);
+  final ColumnCipher _inner;
+
+  @override
+  String encrypt(String plaintext, {required String aad}) =>
+      throw StateError('sealing unavailable');
+
+  @override
+  Result<String> decrypt(String sealed, {required String aad}) =>
+      _inner.decrypt(sealed, aad: aad);
 }

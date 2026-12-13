@@ -120,6 +120,26 @@ final class AgentOwnerFileService {
   final AgentOwnerFileAttachmentPort attachments;
   final AgentOwnerFilePolicy policy;
 
+  /// Per-run write attempts, including saves that were later deleted within the
+  /// same run, so a save/delete loop cannot bypass the per-run budget. The
+  /// global agent queue runs one profile run at a time and a run never survives
+  /// a host restart, so process-local counting matches a run's real lifetime;
+  /// the map is bounded by discarding the oldest tracked run.
+  final Map<String, int> _writesByRun = <String, int>{};
+
+  static const int _maxTrackedRuns = 256;
+
+  int _attemptsFor(String ownerId, String runId) =>
+      _writesByRun['$ownerId/$runId'] ?? 0;
+
+  void _countWrite(String ownerId, String runId) {
+    final key = '$ownerId/$runId';
+    _writesByRun[key] = (_writesByRun[key] ?? 0) + 1;
+    while (_writesByRun.length > _maxTrackedRuns) {
+      _writesByRun.remove(_writesByRun.keys.first);
+    }
+  }
+
   static const allowedMimes = <String>{
     'text/plain',
     'text/markdown',
@@ -165,10 +185,12 @@ final class AgentOwnerFileService {
         'SELECT COUNT(*) AS n FROM owner_files WHERE owner_id=? AND run_id=?',
         [ownerId, runId],
       );
+      final writes = _attemptsFor(ownerId, runId);
       if ((totals.single['files']! as int) >= policy.maxOwnerFiles ||
           (totals.single['bytes']! as int) + content.length >
               policy.maxOwnerBytes ||
-          (runCount.single['n']! as int) >= policy.maxWritesPerRun) {
+          (runCount.single['n']! as int) >= policy.maxWritesPerRun ||
+          writes >= policy.maxWritesPerRun) {
         return err(FailureCode.rateLimited, 'owner_file_budget_exceeded');
       }
 
@@ -217,6 +239,7 @@ final class AgentOwnerFileService {
           createdAt,
         ],
       );
+      _countWrite(ownerId, runId);
       return Ok(
         OwnerFileItem(
           attachmentId: attachmentId,

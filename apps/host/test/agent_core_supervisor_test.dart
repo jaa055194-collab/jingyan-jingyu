@@ -393,6 +393,32 @@ void main() {
         expect(await runRoot.exists(), isFalse);
       },
     );
+
+    test(
+      'a locked run-root file does not turn completion into an exception',
+      () async {
+        if (!Platform.isWindows) {
+          // POSIX removes open files; only Windows holds a delete-blocking lock.
+          return;
+        }
+        final provider = _ScriptedProvider([_Step.text('done')]);
+        final runRoot = Directory('${directory.path}/run-locked');
+        final session = await supervisor(provider).create(
+          launch('run-locked', (_) async => AgentApprovalDecision.once),
+        );
+        final locked = File('${runRoot.path}/locked.txt');
+        locked.writeAsStringSync('locked');
+        final handle = await locked.open(mode: FileMode.append);
+        try {
+          final outcome = await session.run();
+          expect(outcome.status, AgentRunStatus.completed);
+          expect(outcome.answer, 'done');
+        } finally {
+          await handle.close();
+          if (await runRoot.exists()) await runRoot.delete(recursive: true);
+        }
+      },
+    );
   });
 }
 

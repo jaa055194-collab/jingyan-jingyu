@@ -446,7 +446,15 @@ final class _SupervisedRun implements AgentRunSession {
       try {
         await mcp.close();
       } finally {
-        if (await runRoot.exists()) await runRoot.delete(recursive: true);
+        // Cleanup is best-effort: a locked or permission-denied run root must
+        // not turn a completed/failed/cancelled outcome into an exception, and
+        // the next run still gets a fresh root.
+        try {
+          if (await runRoot.exists()) await runRoot.delete(recursive: true);
+        } catch (_) {
+          // The outcome remains authoritative; a stray root is quarantined by
+          // the workspace quota and never reused across runs.
+        }
       }
     }
   }

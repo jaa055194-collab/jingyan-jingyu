@@ -45,39 +45,46 @@ final class AgentWorkspaceQuota {
     int incomingBytes, {
     bool append = false,
   }) {
+    final denied = env.FileError(
+      env.FileErrorCode.permissionDenied,
+      'agent_workspace_quota_exceeded',
+      path: absoluteTarget,
+    );
     if (incomingBytes < 0 || !_inside(runRoot, absoluteTarget)) {
-      return env.FileError(
-        env.FileErrorCode.permissionDenied,
-        'agent_workspace_quota_exceeded',
-        path: absoluteTarget,
-      );
+      return denied;
     }
+    // A directory that cannot be measured (permissions, I/O) fails closed for
+    // every write, including an overwrite whose old length would otherwise be
+    // subtracted from an inflated sentinel total. It is never treated as zero
+    // or as exactly the cap, both of which can be made to pass the arithmetic.
     final existing = append ? 0 : _fileBytes(absoluteTarget);
-    final runBytes = _directoryBytes(runRoot) - existing + incomingBytes;
-    final ownerBytes = _ownerBytes(ownerId) - existing + incomingBytes;
-    final totalBytes =
-        _directoryBytes(workspaceRoot) - existing + incomingBytes;
-    if (runBytes > maxRunBytes ||
-        ownerBytes > maxOwnerBytes ||
-        totalBytes > maxTotalBytes) {
-      return env.FileError(
-        env.FileErrorCode.permissionDenied,
-        'agent_workspace_quota_exceeded',
-        path: absoluteTarget,
-      );
+    final runBytes = _directoryBytes(runRoot);
+    final ownerBytes = _ownerBytes(ownerId);
+    final totalBytes = _directoryBytes(workspaceRoot);
+    if (runBytes == null || ownerBytes == null || totalBytes == null) {
+      return denied;
+    }
+    if (runBytes - existing + incomingBytes > maxRunBytes ||
+        ownerBytes - existing + incomingBytes > maxOwnerBytes ||
+        totalBytes - existing + incomingBytes > maxTotalBytes) {
+      return denied;
     }
     return null;
   }
 
-  int _ownerBytes(String owner) {
+  int? _ownerBytes(String owner) {
     var total = 0;
     for (final entry in book.entries) {
-      if (entry.ownerId == owner) total += _directoryBytes(entry.root);
+      if (entry.ownerId == owner) {
+        final bytes = _directoryBytes(entry.root);
+        if (bytes == null) return null;
+        total += bytes;
+      }
     }
     return total;
   }
 
-  int _directoryBytes(Directory root) {
+  int? _directoryBytes(Directory root) {
     if (!root.existsSync()) return 0;
     var total = 0;
     try {
@@ -92,8 +99,8 @@ final class AgentWorkspaceQuota {
         }
       }
     } on FileSystemException {
-      // Treat an unreadable directory as full rather than bypassing the cap.
-      return maxTotalBytes;
+      // Unmeasurable: null makes checkWrite deny instead of guessing a size.
+      return null;
     }
     return total;
   }

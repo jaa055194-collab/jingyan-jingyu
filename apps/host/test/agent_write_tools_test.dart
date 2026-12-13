@@ -730,6 +730,7 @@ void main() {
       'outcome',
       'itemCount',
       'truncated',
+      'rollbackFailed',
       'argsSummary',
     });
     expect(entry.meta['tool'], 'send_message');
@@ -1416,6 +1417,74 @@ void main() {
       if (await media.exists()) {
         expect(await media.list(recursive: true).length, 0);
       }
+    },
+  );
+
+  test(
+    'a failed rollback delete is retried once and never reports success',
+    () async {
+      var deleteCalls = 0;
+      final realPort = agentOwnerFileAttachmentPort(
+        AttachmentService(
+          database: db,
+          cipher: cipher,
+          mediaDir: '${directory.path}/media',
+          clock: clock,
+        ),
+      );
+      final failingService = AgentOwnerFileService(
+        database: db,
+        cipher: cipher,
+        clock: clock,
+        attachments: (
+          initiateUpload: realPort.initiateUpload,
+          uploadChunk: realPort.uploadChunk,
+          completeUpload: realPort.completeUpload,
+          abortUpload: realPort.abortUpload,
+          deleteAttachment:
+              ({
+                required String ownerAccountId,
+                required String attachmentId,
+              }) async {
+                deleteCalls++;
+                return err(FailureCode.internal, 'delete unavailable');
+              },
+          readTextContent: realPort.readTextContent,
+        ),
+      );
+      final broken = AgentWriteTools(
+        launch: launch(),
+        ports: (
+          database: db,
+          store: messages,
+          membership: membership,
+          scheduled: scheduled,
+          moments: moments,
+          memory: memory,
+          publisher: publisher,
+          ownerFiles: failingService,
+        ),
+        clock: clock,
+        audit: _BrokenAuditLog(),
+      );
+      await expectLater(
+        broken
+            .tools()
+            .singleWhere((tool) => tool.name == 'save_file')
+            .execute(
+              const {
+                'name': 'rollback-fail.txt',
+                'mime': 'text/plain',
+                'text': 'rollback',
+              },
+              null,
+              null,
+            ),
+        throwsStateError,
+      );
+      // One compensation retry beyond the first attempt; the call still failed
+      // closed rather than reporting a success with a surviving file.
+      expect(deleteCalls, 2);
     },
   );
 
