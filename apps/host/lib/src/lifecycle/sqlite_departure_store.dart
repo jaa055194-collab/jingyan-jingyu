@@ -351,6 +351,24 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       '${_orInList('conversation_id', clearedConversations)}',
       [accountId, accountId, ...clearedConversations],
     );
+    // memory_source_messages.source_message_id is a NON-cascading FK to
+    // messages(message_id): every edge that references a row about to be
+    // deleted must go first, or DELETE FROM messages fails with
+    // FOREIGN KEY constraint failed and whole departure rolls back.
+    // Both statements are declared before the parent delete on purpose:
+    // the second one selects from messages, so it must still see those rows.
+    await tx.execute(
+      'DELETE FROM memory_source_messages WHERE memory_id IN '
+      '(SELECT id FROM encrypted_memory WHERE owning_operator_id = ? '
+      'OR source_account_id = ? OR about_account_id = ?)',
+      [accountId, accountId, accountId],
+    );
+    await tx.execute(
+      'DELETE FROM memory_source_messages WHERE source_message_id IN '
+      '(SELECT message_id FROM messages WHERE sender_id = ?'
+      '${_orInList('conversation_id', clearedConversations)})',
+      [accountId, ...clearedConversations],
+    );
     await tx.execute(
       'DELETE FROM messages WHERE sender_id = ?'
       '${_orInList('conversation_id', clearedConversations)}',
@@ -391,18 +409,8 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     ]);
 
     // --- 4) 记忆（FR-49：来源用户离开时删除其来源条目） ----------------------
-    await tx.execute(
-      'DELETE FROM memory_source_messages WHERE memory_id IN '
-      '(SELECT id FROM encrypted_memory WHERE owning_operator_id = ? '
-      'OR source_account_id = ? OR about_account_id = ?)',
-      [accountId, accountId, accountId],
-    );
-    await tx.execute(
-      'DELETE FROM memory_source_messages WHERE source_message_id IN '
-      '(SELECT message_id FROM messages WHERE sender_id = ?'
-      '${_orInList('conversation_id', clearedConversations)})',
-      [accountId, ...clearedConversations],
-    );
+    // 来源边已在删除 messages 之前清空（见 2 节），这里只删记忆行本身，
+    // 避免 parent/child 删除顺序导致外键失败。
     await tx.execute(
       'DELETE FROM encrypted_memory WHERE owning_operator_id = ? '
       'OR source_account_id = ? OR about_account_id = ?',

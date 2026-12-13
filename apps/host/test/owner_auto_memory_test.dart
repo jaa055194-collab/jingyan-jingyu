@@ -275,6 +275,37 @@ void main() {
     );
   });
 
+  test('replaying one accepted source captures a single memory', () async {
+    await f.consent();
+    await f.bind();
+    await f.enable();
+    final first = await f.accept('c1', '记住我喜欢桂花');
+    await f.capture(first);
+    final before = (await f.db.query(
+      'SELECT id, created_at, capture_key FROM encrypted_memory',
+    )).single;
+    expect(before['capture_key'], isNotNull);
+
+    // A post-commit replay and a direct retry of the same accepted source must
+    // reuse the original row instead of appending another memory.
+    await f.capture(first);
+    await f.autoMemory.onAccepted(first);
+    final rows = await f.db.query(
+      'SELECT id, created_at, capture_key FROM encrypted_memory',
+    );
+    expect(rows, hasLength(1));
+    expect(rows.single['id'], before['id']);
+    expect(rows.single['created_at'], before['created_at']);
+    expect(await f.db.query('SELECT * FROM memory_source_messages'), hasLength(1));
+
+    // A different source message is a different memory with its own key.
+    final second = await f.accept('c2', '我最近睡得很晚');
+    await f.capture(second);
+    final all = await f.db.query('SELECT capture_key FROM encrypted_memory');
+    expect(all, hasLength(2));
+    expect(all.map((row) => row['capture_key']).toSet(), hasLength(2));
+  });
+
   test('old accepted message cannot obtain memory enabled later', () async {
     await f.consent();
     await f.bind();
