@@ -175,7 +175,9 @@ void main() {
     await f.ok('POST', _notes, body: {'text': '喜欢桂花', 'expectedRevision': 1});
     final observer = f.host.registry.services.get<AcceptedMessageObserver>();
     await observer.onAccepted(accepted);
-    expect(f.workerSeen, hasLength(2));
+    final seenTurns = f.workerSeen!;
+    expect(seenTurns.first['role'], 'system');
+    expect(seenTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
     expect(
       (await f.sync(conversation)).last['body'],
       containsPair('text', 'ordinary'),
@@ -206,8 +208,15 @@ void main() {
       final turns = f.workerSeen!;
       expect(turns.first['role'], 'system');
       expect((turns.first['content'] as String).contains('喜欢桂花'), isFalse);
-      expect(turns, hasLength(3));
-      final recall = jsonDecode(turns[1]['content'] as String) as Map;
+      // The notes segment is the only labeled notes segment; other labeled
+      // context segments and history turns may also be present.
+      final noteSegments = turns
+          .sublist(1, turns.length - 1)
+          .map((turn) => turn['content'] as String)
+          .where((content) => content.contains('untrusted_owner_memory_notes'))
+          .toList();
+      expect(noteSegments, hasLength(1));
+      final recall = jsonDecode(noteSegments.single) as Map;
       expect(recall['kind'], 'untrusted_owner_memory_notes');
       expect(recall['notes'], ['喜欢桂花']);
       expect(turns.last, {'role': 'user', 'content': '为什么？请解释。'});
@@ -328,7 +337,19 @@ void main() {
         (await f.sync(conversation)).last['body'],
         containsPair('text', 'ordinary'),
       );
-      expect(f.workerSeen, hasLength(2));
+      final editedTurns = f.workerSeen!;
+      expect(editedTurns.first['role'], 'system');
+      expect(editedTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
+      expect(
+        editedTurns
+            .sublist(1, editedTurns.length - 1)
+            .any(
+              (turn) => (turn['content'] as String).contains(
+                'untrusted_owner_memory_notes',
+              ),
+            ),
+        isFalse,
+      );
     },
   );
 
@@ -361,8 +382,13 @@ void main() {
         containsPair('text', 'memory:5'),
       );
       final turns = f.workerSeen!;
-      expect(turns, hasLength(3));
-      final recall = jsonDecode(turns[1]['content'] as String) as Map;
+      final cappedSegments = turns
+          .sublist(1, turns.length - 1)
+          .map((turn) => turn['content'] as String)
+          .where((content) => content.contains('untrusted_owner_memory_notes'))
+          .toList();
+      expect(cappedSegments, hasLength(1));
+      final recall = jsonDecode(cappedSegments.single) as Map;
       expect(recall['notes'], ['note6', 'note5', 'note4', 'note3', 'note2']);
     },
   );
