@@ -11,6 +11,7 @@ import '../security/guarded_http.dart';
 import 'agent_app_tools.dart';
 import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
+import 'agent_plan.dart';
 import 'agent_policy_store.dart';
 import 'agent_shell_guard.dart';
 import 'agent_skill_registry.dart';
@@ -379,6 +380,10 @@ final class AgentCoreSupervisor {
       runRoot: runRoot,
       state: state,
       mcp: mcp,
+      // P2 planning: the planning turn reuses the run's own host-resolved
+      // model connection and its budget-wrapped stream function, so it can
+      // never reach a different provider or bypass the run budget.
+      model: connection.model,
     );
   }
 
@@ -542,6 +547,7 @@ final class _SupervisedRun implements AgentRunSession {
     required this.runRoot,
     required this.state,
     required this.mcp,
+    required this.model,
   });
 
   final AgentRunLaunch launch;
@@ -552,6 +558,9 @@ final class _SupervisedRun implements AgentRunSession {
   final Directory runRoot;
   final _SupervisorState state;
   final AgentMcpTools mcp;
+  final Model model;
+  final CancelTokenSource _planCancel = CancelTokenSource();
+  List<String> _planSteps = const <String>[];
   bool _cancelled = false;
 
   @override
@@ -704,8 +713,11 @@ final class _SupervisedRun implements AgentRunSession {
           stack.agent.abort();
         },
       );
-      await stack.agent.prompt(launch.text);
-      await stack.agent.waitForIdle();
+      await _plan();
+      if (state.fatalError == null) {
+        await stack.agent.prompt(agentPlanRequest(launch.text, _planSteps));
+        await stack.agent.waitForIdle();
+      }
     } catch (_) {
       state.fatalError ??= 'internal';
     } finally {
@@ -738,9 +750,57 @@ final class _SupervisedRun implements AgentRunSession {
     return AgentRunOutcome.failed('empty_answer');
   }
 
+  /// P2 planning switch (default off).
+  ///
+  /// When [AgentCapability.planning] is armed for this run, this performs
+  /// exactly one sequential, tool-free planning turn before the main prompt,
+  /// over this run's own host-resolved model connection and its budget-wrapped
+  /// stream, using the harness plan role ([builtinPlanAgent]): no subagent
+  /// wiring, no `task` tool and no second provider. The steps leave only as
+  /// bounded, redacted `text_delta` run events — the broker's event vocabulary
+  /// is frozen and has no planning type, and adding one would be a wire change
+  /// — and they steer the answering turn through [agentPlanRequest]. No plan
+  /// text reaches agent state, the tool surface or an audit row.
+  ///
+  /// The switch is re-read from the live policy immediately before the turn, so
+  /// a revocation that lands between launch and run skips planning. The turn is
+  /// best-effort: any failure degrades to "no plan" and can never fail the run.
+  Future<void> _plan() async {
+    final policy = await launch.hooks.readPolicy();
+    if (policy == null ||
+        !policy.enabled ||
+        policy.scenarios[AgentScenario.privateChat] != true ||
+        !policy.capabilityEnabled(AgentCapability.planning)) {
+      return;
+    }
+    if (_cancelled || launch.hooks.isCancellationRequested()) return;
+    // The planning call is one model step of the run: it can never buy the run
+    // an extra step beyond the owner's step budget.
+    state.turns++;
+    if (state.turns > policy.budgets.maxSteps) {
+      state.fatalError = 'budget_exhausted';
+      stack.agent.abort();
+      return;
+    }
+    try {
+      final steps = await AgentPlanner(
+        model: model,
+        stream: stream,
+      ).plan(launch.text, cancelToken: _planCancel.token);
+      if (steps.isEmpty) return;
+      _planSteps = steps;
+      for (final step in steps) {
+        await launch.hooks.emit('text_delta', {'delta': '$step\n'});
+      }
+    } catch (_) {
+      // Planning is best-effort: it must never fail or change the run.
+    }
+  }
+
   @override
   void cancel() {
     _cancelled = true;
+    _planCancel.cancel();
     stack.agent.abort();
   }
 }
