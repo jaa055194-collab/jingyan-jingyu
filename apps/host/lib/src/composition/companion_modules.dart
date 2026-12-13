@@ -5,6 +5,8 @@ import '../ai/companion/commitments.dart';
 import '../ai/companion/companion_module.dart';
 import '../ai/companion/diary.dart';
 import '../ai/companion/image_approval.dart';
+import '../ai/companion/owner_about_me_context.dart';
+import '../ai/companion/owner_about_me_context_module.dart';
 import '../ai/companion/proposal_inbox.dart';
 import '../ai/history/owner_history_backfill.dart';
 import '../ai/history/owner_history_backfill_module.dart';
@@ -48,12 +50,14 @@ typedef CompanionComposition = ({
   OwnerAutoMemory autoMemory,
   OwnerSemanticMemory semanticMemory,
   OwnerHistoryBackfill historyBackfill,
+  OwnerAboutMeContext aboutMeContext,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
   OwnerAutoMemoryModule ownerAutoMemoryModule,
   OwnerSemanticMemoryModule ownerSemanticMemoryModule,
   OwnerHistoryBackfillModule ownerHistoryBackfillModule,
+  OwnerAboutMeContextModule ownerAboutMeContextModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -110,6 +114,11 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
   final historyBackfill = OwnerHistoryBackfill(
     database: storage.database,
     clock: clock,
+  );
+  final ownerAboutMeContext = OwnerAboutMeContext(
+    database: storage.database,
+    clock: clock,
+    aboutMe: aboutMeService,
   );
   final diaryService = DiaryService(
     database: storage.database,
@@ -201,6 +210,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     autoMemory: ownerAutoMemory,
     semanticMemory: semanticMemory,
     historyBackfill: historyBackfill,
+    aboutMeContext: ownerAboutMeContext,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -220,6 +230,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerHistoryBackfillModule: OwnerHistoryBackfillModule(
       historyBackfill,
+      inputs.auth.authenticate,
+    ),
+    ownerAboutMeContextModule: OwnerAboutMeContextModule(
+      ownerAboutMeContext,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(

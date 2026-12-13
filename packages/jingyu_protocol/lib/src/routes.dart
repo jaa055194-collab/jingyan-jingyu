@@ -272,6 +272,11 @@ abstract final class Routes {
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
   static const String aiAboutMe = '$prefix/ai-profiles/{aiId}/about-me';
+
+  /// 每 AI「在对话中使用关于我」开关：GET 读取（默认开），PUT CAS 写入。
+  /// 只存开关与 revision，不接受任何档案正文或模型输出。
+  static const String aiAboutMeContext =
+      '$prefix/ai-profiles/{aiId}/about-me-context';
   static const String aiAboutMeHistory =
       '$prefix/ai-profiles/{aiId}/about-me/history';
   static const String aiAboutMeRollback =

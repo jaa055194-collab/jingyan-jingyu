@@ -23,6 +23,7 @@ import 'src/composition/lifecycle_modules.dart';
 import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
 import 'src/composition/models_modules.dart';
+import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
 import 'src/config.dart';
@@ -260,6 +261,7 @@ List<HostModule> defaultModules(
     memoryNotes: companion.memoryNotes,
     autoMemory: companion.autoMemory,
     semanticMemory: companion.semanticMemory,
+    aboutMeContext: aboutMeContextPortFor(companion.aboutMeContext),
     stickyObserver: companion.stickyObserver,
     publisher: eventPublisher,
     agentBroker: agent.broker,
@@ -325,6 +327,7 @@ List<HostModule> defaultModules(
     companion.ownerAutoMemoryModule,
     companion.ownerSemanticMemoryModule,
     companion.ownerHistoryBackfillModule,
+    companion.ownerAboutMeContextModule,
     companion.companionModule,
     companion.stickyNoteModule,
     brain.brainLivenessModule,
