@@ -11,6 +11,7 @@ import '../ai/life/owner_model_proactive_history_migration.dart';
 import '../ai/life/owner_model_proactive_migration.dart';
 import '../ai/life/owner_rule_greeting_migration.dart';
 import '../ai/memory/memory_migrations.dart';
+import '../ai/memory/memory_recall_migrations.dart';
 import '../ai/memory/owner_auto_memory_migration.dart';
 import '../ai/memory/owner_memory_notes_migration.dart';
 import '../ai/memory/owner_reply_preferences_migration.dart';
@@ -92,6 +93,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ownerRuleGreetingMigration,
   ownerMemoryNotesMigration,
   ...memoryMigrations,
+  ...memoryRecallMigrations,
   ownerAutoMemoryMigration,
   ownerModelProactiveMigration,
   companionMigration,

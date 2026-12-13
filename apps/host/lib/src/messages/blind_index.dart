@@ -87,6 +87,21 @@ class BlindIndexService {
     return Ok(base64UrlEncode(digest.bytes));
   }
 
+  /// HMACs for [tokens] without exposing the index key.
+  ///
+  /// Hybrid recall runs its own scoped candidate query (owner/AI/conversation
+  /// join in SQL) and only needs the token digests; equal-token and frequency
+  /// leakage stays the same as the search blind index.
+  Future<Result<List<String>>> tokenHmacs(Iterable<String> tokens) async {
+    final result = <String>[];
+    for (final token in tokens) {
+      final hmac = await _hmac(token);
+      if (hmac.isErr) return Err(hmac.failureOrNull!);
+      result.add(hmac.value);
+    }
+    return Ok(result);
+  }
+
   Future<Result<void>> indexMessage({
     required String messageId,
     required String conversationId,
