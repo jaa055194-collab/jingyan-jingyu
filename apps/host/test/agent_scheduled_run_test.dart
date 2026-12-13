@@ -338,6 +338,9 @@ void main() {
   test('no prompt body or tool argument reaches an audit row', () async {
     const promptMarker = 'PROMPT-MARKER-9137';
     const argumentMarker = 'ARGUMENT-MARKER-4481';
+    // A distinctive plaintext marker: a two-letter answer like 'ok' can appear
+    // by chance inside the base64 ciphertext and make the leak check flaky.
+    const answerMarker = 'ANSWER-MARKER-7752';
     final created = await schedules.create(
       ownerId: 'owner',
       draft: AgentScheduleDraft(
@@ -367,7 +370,7 @@ void main() {
           'isError': false,
           'resultSummary': '{"text":"$argumentMarker"}',
         });
-        return AgentRunOutcome.completed('ok');
+        return AgentRunOutcome.completed(answerMarker);
       }),
     );
     final scheduler = AgentScheduler(
@@ -393,13 +396,13 @@ void main() {
     expect(toolAudit['meta'], contains('argumentsChars'));
     // The stored answer is encrypted at rest.
     final run = (await runRows()).single;
-    expect(jsonEncode(run), isNot(contains('ok')));
+    expect(jsonEncode(run), isNot(contains(answerMarker)));
     expect(run['scheduled_answer'], isNotNull);
     final decrypted = cipher.decrypt(
       run['scheduled_answer'] as String,
       aad: 'agent_run_answer:${run['id']}',
     );
-    expect(decrypted.value, 'ok');
+    expect(decrypted.value, answerMarker);
     await service.close();
   });
 
