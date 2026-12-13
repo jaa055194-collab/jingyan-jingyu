@@ -164,6 +164,31 @@ bool _isSecretQueryKey(String rawKey) {
   return _secretQuerySuffixes.any(key.endsWith);
 }
 
+/// The model-boundary gate for web tool results, composed as an
+/// `afterToolCall` hook: every text block a web tool would hand the model is
+/// sanitized, and the overrides an earlier hook already set (content, error
+/// flag, early-termination hint) are preserved.
+///
+/// This mirrors the harness's own hook composition (`attachSpillHooks`,
+/// `attachRedactionHooks`): an omitted field silently drops the prior hook's
+/// verdict, so both flags are forwarded even when this gate rewrites content.
+AfterToolCallResult? agentWebToolAfterResult(
+  AfterToolCallContext context,
+  AfterToolCallResult? prior,
+) {
+  if (!isAgentWebTool(context.toolCall.name)) return prior;
+  return AfterToolCallResult(
+    content: [
+      for (final block in prior?.content ?? context.result.content)
+        block is TextContent
+            ? TextContent(text: agentWebToolSafeText(block.text))
+            : block,
+    ],
+    isError: prior?.isError,
+    terminate: prior?.terminate,
+  );
+}
+
 /// Body-free argument projection. Fetch keeps only the destination host, the
 /// egress decision the owner approves; search keeps only the query length.
 String agentWebToolArgumentsSummary(String tool, Map<String, dynamic> args) {

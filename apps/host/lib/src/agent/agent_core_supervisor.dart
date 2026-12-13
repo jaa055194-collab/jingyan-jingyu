@@ -430,18 +430,11 @@ final class AgentCoreSupervisor {
     // error, therefore loses its URL userinfo, secret query values and
     // fragments here as well.
     final priorAfterToolCall = stack.agent.afterToolCall;
-    stack.agent.afterToolCall = (context, cancelToken) async {
-      final prior = await priorAfterToolCall?.call(context, cancelToken);
-      if (!isAgentWebTool(context.toolCall.name)) return prior;
-      return AfterToolCallResult(
-        content: [
-          for (final block in prior?.content ?? context.result.content)
-            block is TextContent
-                ? TextContent(text: agentWebToolSafeText(block.text))
-                : block,
-        ],
-      );
-    };
+    stack.agent.afterToolCall = (context, cancelToken) async =>
+        agentWebToolAfterResult(
+          context,
+          await priorAfterToolCall?.call(context, cancelToken),
+        );
     return _SupervisedRun(
       launch: launch,
       stack: stack,

@@ -195,6 +195,56 @@ void main() {
     });
   });
 
+  // A minimal afterToolCall context: only the tool name and the result text
+  // matter to the model-boundary gate.
+  AfterToolCallContext afterContext(String tool, String text) =>
+      AfterToolCallContext(
+        assistantMessage: AssistantMessage(
+          content: const [],
+          api: 'openai-completions',
+          provider: 'fake',
+          model: 'fake-model',
+          usage: Usage.zero,
+          stopReason: StopReason.stop,
+          timestamp: DateTime.utc(2026, 12, 13),
+        ),
+        toolCall: ToolCall(id: 'call-1', name: tool, arguments: const {}),
+        result: ToolExecutionResult.text(text),
+        isError: false,
+        context: Context(messages: const []),
+      );
+
+  test('the afterToolCall gate keeps an earlier hook\'s verdicts', () {
+    final gate = agentWebToolAfterResult(
+      afterContext(
+        'web_fetch',
+        'Failed to fetch http://private-marker@public.example/path?token=value',
+      ),
+      const AfterToolCallResult(isError: true, terminate: true),
+    );
+    expect(gate, isNotNull);
+    final text = gate!.content!
+        .whereType<TextContent>()
+        .map((block) => block.text)
+        .join();
+    expect(
+      text,
+      'Failed to fetch http://public.example/path?token=[redacted]',
+    );
+    // A prior hook's error flag and termination hint survive the rewrite.
+    expect(gate.isError, isTrue);
+    expect(gate.terminate, isTrue);
+  });
+
+  test('the afterToolCall gate leaves non-web tools to the earlier hook', () {
+    const prior = AfterToolCallResult(isError: true);
+    expect(
+      agentWebToolAfterResult(afterContext('bash', 'ok'), prior),
+      same(prior),
+    );
+    expect(agentWebToolAfterResult(afterContext('bash', 'ok'), null), isNull);
+  });
+
   test('web off removes both schemas and rejects a stale call', () async {
     policy = policy.copyWith(capabilities: const {AgentCapability.web: false});
     await run([fetch(_page)]);
