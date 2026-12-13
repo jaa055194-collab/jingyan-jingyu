@@ -7,12 +7,14 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
 import 'package:flutter_agent_harness/io.dart';
 
 import '../audit/audit_log.dart';
+import '../security/guarded_http.dart';
 import 'agent_app_tools.dart';
 import 'agent_broker.dart';
 import 'agent_mcp_tools.dart';
 import 'agent_policy_store.dart';
 import 'agent_shell_guard.dart';
 import 'agent_skill_registry.dart';
+import 'agent_web_tools.dart';
 import 'agent_workspace.dart';
 
 final class AgentModelConnection {
@@ -47,13 +49,15 @@ final class AgentCoreSupervisor {
     AgentAppToolFactory? appTools,
     AgentMcpToolsFactory? mcpTools,
     HostSkillRegistry skills = const HostSkillRegistry.empty(),
+    GuardedHttpTransport? webTransport,
   }) : _workspaceRoot = workspaceRoot,
        _resolveModel = resolveModel,
        _wrapStream = wrapStream,
        _audit = audit,
        _appTools = appTools,
        _mcpTools = mcpTools,
-       _skills = skills;
+       _skills = skills,
+       _webTransport = webTransport;
 
   final HostSkillRegistry _skills;
 
@@ -63,6 +67,7 @@ final class AgentCoreSupervisor {
   final AuditLog? _audit;
   final AgentAppToolFactory? _appTools;
   final AgentMcpToolsFactory? _mcpTools;
+  final GuardedHttpTransport? _webTransport;
   final AgentWorkspaceQuotaBook _quotaBook = AgentWorkspaceQuotaBook();
 
   Future<AgentRunSession> create(AgentRunLaunch launch) async {
@@ -116,6 +121,7 @@ final class AgentCoreSupervisor {
     );
     final policy = launch.policy;
     final shell = policy.capabilityEnabled(AgentCapability.shell);
+    final web = _toolEnabled(policy, 'web_search');
     final spec = CubeSpec(
       name: 'jingyu-agent',
       backend: CubeBackendMode.policy,
@@ -130,7 +136,6 @@ final class AgentCoreSupervisor {
         HostCapability.messagingFabric,
         HostCapability.backgroundShellJobs,
         HostCapability.sqliteLspDap,
-        HostCapability.webSearch,
         HostCapability.visionTranscribe,
         HostCapability.subagents,
         HostCapability.browserBridge,
@@ -141,6 +146,8 @@ final class AgentCoreSupervisor {
         HostCapability.onDeviceProviders,
       })
         capability: const CapabilityOffState('disabled by the P1 host profile'),
+      if (!web)
+        HostCapability.webSearch: const CapabilityOffState('web switch is off'),
       if (_skills.isEmpty || !_toolEnabled(policy, hostSkillReadToolName))
         HostCapability.skills: const CapabilityOffState(
           'no enabled host skills',
@@ -174,16 +181,6 @@ final class AgentCoreSupervisor {
     final wrapper = _wrapStream;
     if (wrapper != null) stream = wrapper(launch, stream);
     final allowedIds = _allowedToolIds(policy);
-    // P2: the read-only app tools and the allowlisted external MCP tools are
-    // policy-driven, not a constant empty list. Only armed families are
-    // registered, and the shared tool-count cap covers built-in, app and MCP
-    // tools together.
-    final extraTools = <AgentTool>[
-      for (final tool in _appTools?.call(launch) ?? const <AgentTool>[])
-        if (_toolEnabled(policy, tool.name)) tool,
-      for (final tool in mcp.tools)
-        if (_toolEnabled(policy, tool.name)) tool,
-    ];
     final builtinCount = wired.tools
         .where(
           (tool) =>
@@ -191,6 +188,16 @@ final class AgentCoreSupervisor {
         )
         .length;
     final slots = policy.budgets.toolCountCap - builtinCount;
+    // Register the harness factories without giving the sandbox network access
+    // or giving fetch a filesystem. Both tools share one availability ID, but
+    // each costs a slot in the same budget as built-ins, app and MCP tools.
+    final extraTools = <AgentTool>[
+      if (web && slots >= 2) ...agentWebTools(transport: _webTransport),
+      for (final tool in _appTools?.call(launch) ?? const <AgentTool>[])
+        if (!isAgentWebTool(tool.name) && _toolEnabled(policy, tool.name)) tool,
+      for (final tool in mcp.tools)
+        if (!isAgentWebTool(tool.name) && _toolEnabled(policy, tool.name)) tool,
+    ];
     final exposeSkills =
         !_skills.isEmpty && _skillAllowed(policy) && slots > extraTools.length;
     final catalog = exposeSkills ? _skills.catalog : '';
@@ -382,6 +389,8 @@ final class AgentCoreSupervisor {
       'edit',
     },
     if (policy.capabilityEnabled(AgentCapability.shell)) 'bash',
+    // Both web tool names resolve to this availability ID.
+    if (policy.capabilityEnabled(AgentCapability.web)) 'web_search',
   };
 
   void _applyAvailability(
@@ -405,7 +414,16 @@ final class AgentCoreSupervisor {
       groups.putIfAbsent(id, () => []).add(tool);
     }
     final enabled = allowed.toList()..sort();
-    final capped = enabled.take(countCap).toSet();
+    final capped = <String>{};
+    var remaining = countCap;
+    for (final id in enabled) {
+      final size = groups[id]?.length ?? 0;
+      // A family is admitted as a unit, but each registered tool costs a slot.
+      if (size > 0 && size <= remaining) {
+        capped.add(id);
+        remaining -= size;
+      }
+    }
     if (groups.containsKey('mcp')) capped.add('mcp');
     final capabilities = <String, ToolCapability>{
       for (final id in knownToolIds)
@@ -665,6 +683,12 @@ final class _SupervisedRun implements AgentRunSession {
                   event.result,
                   event.isError,
                 )
+              : isAgentWebTool(event.toolName)
+              ? agentWebToolResultSummary(
+                  event.toolName,
+                  event.result,
+                  event.isError,
+                )
               : agentAuditSummary([
                   for (final block in event.result.content)
                     if (block is TextContent) block.text,
@@ -806,6 +830,9 @@ String _argumentsSummary(String toolName, Map<String, dynamic> arguments) {
   }
   if (agentAppToolCapability(toolName) != null) {
     return agentAppToolArgumentsSummary(toolName, arguments);
+  }
+  if (isAgentWebTool(toolName)) {
+    return agentWebToolArgumentsSummary(toolName, arguments);
   }
   return agentAuditSummary(arguments);
 }
