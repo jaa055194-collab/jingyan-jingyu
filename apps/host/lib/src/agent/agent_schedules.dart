@@ -181,6 +181,7 @@ final class AgentScheduledRun {
     required this.occurrenceAt,
     required Iterable<String> allowedToolIds,
     required this.caps,
+    this.deliverToChat = false,
   }) : allowedToolIds = Set.unmodifiable(
          allowedToolIds.where(agentScheduledReadToolIds.contains),
        );
@@ -193,6 +194,10 @@ final class AgentScheduledRun {
   final Set<String> allowedToolIds;
   final AgentScheduleCaps caps;
 
+  /// The schedule's delivery toggle as captured when this occurrence was fired.
+  /// Default off: the answer then stays encrypted on the run row only.
+  final bool deliverToChat;
+
   /// Milliseconds since the epoch of the due occurrence.
   String get occurrenceKey =>
       occurrenceAt.toUtc().millisecondsSinceEpoch.toString();
@@ -202,7 +207,10 @@ final class AgentScheduledRun {
   /// due occurrence start at most one run even across a host restart.
   String get occurrenceSourceId => 'scheduled:$scheduleId:$occurrenceKey';
 
-  /// The sentinel conversation of a scheduled run: it reads, it never appends.
+  /// The sentinel conversation of a scheduled run. It is the run's own scope
+  /// marker, never a real conversation: the run reads through its tool
+  /// allowlist, and a delivered answer goes to the owner's own direct
+  /// conversation only (see `agent_scheduled_delivery.dart`).
   String get sentinelConversationId => 'scheduled:$scheduleId';
 
   bool allows(String toolId) =>
@@ -219,8 +227,11 @@ final class AgentScheduleDraft {
     required this.recurrence,
     required this.allowedToolIds,
     required this.caps,
+    this.deliverToChat = false,
   });
 
+  /// The six required fields plus the one optional delivery toggle. Anything
+  /// else in the body is a client defect, not a silently ignored field.
   static const Set<String> keys = {
     'aiId',
     'prompt',
@@ -230,6 +241,9 @@ final class AgentScheduleDraft {
     'budgetCaps',
   };
 
+  /// The optional key: accepted, strictly typed, and absent means DEFAULT OFF.
+  static const String deliverToChatKey = 'deliverToChat';
+
   final AiId ai;
   final String prompt;
   final DateTime dueAt;
@@ -237,19 +251,35 @@ final class AgentScheduleDraft {
   final List<String> allowedToolIds;
   final AgentScheduleCaps caps;
 
+  /// Explicit per-schedule delivery opt-in. Default off: the completed answer
+  /// is then stored encrypted on the run row and never appended anywhere.
+  final bool deliverToChat;
+
   /// Strict body parse. Unknown keys, missing keys, non-scalar values, an
   /// out-of-window due time and any tool id outside the read tier all throw.
+  /// `deliverToChat` is the single optional key: when present it must be a
+  /// boolean; when absent delivery stays off.
   factory AgentScheduleDraft.parse(Object? raw, {required DateTime now}) {
-    if (raw is! Map || raw.length != keys.length) {
+    if (raw is! Map ||
+        raw.length < keys.length ||
+        raw.length > keys.length + 1) {
       throw const FormatException('Invalid agent schedule object');
     }
     final body = <String, Object?>{};
     for (final entry in raw.entries) {
       final key = entry.key;
-      if (key is! String || !keys.contains(key)) {
+      if (key is! String ||
+          (!keys.contains(key) && key != deliverToChatKey)) {
         throw const FormatException('Unknown agent schedule field');
       }
       body[key] = entry.value;
+    }
+    if (body.length != keys.length + (body.containsKey(deliverToChatKey) ? 1 : 0)) {
+      throw const FormatException('Invalid agent schedule object');
+    }
+    final rawDeliver = body[deliverToChatKey];
+    if (body.containsKey(deliverToChatKey) && rawDeliver is! bool) {
+      throw const FormatException('Invalid agent schedule delivery flag');
     }
     final aiId = body['aiId'];
     if (aiId is! String) {
@@ -305,6 +335,7 @@ final class AgentScheduleDraft {
       recurrence: recurrence,
       allowedToolIds: tools.toList()..sort(),
       caps: caps,
+      deliverToChat: rawDeliver == true,
     );
   }
 }
@@ -325,9 +356,12 @@ final class AgentSchedule {
     required this.caps,
     required this.createdAt,
     required this.updatedAt,
+    this.deliverToChat = false,
     this.lastRunId,
     this.lastStatus,
+    this.lastDeliveryStatus,
     this.lastFiredAt,
+    this.consumedOccurrenceAt,
   });
 
   final String id;
@@ -342,25 +376,51 @@ final class AgentSchedule {
   final AgentScheduleCaps caps;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// The explicit per-schedule delivery toggle. Default off: the answer of a
+  /// completed run then stays encrypted on the run row and is never appended.
+  final bool deliverToChat;
   final String? lastRunId;
 
   /// The wire status of the last run this schedule started, or `duplicate`
   /// when a due occurrence was already claimed. Visible failure surface.
   final String? lastStatus;
+
+  /// The outcome of the last run's answer delivery (`delivered` / `failed`), or
+  /// null when delivery never applied (toggle off or no run yet). This is the
+  /// schedule-level surface that makes a failed delivery visible.
+  final String? lastDeliveryStatus;
   final DateTime? lastFiredAt;
+
+  /// The one-off occurrence this schedule has already consumed, or null.
+  ///
+  /// A one-off auto-disables once its slot is consumed (`enabled = 0`). That is
+  /// exhaust, not an owner decision, and this marker is the only durable way to
+  /// tell the two apart: a run that had to queue behind a busy slot must still
+  /// start when the slot frees.
+  final DateTime? consumedOccurrenceAt;
+
+  /// True when [occurrence] is exactly the one-off occurrence this schedule
+  /// already consumed. The schedule is then disabled because it is exhausted.
+  bool consumed(DateTime occurrence) =>
+      consumedOccurrenceAt != null &&
+      consumedOccurrenceAt!.isAtSameMomentAs(occurrence);
 
   AgentScheduledRun runFor(DateTime occurrence) => AgentScheduledRun(
     scheduleId: id,
     occurrenceAt: occurrence,
     allowedToolIds: allowedToolIds,
     caps: caps,
+    deliverToChat: deliverToChat,
   );
 
   AgentSchedule copyWith({
     DateTime? dueAt,
     bool? enabled,
+    bool? deliverToChat,
     String? lastRunId,
     String? lastStatus,
+    String? lastDeliveryStatus,
     DateTime? lastFiredAt,
     DateTime? updatedAt,
   }) => AgentSchedule(
@@ -376,9 +436,12 @@ final class AgentSchedule {
     caps: caps,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    deliverToChat: deliverToChat ?? this.deliverToChat,
     lastRunId: lastRunId ?? this.lastRunId,
     lastStatus: lastStatus ?? this.lastStatus,
+    lastDeliveryStatus: lastDeliveryStatus ?? this.lastDeliveryStatus,
     lastFiredAt: lastFiredAt ?? this.lastFiredAt,
+    consumedOccurrenceAt: consumedOccurrenceAt,
   );
 
   Map<String, Object?> toJson() => {
@@ -388,11 +451,14 @@ final class AgentSchedule {
     'dueAt': dueAt.toUtc().toIso8601String(),
     'recurrence': recurrence.wire,
     'enabled': enabled,
+    'deliverToChat': deliverToChat,
     'allowedToolIds': allowedToolIds,
     'budgetCaps': caps.toJson(),
     'lastRunId': ?lastRunId,
     'lastStatus': ?lastStatus,
+    'lastDeliveryStatus': ?lastDeliveryStatus,
     'lastFiredAt': ?lastFiredAt?.toUtc().toIso8601String(),
+    'consumedAt': ?consumedOccurrenceAt?.toUtc().toIso8601String(),
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
@@ -422,6 +488,14 @@ abstract interface class AgentScheduleStore {
     required bool enabled,
   });
 
+  /// The explicit per-schedule delivery toggle. Independent of enablement: an
+  /// owner may arm or disarm delivery while the schedule is disabled.
+  Future<Result<AgentSchedule>> setDelivery({
+    required String ownerId,
+    required String id,
+    required bool deliverToChat,
+  });
+
   Future<Result<void>> delete({required String ownerId, required String id});
 
   /// Enabled schedules whose due time has passed, oldest first.
@@ -442,6 +516,10 @@ abstract interface class AgentScheduleStore {
   /// Records that [occurrence] was fired and arms the next occurrence. The CAS
   /// on `due_at` makes a concurrent double fire a no-op; the schedule's run id
   /// and status are owned by [declareRun] / [markOutcome].
+  ///
+  /// A null [nextDue] means the schedule is exhausted: it is disabled AND the
+  /// consumed occurrence is recorded ([AgentSchedule.consumed]), so an
+  /// exhausted one-off is distinguishable from one the owner switched off.
   Future<bool> markFired({
     required String id,
     required DateTime occurrence,
@@ -449,7 +527,8 @@ abstract interface class AgentScheduleStore {
   });
 
   /// Advances an occurrence that was already claimed (duplicate admission):
-  /// the run exists, so the slot must never be offered again.
+  /// the run exists, so the slot must never be offered again. Consumes the
+  /// occurrence exactly like [markFired].
   Future<bool> advanceOccurrence({
     required String id,
     required DateTime occurrence,
@@ -458,6 +537,14 @@ abstract interface class AgentScheduleStore {
 
   /// Records the terminal outcome of the run this schedule started.
   Future<bool> markOutcome({
+    required String id,
+    required String runId,
+    required String status,
+  });
+
+  /// Records the delivery outcome of the run this schedule started. Guarded on
+  /// `last_run_id`, so a stale run can never overwrite the visible status.
+  Future<bool> markDelivery({
     required String id,
     required String runId,
     required String status,
@@ -484,7 +571,8 @@ final class SqliteAgentScheduleStore implements AgentScheduleStore {
 
   static const String _select = '''
 SELECT s.id,s.owner_id,s.ai_id,s.prompt,s.due_at,s.recurrence,s.enabled,
- s.allowed_tool_ids,s.budget_caps,s.last_run_id,s.last_status,s.last_fired_at,
+ s.deliver_to_chat,s.allowed_tool_ids,s.budget_caps,s.last_run_id,s.last_status,
+ s.last_delivery_status,s.last_fired_at,s.consumed_occurrence_at,
  s.created_at,s.updated_at,p.account_id AS ai_account_id
 FROM agent_schedules s
 JOIN ai_profile p ON p.id=s.ai_id
@@ -544,11 +632,16 @@ WHERE p.id=? AND o.operator_id=?
       caps: AgentScheduleCaps.parse(rawCaps),
       createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
       updatedAt: DateTime.parse(row['updated_at'] as String).toUtc(),
+      deliverToChat: row['deliver_to_chat'] == 1,
       lastRunId: row['last_run_id'] as String?,
       lastStatus: row['last_status'] as String?,
+      lastDeliveryStatus: row['last_delivery_status'] as String?,
       lastFiredAt: row['last_fired_at'] == null
           ? null
           : DateTime.parse(row['last_fired_at'] as String).toUtc(),
+      consumedOccurrenceAt: row['consumed_occurrence_at'] == null
+          ? null
+          : DateTime.parse(row['consumed_occurrence_at'] as String).toUtc(),
     );
   }
 
@@ -589,8 +682,8 @@ WHERE p.id=? AND o.operator_id=?
         '''
 INSERT INTO agent_schedules(
  id,owner_id,ai_id,schema_version,prompt,due_at,recurrence,enabled,
- allowed_tool_ids,budget_caps,created_at,updated_at
-) VALUES(?,?,?,1,?,?,?,0,?,?,?,?)
+ deliver_to_chat,allowed_tool_ids,budget_caps,created_at,updated_at
+) VALUES(?,?,?,1,?,?,?,0,?,?,?,?,?)
 ''',
         [
           id,
@@ -599,6 +692,7 @@ INSERT INTO agent_schedules(
           _cipher.encrypt(draft.prompt, aad: _aad(id)),
           dueAt.toIso8601String(),
           draft.recurrence.wire,
+          draft.deliverToChat ? 1 : 0,
           jsonEncode(draft.allowedToolIds),
           jsonEncode(draft.caps.toJson()),
           now.toIso8601String(),
@@ -620,6 +714,7 @@ INSERT INTO agent_schedules(
             'dueAt': dueAt.toIso8601String(),
             'allowedTools': draft.allowedToolIds.join(','),
             'enabled': false,
+            'deliverToChat': draft.deliverToChat,
             'promptChars': draft.prompt.runes.length,
           },
         ),
@@ -634,6 +729,7 @@ INSERT INTO agent_schedules(
           dueAt: dueAt,
           recurrence: draft.recurrence,
           enabled: false,
+          deliverToChat: draft.deliverToChat,
           allowedToolIds: draft.allowedToolIds,
           caps: draft.caps,
           createdAt: now,
@@ -749,6 +845,58 @@ INSERT INTO agent_schedules(
   }
 
   @override
+  Future<Result<AgentSchedule>> setDelivery({
+    required String ownerId,
+    required String id,
+    required bool deliverToChat,
+  }) async {
+    if (!_validScheduleId(id)) {
+      return err(FailureCode.notFound, 'Agent schedule not found');
+    }
+    return _database.transaction((tx) async {
+      final rows = await tx.query('$_select WHERE s.id=? AND s.owner_id=?', [
+        id,
+        ownerId,
+      ]);
+      if (rows.isEmpty) {
+        return err(FailureCode.notFound, 'Agent schedule not found');
+      }
+      final AgentSchedule current;
+      try {
+        current = _fromRow(rows.single);
+      } on FormatException {
+        return err(FailureCode.internal, 'Agent schedule unavailable');
+      } on TypeError {
+        return err(FailureCode.internal, 'Agent schedule unavailable');
+      }
+      if (current.deliverToChat == deliverToChat) return Ok(current);
+      final now = _clock.now().toUtc();
+      await tx.execute(
+        'UPDATE agent_schedules SET deliver_to_chat=?,updated_at=? '
+        'WHERE id=? AND owner_id=?',
+        [deliverToChat ? 1 : 0, now.toIso8601String(), id, ownerId],
+      );
+      await SqliteAuditLog.recordInTransaction(
+        tx,
+        AuditEntry(
+          at: now,
+          actorId: ownerId,
+          action: deliverToChat
+              ? 'agent.schedule.delivery_on'
+              : 'agent.schedule.delivery_off',
+          targetKind: 'agent_schedule',
+          targetId: id,
+          // Body-free: a boolean preference, no prompt and no answer text.
+          meta: {'deliverToChat': deliverToChat},
+        ),
+      );
+      return Ok(
+        current.copyWith(deliverToChat: deliverToChat, updatedAt: now),
+      );
+    });
+  }
+
+  @override
   Future<Result<void>> delete({
     required String ownerId,
     required String id,
@@ -790,7 +938,8 @@ INSERT INTO agent_schedules(
     final rows = await _database.query(
       '''
 SELECT s.id,s.owner_id,s.ai_id,s.prompt,s.due_at,s.recurrence,s.enabled,
- s.allowed_tool_ids,s.budget_caps,s.last_run_id,s.last_status,s.last_fired_at,
+ s.deliver_to_chat,s.allowed_tool_ids,s.budget_caps,s.last_run_id,
+ s.last_status,s.last_delivery_status,s.last_fired_at,s.consumed_occurrence_at,
  s.created_at,s.updated_at,p.account_id AS ai_account_id
 FROM agent_schedules s
 JOIN ai_profile p ON p.id=s.ai_id
@@ -846,35 +995,46 @@ ORDER BY s.due_at,s.id LIMIT ?
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
-  }) async {
-    final now = _clock.now().toUtc();
-    final updated = await _database.execute(
-      'UPDATE agent_schedules SET due_at=?,enabled=?,updated_at=? '
-      'WHERE id=? AND due_at=? AND enabled=1',
-      [
-        (nextDue ?? occurrence).toUtc().toIso8601String(),
-        nextDue == null ? 0 : 1,
-        now.toIso8601String(),
-        id,
-        occurrence.toUtc().toIso8601String(),
-      ],
-    );
-    return updated == 1;
-  }
+  }) => _advance(
+    id: id,
+    occurrence: occurrence,
+    nextDue: nextDue,
+  );
 
   @override
   Future<bool> advanceOccurrence({
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+  }) => _advance(
+    id: id,
+    occurrence: occurrence,
+    nextDue: nextDue,
+  );
+
+  /// Consumes [occurrence] (CAS on the slot AND on `enabled = 1`) and arms
+  /// [nextDue]. A null [nextDue] means there is no next occurrence: the
+  /// schedule is exhausted, so it disables AND records which occurrence was
+  /// consumed. The marker is what tells "exhausted" apart from "the owner
+  /// switched it off", so a queued one-off run is not failed as
+  /// `schedule_disabled` when its slot frees.
+  Future<bool> _advance({
+    required String id,
+    required DateTime occurrence,
+    required DateTime? nextDue,
   }) async {
     final now = _clock.now().toUtc();
+    final consumed = nextDue == null
+        ? occurrence.toUtc().toIso8601String()
+        : null;
     final updated = await _database.execute(
-      'UPDATE agent_schedules SET due_at=?,enabled=?,updated_at=? '
+      'UPDATE agent_schedules SET due_at=?,enabled=?,'
+      'consumed_occurrence_at=COALESCE(?,consumed_occurrence_at),updated_at=? '
       'WHERE id=? AND due_at=? AND enabled=1',
       [
         (nextDue ?? occurrence).toUtc().toIso8601String(),
         nextDue == null ? 0 : 1,
+        consumed,
         now.toIso8601String(),
         id,
         occurrence.toUtc().toIso8601String(),
@@ -891,6 +1051,20 @@ ORDER BY s.due_at,s.id LIMIT ?
   }) async {
     final updated = await _database.execute(
       'UPDATE agent_schedules SET last_status=?,updated_at=? '
+      'WHERE id=? AND last_run_id=?',
+      [status, _clock.now().toUtc().toIso8601String(), id, runId],
+    );
+    return updated == 1;
+  }
+
+  @override
+  Future<bool> markDelivery({
+    required String id,
+    required String runId,
+    required String status,
+  }) async {
+    final updated = await _database.execute(
+      'UPDATE agent_schedules SET last_delivery_status=?,updated_at=? '
       'WHERE id=? AND last_run_id=?',
       [status, _clock.now().toUtc().toIso8601String(), id, runId],
     );

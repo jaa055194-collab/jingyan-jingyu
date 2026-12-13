@@ -152,4 +152,23 @@ ALTER TABLE agent_runs ADD COLUMN schedule_id TEXT;
 ALTER TABLE agent_runs ADD COLUMN scheduled_answer TEXT;
 CREATE INDEX agent_runs_schedule ON agent_runs(schedule_id, created_at);
 '''),
+  // P4-t2: delivering a scheduled answer into the owner's own private chat.
+  // `deliver_to_chat` is the explicit per-schedule toggle and is DEFAULT OFF, so
+  // every existing schedule keeps storing its answer encrypted on the run row
+  // exactly as before. The two delivery columns are the visible outcome of the
+  // delivery attempt: a failed delivery is a stored status, never a silent drop.
+  Migration(1306, 'scheduled answer delivery', '''
+ALTER TABLE agent_schedules ADD COLUMN deliver_to_chat INTEGER NOT NULL DEFAULT 0 CHECK(deliver_to_chat IN (0,1));
+ALTER TABLE agent_schedules ADD COLUMN last_delivery_status TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_delivery_status TEXT;
+ALTER TABLE agent_runs ADD COLUMN scheduled_delivery_error TEXT;
+'''),
+  // P4-t1 fix: a one-off schedule auto-disables once its occurrence is
+  // consumed, which is indistinguishable from the owner switching it off. The
+  // consumed occurrence is recorded durably so a one-off run that had to QUEUE
+  // behind a busy slot still starts when the slot frees, while a run whose
+  // schedule the owner switched off still fails closed.
+  Migration(1307, 'scheduled occurrence consumption', '''
+ALTER TABLE agent_schedules ADD COLUMN consumed_occurrence_at TEXT;
+'''),
 ];

@@ -35,6 +35,7 @@ void main() {
     AgentScheduleRecurrence recurrence = AgentScheduleRecurrence.daily,
     List<String> tools = const ['list_conversations', 'read_messages'],
     AgentScheduleCaps? caps,
+    bool deliverToChat = false,
   }) => AgentScheduleDraft(
     ai: AiId.parse(aiId),
     prompt: prompt,
@@ -50,6 +51,7 @@ void main() {
           maxTokens: 4096,
           maxCostMicros: 100000,
         ),
+    deliverToChat: deliverToChat,
   );
 
   setUp(() async {
@@ -313,5 +315,116 @@ void main() {
     expect(read.toJson()['lastStatus'], 'failed');
     // A stale run id never overwrites the pointer.
     expect(await store.markOutcome(id: schedule.id, runId: 'run-0', status: 'completed'), isFalse);
+  });
+
+  test('delivery is default OFF, owner scoped, audited and guarded', () async {
+    final created = (await store.create(ownerId: 'owner', draft: draft())).value;
+    // Default off: the answer stays encrypted on the run row.
+    expect(created.deliverToChat, isFalse);
+    expect(created.toJson()['deliverToChat'], isFalse);
+    expect(created.lastDeliveryStatus, isNull);
+    expect(created.toJson().containsKey('lastDeliveryStatus'), isFalse);
+
+    // Arming is its own explicit, audited owner action (a durable audit row).
+    final armed = await store.setDelivery(
+      ownerId: 'owner',
+      id: created.id,
+      deliverToChat: true,
+    );
+    expect(armed.value.deliverToChat, isTrue);
+    expect(armed.value.toJson()['deliverToChat'], isTrue);
+    Future<List<Object?>> deliveryAudits() async => [
+      for (final row in await database.query(
+        "SELECT action FROM audit_log WHERE action LIKE 'agent.schedule.delivery%' "
+        'ORDER BY action',
+      ))
+        row['action'],
+    ];
+    expect(await deliveryAudits(), ['agent.schedule.delivery_on']);
+    // Re-arming to the same value is a no-op: no second audit row.
+    await store.setDelivery(ownerId: 'owner', id: created.id, deliverToChat: true);
+    expect(await deliveryAudits(), ['agent.schedule.delivery_on']);
+    // Disarming records the opposite row, body-free.
+    await store.setDelivery(ownerId: 'owner', id: created.id, deliverToChat: false);
+    expect(await deliveryAudits(), [
+      'agent.schedule.delivery_off',
+      'agent.schedule.delivery_on',
+    ]);
+    final auditMeta = await database.query(
+      "SELECT meta FROM audit_log WHERE action='agent.schedule.delivery_off'",
+    );
+    expect(auditMeta.single['meta'], '{"deliverToChat":false}');
+    // A foreign owner can neither read nor toggle it.
+    final foreign = await store.setDelivery(
+      ownerId: 'other-owner',
+      id: created.id,
+      deliverToChat: false,
+    );
+    expect(foreign.isErr, isTrue);
+    expect(foreign.failureOrNull!.code, FailureCode.notFound);
+
+    // The delivery outcome is recorded on the schedule row, guarded on the run.
+    expect(
+      await store.declareRun(id: created.id, runId: 'run-1', status: 'completed'),
+      isTrue,
+    );
+    expect(
+      await store.markDelivery(id: created.id, runId: 'run-1', status: 'delivered'),
+      isTrue,
+    );
+    expect(
+      await store.markDelivery(id: created.id, runId: 'run-0', status: 'failed'),
+      isFalse,
+      reason: 'a stale run id never rewrites the visible outcome',
+    );
+    final after = (await store.read(ownerId: 'owner', id: created.id)).value;
+    expect(after.lastDeliveryStatus, 'delivered');
+    expect(after.toJson()['lastDeliveryStatus'], 'delivered');
+  });
+
+  test('a consumed one-off is not an owner-disabled schedule', () async {
+    final once = (await store.create(
+      ownerId: 'owner',
+      draft: draft(recurrence: AgentScheduleRecurrence.once),
+    )).value;
+    await store.setEnabled(ownerId: 'owner', id: once.id, enabled: true);
+    final occurrence = (await store.read(ownerId: 'owner', id: once.id)).value.dueAt;
+    expect(occurrence.isAfter(now) || occurrence.isAtSameMomentAs(now), isTrue);
+
+    // Firing the only occurrence consumes it and exhausts the schedule.
+    expect(
+      await store.markFired(id: once.id, occurrence: occurrence, nextDue: null),
+      isTrue,
+    );
+    final exhausted = (await store.read(ownerId: 'owner', id: once.id)).value;
+    expect(exhausted.enabled, isFalse, reason: 'a one-shot auto-disables');
+    expect(exhausted.consumedOccurrenceAt, occurrence);
+    expect(exhausted.consumed(occurrence), isTrue);
+    expect(exhausted.toJson()['consumedAt'], occurrence.toUtc().toIso8601String());
+    // Only THAT occurrence is consumed; a new one is not.
+    expect(exhausted.consumed(occurrence.add(const Duration(days: 1))), isFalse);
+
+    // A recurring schedule records no consumed occurrence.
+    final daily = (await store.create(ownerId: 'owner', draft: draft())).value;
+    await store.setEnabled(ownerId: 'owner', id: daily.id, enabled: true);
+    final dailyDue = (await store.read(ownerId: 'owner', id: daily.id)).value.dueAt;
+    expect(
+      await store.markFired(
+        id: daily.id,
+        occurrence: dailyDue,
+        nextDue: dailyDue.add(const Duration(days: 1)),
+      ),
+      isTrue,
+    );
+    final advanced = (await store.read(ownerId: 'owner', id: daily.id)).value;
+    expect(advanced.enabled, isTrue);
+    expect(advanced.consumedOccurrenceAt, isNull);
+
+    // The owner switching it off is a DIFFERENT state: disabled, not consumed.
+    await store.setEnabled(ownerId: 'owner', id: daily.id, enabled: false);
+    final off = (await store.read(ownerId: 'owner', id: daily.id)).value;
+    expect(off.enabled, isFalse);
+    expect(off.consumedOccurrenceAt, isNull);
+    expect(off.consumed(off.dueAt), isFalse);
   });
 }

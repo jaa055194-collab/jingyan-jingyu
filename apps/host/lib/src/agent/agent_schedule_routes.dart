@@ -6,13 +6,19 @@ import 'agent_schedules.dart';
 /// Owner-scoped schedule control plane.
 ///
 /// * `GET    /api/v1/agent-schedules[?aiId=]` — list (body-free request).
-/// * `POST   /api/v1/agent-schedules` — create; always stored DISABLED.
+/// * `POST   /api/v1/agent-schedules` — create; always stored DISABLED. The
+///   optional `deliverToChat` key arms answer delivery for that schedule and
+///   defaults to OFF when absent.
 /// * `POST   /api/v1/agent-schedules/{scheduleId}/enabled` — the explicit
 ///   per-schedule opt-in (`{"enabled":true|false}`).
+/// * `POST   /api/v1/agent-schedules/{scheduleId}/delivery` — the explicit
+///   per-schedule answer-delivery opt-in (`{"deliverToChat":true|false}`).
 /// * `DELETE /api/v1/agent-schedules/{scheduleId}` — delete.
 const agentSchedulesRoute = '/api/v1/agent-schedules';
 const agentScheduleRoute = '/api/v1/agent-schedules/{scheduleId}';
 const agentScheduleEnabledRoute = '/api/v1/agent-schedules/{scheduleId}/enabled';
+const agentScheduleDeliveryRoute =
+    '/api/v1/agent-schedules/{scheduleId}/delivery';
 
 final _scheduleIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 final _aiIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
@@ -113,6 +119,31 @@ void mountAgentScheduleRoutes(
         ownerId: request.principal!.accountId,
         id: id,
         enabled: body['enabled'] as bool,
+      ),
+      (schedule) => {'schedule': schedule.toJson()},
+    );
+  });
+
+  router.post(agentScheduleDeliveryRoute, (request) async {
+    final failure = await recheck(request);
+    if (failure != null) return failure;
+    final id = scheduleId(request);
+    final body = request.body;
+    // Same strict body shape as `/enabled`: exactly one key, a real boolean,
+    // no query, and the owner still comes from the principal only.
+    if (id == null ||
+        request.query.isNotEmpty ||
+        body is! Map ||
+        body.length != 1 ||
+        body[AgentScheduleDraft.deliverToChatKey] is! bool) {
+      return invalid();
+    }
+    return HostResponse.fromResult(
+      await store.setDelivery(
+        ownerId: request.principal!.accountId,
+        id: id,
+        deliverToChat:
+            body[AgentScheduleDraft.deliverToChatKey] as bool,
       ),
       (schedule) => {'schedule': schedule.toJson()},
     );

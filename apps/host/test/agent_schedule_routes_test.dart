@@ -10,6 +10,10 @@ import 'package:jingyu_host/src/agent/agent_schedules.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:test/test.dart';
 
+/// Sentinel for "the optional key is absent". An explicit `null` is a wrong
+/// type, not an absent key, and must still be rejected.
+const Object _absent = Object();
+
 void main() {
   final now = DateTime.utc(2026, 12, 11, 12);
   late _ScheduleStore store;
@@ -47,22 +51,26 @@ void main() {
     Object? recurrence = 'daily',
     Object? prompt = 'summarise my unread messages',
     Map<String, Object?>? caps,
-  }) => {
-    'aiId': aiId,
-    'prompt': prompt,
-    'dueAt': dueAt ?? now.toIso8601String(),
-    'recurrence': recurrence,
-    'allowedToolIds': tools,
-    'budgetCaps':
-        caps ??
-        const {
-          'maxSteps': 3,
-          'maxToolCalls': 3,
-          'maxDurationSeconds': 120,
-          'maxTokens': 4096,
-          'maxCostMicros': 100000,
-        },
-  };
+    Object? deliverToChat = _absent,
+  }) {
+    return {
+      'aiId': aiId,
+      'prompt': prompt,
+      'dueAt': dueAt ?? now.toIso8601String(),
+      'recurrence': recurrence,
+      'allowedToolIds': tools,
+      'budgetCaps':
+          caps ??
+          const {
+            'maxSteps': 3,
+            'maxToolCalls': 3,
+            'maxDurationSeconds': 120,
+            'maxTokens': 4096,
+            'maxCostMicros': 100000,
+          },
+      if (!identical(deliverToChat, _absent)) 'deliverToChat': deliverToChat,
+    };
+  }
 
   setUp(() {
     store = _ScheduleStore(now);
@@ -187,6 +195,89 @@ void main() {
     expect(store.created, 0);
   });
 
+  test('delivery is accepted at create, exposed, and defaults to OFF', () async {
+    // Absent key: delivery stays off.
+    final off = await call('POST', agentSchedulesRoute, body: validBody());
+    expect(off.status, 200);
+    expect(store.lastDraft!.deliverToChat, isFalse);
+    expect((off.json! as Map)['schedule'], containsPair('deliverToChat', false));
+
+    // Explicit true is accepted and exposed back to the owner.
+    final on = await call(
+      'POST',
+      agentSchedulesRoute,
+      body: validBody(deliverToChat: true),
+    );
+    expect(on.status, 200);
+    expect(store.lastDraft!.deliverToChat, isTrue);
+    expect((on.json! as Map)['schedule'], containsPair('deliverToChat', true));
+
+    // The key is boolean-only: anything else is a client defect.
+    for (final wrong in <Object?>['yes', 1, null, <String>[]]) {
+      final response = await call(
+        'POST',
+        agentSchedulesRoute,
+        body: validBody(deliverToChat: wrong),
+      );
+      expect(response.status, 400, reason: 'deliverToChat: $wrong');
+    }
+    expect(store.created, 2);
+  });
+
+  test('the delivery toggle is its own strict, owner-scoped route', () async {
+    final armed = await call(
+      'POST',
+      '/api/v1/agent-schedules/sch-1/delivery',
+      body: {'deliverToChat': true},
+    );
+    expect(armed.status, 200);
+    expect(store.lastOwnerId, 'owner');
+    expect(store.deliveryCalls, [('sch-1', true)]);
+    expect(
+      ((armed.json! as Map)['schedule']! as Map)['deliverToChat'],
+      isTrue,
+    );
+
+    final disarmed = await call(
+      'POST',
+      '/api/v1/agent-schedules/sch-1/delivery',
+      body: {'deliverToChat': false},
+    );
+    expect(disarmed.status, 200);
+    expect(store.deliveryCalls, [('sch-1', true), ('sch-1', false)]);
+    expect(
+      ((disarmed.json! as Map)['schedule']! as Map)['deliverToChat'],
+      isFalse,
+    );
+
+    // Same strict shape as `/enabled`: one boolean, no query, no extra keys.
+    for (final body in <Object?>[
+      const {'deliverToChat': 'yes'},
+      const {'deliverToChat': 1},
+      const {'deliverToChat': true, 'enabled': true},
+      const {'enabled': true},
+      const <String, Object?>{},
+    ]) {
+      final response = await call(
+        'POST',
+        '/api/v1/agent-schedules/sch-1/delivery',
+        body: body,
+      );
+      expect(response.status, 400, reason: '$body');
+    }
+    expect(
+      (await call(
+        'POST',
+        '/api/v1/agent-schedules/sch-1/delivery',
+        body: const {'deliverToChat': true},
+        query: {'owner': 'other'},
+      )).status,
+      400,
+    );
+    // Only the two calls above reached the store.
+    expect(store.deliveryCalls, hasLength(2));
+  });
+
   test('list is owner scoped and only narrows by aiId', () async {
     final response = await call('GET', agentSchedulesRoute, query: {'aiId': 'agent-ai'});
     expect(response.status, 200);
@@ -213,11 +304,13 @@ final class _ScheduleStore implements AgentScheduleStore {
   String? lastAiId;
   AgentScheduleDraft? lastDraft;
   final List<(String, bool)> enabledCalls = [];
+  final List<(String, bool)> deliveryCalls = [];
   final List<String> deleted = [];
 
   AgentSchedule _schedule({
     String id = 'sch-1',
     bool enabled = false,
+    bool deliverToChat = false,
     DateTime? dueAt,
   }) => AgentSchedule(
     id: id,
@@ -228,6 +321,7 @@ final class _ScheduleStore implements AgentScheduleStore {
     dueAt: dueAt ?? now,
     recurrence: AgentScheduleRecurrence.daily,
     enabled: enabled,
+    deliverToChat: deliverToChat,
     allowedToolIds: const ['list_conversations'],
     caps: const AgentScheduleCaps(
       maxSteps: 3,
@@ -248,7 +342,7 @@ final class _ScheduleStore implements AgentScheduleStore {
     created++;
     lastOwnerId = ownerId;
     lastDraft = draft;
-    return Ok(_schedule());
+    return Ok(_schedule(deliverToChat: draft.deliverToChat));
   }
 
   @override
@@ -276,6 +370,17 @@ final class _ScheduleStore implements AgentScheduleStore {
     lastOwnerId = ownerId;
     enabledCalls.add((id, enabled));
     return Ok(_schedule(id: id, enabled: enabled));
+  }
+
+  @override
+  Future<Result<AgentSchedule>> setDelivery({
+    required String ownerId,
+    required String id,
+    required bool deliverToChat,
+  }) async {
+    lastOwnerId = ownerId;
+    deliveryCalls.add((id, deliverToChat));
+    return Ok(_schedule(id: id, deliverToChat: deliverToChat));
   }
 
   @override
@@ -317,6 +422,13 @@ final class _ScheduleStore implements AgentScheduleStore {
 
   @override
   Future<bool> markOutcome({
+    required String id,
+    required String runId,
+    required String status,
+  }) async => true;
+
+  @override
+  Future<bool> markDelivery({
     required String id,
     required String runId,
     required String status,
