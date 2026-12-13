@@ -967,15 +967,16 @@ Future<void> main() async {
     return;
   }
   var style = 'ordinary';
-  // Middle turns are either labeled untrusted segments (before any history) or
-  // recent complete turns handed over as plain user/assistant pairs. No turn
-  // except the first may be a system role, and history must never smuggle a
-  // labeled segment.
+  // Shape: [system] [plain user context]* [labeled segments]* [history pairs]*
+  // [current input]. Labeled untrusted segments appear at most once per kind,
+  // no turn except the first is a system role, and history is a complete
+  // user/assistant pair sequence that never smuggles a labeled segment.
   final middle = turns.sublist(1, turns.length - 1);
-  var seenHistory = false;
-  var historyIndex = 0;
+  final labeledIndex = <int>[];
+  final plainIndex = <int>[];
   final seenKinds = <String>{};
-  for (final turn in middle) {
+  for (var i = 0; i < middle.length; i++) {
+    final turn = middle[i];
     final role = turn['role'];
     final content = turn['content'] as String;
     if (role == 'system') {
@@ -989,13 +990,13 @@ Future<void> main() async {
       decoded = null;
     }
     if (decoded is Map && decoded['kind'] is String) {
-      // Labeled untrusted segments: at most one per kind, all before history.
       final kind = decoded['kind'] as String;
-      if (seenHistory || seenKinds.contains(kind)) {
+      if (seenKinds.contains(kind)) {
         stdout.writeln('{"ok":false,"code":"unavailable"}');
         return;
       }
       seenKinds.add(kind);
+      labeledIndex.add(i);
       if (kind == 'untrusted_owner_reply_preferences') {
         final choices = decoded['choices'] as Map;
         if (choices.length != 2 || utf8.encode(content).length > 512) {
@@ -1004,19 +1005,44 @@ Future<void> main() async {
         }
         style = '${choices['length']} ${choices['format']}';
       }
-      continue;
+    } else {
+      plainIndex.add(i);
     }
-    seenHistory = true;
-    final expected = historyIndex.isEven ? 'user' : 'assistant';
-    if (role != expected) {
+  }
+  final context = <dynamic>[];
+  final history = <dynamic>[];
+  if (labeledIndex.isEmpty) {
+    history.addAll(plainIndex.map((i) => middle[i]));
+  } else {
+    final first = labeledIndex.first;
+    final last = labeledIndex.last;
+    for (final i in plainIndex) {
+      if (i < first) {
+        context.add(middle[i]);
+      } else if (i > last) {
+        history.add(middle[i]);
+      } else {
+        stdout.writeln('{"ok":false,"code":"unavailable"}');
+        return;
+      }
+    }
+  }
+  for (final turn in context) {
+    if (turn['role'] != 'user') {
       stdout.writeln('{"ok":false,"code":"unavailable"}');
       return;
     }
-    historyIndex++;
   }
-  if (historyIndex.isOdd) {
+  if (history.length.isOdd) {
     stdout.writeln('{"ok":false,"code":"unavailable"}');
     return;
+  }
+  for (var i = 0; i < history.length; i++) {
+    final expected = i.isEven ? 'user' : 'assistant';
+    if (history[i]['role'] != expected) {
+      stdout.writeln('{"ok":false,"code":"unavailable"}');
+      return;
+    }
   }
   final path = Uri.parse(request['url'] as String).path;
   File('$directory/worker_entered').writeAsStringSync('entered');
