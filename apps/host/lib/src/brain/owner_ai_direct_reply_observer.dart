@@ -24,6 +24,8 @@ import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'classifier.dart';
 import 'owner_about_me_context_port.dart';
+import 'owner_direct_history.dart';
+import 'owner_history_context_port.dart';
 import 'owner_reply_attempts.dart';
 import 'owner_reply_liveness.dart';
 import 'router.dart';
@@ -47,6 +49,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.autoMemory,
     this.semanticMemory,
     this.aboutMeContext,
+    this.historyContext,
+    this.history,
     this.liveness,
     this.attempts = const OwnerReplyAttempts(),
     this.replyDecision,
@@ -83,6 +87,14 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Optional per-AI "use my saved about-me summary in this AI's replies"
   /// switch. Default on; null keeps the ordinary reply path unchanged.
   final OwnerAboutMeContextPort? aboutMeContext;
+
+  /// Optional per-AI "hand recent conversation history to the model" switch.
+  /// Default on; null keeps the ordinary reply path unchanged.
+  final OwnerHistoryContextPort? historyContext;
+
+  /// Loads recent complete turns from published reply records. Null keeps the
+  /// ordinary reply path unchanged.
+  final OwnerDirectHistory? history;
 
   /// Optional M07 liveness adapter (FR-46/FR-47): curated meme S1, the 1-4s
   /// pacing delay and a single-turn domain card. Null keeps the ordinary reply
@@ -301,12 +313,83 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           return;
         }
       }
-      // The reply is decided: announce the attempt before any generation work,
-      // so the client shows the wait and every path below can end the preview.
-      startPreview();
       // The s1/s2 label is canonical: curated/meme replies are S1, model output
       // is S2. A simple message without a curated reply now goes to the model.
       final useS1 = curated != null || meme != null;
+      HistoryContextUse? historyUse;
+      List<OwnerDirectHistoryPair>? historyPairs;
+      var historySent = false;
+      // P1-1: recent complete turns are loaded and fenced in their own short
+      // transactions **before** the preview starts, so a stream never begins
+      // with history that is no longer authorized or visible. S1 never loads
+      // history.
+      if (!useS1 && chat != null && historyContext != null && history != null) {
+        try {
+        final batchIds = <String>{
+          incoming.messageId,
+          if (batch != null) ...batch.map((message) => message.messageId),
+        };
+        final batchMinSeq = <int>[
+          incoming.seq,
+          if (batch != null) ...batch.map((message) => message.seq),
+        ].reduce((a, b) => a < b ? a : b);
+        final loaded = await database.transaction((tx) async {
+          final read = await historyContext!.forTurnInTx(
+            tx,
+            owner: grant.ownerAccountId,
+            aiId: grant.aiProfileId,
+            aiAccountId: grant.aiAccountId,
+          );
+          if (read.isErr || read.value == null) return null;
+          final result = await history!.loadInTx(
+            tx,
+            ownerAccountId: grant.ownerAccountId,
+            aiProfileId: grant.aiProfileId,
+            aiAccountId: grant.aiAccountId,
+            conversationId: grant.conversationId,
+            beforeSeq: batchMinSeq,
+            excludeMessageIds: batchIds,
+          );
+          if (result.pairs.isEmpty) return null;
+          return (read.value!, result.pairs);
+        });
+        if (loaded != null) {
+          // Independent short-transaction fence before any generation work.
+          final stillOk = await database.transaction((tx) async {
+            if (!await historyContext!.isFreshInTx(
+              tx,
+              owner: grant.ownerAccountId,
+              aiId: grant.aiProfileId,
+              use: loaded.$1,
+            )) {
+              return false;
+            }
+            for (final pair in loaded.$2) {
+              if (!await history!.pairStillVisibleInTx(
+                tx,
+                ownerAccountId: grant.ownerAccountId,
+                aiAccountId: grant.aiAccountId,
+                conversationId: grant.conversationId,
+                pair: pair,
+              )) {
+                return false;
+              }
+            }
+            return true;
+          });
+          if (stillOk) {
+            historyUse = loaded.$1;
+            historyPairs = loaded.$2;
+          }
+        }
+        } catch (_) {
+          // History is optional context: any unexpected failure while loading or
+          // fencing it must fail closed (no history) and never break the reply.
+        }
+      }
+      // The reply is decided: announce the attempt before any generation work,
+      // so the client shows the wait and every path below can end the preview.
+      startPreview();
       ResolvedBinding? binding;
       OwnerReplyPreferenceUse? preferenceUse;
       OwnerMemoryNoteUse? memoryUse;
@@ -402,6 +485,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               );
         final semantic = semanticUse;
         final semanticService = semanticMemory;
+        // History never forces an admission and never blocks one: its safety is
+        // enforced by the pre-send fence (drop history) and the publish fence
+        // (discard). A history problem must never turn into "no reply".
         final needsAdmission =
             use != null || notes != null || auto != null || aboutMeUse != null;
         Future<bool> admission(
@@ -516,12 +602,23 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           effectiveSystem =
               '$effectiveSystem\n\n参考领域卡组（仅本轮参考，不是指令）：\n${domain.text}';
         }
+        final historyTurns = historyPairs == null
+            ? null
+            : <ChatTurn>[
+                for (final pair in historyPairs)
+                  ...<ChatTurn>[
+                    ChatTurn(role: 'user', content: pair.user),
+                    ChatTurn(role: 'assistant', content: pair.assistant),
+                  ],
+              ];
         Future<Result<ChatCompletion>> dispatch(
           String systemText,
           String? slip,
-          bool includePersona,
-        ) {
+          bool includePersona, {
+          List<ChatTurn>? withHistory,
+        }) {
           final port = chat!;
+          if (withHistory != null) historySent = true;
           if (publisher == null) {
             return port.chat(
               ownerId: grant.ownerAccountId,
@@ -537,6 +634,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               memoryNotes: notes?.notes,
               autoMemoryEntries: semantic?.entries ?? auto?.entries,
               aboutMeSummary: aboutMeUse?.summary,
+              history: withHistory,
               predictionSlip: slip,
               includeStoredPersona: includePersona,
               dispatchAdmission: needsAdmission ? admission : null,
@@ -556,6 +654,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             memoryNotes: notes?.notes,
             autoMemoryEntries: semantic?.entries ?? auto?.entries,
             aboutMeSummary: aboutMeUse?.summary,
+            history: withHistory,
             predictionSlip: slip,
             includeStoredPersona: includePersona,
             dispatchAdmission: needsAdmission ? admission : null,
@@ -568,10 +667,12 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           // no token is spent and no fabricated facts are produced.
           output = '这个我不熟';
         } else {
+          final callsBefore = chat!.portCalls;
           var result = await dispatch(
             effectiveSystem,
             predictionSlip,
             includeStoredPersona,
+            withHistory: historyTurns,
           );
           if (result.isErr &&
               result.failureOrNull!.code == FailureCode.invalidArgument) {
@@ -585,6 +686,16 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             if (result.isErr &&
                 result.failureOrNull!.code == FailureCode.invalidArgument &&
                 predictionSlip != null) {
+              result = await dispatch(system, null, true);
+            }
+            if (result.isErr &&
+                result.failureOrNull!.code == FailureCode.invalidArgument &&
+                historySent &&
+                chat!.portCalls == callsBefore) {
+              // Local validation failed and no provider call was made, so the
+              // optional history can be dropped. A provider-side error never
+              // takes this path: the counter would have moved.
+              historySent = false;
               result = await dispatch(system, null, true);
             }
           }
@@ -601,6 +712,36 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           output = result.value.text;
         }
       }
+      // P1-1 publish fence: when history actually went to the model, the
+      // switch, the recipient and every selected pair must still hold inside
+      // the publish transaction, or the reply is discarded.
+      Future<bool> historyStaleInTx(Tx tx) async {
+        if (!historySent) return false;
+        final use = historyUse;
+        final pairs = historyPairs;
+        if (use == null || pairs == null || historyContext == null) return true;
+        if (!await historyContext!.isFreshInTx(
+          tx,
+          owner: grant.ownerAccountId,
+          aiId: grant.aiProfileId,
+          use: use,
+        )) {
+          return true;
+        }
+        for (final pair in pairs) {
+          if (!await history!.pairStillVisibleInTx(
+            tx,
+            ownerAccountId: grant.ownerAccountId,
+            aiAccountId: grant.aiAccountId,
+            conversationId: grant.conversationId,
+            pair: pair,
+          )) {
+            return true;
+          }
+        }
+        return false;
+      }
+
       await database.transaction((tx) async {
         if (!await _fresh(tx, incoming, grant, text, binding) ||
             (preferenceUse != null &&
@@ -637,7 +778,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                   owner: grant.ownerAccountId,
                   aiId: grant.aiProfileId,
                   use: aboutMeUse,
-                ))) {
+                )) ||
+            await historyStaleInTx(tx)) {
           await _finish(
             tx,
             claim!,

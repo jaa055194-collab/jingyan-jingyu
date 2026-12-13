@@ -928,6 +928,7 @@ Future<void> main() async {
   final request = jsonDecode(await stdin.transform(utf8.decoder).join()) as Map;
   final payload = jsonDecode(utf8.decode(base64Decode(request['body'] as String))) as Map;
   final turns = payload['messages'] as List;
+  File('$directory/worker_seen.json').writeAsStringSync(jsonEncode(turns));
   if (request['method'] != 'POST' || payload['model'] != 'fixture-model' ||
       payload['max_tokens'] != 512 || turns.first['role'] != 'system' ||
       (turns.first['content'] as String).contains('untrusted_owner_reply_preferences') ||
@@ -936,18 +937,82 @@ Future<void> main() async {
     return;
   }
   var style = 'ordinary';
-  if (turns.length == 3 && turns[1]['role'] == 'user') {
-    final data = jsonDecode(turns[1]['content'] as String) as Map;
-    final choices = data['choices'] as Map;
-    if (data['kind'] != 'untrusted_owner_reply_preferences' || choices.length != 2 ||
-        utf8.encode(turns[1]['content'] as String).length > 512) {
+  // Shape: [system] [plain user context]* [labeled segments]* [history pairs]*
+  // [current input]. Labeled untrusted segments appear at most once per kind,
+  // no turn except the first is a system role, and history is a complete
+  // user/assistant pair sequence that never smuggles a labeled segment.
+  final middle = turns.sublist(1, turns.length - 1);
+  final labeledIndex = <int>[];
+  final plainIndex = <int>[];
+  final seenKinds = <String>{};
+  for (var i = 0; i < middle.length; i++) {
+    final turn = middle[i];
+    final role = turn['role'];
+    final content = turn['content'] as String;
+    if (role == 'system') {
       stdout.writeln('{"ok":false,"code":"unavailable"}');
       return;
     }
-    style = '${choices['length']} ${choices['format']}';
-  } else if (turns.length != 2) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is Map && decoded['kind'] is String) {
+      final kind = decoded['kind'] as String;
+      if (seenKinds.contains(kind)) {
+        stdout.writeln('{"ok":false,"code":"unavailable"}');
+        return;
+      }
+      seenKinds.add(kind);
+      labeledIndex.add(i);
+      if (kind == 'untrusted_owner_reply_preferences') {
+        final choices = decoded['choices'] as Map;
+        if (choices.length != 2 || utf8.encode(content).length > 512) {
+          stdout.writeln('{"ok":false,"code":"unavailable"}');
+          return;
+        }
+        style = '${choices['length']} ${choices['format']}';
+      }
+    } else {
+      plainIndex.add(i);
+    }
+  }
+  final context = <dynamic>[];
+  final history = <dynamic>[];
+  if (labeledIndex.isEmpty) {
+    history.addAll(plainIndex.map((i) => middle[i]));
+  } else {
+    final first = labeledIndex.first;
+    final last = labeledIndex.last;
+    for (final i in plainIndex) {
+      if (i < first) {
+        context.add(middle[i]);
+      } else if (i > last) {
+        history.add(middle[i]);
+      } else {
+        stdout.writeln('{"ok":false,"code":"unavailable"}');
+        return;
+      }
+    }
+  }
+  for (final turn in context) {
+    if (turn['role'] != 'user') {
+      stdout.writeln('{"ok":false,"code":"unavailable"}');
+      return;
+    }
+  }
+  if (history.length.isOdd) {
     stdout.writeln('{"ok":false,"code":"unavailable"}');
     return;
+  }
+  for (var i = 0; i < history.length; i++) {
+    final expected = i.isEven ? 'user' : 'assistant';
+    if (history[i]['role'] != expected) {
+      stdout.writeln('{"ok":false,"code":"unavailable"}');
+      return;
+    }
   }
   final path = Uri.parse(request['url'] as String).path;
   File('$directory/worker_entered').writeAsStringSync('entered');

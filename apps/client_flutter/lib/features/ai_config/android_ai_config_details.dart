@@ -672,6 +672,7 @@ mixin _AndroidAiConfigDetails on _AiConfigEditorBase {
                       ?_ownerMemoryNotes(generation),
                       ?_ownerAutoMemory(generation),
                       ?_ownerSemanticMemory(generation),
+                      ?_ownerHistoryContext(generation),
                     ],
                   ),
                 ],

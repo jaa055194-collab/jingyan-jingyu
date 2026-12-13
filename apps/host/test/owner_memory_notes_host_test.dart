@@ -175,7 +175,9 @@ void main() {
     await f.ok('POST', _notes, body: {'text': '喜欢桂花', 'expectedRevision': 1});
     final observer = f.host.registry.services.get<AcceptedMessageObserver>();
     await observer.onAccepted(accepted);
-    expect(f.workerSeen, hasLength(2));
+    final seenTurns = f.workerSeen!;
+    expect(seenTurns.first['role'], 'system');
+    expect(seenTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
     expect(
       (await f.sync(conversation)).last['body'],
       containsPair('text', 'ordinary'),
@@ -206,8 +208,15 @@ void main() {
       final turns = f.workerSeen!;
       expect(turns.first['role'], 'system');
       expect((turns.first['content'] as String).contains('喜欢桂花'), isFalse);
-      expect(turns, hasLength(3));
-      final recall = jsonDecode(turns[1]['content'] as String) as Map;
+      // The notes segment is the only labeled notes segment; other labeled
+      // context segments and history turns may also be present.
+      final noteSegments = turns
+          .sublist(1, turns.length - 1)
+          .map((turn) => turn['content'] as String)
+          .where((content) => content.contains('untrusted_owner_memory_notes'))
+          .toList();
+      expect(noteSegments, hasLength(1));
+      final recall = jsonDecode(noteSegments.single) as Map;
       expect(recall['kind'], 'untrusted_owner_memory_notes');
       expect(recall['notes'], ['喜欢桂花']);
       expect(turns.last, {'role': 'user', 'content': '为什么？请解释。'});
@@ -216,7 +225,49 @@ void main() {
       await f.send(conversation, 'without-memory', question: '为什么？请解释。');
       final plain = await f.sync(conversation);
       expect((plain.last['body'] as Map)['text'], 'ordinary');
-      expect(f.workerSeen, hasLength(2));
+      final plainTurns = f.workerSeen!;
+      expect(
+        plainTurns
+            .sublist(1, plainTurns.length - 1)
+            .any(
+              (turn) => (turn['content'] as String).contains(
+                'untrusted_owner_memory_notes',
+              ),
+            ),
+        isFalse,
+      );
+      expect(plainTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
+    },
+  );
+
+  test(
+    'with the history switch off the B2 request carries no history turns',
+    () async {
+      final conversation = await f.prerequisites();
+      await f.bind();
+      await f.send(conversation, 'first-turn', question: '为什么？请解释。');
+      expect((await f.sync(conversation)).last['senderId'], _ai);
+      await f.ok(
+        'PUT',
+        Routes.aiOwnerHistoryContext.replaceFirst('{aiId}', _profile),
+        body: {'expectedRevision': 0, 'enabled': false},
+      );
+      await f.send(conversation, 'second-turn', question: '为什么？请解释。');
+      final turns = f.workerSeen!;
+      // Old guarantee: no history turn. Every context segment in production is
+      // a labeled JSON segment, so a plain middle turn would be history.
+      final middle = turns.sublist(1, turns.length - 1);
+      expect(
+        middle.every((turn) => (turn['content'] as String).contains('"kind"')),
+        isTrue,
+        reason: 'switch off must not inject any history turn',
+      );
+      expect(turns.first['role'], 'system');
+      expect(turns.last, {'role': 'user', 'content': '为什么？请解释。'});
+      expect(
+        (await f.sync(conversation)).last['body'],
+        containsPair('text', 'ordinary'),
+      );
     },
   );
 
@@ -286,7 +337,19 @@ void main() {
         (await f.sync(conversation)).last['body'],
         containsPair('text', 'ordinary'),
       );
-      expect(f.workerSeen, hasLength(2));
+      final editedTurns = f.workerSeen!;
+      expect(editedTurns.first['role'], 'system');
+      expect(editedTurns.last, {'role': 'user', 'content': '为什么？请解释。'});
+      expect(
+        editedTurns
+            .sublist(1, editedTurns.length - 1)
+            .any(
+              (turn) => (turn['content'] as String).contains(
+                'untrusted_owner_memory_notes',
+              ),
+            ),
+        isFalse,
+      );
     },
   );
 
@@ -319,8 +382,13 @@ void main() {
         containsPair('text', 'memory:5'),
       );
       final turns = f.workerSeen!;
-      expect(turns, hasLength(3));
-      final recall = jsonDecode(turns[1]['content'] as String) as Map;
+      final cappedSegments = turns
+          .sublist(1, turns.length - 1)
+          .map((turn) => turn['content'] as String)
+          .where((content) => content.contains('untrusted_owner_memory_notes'))
+          .toList();
+      expect(cappedSegments, hasLength(1));
+      final recall = jsonDecode(cappedSegments.single) as Map;
       expect(recall['notes'], ['note6', 'note5', 'note4', 'note3', 'note2']);
     },
   );
@@ -607,18 +675,78 @@ Future<void> main(List<String> args) async {
     stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
   }
   var text = 'ordinary';
-  if (turns.length == 3) {
-    final data = jsonDecode(turns[1]['content'] as String) as Map;
-    final notes = data['notes'] as List;
-    final one = notes.length == 1 && notes.single == '喜欢桂花';
-    final five = notes.length == 5 &&
-        notes.every((note) => note is String && note.startsWith('note'));
-    if (data['kind'] != 'untrusted_owner_memory_notes' || !(one || five)) {
+  // Shape: [system] [plain user context]* [labeled segments]* [history pairs]*
+  // [current input]. Labeled untrusted segments appear at most once per kind,
+  // no turn except the first is a system role, and history is a complete
+  // user/assistant pair sequence that never smuggles a labeled segment.
+  final middle = turns.sublist(1, turns.length - 1);
+  final labeledIndex = <int>[];
+  final plainIndex = <int>[];
+  final seenKinds = <String>{};
+  for (var i = 0; i < middle.length; i++) {
+    final turn = middle[i];
+    final role = turn['role'];
+    final content = turn['content'] as String;
+    if (role == 'system') {
       stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
     }
-    text = five ? 'memory:5' : 'memory:喜欢桂花';
-  } else if (turns.length != 2) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is Map && decoded['kind'] is String) {
+      final kind = decoded['kind'] as String;
+      if (seenKinds.contains(kind)) {
+        stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+      }
+      seenKinds.add(kind);
+      labeledIndex.add(i);
+      if (kind == 'untrusted_owner_memory_notes') {
+        final notes = decoded['notes'] as List;
+        final one = notes.length == 1 && notes.single == '喜欢桂花';
+        final five = notes.length == 5 &&
+            notes.every((note) => note is String && note.startsWith('note'));
+        if (!(one || five)) {
+          stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+        }
+        text = five ? 'memory:5' : 'memory:喜欢桂花';
+      }
+    } else {
+      plainIndex.add(i);
+    }
+  }
+  final context = <dynamic>[];
+  final history = <dynamic>[];
+  if (labeledIndex.isEmpty) {
+    history.addAll(plainIndex.map((i) => middle[i]));
+  } else {
+    final first = labeledIndex.first;
+    final last = labeledIndex.last;
+    for (final i in plainIndex) {
+      if (i < first) {
+        context.add(middle[i]);
+      } else if (i > last) {
+        history.add(middle[i]);
+      } else {
+        stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+      }
+    }
+  }
+  for (final turn in context) {
+    if (turn['role'] != 'user') {
+      stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+    }
+  }
+  if (history.length.isOdd) {
     stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+  }
+  for (var i = 0; i < history.length; i++) {
+    final expected = i.isEven ? 'user' : 'assistant';
+    if (history[i]['role'] != expected) {
+      stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
+    }
   }
   final response = jsonEncode({'choices': [{'message': {'role': 'assistant', 'content': text}}], 'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10}});
   stdout.writeln(jsonEncode({'ok': true, 'statusCode': 200, 'headers': {}, 'body': base64Encode(utf8.encode(response))}));

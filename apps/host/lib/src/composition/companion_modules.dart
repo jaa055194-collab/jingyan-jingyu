@@ -14,6 +14,8 @@ import '../ai/memory/kurolace_assets.dart';
 import '../ai/memory/kurolace_runtime.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_auto_memory_module.dart';
+import '../ai/memory/owner_history_context.dart';
+import '../ai/memory/owner_history_context_module.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_memory_notes_module.dart';
 import '../ai/memory/owner_memory_library.dart';
@@ -59,6 +61,7 @@ typedef CompanionComposition = ({
   OwnerAboutMeContext aboutMeContext,
   OwnerMemoryLibrary memoryLibrary,
   OwnerConversationSummary conversationSummary,
+  OwnerHistoryContext historyContext,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
@@ -68,6 +71,7 @@ typedef CompanionComposition = ({
   OwnerAboutMeContextModule ownerAboutMeContextModule,
   OwnerMemoryLibraryModule ownerMemoryLibraryModule,
   OwnerConversationSummaryModule ownerConversationSummaryModule,
+  OwnerHistoryContextModule ownerHistoryContextModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -165,6 +169,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
       );
     },
   );
+  final ownerHistoryContext = OwnerHistoryContext(
+    database: storage.database,
+    clock: clock,
+  );
   final diaryService = DiaryService(
     database: storage.database,
     cipher: storage.cipher,
@@ -258,6 +266,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     aboutMeContext: ownerAboutMeContext,
     memoryLibrary: memoryLibrary,
     conversationSummary: conversationSummary,
+    historyContext: ownerHistoryContext,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -289,6 +298,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerConversationSummaryModule: OwnerConversationSummaryModule(
       conversationSummary,
+      inputs.auth.authenticate,
+    ),
+    ownerHistoryContextModule: OwnerHistoryContextModule(
+      ownerHistoryContext,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(

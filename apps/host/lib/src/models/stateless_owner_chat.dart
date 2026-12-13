@@ -96,6 +96,12 @@ final class StatelessOwnerChat {
   final Clock _clock;
   final StatelessChatPort _chat;
   final StatelessStreamChatPort? _streamChatPort;
+  int _portCalls = 0;
+
+  /// Number of prepared dispatches that reached a model port. A caller can
+  /// compare it before and after a failed attempt to prove that no provider
+  /// call happened (local validation failure) before dropping optional context.
+  int get portCalls => _portCalls;
   final int maxInputBytes,
       maxOutputBytes,
       maxEncodedRequestBytes,
@@ -115,6 +121,7 @@ final class StatelessOwnerChat {
     List<String>? memoryNotes,
     List<String>? autoMemoryEntries,
     String? aboutMeSummary,
+    List<ChatTurn>? history,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -133,12 +140,14 @@ final class StatelessOwnerChat {
       memoryNotes: memoryNotes,
       autoMemoryEntries: autoMemoryEntries,
       aboutMeSummary: aboutMeSummary,
+      history: history,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
+    _portCalls++;
     return _finish(
       await _chat(
         ownerId: ownerId,
@@ -176,6 +185,7 @@ final class StatelessOwnerChat {
     List<String>? memoryNotes,
     List<String>? autoMemoryEntries,
     String? aboutMeSummary,
+    List<ChatTurn>? history,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -194,12 +204,14 @@ final class StatelessOwnerChat {
       memoryNotes: memoryNotes,
       autoMemoryEntries: autoMemoryEntries,
       aboutMeSummary: aboutMeSummary,
+      history: history,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
+    _portCalls++;
     final port = _streamChatPort;
     if (port != null) {
       return _finish(
@@ -262,6 +274,7 @@ final class StatelessOwnerChat {
     required List<String>? memoryNotes,
     required List<String>? autoMemoryEntries,
     required String? aboutMeSummary,
+    required List<ChatTurn>? history,
     required String? predictionSlip,
     required bool includeStoredPersona,
     required ChatDispatchAdmission? dispatchAdmission,
@@ -294,6 +307,10 @@ final class StatelessOwnerChat {
             ) &&
             values.fold<int>(0, (sum, value) => sum + utf8.encode(value).length) <=
                 1024);
+    // History is optional context and must never change the admission pairing:
+    // a history problem can only mean "send without history", never "do not
+    // send". The caller fences history before the call and again before
+    // publishing.
     if (((preferenceChoices == null &&
                 memoryNotes == null &&
                 autoMemoryEntries == null &&
@@ -306,6 +323,7 @@ final class StatelessOwnerChat {
             (aboutMeSummary.trim().isEmpty ||
                 !_wellFormed(aboutMeSummary) ||
                 utf8.encode(aboutMeSummary).length > 512)) ||
+        !_validHistory(history) ||
         maxInputBytes <= 0 ||
         maxOutputBytes <= 0 ||
         maxEncodedRequestBytes <= 0 ||
@@ -447,6 +465,10 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       if (aboutMe != null) ChatTurn(role: 'user', content: aboutMe),
       if (predictionSlip != null)
         ChatTurn(role: 'user', content: predictionSlip),
+      // Recent complete turns are real user/assistant turns: untrusted data, in
+      // their own roles, after every per-turn context segment and immediately
+      // before the live owner input.
+      ...?history,
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(
@@ -487,6 +509,21 @@ final class _PreparedChat {
 
   final List<ChatTurn> turns;
   final TrustedChatContext context;
+}
+
+/// Recent history must be complete user/assistant pairs in order: non-empty,
+/// even length, alternating from `user`, no `system` role, well formed text.
+/// Anything else is rejected before any provider call.
+bool _validHistory(List<ChatTurn>? history) {
+  if (history == null) return true;
+  if (history.isEmpty || history.length.isOdd) return false;
+  for (var i = 0; i < history.length; i++) {
+    final turn = history[i];
+    final expected = i.isEven ? 'user' : 'assistant';
+    if (turn.role != expected) return false;
+    if (turn.content.trim().isEmpty || !_wellFormed(turn.content)) return false;
+  }
+  return true;
 }
 
 /// Dart UTF8 encoding otherwise silently replaces lone UTF16 surrogates.

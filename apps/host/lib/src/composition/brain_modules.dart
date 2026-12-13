@@ -7,6 +7,8 @@ import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../brain/owner_about_me_context_port.dart';
+import '../brain/owner_direct_history.dart';
+import '../brain/owner_history_context_port.dart';
 import '../ai/persona/reply_prompt_templates.dart';
 import '../ai/prediction/reply_decision.dart';
 import '../ai/social_level/sqlite_social_level_store.dart';
@@ -47,6 +49,8 @@ typedef BrainInputs = ({
   OwnerAutoMemory autoMemory,
   OwnerSemanticMemory? semanticMemory,
   OwnerAboutMeContextPort? aboutMeContext,
+  OwnerHistoryContextPort? historyContext,
+  OwnerDirectHistory? history,
   StickyNoteObserver stickyObserver,
   MessageEventPublisher? publisher,
   AgentBroker? agentBroker,
@@ -111,6 +115,8 @@ BrainComposition composeBrain(BrainInputs inputs) {
     autoMemory: inputs.autoMemory,
     semanticMemory: inputs.semanticMemory,
     aboutMeContext: inputs.aboutMeContext,
+    historyContext: inputs.historyContext,
+    history: inputs.history,
     liveness: brainLiveness,
     replyDecision: replyDecision,
     chat: inputs.statelessChat,
