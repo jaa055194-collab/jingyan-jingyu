@@ -136,7 +136,26 @@ void main() {
     }
 
     ai = await register('fixture AI', _profile);
-    await register('other AI', _otherProfile);
+    final otherAi = await register('other AI', _otherProfile);
+    // P1b: direct-connect sync now requires the ordinary private-chat grant.
+    Future<void> grant(String profileId, AccountId aiAccount) async {
+      final low = owner.value.compareTo(aiAccount.value) < 0
+          ? owner.value
+          : aiAccount.value;
+      final high = low == owner.value ? aiAccount.value : owner.value;
+      await db.execute('INSERT INTO direct_conversations VALUES(?,?,?,0)', [
+        'direct-$profileId',
+        low,
+        high,
+      ]);
+      await db.execute(
+        'INSERT INTO owner_ai_direct_grants VALUES(?,?,?,?,1,1,0)',
+        [owner.value, profileId, aiAccount.value, 'direct-$profileId'],
+      );
+    }
+
+    await grant(_profile, ai);
+    await grant(_otherProfile, otherAi);
     http = HttpClient()..findProxy = (_) => 'DIRECT';
     server = await start(host.pipeline);
   });
@@ -148,38 +167,36 @@ void main() {
   });
 
   setUp(() async {
-    // Reset only our isolated fixture table; absence is allowed here so red
+    // Reset only our isolated fixture tables; absence is allowed here so red
     // tests see the missing endpoint, not failure in setup.
     if ((await db.query(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='android_private_chat_exchanges'",
     )).isNotEmpty) {
       await db.execute('DELETE FROM android_private_chat_exchanges');
     }
+    if ((await db.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='android_private_chat_canonical_links'",
+    )).isNotEmpty) {
+      await db.execute('DELETE FROM android_private_chat_canonical_links');
+    }
+    await db.execute('DELETE FROM owner_reply_attempts');
+    await db.execute('DELETE FROM owner_ai_direct_sources');
+    await db.execute('DELETE FROM message_edits');
+    await db.execute('DELETE FROM messages');
+    await db.execute('DELETE FROM message_heads');
+    // P1b tests may transfer/disable grants; every test starts from a live
+    // consent grant for the two fixture profiles.
+    await db.execute(
+      'UPDATE owner_ai_direct_grants SET enabled=1, revision=revision+1 '
+      'WHERE owner_account_id=? AND ai_profile_id IN (?,?)',
+      [owner.value, _profile, _otherProfile],
+    );
     errorLog.clear();
   });
 
   test(
-    'owner push atomically stores both exact texts; no ordinary-chat writes',
+    'owner push dual-writes the canonical turn in one transaction',
     () async {
-      const sideEffectTables = [
-        'direct_conversations',
-        'owner_ai_direct_grants',
-        'messages',
-        'message_heads',
-        'message_acks',
-        'message_search_tokens',
-        'owner_reply_attempts',
-        'owner_ai_direct_sources',
-        'encrypted_memory',
-        'owner_auto_memory_sources',
-        'usage_ledger',
-      ];
-      Future<List<int>> counts() async => [
-        for (final table in sideEffectTables)
-          (await db.query('SELECT count(*) AS n FROM $table')).single['n']
-              as int,
-      ];
-      final before = await counts();
       final initial = await call('GET');
       expect([initial.code, initial.json], [200, _emptyPage]);
       final posted = await call('POST', body: _append);
@@ -199,7 +216,43 @@ void main() {
         ],
         'hasMore': false,
       });
-      expect(await counts(), before);
+      // P1b: the same transaction also wrote the canonical turn, its published
+      // reply ledger, the consent stamp and the exchange link.
+      final canonical = await db.query('SELECT * FROM messages ORDER BY seq');
+      expect(canonical, hasLength(2));
+      expect(canonical.first['sender_id'], owner.value);
+      expect(canonical.last['sender_id'], ai.value);
+      expect(canonical.first['client_msg_id'], 'exchange_1');
+      expect(canonical.first['kind'], 'text');
+      expect(canonical.last['kind'], 'text');
+      expect(
+        (await db.query('SELECT seq FROM message_heads')).single['seq'],
+        2,
+      );
+      final attempts = await db.query('SELECT * FROM owner_reply_attempts');
+      expect(attempts, hasLength(1));
+      expect(attempts.single['status'], 'completed');
+      expect(attempts.single['reply_id'], canonical.last['message_id']);
+      expect(attempts.single['request_id'], canonical.last['client_msg_id']);
+      final liveRevision =
+          (await db.query(
+                'SELECT revision FROM owner_ai_direct_grants '
+                'WHERE owner_account_id=? AND ai_profile_id=?',
+                [owner.value, _profile],
+              )).single['revision']!
+              as int;
+      expect(attempts.single['grant_revision'], liveRevision);
+      final sources = await db.query('SELECT * FROM owner_ai_direct_sources');
+      expect(sources, hasLength(1));
+      expect(sources.single['source_message_id'], canonical.first['message_id']);
+      expect(sources.single['grant_revision'], liveRevision);
+      final links = await db.query(
+        'SELECT * FROM android_private_chat_canonical_links',
+      );
+      expect(links, hasLength(1));
+      expect(links.single['exchange_id'], 'exchange_1');
+      expect(links.single['user_message_id'], canonical.first['message_id']);
+      expect(links.single['reply_message_id'], canonical.last['message_id']);
       expect(
         (await db.query('SELECT * FROM audit_log')).toString(),
         isNot(contains('Synthetic user text')),
@@ -365,7 +418,16 @@ void main() {
           ],
         );
         expect((await call('GET')).code, 404);
-        expect((await call('GET', bearer: foreignBearer)).json, _emptyPage);
+        // P1b: a new operator has no consent grant for this AI, so the shared
+        // history is not readable (fail-closed) instead of silently empty.
+        final foreignRead = await call('GET', bearer: foreignBearer);
+        expect(
+          [foreignRead.code, foreignRead.json],
+          [
+            403,
+            {'error': 'forbidden'},
+          ],
+        );
         final newOwnerPost = await call(
           'POST',
           bearer: foreignBearer,
@@ -374,16 +436,10 @@ void main() {
         expect(
           [newOwnerPost.code, newOwnerPost.json],
           [
-            200,
-            {'seq': 1},
+            403,
+            {'error': 'forbidden'},
           ],
         );
-        expect((await call('GET', bearer: foreignBearer)).json, {
-          'items': [
-            {'seq': 1, ..._append, 'user': 'new owner text'},
-          ],
-          'hasMore': false,
-        });
         await db.execute('UPDATE account SET disabled = 1 WHERE id = ?', [
           ai.value,
         ]);
@@ -399,6 +455,13 @@ void main() {
         await db.execute(
           'UPDATE ai_operator SET operator_id = ? WHERE ai_id = ?',
           [owner.value, ai.value],
+        );
+        // The transfer trigger revoked the grant; the owner re-authorizes
+        // explicitly, which is what makes the old history readable again.
+        await db.execute(
+          'UPDATE owner_ai_direct_grants SET enabled=1, revision=revision+1 '
+          'WHERE owner_account_id=? AND ai_profile_id=?',
+          [owner.value, _profile],
         );
       }
       expect((await call('GET')).json, {

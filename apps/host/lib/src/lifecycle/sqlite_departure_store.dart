@@ -351,6 +351,25 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       '${_orInList('conversation_id', clearedConversations)}',
       [accountId, accountId, ...clearedConversations],
     );
+    // P1b: Android direct-connect exchanges now share the canonical history,
+    // so departure removes the exchange rows and their canonical links in this
+    // same transaction (the canonical messages go below). Both tables are
+    // absent in reduced migration sets; skip them then instead of failing.
+    for (final table in const [
+      'android_private_chat_canonical_links',
+      'android_private_chat_exchanges',
+    ]) {
+      final present = await tx.query(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        [table],
+      );
+      if (present.isEmpty) continue;
+      await tx.execute(
+        'DELETE FROM $table WHERE owner_id = ? OR ai_profile_id IN '
+        '(SELECT id FROM ai_profile WHERE account_id = ?)',
+        [accountId, accountId],
+      );
+    }
     // memory_source_messages.source_message_id is a NON-cascading FK to
     // messages(message_id): every edge that references a row about to be
     // deleted must go first, or DELETE FROM messages fails with
