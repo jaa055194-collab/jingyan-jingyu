@@ -262,7 +262,7 @@ final class AgentApiClient
     final response = await connection.requestBoundedObject(
       'GET',
       '/api/v1/agent-usage',
-      query: {'days': '$days', if (aiId != null) 'aiId': aiId},
+      query: {'days': '$days', 'aiId': ?aiId},
       maxResponseBytes: _maxJsonBytes,
       expectedStatus: 200,
     );

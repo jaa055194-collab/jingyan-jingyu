@@ -6,6 +6,7 @@ import 'package:client_flutter/features/agent/agent_policy.dart';
 import 'package:client_flutter/features/agent/agent_switch_center_screen.dart';
 import 'package:client_flutter/features/agent/agent_usage.dart';
 import 'package:client_flutter/features/agent/agent_usage_screen.dart';
+import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';

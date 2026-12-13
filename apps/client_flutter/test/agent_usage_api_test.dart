@@ -180,6 +180,19 @@ void main() {
     expect(requests, ['GET /api/v1/agent-usage?days=1']);
   });
 
+  test('cost-only records are not hidden as an empty window', () async {
+    for (final cost in [0, 12]) {
+      body = () => _payload(
+        requests: 0,
+        input: '0',
+        output: '0',
+        costMicros: cost,
+        unsettledCostRows: cost == 0 ? 1 : 0,
+      );
+      expect((await api.readUsage()).isEmpty, isFalse);
+    }
+  });
+
   test('rejects an out-of-range window without contacting the host', () async {
     for (final days in [0, -1, 31, 365]) {
       await expectLater(

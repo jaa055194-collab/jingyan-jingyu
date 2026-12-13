@@ -155,8 +155,15 @@ final class AgentUsageReport {
   /// The host's own evidence flag; it must agree with [totals].
   bool get incomplete => totals.incomplete;
 
-  /// A window with no recorded Agent request at all.
-  bool get isEmpty => totals.requests == 0;
+  /// A window with no recorded Agent row at all.
+  ///
+  /// Cost rows live in their own table, so a window can record settled or
+  /// unsettled cost with zero counted requests. Hiding that as "empty" would
+  /// drop real money records, so emptiness needs every counter at zero.
+  bool get isEmpty =>
+      totals.requests == 0 &&
+      totals.costMicros == 0 &&
+      totals.unsettledCostRows == 0;
 
   /// Parses the host document, rejecting every shape this client cannot prove.
   factory AgentUsageReport.fromJson(
