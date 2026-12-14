@@ -35,6 +35,9 @@ import 'src/config.dart';
 import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
 import 'src/messages/blind_index.dart';
+import 'src/ai/memory/kurolace_assets.dart';
+import 'src/ai/memory/kurolace_runtime.dart';
+import 'src/ai/memory/memory_recall_maintenance_module.dart';
 import 'src/stream/stream_hub.dart';
 import 'src/world/sync.dart';
 import 'src/system/system_module.dart';
@@ -221,6 +224,13 @@ List<HostModule> defaultModules(
     textHmacs: (text) =>
         conversation.blindIndex.tokenHmacs(BlindIndexService.tokensFor(text)),
   ));
+  // 本地 Kurolace 运行时由组合根共享：语义记忆排序与召回语义通道（512 维）
+  // 使用同一份模型；模型缺失时语义通道诚实关闭，绝不改走远程 Provider。
+  final kurolaceRoot = resolveKurolaceAssetRoot();
+  final kurolaceRuntime = KurolaceRuntime(
+    embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
+    rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
+  );
   final agent = composeAgent((
     storage: platform.storage,
     clock: clock,
@@ -240,6 +250,7 @@ List<HostModule> defaultModules(
     workerPath: config.modelWorkerPath,
     mcpAllowlist: agentMcpAllowlist,
     mcpHttp: GuardedHttpTransport().request,
+    kurolaceRuntime: kurolaceRuntime,
   ));
   final companion = composeCompanion((
     storage: platform.storage,
@@ -248,6 +259,7 @@ List<HostModule> defaultModules(
     moments: conversation.moments,
     attachments: conversation.attachments,
     runtime: models.runtime,
+    kurolaceRuntime: kurolaceRuntime,
   ));
   final imageVision = composeImageVision((
     storage: platform.storage,
@@ -339,6 +351,7 @@ List<HostModule> defaultModules(
     // P1 complete-agent control plane. Its policy is default-off; when on,
     // broker owns owner-AI private runs before the legacy observer.
     agent.module,
+    MemoryRecallMaintenanceModule(agent.recallMaintenance),
     voice.voiceModule,
     voice.voiceSessionsModule,
     identity.socialLevelModule,

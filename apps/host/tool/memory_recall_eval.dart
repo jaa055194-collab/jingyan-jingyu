@@ -4,19 +4,40 @@
 // Precision@5 (and hit-rate@5), and the no-evidence refusal rate, together with
 // the reference thresholds from the review. It never claims a threshold passed.
 //
-// Usage: dart run tool/memory_recall_eval.dart [fixturePath]
+// Usage:
+//   dart run tool/memory_recall_eval.dart [fixturePath] [flags]
 //
-// The lexical baseline runs with the local embedder unavailable, so no vector
-// model or network is required. T2/cross-AI/recall isolation is enforced by
-// test/memory_recall_service_test.dart; this script only reports retriever
-// quality over the seeded corpus.
+// Flags (all optional, defaults are the shipped production values):
+//   --embedder=off|kurolace          semantic channels (default off)
+//   --reranker=off|kurolace          local Kurolace rerank over hydrated evidence
+//   --rrf-k=<int>                    RRF k (default 60)
+//   --memory-lexical-min=<double>    default 0.34
+//   --memory-semantic-min=<double>   default 0.68 (calibrated; see design report)
+//   --message-lexical-min=<double>   default 0.5
+//   --message-semantic-min=<double>  default 0.76 (calibrated)
+//   --max-memory-candidates=<int>    default 50
+//   --max-message-candidates=<int>   default 200
+//   --max-fused=<int>                default 24
+//   --max-selected-memories=<int>    default 5
+//   --max-selected-messages=<int>    default 3
+//   --max-evidence-bytes=<int>       default 1024
+//   --rerank-min=<double>            optional blended floor
+//
+// The Kurolace options open the bundled local model only (`JY_KUROLACE_ASSET_DIR`
+// or `assets/kurolace`); no remote provider or network path exists here.
+// T2/cross-AI/recall isolation is enforced by test/memory_recall_service_test.dart;
+// this script only reports retriever quality over the seeded corpus.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:jingyu_host/src/ai/memory/kurolace_assets.dart';
+import 'package:jingyu_host/src/ai/memory/kurolace_runtime.dart';
+import 'package:jingyu_host/src/ai/memory/local_kurolace_embedder.dart';
 import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_indexer.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_log.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
@@ -32,15 +53,86 @@ import 'package:jingyu_host/src/storage/sqlite_database.dart';
 const _owner = 'eval-owner';
 const _ai = 'eval-ai';
 const _profile = 'eval-profile';
-const _modelKey = 'kurolace:local:512:v1-baseline';
+const _lexicalModelKey = 'kurolace:local:512:v1-baseline';
+const _kurolaceModelKey = 'kurolace:embed-small-zh-v1.1:512:v1';
+
+final class _Config {
+  _Config({
+    required this.fixturePath,
+    required this.embedder,
+    required this.reranker,
+    required this.limits,
+  });
+
+  final String fixturePath;
+  final String embedder;
+  final String reranker;
+  final RecallLimits limits;
+
+  Map<String, Object?> toJson() => {
+    'embedder': embedder,
+    'reranker': reranker,
+    'rrfK': limits.rrfK,
+    'memoryLexicalMin': limits.memoryLexicalMin,
+    'memorySemanticMin': limits.memorySemanticMin,
+    'messageLexicalMin': limits.messageLexicalMin,
+    'messageSemanticMin': limits.messageSemanticMin,
+    'maxMemoryCandidates': limits.maxMemoryCandidates,
+    'maxMessageCandidates': limits.maxMessageCandidates,
+    'maxFused': limits.maxFused,
+    'maxSelectedMemories': limits.maxSelectedMemories,
+    'maxSelectedMessages': limits.maxSelectedMessages,
+    'maxEvidenceBytes': limits.maxEvidenceBytes,
+    'rerankMinBlended': limits.rerankMinBlended,
+  };
+}
+
+_Config _parse(List<String> args) {
+  final positional = <String>[];
+  final flags = <String, String>{};
+  for (final arg in args) {
+    if (arg.startsWith('--')) {
+      final split = arg.substring(2).split('=');
+      if (split.length == 2) flags[split[0]] = split[1];
+    } else {
+      positional.add(arg);
+    }
+  }
+  int intFlag(String name, int fallback) =>
+      int.tryParse(flags[name] ?? '') ?? fallback;
+  double doubleFlag(String name, double fallback) =>
+      double.tryParse(flags[name] ?? '') ?? fallback;
+  final rerankMin = flags.containsKey('rerank-min')
+      ? double.tryParse(flags['rerank-min']!)
+      : null;
+  return _Config(
+    fixturePath: positional.isNotEmpty
+        ? positional.first
+        : 'test/fixtures/memory_recall/zh_golden_v1.json',
+    embedder: flags['embedder'] ?? 'off',
+    reranker: flags['reranker'] ?? 'off',
+    limits: RecallLimits(
+      maxMemoryCandidates: intFlag('max-memory-candidates', 50),
+      maxMessageCandidates: intFlag('max-message-candidates', 200),
+      maxFused: intFlag('max-fused', 24),
+      maxSelectedMemories: intFlag('max-selected-memories', 5),
+      maxSelectedMessages: intFlag('max-selected-messages', 3),
+      maxEvidenceBytes: intFlag('max-evidence-bytes', 1024),
+      rrfK: intFlag('rrf-k', 60),
+      memoryLexicalMin: doubleFlag('memory-lexical-min', 0.34),
+      memorySemanticMin: doubleFlag('memory-semantic-min', 0.68),
+      messageLexicalMin: doubleFlag('message-lexical-min', 0.5),
+      messageSemanticMin: doubleFlag('message-semantic-min', 0.76),
+      rerankMinBlended: rerankMin,
+    ),
+  );
+}
 
 Future<void> main(List<String> args) async {
-  final fixturePath = args.isNotEmpty
-      ? args.first
-      : 'test/fixtures/memory_recall/zh_golden_v1.json';
-  final fixtureFile = File(fixturePath);
+  final config = _parse(args);
+  final fixtureFile = File(config.fixturePath);
   if (!fixtureFile.existsSync()) {
-    stderr.writeln('fixture not found: $fixturePath');
+    stderr.writeln('fixture not found: ${config.fixturePath}');
     exitCode = 2;
     return;
   }
@@ -51,6 +143,29 @@ Future<void> main(List<String> args) async {
   final runId =
       '${DateTime.now().toUtc().toIso8601String()}-'
       '${sha256.convert(fixtureBytes).toString().substring(0, 12)}';
+
+  KurolaceRuntime? runtime;
+  if (config.embedder == 'kurolace' || config.reranker == 'kurolace') {
+    final root = resolveKurolaceAssetRoot();
+    runtime = KurolaceRuntime(
+      embedModelDir: '$root/kurolace-embed-small-zh-v1.1',
+      rerankerModelDir: '$root/kurolace-reranker-tiny-zh-v1',
+    );
+  }
+  final embedder = config.embedder == 'kurolace'
+      ? (localKurolaceEmbedderFor(runtime) ?? (_) async => null)
+      : (String _) async => null;
+  final rt = runtime;
+  final reranker = config.reranker == 'kurolace' && rt != null
+      ? (String query, List<String> texts) async {
+          if (texts.isEmpty) return null;
+          try {
+            return rt.rerankScores(query, texts);
+          } on Object {
+            return null;
+          }
+        }
+      : null;
 
   final directory = await Directory.systemTemp.createTemp('memory-recall-eval-');
   final database = await SqliteDatabase.open(
@@ -71,7 +186,9 @@ Future<void> main(List<String> args) async {
     final embeddings = MemoryEmbeddingStore(
       database: database,
       cipher: cipher,
-      modelKey: _modelKey,
+      modelKey: config.embedder == 'kurolace'
+          ? _kurolaceModelKey
+          : _lexicalModelKey,
       clock: clock,
     );
     final consent = OwnerAiDirectConsent(database: database, clock: clock);
@@ -90,8 +207,11 @@ Future<void> main(List<String> args) async {
       'SELECT revision FROM owner_ai_direct_grants WHERE owner_account_id=?',
       [_owner],
     )).single['revision']! as int;
+    final scopeKey = 'private:$_profile:$_owner';
 
     final expectedByCase = <String, Set<String>>{};
+    final memoryIds = <String>[];
+    final messageIds = <String>[];
     var sequence = 0;
     for (final item in cases.where((item) => item['kind'] == 'positive')) {
       final caseId = item['id']! as String;
@@ -114,12 +234,14 @@ Future<void> main(List<String> args) async {
           return;
         }
         final message = appended.value.message;
+        messageIds.add(message.messageId);
         await blind.indexMessage(
           messageId: message.messageId,
           conversationId: conversationId,
           body: message.body,
         );
         final memoryId = 'mem-$caseId-$i';
+        memoryIds.add(memoryId);
         await database.execute(
           '''INSERT INTO encrypted_memory
              (id, owning_operator_id, ai_profile_id, source_account_id,
@@ -130,12 +252,10 @@ Future<void> main(List<String> args) async {
             _owner,
             _profile,
             _owner,
-            'private:$_profile:$_owner',
+            scopeKey,
             cipher.encrypt(
               memory['text']! as String,
-              aad: jsonEncode(
-                [_owner, _profile, 'private:$_profile:$_owner', memoryId],
-              ),
+              aad: jsonEncode([_owner, _profile, scopeKey, memoryId]),
             ),
             clock.now().toUtc().toIso8601String(),
           ],
@@ -147,6 +267,38 @@ Future<void> main(List<String> args) async {
         expected.add(memoryId);
       }
       expectedByCase[caseId] = expected;
+    }
+
+    var indexedMemories = 0;
+    var indexedMessages = 0;
+    if (config.embedder == 'kurolace') {
+      final indexer = MemoryRecallIndexer(
+        database: database,
+        cipher: cipher,
+        embeddings: embeddings,
+        embedder: embedder,
+      );
+      for (final memoryId in memoryIds) {
+        final result = await indexer.indexMemory(
+          owner: _owner,
+          aiProfileId: _profile,
+          scopeKey: scopeKey,
+          memoryId: memoryId,
+        );
+        if (result.isOk && result.value) indexedMemories++;
+      }
+      for (final messageId in messageIds) {
+        final result = await indexer.indexMessage(
+          owner: _owner,
+          aiProfileId: _profile,
+          aiAccountId: _ai,
+          conversationId: conversationId,
+          grantRevision: revision,
+          scopeKey: scopeKey,
+          messageId: messageId,
+        );
+        if (result.isOk && result.value) indexedMessages++;
+      }
     }
 
     final service = MemoryRecallService(
@@ -169,8 +321,9 @@ Future<void> main(List<String> args) async {
         return RecallGrantCheck.allowed;
       },
       embeddings: embeddings,
-      // Lexical-only baseline: no local model, no network.
-      embedder: (_) async => null,
+      embedder: embedder,
+      reranker: reranker,
+      rerankerModelKey: reranker == null ? null : 'kurolace:reranker-tiny-zh-v1',
       authorizer: allowRecallPurpose,
       log: MemoryRecallLog(database: database, clock: clock),
     );
@@ -196,6 +349,7 @@ Future<void> main(List<String> args) async {
           currentText: query,
           requestId: 'eval-$caseId',
           now: clock.now(),
+          limits: config.limits,
         ),
       );
       final top10 = outcome.items.take(10).map((item) => item.id).toList();
@@ -228,9 +382,14 @@ Future<void> main(List<String> args) async {
     );
     final report = <String, Object?>{
       'runId': runId,
-      'fixture': fixturePath,
+      'fixture': config.fixturePath,
       'fixtureHash': sha256.convert(fixtureBytes).toString(),
-      'configuration': 'lexical-only (embedder unavailable), no network',
+      'configuration': {
+        ...config.toJson(),
+        'semanticIndexedMemories': indexedMemories,
+        'semanticIndexedMessages': indexedMessages,
+        'network': 'none',
+      },
       'cases': cases.length,
       'positiveCases': positiveCount,
       'negativeCases': negativeCount,
@@ -259,13 +418,14 @@ Future<void> main(List<String> args) async {
         'Teams are sparse (one expected memory per case), so Precision@5 is reported '
             'as a strict micro value plus hit-rate@5; no dense-set Precision@5 is claimed.',
         'T2/cross-AI/recall isolation is covered by memory_recall_service_test.dart, '
-            'not by this lexical-quality report.',
+            'not by this quality report.',
       ],
     };
     stdout.writeln(const JsonEncoder.withIndent('  ').convert(report));
   } finally {
     await database.close();
     cipher.dispose();
+    runtime?.dispose();
     await directory.delete(recursive: true);
   }
 }

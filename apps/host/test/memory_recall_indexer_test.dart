@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/ai/memory/kurolace_runtime.dart';
+import 'package:jingyu_host/src/ai/memory/local_kurolace_embedder.dart';
 import 'package:jingyu_host/src/ai/memory/memory_embedding_store.dart';
 import 'package:jingyu_host/src/ai/memory/memory_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_indexer.dart';
+import 'package:jingyu_host/src/ai/memory/memory_recall_maintenance.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_ports.dart';
 import 'package:jingyu_host/src/ai/memory/memory_recall_service.dart';
@@ -287,6 +290,143 @@ void main() {
     expect(rest, 2);
     expect(await db.query('SELECT * FROM memory_embeddings'), hasLength(4));
     expect(await indexer.maintain(maxJobs: 8), 0);
+  });
+
+  test('maintainMessages fills recent canonical messages and is bounded',
+      () async {
+    final first = await appendOwnerText('我养了一只猫');
+    final second = await appendOwnerText('我昨天去了海边');
+    final indexed = await indexer.maintainMessages(maxJobs: 1);
+    expect(indexed, 1);
+    expect(await db.query('SELECT * FROM memory_embeddings'), hasLength(1));
+    final rest = await indexer.maintainMessages(maxJobs: 8);
+    expect(rest, 1);
+    expect(
+      await db.query(
+        "SELECT source_id FROM memory_embeddings WHERE source_kind='message'",
+      ),
+      hasLength(2),
+    );
+    expect(await indexer.maintainMessages(maxJobs: 8), 0);
+    // Recall/edited sources never get a vector back.
+    await messages.recall(
+      conversationId: conversation!,
+      messageId: first.messageId,
+      senderId: _owner,
+    );
+    expect(await indexer.maintainMessages(maxJobs: 8), 0);
+    expect(
+      await db.query(
+        "SELECT source_id FROM memory_embeddings WHERE source_kind='message'",
+      ),
+      hasLength(1),
+      reason: 'recalled message trigger purges and maintenance skips it',
+    );
+    final secondVector = await db.query(
+      "SELECT source_id FROM memory_embeddings WHERE source_kind='message' "
+      'AND source_id=?',
+      [second.messageId],
+    );
+    expect(secondVector, hasLength(1));
+  });
+
+  test('maintainAll covers memories and messages in one bounded tick', () async {
+    await appendOwnerText('我养了一只猫');
+    await seedMemory('mem-1', '主人喜欢桂花');
+    expect(await indexer.maintainAll(maxJobs: 4), 2);
+    expect(await db.query('SELECT * FROM memory_embeddings'), hasLength(2));
+    expect(await indexer.maintainAll(maxJobs: 4), 0);
+  });
+
+  test('an unavailable local Kurolace model degrades to null, never throws',
+      () async {
+    final runtime = KurolaceRuntime(
+      embedModelDir: '${directory.path}/missing-embed',
+      rerankerModelDir: '${directory.path}/missing-reranker',
+    );
+    final embedder = localKurolaceEmbedder(runtime);
+    expect(await embedder('我养了一只猫'), isNull);
+    expect(localKurolaceEmbedderFor(null), isNull);
+    runtime.dispose();
+  });
+
+  test('maintenance never throws into the host when the embedder fails',
+      () async {
+    final failing = MemoryRecallIndexer(
+      database: db,
+      cipher: cipher,
+      embeddings: embeddings,
+      embedder: (_) async => throw StateError('model crashed'),
+    );
+    await appendOwnerText('我养了一只猫');
+    final maintenance = MemoryRecallMaintenance(indexer: failing, maxJobs: 4);
+    expect(await maintenance.runSafely(), 0);
+    maintenance.stop();
+    expect(await maintenance.runOnce(), 0);
+  });
+
+  test('local Kurolace embedder returns a 512-dim vector when assets exist',
+      () async {
+    final root = Platform.environment['JY_KUROLACE_ASSET_DIR'];
+    if (root == null || root.trim().isEmpty) {
+      return; // opt-in: local model assets are a deployer concern
+    }
+    final runtime = KurolaceRuntime(
+      embedModelDir: '$root/kurolace-embed-small-zh-v1.1',
+      rerankerModelDir: '$root/kurolace-reranker-tiny-zh-v1',
+    );
+    final vector = await localKurolaceEmbedder(runtime)('我养了一只猫');
+    expect(vector, isNotNull);
+    expect(vector, hasLength(KurolaceRuntime.embeddingDimension));
+    expect(vector!.every((value) => value.isFinite), isTrue);
+    runtime.dispose();
+  });
+  test('semantic channels stay empty when the local embedder is unavailable',
+      () async {
+    final message = await appendOwnerText('我养了一只猫');
+    await blind.indexMessage(
+      messageId: message.messageId,
+      conversationId: conversation!,
+      body: message.body,
+    );
+    await seedMemory('mem-null', '主人喜欢桂花');
+    final service = MemoryRecallService(
+      database: db,
+      cipher: cipher,
+      tokenizer: BlindIndexService.tokensFor,
+      tokenHasher: blind.tokenHmacs,
+      grantVerifier: (tx, request) async => RecallGrantCheck.allowed,
+      embeddings: embeddings,
+      embedder: (_) async => null,
+      authorizer: allowRecallPurpose,
+    );
+    final grant = (await db.query(
+      'SELECT revision FROM owner_ai_direct_grants WHERE owner_account_id=?',
+      [_owner],
+    )).single['revision']! as int;
+    final outcome = await service.recall(
+      RecallRequest(
+        ownerAccountId: _owner,
+        aiProfileId: _profile,
+        aiAccountId: _ai,
+        conversationId: conversation!,
+        grantRevision: grant,
+        purpose: RecallPurpose.chat,
+        currentText: '我养了一只猫',
+        requestId: 'req-null',
+        now: clock.now(),
+      ),
+    );
+    expect(outcome.channelCounts['memorySemantic'], 0);
+    expect(outcome.channelCounts['messageSemantic'], 0);
+    expect(
+      outcome.items.any(
+        (item) =>
+            item.channels.contains('memorySemantic') ||
+            item.channels.contains('messageSemantic'),
+      ),
+      isFalse,
+    );
   });
 
   test('purgeScope removes every vector in the scope only', () async {

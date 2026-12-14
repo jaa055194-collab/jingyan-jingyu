@@ -195,6 +195,53 @@ ORDER BY m.created_at DESC, m.id LIMIT ?''',
     return indexed;
   }
 
+  /// Re-fills up to [maxJobs] recent canonical owner messages that have no
+  /// vector for the current model. Bounded and read-only on privacy: it only
+  /// writes vectors and skips recalled/edited/T2/opted-out sources.
+  Future<int> maintainMessages({int maxJobs = 8}) async {
+    if (maxJobs < 1 || maxJobs > 64) {
+      throw ArgumentError.value(maxJobs, 'maxJobs', 'must be 1..64');
+    }
+    final rows = await _database.query(
+      '''
+SELECT m.message_id, s.owner_account_id, s.ai_profile_id, s.ai_account_id,
+       s.conversation_id, s.grant_revision
+FROM messages m
+JOIN owner_ai_direct_sources s ON s.source_message_id=m.message_id
+LEFT JOIN memory_embeddings e
+  ON e.owner_id=s.owner_account_id AND e.ai_profile_id=s.ai_profile_id
+ AND e.scope_key='private:' || s.ai_profile_id || ':' || s.owner_account_id
+ AND e.source_kind='message' AND e.source_id=m.message_id
+ AND e.embedding_model_key=?
+WHERE m.kind='text' AND m.recalled_at IS NULL
+ AND e.source_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM message_edits ed WHERE ed.message_id=m.message_id)
+ AND NOT EXISTS(SELECT 1 FROM social_conversations g WHERE g.id=m.conversation_id)
+ORDER BY m.sent_at DESC, m.message_id LIMIT ?''',
+      [_embeddings.modelKey, maxJobs],
+    );
+    var indexed = 0;
+    for (final row in rows) {
+      final owner = row['owner_account_id']! as String;
+      final aiProfileId = row['ai_profile_id']! as String;
+      final result = await indexMessage(
+        owner: owner,
+        aiProfileId: aiProfileId,
+        aiAccountId: row['ai_account_id']! as String,
+        conversationId: row['conversation_id']! as String,
+        grantRevision: row['grant_revision']! as int,
+        scopeKey: 'private:$aiProfileId:$owner',
+        messageId: row['message_id']! as String,
+      );
+      if (result.isOk && result.value) indexed++;
+    }
+    return indexed;
+  }
+
+  /// One bounded maintenance tick: memories first, then recent messages.
+  Future<int> maintainAll({int maxJobs = 8}) async =>
+      await maintain(maxJobs: maxJobs) + await maintainMessages(maxJobs: maxJobs);
+
   Future<void> purgeScope({
     required String owner,
     required String aiProfileId,
