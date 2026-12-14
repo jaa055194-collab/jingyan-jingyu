@@ -7,6 +7,8 @@ import '../ai/companion/diary.dart';
 import '../ai/companion/image_approval.dart';
 import '../ai/companion/owner_about_me_context.dart';
 import '../ai/companion/owner_about_me_context_module.dart';
+import '../ai/companion/owner_diary_material_settings.dart';
+import '../ai/companion/owner_diary_material_settings_module.dart';
 import '../ai/companion/proposal_inbox.dart';
 import '../ai/history/owner_history_backfill.dart';
 import '../ai/history/owner_history_backfill_module.dart';
@@ -92,6 +94,8 @@ typedef CompanionComposition = ({
   OwnerMemeLibraryModule ownerMemeLibraryModule,
   OwnerHistoryContextModule ownerHistoryContextModule,
   OwnerRecallAuthorizationModule ownerRecallAuthorizationModule,
+  OwnerDiaryMaterialSettings diaryMaterial,
+  OwnerDiaryMaterialSettingsModule ownerDiaryMaterialModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -212,6 +216,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     clock: clock,
   );
+  final diaryMaterial = OwnerDiaryMaterialSettings(
+    database: storage.database,
+    clock: clock,
+  );
   final diaryService = DiaryService(
     database: storage.database,
     cipher: storage.cipher,
@@ -223,7 +231,21 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
             runtime: inputs.runtime!,
             database: storage.database,
             clock: clock,
+            cipher: storage.cipher,
+            materialSettings: diaryMaterial,
           ),
+    materialScope: ({required ownerAccountId, required aiAccountId}) async {
+      final rows = await storage.database.query(
+        'SELECT id FROM ai_profile WHERE account_id = ?',
+        [aiAccountId],
+      );
+      if (rows.length != 1) return (itinerary: false, chat: false);
+      final switches = await diaryMaterial.switchesFor(
+        owner: ownerAccountId,
+        aiProfileId: rows.single['id'] as String,
+      );
+      return (itinerary: switches.readItinerary, chat: switches.readChat);
+    },
   );
   final commitmentService = CommitmentService(
     database: storage.database,
@@ -362,6 +384,11 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerRecallAuthorizationModule: OwnerRecallAuthorizationModule(
       ownerRecallAuthorization,
+      inputs.auth.authenticate,
+    ),
+    diaryMaterial: diaryMaterial,
+    ownerDiaryMaterialModule: OwnerDiaryMaterialSettingsModule(
+      diaryMaterial,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(

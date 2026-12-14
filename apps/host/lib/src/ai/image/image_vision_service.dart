@@ -73,7 +73,7 @@ final class ImageVisionService {
     required String owner,
     required String aiId,
   }) => _database.transaction((tx) async {
-    final resolved = await _resolve(tx, owner, aiId);
+    final resolved = await _resolve(tx.query, owner, aiId);
     if (resolved == null) return err(FailureCode.notFound, 'AI not found');
     final row = await _grant(tx, owner, resolved.profile, resolved.conversation);
     return Ok(_render(resolved.conversation, row));
@@ -87,9 +87,7 @@ final class ImageVisionService {
     required bool allowRemote,
     String? remoteRecipient,
     required bool acknowledgeDisclosure,
-  }) => _database.transaction((tx) async {
-    final resolved = await _resolve(tx, owner, aiId);
-    if (resolved == null) return err(FailureCode.notFound, 'AI not found');
+  }) async {
     if (expectedRevision < 0) {
       return err(FailureCode.invalidArgument, 'Invalid image vision grant');
     }
@@ -99,57 +97,77 @@ final class ImageVisionService {
     if (allowRemote && (remoteRecipient == null || remoteRecipient.isEmpty)) {
       return err(FailureCode.invalidArgument, 'Remote recipient required');
     }
-    final row = await _grant(tx, owner, resolved.profile, resolved.conversation);
-    final current = (row?['revision'] as int?) ?? 0;
-    if (current != expectedRevision) {
-      return err(FailureCode.conflict, 'Image vision grant changed');
+    // The recipient resolver reads the outer database, which refuses calls made
+    // inside a transaction, so snapshot it before opening the write transaction.
+    // The CAS below still rejects a grant that changed in between.
+    final snapshot = enabled
+        ? await _snapshotRecipient(owner: owner, aiId: aiId)
+        : null;
+    if (enabled && snapshot == null) {
+      return err(FailureCode.notFound, 'AI not found');
     }
-    final now = _clock.now().millisecondsSinceEpoch;
-    if (!enabled) {
-      // 先推进失效代际，再清派生。
-      await tx.execute(
-        'UPDATE owner_ai_image_grants SET enabled=0, revision=revision+1, '
-        'allow_remote=0, remote_recipient=NULL, vision_epoch=0, chat_epoch=0, '
-        'updated_at=? WHERE owner_id=? AND ai_profile_id=? AND conversation_id=?',
-        [now, owner, resolved.profile, resolved.conversation],
-      );
-      await tx.execute(
-        'DELETE FROM owner_ai_image_sources WHERE owner_id=? AND '
-        'ai_profile_id=? AND conversation_id=?',
-        [owner, resolved.profile, resolved.conversation],
-      );
-    } else {
-      final snapshot = await _recipient(
-        ownerId: owner,
-        aiProfileId: resolved.profile,
-      );
-      await tx.execute(
-        'INSERT INTO owner_ai_image_grants(owner_id,ai_profile_id,'
-        'conversation_id,revision,enabled,allow_remote,remote_recipient,'
-        'vision_epoch,chat_epoch,created_at,updated_at) '
-        'VALUES(?,?,?,?,1,?,?,?,?,?,?) '
-        'ON CONFLICT(owner_id,ai_profile_id,conversation_id) DO UPDATE SET '
-        'revision=excluded.revision, enabled=1, allow_remote=excluded.allow_remote,'
-        'remote_recipient=excluded.remote_recipient,'
-        'vision_epoch=excluded.vision_epoch, chat_epoch=excluded.chat_epoch,'
-        'updated_at=excluded.updated_at',
-        [
-          owner,
-          resolved.profile,
-          resolved.conversation,
-          current + 1,
-          allowRemote ? 1 : 0,
-          allowRemote ? remoteRecipient : null,
-          snapshot.visionEpoch,
-          snapshot.chatEpoch,
-          now,
-          now,
-        ],
-      );
-    }
-    final updated = await _grant(tx, owner, resolved.profile, resolved.conversation);
-    return Ok(_render(resolved.conversation, updated));
-  });
+    return _database.transaction((tx) async {
+      final resolved = await _resolve(tx.query, owner, aiId);
+      if (resolved == null) return err(FailureCode.notFound, 'AI not found');
+      final row = await _grant(tx, owner, resolved.profile, resolved.conversation);
+      final current = (row?['revision'] as int?) ?? 0;
+      if (current != expectedRevision) {
+        return err(FailureCode.conflict, 'Image vision grant changed');
+      }
+      final now = _clock.now().millisecondsSinceEpoch;
+      if (!enabled) {
+        // 先推进失效代际，再清派生。
+        await tx.execute(
+          'UPDATE owner_ai_image_grants SET enabled=0, revision=revision+1, '
+          'allow_remote=0, remote_recipient=NULL, vision_epoch=0, chat_epoch=0, '
+          'updated_at=? WHERE owner_id=? AND ai_profile_id=? AND conversation_id=?',
+          [now, owner, resolved.profile, resolved.conversation],
+        );
+        await tx.execute(
+          'DELETE FROM owner_ai_image_sources WHERE owner_id=? AND '
+          'ai_profile_id=? AND conversation_id=?',
+          [owner, resolved.profile, resolved.conversation],
+        );
+      } else {
+        await tx.execute(
+          'INSERT INTO owner_ai_image_grants(owner_id,ai_profile_id,'
+          'conversation_id,revision,enabled,allow_remote,remote_recipient,'
+          'vision_epoch,chat_epoch,created_at,updated_at) '
+          'VALUES(?,?,?,?,1,?,?,?,?,?,?) '
+          'ON CONFLICT(owner_id,ai_profile_id,conversation_id) DO UPDATE SET '
+          'revision=excluded.revision, enabled=1, allow_remote=excluded.allow_remote,'
+          'remote_recipient=excluded.remote_recipient,'
+          'vision_epoch=excluded.vision_epoch, chat_epoch=excluded.chat_epoch,'
+          'updated_at=excluded.updated_at',
+          [
+            owner,
+            resolved.profile,
+            resolved.conversation,
+            current + 1,
+            allowRemote ? 1 : 0,
+            allowRemote ? remoteRecipient : null,
+            snapshot!.visionEpoch,
+            snapshot.chatEpoch,
+            now,
+            now,
+          ],
+        );
+      }
+      final updated = await _grant(tx, owner, resolved.profile, resolved.conversation);
+      return Ok(_render(resolved.conversation, updated));
+    });
+  }
+
+  /// Reads the recipient snapshot outside any transaction. Returns null when the
+  /// AI or its direct grant cannot be resolved.
+  Future<ImageRecipient?> _snapshotRecipient({
+    required String owner,
+    required String aiId,
+  }) async {
+    final resolved = await _resolve(_database.query, owner, aiId);
+    if (resolved == null) return null;
+    return _recipient(ownerId: owner, aiProfileId: resolved.profile);
+  }
 
   Future<Result<Map<String, Object?>>> revoke({
     required String owner,
@@ -428,24 +446,24 @@ final class ImageVisionService {
   });
 
   Future<({String profile, String conversation})?> _resolve(
-    Tx tx,
+    Future<List<Map<String, Object?>>> Function(String, [List<Object?>]) query,
     String owner,
     String aiId,
   ) async {
     if (!_id.hasMatch(owner) || !_id.hasMatch(aiId)) return null;
-    final profiles = await tx.query(
+    final profiles = await query(
       'SELECT id FROM ai_profile WHERE id=? OR account_id=?',
       [aiId, aiId],
     );
     if (profiles.length != 1) return null;
     final profile = profiles.single['id']! as String;
-    final operator = await tx.query(
+    final operator = await query(
       'SELECT 1 FROM ai_operator o JOIN ai_profile p ON p.account_id=o.ai_id '
       'WHERE p.id=? AND o.operator_id=?',
       [profile, owner],
     );
     if (operator.isEmpty) return null;
-    final grants = await tx.query(
+    final grants = await query(
       'SELECT conversation_id FROM owner_ai_direct_grants '
       'WHERE owner_account_id=? AND ai_profile_id=?',
       [owner, profile],

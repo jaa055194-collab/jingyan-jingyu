@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/status_panel.dart';
 import '../../net/companion_api.dart';
 import '../../net/host_connection.dart';
+import '../../net/owner_diary_material_api.dart';
 import '../../ui/ui.dart';
 import '../moments/generated_image_view.dart';
 import 'companion_common.dart';
+import 'diary_material_section.dart';
 
 /// FR-52「AI 日记」页面。
 ///
@@ -281,6 +283,13 @@ class _DiaryScreenState extends State<DiaryScreen> {
             '日记是她自己的感受，默认只对她自己可见；正文需要她在提议收件箱里同意后才能看到。'
             '当天没有对话也没有生活事件时会跳过并记录原因，开机最多补 1 天。',
           ),
+          if (!_fromCache && widget.api != null && widget.aiAccountId != null)
+            DiaryMaterialSection(
+              api: OwnerDiaryMaterialApi(widget.api!.connection),
+              aiAccountId: widget.aiAccountId!,
+              isCurrent: () => _sessionMatches,
+              canContactHost: () => !_fromCache,
+            ),
           if (_notice != null)
             Padding(
               padding: const EdgeInsets.only(bottom: JySpace.sm),

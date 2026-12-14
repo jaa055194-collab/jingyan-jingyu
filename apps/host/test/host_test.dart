@@ -270,6 +270,7 @@ void main() {
         'owner_meme_library',
         'owner_history_context',
         'owner_recall_authorization',
+        'owner_diary_material',
         'owner_image_vision',
         'companion',
         'sticky_notes',

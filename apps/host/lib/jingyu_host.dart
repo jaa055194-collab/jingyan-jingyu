@@ -377,6 +377,7 @@ List<HostModule> defaultModules(
     companion.ownerMemeLibraryModule,
     companion.ownerHistoryContextModule,
     companion.ownerRecallAuthorizationModule,
+    companion.ownerDiaryMaterialModule,
     imageVision.module,
     companion.companionModule,
     companion.stickyNoteModule,
