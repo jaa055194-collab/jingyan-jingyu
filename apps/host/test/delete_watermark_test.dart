@@ -331,6 +331,49 @@ void main() {
     );
   });
 
+  test('another owner importing an old package cannot resurrect it', () async {
+    final cipher = AesGcmColumnCipher(List.filled(32, 21));
+    // A（离场账号）把自己发出的消息墓碑在 A 名下。
+    await store.recordDeletion(
+      ownerId: _owner,
+      scopeKey: 'wm-cross',
+      kind: DeleteWatermarkKind.message,
+      itemId: 'cross-a',
+      sequence: 1,
+    );
+    final sink = SqliteImportSink(database: db, cipher: cipher);
+    await sink.begin();
+    // B 导入同一份旧包：导出保留原 senderId，墓碑必须在跨 owner 时同样生效。
+    await sink.putConversation(_other, 'wm-cross', [
+      ExportMessage(
+        messageId: 'cross-a',
+        seq: 1,
+        senderId: _owner,
+        kind: 'text',
+        body: {'text': 'A 的旧消息'},
+        sentAt: DateTime.utc(2026, 12, 14),
+      ),
+      ExportMessage(
+        messageId: 'cross-b',
+        seq: 2,
+        senderId: _other,
+        kind: 'text',
+        body: {'text': 'B 的消息'},
+        sentAt: DateTime.utc(2026, 12, 14),
+      ),
+    ]);
+    await sink.commit();
+    final rows = await db.query(
+      "SELECT message_id FROM messages WHERE conversation_id='wm-cross' "
+      'ORDER BY message_id',
+    );
+    expect(
+      rows.map((row) => row['message_id']),
+      ['cross-b'],
+      reason: 'A 离场删除的消息不得被 B 导入旧包复活',
+    );
+  });
+
   test('history loader never returns a tombstoned message', () async {
     final cipher = AesGcmColumnCipher(List.filled(32, 21));
     await db.execute(
