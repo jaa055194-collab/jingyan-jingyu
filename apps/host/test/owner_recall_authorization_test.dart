@@ -7,6 +7,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/memory/owner_recall_authorization.dart';
 import 'package:jingyu_host/src/ai/memory/owner_recall_authorization_migration.dart';
+import 'package:jingyu_host/src/ai/memory/owner_recall_preset_migration.dart';
 import 'package:jingyu_host/src/ai/memory/owner_recall_authorization_module.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/binding_migrations.dart';
@@ -151,6 +152,34 @@ void main() {
       expect(await f.db.query('SELECT * FROM $table'), isEmpty);
     }
   });
+
+  test('a pre-638 schema reads as safe and rejects writes clearly', () async {
+    final legacy = await _Fixture.create(withPreset: false);
+    addTearDown(legacy.db.close);
+
+    final read = await legacy.service.settings(owner: _owner, aiId: _profile);
+    expect(read.isOk, isTrue, reason: read.failureOrNull?.message);
+    expect(read.value['preset'], 'safe');
+    expect(read.value['defaults'], true);
+    expect(read.value['enabled'], false);
+    expect(
+      await legacy.db.query('SELECT * FROM owner_recall_authorization'),
+      isEmpty,
+      reason: 'reading must never write a row',
+    );
+
+    final written = await legacy.service.settings(
+      owner: _owner,
+      aiId: _profile,
+      write: (
+        expectedRevision: 0,
+        enabled: true,
+        preset: RecallPreset.balanced,
+      ),
+    );
+    expect(written.isErr, isTrue);
+    expect(written.failureOrNull!.code, FailureCode.unavailable);
+  });
 }
 
 final class _Fixture {
@@ -163,7 +192,7 @@ final class _Fixture {
   late String conversationId;
   late int grantRevision;
 
-  static Future<_Fixture> create() async {
+  static Future<_Fixture> create({bool withPreset = true}) async {
     final db = await SqliteDatabase.open(
       ':memory:',
       migrations: [
@@ -177,6 +206,7 @@ final class _Fixture {
         privateConversationMigration,
         ownerAiDirectMigration,
         ownerRecallAuthorizationMigration,
+        if (withPreset) ownerRecallPresetMigration,
       ],
     );
     final clock = FakeClock(DateTime.utc(2026, 12, 14));

@@ -61,13 +61,23 @@ final class OwnerRecallAuthorization {
     }
     final next = revision + 1;
     final now = _clock.now().toUtc().toIso8601String();
-    await tx.execute(
-      '''
+    try {
+      await tx.execute(
+        '''
 INSERT INTO owner_recall_authorization(owner_id,ai_profile_id,enabled,revision,updated_at,preset)
 VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
 enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_at,preset=excluded.preset''',
-      [owner, profile, write.enabled ? 1 : 0, next, now, write.preset.name],
-    );
+        [owner, profile, write.enabled ? 1 : 0, next, now, write.preset.name],
+      );
+    } catch (_) {
+      // A database that has not run migration 638 has no preset column. The
+      // owner must get a clear, actionable error instead of a server crash,
+      // and the tier must never be silently dropped.
+      return err(
+        FailureCode.unavailable,
+        'Recall authorization schema is out of date; run pending migrations',
+      );
+    }
     await tx.execute(
       'INSERT INTO audit_log(at,actor_id,action,target_kind,target_id,meta) VALUES(?,?,?,?,?,?)',
       [
@@ -123,11 +133,21 @@ enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_
     'updatedAt': row?['updated_at'] as String?,
   };
 
-  Future<Map<String, Object?>?> _row(Tx tx, String owner, String profile) async =>
-      (await tx.query(
+  Future<Map<String, Object?>?> _row(Tx tx, String owner, String profile) async {
+    try {
+      return (await tx.query(
         'SELECT enabled,revision,updated_at,preset FROM owner_recall_authorization WHERE owner_id=? AND ai_profile_id=?',
         [owner, profile],
       )).singleOrNull;
+    } catch (_) {
+      // Pre-638 schema: the preset column does not exist yet, so the tier is
+      // the product default. Reading still never writes a row.
+      return (await tx.query(
+        'SELECT enabled,revision,updated_at FROM owner_recall_authorization WHERE owner_id=? AND ai_profile_id=?',
+        [owner, profile],
+      )).singleOrNull;
+    }
+  }
 
   /// Resolves an AI profile id or AI account id to exactly one owned, enabled
   /// profile of the current human operator. Zero or ambiguous matches fail
