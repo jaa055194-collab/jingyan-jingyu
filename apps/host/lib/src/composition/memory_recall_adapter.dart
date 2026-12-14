@@ -15,17 +15,15 @@ import '../brain/memory_recall_port.dart';
 ///
 /// | tier        | memorySemanticMin | messageSemanticMin | marginMin | Recall@10 | hit@5 | negative refusal |
 /// |-------------|-------------------|--------------------|-----------|-----------|-------|------------------|
-/// | safe        | 0.68 (unchanged)  | 0.76 (unchanged)   | 0         | 0.90      | 0.633 | 0.90             |
-/// | balanced    | 0.65              | 0.73               | 0.10      | 0.90      | 0.683 | 0.871            |
-/// | memoryFirst | 0.55              | 0.60               | 0         | 0.90      | 0.80  | 0.243            |
+/// | safe        | 0.68 (unchanged)  | 0.76 (unchanged)   | 0         | 0.633     | 0.633 | 0.90             |
+/// | balanced    | 0.65              | 0.73               | 0.10      | 0.683     | 0.683 | 0.871            |
+/// | memoryFirst | 0.55              | 0.60               | 0         | 0.80      | 0.80  | 0.243            |
 ///
-/// Recall@10 saturates at 0.90 for every configuration here (six positives are
-/// unreachable), so the tiers differ in hit@5 and negative refusal rather than
-/// in Recall@10. Note that the default tier measures 0.90 refusal on v2, not
-/// 100%: "no false injection" is the design intent of the default tier (it
-/// relaxes nothing), not a measured guarantee. The 1.0 figure belongs to the
-/// older v1 fixture and pre-#390 tool and is not comparable. The logit gate
-/// stays off in every tier.
+/// The tiers differ in Recall@10, hit@5 and negative refusal. Note that the
+/// default tier measures 0.90 refusal on v2, not 100%: "no false injection" is
+/// the design intent of the default tier (it relaxes nothing), not a measured
+/// guarantee. The 1.0 figure belongs to the older v1 fixture and pre-#390 tool
+/// and is not comparable. The logit gate stays off in every tier.
 RecallLimits recallLimitsForPreset(
   RecallPreset preset, {
   int? maxSelectedMemories,
