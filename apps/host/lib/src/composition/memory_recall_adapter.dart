@@ -72,13 +72,18 @@ RecallLimits recallLimitsForPreset(
 MemoryRecallPort memoryRecallPortFor(
   MemoryRecallService service, {
   OwnerRecallAuthorization? authorization,
-}) => _MemoryRecallAdapter(service, authorization);
+  RecallLimits? limits,
+}) => _MemoryRecallAdapter(service, authorization, limits);
 
 final class _MemoryRecallAdapter implements MemoryRecallPort {
-  _MemoryRecallAdapter(this._service, this._authorization);
+  _MemoryRecallAdapter(this._service, this._authorization, this._limits);
 
   final MemoryRecallService _service;
   final OwnerRecallAuthorization? _authorization;
+
+  /// Test-only override kept for the merged S2 semantic suite; production
+  /// never passes it, so the tier alone decides the limits.
+  final RecallLimits? _limits;
 
   @override
   Future<BrainRecallOutcome> recall({
@@ -96,16 +101,18 @@ final class _MemoryRecallAdapter implements MemoryRecallPort {
   }) async {
     // The tier only shapes the limits; authorization itself is still decided
     // inside the service, so a disabled switch never recalls in any tier.
-    var limits = const RecallLimits();
-    try {
-      final preset = await _authorization?.presetFor(
-        owner: ownerAccountId,
-        aiId: aiProfileId,
-      );
-      if (preset != null) limits = recallLimitsForPreset(preset);
-    } catch (_) {
-      // Fail closed to the safe tier: a settings read problem can only make
-      // recall more conservative, never block the reply.
+    var limits = _limits ?? const RecallLimits();
+    if (_limits == null) {
+      try {
+        final preset = await _authorization?.presetFor(
+          owner: ownerAccountId,
+          aiId: aiProfileId,
+        );
+        if (preset != null) limits = recallLimitsForPreset(preset);
+      } catch (_) {
+        // Fail closed to the safe tier: a settings read problem can only make
+        // recall more conservative, never block the reply.
+      }
     }
     final outcome = await _service.recall(
       RecallRequest(
