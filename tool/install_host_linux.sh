@@ -387,7 +387,7 @@ if [ "$WITH_BACKUP_TIMER" -eq 1 ]; then
   请先创建 root-only 口令文件（0600），例如：
     sudo install -d -m 0750 -o root -g root $ENV_DIR
     sudo install -m 600 /dev/null $BACKUP_ENV_FILE
-    sudo sh -c 'printf \"JINGYU_MIGRATION_PASSPHRASE=%s\\nJINGYU_BACKUP_KEEP_DAYS=14\\n\" \"\$(head -c 32 /dev/urandom | base64)\" > $BACKUP_ENV_FILE'
+    sudo sh -c 'printf \"JINGYU_MIGRATION_PASSPHRASE=%s\\nJINGYU_BACKUP_KEEP_DAYS=7\\nJINGYU_BACKUP_KEEP_COUNT=7\\n\" \"\$(head -c 32 /dev/urandom | base64)\" > $BACKUP_ENV_FILE'
     sudo chmod 600 $BACKUP_ENV_FILE
   并把口令另存到密码管理器。确实不启用备份时，请显式传 --without-backup-timer。"
   fi
@@ -577,6 +577,8 @@ install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-alert.sh" 
   "$PREFIX/bin/jingyu-host-alert"
 install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-host-drill.sh" \
   "$PREFIX/bin/jingyu-host-drill"
+install -m 0755 -o root -g root "$SOURCE_DIR/tool/systemd/jingyu-backup-logs.sh" \
+  "$PREFIX/bin/jingyu-backup-logs"
 
 # ---- dart pub get ----
 # pub get 以 root 执行：apps/host 程序目录 root 所有（运行用户不应改写自己的代码），
@@ -810,7 +812,7 @@ if [ "$WITH_BACKUP_TIMER" -eq 1 ]; then
   systemctl enable --now jingyu-host-drill.timer || fail "启用月度恢复演练 timer 失败"
   systemctl is-active --quiet jingyu-host-drill.timer ||
     fail "jingyu-host-drill.timer 未处于 active 状态"
-  log "已启用 jingyu-host-backup.timer（每天 03:30，默认保留 14 天）"
+  log "已启用 jingyu-host-backup.timer（每天 03:30，保留最新 7 份 / 7 天，含日志快照与资源上限）"
   log "已启用 jingyu-host-drill.timer（每月 1 日 05:30，UTC 命名的独立演练目录）"
   log "首次安装请立即执行：sudo systemctl start jingyu-host-backup.service，再核对 /var/backups/jingyu"
 else
@@ -829,6 +831,7 @@ cat <<EOF
   环境文件     : $ENV_FILE（0600，JINGYU_DATA_DIR/JINGYU_BIND/JINGYU_PORT）
   备份目录     : $BACKUP_DIR（0700）
   备份 timer   : $([ "$WITH_BACKUP_TIMER" -eq 1 ] && printf '已启用（每日 03:30，RPO <= 26h）' || printf '已显式关闭')
+  备份策略     : 保留最新 7 份 / 每份 7 天；含日志快照；备份任务 MemoryMax=640M / CPUQuota=50%
   巡检 timer   : 已启用（每 5 分钟；失败告警 <= 10 分钟）
   恢复演练     : $([ "$WITH_BACKUP_TIMER" -eq 1 ] && printf '已启用（每月 1 日 05:30）' || printf '已显式关闭')
   告警配置     : $ALERT_ENV_FILE（0600；默认 METHOD=none，需配置接收端）

@@ -8,6 +8,7 @@
 # 不愿启用时必须在安装时显式传 --without-backup-timer。
 #
 # 说明：export 需要 apps/host/tool/host_migrate.dart（迁移/备份工具）。
+# 默认策略：日志快照随包导出；保留最新 7 份、每份最多 7 天；备份任务有内存/CPU/IO 上限。
 # 若该工具的最终子命令/参数与此示例不同，以 `dart run tool/host_migrate.dart --help`
 # 为准，并同步修改 @PREFIX@/bin/jingyu-host-backup。
 [Unit]
@@ -27,9 +28,19 @@ Environment=JINGYU_DART=@DART@
 Environment=JINGYU_APP_DIR=@PREFIX@/apps/host
 Environment=JINGYU_DATA_DIR=@DATA_DIR@
 Environment=JINGYU_BACKUP_DIR=@BACKUP_DIR@
+# 备份前把 journald 日志快照到数据目录 logs/（运行用户无 journal 读权限，故以 root 执行）
+ExecStartPre=+@PREFIX@/bin/jingyu-backup-logs
 ExecStart=@PREFIX@/bin/jingyu-host-backup
 TimeoutStartSec=1800
 Nice=10
+# 资源上限：避免备份导出在低配机（1-2G 内存）上拖垮整机；可按机型调整。
+MemoryHigh=512M
+MemoryMax=640M
+MemorySwapMax=256M
+CPUQuota=50%
+CPUWeight=50
+IOWeight=50
+TasksMax=128
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
