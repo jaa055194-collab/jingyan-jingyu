@@ -13,6 +13,7 @@ import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_auto_memory_api.dart';
 import '../../net/owner_history_context_api.dart';
 import '../../net/owner_recall_authorization_api.dart';
+import '../../net/owner_image_vision_api.dart';
 import '../../net/owner_memory_notes_api.dart';
 import '../../net/owner_model_proactive_api.dart';
 import '../../net/owner_reply_preferences_api.dart';
@@ -167,6 +168,7 @@ void openAiConfigEditor(
     recallAuthorization: connection == null
         ? null
         : OwnerRecallAuthorizationApi(connection),
+    imageVision: connection == null ? null : OwnerImageVisionApi(connection),
     modelProactive: connection == null
         ? null
         : OwnerModelProactiveApi(connection),
