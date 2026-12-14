@@ -93,6 +93,14 @@ Future<DeleteWatermarkReplayResult> replayLiveDeleteWatermarks({
             'owner_delete_tombstones',
           )
         : const <sqlite3.Row>[];
+    // P1-01：按 id 删除的消息还要带上"这些序号是合法删除"的证据，否则恢复后
+    // 的会话会重新出现无法解释的序号缺口（差集与导出都会判损坏）。
+    final seqDeletionRows = _hasTable(live, 'message_seq_deletions')
+        ? live.select(
+            'SELECT conversation_id, seq, deleted_at FROM message_seq_deletions',
+          )
+        : const <sqlite3.Row>[];
+    final canWriteSeqDeletions = _hasTable(restored, 'message_seq_deletions');
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     var removed = 0;
     restored.execute('BEGIN IMMEDIATE');
@@ -127,6 +135,16 @@ Future<DeleteWatermarkReplayResult> replayLiveDeleteWatermarks({
               row['scope_key'],
               now,
             ],
+          );
+        }
+      }
+      if (canWriteSeqDeletions) {
+        for (final row in seqDeletionRows) {
+          restored.execute(
+            '''INSERT OR IGNORE INTO message_seq_deletions
+                 (conversation_id, seq, deleted_at)
+               VALUES (?, ?, ?)''',
+            [row['conversation_id'], row['seq'], row['deleted_at'] ?? now],
           );
         }
       }

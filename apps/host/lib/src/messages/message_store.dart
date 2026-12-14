@@ -20,6 +20,7 @@ class StoredMessage {
     required this.kind,
     required this.body,
     required this.sentAt,
+    this.revision = 0,
   });
 
   final String conversationId;
@@ -31,6 +32,11 @@ class StoredMessage {
   final Map<String, Object?> body;
   final DateTime sentAt;
 
+  /// 会话内单调修订号（P1-03）；0 表示从未编辑/撤回。
+  ///
+  /// 编辑与撤回原地更新正文并保留 [seq]，已同步的设备只能靠修订号增量合并。
+  final int revision;
+
   /// 下发给客户端的载荷（与 MessageEventFrame.payload 同构）。
   Map<String, Object?> toPayload() => {
     'conversationId': conversationId,
@@ -40,6 +46,7 @@ class StoredMessage {
     'kind': kind.wire,
     'body': body,
     'sentAt': sentAt.toUtc().toIso8601String(),
+    if (revision > 0) 'revision': revision,
   };
 }
 
@@ -57,6 +64,23 @@ class SyncPage {
 
   final List<StoredMessage> messages;
   final bool hasMore;
+}
+
+/// 修订增量一页（编辑/撤回后的当前状态，按修订号升序）。
+class RevisionPage {
+  const RevisionPage(this.messages, {required this.hasMore});
+
+  final List<StoredMessage> messages;
+  final bool hasMore;
+}
+
+/// 撤回结果：撤回后的占位消息（含新的修订号）。
+class RecallResult {
+  const RecallResult(this.message);
+
+  final StoredMessage message;
+
+  int get revision => message.revision;
 }
 
 /// 一条编辑历史版本（旧正文加密存储）。
@@ -119,8 +143,9 @@ abstract class MessageStore {
   });
 
   /// 撤回自己的消息：仅发送者、24 小时内、未撤回时成功。
-  /// 成功后正文替换为 `{"recalled": true}` 占位，seq 保持不变（留痕与分页稳定）。
-  Future<Result<void>> recall({
+  /// 成功后正文替换为 `{"recalled": true}` 占位，seq 保持不变（留痕与分页稳定），
+  /// 并分配一个新的会话修订号让已同步设备增量收敛。
+  Future<Result<RecallResult>> recall({
     required String conversationId,
     required String messageId,
     required String senderId,
@@ -133,6 +158,16 @@ abstract class MessageStore {
     required String senderId,
     required Map<String, Object?> body,
   });
+
+  /// 取修订号 > [afterRevision] 的消息当前状态（编辑/撤回都保留原 seq）。
+  Future<Result<RevisionPage>> changesSince({
+    required String conversationId,
+    required int afterRevision,
+    int limit = 200,
+  });
+
+  /// 会话当前修订号；0 表示该会话还没有任何编辑/撤回。
+  Future<int> revision(String conversationId);
 
   /// 读取某消息的编辑历史（仅供管理员路由使用）。
   Future<Result<List<EditVersion>>> editHistory({
@@ -155,6 +190,7 @@ class InMemoryMessageStore implements MessageStore {
   final Map<String, StoredMessage> _byIdempotencyKey = {};
   final Map<String, int> _acks = {};
   final Set<String> _recalled = {};
+  final Map<String, int> _revisions = {};
   final Map<String, List<EditVersion>> _edits = {};
 
   static String Function() _counterIds() {
@@ -243,7 +279,7 @@ class InMemoryMessageStore implements MessageStore {
   }
 
   @override
-  Future<Result<void>> recall({
+  Future<Result<RecallResult>> recall({
     required String conversationId,
     required String messageId,
     required String senderId,
@@ -273,12 +309,13 @@ class InMemoryMessageStore implements MessageStore {
       kind: message.kind,
       body: Map<String, Object?>.unmodifiable({'recalled': true}),
       sentAt: message.sentAt,
+      revision: _nextRevision(conversationId),
     );
     list[index] = tombstone;
     _recalled.add(messageId);
     _byIdempotencyKey['$conversationId|$senderId|${message.clientMsgId}'] =
         tombstone;
-    return const Ok(null);
+    return Ok(RecallResult(tombstone));
   }
 
   @override
@@ -333,11 +370,44 @@ class InMemoryMessageStore implements MessageStore {
         jsonDecode(encoded) as Map<String, dynamic>,
       ),
       sentAt: message.sentAt,
+      revision: _nextRevision(conversationId),
     );
     list[index] = updated;
     _byIdempotencyKey['$conversationId|$senderId|${message.clientMsgId}'] =
         updated;
     return Ok(EditResult(updated, editId));
+  }
+
+  @override
+  Future<Result<RevisionPage>> changesSince({
+    required String conversationId,
+    required int afterRevision,
+    int limit = 200,
+  }) async {
+    if (afterRevision < 0) {
+      return err(FailureCode.invalidArgument, 'afterRevision 不能为负');
+    }
+    if (limit <= 0 || limit > 1000) {
+      return err(FailureCode.invalidArgument, 'limit 必须在 1–1000');
+    }
+    final list = _byConversation[conversationId] ?? const <StoredMessage>[];
+    final tail = [
+      for (final message in list)
+        if (message.revision > afterRevision) message,
+    ]..sort((a, b) => a.revision.compareTo(b.revision));
+    return Ok(
+      RevisionPage(tail.take(limit).toList(), hasMore: tail.length > limit),
+    );
+  }
+
+  @override
+  Future<int> revision(String conversationId) async =>
+      _revisions[conversationId] ?? 0;
+
+  int _nextRevision(String conversationId) {
+    final next = (_revisions[conversationId] ?? 0) + 1;
+    _revisions[conversationId] = next;
+    return next;
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,12 @@ final class AgentRunTimeline extends StatefulWidget {
 }
 
 final class _AgentRunTimelineState extends State<AgentRunTimeline> {
+  /// Below these heights the optional header / steering rows are dropped so the
+  /// event list (which carries the approval card) always fits without
+  /// overflowing the chat column.
+  static const double _minHeaderHeight = 120;
+  static const double _minSteeringHeight = 220;
+
   final _steering = TextEditingController();
   final _eventsScroll = ScrollController();
   final _busyApprovals = <String>{};
@@ -109,121 +116,140 @@ final class _AgentRunTimelineState extends State<AgentRunTimeline> {
         AgentRunStatus.cancelled => '运行已取消',
       };
       final theme = Theme.of(context);
-      final timelineHeight = (MediaQuery.sizeOf(context).height * 0.66).clamp(
-        320.0,
-        560.0,
-      );
-      return Container(
-        key: const Key('agent-run-timeline'),
-        height: timelineHeight,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLow,
-          border: Border(
-            top: BorderSide(color: theme.colorScheme.outlineVariant),
-            bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-          ),
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-              child: Row(
-                children: [
-                  Icon(
-                    running ? Icons.play_circle_outline : Icons.task_alt,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      // The chat surface gives this panel a share of the pane rather than a
+      // fixed 66% of the window, so a short pane (keyboard open, small window)
+      // never overflows the chat column. The event list is always kept: it is
+      // where the approval card lives.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final wanted = (MediaQuery.sizeOf(context).height * 0.66).clamp(
+            320.0,
+            560.0,
+          );
+          final bounded = constraints.hasBoundedHeight;
+          final timelineHeight = bounded
+              ? math.min(wanted, constraints.maxHeight)
+              : wanted;
+          final showHeader = timelineHeight >= _minHeaderHeight;
+          final showSteering = timelineHeight >= _minSteeringHeight;
+          return Container(
+            key: const Key('agent-run-timeline'),
+            height: timelineHeight,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              border: Border(
+                top: BorderSide(color: theme.colorScheme.outlineVariant),
+                bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+              ),
+            ),
+            child: Column(
+              children: [
+                if (showHeader)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    child: Row(
                       children: [
-                        Text('Agent 运行', style: theme.textTheme.titleSmall),
-                        Text(status, style: theme.textTheme.bodySmall),
+                        Icon(
+                          running ? Icons.play_circle_outline : Icons.task_alt,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Agent 运行',
+                                style: theme.textTheme.titleSmall,
+                              ),
+                              Text(status, style: theme.textTheme.bodySmall),
+                            ],
+                          ),
+                        ),
+                        if (state != null && !state.isTerminal)
+                          OutlinedButton(
+                            key: const Key('agent-run-cancel'),
+                            onPressed: () => _action(controller.cancel),
+                            child: const Text('取消运行'),
+                          ),
                       ],
                     ),
                   ),
-                  if (state != null && !state.isTerminal)
-                    OutlinedButton(
-                      key: const Key('agent-run-cancel'),
-                      onPressed: () => _action(controller.cancel),
-                      child: const Text('取消运行'),
-                    ),
-                ],
-              ),
-            ),
-            if (controller.notice case final notice?)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  notice,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            Expanded(
-              child: ListView(
-                controller: _eventsScroll,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  if (controller.entries.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('等待宿主发送运行事件…'),
-                    ),
-                  for (
-                    var index = 0;
-                    index < controller.entries.length;
-                    index++
-                  )
-                    _entry(controller, index),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('agent-run-steering-input'),
-                      controller: _steering,
-                      enabled: state != null && !state.isTerminal,
-                      minLines: 1,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: '引导本次运行',
-                        hintText: '例如：先只读取，不要写入',
-                        isDense: true,
+                if (showHeader && controller.notice != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      controller.notice!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _steering,
-                    builder: (context, value, _) => IconButton(
-                      key: const Key('agent-run-steering-send'),
-                      tooltip: '发送引导',
-                      onPressed:
-                          state != null &&
-                              !state.isTerminal &&
-                              value.text.trim().isNotEmpty
-                          ? () {
-                              final text = _steering.text;
-                              _steering.clear();
-                              _action(() => controller.steer(text));
-                            }
-                          : null,
-                      icon: const Icon(Icons.send_outlined),
+                Expanded(
+                  child: ListView(
+                    controller: _eventsScroll,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      if (controller.entries.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text('等待宿主发送运行事件…'),
+                        ),
+                      for (
+                        var index = 0;
+                        index < controller.entries.length;
+                        index++
+                      )
+                        _entry(controller, index),
+                    ],
+                  ),
+                ),
+                if (showSteering)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const Key('agent-run-steering-input'),
+                            controller: _steering,
+                            enabled: state != null && !state.isTerminal,
+                            minLines: 1,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: '引导本次运行',
+                              hintText: '例如：先只读取，不要写入',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _steering,
+                          builder: (context, value, _) => IconButton(
+                            key: const Key('agent-run-steering-send'),
+                            tooltip: '发送引导',
+                            onPressed:
+                                state != null &&
+                                    !state.isTerminal &&
+                                    value.text.trim().isNotEmpty
+                                ? () {
+                                    final text = _steering.text;
+                                    _steering.clear();
+                                    _action(() => controller.steer(text));
+                                  }
+                                : null,
+                            icon: const Icon(Icons.send_outlined),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       );
     },
   );

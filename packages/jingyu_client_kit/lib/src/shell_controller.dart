@@ -37,10 +37,14 @@ class ClientShellController {
   final _drafts = <String, String>{};
   final _readSeq = <String, int>{};
 
+  /// 每个会话已合并到的修订号（P1-03），用于向宿主请求增量修订。
+  final _revisions = <String, int>{};
+
   /// Device-local confirmed edit markers, conversationId -> message ids.
   final _edited = <String, Set<String>>{};
   final _dropped = <DroppedMessage>[];
   bool _initialized = false;
+  bool _gapRepairDone = false;
   int _requestId = 0;
   Future<FlushReport>? _flushFlight;
 
@@ -54,6 +58,11 @@ class ClientShellController {
     if (_initialized) return;
     final snapshot = await persistence.read();
     final data = snapshot?['shell'] as Map?;
+    // A snapshot without this marker was written before page-atomic sync and
+    // may have skipped visible rows below its committed cursor. A fresh shell
+    // has no such history, so it never needs the one-time backfill; the marker
+    // is written with its first checkpoint.
+    _gapRepairDone = data == null || data['syncGapRepair'] == 1;
     if (data != null) {
       final restored = [
         for (final raw in data['outbox'] as List) _decodeItem(raw as Map),
@@ -84,6 +93,15 @@ class ClientShellController {
           final value = entry.value;
           if (entry.key is String && value is int && value > 0) {
             _readSeq[entry.key as String] = value;
+          }
+        }
+      }
+      final revisions = data['revisions'];
+      if (revisions is Map) {
+        for (final entry in revisions.entries) {
+          final value = entry.value;
+          if (entry.key is String && value is int && value > 0) {
+            _revisions[entry.key as String] = value;
           }
         }
       }
@@ -258,6 +276,9 @@ class ClientShellController {
   int lastSeqFor(String conversationId) =>
       _cursors[conversationId]?.lastSeq ?? 0;
 
+  /// 已合并到的会话修订号（P1-03）；0 表示还没有任何修订信息。
+  int revisionFor(String conversationId) => _revisions[conversationId] ?? 0;
+
   /// Advances the persisted read position, clamped to the cached canonical head.
   /// Only an explicit open calls this; a failed checkpoint keeps the old value.
   Future<void> markRead(String id, int seq, {void Function()? checkActive}) =>
@@ -314,12 +335,212 @@ class ClientShellController {
     if (retained != null) _messages[conversationId] = retained;
   });
 
-  /// [nextAfterSeq] 是宿主已经扫描到的存储序号，用于闪照等按查看者过滤后的
-  /// 真实序号空洞；缺省时保持原行为，发现 gap 先拉差集补齐。
+  /// Applies one validated differential-sync page in a single checkpoint:
+  /// every visible row is merged, the host's recorded deletions advance the
+  /// cursor, and the page's scanned upper bound is committed together, so a
+  /// restart can never observe the page cursor without the rows it covers. One
+  /// page costs one snapshot write instead of one write per row.
+  ///
+  /// [nextAfterSeq] is the host's scanned upper bound for this page: hidden
+  /// rows (e.g. burned flash photos) can sit between visible rows, so rows only
+  /// have to ascend and stay within that bound, and the cursor commits that
+  /// bound even when the page holds no visible row. Null means a legacy host
+  /// page whose rows must be strictly contiguous after the current cursor.
+  /// [deletedSeqs] are sequence numbers the host proved deleted (a departed
+  /// account leaves real holes in a retained group): they have no row to merge
+  /// but must advance the same cursor in the same checkpoint, otherwise a
+  /// restart could skip the rows that follow them. Rows at or below the cursor
+  /// are already applied and are never stored twice; the cursor never rewinds.
+  /// Returns the rows newly stored, in ascending order.
+  Future<List<MessageEventFrame>> applySyncPage(
+    String conversationId,
+    Iterable<MessageEventFrame> rows, {
+    required int? nextAfterSeq,
+    Iterable<int> deletedSeqs = const <int>[],
+    void Function()? checkActive,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    final start = lastSeqFor(conversationId);
+    final existing = _messages[conversationId] ?? const <MessageEventFrame>[];
+    final bySeq = {for (final row in existing) row.seq: row};
+    final merged = <MessageEventFrame>[];
+    final cursor = SyncCursor(lastSeq: start);
+    final deleted = deletedSeqs.toList()..sort();
+    var previous = start;
+    var deletedIndex = 0;
+    int? lastRowSeq;
+    void advance(int seq) {
+      if (seq < 1) {
+        throw const FormatException('sync page sequence must be positive');
+      }
+      if (seq <= start) {
+        // Already applied: a repeated page or a live row that raced the sync.
+        return;
+      }
+      if (seq <= previous) {
+        throw const FormatException('sync page sequences must ascend');
+      }
+      final outcome = cursor.accept(seq, scannedThroughSeq: nextAfterSeq);
+      if (outcome != MergeOutcome.applied) {
+        throw const FormatException('sync page sequence mismatch');
+      }
+      previous = seq;
+    }
+
+    for (final row in rows) {
+      if (row.conversationId != conversationId) {
+        throw const FormatException(
+          'sync page belongs to another conversation',
+        );
+      }
+      while (deletedIndex < deleted.length && deleted[deletedIndex] < row.seq) {
+        advance(deleted[deletedIndex++]);
+      }
+      if (row.seq <= start) continue;
+      advance(row.seq);
+      lastRowSeq = row.seq;
+      final cached = bySeq[row.seq];
+      if (cached != null) {
+        if (!_sameIdentity(cached, row)) {
+          throw const FormatException('conflicting sequence identity');
+        }
+        continue;
+      }
+      bySeq[row.seq] = row;
+      merged.add(row);
+    }
+    while (deletedIndex < deleted.length) {
+      advance(deleted[deletedIndex++]);
+    }
+    if (nextAfterSeq != null &&
+        lastRowSeq != null &&
+        nextAfterSeq < lastRowSeq) {
+      throw const FormatException('sync page row beyond the scanned bound');
+    }
+    var pageCursor = nextAfterSeq ?? previous;
+    if (pageCursor < start) pageCursor = start;
+    if (merged.isEmpty && pageCursor == start) {
+      return const <MessageEventFrame>[];
+    }
+    List<MessageEventFrame>? nextRows;
+    if (merged.isNotEmpty) {
+      nextRows = <MessageEventFrame>[...existing, ...merged]
+        ..sort((a, b) => a.seq.compareTo(b.seq));
+    }
+    checkActive?.call();
+    final nextCursor = SyncCursor(lastSeq: pageCursor);
+    await _persist(
+      cursors: {..._cursors, conversationId: nextCursor},
+      messages: nextRows == null
+          ? null
+          : {..._messages, conversationId: nextRows},
+      checkActive: checkActive,
+    );
+    _cursors[conversationId] = nextCursor;
+    if (nextRows != null) _messages[conversationId] = nextRows;
+    return List<MessageEventFrame>.unmodifiable(merged);
+  });
+
+  /// True while this snapshot predates page-atomic sync and has not yet been
+  /// checked for rows an older build skipped below its committed cursor.
+  bool get pendingGapRepair => _initialized && !_gapRepairDone;
+
+  /// Sequence ranges below the committed cursor that this cache holds no row
+  /// for, in ascending order. The range before the first cached row is left
+  /// out: it belongs to the host's visibility floor, not to a skipped page.
+  /// Each range fits one host page, and at most [maxRanges] ranges are
+  /// returned; a caller that receives that many must not treat the
+  /// conversation as fully checked yet.
+  List<({int firstSeq, int lastSeq})> uncachedSeqRanges(
+    String conversationId, {
+    int maxRanges = 64,
+  }) {
+    final cursor = lastSeqFor(conversationId);
+    final rows = [...?_messages[conversationId]]
+      ..sort((a, b) => a.seq.compareTo(b.seq));
+    final ranges = <({int firstSeq, int lastSeq})>[];
+    void addRange(int first, int last) {
+      var start = first;
+      while (start <= last && ranges.length < maxRanges) {
+        final end = start + 999 < last ? start + 999 : last;
+        ranges.add((firstSeq: start, lastSeq: end));
+        start = end + 1;
+      }
+    }
+
+    for (var i = 1; i < rows.length && ranges.length < maxRanges; i++) {
+      addRange(rows[i - 1].seq + 1, rows[i].seq - 1);
+    }
+    if (rows.isNotEmpty && ranges.length < maxRanges) {
+      addRange(rows.last.seq + 1, cursor);
+    }
+    return ranges;
+  }
+
+  /// Merges visible rows an older build skipped below the committed cursor.
+  ///
+  /// Only rows the host returns for this account are accepted, so the backfill
+  /// stays inside the caller's authorized visible history. Rows above the
+  /// cursor belong to the ordinary sync and are ignored, and a cached seq is
+  /// never replaced here: a newer revision is applied by
+  /// [applyMessageRevisions], not by a backfill. One checkpoint covers the
+  /// whole batch and a failed checkpoint leaves the cache untouched. Returns
+  /// the number of rows newly stored.
+  Future<int> mergeBackfilledRows(
+    String conversationId,
+    Iterable<MessageEventFrame> rows, {
+    void Function()? checkActive,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    final cursor = lastSeqFor(conversationId);
+    final existing = _messages[conversationId] ?? const <MessageEventFrame>[];
+    final bySeq = {for (final row in existing) row.seq: row};
+    final merged = <MessageEventFrame>[];
+    for (final row in rows) {
+      if (row.conversationId != conversationId || row.seq < 1) {
+        throw const FormatException(
+          'backfill row does not match the conversation',
+        );
+      }
+      if (row.seq > cursor || bySeq.containsKey(row.seq)) continue;
+      bySeq[row.seq] = row;
+      merged.add(row);
+    }
+    if (merged.isEmpty) return 0;
+    final nextRows = <MessageEventFrame>[...existing, ...merged]
+      ..sort((a, b) => a.seq.compareTo(b.seq));
+    checkActive?.call();
+    await _persist(
+      messages: {..._messages, conversationId: nextRows},
+      checkActive: checkActive,
+    );
+    _messages[conversationId] = nextRows;
+    return merged.length;
+  });
+
+  /// Marks the one-time backfill of pre-fix snapshots as finished. A failed
+  /// checkpoint leaves the repair pending, so the next refresh tries again.
+  Future<void> markGapRepairDone() => _serial.run(() async {
+    _requireInitialized();
+    if (_gapRepairDone) return;
+    _gapRepairDone = true;
+    try {
+      await _persist();
+    } catch (_) {
+      _gapRepairDone = false;
+      rethrow;
+    }
+  });
+
+  /// Merges one live or acknowledged row. A seq above the next expected one is
+  /// left untouched and reported as a gap so the caller requests the missing
+  /// history first; page-level scanned bounds belong to [applySyncPage], since
+  /// committing a page's tail before its later rows are stored would skip them.
   Future<MergeOutcome> acceptMessage(
     MessageEventFrame message, {
     void Function()? checkActive,
-    int? nextAfterSeq,
   }) async {
     SyncRequestFrame? request;
     final outcome = await _serial.run(() async {
@@ -327,10 +548,7 @@ class ClientShellController {
       checkActive?.call();
       final conversationId = message.conversationId;
       final cursor = SyncCursor(lastSeq: lastSeqFor(conversationId));
-      final outcome = cursor.accept(
-        message.seq,
-        scannedThroughSeq: nextAfterSeq,
-      );
+      final outcome = cursor.accept(message.seq);
       if (outcome == MergeOutcome.gap) {
         request = SyncRequestFrame(
           id: 'sync-${++_requestId}',
@@ -359,6 +577,33 @@ class ClientShellController {
     return outcome;
   }
 
+  /// 按宿主的删除记录越过没有消息行的序号（P1-01）。
+  ///
+  /// 账号离开保留群后消息被真实删除，`seq` 不再分配；这类空洞没有消息行可
+  /// 合并，只能按宿主的删除记录前进。默认只接受从当前游标起严格连续的序号，
+  /// 不是紧邻的下一条就是协议错误（绝不静默跳跃）；[allowGaps] 用于同一页还
+  /// 带过滤器扫描游标（闪照隐藏行）的场景：删除序号可能与隐藏序号交错，此时
+  /// 允许跨过那些既非删除也非可见的序号。游标推进与普通页一样走单次原子检查
+  /// 点（委托 [applySyncPage]，本方法不再单独落盘）。已经越过的重复下发被忽略。
+  /// 返回是否前进；没有前进时不写快照。
+  Future<bool> skipDeletedSeqs(
+    String conversationId,
+    Iterable<int> seqs, {
+    bool allowGaps = false,
+    void Function()? checkActive,
+  }) async {
+    final ordered = seqs.toList()..sort();
+    final before = lastSeqFor(conversationId);
+    await applySyncPage(
+      conversationId,
+      const <MessageEventFrame>[],
+      nextAfterSeq: allowGaps && ordered.isNotEmpty ? ordered.last : null,
+      deletedSeqs: ordered,
+      checkActive: checkActive,
+    );
+    return lastSeqFor(conversationId) > before;
+  }
+
   /// Applies an explicit edit or recall receipt for messages the cache already
   /// holds under the same seq.
   ///
@@ -369,13 +614,17 @@ class ClientShellController {
   /// or a leftover plaintext body can never resurrect the removed text. Rows
   /// for an unknown seq are ignored, never invented into the cache, and the
   /// cursor/ACK state is never touched. [markEdited] records the locally
-  /// confirmed edit marker in the same atomic checkpoint. Returns the number of
-  /// replaced rows; a failed checkpoint leaves body, marker and cursor
-  /// unchanged.
+  /// confirmed edit marker in the same atomic checkpoint. [revision] advances the
+  /// per-conversation revision cursor in that same checkpoint, so a later sync
+  /// resumes after exactly the rows merged here. Rows carrying a strictly older
+  /// revision than the cached row are stale (out-of-order) and are ignored.
+  /// Returns the number of replaced rows; a failed checkpoint leaves body,
+  /// marker, revision and cursor unchanged.
   Future<int> applyMessageRevisions(
     String conversationId,
     Iterable<MessageEventFrame> rows, {
     String? markEdited,
+    int? revision,
     void Function()? checkActive,
   }) => _serial.run(() async {
     _requireInitialized();
@@ -398,9 +647,16 @@ class ClientShellController {
           current.sentAt != row.sentAt) {
         throw const FormatException('conflicting sequence identity');
       }
+      // 乱序到达的旧修订不能覆盖（也不能借尸还魂）较新的已合并状态。
+      if (row.revision > 0 && row.revision < current.revision) continue;
       if (current.body['recalled'] == true) continue;
       final replacement = row.body['recalled'] == true ? _tombstone(row) : row;
       if (_sameBody(replacement.body, current.body)) {
+        if (row.revision > current.revision) {
+          // 正文相同但修订号前进：只更新元数据，绝不重复计为一次正文变更。
+          next[index] = _withRevision(current, row.revision);
+          changed++;
+        }
         continue;
       }
       next[index] = replacement;
@@ -427,11 +683,18 @@ class ClientShellController {
         edited[conversationId] = marks;
       }
     }
-    if (changed == 0 && edited == null) return 0;
+    final currentRevision = revisionFor(conversationId);
+    final nextRevision = revision != null && revision > currentRevision
+        ? revision
+        : null;
+    if (changed == 0 && edited == null && nextRevision == null) return 0;
     checkActive?.call();
     await _persist(
       messages: {..._messages, conversationId: next},
       edited: edited,
+      revisions: nextRevision == null
+          ? null
+          : {..._revisions, conversationId: nextRevision},
       checkActive: checkActive,
     );
     _messages[conversationId] = next;
@@ -440,6 +703,7 @@ class ClientShellController {
         ..clear()
         ..addAll(edited);
     }
+    if (nextRevision != null) _revisions[conversationId] = nextRevision;
     return changed;
   });
 
@@ -459,7 +723,28 @@ class ClientShellController {
         kind: row.kind,
         body: const {'recalled': true},
         sentAt: row.sentAt,
+        revision: row.revision,
       );
+
+  static MessageEventFrame _withRevision(MessageEventFrame row, int revision) =>
+      MessageEventFrame(
+        id: row.id,
+        at: row.at,
+        conversationId: row.conversationId,
+        seq: row.seq,
+        messageId: row.messageId,
+        senderId: row.senderId,
+        kind: row.kind,
+        body: row.body,
+        sentAt: row.sentAt,
+        revision: revision,
+      );
+
+  static bool _sameIdentity(MessageEventFrame left, MessageEventFrame right) =>
+      left.messageId == right.messageId &&
+      left.senderId == right.senderId &&
+      left.kind == right.kind &&
+      left.sentAt == right.sentAt;
 
   static bool _sameBody(
     Map<String, Object?> left,
@@ -471,6 +756,7 @@ class ClientShellController {
     Map<String, String>? drafts,
     Map<String, SyncCursor>? cursors,
     Map<String, int>? readSeq,
+    Map<String, int>? revisions,
     Map<String, List<MessageEventFrame>>? messages,
     Map<String, Set<String>>? edited,
     MessageEventFrame? pendingMessage,
@@ -492,7 +778,10 @@ class ClientShellController {
     'cursors': {
       for (final e in (cursors ?? _cursors).entries) e.key: e.value.lastSeq,
     },
+    if (_gapRepairDone) 'syncGapRepair': 1,
     'readSeq': {...(readSeq ?? _readSeq)},
+    if ((revisions ?? _revisions).isNotEmpty)
+      'revisions': {...(revisions ?? _revisions)},
     if ((edited ?? _edited).isNotEmpty)
       'edited': {
         for (final entry in (edited ?? _edited).entries)

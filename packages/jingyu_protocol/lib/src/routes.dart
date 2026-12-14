@@ -313,6 +313,11 @@ abstract final class Routes {
   static const String aiVisibilityHealth =
       '$prefix/ai-profiles/{aiId}/visibility/health';
 
+  /// 每 AI「日记素材」开关：写日记时是否读取她的行程、是否读取当天的私聊。
+  /// GET 读取，PUT 以 expectedRevision 比较并写入；绝不接受任何正文。
+  static const String aiOwnerDiaryMaterial =
+      '$prefix/ai-profiles/{aiId}/owner-diary-material';
+
   /// 未回复计数与按条暂停：GET 只读；三个 POST 为显式记录与恢复入口。
   static const String aiOwnerNoReply =
       '$prefix/ai-profiles/{aiId}/noreply';

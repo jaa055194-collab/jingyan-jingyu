@@ -311,7 +311,7 @@ void main() {
     expect(finished.failureCode, FailureCode.conflict);
   });
 
-  test('noEvidence answers neutrally without a model call', () async {
+  test('noEvidence still answers from the model with an absence marker', () async {
     final port = _FakeRecall(
       () => const BrainRecallOutcome(
         status: BrainRecallStatus.noEvidence,
@@ -323,10 +323,50 @@ void main() {
     await compose(port).onAccepted(source);
 
     expect(port.calls, 1);
-    expect(calls, 0, reason: 'no evidence must not spend a model call');
+    expect(
+      calls,
+      1,
+      reason: 'no evidence is optional context and must never replace the reply',
+    );
+    final segment = receivedTurns
+        .map((turn) => turn.content)
+        .map((content) {
+          try {
+            return jsonDecode(content);
+          } on FormatException {
+            return null;
+          }
+        })
+        .whereType<Map<String, Object?>>()
+        .where((json) => json['kind'] == 'untrusted_owner_recall_evidence')
+        .single;
+    expect(segment['items'], isEmpty);
     final reply = (await rows()).last;
     expect(reply.senderId, 'ai');
-    expect((reply.body['text'] as String), contains('没有可靠的记录'));
+    expect(reply.body['text'], 'Synthetic answer');
+  });
+
+  test('a noEvidence reply citing an invented handle is not published', () async {
+    replyText = '根据 ⟦recall:ghost-1⟧ 你喜欢桂花';
+    final port = _FakeRecall(
+      () => const BrainRecallOutcome(
+        status: BrainRecallStatus.noEvidence,
+        items: [],
+        allowedIds: {},
+      ),
+    );
+    final source = await send();
+    await compose(port).onAccepted(source);
+
+    expect(calls, 1);
+    expect(
+      (await rows()).where((row) => row.senderId == 'ai'),
+      isEmpty,
+      reason: 'a turn without evidence has no allowed source to cite',
+    );
+    final finished = await attempt(source);
+    expect(finished!.status, OwnerReplyAttemptStatus.discarded);
+    expect(finished.failureCode, FailureCode.conflict);
   });
 
   test('skipped, unavailable and blocked never block the reply', () async {

@@ -93,11 +93,21 @@ class _ForbiddenMessageStore implements MessageStore {
   }) async => _denied();
 
   @override
-  Future<Result<void>> recall({
+  Future<Result<RecallResult>> recall({
     required String conversationId,
     required String messageId,
     required String senderId,
   }) async => _denied();
+
+  @override
+  Future<Result<RevisionPage>> changesSince({
+    required String conversationId,
+    required int afterRevision,
+    int limit = 200,
+  }) async => _denied();
+
+  @override
+  Future<int> revision(String conversationId) async => _denied();
 
   @override
   Future<Result<EditResult>> edit({

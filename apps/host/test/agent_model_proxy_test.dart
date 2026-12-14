@@ -14,6 +14,8 @@ import 'package:jingyu_host/src/agent/agent_policy_store.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/budget_timezone_migration.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
+import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/models/usage_meter.dart';
 import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
@@ -315,6 +317,198 @@ void main() {
         ]);
       },
     );
+  });
+
+  test('an interrupted Agent reservation stops blocking normal chat', () async {
+    final meter = UsageMeter.forOwner(
+      ownerId: 'owner',
+      db: database,
+      clock: clock,
+      dayForClock: (clock) => BudgetDay.fromClock(clock, offsetMinutes: 0),
+    );
+    const layer = BudgetLayer.b2DeepChat;
+    const capability = ProviderCapability.chat;
+    await meter.configure(
+      ai,
+      UsageBudget(
+        dailyTokens: 100,
+        layerLimits: {for (final l in BudgetLayer.values) l: l == layer ? 100 : 0},
+        capabilityLimits: {
+          for (final c in ProviderCapability.values) c: c == capability ? 100 : 0,
+        },
+      ),
+    );
+    final interrupted = _ScriptedProvider([
+      const _Reply('missing usage', input: 0, output: 0),
+    ]);
+    expect((await invoke(proxy(interrupted, runId: 'old'))).stopReason, StopReason.error);
+    final unknown = (await database.query('SELECT * FROM usage_ledger')).single;
+    final unknownCost = (await database.query('SELECT * FROM agent_model_usage')).single;
+    expect(unknown['source_usage_unknown'], 1);
+    expect(unknown['total_tokens'], isNull);
+    expect(unknownCost['cost_micros'], isNull);
+
+    Future<Result<UsageGate>> inspect() =>
+        meter.inspect(ai, layer: layer, capability: capability);
+    Future<Result<UsageRequest>> begin() => meter.beginRequest(
+      ai,
+      requestId: 'plain-chat',
+      layer: layer,
+      capability: capability,
+    );
+    clock.advance(const Duration(hours: 12)); // Midnight is not enough.
+    expect((await inspect()).failureOrNull?.code, FailureCode.unavailable);
+    expect((await begin()).failureOrNull?.code, FailureCode.unavailable);
+    clock.advance(const Duration(days: 1));
+    expect((await inspect()).isOk, isTrue);
+    expect((await begin()).value.replayed, isFalse);
+    expect(await database.query('SELECT * FROM usage_ledger WHERE request_id=?', ['old_model_1']), [unknown]);
+    expect(await database.query('SELECT * FROM agent_model_usage'), [unknownCost]);
+
+    // Unlike the Agent reservation, ordinary chat remains blocked across days.
+    clock.advance(const Duration(days: 3));
+    expect((await inspect()).failureOrNull?.code, FailureCode.unavailable);
+  });
+
+  test('Agent can call the provider again after an interrupted model call', () async {
+    final provider = _ScriptedProvider([
+      const _Reply('missing usage', input: 0, output: 0),
+      const _Reply('recovered', input: 3, output: 2, cost: 0.00001),
+    ]);
+    expect((await invoke(proxy(provider, runId: 'old'))).stopReason, StopReason.error);
+    clock.advance(const Duration(hours: 12));
+    expect((await invoke(proxy(provider, runId: 'too-soon'))).stopReason, StopReason.error);
+    expect(provider.calls, 1);
+    clock.advance(const Duration(days: 1));
+    final recovered = await invoke(proxy(provider, runId: 'new'));
+    expect(recovered.stopReason, StopReason.stop);
+    expect(provider.calls, 2);
+    expect((await database.query(
+      'SELECT source_usage_unknown,total_tokens FROM usage_ledger ORDER BY request_id',
+    )), [
+      {'source_usage_unknown': 0, 'total_tokens': '5'},
+      {'source_usage_unknown': 1, 'total_tokens': null},
+    ]);
+  });
+
+  test('a late same-day report settles before the duration hard stop', () async {
+    policies.policy = policies.policy.copyWith(
+      budgets: _budgets(maxDurationSeconds: 10),
+    );
+    final started = Completer<void>();
+    final stream = AssistantMessageEventStream(traced: false);
+    final service = AgentModelProxy(
+      inner: (_, _, {cancelToken}) {
+        started.complete();
+        return stream;
+      },
+      database: database,
+      clock: clock,
+      policyStore: policies,
+      ownerId: 'owner',
+      ai: ai,
+      runId: 'late-same-day',
+      startedAt: clock.now(),
+    );
+    final pending = invoke(service);
+    await started.future;
+    clock.advance(const Duration(seconds: 20));
+    stream
+      ..push(
+        DoneEvent(
+          reason: StopReason.stop,
+          message: AssistantMessage(
+            content: const [],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: const Usage(
+              input: 3,
+              output: 2,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 5,
+              cost: UsageCost(total: 0.00001),
+            ),
+            stopReason: StopReason.stop,
+            timestamp: clock.now(),
+          ),
+        ),
+      )
+      ..end();
+    final late = await pending;
+    // The run still hard-stops at its duration, but the provider's real report
+    // is durable first: nothing is fabricated and no reservation is orphaned.
+    expect(late.stopReason, StopReason.error);
+    expect(late.errorMessage, 'Agent budget exhausted');
+    expect(late.usage.totalTokens, 5);
+    expect(
+      (await database.query('SELECT * FROM usage_ledger')).single,
+      containsPair('source_usage_unknown', 0),
+    );
+    expect(
+      (await database.query(
+        'SELECT total_tokens FROM usage_ledger',
+      )).single['total_tokens'],
+      '5',
+    );
+    expect(
+      (await database.query(
+        'SELECT cost_micros FROM agent_model_usage',
+      )).single['cost_micros'],
+      10,
+    );
+  });
+
+  test('a terminal report after expiry still settles the original reservation', () async {
+    final started = Completer<void>();
+    final stream = AssistantMessageEventStream(traced: false);
+    final old = AgentModelProxy(
+      inner: (_, _, {cancelToken}) {
+        started.complete();
+        return stream;
+      },
+      database: database,
+      clock: clock,
+      policyStore: policies,
+      ownerId: 'owner',
+      ai: ai,
+      runId: 'old',
+      startedAt: clock.now(),
+    );
+    final pending = invoke(old);
+    await started.future;
+    clock.advance(const Duration(hours: 36));
+    final provider = _ScriptedProvider([
+      const _Reply('new', input: 1, output: 1),
+    ]);
+    final recovered = await invoke(proxy(provider, runId: 'new'));
+    stream
+      ..push(DoneEvent(
+        reason: StopReason.stop,
+        message: AssistantMessage(
+          content: const [],
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: const Usage(input: 3, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 5, cost: UsageCost(total: 0.00001)),
+          stopReason: StopReason.stop,
+          timestamp: clock.now(),
+        ),
+      ))
+      ..end();
+    final expired = await pending;
+    expect(expired.stopReason, StopReason.error);
+    expect(expired.errorMessage, 'Agent budget exhausted');
+    expect((await database.query(
+      'SELECT budget_day,source_usage_unknown,total_tokens FROM usage_ledger WHERE request_id=?', ['old_model_1'],
+    )).single, {
+      'budget_day': '2026-12-11', 'source_usage_unknown': 0, 'total_tokens': '5',
+    });
+    expect((await database.query(
+      'SELECT cost_micros FROM agent_model_usage WHERE request_id=?', ['old_model_1'],
+    )).single['cost_micros'], 10);
+    expect(recovered.stopReason, StopReason.stop);
   });
 
   test('settles real usage under the distinct agent ledger layer', () async {

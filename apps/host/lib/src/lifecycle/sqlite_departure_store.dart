@@ -27,6 +27,7 @@ import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../storage/database.dart';
 import '../storage/delete_watermark.dart';
+import '../storage/message_seq_deletions.dart';
 import 'departure.dart';
 
 /// 举手表决：事务内用于"清点但不提交"的中断信号。
@@ -424,6 +425,27 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
           scopeKey: entry.key,
           kind: DeleteWatermarkKind.message,
           items: entry.value,
+        );
+      }
+      // P1-01：保留群会被真实删除离开者的消息，但会话与 message_heads 继续
+      // 存在，于是留下真实序号空洞。为每个**保留下来**的会话记录被删除的
+      // 序号，差集同步与导出据此把"合法删除"与"存储损坏"区分开。
+      final retained = <String, Set<int>>{};
+      for (final row in departingMessages) {
+        final conversation = row['conversation_id']! as String;
+        if (clearedConversations.contains(conversation)) continue;
+        (retained[conversation] ??= <int>{}).add(row['seq']! as int);
+      }
+      final deletedAt = DateTime.fromMillisecondsSinceEpoch(
+        departureNowMillis,
+        isUtc: true,
+      );
+      for (final entry in retained.entries) {
+        await SqliteMessageDeletionLog.recordInTx(
+          tx,
+          conversationId: entry.key,
+          seqs: entry.value,
+          deletedAt: deletedAt,
         );
       }
       await _watermarks.advanceInTx(

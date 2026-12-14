@@ -265,6 +265,16 @@ void main() {
       expect(cursor.accept(2, scannedThroughSeq: 2), MergeOutcome.duplicate);
       expect(cursor.accept(4), MergeOutcome.gap);
     });
+
+    test('已证明的缺口只把游标推进到当前消息，不直接跳到扫描上界', () {
+      final cursor = SyncCursor(lastSeq: 1);
+      expect(cursor.accept(3, scannedThroughSeq: 4), MergeOutcome.applied);
+      expect(cursor.lastSeq, 3, reason: '跳到页尾会把同页后续可见行误判为重复');
+      expect(cursor.accept(4, scannedThroughSeq: 4), MergeOutcome.applied);
+      expect(cursor.lastSeq, 4);
+      expect(cursor.accept(4, scannedThroughSeq: 4), MergeOutcome.duplicate);
+      expect(cursor.accept(6, scannedThroughSeq: 4), MergeOutcome.gap);
+    });
   });
 
   group('Outbox', () {

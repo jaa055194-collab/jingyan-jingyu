@@ -399,6 +399,48 @@ void main() {
       await client.close();
     });
 
+    test('修订事件只发给可见账号，非法或闪照载荷被丢弃', () async {
+      await start();
+      final a = await _TestClient.connect(server.port, token: 'token-a');
+      final b = await _TestClient.connect(server.port, token: 'token-b');
+      a.hello(id: 'ha');
+      b.hello(id: 'hb', accountId: 'b', deviceId: 'device-b');
+      await a.next<ReadyFrame>();
+      await b.next<ReadyFrame>();
+
+      hub.publishMessageRevision({
+        ..._messagePayload(
+          conversationId: 'shared',
+          seq: 2,
+          messageId: 'm2',
+        ),
+        'body': <String, Object?>{'recalled': true},
+        'revision': 3,
+      });
+      final revision = await a.next<MessageRevisionFrame>();
+      expect(revision.type, FrameType.messageRevision);
+      expect(revision.revision, 3);
+      expect(revision.seq, 2);
+      expect(revision.messageId, 'm2');
+      expect(revision.body, {'recalled': true});
+      expect((await b.next<MessageRevisionFrame>()).revision, 3);
+
+      // 非法修订号与闪照正文都不进入广播面（C-2）。
+      hub.publishMessageRevision({
+        ..._messagePayload(conversationId: 'shared', seq: 3),
+        'revision': 0,
+      });
+      hub.publishMessageRevision({
+        ..._messagePayload(conversationId: 'shared', seq: 4),
+        'revision': 1,
+        'kind': 'flash',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(a.frames.whereType<MessageRevisionFrame>(), isEmpty);
+      await a.close();
+      await b.close();
+    });
+
     test('未握手的连接不收事件', () async {
       await start();
       final ready = await _TestClient.connect(server.port, token: 'token-a');

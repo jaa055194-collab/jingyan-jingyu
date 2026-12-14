@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -21,6 +22,9 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
+import '../features/agent/agent_api_client.dart';
+import '../features/agent/agent_chat_run_controller.dart';
+import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/onboarding/room_presets.dart';
@@ -187,6 +191,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _ownAiDirectorySynced = false;
   final _ownAiDirect = <String, ShellOwnAiDirectState>{};
   Object _ownAiDirectEpoch = Object();
+
+  /// The Agent run attached to the owner's currently visible private AI chat.
+  /// It is owned here because the transport, the session identity and the
+  /// ownership proof all live here; the shell only receives it while that exact
+  /// chat is on screen.
+  AgentChatRunController? _agentChatRun;
+  String? _agentChatRunConversation;
+  Object? _agentChatRunSession;
+  HostConnection? _agentChatRunConnection;
   static int _nextVoiceRequestId = 0;
   bool _androidNative = false;
   bool _androidVoicePlayback = false;
@@ -237,6 +250,76 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _invalidateOwnAiDirect() {
     _ownAiDirectEpoch = Object();
     _ownAiDirect.clear();
+    // A refreshed ownership snapshot, lock, logout or account switch can change
+    // which private chat (if any) belongs to this owner. The run attachment
+    // must not outlive that proof.
+    _releaseAgentChatRun();
+  }
+
+  void _releaseAgentChatRun() {
+    final controller = _agentChatRun;
+    _agentChatRun = null;
+    _agentChatRunConversation = null;
+    _agentChatRunSession = null;
+    _agentChatRunConnection = null;
+    if (controller != null) {
+      // The old chat panel can still be mounted until this rebuild finishes.
+      // Dispose after the frame so its listener detaches from a live notifier.
+      SchedulerBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    }
+  }
+
+  /// Whether this session may attach a host run to [conversationId]: it must be
+  /// the unlocked, online owner's canonical private chat with one of the owner's
+  /// enabled AI accounts.
+  bool _agentChatEligible(String conversationId) =>
+      _controllersReady &&
+      authenticated &&
+      !_sessionRejected &&
+      !locked &&
+      !_switching &&
+      _online &&
+      conversationId.isNotEmpty &&
+      stickyAiForConversation(conversationId) != null;
+
+  @override
+  AgentRunController? agentRunFor(
+    String conversationId, {
+    required bool active,
+  }) {
+    final session = connection;
+    final epoch = ownAiSessionContext;
+    if (!active ||
+        session == null ||
+        epoch == null ||
+        !_agentChatEligible(conversationId)) {
+      _releaseAgentChatRun();
+      return null;
+    }
+    final existing = _agentChatRun;
+    if (existing != null &&
+        _agentChatRunConversation == conversationId &&
+        identical(_agentChatRunSession, epoch) &&
+        identical(_agentChatRunConnection, session)) {
+      return existing;
+    }
+    _releaseAgentChatRun();
+    late final AgentChatRunController controller;
+    controller = AgentChatRunController(
+      api: AgentApiClient(session),
+      conversationId: conversationId,
+      sessionValid: () =>
+          identical(_agentChatRun, controller) &&
+          identical(connection, session) &&
+          identical(ownAiSessionContext, epoch) &&
+          _agentChatEligible(conversationId),
+    );
+    _agentChatRun = controller;
+    _agentChatRunConversation = conversationId;
+    _agentChatRunSession = epoch;
+    _agentChatRunConnection = session;
+    controller.start();
+    return controller;
   }
 
   /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
@@ -2364,6 +2447,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             )
           : await api.editMessage(source: source, text: edit.text);
       if (!currentSession()) return const MessageWriteCancelled();
+      final editAccepted = result is EditAccepted ? result : null;
       final body = switch (result) {
         EditAccepted(:final body) => body,
         MessageWriteAccepted() => const <String, Object?>{'recalled': true},
@@ -2387,9 +2471,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
               kind: source.kind,
               body: body,
               sentAt: source.sentAt,
+              revision: editAccepted?.revision ?? 0,
             ),
           ],
           markEdited: edit == null ? null : messageId,
+          // 本机回执只证明自己这一行；修订游标必须由差集页整体推进，否则会
+          // 跳过另一台设备在同一区间产生的、尚未合并的更高修订号。
           checkActive: () {
             if (!currentSession()) throw const _SyncInterrupted();
           },
@@ -4002,16 +4089,26 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await transport.sync(
         frame,
-        (message, {int? nextAfterSeq}) async {
-          await sessionShell.acceptMessage(
-            message,
-            checkActive: checkActive,
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          final applied = await sessionShell.applySyncPage(
+            frame.conversationId,
+            messages,
             nextAfterSeq: nextAfterSeq,
+            // P1-01：账号离开后保留群留下真实删除空洞：按宿主删除记录在
+            // 同一检查点内越过，不能先单独推进游标再落消息行。
+            deletedSeqs: deletedSeqs,
+            checkActive: checkActive,
           );
-          // A row that arrived by any read replaces the local echo of the send
-          // it belongs to, so the two can never both be on screen.
-          _reconcileOptimisticSends(message.conversationId, sessionShell);
-          _recordSyncNotificationCandidate(message);
+          for (final message in applied) {
+            // A row that arrived by any read replaces the local echo of the
+            // send it belongs to, so the two can never both be on screen.
+            _reconcileOptimisticSends(message.conversationId, sessionShell);
+            _recordSyncNotificationCandidate(message);
+          }
         },
         applyHistoryFloor: (firstVisibleSeq) {
           if (firstVisibleSeq > floor) floor = firstVisibleSeq;
@@ -4021,6 +4118,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             checkActive: checkActive,
           );
         },
+        // P1-03：编辑/撤回保留 seq，按会话修订号增量合并到已同步的设备。
+        applyRevisions: (rows) => sessionShell.applyMessageRevisions(
+          frame.conversationId,
+          rows,
+          revision: rows.fold<int>(
+            0,
+            (highest, row) => row.revision > highest ? row.revision : highest,
+          ),
+          checkActive: checkActive,
+        ),
+        revisionAfter: sessionShell.revisionFor(frame.conversationId),
         checkActive: checkActive,
       );
       checkActive();
@@ -4029,6 +4137,49 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     } on _SyncInterrupted {
       return false;
     }
+  }
+
+  /// One-time backfill for snapshots written before page-atomic sync: rows an
+  /// older build skipped below the committed cursor are re-read from the host
+  /// (which still enforces this account's visibility) and merged without
+  /// touching the cursor. Best effort: a failed read leaves the repair pending
+  /// for a later refresh and never marks the host offline. Returns false when
+  /// the conversation is not fully checked yet.
+  Future<bool> _backfillSkippedRows(
+    HostConnection transport,
+    ClientShellController sessionShell,
+    String conversationId,
+    int generation,
+    int epoch,
+  ) async {
+    const maxRanges = 64;
+    final ranges = sessionShell.uncachedSeqRanges(
+      conversationId,
+      maxRanges: maxRanges,
+    );
+    for (final range in ranges) {
+      if (!_canSync(generation, epoch)) return false;
+      try {
+        final rows = await transport.fetchVisibleRows(
+          conversationId,
+          afterSeq: range.firstSeq - 1,
+          limit: range.lastSeq - range.firstSeq + 1,
+        );
+        await sessionShell.mergeBackfilledRows(
+          conversationId,
+          rows,
+          checkActive: () {
+            if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
+          },
+        );
+      } on _SyncInterrupted {
+        return false;
+      } catch (_) {
+        // Keep the repair pending; the ordinary sync below still runs.
+        return false;
+      }
+    }
+    return ranges.length < maxRanges;
   }
 
   Future<void> _performRefresh(
@@ -4176,8 +4327,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // the shell needs a rebuild as soon as the replay finishes.
       if (_current(generation)) notifyListeners();
 
+      var gapRepairComplete = true;
       for (final conversation in conversations) {
         if (!_canSync(generation, epoch)) return;
+        if (sessionShell.pendingGapRepair &&
+            sessionShell.lastSeqFor(conversation.id) > 0) {
+          final checked = await _backfillSkippedRows(
+            sessionConnection,
+            sessionShell,
+            conversation.id,
+            generation,
+            epoch,
+          );
+          gapRepairComplete = gapRepairComplete && checked;
+          if (!_canSync(generation, epoch)) return;
+        }
         final completed = await _syncConversation(
           sessionConnection,
           sessionShell,
@@ -4191,6 +4355,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           epoch,
         );
         if (!completed) return;
+      }
+      if (sessionShell.pendingGapRepair &&
+          gapRepairComplete &&
+          _canSync(generation, epoch)) {
+        try {
+          await sessionShell.markGapRepairDone();
+        } catch (_) {
+          // A failed checkpoint keeps the backfill pending for the next run.
+        }
       }
 
       // One bounded own-AI directory read per session. The street cache only
@@ -5841,6 +6014,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _onStreamClosed(transport, epoch, generation);
       case 'message.event':
         unawaited(_applyStreamMessage(transport, generation, payload));
+      case 'message.revision':
+        unawaited(_applyStreamRevision(transport, generation, payload));
       case 'ai.reply.delta':
         _applyAiReplyDelta(payload);
       case 'world.snapshot':
@@ -5932,6 +6107,53 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _clearAiDraftsForRow(message);
     notifyListeners();
     unawaited(_maybeNotifyMessage(message));
+  }
+
+  /// Merges one pushed edit/recall row (P1-03).
+  ///
+  /// Revisions keep the original `seq`, so they never advance the read cursor and
+  /// are merged by message identity + revision instead. A recall is terminal:
+  /// a stale or out-of-order older event can never make the removed text
+  /// reappear. The revision cursor is not advanced here: the next sync reads the
+  /// same revision again and is idempotent, so a dropped event cannot leave a
+  /// permanent hole.
+  Future<void> _applyStreamRevision(
+    HostConnection transport,
+    int generation,
+    Map<String, Object?> payload,
+  ) async {
+    final conversationId = payload['conversationId'];
+    if (conversationId is! String || conversationId.isEmpty) return;
+    if (!_current(generation) || !identical(connection, transport)) return;
+    if (conversationId != _selected &&
+        !_conversations.any(
+          (conversation) => conversation.id == conversationId,
+        )) {
+      return;
+    }
+    final MessageEventFrame row;
+    try {
+      row = transport.decodeMessage(payload);
+    } on FormatException {
+      return;
+    }
+    if (row.revision < 1) return;
+    final sessionShell = shell;
+    try {
+      await sessionShell.applyMessageRevisions(
+        conversationId,
+        [row],
+        checkActive: () {
+          if (!_canSync(generation, _historySyncEpoch)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+    } catch (_) {
+      return;
+    }
+    if (!_current(generation)) return;
+    notifyListeners();
   }
 
   // ---- S1 Android message notifications ------------------------------------

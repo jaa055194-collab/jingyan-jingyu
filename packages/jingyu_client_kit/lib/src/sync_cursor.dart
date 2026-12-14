@@ -27,6 +27,10 @@ class SyncCursor {
   ///
   /// [scannedThroughSeq] 仅在宿主明确报告该游标时使用：闪照等按查看者过滤的
   /// 隐藏行会留下真实序号空洞，允许游标越过该空洞；无游标仍严格连续。
+  ///
+  /// 越过已证明的缺口时只把游标推进到**当前消息**，不直接跳到扫描上界：页尾
+  /// 上界由整页提交（`ClientShellController.applySyncPage`）在所有可见行落盘
+  /// 后统一提交，否则同页后续可见行会被误判为重复而丢弃。
   MergeOutcome accept(int seq, {int? scannedThroughSeq}) {
     if (seq <= lastSeq) return MergeOutcome.duplicate;
     if (seq == lastSeq + 1) {
@@ -34,10 +38,24 @@ class SyncCursor {
       return MergeOutcome.applied;
     }
     if (scannedThroughSeq != null && scannedThroughSeq >= seq) {
-      lastSeq = scannedThroughSeq;
+      lastSeq = seq;
       return MergeOutcome.applied;
     }
     return MergeOutcome.gap;
+  }
+
+  /// 越过宿主明确声明"已删除"的序号（P1-01）。
+  ///
+  /// 账号离开保留群后消息被真实删除，seq 不再分配；这类空洞没有消息行可合并，
+  /// 只能按宿主的删除记录前进。默认只接受紧邻的下一条（[allowGaps] 为 false），
+  /// 与宿主的严格缺口判定一致；当同一页还带有过滤器扫描游标（闪照隐藏行）时，
+  /// 删除序号可能与隐藏序号交错，此时允许跨过那些既非删除也非可见的序号。
+  /// 已经越过的返回 false，让调用方按重复下发处理。
+  bool skip(int seq, {bool allowGaps = false}) {
+    if (seq <= lastSeq) return false;
+    if (seq != lastSeq + 1 && !allowGaps) return false;
+    lastSeq = seq;
+    return true;
   }
 
   /// 合并一页差集（必须按 seq 升序）。返回实际前进到的 seq。

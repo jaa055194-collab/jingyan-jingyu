@@ -335,7 +335,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       // P1-4b ordinary S2 recall: optional context, fail closed.
       String? recallSegment;
       Set<String>? recallAllowedIds;
-      String? neutralRefusal;
       var citationViolation = false;
       // P5 ordinary S2 image vision: optional context, fail closed.
       String? imageSegment;
@@ -444,9 +443,14 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                 recallAllowedIds = outcome.allowedIds;
               }
             case BrainRecallStatus.noEvidence:
-              // No usable record for a past-fact question: answer neutrally and
-              // ask for detail instead of inventing one or quoting the latest row.
-              neutralRefusal = '我这边没有可靠的记录可以回答这个问题。你能补充一点细节吗？';
+              // Recall ran and found no usable record. Optional context only:
+              // the reply is still produced by the model, so the recent turns
+              // reach it and the persona is never reduced to a canned sentence.
+              // The absence marker keeps past facts from being invented, and an
+              // empty allowed set means an invented handle is still an
+              // unsupported citation that must not be published.
+              recallSegment = buildRecallAbsenceSegment();
+              recallAllowedIds = const <String>{};
             case BrainRecallStatus.skipped:
             case BrainRecallStatus.unavailable:
             case BrainRecallStatus.blocked:
@@ -759,11 +763,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           );
         }
 
-        if (neutralRefusal != null) {
-          // Recall ran and found no usable record: answer neutrally and ask for
-          // detail. No model call, no fabricated facts.
-          output = neutralRefusal;
-        } else if (domain.unfamiliar) {
+        if (domain.unfamiliar) {
           // A known-but-packless domain answers honestly without a model call;
           // no token is spent and no fabricated facts are produced.
           output = '这个我不熟';

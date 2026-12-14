@@ -2,6 +2,7 @@ import '../accounts/accounts_migrations.dart';
 import '../agent/agent_migrations.dart';
 import '../ai/companion/companion_migrations.dart';
 import '../ai/companion/owner_about_me_context_migration.dart';
+import '../ai/companion/owner_diary_material_migration.dart';
 import '../ai/history/owner_history_backfill_migration.dart';
 import '../ai/image/image_vision_migrations.dart';
 import '../ai/noreply/owner_noreply_migration.dart';
@@ -117,6 +118,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...imageVisionMigrations,
   ownerRecallAuthorizationMigration,
   ownerRecallPresetMigration,
+  ownerDiaryMaterialMigration,
   conversationSummaryMigration,
   ownerNoReplyMigration,
   ownerMemeLibraryMigration,

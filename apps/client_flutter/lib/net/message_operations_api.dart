@@ -31,9 +31,12 @@ final class MessageWriteAccepted extends MessageWriteOutcome {
 }
 
 final class EditAccepted extends MessageWriteOutcome {
-  const EditAccepted(this.body);
+  const EditAccepted(this.body, {this.revision});
 
   final Map<String, Object?> body;
+
+  /// 宿主分配的会话修订号（P1-03）；旧宿主不返回时为 null。
+  final int? revision;
 }
 
 /// One-shot writes on the existing host routes, without authentication replay.
@@ -58,7 +61,10 @@ class MessageOperationsApi {
       return const MessageWriteRejected();
     }
     final body = {...source.body, 'text': text};
-    final identity = source.payload()..remove('body');
+    // 修订号属于服务端状态：身份核对不看它，但回执带回来时必须是正数。
+    final identity = source.payload()
+      ..remove('body')
+      ..remove('revision');
     return _post(
       Routes.messageEdit,
       conversationId: source.conversationId,
@@ -66,8 +72,11 @@ class MessageOperationsApi {
       body: {'body': body},
       parse: (receipt) {
         final stored = receipt['body'];
-        if (receipt.length != identity.length + 1 ||
+        final revision = receipt['revision'];
+        final hasRevision = receipt.containsKey('revision');
+        if (receipt.length != identity.length + 1 + (hasRevision ? 1 : 0) ||
             receipt['seq'] is! int ||
+            (hasRevision && (revision is! int || revision < 1)) ||
             !identity.entries.every(
               (entry) => receipt[entry.key] == entry.value,
             ) ||
@@ -76,7 +85,10 @@ class MessageOperationsApi {
           return const MessageWriteUnknown();
         }
         // Match the exact same row and full JSON body, not only the text.
-        return EditAccepted(Map.unmodifiable(stored));
+        return EditAccepted(
+          Map.unmodifiable(stored),
+          revision: revision is int ? revision : null,
+        );
       },
     );
   }

@@ -4,7 +4,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/ai/image/image_vision_service.dart';
+import 'package:jingyu_host/src/composition/media_ports.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/security/url_guard.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/image_vision_ports.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
@@ -170,6 +173,29 @@ void main() {
 
     final foreign = await service.status(owner: _other, aiId: _profile);
     expect(foreign.isErr, isTrue);
+  });
+
+  test('enabling with the production recipient resolver saves the grant',
+      () async {
+    service = ImageVisionService(
+      database: db,
+      clock: clock,
+      readBytes: ports.readBytes,
+      recipient: imageRecipientFor(
+        database: db,
+        cipher: AesGcmColumnCipher(List<int>.generate(32, (index) => index)),
+        urlGuard: UrlGuard(resolver: (_) async => <InternetAddress>[]),
+        clock: clock,
+      ),
+      describe: ports.describe,
+    );
+
+    await enable();
+
+    final status = await service.status(owner: _owner, aiId: _profile);
+    expect(status.isOk, isTrue);
+    expect(status.value['enabled'], isTrue);
+    expect(status.value['revision'], 1);
   });
 
   test('describe returns an in-memory, unverified description and stores none',

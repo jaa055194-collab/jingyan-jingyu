@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
+import '../storage/usage_reservation.dart';
 import 'provider_registry.dart';
 
 /// A validated civil day and explicit user-configured UTC offset. Never accept
@@ -196,11 +197,20 @@ ON CONFLICT(owner_id, ai_id) DO UPDATE SET daily_tokens=excluded.daily_tokens,
     if (config == null || offset is! int || offset < -840 || offset > 840) {
       return null;
     }
-    if ((await tx.query(
+    final unknown = await tx.query(
       '''
-SELECT 1 FROM usage_ledger WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1 LIMIT 1''',
+SELECT layer,budget_day,offset_minutes FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1''',
       [_ownerId, ai.value],
-    )).isNotEmpty) {
+    );
+    if (unknown.any(
+      (row) => usageReservationBlocks(
+        layer: row['layer'] as String,
+        budgetDay: row['budget_day'] as String,
+        offsetMinutes: row['offset_minutes'] as int,
+        now: _clock.now(),
+      ),
+    )) {
       return null;
     }
     try {
@@ -262,11 +272,19 @@ SELECT 1 FROM usage_ledger WHERE owner_id=? AND ai_id=? AND source_usage_unknown
     if (config == null || config['offset_minutes'] is! int) {
       return 'b3NotConfigured';
     }
-    if ((await tx.query(
-      '''SELECT 1 FROM usage_ledger
-WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1 LIMIT 1''',
+    final unknown = await tx.query(
+      '''SELECT layer,budget_day,offset_minutes FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1''',
       [_ownerId, ai.value],
-    )).isNotEmpty) {
+    );
+    if (unknown.any(
+      (row) => usageReservationBlocks(
+        layer: row['layer'] as String,
+        budgetDay: row['budget_day'] as String,
+        offsetMinutes: row['offset_minutes'] as int,
+        now: _clock.now(),
+      ),
+    )) {
       return 'b3UsageUnknown';
     }
     try {
@@ -318,13 +336,23 @@ WHERE owner_id=? AND ai_id=? AND source_usage_unknown=1 LIMIT 1''',
       });
     }
     // Unknown usage remains blocking across midnight, until settled/reconciled.
+    // A stranded agent reservation stops blocking only after its bounded run
+    // lifetime; the row itself is retained for settlement and audit.
     final unknown = await tx.query(
       '''
-SELECT 1 FROM usage_ledger WHERE owner_id=? AND ai_id=? AND capability=? AND source_usage_unknown=1 LIMIT 1
+SELECT layer,budget_day,offset_minutes FROM usage_ledger
+WHERE owner_id=? AND ai_id=? AND capability=? AND source_usage_unknown=1
 ''',
       [_ownerId, ai.value, capability.name],
     );
-    if (unknown.isNotEmpty) {
+    if (unknown.any(
+      (row) => usageReservationBlocks(
+        layer: row['layer'] as String,
+        budgetDay: row['budget_day'] as String,
+        offsetMinutes: row['offset_minutes'] as int,
+        now: _clock.now(),
+      ),
+    )) {
       return err(
         FailureCode.unavailable,
         'Provider usage requires settlement or reconciliation',
