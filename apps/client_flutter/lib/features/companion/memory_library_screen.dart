@@ -19,6 +19,7 @@ class MemoryLibraryScreen extends StatefulWidget {
     this.aiDisplayName,
     this.sessionContext,
     this.sessionChanges,
+    this.onOpenAutoMemory,
   });
 
   final OwnerMemoryLibraryApi? api;
@@ -26,6 +27,10 @@ class MemoryLibraryScreen extends StatefulWidget {
   final String? aiDisplayName;
   final Object? Function()? sessionContext;
   final Listenable? sessionChanges;
+
+  /// Opens this AI's configuration, where 「自动记忆」 lives. Null keeps the
+  /// unauthorized state as honest text without a dead button.
+  final VoidCallback? onOpenAutoMemory;
 
   @override
   State<MemoryLibraryScreen> createState() => _MemoryLibraryScreenState();
@@ -275,8 +280,18 @@ class _MemoryLibraryScreenState extends State<MemoryLibraryScreen> {
       return CompanionStatusPanel(
         panelKey: const Key('memory-library-unauthorized'),
         icon: Icons.lock_outline_rounded,
-        title: '尚未授权记忆库',
-        detail: '这个 AI 的记忆授权未开启或已失效；开启授权后再查看。页面不显示任何条目或计数。',
+        title: '还没有开启自动记忆',
+        detail:
+            '这个 AI 的「自动记忆」没有开启（或开启后接收条件变了），所以记忆库是空的。'
+            '开启后她才会把你们的私聊记进记忆库；位置：AI 配置 → 高级配置 → 自动记忆。'
+            '页面不显示任何条目或计数。',
+        action: widget.onOpenAutoMemory == null
+            ? null
+            : FilledButton.tonal(
+                key: const Key('memory-library-open-auto-memory'),
+                onPressed: widget.onOpenAutoMemory,
+                child: const Text('去开启自动记忆'),
+              ),
       );
     }
     if (_failed) {

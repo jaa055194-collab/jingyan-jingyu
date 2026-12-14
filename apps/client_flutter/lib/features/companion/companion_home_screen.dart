@@ -37,6 +37,7 @@ class CompanionHomeScreen extends StatefulWidget {
     this.sessionContext,
     this.sessionChanges,
     this.onOpenModelAccess,
+    this.onOpenAiSettings,
   });
 
   final CompanionApi? api;
@@ -56,6 +57,10 @@ class CompanionHomeScreen extends StatefulWidget {
   /// Opens the guarded 模型接入 route, forwarded to [DiaryScreen] and used by
   /// the gaps note. Null keeps those surfaces text-only (no dead button).
   final VoidCallback? onOpenModelAccess;
+
+  /// Opens the AI configuration of [aiAccountId], where 「自动记忆」 lives.
+  /// Null keeps the memory library's unauthorized state text-only.
+  final void Function(String aiAccountId)? onOpenAiSettings;
 
   @override
   State<CompanionHomeScreen> createState() => _CompanionHomeScreenState();
@@ -350,6 +355,9 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,
                     sessionChanges: widget.sessionChanges,
+                    onOpenAutoMemory: widget.onOpenAiSettings == null
+                        ? null
+                        : () => widget.onOpenAiSettings!(ai.accountId),
                   ),
                 ),
               ),
