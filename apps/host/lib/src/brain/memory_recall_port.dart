@@ -22,8 +22,9 @@ enum BrainRecallStatus {
   /// The planner decided this turn does not need recall.
   skipped,
 
-  /// Recall ran and found nothing usable: the caller must answer neutrally
-  /// instead of inventing a record.
+  /// Recall ran and found nothing usable: the caller must still reply as
+  /// usual, marking the turn as "no earlier record verified" so past facts
+  /// are not invented.
   noEvidence,
 
   /// Evidence is available and may be injected.

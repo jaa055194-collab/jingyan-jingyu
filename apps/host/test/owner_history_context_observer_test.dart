@@ -6,6 +6,7 @@ import 'package:jingyu_host/src/ai/memory/owner_history_context.dart';
 import 'package:jingyu_host/src/ai/memory/owner_history_context_migration.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
+import 'package:jingyu_host/src/brain/memory_recall_port.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/src/brain/owner_direct_history.dart';
@@ -56,19 +57,21 @@ void main() {
     model: 'model',
   );
 
-  OwnerAiDirectReplyObserver compose() => OwnerAiDirectReplyObserver(
-    database: db,
-    cipher: cipher,
-    messages: messages,
-    system: 'Trusted system.',
-    maxTokens: 32,
-    admitS1: (_) async => true,
-    resolveBinding: (_) async => Ok(pinned),
-    chat: chat,
-    attempts: const OwnerReplyAttempts(),
-    historyContext: historyContextPortFor(historyContext),
-    history: OwnerDirectHistory(cipher: cipher),
-  );
+  OwnerAiDirectReplyObserver compose({MemoryRecallPort? memoryRecall}) =>
+      OwnerAiDirectReplyObserver(
+        database: db,
+        cipher: cipher,
+        messages: messages,
+        system: 'Trusted system.',
+        maxTokens: 32,
+        admitS1: (_) async => true,
+        resolveBinding: (_) async => Ok(pinned),
+        chat: chat,
+        attempts: const OwnerReplyAttempts(),
+        historyContext: historyContextPortFor(historyContext),
+        history: OwnerDirectHistory(cipher: cipher),
+        memoryRecall: memoryRecall,
+      );
 
   Future<StoredMessage> send({String text = '为什么这样？'}) async {
     final id = 'human_${await messages.headSeq(direct)}';
@@ -362,4 +365,42 @@ void main() {
     expect(calls, 1);
     expect(receivedTurns.any((turn) => turn.content == '没人回答我'), isFalse);
   });
+
+  test('a no-evidence recall still sends the recent turns to the model',
+      () async {
+    await publishEarlierTurn();
+    final source = await send();
+    await compose(memoryRecall: _NoEvidenceRecall()).onAccepted(source);
+    expect(calls, 1, reason: 'no evidence must never replace the model reply');
+    expect(receivedTurns.any((turn) => turn.content == '上一句'), isTrue);
+    expect(receivedTurns.any((turn) => turn.content == '上一答'), isTrue);
+    expect((await rows()).last.body['text'], 'Synthetic answer');
+    expect(
+      (await attempt(source))!.status,
+      OwnerReplyAttemptStatus.completed,
+    );
+  });
+}
+
+/// Recall that ran and found nothing: the reply must still reach the model with
+/// the recent turns, instead of a canned sentence that hides them.
+final class _NoEvidenceRecall implements MemoryRecallPort {
+  @override
+  Future<BrainRecallOutcome> recall({
+    required String ownerAccountId,
+    required String aiProfileId,
+    required String aiAccountId,
+    required String conversationId,
+    required int grantRevision,
+    required String currentText,
+    required String requestId,
+    required DateTime now,
+    required int batchMinSeq,
+    required List<String> batchMessageIds,
+    required List<String> excludeMessageIds,
+  }) async => const BrainRecallOutcome(
+    status: BrainRecallStatus.noEvidence,
+    items: [],
+    allowedIds: {},
+  );
 }

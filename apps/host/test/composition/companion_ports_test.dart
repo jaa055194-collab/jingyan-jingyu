@@ -13,7 +13,10 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/ai/companion/owner_diary_material_migration.dart';
+import 'package:jingyu_host/src/ai/companion/owner_diary_material_settings.dart';
 import 'package:jingyu_host/src/ai/life/life_migrations.dart';
+import 'package:jingyu_host/src/ai/life/life_scheduler_migration.dart';
 import 'package:jingyu_host/src/composition/companion_ports.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
@@ -28,7 +31,10 @@ import 'package:jingyu_host/src/models/provider_registry.dart';
 import 'package:jingyu_host/src/models/usage_meter.dart';
 import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
+import 'package:jingyu_host/src/social/friendship_migrations.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
+import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
@@ -100,8 +106,13 @@ void main() {
         companionMigration,
         companionDiaryIllustrationMigration,
         ...lifeMigrations,
+        lifeSchedulerMigration,
         ...messagesMigrations,
+        ...socialMigrations,
+        friendshipMigration,
         privateConversationMigration,
+        ownerAiDirectMigration,
+        ownerDiaryMaterialMigration,
       ],
     );
     cipher = AesGcmColumnCipher(List<int>.generate(32, (i) => i));
@@ -210,20 +221,140 @@ VALUES ('msg-1', 'direct-1', 1, ?, 'c1', 'text',
     );
   }
 
-  DiaryService newDiary() => DiaryService(
+  DiaryService newDiary({OwnerDiaryMaterialSettings? settings}) => DiaryService(
     database: db,
     cipher: cipher,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
-    writer: diaryWriterFor(runtime: runtime, database: db, clock: clock),
+    writer: diaryWriterFor(
+      runtime: runtime,
+      database: db,
+      clock: clock,
+      cipher: cipher,
+      materialSettings: settings,
+    ),
+    materialScope: settings == null
+        ? null
+        : ({required ownerAccountId, required aiAccountId}) async {
+            final switches = await settings.switchesFor(
+              owner: ownerAccountId,
+              aiProfileId: 'profile',
+            );
+            return (
+              itinerary: switches.readItinerary,
+              chat: switches.readChat,
+            );
+          },
   );
 
-  Future<Result<Map<String, Object?>>> generate() => newDiary().generateForDay(
+  Future<Result<Map<String, Object?>>> generate({
+    OwnerDiaryMaterialSettings? settings,
+  }) => newDiary(settings: settings).generateForDay(
     ownerAccountId: _owner,
     aiAccountId: _aiAccount,
     diaryDay: _day,
     utcOffsetMinutes: 480,
   );
+
+  OwnerDiaryMaterialSettings newSettings() =>
+      OwnerDiaryMaterialSettings(database: db, clock: clock);
+
+  Future<void> enable({
+    required bool readItinerary,
+    required bool readChat,
+  }) async {
+    final settings = newSettings();
+    final current = await settings.settings(owner: _owner, aiId: 'profile');
+    final written = await settings.settings(
+      owner: _owner,
+      aiId: 'profile',
+      write: (
+        expectedRevision: current.value['revision']! as int,
+        readItinerary: readItinerary,
+        readChat: readChat,
+      ),
+    );
+    expect(written.isOk, isTrue, reason: written.failureOrNull?.message);
+  }
+
+  /// One canonical private-chat exchange with a real sealed body.
+  Future<void> seedSealedChat({bool grant = true}) async {
+    await db.execute(
+      "INSERT INTO direct_conversations VALUES ('direct-1', '$_aiAccount', '$_owner', 0)",
+    );
+    if (grant) {
+      await db.execute(
+        '''
+INSERT INTO owner_ai_direct_grants
+(owner_account_id,ai_profile_id,ai_account_id,conversation_id,enabled,revision,updated_at)
+VALUES (?, 'profile', ?, 'direct-1', 1, 1, 0)
+''',
+        [_owner, _aiAccount],
+      );
+    }
+    await db.execute(
+      '''
+INSERT INTO messages
+(message_id, conversation_id, seq, sender_id, client_msg_id, kind, body, sent_at)
+VALUES ('msg-1', 'direct-1', 1, ?, 'c1', 'text', ?, '2026-11-29T01:30:00.000Z')
+''',
+      [
+        _owner,
+        cipher.encrypt(
+          jsonEncode({'text': '今天我们聊了海边的事'}),
+          aad: 'messages:body:msg-1',
+        ),
+      ],
+    );
+    await db.execute(
+      '''
+INSERT INTO messages
+(message_id, conversation_id, seq, sender_id, client_msg_id, kind, body, sent_at)
+VALUES ('msg-2', 'direct-1', 2, ?, 'c2', 'text', ?, '2026-11-29T01:31:00.000Z')
+''',
+      [
+        _aiAccount,
+        cipher.encrypt(
+          jsonEncode({'text': '海边听起来很好'}),
+          aad: 'messages:body:msg-2',
+        ),
+      ],
+    );
+  }
+
+  Future<void> seedPlan() async {
+    await db.execute(
+      '''
+INSERT INTO scheduler_state(owner_id,ai_profile_id,day,plan_json,generated_at,revision)
+VALUES (?, 'profile', ?, ?, '2026-11-29T00:00:00.000Z', 1)
+''',
+      [
+        _owner,
+        _day,
+        cipher.encrypt(
+          jsonEncode({
+            'day': _day,
+            'generatedAt': '2026-11-29T00:00:00.000Z',
+            'revision': 1,
+            'generatedBy': 'model',
+            'items': [
+              {
+                'id': 'a1',
+                'start': 540,
+                'end': 615,
+                'activity': 'reading',
+                'place': 'home',
+                'note': '读一本旧小说',
+              },
+            ],
+            'smallThings': <String>[],
+            'hobbies': <Object>[],
+          }),
+          aad: 'life-plan:$_owner:profile:$_day',
+        ),
+      ],
+    );
+  }
 
   group('diary writer production port', () {
     test(
@@ -354,6 +485,75 @@ VALUES ('msg-1', 'direct-1', 1, ?, 'c1', 'text',
       expect(again.isOk, isTrue);
       expect(again.value['duplicate'], true);
       expect(calls, 1);
+    });
+  });
+
+  group('diary material switches', () {
+    test('both switches off keep chat text and itinerary out', () async {
+      await configureBudget();
+      await seedSealedChat();
+      await seedPlan();
+      final result = await generate(settings: newSettings());
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      expect(calls, 1);
+      final material = sentMessages.last['content'] as String;
+      expect(material, isNot(contains('海边')));
+      expect(material, isNot(contains('旧小说')));
+      final system = sentMessages.first['content'] as String;
+      expect(system, contains('不要引用或复述主人说过的话'));
+    });
+
+    test('readChat on adds that day bounded chat text, never verbatim rule',
+        () async {
+      await configureBudget();
+      await seedSealedChat();
+      await enable(readItinerary: false, readChat: true);
+      final result = await generate(settings: newSettings());
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      expect(calls, 1);
+      final material = sentMessages.last['content'] as String;
+      expect(material, contains('主人：今天我们聊了海边的事'));
+      expect(material, contains('她：海边听起来很好'));
+      expect(material, contains('不要逐字引用原句'));
+      final system = sentMessages.first['content'] as String;
+      expect(system, contains('不要逐字引用或复述原句'));
+    });
+
+    test('readChat on without a live grant adds no chat text', () async {
+      await configureBudget();
+      await seedSealedChat(grant: false);
+      await enable(readItinerary: false, readChat: true);
+      final result = await generate(settings: newSettings());
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      final material = sentMessages.last['content'] as String;
+      expect(material, isNot(contains('海边')));
+    });
+
+    test('a recalled message never becomes diary material', () async {
+      await configureBudget();
+      await seedSealedChat();
+      await db.execute(
+        "UPDATE messages SET recalled_at='2026-11-29T02:00:00.000Z' WHERE message_id='msg-1'",
+      );
+      await enable(readItinerary: false, readChat: true);
+      final result = await generate(settings: newSettings());
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      final material = sentMessages.last['content'] as String;
+      expect(material, isNot(contains('今天我们聊了海边的事')));
+      expect(material, contains('海边听起来很好'));
+    });
+
+    test('readItinerary on adds her plan for that day', () async {
+      await configureBudget();
+      await seedPlan();
+      await enable(readItinerary: true, readChat: false);
+      final result = await generate(settings: newSettings());
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      final material = sentMessages.last['content'] as String;
+      expect(material, contains('09:00–10:15'));
+      expect(material, contains('读一本旧小说'));
+      final system = sentMessages.first['content'] as String;
+      expect(system, contains('今日行程可以如实提到'));
     });
   });
 

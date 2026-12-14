@@ -145,6 +145,7 @@ Future<void> _pump(
   Object? Function()? sessionContext,
   Listenable? sessionChanges,
   String? aiAccountId = 'ai-1',
+  VoidCallback? onOpenAutoMemory,
 }) async {
   tester.view.physicalSize = const Size(390, 1200);
   tester.view.devicePixelRatio = 1;
@@ -162,6 +163,7 @@ Future<void> _pump(
         aiDisplayName: '小鲸',
         sessionContext: sessionContext,
         sessionChanges: sessionChanges,
+        onOpenAutoMemory: onOpenAutoMemory,
       ),
     ),
   );
@@ -259,6 +261,28 @@ void main() {
 
     expect(find.byKey(const Key('memory-library-unauthorized')), findsOneWidget);
     expect(find.byKey(const Key('memory-library-body')), findsNothing);
+    expect(find.byKey(const Key('memory-library-item-m-1')), findsNothing);
+    expect(find.text('还没有开启自动记忆'), findsOneWidget);
+    expect(find.textContaining('高级配置 → 自动记忆'), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory-library-open-auto-memory')),
+      findsNothing,
+      reason: 'without a route there must be no dead button',
+    );
+  });
+
+  testWidgets('the unauthorized state opens this AI settings when wired',
+      (tester) async {
+    final connection = _FakeConnection()..unauthorized = true;
+    addTearDown(connection.close);
+    var opened = 0;
+    await _pump(tester, connection, onOpenAutoMemory: () => opened++);
+
+    final button = find.byKey(const Key('memory-library-open-auto-memory'));
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
     expect(find.byKey(const Key('memory-library-item-m-1')), findsNothing);
   });
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/runtime.dart';
@@ -35,6 +36,7 @@ import '../agent/agent_api_client.dart';
 import '../agent/agent_switch_center_screen.dart';
 import '../profile/profile_avatar.dart';
 import '../voice/voice_workbench_launcher.dart';
+import 'ai_config_route.dart';
 import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
@@ -307,6 +309,26 @@ class SettingsScreen extends StatelessWidget {
             // session is unusable: the pages keep their honest text only.
             onOpenModelAccess: sessionBound
                 ? () => openModelAccess(context, model)
+                : null,
+            // The memory library's unauthorized state must not be a dead end:
+            // it opens this AI's configuration, where 「自动记忆」 lives.
+            onOpenAiSettings: sessionBound
+                ? (aiAccountId) {
+                    final owned = runtime?.ownAiAccounts
+                        .where(
+                          (row) =>
+                              row.accountId == aiAccountId && !row.disabled,
+                        )
+                        .firstOrNull;
+                    openAiConfigEditor(
+                      context,
+                      model,
+                      androidAi: defaultTargetPlatform == TargetPlatform.android
+                          ? owned
+                          : null,
+                      renderedInteraction: shell.ownAiDirectContext,
+                    );
+                  }
                 : null,
           ),
         ),

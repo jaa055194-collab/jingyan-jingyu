@@ -30,6 +30,17 @@ typedef DiaryWriter =
       required String prompt,
     });
 
+/// Which optional material the production writer may add for this entry.
+///
+/// The service only needs it to word the prompt: the writer itself decides
+/// (from the same owner switches) whether the material is really there, so a
+/// mismatch can only make the prompt stricter, never leak content.
+typedef DiaryMaterialScope =
+    Future<({bool itinerary, bool chat})> Function({
+      required String ownerAccountId,
+      required String aiAccountId,
+    });
+
 /// 一条日记在 wire 上的投影。
 final class DiaryEntryView {
   const DiaryEntryView({
@@ -93,11 +104,13 @@ final class DiaryService {
     required ColumnCipher cipher,
     this.clock = const SystemClock(),
     DiaryWriter? writer,
+    DiaryMaterialScope? materialScope,
     CompanionAuditWriter? writeAudit,
     String Function()? newId,
   }) : _database = database,
        _cipher = cipher,
        _writer = writer,
+       _materialScope = materialScope,
        _writeAudit = writeAudit,
        _newId = newId ?? (() => newCompanionId('diary'));
 
@@ -105,6 +118,7 @@ final class DiaryService {
   final ColumnCipher _cipher;
   final Clock clock;
   final DiaryWriter? _writer;
+  final DiaryMaterialScope? _materialScope;
   final CompanionAuditWriter? _writeAudit;
   final String Function() _newId;
 
@@ -282,9 +296,24 @@ ORDER BY o.operator_id, o.ai_id
         'Diary generation needs a configured model writer',
       );
     }
+    // Optional: only words the prompt. Any failure keeps the strict default
+    // (no itinerary, no chat) so a settings read problem can never widen what
+    // the model is told it may write about.
+    var scope = (itinerary: false, chat: false);
+    final readScope = _materialScope;
+    if (readScope != null) {
+      try {
+        scope = await readScope(
+          ownerAccountId: ownerAccountId,
+          aiAccountId: aiAccountId,
+        );
+      } catch (_) {}
+    }
     final prompt = buildDiaryPrompt(
       aiNickname: pre.value.$2,
       diaryDay: diaryDay,
+      itinerary: scope.itinerary,
+      chat: scope.chat,
     );
     final generated = await writer(
       ownerAccountId: ownerAccountId,
@@ -872,16 +901,22 @@ ORDER BY o.operator_id, o.ai_id
 /// 组装用于生成日记的提示词。
 ///
 /// 只有真实存在的事实才允许出现；不注入聊天正文、不注入过去日记。
+/// [itinerary] 与 [chat] 只在主人为这个 AI 显式开启对应开关时为真：开启后
+/// 素材里会出现她当天的行程或当天私聊的有界正文，提示词随之允许转述话题，
+/// 但仍然禁止逐字引用原句。
 String buildDiaryPrompt({
   required String aiNickname,
   required String diaryDay,
+  bool itinerary = false,
+  bool chat = false,
 }) {
   return '你是$aiNickname，一个住在鲸言鲸语里的 AI。今天是$diaryDay。'
       '请写一篇 200–400 字的日记，只写你自己的感受与想法，用第一人称。'
       '要求：'
       '1）不要声称做过没有发生过的事；没有记录到具体活动就不要虚构活动细节；'
-      '2）不要引用或复述主人说过的话，也不要复述聊天记录；'
+      '2）${chat ? '可以写今天和主人聊到的话题以及自己的感受，但不要逐字引用或复述原句；' : '不要引用或复述主人说过的话，也不要复述聊天记录；'}'
       '3）不要引用过去的日记；'
       '4）不要写对主人或外部世界的未经核实的事实断言；'
-      '5）如果今天没有任何值得写的素材，只输出 SKIP。';
+      '5）如果今天没有任何值得写的素材，只输出 SKIP。'
+      '${itinerary ? '6）素材里列出的今日行程可以如实提到（时间、活动、地点）。' : ''}';
 }
