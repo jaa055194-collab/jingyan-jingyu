@@ -112,4 +112,57 @@ void main() {
     expect(result.tombstones, 0);
     expect(result.removedRows, 0);
   });
+
+  test('a snapshot without watermark tables still gets the deletions', () async {
+    final livePath = '${directory.path}/live.sqlite';
+    final live = await SqliteDatabase.open(
+      livePath,
+      migrations: defaultMigrationPlan(),
+    );
+    await live.execute(
+      "INSERT INTO account(id,display_name,kind,is_admin,disabled,"
+      "password_hash,failed_passwords,locked_until) "
+      "VALUES('wm-owner','wm-owner','human',0,0,'hash',0,0)",
+    );
+    await DeleteWatermarkStore(database: live).recordDeletion(
+      ownerId: 'wm-owner',
+      scopeKey: 'wm-conv',
+      kind: DeleteWatermarkKind.message,
+      itemId: 'm-3',
+      sequence: 9,
+    );
+    await live.close();
+
+    // An old package without migration 636: the watermark bookkeeping cannot be
+    // written, but the deleted rows must still disappear.
+    final restoredPath = '${directory.path}/restored-legacy.sqlite';
+    final restored = await SqliteDatabase.open(
+      restoredPath,
+      migrations: const <Migration>[],
+    );
+    await restored.execute(
+      'CREATE TABLE messages (message_id TEXT PRIMARY KEY)',
+    );
+    for (final id in ['m-1', 'm-3']) {
+      await restored.execute('INSERT INTO messages(message_id) VALUES(?)', [id]);
+    }
+    await restored.close();
+
+    final result = await replayLiveDeleteWatermarks(
+      liveDatabasePath: livePath,
+      restoredDatabasePath: restoredPath,
+    );
+    expect(result.tombstones, 1);
+    expect(result.removedRows, greaterThanOrEqualTo(1));
+
+    final reopened = await SqliteDatabase.open(
+      restoredPath,
+      migrations: const <Migration>[],
+    );
+    final rows = await reopened.query(
+      'SELECT message_id FROM messages ORDER BY message_id',
+    );
+    expect(rows.map((row) => row['message_id']), ['m-1']);
+    await reopened.close();
+  });
 }
