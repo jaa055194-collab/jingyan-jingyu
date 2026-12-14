@@ -5,10 +5,13 @@ import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/image/image_vision_service.dart';
+import '../ai/memory/kurolace_runtime.dart';
+import '../ai/memory/local_kurolace_embedder.dart';
 import '../ai/memory/memory_embedding_store.dart';
 import '../ai/memory/memory_recall_log.dart';
 import '../ai/memory/memory_recall_ports.dart';
 import '../ai/memory/memory_recall_service.dart';
+import '../ai/memory/memory_recall_types.dart';
 import '../ai/memory/owner_recall_authorization.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -65,6 +68,14 @@ typedef BrainInputs = ({
   MessageEventPublisher? publisher,
   AgentBroker? agentBroker,
   AgentPlainReplyFallbackSlot? agentFallback,
+  /// Shared local Kurolace runtime (same instance as the agent semantic memory).
+  /// Null (or a missing model) keeps the semantic channels off and falls back to
+  /// lexical recall — never a remote/provider embedding.
+  KurolaceRuntime? kurolaceRuntime,
+  /// Recall preset limits for ordinary S2 turns. Null uses [RecallLimits]'
+  /// calibrated production defaults; the three shipped presets are resolved by
+  /// the composition root so the brain layer never reads settings itself.
+  RecallLimits? recallLimits,
 });
 
 typedef BrainComposition = ({
@@ -126,9 +137,12 @@ BrainComposition composeBrain(BrainInputs inputs) {
       modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
       clock: clock,
     ),
-    // Semantic channels stay off until the local Kurolace runtime is wired at a
-    // composition root; no remote provider embedding is ever called here.
-    embedder: (_) async => null,
+    // Shared local Kurolace embedder: the same model instance as the agent
+    // semantic memory. Missing model => null embedder, lexical fallback; no
+    // remote provider is ever called from this path.
+    embedder:
+        localKurolaceEmbedderFor(inputs.kurolaceRuntime) ??
+        (String _) async => null,
     grantVerifier: (tx, request) async {
       final grant = await OwnerAiDirectConsent.resolveInTx(
         tx,
@@ -173,7 +187,10 @@ BrainComposition composeBrain(BrainInputs inputs) {
     aboutMeContext: inputs.aboutMeContext,
     historyContext: inputs.historyContext,
     history: inputs.history,
-    memoryRecall: memoryRecallPortFor(recallService),
+    memoryRecall: memoryRecallPortFor(
+      recallService,
+      limits: inputs.recallLimits,
+    ),
     imageVisionContext: inputs.imageVision == null
         ? null
         : imageVisionContextPortFor(inputs.imageVision!),

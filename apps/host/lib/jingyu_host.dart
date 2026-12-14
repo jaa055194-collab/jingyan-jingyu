@@ -301,6 +301,12 @@ List<HostModule> defaultModules(
     publisher: eventPublisher,
     agentBroker: agent.broker,
     agentFallback: agent.fallbackSlot,
+    // Shared local Kurolace runtime: ordinary S2 recall now runs the same
+    // local-only semantic channels as the agent path (missing model => lexical).
+    kurolaceRuntime: kurolaceRuntime,
+    // Recall preset limits are resolved by #398 (recall-presets); until it is
+    // merged the calibrated production defaults apply.
+    recallLimits: null,
   ));
   final life = composeLife((
     storage: platform.storage,

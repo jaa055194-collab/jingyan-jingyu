@@ -8,13 +8,19 @@ import '../brain/memory_recall_port.dart';
 /// keeps depending on [MemoryRecallPort] alone. The recall purpose is always
 /// `s2Recall`: it is planned like a chat turn and authorised on its own, so a
 /// later per-AI grant cannot be inherited from another purpose.
-MemoryRecallPort memoryRecallPortFor(MemoryRecallService service) =>
-    _MemoryRecallAdapter(service);
+///
+/// [limits] carries the user's recall preset resolved by the composition root;
+/// null keeps the calibrated production defaults.
+MemoryRecallPort memoryRecallPortFor(
+  MemoryRecallService service, {
+  RecallLimits? limits,
+}) => _MemoryRecallAdapter(service, limits ?? const RecallLimits());
 
 final class _MemoryRecallAdapter implements MemoryRecallPort {
-  _MemoryRecallAdapter(this._service);
+  _MemoryRecallAdapter(this._service, this._limits);
 
   final MemoryRecallService _service;
+  final RecallLimits _limits;
 
   @override
   Future<BrainRecallOutcome> recall({
@@ -44,6 +50,7 @@ final class _MemoryRecallAdapter implements MemoryRecallPort {
         batchMinSeq: batchMinSeq,
         batchMessageIds: batchMessageIds,
         excludeMessageIds: excludeMessageIds,
+        limits: _limits,
       ),
     );
     final items = <RecallEvidenceView>[
