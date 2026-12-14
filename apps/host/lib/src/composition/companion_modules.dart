@@ -23,6 +23,8 @@ import '../ai/memory/owner_memory_library_module.dart';
 import '../ai/memory/owner_memory_authorization.dart';
 import '../ai/summary/owner_conversation_summary.dart';
 import '../ai/summary/owner_conversation_summary_module.dart';
+import '../ai/visibility/owner_visibility.dart';
+import '../ai/visibility/owner_visibility_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
 import '../brain/semantic_memory.dart';
@@ -61,6 +63,7 @@ typedef CompanionComposition = ({
   OwnerAboutMeContext aboutMeContext,
   OwnerMemoryLibrary memoryLibrary,
   OwnerConversationSummary conversationSummary,
+  OwnerVisibility visibility,
   OwnerHistoryContext historyContext,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
@@ -71,6 +74,7 @@ typedef CompanionComposition = ({
   OwnerAboutMeContextModule ownerAboutMeContextModule,
   OwnerMemoryLibraryModule ownerMemoryLibraryModule,
   OwnerConversationSummaryModule ownerConversationSummaryModule,
+  OwnerVisibilityModule ownerVisibilityModule,
   OwnerHistoryContextModule ownerHistoryContextModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
@@ -169,6 +173,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
       );
     },
   );
+  final visibility = OwnerVisibility(
+    database: storage.database,
+    cipher: storage.cipher,
+  );
   final ownerHistoryContext = OwnerHistoryContext(
     database: storage.database,
     clock: clock,
@@ -266,6 +274,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     aboutMeContext: ownerAboutMeContext,
     memoryLibrary: memoryLibrary,
     conversationSummary: conversationSummary,
+    visibility: visibility,
     historyContext: ownerHistoryContext,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
@@ -298,6 +307,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerConversationSummaryModule: OwnerConversationSummaryModule(
       conversationSummary,
+      inputs.auth.authenticate,
+    ),
+    ownerVisibilityModule: OwnerVisibilityModule(
+      visibility,
       inputs.auth.authenticate,
     ),
     ownerHistoryContextModule: OwnerHistoryContextModule(

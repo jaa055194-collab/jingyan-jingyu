@@ -352,6 +352,7 @@ List<HostModule> defaultModules(
     companion.ownerAboutMeContextModule,
     companion.ownerMemoryLibraryModule,
     companion.ownerConversationSummaryModule,
+    companion.ownerVisibilityModule,
     companion.ownerHistoryContextModule,
     imageVision.module,
     companion.companionModule,
