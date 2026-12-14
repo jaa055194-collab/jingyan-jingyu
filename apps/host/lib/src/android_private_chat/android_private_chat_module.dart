@@ -8,6 +8,11 @@ import 'android_private_chat.dart';
 
 /// Private Android exchange sync; no ordinary chat, settings or dispatch.
 final class AndroidPrivateChatModule extends HostModule {
+  AndroidPrivateChatModule({this.textHmacs});
+
+  /// 组合根注入的搜索 token HMAC 端口（同一事务补写 canonical 消息的盲索引）。
+  final CanonicalTextHmacs? textHmacs;
+
   late AndroidPrivateChat _chat;
 
   @override
@@ -22,6 +27,7 @@ final class AndroidPrivateChatModule extends HostModule {
       services.get<Database>(),
       services.get<ColumnCipher>(),
       services.get<Clock>(),
+      textHmacs: textHmacs,
     );
   }
 

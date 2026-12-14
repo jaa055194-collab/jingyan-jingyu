@@ -34,6 +34,7 @@ import 'src/storage/image_vision_ports.dart';
 import 'src/config.dart';
 import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
+import 'src/messages/blind_index.dart';
 import 'src/stream/stream_hub.dart';
 import 'src/world/sync.dart';
 import 'src/system/system_module.dart';
@@ -215,6 +216,10 @@ List<HostModule> defaultModules(
     storage: platform.storage,
     clock: clock,
     auth: platform.auth,
+    // 直连 canonical 消息的搜索 token 与普通私聊同源：复用同一盲索引的分词
+    // 与 HMAC，直连轮次因此可被 P1-3 历史词法通道命中。
+    textHmacs: (text) =>
+        conversation.blindIndex.tokenHmacs(BlindIndexService.tokensFor(text)),
   ));
   final agent = composeAgent((
     storage: platform.storage,

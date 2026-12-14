@@ -21,6 +21,7 @@ import '../ai/memory/semantic_memory_migration.dart';
 import '../ai/summary/conversation_summary_migration.dart';
 import '../ai/persona/persona_migrations.dart';
 import '../ai/social_level/social_level_migrations.dart';
+import '../android_private_chat/android_private_chat_links_migration.dart';
 import '../android_private_chat/android_private_chat_migration.dart';
 import '../brain/brain_migrations.dart';
 import '../brain/owner_ai_direct_source_migration.dart';
@@ -111,6 +112,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...imageVisionMigrations,
   conversationSummaryMigration,
   androidPrivateChatMigration,
+  androidPrivateChatLinksMigration,
   ...brainMigrations,
   lifePersonaSyncMigration,
   ...creativeMigrations,
