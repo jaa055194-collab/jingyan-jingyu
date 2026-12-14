@@ -403,16 +403,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     String id,
     String user,
     String assistant,
-  ) async {
-    try {
-      return await _push(profile, id, user, assistant);
-    } catch (_) {
-      // The host could not take it: keep it encrypted locally and rethrow so
-      // the ordinary sync behaviour is unchanged.
-      await _enqueueOffline(profile, id, user, assistant);
-      rethrow;
-    }
-  }
+  ) => pushOrQueueAfterFailure(
+    () => _push(profile, id, user, assistant),
+    () => _enqueueOffline(profile, id, user, assistant),
+  );
 
   Future<void> _enqueueOffline(
     String profile,
@@ -1222,4 +1216,26 @@ final class _ControllerOfflineBinding implements OfflineQueueBinding {
 
   @override
   Future<void> clear() => _controller.clearOfflineQueue();
+}
+
+/// Runs [push]; when it fails, tries to keep the item locally and then
+/// rethrows the **original** failure with its own stack.
+///
+/// A queue write problem (Keystore, disk, record IO) must never replace the
+/// push failure, so it is swallowed: the caller's failure prompt and the
+/// ordinary sync semantics stay exactly as they were.
+Future<int> pushOrQueueAfterFailure(
+  Future<int> Function() push,
+  Future<void> Function() enqueue,
+) async {
+  try {
+    return await push();
+  } catch (error, stackTrace) {
+    try {
+      await enqueue();
+    } catch (_) {
+      // Deliberately swallowed: the local cache is best effort here.
+    }
+    Error.throwWithStackTrace(error, stackTrace);
+  }
 }
