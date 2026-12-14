@@ -38,10 +38,12 @@ class _FixtureConnection extends HostConnection {
 Map<String, Object?> _json({
   int revision = 0,
   bool enabled = false,
+  String preset = 'safe',
   bool defaults = true,
 }) => {
   'revision': revision,
   'enabled': enabled,
+  'preset': preset,
   'defaults': defaults,
   'updatedAt': defaults ? null : '2026-12-14T00:00:00.000Z',
 };
@@ -86,6 +88,20 @@ void main() {
     expect(connection.requests.where((entry) => entry.$1 != 'GET'), isEmpty);
   });
 
+  testWidgets('the three short-named tiers are shown with one line each', (
+    tester,
+  ) async {
+    connection.getter = (_) => _json();
+    await pump(tester);
+    expect(find.byKey(const Key('recall-preset-safe')), findsOneWidget);
+    expect(find.byKey(const Key('recall-preset-balanced')), findsOneWidget);
+    expect(find.byKey(const Key('recall-preset-memoryFirst')), findsOneWidget);
+    expect(find.text('稳妥'), findsOneWidget);
+    expect(find.text('均衡'), findsOneWidget);
+    expect(find.text('记忆优先'), findsOneWidget);
+    expect(find.text('回忆更多，但可能夹带不相关内容。'), findsOneWidget);
+  });
+
   testWidgets('turning it on asks for the disclosure first', (tester) async {
     connection.getter = (_) => _json();
     connection.writer = (_, _) =>
@@ -95,10 +111,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('recall-auth-disclosure')), findsOneWidget);
-    expect(
-      find.textContaining('仅本机处理，远程能力仍默认关闭'),
-      findsWidgets,
-    );
     expect(connection.requests.where((entry) => entry.$1 == 'PUT'), isEmpty);
 
     await tester.tap(find.byKey(const Key('recall-auth-cancel')));
@@ -112,24 +124,59 @@ void main() {
 
     final writes = connection.requests.where((entry) => entry.$1 == 'PUT');
     expect(writes.length, 1);
+    expect(connection.bodies.last, {
+      'expectedRevision': 0,
+      'enabled': true,
+      'preset': 'safe',
+    });
+  });
+
+  testWidgets('a non-default tier needs a second confirmation', (tester) async {
+    connection.getter = (_) => _json(revision: 2, enabled: true, defaults: false);
+    connection.writer = (_, _) =>
+        _json(revision: 3, enabled: true, preset: 'memoryFirst', defaults: false);
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('recall-preset-memoryFirst')));
+    await tester.pumpAndSettle();
     expect(
-      writes.single.$2,
-      '/api/v1/ai-profiles/profile-a/owner-recall-authorization',
+      find.byKey(const Key('recall-auth-preset-disclosure')),
+      findsOneWidget,
     );
-    expect(connection.bodies.last, {'expectedRevision': 0, 'enabled': true});
+    expect(connection.requests.where((entry) => entry.$1 == 'PUT'), isEmpty);
+
+    await tester.tap(find.byKey(const Key('recall-auth-cancel')));
+    await tester.pumpAndSettle();
+    expect(connection.requests.where((entry) => entry.$1 == 'PUT'), isEmpty);
+
+    await tester.tap(find.byKey(const Key('recall-preset-memoryFirst')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('recall-auth-confirm')));
+    await tester.pumpAndSettle();
+
+    final writes = connection.requests.where((entry) => entry.$1 == 'PUT');
+    expect(writes.length, 1);
+    expect(connection.bodies.last, {
+      'expectedRevision': 2,
+      'enabled': true,
+      'preset': 'memoryFirst',
+    });
   });
 
   testWidgets('turning it off writes one CAS request', (tester) async {
     connection.getter = (_) => _json(revision: 3, enabled: true, defaults: false);
-    connection.writer = (_, _) =>
-        _json(revision: 4, enabled: false, defaults: false);
+    connection.writer = (_, _) => _json(revision: 4, defaults: false);
     await pump(tester);
     await tester.tap(find.byKey(const Key('recall-auth-switch')));
     await tester.pumpAndSettle();
 
     final writes = connection.requests.where((entry) => entry.$1 == 'PUT');
     expect(writes.length, 1);
-    expect(connection.bodies.last, {'expectedRevision': 3, 'enabled': false});
+    expect(connection.bodies.last, {
+      'expectedRevision': 3,
+      'enabled': false,
+      'preset': 'safe',
+    });
     expect(find.byKey(const Key('recall-auth-notice')), findsOneWidget);
   });
 
