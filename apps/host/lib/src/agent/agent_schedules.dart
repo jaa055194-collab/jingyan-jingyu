@@ -1126,6 +1126,11 @@ enum AgentScheduledLaunchState {
   /// The occurrence was already claimed: nothing was written and nothing ran.
   duplicate,
 
+  /// The occurrence could not be claimed because the schedule is no longer the
+  /// one this batch scanned: the owner disabled it, re-armed it to another slot
+  /// or deleted it after the due scan. Nothing was written and nothing ran.
+  skipped,
+
   /// The occurrence was refused (policy off, no read tool, schedule gone).
   /// A failed run row plus an audit row make the refusal visible.
   rejected,
@@ -1142,6 +1147,14 @@ final class AgentScheduledAdmission {
     : state = AgentScheduledLaunchState.duplicate,
       runId = null,
       errorCode = null;
+
+  /// The scanned occurrence lost its claim: no run row, no event, no model
+  /// call. [errorCode] says why (`schedule_disabled`, `schedule_rescheduled`,
+  /// `schedule_unavailable`) so the caller can leave a visible audit trace.
+  const AgentScheduledAdmission.skipped(String reason)
+    : state = AgentScheduledLaunchState.skipped,
+      runId = null,
+      errorCode = reason;
 
   final AgentScheduledLaunchState state;
   final String? runId;

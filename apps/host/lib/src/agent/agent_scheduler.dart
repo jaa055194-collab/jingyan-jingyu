@@ -14,12 +14,13 @@ typedef AgentScheduleFire =
     );
 
 /// What one scheduler pass did. Every count has a durable counterpart: a run
-/// row, or an audit row for the duplicate/refusal.
+/// row, or an audit row for the duplicate/refusal/skip.
 final class AgentScheduleTick {
   const AgentScheduleTick({
     this.started = 0,
     this.queued = 0,
     this.duplicates = 0,
+    this.skipped = 0,
     this.rejected = 0,
     this.errorCode,
   });
@@ -27,18 +28,23 @@ final class AgentScheduleTick {
   final int started;
   final int queued;
   final int duplicates;
+
+  /// Occurrences that lost their claim because the schedule was disabled,
+  /// re-armed to another instant or deleted after the due scan. Nothing was
+  /// written and the slot was left untouched; each one left an audit row.
+  final int skipped;
   final int rejected;
 
   /// Set when the pass itself failed (storage unavailable). Occurrence-level
   /// failures are counted in [rejected] and also leave audit rows.
   final String? errorCode;
 
-  int get total => started + queued + duplicates + rejected;
+  int get total => started + queued + duplicates + skipped + rejected;
 
   @override
   String toString() =>
       'AgentScheduleTick(started: $started, queued: $queued, '
-      'duplicates: $duplicates, rejected: $rejected)';
+      'duplicates: $duplicates, skipped: $skipped, rejected: $rejected)';
 }
 
 /// Scans for due schedules and fires each occurrence exactly once.
@@ -50,6 +56,10 @@ final class AgentScheduleTick {
 /// * **Idempotent claim** — the broker writes the occurrence key into the
 ///   UNIQUE `agent_runs.source_message_id`; a repeated claim is reported as
 ///   [AgentScheduledLaunchState.duplicate] and writes nothing.
+/// * **Live claim** — the broker compares the schedule id, `enabled` and the
+///   due instant against the stored row in the run-row transaction, so an
+///   occurrence that was disabled or re-armed while the batch waited cannot
+///   start; it is reported as [AgentScheduledLaunchState.skipped].
 /// * **Slot CAS** — [AgentScheduleStore.markFired] only advances the due time
 ///   it read (`WHERE due_at = ? AND enabled = 1`), so two schedulers sharing a
 ///   database cannot double-advance a slot.
@@ -136,6 +146,7 @@ final class AgentScheduler {
     var started = 0;
     var queued = 0;
     var duplicates = 0;
+    var skipped = 0;
     var rejected = 0;
     for (final schedule in due.value) {
       if (_stopped) break;
@@ -193,6 +204,17 @@ final class AgentScheduler {
             occurrence: occurrence,
             nextDue: nextDue,
           );
+        case AgentScheduledLaunchState.skipped:
+          // The schedule was disabled, re-armed to another instant or deleted
+          // between the due scan and the claim: nothing was written and
+          // nothing may run. The slot is deliberately NOT advanced — a
+          // disabled schedule is not due, and a re-armed one already points at
+          // its new occurrence.
+          skipped++;
+          await _record(schedule, 'agent.schedule.skipped', {
+            'errorCode': admission.errorCode ?? 'schedule_skipped',
+            'occurrenceAt': occurrence.toUtc().toIso8601String(),
+          });
         case AgentScheduledLaunchState.rejected:
           // The broker already wrote the failed run row, its `run_failed` event
           // and both audit rows; only the slot advance is left.
@@ -208,6 +230,7 @@ final class AgentScheduler {
       started: started,
       queued: queued,
       duplicates: duplicates,
+      skipped: skipped,
       rejected: rejected,
     );
   }

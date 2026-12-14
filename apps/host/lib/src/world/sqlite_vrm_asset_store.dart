@@ -24,8 +24,23 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
   /// 存储根目录（通常为 `<dataDir>/vrm`）。
   final Directory rootDirectory;
 
+  /// 每个资源的提交队列：分片按到达顺序逐个提交，避免并发重试交错追加。
+  final Map<String, Future<void>> _chunkTails = <String, Future<void>>{};
+
   File _file(String ownerId, String assetId) =>
       File('${rootDirectory.path}/$ownerId/$assetId.glb');
+
+  /// 串行化同一资源的字节操作；失败不会卡住后续排队者。
+  Future<T> _serialized<T>(String key, Future<T> Function() body) {
+    final previous = _chunkTails[key] ?? Future<void>.value();
+    final result = previous.then((_) => body());
+    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _chunkTails[key] = tail;
+    tail.whenComplete(() {
+      if (identical(_chunkTails[key], tail)) _chunkTails.remove(key);
+    });
+    return result;
+  }
 
   @override
   Future<Result<VrmAssetMeta>> create({
@@ -33,18 +48,36 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
     required String assetId,
     String? displayName,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = await get(ownerId, assetId);
+    final current = existing.valueOrNull;
+    if (current != null) {
+      // 回执丢失后的重试：草稿资产就是同一次创建；已完成/已写盘仍判冲突。
+      if (current.isDraft) return Ok(current);
+      return err(FailureCode.conflict, 'asset already exists');
+    }
     try {
+      final now = DateTime.now().toUtc().toIso8601String();
       await database.query(
         'INSERT INTO vrm_assets '
         '(asset_id, owner_id, sha256, size_bytes, visibility, display_name, backup_excluded, created_at, updated_at) '
         'VALUES (?, ?, \'\', 0, \'friends\', ?, 1, ?, ?)',
         [assetId, ownerId, displayName, now, now],
       );
-    } catch (e) {
+    } catch (_) {
+      // 并发创建落败时再查一次：草稿仍可确认，已完成才是真冲突。
+      try {
+        final raced = await get(ownerId, assetId);
+        final racedMeta = raced.valueOrNull;
+        if (racedMeta != null && racedMeta.isDraft) return Ok(racedMeta);
+      } catch (_) {
+        // 查询也失败：按冲突处理，不再抛出未捕获异常。
+      }
       return err(FailureCode.conflict, 'asset already exists');
     }
     final meta = await get(ownerId, assetId);
+    if (meta.valueOrNull == null) {
+      return err(FailureCode.internal, 'asset unavailable');
+    }
     return Ok(meta.value!);
   }
 
@@ -54,19 +87,60 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
     required String assetId,
     required int index,
     required List<int> bytes,
-  }) async {
+  }) => _serialized('$ownerId/$assetId', () async {
+    final existing = await database.query(
+      'SELECT asset_id FROM vrm_assets WHERE owner_id = ? AND asset_id = ? LIMIT 1',
+      [ownerId, assetId],
+    );
+    if (existing.isEmpty) return err(FailureCode.notFound, 'asset not found');
     final file = _file(ownerId, assetId);
+    RandomAccessFile? handle;
     try {
       await file.parent.create(recursive: true);
-      final raf = await file.open(mode: FileMode.writeOnlyAppend);
-      // 仅支持按序追加分片（与客户端分片上传顺序一致）。
-      await raf.writeFrom(bytes);
-      await raf.close();
+      // 文件本身就是分片台账：长度 = 已连续提交的字节数，区间内容 = 分片摘要。
+      // 因此崩溃/重启后无需额外元数据也能判断重复、冲突与缺口。
+      final committed = await file.exists() ? await file.length() : 0;
+      final start = index * VrmAssetLimits.chunkBytes;
+      if (start > committed) {
+        // 前面的分片还没到：客户端可补发该分片后继续，属于可恢复冲突。
+        return err(FailureCode.conflict, 'chunk gap');
+      }
+      final onDisk = committed - start;
+      var verified = 0;
+      if (onDisk > 0) {
+        handle = await file.open(mode: FileMode.read);
+        await handle.setPosition(start);
+        final compared = onDisk < bytes.length ? onDisk : bytes.length;
+        final recorded = await handle.read(compared);
+        await handle.close();
+        handle = null;
+        verified = recorded.length;
+        if (vrmAssetSha256(recorded) !=
+            vrmAssetSha256(bytes.sublist(0, verified))) {
+          return err(FailureCode.conflict, 'chunk content mismatch');
+        }
+        if (verified >= bytes.length) {
+          // 同一分片的重复提交（回执丢失）：确认而不重复追加。
+          return const Ok(null);
+        }
+      }
+      // 只补齐磁盘上还缺的尾部；崩溃留下的同前缀残片也按同一规则续写。
+      handle = await file.open(mode: FileMode.writeOnlyAppend);
+      await handle.writeFrom(bytes.sublist(verified));
+      await handle.flush();
       return const Ok(null);
     } catch (_) {
       return err(FailureCode.internal, 'chunk write failed');
+    } finally {
+      // 失败的写入也不能泄漏文件句柄。
+      final open = handle;
+      if (open != null) {
+        try {
+          await open.close();
+        } catch (_) {}
+      }
     }
-  }
+  });
 
   @override
   Future<Result<VrmAssetMeta>> complete({
@@ -75,11 +149,19 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
     required String sha256,
     required int sizeBytes,
   }) async {
+    final existing = await get(ownerId, assetId);
+    final current = existing.valueOrNull;
+    if (current == null) return err(FailureCode.notFound, 'asset not found');
+    final normalized = sha256.toLowerCase();
+    if (current.sha256 == normalized && current.sizeBytes == sizeBytes) {
+      // 完成回执丢失后的重试：已经是这个结果，直接确认。
+      return Ok(current);
+    }
     try {
       await database.query(
         'UPDATE vrm_assets SET sha256 = ?, size_bytes = ?, updated_at = ? '
         'WHERE owner_id = ? AND asset_id = ?',
-        [sha256.toLowerCase(), sizeBytes, DateTime.now().toUtc().toIso8601String(), ownerId, assetId],
+        [normalized, sizeBytes, DateTime.now().toUtc().toIso8601String(), ownerId, assetId],
       );
     } catch (_) {
       return err(FailureCode.internal, 'complete failed');
