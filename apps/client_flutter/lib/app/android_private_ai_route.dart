@@ -345,6 +345,7 @@ class _AndroidPrivateAiRouteState extends State<AndroidPrivateAiRoute> {
     document: _document,
     onDismissDocument: () => setState(() => _document = null),
     readHostConfig: _readHostConfig,
+    offlineQueue: chat.offlineQueueBinding,
   );
 }
 

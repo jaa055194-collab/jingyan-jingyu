@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/android_private_ai_chat_port.dart';
 import '../plugins/plugin_document.dart';
+import 'offline_queue_section.dart';
 
 const _profileDisclosure = '需要连接宿主，未登记时会建立档案；不会开启宿主私聊授权。';
 const _providerDisclosure =
@@ -56,11 +57,16 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     this.document,
     this.onDismissDocument,
     this.readHostConfig,
+    this.offlineQueue,
   });
 
   final AndroidPrivateAiChatPort chat;
   final VoidCallback? onOpenVoiceCall;
   final VoidCallback? onOpenWorkbench;
+
+  /// Encrypted local pending queue for messages the host could not take.
+  /// Null keeps older callers source-compatible and hides the section.
+  final OfflineQueueBinding? offlineQueue;
 
   /// Ephemeral preview handed back by the plugin page for this chat session.
   /// It is intentionally not persisted in the private-chat exchange record.
@@ -80,6 +86,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     document: document,
     onDismissDocument: onDismissDocument,
     readHostConfig: readHostConfig,
+    offlineQueue: offlineQueue,
   );
 }
 
@@ -94,6 +101,7 @@ class _PrivateAiSession extends StatefulWidget {
     this.document,
     this.onDismissDocument,
     this.readHostConfig,
+    this.offlineQueue,
   });
 
   final AndroidPrivateAiChatPort chat;
@@ -102,6 +110,7 @@ class _PrivateAiSession extends StatefulWidget {
   final PluginDocumentPayload? document;
   final VoidCallback? onDismissDocument;
   final Future<PrivateAiHostChatConfig> Function()? readHostConfig;
+  final OfflineQueueBinding? offlineQueue;
 
   @override
   State<_PrivateAiSession> createState() => _PrivateAiSessionState();
@@ -544,6 +553,11 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                             _syncSummary(_chat, exchanges),
                             style: theme.textTheme.bodySmall,
                           ),
+                          if (widget.offlineQueue != null)
+                            OfflineQueueSection(
+                              key: const Key('offline-queue-mount'),
+                              binding: widget.offlineQueue!,
+                            ),
                           if (pending > 0)
                             Text(
                               '本机待同步 $pending 轮（上限约 48）；达到上限后会暂停发送，不会丢失记录。',

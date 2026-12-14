@@ -10,6 +10,9 @@ import 'package:flutter/foundation.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../features/model_center/android_local_model_controller.dart';
+import '../data/offline_pending_queue.dart';
+import '../data/offline_pending_sync.dart';
+import '../features/chat/offline_queue_section.dart';
 import '../net/android_private_model_api.dart';
 import 'android_private_ai_chat_port.dart';
 
@@ -98,6 +101,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     push,
     DeviceLocalChatBackend? deviceLocal,
     String? Function(PrivateAiChatMode mode)? modePrompt,
+    OfflinePendingQueue? offlineQueue,
   }) : _deviceLocal = deviceLocal ?? defaultDeviceLocalBackend(),
        _session = session,
        _current = isSessionCurrent,
@@ -117,6 +121,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
        _closeModel = closeModel,
        _list = list,
        _push = push,
+       _offlineQueue = offlineQueue,
        _modePrompt = modePrompt {
     _wasOnline = _hostOnline();
     session.addListener(_sessionChanged);
@@ -160,6 +165,14 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   _list;
   final Future<int> Function(String, String, String, String) _push;
   final DeviceLocalChatBackend _deviceLocal;
+
+  /// Optional encrypted local queue for messages the host could not take.
+  /// Null keeps the existing behaviour: nothing is queued anywhere.
+  final OfflinePendingQueue? _offlineQueue;
+
+  /// One replay at a time: reconnect, manual retry and a failed send must not
+  /// produce overlapping replays.
+  Future<OfflineSyncReport>? _offlineSyncInFlight;
 
   /// 会话模式提示解析器（由装配侧接入插件状态）。为空表示未接入任何模式
   /// 插件，工作/开发模式不可选。
@@ -336,6 +349,82 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         !_busy) {
       unawaited(sync());
     }
+    if (offlineQueueAvailable) unawaited(retryOffline());
+  }
+
+  /// True only when an encrypted local vault exists on this platform.
+  bool get offlineQueueAvailable => _offlineQueue?.available ?? false;
+
+  Future<int> offlinePendingCount() async =>
+      (await _offlineQueue?.pending())?.length ?? 0;
+
+  Future<DateTime?> offlineLastSyncAt() async => _offlineQueue?.lastSyncAt();
+
+  Future<void> clearOfflineQueue() async => _offlineQueue?.clear();
+
+  /// Page-facing binding for the collapsible offline section, or null when no
+  /// encrypted vault is wired. The chat port itself stays unchanged.
+  OfflineQueueBinding? get offlineQueueBinding =>
+      _offlineQueue == null ? null : _ControllerOfflineBinding(this);
+
+  /// Replays the local queue through the very same host push the ordinary sync
+  /// uses, so idempotency, authorization and visibility stay on the host.
+  ///
+  /// Single-flight: a reconnect replay, a manual retry and a failed-send
+  /// enqueue may overlap, but only one replay runs at a time and every queue
+  /// mutation is serialised by the queue itself.
+  Future<OfflineSyncReport> retryOffline() {
+    final queue = _offlineQueue;
+    if (queue == null || !queue.available) {
+      return Future<OfflineSyncReport>.value(
+        const OfflineSyncReport(pushed: 0, dropped: 0, kept: 0),
+      );
+    }
+    final existing = _offlineSyncInFlight;
+    if (existing != null) return existing;
+    final run = OfflinePendingSync(
+      push:
+          (
+            String profile, {
+            required String exchangeId,
+            required String user,
+            required String assistant,
+          }) => _push(profile, exchangeId, user, assistant),
+      queue: queue,
+    ).run();
+    _offlineSyncInFlight = run;
+    return run.whenComplete(() {
+      if (identical(_offlineSyncInFlight, run)) _offlineSyncInFlight = null;
+    });
+  }
+
+  Future<int> _pushOrQueue(
+    String profile,
+    String id,
+    String user,
+    String assistant,
+  ) => pushOrQueueAfterFailure(
+    () => _push(profile, id, user, assistant),
+    () => _enqueueOffline(profile, id, user, assistant),
+  );
+
+  Future<void> _enqueueOffline(
+    String profile,
+    String id,
+    String user,
+    String assistant,
+  ) async {    final queue = _offlineQueue;
+    if (queue == null || !queue.available) return;
+    await queue.enqueue(
+      OfflinePendingItem(
+        profile: profile,
+        exchangeId: id,
+        user: user,
+        assistant: assistant,
+        attempt: 0,
+        createdAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
   }
 
   Future<bool> _action(
@@ -697,7 +786,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
             (item.user.contains(key) || item.assistant.contains(key))) {
           return _reject('有记录包含当前密钥，未同步。');
         }
-        final seq = await _push(profile, item.id, item.user, item.assistant);
+        final seq = await _pushOrQueue(profile, item.id, item.user, item.assistant);
         if (!canSync()) return false;
         if (seq < 1 ||
             _saved.exchanges.any(
@@ -1103,5 +1192,50 @@ class _PrivateAiRecord {
       localOnlyIds: localIds,
       contextTurns: contextTurns ?? 0,
     );
+  }
+}
+
+/// Adapter that exposes the controller's queue to the page section without
+/// widening the chat port.
+final class _ControllerOfflineBinding implements OfflineQueueBinding {
+  _ControllerOfflineBinding(this._controller);
+
+  final AndroidPrivateAiChatController _controller;
+
+  @override
+  bool get available => _controller.offlineQueueAvailable;
+
+  @override
+  Future<int> pendingCount() => _controller.offlinePendingCount();
+
+  @override
+  Future<DateTime?> lastSyncAt() => _controller.offlineLastSyncAt();
+
+  @override
+  Future<void> retry() => _controller.retryOffline();
+
+  @override
+  Future<void> clear() => _controller.clearOfflineQueue();
+}
+
+/// Runs [push]; when it fails, tries to keep the item locally and then
+/// rethrows the **original** failure with its own stack.
+///
+/// A queue write problem (Keystore, disk, record IO) must never replace the
+/// push failure, so it is swallowed: the caller's failure prompt and the
+/// ordinary sync semantics stay exactly as they were.
+Future<int> pushOrQueueAfterFailure(
+  Future<int> Function() push,
+  Future<void> Function() enqueue,
+) async {
+  try {
+    return await push();
+  } catch (error, stackTrace) {
+    try {
+      await enqueue();
+    } catch (_) {
+      // Deliberately swallowed: the local cache is best effort here.
+    }
+    Error.throwWithStackTrace(error, stackTrace);
   }
 }
