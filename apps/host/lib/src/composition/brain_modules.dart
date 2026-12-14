@@ -4,6 +4,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
+import '../ai/image/image_vision_service.dart';
 import '../ai/memory/memory_embedding_store.dart';
 import '../ai/memory/memory_recall_log.dart';
 import '../ai/memory/memory_recall_ports.dart';
@@ -41,6 +42,7 @@ import '../social/group_ai_policy.dart';
 import 'composition_inputs.dart';
 import 'agent_modules.dart';
 import 'memory_recall_adapter.dart';
+import 'image_vision_context_adapter.dart';
 
 typedef BrainInputs = ({
   StoragePorts storage,
@@ -58,6 +60,7 @@ typedef BrainInputs = ({
   OwnerAboutMeContextPort? aboutMeContext,
   OwnerHistoryContextPort? historyContext,
   OwnerDirectHistory? history,
+  ImageVisionService? imageVision,
   StickyNoteObserver stickyObserver,
   MessageEventPublisher? publisher,
   AgentBroker? agentBroker,
@@ -171,6 +174,9 @@ BrainComposition composeBrain(BrainInputs inputs) {
     historyContext: inputs.historyContext,
     history: inputs.history,
     memoryRecall: memoryRecallPortFor(recallService),
+    imageVisionContext: inputs.imageVision == null
+        ? null
+        : imageVisionContextPortFor(inputs.imageVision!),
     liveness: brainLiveness,
     replyDecision: replyDecision,
     chat: inputs.statelessChat,

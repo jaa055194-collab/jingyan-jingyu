@@ -123,6 +123,7 @@ final class StatelessOwnerChat {
     String? aboutMeSummary,
     List<ChatTurn>? history,
     String? recallEvidence,
+    String? imageEvidence,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -143,6 +144,7 @@ final class StatelessOwnerChat {
       aboutMeSummary: aboutMeSummary,
       history: history,
       recallEvidence: recallEvidence,
+      imageEvidence: imageEvidence,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
@@ -189,6 +191,7 @@ final class StatelessOwnerChat {
     String? aboutMeSummary,
     List<ChatTurn>? history,
     String? recallEvidence,
+    String? imageEvidence,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -209,6 +212,7 @@ final class StatelessOwnerChat {
       aboutMeSummary: aboutMeSummary,
       history: history,
       recallEvidence: recallEvidence,
+      imageEvidence: imageEvidence,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
@@ -280,6 +284,7 @@ final class StatelessOwnerChat {
     required String? aboutMeSummary,
     required List<ChatTurn>? history,
     required String? recallEvidence,
+    required String? imageEvidence,
     required String? predictionSlip,
     required bool includeStoredPersona,
     required ChatDispatchAdmission? dispatchAdmission,
@@ -330,6 +335,7 @@ final class StatelessOwnerChat {
                 utf8.encode(aboutMeSummary).length > 512)) ||
         !_validHistory(history) ||
         !_validRecallEvidence(recallEvidence) ||
+        !_validImageEvidence(imageEvidence) ||
         maxInputBytes <= 0 ||
         maxOutputBytes <= 0 ||
         maxEncodedRequestBytes <= 0 ||
@@ -480,6 +486,11 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       // owner input. Null keeps the request byte-identical.
       if (recallEvidence != null)
         ChatTurn(role: 'user', content: recallEvidence),
+      // Verified image descriptions are an independent untrusted user segment
+      // with their own handles, right after the recall evidence and still
+      // before the live owner input. Null keeps the request byte-identical.
+      if (imageEvidence != null)
+        ChatTurn(role: 'user', content: imageEvidence),
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(
@@ -547,6 +558,22 @@ bool _validRecallEvidence(String? segment) {
     final decoded = jsonDecode(segment);
     return decoded is Map &&
         decoded['kind'] == 'untrusted_owner_recall_evidence' &&
+        decoded['items'] is List;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// Verified image descriptions are one bounded, well formed JSON segment with
+/// the fixed untrusted kind. Anything else is rejected before any provider call.
+bool _validImageEvidence(String? segment) {
+  if (segment == null) return true;
+  if (segment.trim().isEmpty || !_wellFormed(segment)) return false;
+  if (utf8.encode(segment).length > 2048) return false;
+  try {
+    final decoded = jsonDecode(segment);
+    return decoded is Map &&
+        decoded['kind'] == 'untrusted_owner_image_evidence' &&
         decoded['items'] is List;
   } on FormatException {
     return false;
