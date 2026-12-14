@@ -74,12 +74,46 @@ LIMIT ?''',
       'recentMessages': recentMessages,
       'recentBytes': recentBytes,
       'gates': gates,
-      'unanswered': <String, Object?>{
-        'available': false,
-        'reason': 'not_connected',
-      },
+      'unanswered': await _unanswered(tx, owner, resolved.profile),
     });
   });
+
+  Future<Map<String, Object?>> _unanswered(
+    Tx tx,
+    String owner,
+    String profile,
+  ) async {
+    if (!await _installed(tx, 'owner_noreply_items')) {
+      return <String, Object?>{'available': false, 'reason': 'table_missing'};
+    }
+    final rows = await tx.query(
+      '''SELECT source_kind,item_id,delivered_count,unanswered_streak,paused,
+pause_reason,last_delivered_at,last_response_at FROM owner_noreply_items
+WHERE owner_id=? AND ai_profile_id=? ORDER BY source_kind,item_id''',
+      [owner, profile],
+    );
+    final items = <Map<String, Object?>>[
+      for (final row in rows)
+        <String, Object?>{
+          'sourceKind': row['source_kind'],
+          'itemId': row['item_id'],
+          'deliveredCount': row['delivered_count'],
+          'unansweredStreak': row['unanswered_streak'],
+          'paused': row['paused'] == 1,
+          'pauseReason': row['pause_reason'],
+          'lastDeliveredAt': row['last_delivered_at'],
+          'lastResponseAt': row['last_response_at'],
+        },
+    ];
+    return <String, Object?>{
+      'available': true,
+      'items': items,
+      'pendingItems': items
+          .where((item) => (item['unansweredStreak']! as int) > 0)
+          .length,
+      'pausedItems': items.where((item) => item['paused'] == true).length,
+    };
+  }
 
   Future<List<Map<String, Object?>>> _switches(
     Tx tx,

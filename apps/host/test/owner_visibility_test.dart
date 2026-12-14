@@ -94,8 +94,10 @@ void main() {
     expect(json['recentBytes'], greaterThan(0));
     expect((json['gates'] as List).length, 8);
     final unanswered = json['unanswered'] as Map;
-    expect(unanswered['available'], isFalse);
-    expect(unanswered['reason'], 'not_connected');
+    expect(unanswered['available'], isTrue);
+    expect(unanswered['pendingItems'], 0);
+    expect(unanswered['pausedItems'], 0);
+    expect((unanswered['items'] as List), isEmpty);
     expect(jsonEncode(json), isNot(contains('percent')));
     expect(jsonEncode(json), isNot(contains('turns')));
   });

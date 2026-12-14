@@ -27,6 +27,8 @@ import '../ai/summary/owner_conversation_summary.dart';
 import '../ai/summary/owner_conversation_summary_module.dart';
 import '../ai/visibility/owner_visibility.dart';
 import '../ai/visibility/owner_visibility_module.dart';
+import '../ai/noreply/owner_noreply.dart';
+import '../ai/noreply/owner_noreply_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
 import '../brain/semantic_memory.dart';
@@ -69,6 +71,7 @@ typedef CompanionComposition = ({
   OwnerMemoryLibrary memoryLibrary,
   OwnerConversationSummary conversationSummary,
   OwnerVisibility visibility,
+  OwnerNoReply noreply,
   OwnerHistoryContext historyContext,
   OwnerRecallAuthorization recallAuthorization,
   StickyNoteObserver stickyObserver,
@@ -82,6 +85,7 @@ typedef CompanionComposition = ({
   OwnerMemoryLibraryModule ownerMemoryLibraryModule,
   OwnerConversationSummaryModule ownerConversationSummaryModule,
   OwnerVisibilityModule ownerVisibilityModule,
+  OwnerNoReplyModule ownerNoReplyModule,
   OwnerHistoryContextModule ownerHistoryContextModule,
   OwnerRecallAuthorizationModule ownerRecallAuthorizationModule,
   CompanionModule companionModule,
@@ -188,6 +192,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     cipher: storage.cipher,
   );
+  final noreply = OwnerNoReply(
+    database: storage.database,
+    clock: clock,
+  );
   final ownerHistoryContext = OwnerHistoryContext(
     database: storage.database,
     clock: clock,
@@ -290,6 +298,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     memoryLibrary: memoryLibrary,
     conversationSummary: conversationSummary,
     visibility: visibility,
+    noreply: noreply,
     historyContext: ownerHistoryContext,
     recallAuthorization: ownerRecallAuthorization,
     stickyObserver: stickyObserver,
@@ -328,6 +337,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerVisibilityModule: OwnerVisibilityModule(
       visibility,
+      inputs.auth.authenticate,
+    ),
+    ownerNoReplyModule: OwnerNoReplyModule(
+      noreply,
       inputs.auth.authenticate,
     ),
     ownerHistoryContextModule: OwnerHistoryContextModule(

@@ -4,6 +4,7 @@ import '../ai/companion/companion_migrations.dart';
 import '../ai/companion/owner_about_me_context_migration.dart';
 import '../ai/history/owner_history_backfill_migration.dart';
 import '../ai/image/image_vision_migrations.dart';
+import '../ai/noreply/owner_noreply_migration.dart';
 import '../ai/life/life_migrations.dart';
 import '../ai/life/life_persona_sync_migration.dart';
 import '../ai/life/life_scheduler_migration.dart';
@@ -113,6 +114,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...imageVisionMigrations,
   ownerRecallAuthorizationMigration,
   conversationSummaryMigration,
+  ownerNoReplyMigration,
   androidPrivateChatMigration,
   androidPrivateChatLinksMigration,
   ...brainMigrations,
