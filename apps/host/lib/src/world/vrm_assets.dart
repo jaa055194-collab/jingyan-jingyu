@@ -67,6 +67,14 @@ class VrmAssetMeta {
   final String? displayName;
   final bool backupExcluded;
 
+  /// True until [VrmAssetMeta.sizeBytes] and [VrmAssetMeta.sha256] are recorded
+  /// by `complete`: the row exists but no byte has been committed as final.
+  ///
+  /// A retried `create` for such an asset is the SAME create whose receipt was
+  /// lost (the client only re-creates before it starts sending chunks), so the
+  /// store acknowledges it instead of reporting a hard conflict.
+  bool get isDraft => sha256.isEmpty && sizeBytes == 0;
+
   VrmAssetMeta copyWith({VrmVisibility? visibility, DateTime? updatedAt}) =>
       VrmAssetMeta(
         assetId: assetId,
@@ -145,9 +153,16 @@ final class VrmAssetService {
     if (displayName != null && displayName.length > VrmAssetLimits.maxDisplayNameLength) {
       return err(FailureCode.invalidArgument, 'display name too long');
     }
-    final count = await store.ownerCount(ownerId);
-    if ((count.valueOrNull ?? 0) >= VrmAssetLimits.maxAssetsPerOwner) {
-      return err(FailureCode.conflict, 'asset count limit reached');
+    // The quota only applies to a NEW asset. A create retried after its receipt
+    // was lost must stay recoverable even for a full library: the asset itself
+    // is already there, so counting it again would turn the retry into a
+    // failure the client cannot recover from.
+    final existing = await store.get(ownerId, assetId);
+    if (existing.valueOrNull == null) {
+      final count = await store.ownerCount(ownerId);
+      if ((count.valueOrNull ?? 0) >= VrmAssetLimits.maxAssetsPerOwner) {
+        return err(FailureCode.conflict, 'asset count limit reached');
+      }
     }
     return store.create(ownerId: ownerId, assetId: assetId, displayName: displayName);
   }
@@ -253,7 +268,22 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
   final Map<String, VrmAssetMeta> _meta = <String, VrmAssetMeta>{};
   final Map<String, List<int>> _bytes = <String, List<int>>{};
 
+  /// 每个资源的提交队列：分片按到达顺序逐个提交，避免并发重试交错追加。
+  final Map<String, Future<void>> _chunkTails = <String, Future<void>>{};
+
   String _key(String ownerId, String assetId) => '$ownerId/$assetId';
+
+  /// 串行化同一资源的字节操作；失败不会卡住后续排队者。
+  Future<T> _serialized<T>(String key, Future<T> Function() body) {
+    final previous = _chunkTails[key] ?? Future<void>.value();
+    final result = previous.then((_) => body());
+    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _chunkTails[key] = tail;
+    tail.whenComplete(() {
+      if (identical(_chunkTails[key], tail)) _chunkTails.remove(key);
+    });
+    return result;
+  }
 
   @override
   Future<Result<VrmAssetMeta>> create({
@@ -262,7 +292,10 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     String? displayName,
   }) async {
     final key = _key(ownerId, assetId);
-    if (_meta.containsKey(key)) {
+    final current = _meta[key];
+    if (current != null) {
+      // 回执丢失后的重试：草稿资产就是同一次创建；已完成/已写盘仍判冲突。
+      if (current.isDraft) return Ok(current);
       return err(FailureCode.conflict, 'asset already exists');
     }
     final now = DateTime.now().toUtc();
@@ -285,26 +318,32 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     required String assetId,
     required int index,
     required List<int> bytes,
-  }) async {
+  }) => _serialized(_key(ownerId, assetId), () async {
     final key = _key(ownerId, assetId);
     if (!_meta.containsKey(key)) return err(FailureCode.notFound, 'asset not found');
     final existing = _bytes[key] ?? <int>[];
     final start = index * VrmAssetLimits.chunkBytes;
     if (start > existing.length) {
-      return err(FailureCode.invalidArgument, 'chunk gap');
+      // 前面的分片还没到：客户端可补发该分片后继续，属于可恢复冲突。
+      return err(FailureCode.conflict, 'chunk gap');
     }
-    final buffer = List<int>.of(existing);
-    for (var i = 0; i < bytes.length; i++) {
-      final offset = start + i;
-      if (offset < buffer.length) {
-        buffer[offset] = bytes[i];
-      } else {
-        buffer.add(bytes[i]);
+    final committed = existing.length - start;
+    if (committed > 0) {
+      final compared = committed < bytes.length ? committed : bytes.length;
+      final recorded = existing.sublist(start, start + compared);
+      if (_sha256Hex(recorded) != _sha256Hex(bytes.sublist(0, compared))) {
+        return err(FailureCode.conflict, 'chunk content mismatch');
+      }
+      if (compared >= bytes.length) {
+        // 同一分片的重复提交（回执丢失）：确认而不重复写入。
+        return const Ok(null);
       }
     }
+    // 只补齐磁盘上还缺的尾部；崩溃留下的同前缀残片也按同一规则续写。
+    final buffer = List<int>.of(existing)..addAll(bytes.sublist(committed));
     _bytes[key] = buffer;
     return const Ok(null);
-  }
+  });
 
   @override
   Future<Result<VrmAssetMeta>> complete({
@@ -316,6 +355,11 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     final key = _key(ownerId, assetId);
     final current = _meta[key];
     if (current == null) return err(FailureCode.notFound, 'asset not found');
+    if (current.sha256 == sha256.toLowerCase() &&
+        current.sizeBytes == sizeBytes) {
+      // 完成回执丢失后的重试：已经是这个结果，直接确认。
+      return Ok(current);
+    }
     _meta[key] = VrmAssetMeta(
       assetId: assetId,
       ownerId: ownerId,

@@ -726,6 +726,11 @@ INSERT INTO agent_runs(
     final (state, active, rejectCode) = await _serialized(
       () => _admitScheduledLocked(id, run, source, live, now),
     );
+    if (state == AgentScheduledLaunchState.skipped) {
+      // The scanned occurrence was not claimed: nothing was written and no
+      // model call may happen. The scheduler owns the visible audit trace.
+      return AgentScheduledAdmission.skipped(rejectCode ?? 'schedule_skipped');
+    }
     if (state == AgentScheduledLaunchState.duplicate) {
       return const AgentScheduledAdmission.duplicate();
     }
@@ -799,8 +804,50 @@ INSERT INTO agent_runs(
     }
     final busy = _active.isNotEmpty || queuedCount > 0;
     final active = _ActiveRun(id, null, source, policy, now, scheduled: run);
+    var duplicate = false;
+    String? claimLost;
     try {
       await _database.transaction((tx) async {
+        // P1-05: the occurrence is claimed against the LIVE schedule row in the
+        // same transaction that writes the run row. The due scan snapshot is
+        // not authority: the scheduler awaits a whole batch one run at a time,
+        // so the owner can disable (or re-arm) this schedule while an earlier
+        // occurrence of the same batch still occupies the slot.
+        final existing = await tx.query(
+          'SELECT id FROM agent_runs WHERE source_message_id=?',
+          [source.sourceMessageId],
+        );
+        if (existing.isNotEmpty) {
+          duplicate = true;
+          return;
+        }
+        final occurrence = run.occurrenceAt.toUtc().toIso8601String();
+        final armedRows = await tx.query(
+          'SELECT enabled,due_at,consumed_occurrence_at FROM agent_schedules '
+          'WHERE id=?',
+          [run.scheduleId],
+        );
+        if (armedRows.isEmpty) {
+          claimLost = 'schedule_unavailable';
+          return;
+        }
+        final armed = armedRows.single;
+        final dueAt = armed['due_at'];
+        if (dueAt != occurrence) {
+          // Re-armed to another instant: this batch's occurrence is stale and
+          // the schedule now owns a different slot.
+          claimLost = 'schedule_rescheduled';
+          return;
+        }
+        // `enabled = 0` is a manual stop, EXCEPT for an exhausted one-off: its
+        // own consumption disables it (`consumed_occurrence_at`), and a queued
+        // run of that occurrence must still start. Same distinction as the
+        // queued path in [_startQueuedScheduled].
+        if (armed['enabled'] != 1 &&
+            armed['consumed_occurrence_at'] != occurrence) {
+          claimLost = 'schedule_disabled';
+          return;
+        }
         final seqRows = await tx.query(
           'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
         );
@@ -865,6 +912,10 @@ INSERT INTO agent_runs(
         return (AgentScheduledLaunchState.duplicate, null, null);
       }
       return (AgentScheduledLaunchState.rejected, null, 'admission_failed');
+    }
+    if (duplicate) return (AgentScheduledLaunchState.duplicate, null, null);
+    if (claimLost != null) {
+      return (AgentScheduledLaunchState.skipped, null, claimLost);
     }
     _notifications.add(id);
     if (busy) return (AgentScheduledLaunchState.queued, null, null);

@@ -57,11 +57,19 @@ jobs:
               fi
             done
             cd apps/client_flutter
-            flutter build apk --debug
-            adb install -r build/app/outputs/flutter-apk/app-debug.apk
+            # `flutter test` builds, installs and runs the given
+            # integration_test entrypoint on the attached device; it registers
+            # no `--use-application-binary` option, so no prebuilt APK is built
+            # or installed here.
             flutter test integration_test/http_smoke_test.dart \
-              --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk \
+              --reporter=expanded \
               --timeout=180s \
               --dart-define="JINGYU_SMOKE_HOST=$JINGYU_SMOKE_HOST" \
               --dart-define="JINGYU_SMOKE_ACCOUNT=$JINGYU_SMOKE_ACCOUNT" \
-              --dart-define="JINGYU_SMOKE_PASSWORD=$JINGYU_SMOKE_PASSWORD"
+              --dart-define="JINGYU_SMOKE_PASSWORD=$JINGYU_SMOKE_PASSWORD" \
+              2>&1 | tee "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+            # Zero-test guard: the expected case must appear by name and the
+            # suite must report success, so a run that never starts a test case
+            # fails instead of passing on an empty result.
+            grep -Fq 'selfhost HTTP connects, refreshes and restores on Android' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+            grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/http-smoke.log"

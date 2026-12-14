@@ -41,9 +41,28 @@ jobs:
             set -euo pipefail
             cd apps/client_flutter
             flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
-            # S1 needs the real notification permission. Reuse one debug APK and
-            # grant it explicitly instead of relying on an interactive dialog.
-            flutter build apk --debug
+            # S1 needs the real notification permission. `flutter test` builds
+            # and installs the integration_test entrypoint itself and registers
+            # no `--use-application-binary` option, so the permission has to be
+            # in place before it starts: install the same entrypoint once,
+            # grant POST_NOTIFICATIONS, verify the grant, then let `flutter
+            # test` update-install the app (an update install keeps
+            # already-granted runtime permissions).
+            flutter build apk --debug --target=integration_test/notify_s1_smoke_test.dart
             adb install -r build/app/outputs/flutter-apk/app-debug.apk
             adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
-            flutter test integration_test/notify_s1_smoke_test.dart --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk --timeout=180s
+            granted=$(adb shell dumpsys package com.jingyu.client_flutter \
+              | grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' || true)
+            if [ -z "$granted" ]; then
+              echo "::error::POST_NOTIFICATIONS is not granted to com.jingyu.client_flutter"
+              exit 1
+            fi
+            # Expanded reporter: on GitHub Actions the default test reporter is
+            # the github one, which has no per-test lines. The log is checked
+            # for the expected test name, so a run that executes zero tests
+            # fails the job instead of passing silently.
+            flutter test integration_test/notify_s1_smoke_test.dart \
+              --reporter=expanded \
+              --timeout=180s 2>&1 | tee "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+            grep -Fq 'S1 background notification appears and clears on open' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+            grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
