@@ -14,7 +14,7 @@
 #    否则安装会在改动系统前失败。口令另存密码管理器。
 sudo install -d -m 0750 -o root -g root /etc/jingyu
 sudo install -m 600 /dev/null /etc/jingyu/host-backup.env
-sudo sh -c 'printf "JINGYU_MIGRATION_PASSPHRASE=%s\nJINGYU_BACKUP_KEEP_DAYS=14\n" "$(head -c 32 /dev/urandom | base64)" > /etc/jingyu/host-backup.env'
+sudo sh -c 'printf "JINGYU_MIGRATION_PASSPHRASE=%s\nJINGYU_BACKUP_KEEP_DAYS=7\nJINGYU_BACKUP_KEEP_COUNT=7\n" "$(head -c 32 /dev/urandom | base64)" > /etc/jingyu/host-backup.env'
 sudo chmod 600 /etc/jingyu/host-backup.env
 
 # 3) 克隆/上传本仓库到服务器（例如 /root/jingyu-src）
@@ -125,7 +125,7 @@ sudo bash tool/install_host_linux.sh
 | 程序目录 | `/opt/jingyu-host` | `apps/host` 与它依赖的 `packages/*`，root 所有 |
 | 数据目录 | `/var/lib/jingyu-host` | 0700，归运行用户 `jingyu` |
 | 缓存目录 | `/var/cache/jingyu-host` | pub cache、`.dart_tool`、运行用户 HOME |
-| 备份目录 | `/var/backups/jingyu` | 0700；每日 03:30 timer **默认启用**（RPO <= 26h） |
+| 备份目录 | `/var/backups/jingyu` | 0700；每日 03:30 timer **默认启用**（RPO <= 26h；保留最新 7 份 / 每份 7 天） |
 | 环境文件 | `/etc/jingyu/host.env` | 0600，含 `JINGYU_DATA_DIR/JINGYU_BIND/JINGYU_PORT` |
 | 备份口令 | `/etc/jingyu/host-backup.env` | 0600 root-only；缺失/空口令时安装失败 |
 | 告警配置 | `/etc/jingyu/host-alert.env` | 0600 root-only；默认 `METHOD=none`，只在 journal 告警 |
@@ -316,7 +316,7 @@ curl -fsS https://your.domain.example/api/v1/health   # 在能访问该域名的
 ```bash
 sudo install -d -m 0750 -o root -g root /etc/jingyu
 sudo install -m 600 /dev/null /etc/jingyu/host-backup.env
-sudo sh -c 'printf "JINGYU_MIGRATION_PASSPHRASE=%s\nJINGYU_BACKUP_KEEP_DAYS=14\n" "$(head -c 32 /dev/urandom | base64)" > /etc/jingyu/host-backup.env'
+sudo sh -c 'printf "JINGYU_MIGRATION_PASSPHRASE=%s\nJINGYU_BACKUP_KEEP_DAYS=7\nJINGYU_BACKUP_KEEP_COUNT=7\n" "$(head -c 32 /dev/urandom | base64)" > /etc/jingyu/host-backup.env'
 sudo chmod 600 /etc/jingyu/host-backup.env
 # 把口令另存到你的密码管理器：这是恢复备份的唯一口令，丢失无法解密。
 
@@ -348,8 +348,8 @@ sudo -u jingyu env HOME=/var/cache/jingyu-host \
 
 > `verify` 会在终端提示口令并关闭回显；生产定时任务使用 systemd 的 `EnvironmentFile`，不会把口令放进 argv。也可以直接查看备份服务日志中已输出的 `verify: ok`。
 
-- 输出目录 `/var/backups/jingyu`（0700）。timer 每天 03:30（随机延迟最多 15 分钟）生成 `host-<UTC 时间戳>.jyhostpkg`，`verify` 通过后删除 14 天前旧包；脚本是 `tool/systemd/jingyu-host-backup.sh`，已有保留逻辑，不要另建清理任务。
-- 包内包含数据库快照、`media/`、`host.env`、`voice-vendor.json`（如有）和裸 KEK；整体用口令派生的 AES-256-GCM 加密。**备份包 = 全部数据 + 密钥**，请按密钥级别保管。
+- 输出目录 `/var/backups/jingyu`（0700）。timer 每天 03:30（随机延迟最多 15 分钟）生成 `host-<UTC 时间戳>.jyhostpkg`，`verify` 通过后按「保留最新 7 份、每份最多 7 天」清理旧包（含未完成 `.tmp` 清理）；脚本是 `tool/systemd/jingyu-host-backup.sh`，已有保留逻辑，不要另建清理任务。备份服务带资源上限（`MemoryMax=640M`、`CPUQuota=50%`、`IOWeight=50`、`Nice=10`），避免备份导出在低配机上拖垮整机。
+- 包内包含数据库快照、`media/`、`logs/`（宿主/备份/巡检/告警 journald 最近 7 天快照，gzip）、`host.env`、`voice-vendor.json`（如有）和裸 KEK；整体用口令派生的 AES-256-GCM 加密。**备份包 = 全部数据 + 密钥**，请按密钥级别保管。
 - **RPO <= 26h**：每日 03:30 备份 + 随机延迟，巡检阈值 26 小时；超过会触发 `backup_stale`。
 - 必须把密文包和 `.sha256` 复制到第二块盘/对象存储；只复制 `host-*.jyhostpkg` 与 `.sha256`，**不要复制 `host-backup.env`、keystore 或口令**。异机副本的访问控制按密钥级别设置。
 - 恢复演练（`drill`）是默认每月的验收项，不是可选项。
