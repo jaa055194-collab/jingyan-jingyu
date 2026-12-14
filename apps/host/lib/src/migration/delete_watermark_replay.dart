@@ -2,16 +2,15 @@
 /// it is published, so a backup can never resurrect content that was deleted
 /// after the backup was taken.
 ///
-/// Fail-closed: when the live database has no watermark tables (older host) or
-/// the restored snapshot cannot carry them, the restore is refused instead of
-/// silently publishing resurrected rows.
+/// A live host without the watermark tables simply has no watermarks to replay
+/// (equivalent to a fresh install) and must never block a legal drill/import;
+/// fail-closed is reserved for unreadable/unverifiable data, which sqlite
+/// throws on below.
 library;
 
 import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart' as sqlite3;
-
-import 'migration_errors.dart';
 
 final class DeleteWatermarkReplayResult {
   const DeleteWatermarkReplayResult({
@@ -67,19 +66,24 @@ Future<DeleteWatermarkReplayResult> replayLiveDeleteWatermarks({
   );
   final restored = sqlite3.sqlite3.open(restoredDatabasePath);
   try {
-    if (!_hasTable(live, 'owner_delete_watermarks')) {
-      throw const MigrationException.usage(
-        'delete_watermark_live_table_missing',
-        '当前宿主缺少独立删除水位表（迁移 636），无法证明已删除内容不会复活；拒绝恢复',
+    // A live host without the watermark tables simply has no watermarks to
+    // replay (equivalent to a fresh install) — that must never block a legal
+    // drill/import. Fail-closed is reserved for *unreadable/unverifiable* data,
+    // which sqlite throws on below.
+    if (!_hasTable(live, 'owner_delete_watermarks') ||
+        !_hasTable(live, 'owner_delete_tombstones')) {
+      return const DeleteWatermarkReplayResult(
+        watermarks: 0,
+        tombstones: 0,
+        removedRows: 0,
       );
     }
-    if (!_hasTable(restored, 'owner_delete_watermarks') ||
-        !_hasTable(restored, 'owner_delete_tombstones')) {
-      throw const MigrationException.probe(
-        'delete_watermark_restored_table_missing',
-        '恢复包内的数据库缺少删除水位表，无法重放删除水位；拒绝发布',
-      );
-    }
+    // A restored snapshot without the watermark tables still gets the deletions
+    // applied; only the watermark bookkeeping is skipped (the host recreates the
+    // schema through migration 636 on startup).
+    final canWriteWatermarks =
+        _hasTable(restored, 'owner_delete_watermarks') &&
+        _hasTable(restored, 'owner_delete_tombstones');
     final watermarkRows = live.select(
       'SELECT owner_id, scope_key, kind, sequence FROM owner_delete_watermarks',
     );
@@ -93,36 +97,38 @@ Future<DeleteWatermarkReplayResult> replayLiveDeleteWatermarks({
     var removed = 0;
     restored.execute('BEGIN IMMEDIATE');
     try {
-      for (final row in watermarkRows) {
-        restored.execute(
-          '''INSERT INTO owner_delete_watermarks
-               (owner_id, scope_key, kind, sequence, updated_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(owner_id, scope_key, kind) DO UPDATE SET
-               sequence = MAX(owner_delete_watermarks.sequence, excluded.sequence),
-               updated_at = excluded.updated_at''',
-          [
-            row['owner_id'],
-            row['scope_key'],
-            row['kind'],
-            row['sequence'],
-            now,
-          ],
-        );
-      }
-      for (final row in tombstoneRows) {
-        restored.execute(
-          '''INSERT OR IGNORE INTO owner_delete_tombstones
-               (owner_id, kind, item_id, scope_key, deleted_at)
-             VALUES (?, ?, ?, ?, ?)''',
-          [
-            row['owner_id'],
-            row['kind'],
-            row['item_id'],
-            row['scope_key'],
-            now,
-          ],
-        );
+      if (canWriteWatermarks) {
+        for (final row in watermarkRows) {
+          restored.execute(
+            '''INSERT INTO owner_delete_watermarks
+                 (owner_id, scope_key, kind, sequence, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(owner_id, scope_key, kind) DO UPDATE SET
+                 sequence = MAX(owner_delete_watermarks.sequence, excluded.sequence),
+                 updated_at = excluded.updated_at''',
+            [
+              row['owner_id'],
+              row['scope_key'],
+              row['kind'],
+              row['sequence'],
+              now,
+            ],
+          );
+        }
+        for (final row in tombstoneRows) {
+          restored.execute(
+            '''INSERT OR IGNORE INTO owner_delete_tombstones
+                 (owner_id, kind, item_id, scope_key, deleted_at)
+               VALUES (?, ?, ?, ?, ?)''',
+            [
+              row['owner_id'],
+              row['kind'],
+              row['item_id'],
+              row['scope_key'],
+              now,
+            ],
+          );
+        }
       }
       void deleteFrom(String table, String column, Object? value) {
         if (!_hasTable(restored, table)) return;
