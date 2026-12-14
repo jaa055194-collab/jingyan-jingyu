@@ -313,6 +313,16 @@ abstract final class Routes {
   static const String aiVisibilityHealth =
       '$prefix/ai-profiles/{aiId}/visibility/health';
 
+  /// 未回复计数与按条暂停：GET 只读；三个 POST 为显式记录与恢复入口。
+  static const String aiOwnerNoReply =
+      '$prefix/ai-profiles/{aiId}/noreply';
+  static const String aiOwnerNoReplyDelivery =
+      '$prefix/ai-profiles/{aiId}/noreply/delivery';
+  static const String aiOwnerNoReplyResponse =
+      '$prefix/ai-profiles/{aiId}/noreply/response';
+  static const String aiOwnerNoReplyResume =
+      '$prefix/ai-profiles/{aiId}/noreply/resume';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。

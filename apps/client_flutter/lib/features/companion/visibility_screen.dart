@@ -219,7 +219,8 @@ class _VisibilityScreenState extends State<VisibilityScreen> {
               ),
               Text(
                 health.unansweredAvailable
-                    ? '未回复计数：已接入'
+                    ? '未回复计数：待回应 ${health.unansweredPending} 条 · '
+                          '已按条暂停 ${health.unansweredPaused} 条（定时投递不计入）。'
                     : '未回复计数：未接入${health.unansweredReason == null ? '' : '（${health.unansweredReason}）'}',
                 key: const Key('visibility-unanswered'),
                 style: Theme.of(context).textTheme.bodySmall,

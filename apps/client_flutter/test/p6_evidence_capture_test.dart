@@ -59,7 +59,23 @@ class _EvidenceConnection extends HostConnection {
             'disableHint': 'AI 设置 → 召回授权',
           },
         ],
-        'unanswered': {'available': false, 'reason': 'not_connected'},
+        'unanswered': {
+          'available': true,
+          'items': [
+            {
+              'sourceKind': 'owner_rule_greeting',
+              'itemId': 'g-1',
+              'deliveredCount': 2,
+              'unansweredStreak': 2,
+              'paused': true,
+              'pauseReason': 'two_unanswered',
+              'lastDeliveredAt': '2026-01-01T00:00:00.000Z',
+              'lastResponseAt': null,
+            },
+          ],
+          'pendingItems': 1,
+          'pausedItems': 1,
+        },
       };
     }
     if (path.contains('/visibility')) {

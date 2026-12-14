@@ -46,6 +46,8 @@ final class VisibilityHealth {
     required this.gates,
     required this.unansweredAvailable,
     required this.unansweredReason,
+    required this.unansweredPending,
+    required this.unansweredPaused,
   });
 
   final String tokenAccounting;
@@ -55,6 +57,8 @@ final class VisibilityHealth {
   final List<VisibilitySwitch> gates;
   final bool unansweredAvailable;
   final String? unansweredReason;
+  final int unansweredPending;
+  final int unansweredPaused;
 
   factory VisibilityHealth.fromJson(Object? value) {
     final json = _map(value, '健康度响应无效');
@@ -79,6 +83,8 @@ final class VisibilityHealth {
       ),
       unansweredAvailable: unanswered['available']! as bool,
       unansweredReason: unanswered['reason'] as String?,
+      unansweredPending: unanswered['pendingItems'] as int? ?? 0,
+      unansweredPaused: unanswered['pausedItems'] as int? ?? 0,
     );
   }
 }
