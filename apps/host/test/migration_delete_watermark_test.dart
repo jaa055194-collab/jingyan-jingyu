@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/migration/delete_watermark_replay.dart';
-import 'package:jingyu_host/src/migration/migration_errors.dart';
 import 'package:jingyu_host/src/storage/delete_watermark.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
@@ -89,8 +88,7 @@ void main() {
     await reopened.close();
   });
 
-  test('refuses the restore when the live host has no watermark table',
-      () async {
+  test('a live host without watermark tables has nothing to replay', () async {
     final livePath = '${directory.path}/legacy-live.sqlite';
     final live = await SqliteDatabase.open(
       livePath,
@@ -105,13 +103,13 @@ void main() {
     );
     await restored.close();
 
-    await expectLater(
-      replayLiveDeleteWatermarks(
-        liveDatabasePath: livePath,
-        restoredDatabasePath: restoredPath,
-      ),
-      throwsA(isA<MigrationException>()),
-      reason: '缺水位必须拒绝恢复，保持读关闭',
+    // 回归：live 无水位表 = 没有需要重放的水位，不得挡住合法的 drill/import。
+    final result = await replayLiveDeleteWatermarks(
+      liveDatabasePath: livePath,
+      restoredDatabasePath: restoredPath,
     );
+    expect(result.watermarks, 0);
+    expect(result.tombstones, 0);
+    expect(result.removedRows, 0);
   });
 }
