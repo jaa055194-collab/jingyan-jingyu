@@ -296,6 +296,7 @@ List<HostModule> defaultModules(
     aboutMeContext: aboutMeContextPortFor(companion.aboutMeContext),
     historyContext: historyContextPortFor(companion.historyContext),
     history: OwnerDirectHistory(cipher: platform.storage.cipher),
+    imageVision: imageVision.service,
     stickyObserver: companion.stickyObserver,
     publisher: eventPublisher,
     agentBroker: agent.broker,
