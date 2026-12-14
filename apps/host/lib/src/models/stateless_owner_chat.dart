@@ -122,6 +122,7 @@ final class StatelessOwnerChat {
     List<String>? autoMemoryEntries,
     String? aboutMeSummary,
     List<ChatTurn>? history,
+    String? recallEvidence,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -141,6 +142,7 @@ final class StatelessOwnerChat {
       autoMemoryEntries: autoMemoryEntries,
       aboutMeSummary: aboutMeSummary,
       history: history,
+      recallEvidence: recallEvidence,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
@@ -186,6 +188,7 @@ final class StatelessOwnerChat {
     List<String>? autoMemoryEntries,
     String? aboutMeSummary,
     List<ChatTurn>? history,
+    String? recallEvidence,
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
@@ -205,6 +208,7 @@ final class StatelessOwnerChat {
       autoMemoryEntries: autoMemoryEntries,
       aboutMeSummary: aboutMeSummary,
       history: history,
+      recallEvidence: recallEvidence,
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
@@ -275,6 +279,7 @@ final class StatelessOwnerChat {
     required List<String>? autoMemoryEntries,
     required String? aboutMeSummary,
     required List<ChatTurn>? history,
+    required String? recallEvidence,
     required String? predictionSlip,
     required bool includeStoredPersona,
     required ChatDispatchAdmission? dispatchAdmission,
@@ -324,6 +329,7 @@ final class StatelessOwnerChat {
                 !_wellFormed(aboutMeSummary) ||
                 utf8.encode(aboutMeSummary).length > 512)) ||
         !_validHistory(history) ||
+        !_validRecallEvidence(recallEvidence) ||
         maxInputBytes <= 0 ||
         maxOutputBytes <= 0 ||
         maxEncodedRequestBytes <= 0 ||
@@ -469,6 +475,11 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       // their own roles, after every per-turn context segment and immediately
       // before the live owner input.
       ...?history,
+      // Verified recall evidence is an independent untrusted user segment with
+      // its own handles: after the recent turns and immediately before the live
+      // owner input. Null keeps the request byte-identical.
+      if (recallEvidence != null)
+        ChatTurn(role: 'user', content: recallEvidence),
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(
@@ -524,6 +535,22 @@ bool _validHistory(List<ChatTurn>? history) {
     if (turn.content.trim().isEmpty || !_wellFormed(turn.content)) return false;
   }
   return true;
+}
+
+/// Verified recall evidence is one bounded, well formed JSON segment with the
+/// fixed untrusted kind. Anything else is rejected before any provider call.
+bool _validRecallEvidence(String? segment) {
+  if (segment == null) return true;
+  if (segment.trim().isEmpty || !_wellFormed(segment)) return false;
+  if (utf8.encode(segment).length > 2048) return false;
+  try {
+    final decoded = jsonDecode(segment);
+    return decoded is Map &&
+        decoded['kind'] == 'untrusted_owner_recall_evidence' &&
+        decoded['items'] is List;
+  } on FormatException {
+    return false;
+  }
 }
 
 /// Dart UTF8 encoding otherwise silently replaces lone UTF16 surrogates.

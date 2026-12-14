@@ -2,7 +2,11 @@ import 'memory_embedding_store.dart' show RecallSourceKind;
 
 /// Why the caller is asking. Each purpose has to be authorised separately by
 /// the caller; this service never infers one purpose from another.
-enum RecallPurpose { chat, agentRecall }
+///
+/// `s2Recall` is the ordinary private-chat S2 reply path: it is planned like a
+/// chat turn (greetings/comfort skip) but authorised on its own, so a later
+/// per-AI recall grant cannot be inherited from `chat` or `agentRecall`.
+enum RecallPurpose { chat, agentRecall, s2Recall }
 
 /// Result state of one recall attempt.
 ///
