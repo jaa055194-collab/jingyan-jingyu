@@ -6,6 +6,7 @@ import '../../storage/database.dart';
 import 'memory_collection_gate.dart';
 import 'memory_embedding_store.dart';
 import 'memory_recall_fusion.dart';
+import 'memory_recall_gate.dart';
 import 'memory_recall_log.dart';
 import 'memory_recall_plan.dart';
 import 'memory_recall_ports.dart';
@@ -50,6 +51,7 @@ final class MemoryRecallService {
     required MemoryEmbeddingStore embeddings,
     required LocalEmbedder embedder,
     LocalReranker? reranker,
+    LocalReranker? rerankerRawLogits,
     RecallGrantVerifier? grantVerifier,
     RecallPurposeAuthorizer? authorizer,
     MemoryRecallLog? log,
@@ -62,6 +64,7 @@ final class MemoryRecallService {
        _embeddings = embeddings,
        _embedder = embedder,
        _reranker = reranker,
+       _rerankerRawLogits = rerankerRawLogits,
        _grantVerifier = grantVerifier ?? denyRecallGrant,
        _authorizer = authorizer ?? denyRecallPurpose,
        _log = log,
@@ -74,6 +77,7 @@ final class MemoryRecallService {
   final MemoryEmbeddingStore _embeddings;
   final LocalEmbedder _embedder;
   final LocalReranker? _reranker;
+  final LocalReranker? _rerankerRawLogits;
   final RecallGrantVerifier _grantVerifier;
   final RecallPurposeAuthorizer _authorizer;
   final MemoryRecallLog? _log;
@@ -134,12 +138,31 @@ final class MemoryRecallService {
       );
     }
 
+    // Absolute-margin gate + per-category floors. Compute the effective floors
+    // once so both channel filtering and the margin gate use the same values.
+    final category = classifyRecallQuery(request.currentText);
+    final profile =
+        request.limits.categoryThresholds[category] ??
+        request.limits.categoryThresholds[RecallQueryCategory.general];
+    final memorySemanticMin =
+        profile?.memorySemanticMin ?? request.limits.memorySemanticMin;
+    final messageSemanticMin =
+        profile?.messageSemanticMin ?? request.limits.messageSemanticMin;
+    final marginMin = profile?.marginMin ?? request.limits.semanticMarginMin;
     final channels = <String, List<RecallCandidate>>{};
     try {
       channels['memoryLexical'] = await _memoryLexical(request, plan);
-      channels['memorySemantic'] = await _memorySemantic(request, plan);
+      channels['memorySemantic'] = await _memorySemantic(
+        request,
+        plan,
+        semanticMin: memorySemanticMin,
+      );
       channels['messageLexical'] = await _messageLexical(request, plan);
-      channels['messageSemantic'] = await _messageSemantic(request, plan);
+      channels['messageSemantic'] = await _messageSemantic(
+        request,
+        plan,
+        semanticMin: messageSemanticMin,
+      );
     } catch (_) {
       return _finish(
         request,
@@ -151,6 +174,26 @@ final class MemoryRecallService {
         skipReason: 'channelFailure',
       );
     }
+    // Absolute-margin gate + per-category floors. The gate is deliberately
+    // pre-fusion so a flat cosine field (no distinct evidence) cannot leak into
+    // RRF just because several unrelated rows share the same similarity.
+    channels['memorySemantic'] = gateSemanticChannel(
+      channels['memorySemantic'] ?? const <RecallCandidate>[],
+      absoluteMin: memorySemanticMin,
+      marginMin: marginMin,
+    );
+    channels['messageSemantic'] = gateSemanticChannel(
+      channels['messageSemantic'] ?? const <RecallCandidate>[],
+      absoluteMin: messageSemanticMin,
+      marginMin: marginMin,
+    );
+    final lexicalSupport = <String>{
+      for (final candidate in channels['memoryLexical'] ?? const <RecallCandidate>[])
+        '${candidate.kind.name}:${candidate.id}',
+      for (final candidate
+          in channels['messageLexical'] ?? const <RecallCandidate>[])
+        '${candidate.kind.name}:${candidate.id}',
+    };
     final counts = <String, int>{
       for (final name in channelNames)
         name: channels[name]?.length ?? 0,
@@ -189,6 +232,62 @@ final class MemoryRecallService {
     }
 
     var ranked = hydrated.evidence;
+    // Absolute support gate for semantic-only evidence: a lexical hit on the
+    // same source, or a raw reranker logit above the calibrated floor. Never a
+    // candidate-set z-score.
+    final logitMin = request.limits.rerankLogitMin;
+    final gateAll = request.limits.logitGateAllEvidence;
+    if (logitMin != null &&
+        ranked.isNotEmpty &&
+        !(gateAll && _rerankerRawLogits == null)) {
+      final rawLogits = _rerankerRawLogits;
+      List<double>? logits;
+      if (rawLogits != null) {
+        try {
+          logits = await rawLogits(
+            plan.query,
+            [for (final item in ranked) item.text],
+          );
+        } on Object {
+          logits = null;
+        }
+      }
+      final kept = <RecallEvidence>[];
+      for (var index = 0; index < ranked.length; index++) {
+        final item = ranked[index];
+        final semanticOnly = item.channels.every(
+          (channel) =>
+              channel == 'memorySemantic' || channel == 'messageSemantic',
+        );
+        if (!semanticOnly && !gateAll) {
+          kept.add(item);
+          continue;
+        }
+        final supportSet = gateAll ? const <String>{} : lexicalSupport;
+        final rawLogit =
+            logits != null && logits.length == ranked.length
+            ? logits[index]
+            : null;
+        if (semanticEvidenceSupported(
+          kind: item.kind,
+          id: item.id,
+          lexicalSupport: supportSet,
+          rawLogit: rawLogit,
+          logitMin: logitMin,
+        )) {
+          kept.add(item);
+        } else {
+          hydrated.omitted.add(
+            RecallOmission(
+              kind: item.kind,
+              id: item.id,
+              reason: 'unsupportedSemantic',
+            ),
+          );
+        }
+      }
+      ranked = kept;
+    }
     if (_reranker != null) {
       final scores = await _reranker(
         plan.query,
@@ -375,8 +474,10 @@ ORDER BY created_at DESC, id DESC LIMIT ?''',
 
   Future<List<RecallCandidate>> _memorySemantic(
     RecallRequest request,
-    RecallPlan plan,
-  ) async {
+    RecallPlan plan, {
+    double? semanticMin,
+  }) async {
+    final floor = semanticMin ?? request.limits.memorySemanticMin;
     final queryVector = await _embedder(plan.query);
     if (queryVector == null || queryVector.isEmpty) return const [];
     final rows = await _database.query(
@@ -412,7 +513,7 @@ ORDER BY e.updated_at DESC LIMIT ?''',
     final hits = <RecallCandidate>[];
     for (final stored in candidates.value) {
       final cosine = _cosine(queryVector, stored.vector);
-      if (cosine < request.limits.memorySemanticMin) continue;
+      if (cosine < floor) continue;
       hits.add(
         RecallCandidate(
           kind: RecallSourceKind.memory,
@@ -507,8 +608,10 @@ ORDER BY matched DESC, m.seq DESC LIMIT ?''',
 
   Future<List<RecallCandidate>> _messageSemantic(
     RecallRequest request,
-    RecallPlan plan,
-  ) async {
+    RecallPlan plan, {
+    double? semanticMin,
+  }) async {
+    final floor = semanticMin ?? request.limits.messageSemanticMin;
     final queryVector = await _embedder(plan.query);
     if (queryVector == null || queryVector.isEmpty) return const [];
     final excluded = <String>{
@@ -564,7 +667,7 @@ ORDER BY e.updated_at DESC LIMIT ?''',
     final hits = <RecallCandidate>[];
     for (final stored in candidates.value) {
       final cosine = _cosine(queryVector, stored.vector);
-      if (cosine < request.limits.messageSemanticMin) continue;
+      if (cosine < floor) continue;
       hits.add(
         RecallCandidate(
           kind: RecallSourceKind.message,

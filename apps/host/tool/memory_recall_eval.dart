@@ -10,6 +10,13 @@
 // Flags (all optional, defaults are the shipped production values):
 //   --embedder=off|kurolace          semantic channels (default off)
 //   --reranker=off|kurolace          local Kurolace rerank over hydrated evidence
+//   --reranker-raw=off|kurolace      raw reranker logits for the semantic support gate
+//   --margin-min=<double>            absolute top1−top2 cosine gap (default 0.10)
+//   --logit-min=<double>             raw logit support floor (default off)
+//   --time-range-min=<double>        semantic floor override for time-range queries
+//   --negation-min=<double>          semantic floor override for negation queries
+//   --nickname-min=<double>          semantic floor override for nickname queries
+//   --category-margin-min=<double>   margin override for the three categories
 //   --rrf-k=<int>                    RRF k (default 60)
 //   --memory-lexical-min=<double>    default 0.34
 //   --memory-semantic-min=<double>   default 0.68 (calibrated; see design report)
@@ -61,22 +68,36 @@ final class _Config {
     required this.fixturePath,
     required this.embedder,
     required this.reranker,
+    required this.rerankerRaw,
     required this.limits,
   });
 
   final String fixturePath;
   final String embedder;
   final String reranker;
+  final String rerankerRaw;
   final RecallLimits limits;
 
   Map<String, Object?> toJson() => {
     'embedder': embedder,
     'reranker': reranker,
+    'rerankerRaw': rerankerRaw,
     'rrfK': limits.rrfK,
     'memoryLexicalMin': limits.memoryLexicalMin,
     'memorySemanticMin': limits.memorySemanticMin,
     'messageLexicalMin': limits.messageLexicalMin,
     'messageSemanticMin': limits.messageSemanticMin,
+    'semanticMarginMin': limits.semanticMarginMin,
+    'rerankLogitMin': limits.rerankLogitMin,
+    'logitGateAllEvidence': limits.logitGateAllEvidence,
+    'categoryThresholds': {
+      for (final entry in limits.categoryThresholds.entries)
+        entry.key.name: {
+          'memorySemanticMin': entry.value.memorySemanticMin,
+          'messageSemanticMin': entry.value.messageSemanticMin,
+          'marginMin': entry.value.marginMin,
+        },
+    },
     'maxMemoryCandidates': limits.maxMemoryCandidates,
     'maxMessageCandidates': limits.maxMessageCandidates,
     'maxFused': limits.maxFused,
@@ -105,12 +126,30 @@ _Config _parse(List<String> args) {
   final rerankMin = flags.containsKey('rerank-min')
       ? double.tryParse(flags['rerank-min']!)
       : null;
+  final logitMin = flags.containsKey('logit-min')
+      ? double.tryParse(flags['logit-min']!)
+      : null;
+  final marginMin = doubleFlag('margin-min', 0.10);
+  double? categoryFlag(String name) => flags.containsKey(name)
+      ? double.tryParse(flags[name]!)
+      : null;
+  final categoryMargin = categoryFlag('category-margin-min');
+  final timeRangeMin = categoryFlag('time-range-min');
+  final negationMin = categoryFlag('negation-min');
+  final nicknameMin = categoryFlag('nickname-min');
+  SemanticCategoryThresholds category(double? floor) =>
+      SemanticCategoryThresholds(
+        memorySemanticMin: floor,
+        messageSemanticMin: floor,
+        marginMin: categoryMargin,
+      );
   return _Config(
     fixturePath: positional.isNotEmpty
         ? positional.first
         : 'test/fixtures/memory_recall/zh_golden_v1.json',
     embedder: flags['embedder'] ?? 'off',
     reranker: flags['reranker'] ?? 'off',
+    rerankerRaw: flags['reranker-raw'] ?? 'off',
     limits: RecallLimits(
       maxMemoryCandidates: intFlag('max-memory-candidates', 50),
       maxMessageCandidates: intFlag('max-message-candidates', 200),
@@ -123,6 +162,15 @@ _Config _parse(List<String> args) {
       memorySemanticMin: doubleFlag('memory-semantic-min', 0.68),
       messageLexicalMin: doubleFlag('message-lexical-min', 0.5),
       messageSemanticMin: doubleFlag('message-semantic-min', 0.76),
+      semanticMarginMin: marginMin,
+      rerankLogitMin: logitMin,
+      logitGateAllEvidence: flags['logit-all'] == '1',
+      categoryThresholds: {
+        RecallQueryCategory.general: const SemanticCategoryThresholds(),
+        RecallQueryCategory.timeRange: category(timeRangeMin),
+        RecallQueryCategory.negation: category(negationMin),
+        RecallQueryCategory.nickname: category(nicknameMin),
+      },
       rerankMinBlended: rerankMin,
     ),
   );
@@ -157,6 +205,17 @@ Future<void> main(List<String> args) async {
       : (String _) async => null;
   final rt = runtime;
   final reranker = config.reranker == 'kurolace' && rt != null
+      ? (String query, List<String> texts) async {
+          if (texts.isEmpty) return null;
+          try {
+            return rt.rerankScores(query, texts);
+          } on Object {
+            return null;
+          }
+        }
+      : null;
+
+  final rawLogits = config.rerankerRaw == 'kurolace' && rt != null
       ? (String query, List<String> texts) async {
           if (texts.isEmpty) return null;
           try {
@@ -323,6 +382,7 @@ Future<void> main(List<String> args) async {
       embeddings: embeddings,
       embedder: embedder,
       reranker: reranker,
+      rerankerRawLogits: rawLogits,
       rerankerModelKey: reranker == null ? null : 'kurolace:reranker-tiny-zh-v1',
       authorizer: allowRecallPurpose,
       log: MemoryRecallLog(database: database, clock: clock),

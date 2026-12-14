@@ -166,6 +166,18 @@ AgentComposition composeAgent(AgentInputs inputs) {
     modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
     clock: inputs.clock,
   );
+  // Raw reranker logits keep their absolute relevance scale: the recall gate
+  // uses them as support for semantic-only evidence (never the z-score blend).
+  final rawReranker = inputs.kurolaceRuntime == null
+      ? null
+      : (String query, List<String> texts) async {
+          if (texts.isEmpty) return null;
+          try {
+            return inputs.kurolaceRuntime!.rerankScores(query, texts);
+          } on Object {
+            return null;
+          }
+        };
   final recallService = MemoryRecallService(
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -173,6 +185,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     tokenHasher: blindIndex.tokenHmacs,
     embeddings: embeddings,
     embedder: embedder,
+    rerankerRawLogits: rawReranker,
     grantVerifier: agentRecallGrantVerifier,
     // Per-AI recall authorization: the owner must have explicitly enabled it for
     // this AI. The live grant, recipient and revision are re-checked by the

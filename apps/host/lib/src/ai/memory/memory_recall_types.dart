@@ -1,5 +1,42 @@
 import 'memory_embedding_store.dart' show RecallSourceKind;
 
+/// Coarse query categories used to pick absolute semantic thresholds.
+///
+/// The golden set shows very different cosine bands per category (time-range
+/// questions sit much lower than nicknames), so one global floor either loses
+/// real memories or lets small-talk through.
+enum RecallQueryCategory { general, timeRange, negation, nickname }
+
+final class SemanticCategoryThresholds {
+  const SemanticCategoryThresholds({
+    this.memorySemanticMin,
+    this.messageSemanticMin,
+    this.marginMin,
+  });
+
+  /// Absolute cosine floor for the memory semantic channel, or null to use the
+  /// request's global `memorySemanticMin`.
+  final double? memorySemanticMin;
+
+  /// Absolute cosine floor for the message semantic channel, or null to use the
+  /// request's global `messageSemanticMin`.
+  final double? messageSemanticMin;
+
+  /// Absolute top1−top2 cosine gap for both semantic channels, or null to use
+  /// the request's global `semanticMarginMin`.
+  final double? marginMin;
+}
+
+/// Default per-category profile. Null fields fall back to the request's global
+/// limits; the calibrated values are recorded in `design/recall-gate-report.md`.
+const Map<RecallQueryCategory, SemanticCategoryThresholds>
+defaultSemanticCategoryThresholds = {
+  RecallQueryCategory.general: SemanticCategoryThresholds(),
+  RecallQueryCategory.timeRange: SemanticCategoryThresholds(),
+  RecallQueryCategory.negation: SemanticCategoryThresholds(),
+  RecallQueryCategory.nickname: SemanticCategoryThresholds(),
+};
+
 /// Why the caller is asking. Each purpose has to be authorised separately by
 /// the caller; this service never infers one purpose from another.
 ///
@@ -34,6 +71,14 @@ final class RecallLimits {
     this.memorySemanticMin = 0.68,
     this.messageLexicalMin = 0.5,
     this.messageSemanticMin = 0.76,
+    // This slice's gate is calibrated but NOT shipped as a default: on the
+    // denser v2 negatives no measured combination keeps 100% refusal while
+    // beating the shipped recall, so production behaviour stays exactly as in
+    // #386 (no margin/logit gate by default). See design/recall-gate-report.md.
+    this.semanticMarginMin = 0,
+    this.rerankLogitMin,
+    this.logitGateAllEvidence = false,
+    this.categoryThresholds = defaultSemanticCategoryThresholds,
     this.rerankMinBlended,
   });
 
@@ -48,6 +93,25 @@ final class RecallLimits {
   final double memorySemanticMin;
   final double messageLexicalMin;
   final double messageSemanticMin;
+
+  /// Absolute top1−top2 cosine gap required for a semantic channel to be kept.
+  /// A flat cosine field means "no distinct evidence" and is dropped whole.
+  final double semanticMarginMin;
+
+  /// Absolute raw reranker logit floor used as support for semantic-only
+  /// evidence. `null` disables the support gate (semantic-only evidence is then
+  /// only admitted when a lexical channel found the same source).
+  final double? rerankLogitMin;
+
+  /// When true the raw-logit floor applies to **every** hydrated evidence item,
+  /// not just semantic-only ones. Calibrated on `zh_golden_v2`; lexical support
+  /// no longer bypasses the absolute relevance floor.
+  final bool logitGateAllEvidence;
+
+  /// Per-category semantic floors; missing/null entries fall back to the
+  /// global fields above.
+  final Map<RecallQueryCategory, SemanticCategoryThresholds>
+  categoryThresholds;
 
   /// Blended rerank floor. `null` means the reranker is not calibrated for this
   /// model, so its ordering is ignored and lexical/semantic floors decide.
