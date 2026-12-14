@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 /// Shape and coverage checks for the synthetic Chinese retrieval golden set.
@@ -33,6 +34,49 @@ void main() {
       expect(query, isA<String>());
       expect((query! as String).trim(), isNotEmpty);
       expect((query as String).runes.length, lessThanOrEqualTo(200));
+    }
+  });
+
+  test('v2 golden set keeps the denser negative split and its pinned hash', () {
+    final file = File('test/fixtures/memory_recall/zh_golden_v2.json');
+    expect(file.existsSync(), isTrue, reason: file.path);
+    final bytes = file.readAsBytesSync();
+    expect(
+      sha256.convert(bytes).toString(),
+      '1a9357d5596bdd6a4ea014e9d2b6329520491551f41bad4854ba6ebad1ed69f0',
+      reason: 'fixture is committed byte-for-byte; recalibration must update '
+          'both the file and this pinned hash',
+    );
+    final v2 = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+    expect(v2['version'], 2);
+    final v2Cases = (v2['cases']! as List).cast<Map<String, Object?>>();
+    final positives = v2Cases.where((item) => item['kind'] == 'positive');
+    final negatives = v2Cases.where((item) => item['kind'] == 'negative');
+    expect(positives, hasLength(60));
+    expect(negatives, hasLength(70));
+    final v1 = jsonDecode(
+      File('test/fixtures/memory_recall/zh_golden_v1.json').readAsStringSync(),
+    ) as Map<String, Object?>;
+    final v1Cases = (v1['cases']! as List).cast<Map<String, Object?>>();
+    // The positive half is byte-identical in content, and the added negatives
+    // never reuse a positive query or carry a memory/source (no mixed cases).
+    final v1PositiveIds = {
+      for (final item in v1Cases)
+        if (item['kind'] == 'positive') item['id'],
+    };
+    final v2PositiveIds = {
+      for (final item in positives) item['id'],
+    };
+    expect(v2PositiveIds, v1PositiveIds);
+    final positiveQueries = {
+      for (final item in positives) item['query']! as String,
+    };
+    final ids = v2Cases.map((item) => item['id']).toSet();
+    expect(ids, hasLength(v2Cases.length), reason: 'ids stay unique');
+    for (final item in negatives) {
+      expect(item.containsKey('memories'), isFalse, reason: '${item['id']}');
+      expect(positiveQueries, isNot(contains(item['query'])));
+      expect(item['reason'], isA<String>(), reason: '${item['id']}');
     }
   });
 

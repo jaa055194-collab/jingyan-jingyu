@@ -150,7 +150,14 @@ void main() {
     );
   }
 
-  Future<RecallOutcome> semanticRecall(String text) async {
+  Future<RecallOutcome> semanticRecall(
+    String text, {
+    RecallLimits limits = const RecallLimits(
+      memoryLexicalMin: 2,
+      memorySemanticMin: 0.9,
+    ),
+    LocalReranker? rawLogits,
+  }) async {
     final service = MemoryRecallService(
       database: db,
       cipher: cipher,
@@ -168,6 +175,7 @@ void main() {
       },
       embeddings: embeddings,
       embedder: _embed,
+      rerankerRawLogits: rawLogits,
       authorizer: allowRecallPurpose,
       // High lexical floor so this test only observes the semantic channel.
     );
@@ -186,7 +194,7 @@ void main() {
         currentText: text,
         requestId: 'req-semantic',
         now: clock.now(),
-        limits: const RecallLimits(memoryLexicalMin: 2, memorySemanticMin: 0.9),
+        limits: limits,
       ),
     );
   }
@@ -427,6 +435,130 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('a flat semantic cosine field is gated out entirely', () async {
+    await seedMemory('mem-a', '主人喜欢桂花');
+    await seedMemory('mem-b', '主人也喜欢桂花茶');
+    for (final id in ['mem-a', 'mem-b']) {
+      await indexer.indexMemory(
+        owner: _owner,
+        aiProfileId: _profile,
+        scopeKey: scope,
+        memoryId: id,
+      );
+    }
+    // The fake embedder gives both bodies the same vector, so top1/top2 tie and
+    // the absolute-margin gate (explicitly enabled here; production default is
+    // off) must drop the whole semantic channel.
+    final outcome = await semanticRecall(
+      '花的偏好',
+      limits: const RecallLimits(
+        memoryLexicalMin: 2,
+        memorySemanticMin: 0.9,
+        semanticMarginMin: 0.10,
+      ),
+    );
+    expect(outcome.channelCounts['memorySemantic'], 0);
+    expect(outcome.items, isEmpty);
+  });
+
+  test('a distinct semantic top1 passes the absolute-margin gate', () async {
+    final message = await appendOwnerText('我喜欢桂花');
+    await seedMemory('mem-top', '主人喜欢桂花');
+    await db.execute('INSERT INTO memory_source_messages VALUES (?,?)', [
+      'mem-top',
+      message.messageId,
+    ]);
+    await indexer.indexMemory(
+      owner: _owner,
+      aiProfileId: _profile,
+      scopeKey: scope,
+      memoryId: 'mem-top',
+    );
+    final outcome = await semanticRecall('花的偏好');
+    expect(outcome.channelCounts['memorySemantic'], greaterThan(0));
+    expect(outcome.items.single.id, 'mem-top');
+  });
+
+  test('per-category thresholds only relax the matching query category', () async {
+    final message = await appendOwnerText('我喜欢桂花');
+    await seedMemory('mem-cat', '主人喜欢桂花');
+    await db.execute('INSERT INTO memory_source_messages VALUES (?,?)', [
+      'mem-cat',
+      message.messageId,
+    ]);
+    await indexer.indexMemory(
+      owner: _owner,
+      aiProfileId: _profile,
+      scopeKey: scope,
+      memoryId: 'mem-cat',
+    );
+    const impossible = RecallLimits(
+      memoryLexicalMin: 2,
+      memorySemanticMin: 1.1,
+    );
+    expect((await semanticRecall('花的偏好', limits: impossible)).items, isEmpty);
+    const categoryRelaxed = RecallLimits(
+      memoryLexicalMin: 2,
+      memorySemanticMin: 1.1,
+      categoryThresholds: {
+        RecallQueryCategory.general: SemanticCategoryThresholds(),
+        RecallQueryCategory.timeRange: SemanticCategoryThresholds(
+          memorySemanticMin: 0.9,
+        ),
+        RecallQueryCategory.negation: SemanticCategoryThresholds(),
+        RecallQueryCategory.nickname: SemanticCategoryThresholds(),
+      },
+    );
+    final allowed = await semanticRecall(
+      '我什么时候喜欢桂花',
+      limits: categoryRelaxed,
+    );
+    expect(
+      allowed.items,
+      hasLength(1),
+      reason:
+          'counts=${allowed.channelCounts} omitted='
+          '${allowed.omitted.map((item) => '${item.id}:${item.reason}')}',
+    );
+    expect(allowed.items.single.id, 'mem-cat');
+  });
+
+  test('semantic-only evidence needs lexical or raw-logit support', () async {
+    final message = await appendOwnerText('我喜欢桂花');
+    await seedMemory('mem-support', '主人喜欢桂花');
+    await db.execute('INSERT INTO memory_source_messages VALUES (?,?)', [
+      'mem-support',
+      message.messageId,
+    ]);
+    await indexer.indexMemory(
+      owner: _owner,
+      aiProfileId: _profile,
+      scopeKey: scope,
+      memoryId: 'mem-support',
+    );
+    const gated = RecallLimits(
+      memoryLexicalMin: 2,
+      memorySemanticMin: 0.9,
+      rerankLogitMin: 1.0,
+    );
+    final unsupported = await semanticRecall(
+      '花的偏好',
+      limits: gated,
+      rawLogits: (query, texts) async => List<double>.filled(texts.length, 0.5),
+    );
+    expect(unsupported.items, isEmpty);
+    expect(
+      unsupported.omitted.any((item) => item.reason == 'unsupportedSemantic'),
+      isTrue,
+    );
+    final supported = await semanticRecall(
+      '花的偏好',
+      limits: gated,
+      rawLogits: (query, texts) async => List<double>.filled(texts.length, 2.0),
+    );
+    expect(supported.items.single.id, 'mem-support');
   });
 
   test('purgeScope removes every vector in the scope only', () async {
