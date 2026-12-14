@@ -54,6 +54,9 @@ typedef CompanionInputs = ({
   /// 模型工作进程已装配时提供；日记 writer 经 B0 chat 绑定生成正文。
   /// 为 null 时日记保持 modelUnavailable 诚实路径，不伪造模板日记。
   ModelRuntime? runtime,
+
+  /// 组合根共享的本地 Kurolace 运行时；null 时本 composer 自建一个。
+  KurolaceRuntime? kurolaceRuntime,
 });
 
 typedef CompanionComposition = ({
@@ -69,6 +72,7 @@ typedef CompanionComposition = ({
   OwnerHistoryContext historyContext,
   OwnerRecallAuthorization recallAuthorization,
   StickyNoteObserver stickyObserver,
+  KurolaceRuntime kurolaceRuntime,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
   OwnerAutoMemoryModule ownerAutoMemoryModule,
@@ -106,10 +110,13 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     clock: clock,
   );
   final kurolaceRoot = resolveKurolaceAssetRoot();
-  final kurolaceRanker = KurolaceRuntime(
-    embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
-    rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
-  ).rank;
+  final kurolaceRuntime =
+      inputs.kurolaceRuntime ??
+      KurolaceRuntime(
+        embedModelDir: '$kurolaceRoot/kurolace-embed-small-zh-v1.1',
+        rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
+      );
+  final kurolaceRanker = kurolaceRuntime.rank;
   final semanticMemory = OwnerSemanticMemory(
     database: storage.database,
     cipher: storage.cipher,
@@ -286,6 +293,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     historyContext: ownerHistoryContext,
     recallAuthorization: ownerRecallAuthorization,
     stickyObserver: stickyObserver,
+    kurolaceRuntime: kurolaceRuntime,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
       inputs.auth.authenticate,

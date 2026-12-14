@@ -18,8 +18,12 @@ import '../agent/agent_policy_store.dart';
 import '../agent/agent_scheduler.dart';
 import '../agent/agent_schedules.dart';
 import '../agent/agent_usage_report.dart';
+import '../ai/memory/kurolace_runtime.dart';
+import '../ai/memory/local_kurolace_embedder.dart';
 import '../ai/memory/memory_embedding_store.dart';
+import '../ai/memory/memory_recall_indexer.dart';
 import '../ai/memory/memory_recall_log.dart';
+import '../ai/memory/memory_recall_maintenance.dart';
 import '../ai/memory/memory_recall_ports.dart';
 import '../ai/memory/memory_recall_service.dart';
 import '../ai/memory/memory_recall_types.dart';
@@ -64,6 +68,10 @@ typedef AgentInputs = ({
   String? workerPath,
   AgentMcpAllowlist mcpAllowlist,
   AgentMcpHttp mcpHttp,
+
+  /// 本地 Kurolace 运行时（由组合根共享）；null 表示本机模型不可用，语义通道
+  /// 按既有行为保持关闭，仍不接远程 Provider。
+  KurolaceRuntime? kurolaceRuntime,
 });
 
 typedef AgentComposition = ({
@@ -74,6 +82,8 @@ typedef AgentComposition = ({
   AgentScheduleStore schedules,
   AgentScheduler scheduler,
   AgentPlainReplyFallbackSlot fallbackSlot,
+  MemoryRecallIndexer recallIndexer,
+  MemoryRecallMaintenance recallMaintenance,
 });
 
 final class AgentPlainReplyFallbackSlot {
@@ -144,20 +154,25 @@ AgentComposition composeAgent(AgentInputs inputs) {
     database: inputs.storage.database,
     clock: inputs.clock,
   );
+  // Local Kurolace 512-dim embeddings, shared with the companion semantic
+  // memory at the composition root. Missing/unusable model => null embedder,
+  // semantic channels stay off exactly as before; no remote provider is used.
+  final embedder =
+      localKurolaceEmbedderFor(inputs.kurolaceRuntime) ??
+      (String _) async => null;
+  final embeddings = MemoryEmbeddingStore(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
+    clock: inputs.clock,
+  );
   final recallService = MemoryRecallService(
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
     tokenizer: BlindIndexService.tokensFor,
     tokenHasher: blindIndex.tokenHmacs,
-    embeddings: MemoryEmbeddingStore(
-      database: inputs.storage.database,
-      cipher: inputs.storage.cipher,
-      modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
-      clock: inputs.clock,
-    ),
-    // Semantic channels stay off until the local Kurolace runtime is wired at
-    // this composition root; no remote provider embedding is ever called here.
-    embedder: (_) async => null,
+    embeddings: embeddings,
+    embedder: embedder,
     grantVerifier: agentRecallGrantVerifier,
     // Per-AI recall authorization: the owner must have explicitly enabled it for
     // this AI. The live grant, recipient and revision are re-checked by the
@@ -171,6 +186,15 @@ AgentComposition composeAgent(AgentInputs inputs) {
       database: inputs.storage.database,
       clock: inputs.clock,
     ),
+  );
+  final recallIndexer = MemoryRecallIndexer(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    embeddings: embeddings,
+    embedder: embedder,
+  );
+  final recallMaintenance = MemoryRecallMaintenance(
+    indexer: recallIndexer,
   );
   final recall = composeAgentMemoryRecall(
     database: inputs.storage.database,
@@ -315,6 +339,8 @@ AgentComposition composeAgent(AgentInputs inputs) {
     schedules: schedules,
     scheduler: scheduler,
     fallbackSlot: fallbackSlot,
+    recallIndexer: recallIndexer,
+    recallMaintenance: recallMaintenance,
   );
 }
 

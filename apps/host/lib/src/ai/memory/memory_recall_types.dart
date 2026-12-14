@@ -24,9 +24,16 @@ final class RecallLimits {
     this.maxEvidenceBytes = 1024,
     this.rrfK = 60,
     this.memoryLexicalMin = 0.34,
-    this.memorySemanticMin = 0.55,
+    // Calibrated on the Chinese golden set (fixture SHA-256
+    // a003487cb1535ed4266acdac90dffc475663b9a98ba8dbd4e720ccfa6d57104,
+    // 60 positives / 20 negatives, Kurolace embed-small-zh-v1.1 512-dim):
+    // at 0.68/0.76 the negative no-evidence refusal is 100% and Recall@10 is
+    // 0.65; the more permissive 0.55/0.60 reaches Recall@10 0.90 but lets 65%
+    // of negatives through, so it is not shippable while refusal is a blocker.
+    // See design/recall-quality-report.md for the full frontier.
+    this.memorySemanticMin = 0.68,
     this.messageLexicalMin = 0.5,
-    this.messageSemanticMin = 0.6,
+    this.messageSemanticMin = 0.76,
     this.rerankMinBlended,
   });
 

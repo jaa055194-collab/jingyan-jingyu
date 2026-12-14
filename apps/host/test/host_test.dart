@@ -251,6 +251,7 @@ void main() {
         'world',
         'models',
         'agent',
+        'memory_recall_maintenance',
         'voice',
         'voice_sessions',
         'social_level',
