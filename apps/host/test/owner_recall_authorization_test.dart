@@ -123,13 +123,13 @@ void main() {
     expect(meta.keys.toSet(), {'enabled', 'revision'});
   });
 
-  test('recall stays denied until the switch is on and the grant matches', () async {
+  test('recall stays denied until the switch is on', () async {
     expect(await f.authorized(), isFalse, reason: 'default is denied');
     await f.setEnabled(true);
     expect(await f.authorized(), isTrue);
-    // A stale grant revision must deny even with the switch on.
-    expect(await f.authorized(grantRevision: 99), isFalse);
-    // Turning the switch off denies again.
+    // Turning the switch off denies again. (The live grant, recipient and
+    // revision are re-checked separately by the recall service's grant
+    // verifier, so a revoked or re-bound grant stops recall on its own.)
     await f.setEnabled(false);
     expect(await f.authorized(), isFalse);
   });
@@ -258,14 +258,11 @@ final class _Fixture {
     expect(written.isOk, isTrue, reason: written.failureOrNull?.message);
   }
 
-  Future<bool> authorized({int? grantRevision}) => db.transaction(
+  Future<bool> authorized() => db.transaction(
     (tx) => service.isAuthorizedInTx(
       tx,
       ownerAccountId: _owner,
       aiProfileId: _profile,
-      aiAccountId: _ai,
-      conversationId: conversationId,
-      grantRevision: grantRevision ?? this.grantRevision,
     ),
   );
 }

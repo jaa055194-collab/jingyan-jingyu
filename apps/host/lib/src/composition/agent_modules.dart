@@ -160,15 +160,12 @@ AgentComposition composeAgent(AgentInputs inputs) {
     embedder: (_) async => null,
     grantVerifier: agentRecallGrantVerifier,
     // Per-AI recall authorization: the owner must have explicitly enabled it for
-    // this AI and the live grant must still match the captured identity and
-    // revision. No row, disabled, revoked or re-bound grants all deny.
+    // this AI. The live grant, recipient and revision are re-checked by the
+    // recall service's own grant verifier.
     authorizer: (tx, request) => recallAuthorization.isAuthorizedInTx(
       tx,
       ownerAccountId: request.ownerAccountId,
       aiProfileId: request.aiProfileId,
-      aiAccountId: request.aiAccountId,
-      conversationId: request.conversationId,
-      grantRevision: request.grantRevision,
     ),
     log: MemoryRecallLog(
       database: inputs.storage.database,

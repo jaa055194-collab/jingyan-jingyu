@@ -1,6 +1,5 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
-import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
 
 /// Per-owner, per-AI switch that authorises the recall purposes for this AI.
@@ -63,30 +62,21 @@ enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_
     return Ok(_render(next, await _row(tx, owner, profile)));
   });
 
-  /// True only when the switch is on for this owner+AI **and** the live grant
-  /// still matches the request's captured identity and revision. Anything else
-  /// (no row, disabled, revoked or re-bound grant) denies the recall.
+  /// True only when the owner has explicitly enabled recall for this AI.
+  /// Anything else (no row, disabled, unknown or ambiguous AI) denies.
+  ///
+  /// The live grant, its recipient and its revision are re-checked separately
+  /// by the recall service's own grant verifier, so a revoked or re-bound
+  /// grant stops recall even when this switch is still on.
   Future<bool> isAuthorizedInTx(
     Tx tx, {
     required String ownerAccountId,
     required String aiProfileId,
-    required String aiAccountId,
-    required String conversationId,
-    required int grantRevision,
   }) async {
     final profile = await _resolveProfile(tx, ownerAccountId, aiProfileId);
     if (profile == null || profile != aiProfileId) return false;
     final row = await _row(tx, ownerAccountId, profile);
-    if (row == null || row['enabled'] != 1) return false;
-    final grant = await OwnerAiDirectConsent.resolveInTx(
-      tx,
-      ownerAccountId: ownerAccountId,
-      conversationId: conversationId,
-    );
-    return grant != null &&
-        grant.aiProfileId == aiProfileId &&
-        grant.aiAccountId == aiAccountId &&
-        grant.revision == grantRevision;
+    return row != null && row['enabled'] == 1;
   }
 
   Map<String, Object?> _render(int revision, Map<String, Object?>? row) => {

@@ -144,9 +144,6 @@ BrainComposition composeBrain(BrainInputs inputs) {
       tx,
       ownerAccountId: request.ownerAccountId,
       aiProfileId: request.aiProfileId,
-      aiAccountId: request.aiAccountId,
-      conversationId: request.conversationId,
-      grantRevision: request.grantRevision,
     ),
     log: MemoryRecallLog(database: storage.database, clock: clock),
   );
