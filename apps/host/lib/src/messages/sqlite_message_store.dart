@@ -278,6 +278,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           kind: kind,
           body: Map<String, Object?>.unmodifiable(body),
           sentAt: DateTime.parse(row['sent_at'] as String).toUtc(),
+          revision: (row['revision'] as int?) ?? 0,
         ),
       );
     } on FormatException {
@@ -385,14 +386,14 @@ SELECT * FROM messages WHERE conversation_id = ? AND message_id = ?
   }
 
   @override
-  Future<Result<void>> recall({
+  Future<Result<RecallResult>> recall({
     required String conversationId,
     required String messageId,
     required String senderId,
   }) => _database.transaction((tx) async {
     final rows = await tx.query(
       '''
-SELECT sender_id, sent_at, recalled_at FROM messages
+SELECT * FROM messages
 WHERE conversation_id = ? AND message_id = ?
 ''',
       [conversationId, messageId],
@@ -409,23 +410,29 @@ WHERE conversation_id = ? AND message_id = ?
     if (clock.now().toUtc().difference(sentAt) > const Duration(hours: 24)) {
       return err(FailureCode.forbidden, 'recall window expired');
     }
+    // P1-03：撤回原地更新正文并保留 seq，会话修订号单调前进，然后返回新的
+    // 占位行；另一端靠修订号增量合并，撤回保持终态。
+    final revision = await _nextRevisionInTx(tx, conversationId);
     final sealed = _cipher.encrypt(
       jsonEncode({'recalled': true}),
       aad: 'messages:body:$messageId',
     );
     await tx.execute(
       '''
-UPDATE messages SET body = ?, recalled_at = ?
+UPDATE messages SET body = ?, recalled_at = ?, revision = ?
 WHERE conversation_id = ? AND message_id = ?
 ''',
       [
         sealed,
         clock.now().toUtc().toIso8601String(),
+        revision,
         conversationId,
         messageId,
       ],
     );
-    return const Ok(null);
+    final recalled = _read({...row, 'body': sealed, 'revision': revision});
+    if (recalled.isErr) return Err<RecallResult>(recalled.failureOrNull!);
+    return Ok(RecallResult(recalled.value));
   });
 
   @override
@@ -480,10 +487,13 @@ VALUES (?, ?, ?, ?, ?, ?)
         editedAt.toIso8601String(),
       ],
     );
+    final revision = await _nextRevisionInTx(tx, conversationId);
     await tx.execute(
-      'UPDATE messages SET body = ? WHERE conversation_id = ? AND message_id = ?',
+      'UPDATE messages SET body = ?, revision = ? '
+      'WHERE conversation_id = ? AND message_id = ?',
       [
         _cipher.encrypt(encoded, aad: 'messages:body:$messageId'),
+        revision,
         conversationId,
         messageId,
       ],
@@ -499,9 +509,64 @@ VALUES (?, ?, ?, ?, ?, ?)
         jsonDecode(encoded) as Map<String, dynamic>,
       ),
       sentAt: previous.value.sentAt,
+      revision: revision,
     );
     return Ok(EditResult(updated, editId));
   });
+
+  /// 分配会话内单调修订号（P1-03）。写入与消息修订在同一事务内，提交前不可见。
+  Future<int> _nextRevisionInTx(Tx tx, String conversationId) async {
+    await tx.execute(
+      'INSERT OR IGNORE INTO conversation_revisions(conversation_id, revision) '
+      'VALUES (?, 0)',
+      [conversationId],
+    );
+    await tx.execute(
+      'UPDATE conversation_revisions SET revision = revision + 1 '
+      'WHERE conversation_id = ?',
+      [conversationId],
+    );
+    final rows = await tx.query(
+      'SELECT revision FROM conversation_revisions WHERE conversation_id = ?',
+      [conversationId],
+    );
+    return rows.single['revision']! as int;
+  }
+
+  @override
+  Future<Result<RevisionPage>> changesSince({
+    required String conversationId,
+    required int afterRevision,
+    int limit = 200,
+  }) async {
+    if (afterRevision < 0 || limit <= 0 || limit > 1000) {
+      return err(FailureCode.invalidArgument, 'Invalid revision or page limit');
+    }
+    final rows = await _database.query(
+      '''
+SELECT * FROM messages
+WHERE conversation_id = ? AND revision > ?
+ORDER BY revision, seq LIMIT ?
+''',
+      [conversationId, afterRevision, limit + 1],
+    );
+    final messages = <StoredMessage>[];
+    for (final row in rows.take(limit)) {
+      final result = _read(row);
+      if (result.isErr) return Err(result.failureOrNull!);
+      messages.add(result.value);
+    }
+    return Ok(RevisionPage(messages, hasMore: rows.length > limit));
+  }
+
+  @override
+  Future<int> revision(String conversationId) async {
+    final rows = await _database.query(
+      'SELECT revision FROM conversation_revisions WHERE conversation_id = ?',
+      [conversationId],
+    );
+    return rows.isEmpty ? 0 : rows.single['revision']! as int;
+  }
 
   @override
   Future<Result<List<EditVersion>>> editHistory({

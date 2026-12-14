@@ -41,7 +41,14 @@ enum FrameType {
   /// 世界离散事件（宿主 → 客户端，v2.1 §5.6）。
   ///
   /// 仅追加帧类型。事件是即时表现提示，权威状态以快照收敛；`eventId` 去重。
-  worldEvent('world.event');
+  worldEvent('world.event'),
+
+  /// 已落库消息的修订（编辑/撤回）事件（宿主 → 客户端，P1-03）。
+  ///
+  /// 仅追加帧类型：`protocolVersion` 不变；不认识它的旧客户端解析失败后按
+  /// "未知帧"忽略即可（旧宿主也不会发送）。编辑与撤回保留原 `seq`，因此不
+  /// 走 `message.event` 的游标合并，而是按消息身份 + 单调 `revision` 合并。
+  messageRevision('message.revision');
 
   const FrameType(this.wire);
 
@@ -225,6 +232,7 @@ class MessageEventFrame extends Frame {
     required this.kind,
     required this.body,
     required this.sentAt,
+    this.revision = 0,
   });
 
   final String conversationId;
@@ -238,6 +246,12 @@ class MessageEventFrame extends Frame {
   final Map<String, Object?> body;
   final DateTime sentAt;
 
+  /// 会话内单调修订号（P1-03）；0 表示该行从未编辑/撤回。
+  ///
+  /// 编辑与撤回原地更新正文并保留 [seq]，因此客户端必须按修订号合并；
+  /// 旧宿主的载荷没有该字段，解析为 0（等价于"无修订信息"）。
+  final int revision;
+
   @override
   FrameType get type => FrameType.messageEvent;
 
@@ -250,7 +264,29 @@ class MessageEventFrame extends Frame {
         'kind': kind.wire,
         'body': body,
         'sentAt': sentAt.toUtc().toIso8601String(),
+        if (revision > 0) 'revision': revision,
       };
+}
+
+/// 一条已落库消息的修订事件：载荷与 `message.event` 同构，额外带 [revision]。
+///
+/// 只在消息被编辑或撤回后发送；撤回是终态，乱序到达的旧事件不能复活正文。
+class MessageRevisionFrame extends MessageEventFrame {
+  const MessageRevisionFrame({
+    required super.id,
+    required super.at,
+    required super.conversationId,
+    required super.seq,
+    required super.messageId,
+    required super.senderId,
+    required super.kind,
+    required super.body,
+    required super.sentAt,
+    required super.revision,
+  });
+
+  @override
+  FrameType get type => FrameType.messageRevision;
 }
 
 /// 客户端确认已收到某个序号（按设备维度取最大值，FR-14）。

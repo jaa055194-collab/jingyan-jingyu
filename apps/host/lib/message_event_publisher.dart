@@ -41,6 +41,16 @@ abstract interface class MessageEventPublisher {
   });
 }
 
+/// 修订事件的实时扇出端口（P1-03）。
+///
+/// 编辑与撤回保留原 `seq`，因此不能复用新消息事件（客户端会按重复丢弃）。
+/// 这是**可选能力**：未装配时只靠差集同步里的 `revisions` 增量补齐，语义不变。
+/// 实现必须沿用消息事件的可见性判定，并且永不抛错或阻塞调用方。
+abstract interface class MessageRevisionPublisher {
+  /// 发布一条已落库消息的修订行（`StoredMessage.toPayload()` 形状 + revision）。
+  void publishMessageRevision(Map<String, Object?> messagePayload);
+}
+
 /// Late-bound publisher for trusted components built before the host service
 /// registry exists (for example the owner-DM reply observer). The delegate is
 /// assigned once the stream hub is constructed; before that every call is a

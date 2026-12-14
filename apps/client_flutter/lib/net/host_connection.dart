@@ -439,14 +439,26 @@ class HostConnection {
 
   /// Validate each page before applying its authorized floor or any rows.
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
+  ///
+  /// [skipDeletedSeqs] advances the persisted cursor over the host's recorded
+  /// deletions (P1-01): a departed account leaves real sequence holes in a
+  /// retained group, so those seqs have no row to merge. [applyRevisions] merges
+  /// edit/recall rows for messages the cache already holds (P1-03);
+  /// [revisionAfter] is this conversation's revision cursor, which lets a host
+  /// send only revisions newer than what was already merged.
   Future<void> sync(
     SyncRequestFrame frame,
     Future<void> Function(MessageEventFrame message, {int? nextAfterSeq})
     accept, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
+    Future<void> Function(List<int> seqs, {required bool allowGaps})?
+    skipDeletedSeqs,
+    Future<void> Function(List<MessageEventFrame> rows)? applyRevisions,
+    int revisionAfter = 0,
     void Function()? checkActive,
   }) async {
     var after = frame.afterSeq;
+    var revisionCursor = revisionAfter;
     while (true) {
       checkActive?.call();
       final page = await request(
@@ -455,7 +467,7 @@ class HostConnection {
           '{conversationId}',
           Uri.encodeComponent(frame.conversationId),
         ),
-        query: {'afterSeq': '$after'},
+        query: {'afterSeq': '$after', 'afterRevision': '$revisionCursor'},
       );
       checkActive?.call();
       final floor = page['firstVisibleSeq'];
@@ -480,12 +492,46 @@ class HostConnection {
       if (scannedCursor is int && scannedCursor < next) {
         throw const FormatException('差集响应无效');
       }
+      // Recorded deletions fill real sequence holes: strictly ascending, after
+      // the current position and never past the scanned upper bound.
+      final deleted = <int>[];
+      if (page.containsKey('deletedSeqs')) {
+        final rawDeleted = page['deletedSeqs'];
+        if (rawDeleted is! List) {
+          throw const FormatException('差集响应无效');
+        }
+        for (final value in rawDeleted) {
+          if (value is! int || value < 1) {
+            throw const FormatException('差集响应无效');
+          }
+          deleted.add(value);
+        }
+        deleted.sort();
+        for (var i = 0; i < deleted.length; i++) {
+          if (deleted[i] <= next ||
+              (i > 0 && deleted[i] == deleted[i - 1]) ||
+              (scannedCursor is int && deleted[i] > scannedCursor)) {
+            throw const FormatException('差集响应无效');
+          }
+        }
+      }
       final messages = <MessageEventFrame>[];
+      var deletedIndex = 0;
       for (final row in rows) {
         if (row is! Map<String, Object?>) {
           throw const FormatException('消息响应无效');
         }
         final message = decodeMessage(row);
+        // 已证明删除的序号也要算进连续判定：缺号只能由删除记录解释。
+        while (deletedIndex < deleted.length &&
+            deleted[deletedIndex] < message.seq) {
+          final deletedSeq = deleted[deletedIndex];
+          if (scannedCursor == null && deletedSeq != next + 1) {
+            throw const FormatException('差集会话或序号不匹配');
+          }
+          next = deletedSeq;
+          deletedIndex++;
+        }
         if (message.conversationId != frame.conversationId ||
             message.seq <= next ||
             (scannedCursor == null && message.seq != next + 1) ||
@@ -502,14 +548,78 @@ class HostConnection {
         messages.add(message);
         next = message.seq;
       }
+      while (deletedIndex < deleted.length) {
+        final deletedSeq = deleted[deletedIndex++];
+        if (scannedCursor == null && deletedSeq != next + 1) {
+          throw const FormatException('差集会话或序号不匹配');
+        }
+        next = deletedSeq;
+      }
+
+      // Revisions are merged only after the page rows exist in the cache.
+      final revisions = <MessageEventFrame>[];
+      if (page.containsKey('revisions')) {
+        final rawRevisions = page['revisions'];
+        if (rawRevisions is! List) {
+          throw const FormatException('差集响应无效');
+        }
+        var lastRevision = 0;
+        for (final raw in rawRevisions) {
+          if (raw is! Map<String, Object?>) {
+            throw const FormatException('修订响应无效');
+          }
+          final revision = decodeMessage(raw);
+          if (revision.conversationId != frame.conversationId ||
+              revision.revision < 1 ||
+              revision.revision < lastRevision) {
+            throw const FormatException('修订响应无效');
+          }
+          try {
+            jsonEncode(revision.body);
+          } on JsonUnsupportedObjectError {
+            throw const FormatException('消息正文无效');
+          }
+          revisions.add(revision);
+          lastRevision = revision.revision;
+        }
+      }
+
       if (floor is int && applyHistoryFloor != null) {
         await applyHistoryFloor(floor);
       }
+      if (deleted.isNotEmpty && skipDeletedSeqs == null) {
+        // 无法前进游标的旧装配不能静默丢弃删除记录。
+        throw const FormatException('差集响应无效');
+      }
+      var deletedApplied = 0;
+      Future<void> flushDeletions(int untilSeq) async {
+        final pending = <int>[];
+        while (deletedApplied < deleted.length &&
+            deleted[deletedApplied] < untilSeq) {
+          pending.add(deleted[deletedApplied++]);
+        }
+        if (pending.isEmpty) return;
+        await skipDeletedSeqs!(pending, allowGaps: scannedCursor is int);
+      }
+
       for (final message in messages) {
+        await flushDeletions(message.seq);
         await accept(
           message,
           nextAfterSeq: scannedCursor is int ? scannedCursor : null,
         );
+      }
+      if (deletedApplied < deleted.length) {
+        // 页尾剩余的删除序号也已扫描过：一起前进，避免游标停在空洞前。
+        await skipDeletedSeqs!(
+          deleted.sublist(deletedApplied),
+          allowGaps: scannedCursor is int,
+        );
+        deletedApplied = deleted.length;
+      }
+      if (revisions.isNotEmpty && applyRevisions != null) {
+        await applyRevisions(revisions);
+        revisionCursor = revisions.last.revision;
       }
       if (!hasMore) return;
       after = scannedCursor is int ? scannedCursor : next;

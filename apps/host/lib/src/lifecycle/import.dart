@@ -113,7 +113,9 @@ abstract class ImportSink {
 
   Future<bool> hasConversation(String ownerAccountId, String conversationId);
 
-  Future<void> putConversation(
+  /// 写入一个会话，并返回**实际写入/跳过**的消息数：落点可能按删除水位
+  /// 丢弃已删除消息，回执必须反映真实结果而不是请求条数。
+  Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
     List<ExportMessage> messages,
@@ -128,6 +130,20 @@ abstract class ImportSink {
     String ownerAccountId,
     List<Map<String, Object?>> attachments,
   );
+}
+
+/// 一个会话的导入计数。
+class ImportConversationResult {
+  const ImportConversationResult({
+    required this.written,
+    required this.skipped,
+  });
+
+  /// 实际写入的消息数。
+  final int written;
+
+  /// 因删除水位等原因跳过的消息数。
+  final int skipped;
 }
 
 /// 内存落点：测试与框架示例使用，附只读查询便于断言。
@@ -217,7 +233,7 @@ class InMemoryImportSink implements ImportSink {
       _conversations[ownerAccountId]?.containsKey(conversationId) ?? false;
 
   @override
-  Future<void> putConversation(
+  Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
     List<ExportMessage> messages,
@@ -228,6 +244,7 @@ class InMemoryImportSink implements ImportSink {
     ))[conversationId] = List<ExportMessage>.of(
       messages,
     );
+    return ImportConversationResult(written: messages.length, skipped: 0);
   }
 
   @override
@@ -441,13 +458,14 @@ class ImportService {
               );
             }
           }
-          await sink.putConversation(
+          final written = await sink.putConversation(
             ownerAccountId,
             targetConversationId,
             stored,
           );
           importedConversations++;
-          importedMessages += stored.length;
+          // 回执按落点真实写入数计；被删除水位丢弃的消息不算"已导入"。
+          importedMessages += written.written;
         }
 
         await sink.putMemories(ownerAccountId, memories);

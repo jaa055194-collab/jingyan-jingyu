@@ -416,6 +416,177 @@ void main() {
       expect(scanned, [3, 3]);
     },
   );
+
+  test(
+    'sync advances over recorded deletions and merges revisions by revision',
+    () async {
+      final requested = <Uri>[];
+      server.listen((request) async {
+        requested.add(request.uri);
+        await request.drain<void>();
+        request.response.write(
+          jsonEncode({
+            'messages': [_syncMessage(1, 'one'), _syncMessage(3, 'three')],
+            'hasMore': false,
+            'deletedSeqs': [2, 4],
+            'revisions': [
+              {..._syncMessage(3, 'three'), 'revision': 7},
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final events = <String>[];
+      final revisions = <MessageEventFrame>[];
+      await connection.sync(
+        SyncRequestFrame(
+          id: 'sync-deleted',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (message, {int? nextAfterSeq}) async =>
+            events.add('message:${message.seq}'),
+        skipDeletedSeqs: (seqs, {required allowGaps}) async =>
+            events.add('deleted:${seqs.join(',')}'),
+        applyRevisions: (rows) async => revisions.addAll(rows),
+        revisionAfter: 5,
+      );
+      expect(events, ['message:1', 'deleted:2', 'message:3', 'deleted:4']);
+      expect(revisions.single.revision, 7);
+      expect(revisions.single.seq, 3);
+      expect(requested.single.queryParameters['afterRevision'], '5');
+      expect(requested.single.queryParameters['afterSeq'], '0');
+    },
+  );
+
+  test(
+    'filtered flash gaps and recorded deletions can interleave ahead of a row',
+    () async {
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.write(
+          jsonEncode({
+            'messages': [_syncMessage(1, 'one'), _syncMessage(4, 'four')],
+            'hasMore': false,
+            // 2 是已焚毁的闪照（隐藏），3 是账号离开后的删除。
+            'nextAfterSeq': 4,
+            'deletedSeqs': [3],
+          }),
+        );
+        await request.response.close();
+      });
+      final events = <String>[];
+      final allowGapsSeen = <bool>[];
+      await connection.sync(
+        SyncRequestFrame(
+          id: 'sync-mixed-gap',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (message, {int? nextAfterSeq}) async =>
+            events.add('message:${message.seq}'),
+        skipDeletedSeqs: (seqs, {required allowGaps}) async {
+          allowGapsSeen.add(allowGaps);
+          events.add('deleted:${seqs.join(',')}');
+        },
+      );
+      expect(events, ['message:1', 'deleted:3', 'message:4']);
+      expect(allowGapsSeen, [isTrue]);
+    },
+  );
+
+  test('an unexplained sequence gap still fails loudly', () async {    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(
+        jsonEncode({
+          'messages': [_syncMessage(1, 'one'), _syncMessage(3, 'three')],
+          'hasMore': false,
+        }),
+      );
+      await request.response.close();
+    });
+    await expectLater(
+      connection.sync(
+        SyncRequestFrame(
+          id: 'sync-gap',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (message, {int? nextAfterSeq}) async {},
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('recorded deletions need an explicit cursor callback', () async {
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(
+        jsonEncode({
+          'messages': [_syncMessage(3, 'three')],
+          'hasMore': false,
+          'deletedSeqs': [1, 2],
+        }),
+      );
+      await request.response.close();
+    });
+    await expectLater(
+      connection.sync(
+        SyncRequestFrame(
+          id: 'sync-deleted-no-cursor',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (message, {int? nextAfterSeq}) async {},
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('revision rows must be positive and ordered', () async {
+    final bodies = [
+      jsonEncode({
+        'messages': <Object>[],
+        'hasMore': false,
+        'revisions': [
+          {..._syncMessage(1, 'one'), 'revision': 2},
+          {..._syncMessage(2, 'two'), 'revision': 1},
+        ],
+      }),
+      jsonEncode({
+        'messages': <Object>[],
+        'hasMore': false,
+        'revisions': [
+          {..._syncMessage(1, 'one'), 'revision': 0},
+        ],
+      }),
+    ];
+    var next = 0;
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(bodies[next++]);
+      await request.response.close();
+    });
+    for (var i = 0; i < bodies.length; i++) {
+      await expectLater(
+        connection.sync(
+          SyncRequestFrame(
+            id: 'sync-revision-order',
+            at: DateTime.utc(2026, 12, 1),
+            conversationId: 'conversation-a',
+            afterSeq: 3,
+          ),
+          (message, {int? nextAfterSeq}) async {},
+          applyRevisions: (_) async {},
+        ),
+        throwsFormatException,
+      );
+    }
+  });
 }
 
 Map<String, Object?> _syncMessage(int seq, String text) => {

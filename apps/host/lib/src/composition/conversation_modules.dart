@@ -10,6 +10,7 @@ import '../messages/blind_index.dart';
 import '../messages/favorite_blind_index.dart';
 import '../messages/favorites.dart';
 import '../messages/flash_photos.dart';
+import '../messages/message_seq_deletions.dart';
 import '../messages/messages_module.dart';
 import '../messages/pins.dart';
 import '../messages/reactions.dart';
@@ -274,6 +275,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     attachments: attachments,
     flash: flashPhotos,
     acceptedDispatch: acceptedDispatch,
+    deletions: SqliteMessageDeletionLog(database: storage.database),
     clock: clock,
   );
   final imageDelivery = GeneratedImageDeliveryService(

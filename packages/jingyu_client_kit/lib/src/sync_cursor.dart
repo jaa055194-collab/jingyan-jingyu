@@ -40,6 +40,20 @@ class SyncCursor {
     return MergeOutcome.gap;
   }
 
+  /// 越过宿主明确声明"已删除"的序号（P1-01）。
+  ///
+  /// 账号离开保留群后消息被真实删除，seq 不再分配；这类空洞没有消息行可合并，
+  /// 只能按宿主的删除记录前进。默认只接受紧邻的下一条（[allowGaps] 为 false），
+  /// 与宿主的严格缺口判定一致；当同一页还带有过滤器扫描游标（闪照隐藏行）时，
+  /// 删除序号可能与隐藏序号交错，此时允许跨过那些既非删除也非可见的序号。
+  /// 已经越过的返回 false，让调用方按重复下发处理。
+  bool skip(int seq, {bool allowGaps = false}) {
+    if (seq <= lastSeq) return false;
+    if (seq != lastSeq + 1 && !allowGaps) return false;
+    lastSeq = seq;
+    return true;
+  }
+
   /// 合并一页差集（必须按 seq 升序）。返回实际前进到的 seq。
   ///
   /// 页内出现缺口时停在缺口前，调用方应继续拉取。
