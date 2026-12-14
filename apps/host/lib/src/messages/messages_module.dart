@@ -1621,8 +1621,10 @@ class MessagesModule extends HostModule {
       visibleAfter = stored.messages.last.seq;
       pages++;
       if (!stored.hasMore || pages >= _maxFlashSyncPages) {
-        // 存储耗尽，或达到翻页上限：如实结束，不谎报还有更多。
-        hasMore = false;
+        // 存储耗尽即结束；单次请求达到扫描翻页上限而存储仍有数据时，如实标明
+        // 还有更多并附上本页扫描上界，客户端提交该上界后可继续向后翻页，
+        // 而不是谎报没有更多，让后面的可见行干等下一次刷新。
+        hasMore = stored.hasMore;
         break;
       }
     }

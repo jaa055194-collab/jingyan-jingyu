@@ -393,7 +393,8 @@ void main() {
         );
         await request.response.close();
       });
-      final accepted = <MessageEventFrame>[];
+      final applied = <List<int>>[];
+      final appliedText = <List<Object?>>[];
       final scanned = <int?>[];
       await connection.sync(
         SyncRequestFrame(
@@ -402,18 +403,24 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async {
-          accepted.add(message);
+        (messages, {int? nextAfterSeq}) async {
+          applied.add([for (final message in messages) message.seq]);
+          appliedText.add([
+            for (final message in messages) message.body['text'],
+          ]);
           scanned.add(nextAfterSeq);
         },
       );
-      expect(accepted.map((message) => message.seq), [1, 3]);
-      expect(accepted.map((message) => message.body['text']), [
-        'before',
-        'after',
+      expect(applied, [
+        [1, 3],
+        <int>[],
+      ]);
+      expect(appliedText, [
+        ['before', 'after'],
+        <Object?>[],
       ]);
       expect(requestedAfter, ['0', '3']);
-      expect(scanned, [3, 3]);
+      expect(scanned, [3, null]);
     },
   );
 }

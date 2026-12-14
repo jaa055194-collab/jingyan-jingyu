@@ -4085,16 +4085,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await transport.sync(
         frame,
-        (message, {int? nextAfterSeq}) async {
-          await sessionShell.acceptMessage(
-            message,
-            checkActive: checkActive,
+        (messages, {int? nextAfterSeq}) async {
+          final applied = await sessionShell.applySyncPage(
+            frame.conversationId,
+            messages,
             nextAfterSeq: nextAfterSeq,
+            checkActive: checkActive,
           );
-          // A row that arrived by any read replaces the local echo of the send
-          // it belongs to, so the two can never both be on screen.
-          _reconcileOptimisticSends(message.conversationId, sessionShell);
-          _recordSyncNotificationCandidate(message);
+          for (final message in applied) {
+            // A row that arrived by any read replaces the local echo of the
+            // send it belongs to, so the two can never both be on screen.
+            _reconcileOptimisticSends(message.conversationId, sessionShell);
+            _recordSyncNotificationCandidate(message);
+          }
         },
         applyHistoryFloor: (firstVisibleSeq) {
           if (firstVisibleSeq > floor) floor = firstVisibleSeq;
@@ -4112,6 +4115,49 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     } on _SyncInterrupted {
       return false;
     }
+  }
+
+  /// One-time backfill for snapshots written before page-atomic sync: rows an
+  /// older build skipped below the committed cursor are re-read from the host
+  /// (which still enforces this account's visibility) and merged without
+  /// touching the cursor. Best effort: a failed read leaves the repair pending
+  /// for a later refresh and never marks the host offline. Returns false when
+  /// the conversation is not fully checked yet.
+  Future<bool> _backfillSkippedRows(
+    HostConnection transport,
+    ClientShellController sessionShell,
+    String conversationId,
+    int generation,
+    int epoch,
+  ) async {
+    const maxRanges = 64;
+    final ranges = sessionShell.uncachedSeqRanges(
+      conversationId,
+      maxRanges: maxRanges,
+    );
+    for (final range in ranges) {
+      if (!_canSync(generation, epoch)) return false;
+      try {
+        final rows = await transport.fetchVisibleRows(
+          conversationId,
+          afterSeq: range.firstSeq - 1,
+          limit: range.lastSeq - range.firstSeq + 1,
+        );
+        await sessionShell.mergeBackfilledRows(
+          conversationId,
+          rows,
+          checkActive: () {
+            if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
+          },
+        );
+      } on _SyncInterrupted {
+        return false;
+      } catch (_) {
+        // Keep the repair pending; the ordinary sync below still runs.
+        return false;
+      }
+    }
+    return ranges.length < maxRanges;
   }
 
   Future<void> _performRefresh(
@@ -4259,8 +4305,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // the shell needs a rebuild as soon as the replay finishes.
       if (_current(generation)) notifyListeners();
 
+      var gapRepairComplete = true;
       for (final conversation in conversations) {
         if (!_canSync(generation, epoch)) return;
+        if (sessionShell.pendingGapRepair &&
+            sessionShell.lastSeqFor(conversation.id) > 0) {
+          final checked = await _backfillSkippedRows(
+            sessionConnection,
+            sessionShell,
+            conversation.id,
+            generation,
+            epoch,
+          );
+          gapRepairComplete = gapRepairComplete && checked;
+          if (!_canSync(generation, epoch)) return;
+        }
         final completed = await _syncConversation(
           sessionConnection,
           sessionShell,
@@ -4274,6 +4333,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           epoch,
         );
         if (!completed) return;
+      }
+      if (sessionShell.pendingGapRepair &&
+          gapRepairComplete &&
+          _canSync(generation, epoch)) {
+        try {
+          await sessionShell.markGapRepairDone();
+        } catch (_) {
+          // A failed checkpoint keeps the backfill pending for the next run.
+        }
       }
 
       // One bounded own-AI directory read per session. The street cache only
