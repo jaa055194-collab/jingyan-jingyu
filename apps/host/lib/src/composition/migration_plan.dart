@@ -16,6 +16,7 @@ import '../ai/memory/memory_recall_migrations.dart';
 import '../ai/memory/owner_auto_memory_migration.dart';
 import '../ai/memory/owner_history_context_migration.dart';
 import '../ai/memory/owner_memory_notes_migration.dart';
+import '../ai/memory/owner_recall_authorization_migration.dart';
 import '../ai/memory/owner_reply_preferences_migration.dart';
 import '../ai/memory/semantic_memory_migration.dart';
 import '../ai/summary/conversation_summary_migration.dart';
@@ -110,6 +111,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   semanticMemoryMigration,
   ownerHistoryBackfillMigration,
   ...imageVisionMigrations,
+  ownerRecallAuthorizationMigration,
   conversationSummaryMigration,
   androidPrivateChatMigration,
   androidPrivateChatLinksMigration,

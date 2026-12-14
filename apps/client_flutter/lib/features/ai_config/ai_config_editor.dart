@@ -16,6 +16,7 @@ import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_auto_memory_api.dart';
 import '../../net/owner_history_context_api.dart';
+import '../../net/owner_recall_authorization_api.dart';
 import '../../net/owner_semantic_memory_api.dart';
 import '../../net/owner_memory_notes_api.dart';
 import '../../net/owner_model_proactive_api.dart';
@@ -32,6 +33,7 @@ import 'ai_config_draft_store.dart';
 import 'ai_config_problem_line.dart';
 import 'owner_auto_memory_section.dart';
 import 'owner_history_context_section.dart';
+import 'owner_recall_authorization_section.dart';
 import 'owner_semantic_memory_section.dart';
 import 'owner_memory_notes_section.dart';
 import 'owner_model_proactive_card.dart';
@@ -72,6 +74,7 @@ class AiConfigEditor extends StatefulWidget {
     this.autoMemory,
     this.semanticMemory,
     this.historyContext,
+    this.recallAuthorization,
     this.modelProactive,
     this.socialLevel,
     this.replyPolicy,
@@ -113,6 +116,9 @@ class AiConfigEditor extends StatefulWidget {
 
   /// 每 AI「把近期对话交给模型」开关（默认开、每 AI 可关）。
   final OwnerHistoryContextApi? historyContext;
+
+  /// 每 AI 召回授权开关（默认关，需显式开启并二次确认）。
+  final OwnerRecallAuthorizationApi? recallAuthorization;
 
   /// Default-off model-driven proactive contact to the owner's own private chat.
   final OwnerModelProactiveApi? modelProactive;
@@ -571,6 +577,39 @@ abstract class _AiConfigEditorBase extends State<AiConfigEditor> {
             !_sessionLost &&
             _sessionMatches &&
             identical(api, widget.historyContext) &&
+            _selected == selected &&
+            _profileId == profile &&
+            _profileGeneration == generation,
+        canContactHost: () => session.model.online && !_busy,
+      ),
+    );
+  }
+
+  Widget? _ownerRecallAuthorization(int generation) {
+    final api = widget.recallAuthorization;
+    final selected = _selected;
+    final profile = _profileId;
+    final session = _session;
+    if (api == null || selected == null || profile == null || session == null) {
+      return null;
+    }
+    return ListenableBuilder(
+      listenable: session.model,
+      builder: (_, _) => OwnerRecallAuthorizationSection(
+        key: ValueKey((api, generation, selected, profile)),
+        api: api,
+        profile: profile,
+        aiLabel:
+            session.model.ownAiAccounts
+                .where((ai) => ai.accountId == selected)
+                .firstOrNull
+                ?.displayName ??
+            selected,
+        isCurrent: () =>
+            mounted &&
+            !_sessionLost &&
+            _sessionMatches &&
+            identical(api, widget.recallAuthorization) &&
             _selected == selected &&
             _profileId == profile &&
             _profileGeneration == generation,

@@ -8,6 +8,7 @@ import '../ai/memory/memory_embedding_store.dart';
 import '../ai/memory/memory_recall_log.dart';
 import '../ai/memory/memory_recall_ports.dart';
 import '../ai/memory/memory_recall_service.dart';
+import '../ai/memory/owner_recall_authorization.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../brain/owner_about_me_context_port.dart';
@@ -100,12 +101,16 @@ BrainComposition composeBrain(BrainInputs inputs) {
     clock: clock,
     runtime: inputs.runtime,
   );
-  // P1-4b ordinary-S2 recall. Per-AI recall authorization has not landed yet:
-  // the purpose authorizer stays the default deny, so no owner-private evidence
-  // can be read until an authorization UI exists.
+  // P1-4b ordinary-S2 recall. Per-AI recall authorization must be explicitly
+  // enabled by the owner and the live grant must still match the captured
+  // identity and revision; no row, disabled, revoked or re-bound grants deny.
   final recallBlindIndex = BlindIndexService(
     database: storage.database,
     cipher: storage.cipher,
+  );
+  final recallAuthorization = OwnerRecallAuthorization(
+    database: storage.database,
+    clock: clock,
   );
   final recallService = MemoryRecallService(
     database: storage.database,
@@ -135,7 +140,11 @@ BrainComposition composeBrain(BrainInputs inputs) {
       }
       return RecallGrantCheck.allowed;
     },
-    authorizer: denyRecallPurpose,
+    authorizer: (tx, request) => recallAuthorization.isAuthorizedInTx(
+      tx,
+      ownerAccountId: request.ownerAccountId,
+      aiProfileId: request.aiProfileId,
+    ),
     log: MemoryRecallLog(database: storage.database, clock: clock),
   );
   final ownerReplies = OwnerAiDirectReplyObserver(

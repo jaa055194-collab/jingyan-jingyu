@@ -18,6 +18,8 @@ import '../ai/memory/owner_history_context.dart';
 import '../ai/memory/owner_history_context_module.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_memory_notes_module.dart';
+import '../ai/memory/owner_recall_authorization.dart';
+import '../ai/memory/owner_recall_authorization_module.dart';
 import '../ai/memory/owner_memory_library.dart';
 import '../ai/memory/owner_memory_library_module.dart';
 import '../ai/memory/owner_memory_authorization.dart';
@@ -65,6 +67,7 @@ typedef CompanionComposition = ({
   OwnerConversationSummary conversationSummary,
   OwnerVisibility visibility,
   OwnerHistoryContext historyContext,
+  OwnerRecallAuthorization recallAuthorization,
   StickyNoteObserver stickyObserver,
   OwnerReplyPreferencesModule ownerReplyPreferencesModule,
   OwnerMemoryNotesModule ownerMemoryNotesModule,
@@ -76,6 +79,7 @@ typedef CompanionComposition = ({
   OwnerConversationSummaryModule ownerConversationSummaryModule,
   OwnerVisibilityModule ownerVisibilityModule,
   OwnerHistoryContextModule ownerHistoryContextModule,
+  OwnerRecallAuthorizationModule ownerRecallAuthorizationModule,
   CompanionModule companionModule,
   StickyNoteModule stickyNoteModule,
   ImageApprovalService imageApprovals,
@@ -181,6 +185,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     clock: clock,
   );
+  final ownerRecallAuthorization = OwnerRecallAuthorization(
+    database: storage.database,
+    clock: clock,
+  );
   final diaryService = DiaryService(
     database: storage.database,
     cipher: storage.cipher,
@@ -276,6 +284,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     conversationSummary: conversationSummary,
     visibility: visibility,
     historyContext: ownerHistoryContext,
+    recallAuthorization: ownerRecallAuthorization,
     stickyObserver: stickyObserver,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
       ownerReplyPreferences,
@@ -315,6 +324,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerHistoryContextModule: OwnerHistoryContextModule(
       ownerHistoryContext,
+      inputs.auth.authenticate,
+    ),
+    ownerRecallAuthorizationModule: OwnerRecallAuthorizationModule(
+      ownerRecallAuthorization,
       inputs.auth.authenticate,
     ),
     companionModule: CompanionModule(
