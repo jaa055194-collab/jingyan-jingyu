@@ -13,6 +13,7 @@ class _FakeConnection extends HostConnection {
   final List<({String method, String path})> calls = [];
   bool failReads = false;
   bool failWrites = false;
+  bool recallGranted = false;
 
   @override
   Future<Map<String, Object?>> request(
@@ -67,9 +68,9 @@ class _FakeConnection extends HostConnection {
           },
           {
             'id': 'recall',
-            'state': 'not_connected',
-            'reason': 'table_missing',
-            'disableHint': '召回授权（尚未交付）',
+            'state': recallGranted ? 'granted' : 'denied',
+            'reason': recallGranted ? 'enabled' : 'default_off',
+            'disableHint': 'AI 设置 → 召回授权',
           },
         ],
       };
@@ -191,6 +192,24 @@ void main() {
       find.byKey(const Key('agent-schedules-write-unavailable')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the recall layer shows the real state and where to switch it off',
+      (tester) async {
+    final connection = _FakeConnection()..recallGranted = true;
+    addTearDown(connection.close);
+    await _pump(
+      tester,
+      VisibilityScreen(
+        api: OwnerVisibilityApi(connection),
+        aiAccountId: 'ai-1',
+        aiDisplayName: '小鲸',
+      ),
+    );
+
+    expect(find.byKey(const Key('visibility-switch-recall')), findsOneWidget);
+    expect(find.textContaining('召回：已生效'), findsOneWidget);
+    expect(find.textContaining('AI 设置 → 召回授权'), findsOneWidget);
   });
 
   testWidgets('a locked or switched session clears both pages', (tester) async {

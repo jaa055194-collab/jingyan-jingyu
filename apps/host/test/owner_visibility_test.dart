@@ -59,7 +59,8 @@ void main() {
     expect(byId['auto_memory']!['state'], 'denied');
     expect(byId['auto_memory']!['reason'], 'default_off');
     expect(byId['semantic_ranking']!['state'], 'denied');
-    expect(byId['recall']!['state'], 'not_connected');
+    expect(byId['recall']!['state'], 'denied');
+    expect(byId['recall']!['reason'], 'default_off');
     expect(byId['summaries']!['state'], 'denied');
     expect(byId['image_vision']!['state'], 'denied');
     for (final row in byId.values) {
@@ -79,7 +80,7 @@ void main() {
     expect(after['summaries']!['state'], 'granted');
     expect(after['image_vision']!['state'], 'granted');
     expect(after['image_vision']!['reason'], 'enabled_local_only');
-    expect(after['recall']!['state'], 'not_connected');
+    expect(after['recall']!['state'], 'denied');
   });
 
   test('health aggregates the gates and reports bytes without token claims',
