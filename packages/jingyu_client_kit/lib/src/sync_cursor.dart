@@ -27,6 +27,10 @@ class SyncCursor {
   ///
   /// [scannedThroughSeq] 仅在宿主明确报告该游标时使用：闪照等按查看者过滤的
   /// 隐藏行会留下真实序号空洞，允许游标越过该空洞；无游标仍严格连续。
+  ///
+  /// 越过已证明的缺口时只把游标推进到**当前消息**，不直接跳到扫描上界：页尾
+  /// 上界由整页提交（`ClientShellController.applySyncPage`）在所有可见行落盘
+  /// 后统一提交，否则同页后续可见行会被误判为重复而丢弃。
   MergeOutcome accept(int seq, {int? scannedThroughSeq}) {
     if (seq <= lastSeq) return MergeOutcome.duplicate;
     if (seq == lastSeq + 1) {
@@ -34,7 +38,7 @@ class SyncCursor {
       return MergeOutcome.applied;
     }
     if (scannedThroughSeq != null && scannedThroughSeq >= seq) {
-      lastSeq = scannedThroughSeq;
+      lastSeq = seq;
       return MergeOutcome.applied;
     }
     return MergeOutcome.gap;

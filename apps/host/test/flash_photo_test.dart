@@ -570,6 +570,42 @@ void main() {
     expect((untouched.json as Map)['hasMore'], isTrue);
   });
 
+  test('sync keeps reporting more when the flash scan cap leaves data', () async {
+    for (var i = 0; i < 100; i++) {
+      final id = messageIdOf(await sendFlash(await upload()));
+      expect((await openFlash(id)).status, 200);
+    }
+    clock.advance(const Duration(seconds: 5));
+    final textId = messageIdOf(
+      await sendMessage(kind: 'text', body: {'text': 'after the scan cap'}),
+    );
+
+    // One hidden row per page: the 100-page scan cap is reached while the text
+    // row is still unread, so the response must allow the client to continue.
+    final capped = await get(
+      path(Routes.sync),
+      token: 'token-a',
+      query: const {'afterSeq': '0', 'limit': '1'},
+    );
+    expect(capped.status, 200, reason: '${capped.json}');
+    final cappedJson = capped.json as Map;
+    expect(cappedJson['messages'], isEmpty);
+    expect(cappedJson['hasMore'], isTrue);
+    expect(cappedJson['nextAfterSeq'], 100);
+
+    final resumed = await get(
+      path(Routes.sync),
+      token: 'token-a',
+      query: const {'afterSeq': '100', 'limit': '1'},
+    );
+    expect(resumed.status, 200, reason: '${resumed.json}');
+    final resumedJson = resumed.json as Map;
+    expect((resumedJson['messages'] as List).map((m) => m['messageId']), [
+      textId,
+    ]);
+    expect(resumedJson['hasMore'], isFalse);
+  });
+
   test('sync reports the scanned cursor for a hidden gap between visible rows', () async {
     final beforeId = messageIdOf(
       await sendMessage(kind: 'text', body: {'text': 'before'}),

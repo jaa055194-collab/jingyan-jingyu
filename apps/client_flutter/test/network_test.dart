@@ -393,7 +393,8 @@ void main() {
         );
         await request.response.close();
       });
-      final accepted = <MessageEventFrame>[];
+      final applied = <List<int>>[];
+      final appliedText = <List<Object?>>[];
       final scanned = <int?>[];
       await connection.sync(
         SyncRequestFrame(
@@ -402,23 +403,34 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async {
-          accepted.add(message);
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          applied.add([for (final message in messages) message.seq]);
+          appliedText.add([
+            for (final message in messages) message.body['text'],
+          ]);
           scanned.add(nextAfterSeq);
+          expect(deletedSeqs, isEmpty);
         },
       );
-      expect(accepted.map((message) => message.seq), [1, 3]);
-      expect(accepted.map((message) => message.body['text']), [
-        'before',
-        'after',
+      expect(applied, [
+        [1, 3],
+        <int>[],
+      ]);
+      expect(appliedText, [
+        ['before', 'after'],
+        <Object?>[],
       ]);
       expect(requestedAfter, ['0', '3']);
-      expect(scanned, [3, 3]);
+      expect(scanned, [3, null]);
     },
   );
 
   test(
-    'sync advances over recorded deletions and merges revisions by revision',
+    'sync applies recorded deletions and revisions with one page callback',
     () async {
       final requested = <Uri>[];
       server.listen((request) async {
@@ -445,14 +457,23 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async =>
-            events.add('message:${message.seq}'),
-        skipDeletedSeqs: (seqs, {required allowGaps}) async =>
-            events.add('deleted:${seqs.join(',')}'),
-        applyRevisions: (rows) async => revisions.addAll(rows),
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          events.add(
+            'page:${messages.map((m) => m.seq).join(',')}'
+            '+deleted:${deletedSeqs.join(',')}',
+          );
+        },
+        applyRevisions: (rows) async {
+          events.add('revisions:${rows.map((r) => r.revision).join(',')}');
+          revisions.addAll(rows);
+        },
         revisionAfter: 5,
       );
-      expect(events, ['message:1', 'deleted:2', 'message:3', 'deleted:4']);
+      expect(events, ['page:1,3+deleted:2,4', 'revisions:7']);
       expect(revisions.single.revision, 7);
       expect(revisions.single.seq, 3);
       expect(requested.single.queryParameters['afterRevision'], '5');
@@ -461,7 +482,7 @@ void main() {
   );
 
   test(
-    'filtered flash gaps and recorded deletions can interleave ahead of a row',
+    'filtered flash gaps and recorded deletions reach the page together',
     () async {
       server.listen((request) async {
         await request.drain<void>();
@@ -476,8 +497,7 @@ void main() {
         );
         await request.response.close();
       });
-      final events = <String>[];
-      final allowGapsSeen = <bool>[];
+      var pages = 0;
       await connection.sync(
         SyncRequestFrame(
           id: 'sync-mixed-gap',
@@ -485,19 +505,23 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async =>
-            events.add('message:${message.seq}'),
-        skipDeletedSeqs: (seqs, {required allowGaps}) async {
-          allowGapsSeen.add(allowGaps);
-          events.add('deleted:${seqs.join(',')}');
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          pages++;
+          expect(messages.map((m) => m.seq), [1, 4]);
+          expect(nextAfterSeq, 4);
+          expect(deletedSeqs, [3]);
         },
       );
-      expect(events, ['message:1', 'deleted:3', 'message:4']);
-      expect(allowGapsSeen, [isTrue]);
+      expect(pages, 1);
     },
   );
 
-  test('an unexplained sequence gap still fails loudly', () async {    server.listen((request) async {
+  test('an unexplained sequence gap still fails loudly', () async {
+    server.listen((request) async {
       await request.drain<void>();
       request.response.write(
         jsonEncode({
@@ -515,20 +539,25 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async {},
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {},
       ),
       throwsFormatException,
     );
   });
 
-  test('recorded deletions need an explicit cursor callback', () async {
+  test('a recorded deletion beyond the scanned bound is rejected', () async {
     server.listen((request) async {
       await request.drain<void>();
       request.response.write(
         jsonEncode({
-          'messages': [_syncMessage(3, 'three')],
+          'messages': [_syncMessage(1, 'one')],
           'hasMore': false,
-          'deletedSeqs': [1, 2],
+          'nextAfterSeq': 2,
+          'deletedSeqs': [5],
         }),
       );
       await request.response.close();
@@ -536,12 +565,16 @@ void main() {
     await expectLater(
       connection.sync(
         SyncRequestFrame(
-          id: 'sync-deleted-no-cursor',
+          id: 'sync-deletion-bound',
           at: DateTime.utc(2026, 12, 1),
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (message, {int? nextAfterSeq}) async {},
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {},
       ),
       throwsFormatException,
     );
@@ -580,7 +613,11 @@ void main() {
             conversationId: 'conversation-a',
             afterSeq: 3,
           ),
-          (message, {int? nextAfterSeq}) async {},
+          (
+            messages, {
+            int? nextAfterSeq,
+            List<int> deletedSeqs = const <int>[],
+          }) async {},
           applyRevisions: (_) async {},
         ),
         throwsFormatException,

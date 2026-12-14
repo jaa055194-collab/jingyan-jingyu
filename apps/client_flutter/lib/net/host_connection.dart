@@ -440,19 +440,23 @@ class HostConnection {
   /// Validate each page before applying its authorized floor or any rows.
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
   ///
-  /// [skipDeletedSeqs] advances the persisted cursor over the host's recorded
-  /// deletions (P1-01): a departed account leaves real sequence holes in a
-  /// retained group, so those seqs have no row to merge. [applyRevisions] merges
-  /// edit/recall rows for messages the cache already holds (P1-03);
-  /// [revisionAfter] is this conversation's revision cursor, which lets a host
-  /// send only revisions newer than what was already merged.
+  /// Each validated page is handed over exactly once — including a page with
+  /// no visible row — so the receiver can merge its rows, its recorded deletions
+  /// and the page's scanned cursor in one checkpoint. [deletedSeqs] are sequence
+  /// numbers the host proved deleted (a departed account leaves real holes in a
+  /// retained group); they advance the cursor without a row to merge.
+  /// [applyRevisions] merges edit/recall rows for messages the cache already
+  /// holds (P1-03); [revisionAfter] is this conversation's revision cursor,
+  /// which lets a host send only revisions newer than what was already merged.
   Future<void> sync(
     SyncRequestFrame frame,
-    Future<void> Function(MessageEventFrame message, {int? nextAfterSeq})
-    accept, {
+    Future<void> Function(
+      List<MessageEventFrame> messages, {
+      int? nextAfterSeq,
+      List<int> deletedSeqs,
+    })
+    applyPage, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
-    Future<void> Function(List<int> seqs, {required bool allowGaps})?
-    skipDeletedSeqs,
     Future<void> Function(List<MessageEventFrame> rows)? applyRevisions,
     int revisionAfter = 0,
     void Function()? checkActive,
@@ -587,36 +591,12 @@ class HostConnection {
       if (floor is int && applyHistoryFloor != null) {
         await applyHistoryFloor(floor);
       }
-      if (deleted.isNotEmpty && skipDeletedSeqs == null) {
-        // 无法前进游标的旧装配不能静默丢弃删除记录。
-        throw const FormatException('差集响应无效');
-      }
-      var deletedApplied = 0;
-      Future<void> flushDeletions(int untilSeq) async {
-        final pending = <int>[];
-        while (deletedApplied < deleted.length &&
-            deleted[deletedApplied] < untilSeq) {
-          pending.add(deleted[deletedApplied++]);
-        }
-        if (pending.isEmpty) return;
-        await skipDeletedSeqs!(pending, allowGaps: scannedCursor is int);
-      }
-
-      for (final message in messages) {
-        await flushDeletions(message.seq);
-        await accept(
-          message,
-          nextAfterSeq: scannedCursor is int ? scannedCursor : null,
-        );
-      }
-      if (deletedApplied < deleted.length) {
-        // 页尾剩余的删除序号也已扫描过：一起前进，避免游标停在空洞前。
-        await skipDeletedSeqs!(
-          deleted.sublist(deletedApplied),
-          allowGaps: scannedCursor is int,
-        );
-        deletedApplied = deleted.length;
-      }
+      await applyPage(
+        messages,
+        nextAfterSeq: scannedCursor is int ? scannedCursor : null,
+        deletedSeqs: deleted,
+      );
+      // Revisions are merged only after the page rows exist in the cache.
       if (revisions.isNotEmpty && applyRevisions != null) {
         await applyRevisions(revisions);
         revisionCursor = revisions.last.revision;
@@ -624,6 +604,42 @@ class HostConnection {
       if (!hasMore) return;
       after = scannedCursor is int ? scannedCursor : next;
     }
+  }
+
+  /// Reads visible rows strictly after [afterSeq] without advancing any local
+  /// cursor. Used to backfill rows an older build skipped below its committed
+  /// cursor; the host still applies this account's visibility floor and flash
+  /// filtering, so the backfill never leaves the authorized history.
+  Future<List<MessageEventFrame>> fetchVisibleRows(
+    String conversationId, {
+    required int afterSeq,
+    required int limit,
+  }) async {
+    if (limit < 1 || limit > 1000) {
+      throw ArgumentError.value(limit, 'limit', 'must be within 1..1000');
+    }
+    final page = await request(
+      'GET',
+      Routes.sync.replaceAll(
+        '{conversationId}',
+        Uri.encodeComponent(conversationId),
+      ),
+      query: {'afterSeq': '$afterSeq', 'limit': '$limit'},
+    );
+    final rows = page['messages'];
+    if (rows is! List) throw const FormatException('消息响应无效');
+    final result = <MessageEventFrame>[];
+    for (final row in rows) {
+      if (row is! Map<String, Object?>) {
+        throw const FormatException('消息响应无效');
+      }
+      final message = decodeMessage(row);
+      if (message.conversationId != conversationId || message.seq <= afterSeq) {
+        throw const FormatException('差集会话或序号不匹配');
+      }
+      result.add(message);
+    }
+    return result;
   }
 
   /// Opens the host event stream. [receive] gets every frame the shared strict
