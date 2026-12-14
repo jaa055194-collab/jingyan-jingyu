@@ -5,7 +5,7 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
-import '../models/usage_meter.dart';
+import '../storage/usage_reservation.dart';
 import 'agent_policy_store.dart';
 
 /// Budgeting StreamFunction for one complete-agent run.
