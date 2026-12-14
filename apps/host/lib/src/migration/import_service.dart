@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'delete_watermark_replay.dart';
 import 'kek_codec.dart';
 import 'member_paths.dart';
 import 'migration_errors.dart';
@@ -106,9 +107,16 @@ Future<ImportResult> importHostPackage(ImportRequest request) async {
   var published = false;
   try {
     extracted = await extractPackageToDirectory(reader: reader, target: stage);
+    final restoredDatabasePath = localPathForMember(stage.path, 'host.sqlite');
     final probe = await probeHostDatabase(
-      databasePath: localPathForMember(stage.path, 'host.sqlite'),
+      databasePath: restoredDatabasePath,
       kek: extracted.kek,
+    );
+    // 636: replay the live deletion watermarks **before** the stage can become
+    // the target, so a backup never resurrects rows deleted after it was taken.
+    await replayLiveDeleteWatermarks(
+      liveDatabasePath: localPathForMember(target.path, 'host.sqlite'),
+      restoredDatabasePath: restoredDatabasePath,
     );
     // The raw KEK is converted into the target platform protection inside the
     // stage, so a KEK write failure cannot leave a "complete looking" target.

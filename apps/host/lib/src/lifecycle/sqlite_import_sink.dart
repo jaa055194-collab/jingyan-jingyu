@@ -21,6 +21,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/delete_watermark.dart';
 import 'export.dart';
 import 'import.dart';
 
@@ -131,6 +132,23 @@ class SqliteImportSink implements ImportSink {
     return rows.isNotEmpty;
   }
 
+  /// 636: ids that a deletion already tombstoned must never come back through
+  /// an older export package. The watermark tables are optional in reduced
+  /// migration sets, so their absence degrades to the old behaviour.
+  Future<Set<String>> _tombstonedMessageIds(String ownerAccountId) async {
+    final tx = _active;
+    final present = await tx.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' "
+      "AND name='owner_delete_tombstones' LIMIT 1",
+    );
+    if (present.isEmpty) return const <String>{};
+    final rows = await tx.query(
+      'SELECT item_id FROM owner_delete_tombstones WHERE owner_id=? AND kind=?',
+      [ownerAccountId, DeleteWatermarkKind.message.name],
+    );
+    return {for (final row in rows) row['item_id']! as String};
+  }
+
   @override
   Future<void> putConversation(
     String ownerAccountId,
@@ -139,6 +157,7 @@ class SqliteImportSink implements ImportSink {
   ) async {
     final tx = _active;
     _validateId(conversationId);
+    final tombstoned = await _tombstonedMessageIds(ownerAccountId);
     final now = clock.now().toUtc();
     // 导出包 v1 只携带 conversationId + 消息，**没有**会话类型/名称/参与者
     // （`ExportConversation` 仅这两项）。因此无法忠实区分私聊与群聊：
@@ -162,6 +181,7 @@ class SqliteImportSink implements ImportSink {
     for (final message in messages) {
       _validateId(message.messageId);
       _validateId(message.senderId);
+      if (tombstoned.contains(message.messageId)) continue;
       if (message.seq <= 0) {
         throw const ImportRejected('seq');
       }

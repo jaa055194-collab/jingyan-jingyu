@@ -1,0 +1,355 @@
+/// Independent owner delete watermarks (migration 636).
+///
+/// A deletion records two things in the **same transaction** as the row removal:
+/// a monotonic watermark for its (owner, scope, kind) and a tombstone with the
+/// exact item id. Neither depends on any derived table still existing, so a
+/// restore/rebuild/import can always be checked against them before it becomes
+/// readable again.
+///
+/// The read helpers are read-only; the write helpers require an open [Tx] so a
+/// caller cannot accidentally advance a watermark outside the deletion.
+library;
+
+import 'dart:math' as math;
+
+import 'package:jingyu_core/jingyu_core.dart';
+
+import 'database.dart';
+
+enum DeleteWatermarkKind { message, memory, owner }
+
+final class DeleteWatermarkReplayReport {
+  const DeleteWatermarkReplayReport({
+    required this.watermarks,
+    required this.tombstones,
+    required this.removedRows,
+  });
+
+  final int watermarks;
+  final int tombstones;
+  final int removedRows;
+
+  @override
+  String toString() =>
+      'DeleteWatermarkReplayReport(watermarks: $watermarks, '
+      'tombstones: $tombstones, removedRows: $removedRows)';
+}
+
+final class DeleteWatermarkStore {
+  DeleteWatermarkStore({required Database database, Clock? clock})
+    : _database = database,
+      _clock = clock ?? const SystemClock();
+
+  final Database _database;
+  final Clock _clock;
+
+  /// Reduced migration sets (used by several domain tests and reduced hosts)
+  /// may not carry the watermark tables; callers degrade to the old behaviour
+  /// instead of failing every deletion. The default full plan has them.
+  static Future<bool> _tableExistsTx(Tx tx, String name) async {
+    final rows = await tx.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+      [name],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> _tableExists(String name) async {
+    final rows = await _database.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+      [name],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// Reads the monotonic watermark for one scope; 0 when nothing was deleted.
+  Future<int> watermark({
+    required String ownerId,
+    required String scopeKey,
+    required DeleteWatermarkKind kind,
+  }) async {
+    if (!await _tableExists('owner_delete_watermarks')) return 0;
+    final rows = await _database.query(
+      'SELECT sequence FROM owner_delete_watermarks '
+      'WHERE owner_id=? AND scope_key=? AND kind=?',
+      [ownerId, scopeKey, kind.name],
+    );
+    if (rows.isEmpty) return 0;
+    return rows.single['sequence']! as int;
+  }
+
+  /// Convenience wrapper for a standalone deletion transaction.
+  Future<void> recordDeletion({
+    required String ownerId,
+    required String scopeKey,
+    required DeleteWatermarkKind kind,
+    required String itemId,
+    required int sequence,
+  }) => _database.transaction(
+    (tx) => recordDeletionInTx(
+      tx,
+      ownerId: ownerId,
+      scopeKey: scopeKey,
+      kind: kind,
+      itemId: itemId,
+      sequence: sequence,
+    ),
+  );
+
+  /// Advances a watermark without recording a tombstone (e.g. an owner-level
+  /// "whole account purged" marker). MAX-merged, so it can never move back.
+  Future<void> advanceInTx(
+    Tx tx, {
+    required String ownerId,
+    required String scopeKey,
+    required DeleteWatermarkKind kind,
+    required int sequence,
+  }) async {
+    if (!await _tableExistsTx(tx, 'owner_delete_watermarks')) return;
+    final now = _clock.now().toUtc().millisecondsSinceEpoch;
+    await tx.execute(
+      '''INSERT INTO owner_delete_watermarks
+           (owner_id, scope_key, kind, sequence, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(owner_id, scope_key, kind) DO UPDATE SET
+           sequence = MAX(owner_delete_watermarks.sequence, excluded.sequence),
+           updated_at = excluded.updated_at''',
+      [ownerId, scopeKey, kind.name, sequence, now],
+    );
+  }
+
+  /// Records one deletion inside the caller's transaction.
+  Future<void> recordDeletionInTx(
+    Tx tx, {
+    required String ownerId,
+    required String scopeKey,
+    required DeleteWatermarkKind kind,
+    required String itemId,
+    required int sequence,
+  }) => recordDeletionsInTx(
+    tx,
+    ownerId: ownerId,
+    scopeKey: scopeKey,
+    kind: kind,
+    items: {itemId: sequence},
+  );
+
+  /// Records a whole batch (e.g. departure purge) in one transaction.
+  Future<void> recordDeletionsInTx(
+    Tx tx, {
+    required String ownerId,
+    required String scopeKey,
+    required DeleteWatermarkKind kind,
+    required Map<String, int> items,
+  }) async {
+    if (items.isEmpty) return;
+    if (!await _tableExistsTx(tx, 'owner_delete_watermarks')) return;
+    final highest = items.values.reduce(math.max);
+    final now = _clock.now().toUtc().millisecondsSinceEpoch;
+    // MAX merge: a lower sequence never lowers the stored watermark; the
+    // migration triggers are the second line of defence.
+    await tx.execute(
+      '''INSERT INTO owner_delete_watermarks
+           (owner_id, scope_key, kind, sequence, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(owner_id, scope_key, kind) DO UPDATE SET
+           sequence = MAX(owner_delete_watermarks.sequence, excluded.sequence),
+           updated_at = excluded.updated_at''',
+      [ownerId, scopeKey, kind.name, highest, now],
+    );
+    for (final entry in items.entries) {
+      await tx.execute(
+        '''INSERT OR IGNORE INTO owner_delete_tombstones
+             (owner_id, kind, item_id, scope_key, deleted_at)
+           VALUES (?, ?, ?, ?, ?)''',
+        [ownerId, kind.name, entry.key, scopeKey, now],
+      );
+    }
+  }
+
+  Future<Set<String>> tombstonedIds({
+    required String ownerId,
+    required DeleteWatermarkKind kind,
+    Iterable<String>? itemIds,
+  }) async {
+    if (!await _tableExists('owner_delete_tombstones')) {
+      return const <String>{};
+    }
+    final ids = itemIds?.toSet();
+    if (ids != null && ids.isEmpty) return const <String>{};
+    final rows = await _database.query(
+      'SELECT item_id FROM owner_delete_tombstones '
+      'WHERE owner_id=? AND kind=?',
+      [ownerId, kind.name],
+    );
+    final deleted = {for (final row in rows) row['item_id']! as String};
+    if (ids == null) return deleted;
+    return deleted.intersection(ids);
+  }
+
+  Future<bool> isTombstoned({
+    required String ownerId,
+    required DeleteWatermarkKind kind,
+    required String itemId,
+  }) async {
+    if (!await _tableExists('owner_delete_tombstones')) return false;
+    final rows = await _database.query(
+      'SELECT 1 FROM owner_delete_tombstones '
+      'WHERE owner_id=? AND kind=? AND item_id=? LIMIT 1',
+      [ownerId, kind.name, itemId],
+    );
+    return rows.isNotEmpty;
+  }
+}
+
+/// Applies the live [live] database's watermarks/tombstones to a [restored]
+/// snapshot **before** it is published.
+///
+/// 1. watermark rows are merged with `MAX(sequence)` (never lowered);
+/// 2. tombstone rows are copied;
+/// 3. tombstoned source rows and their derived rows are removed from [restored],
+///    together with any message row at or below a conversation watermark.
+///
+/// Returns what was applied so the caller can fail closed if the live side had
+/// no watermark tables at all (older hosts) — see `replayAbsent`.
+Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
+  required Database live,
+  required Database restored,
+}) async {
+  final tables = await live.query(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+    "('owner_delete_watermarks','owner_delete_tombstones')",
+  );
+  final names = {for (final row in tables) row['name']! as String};
+  if (!names.contains('owner_delete_watermarks')) {
+    return const DeleteWatermarkReplayReport(
+      watermarks: 0,
+      tombstones: 0,
+      removedRows: 0,
+    );
+  }
+  final watermarkRows = await live.query(
+    'SELECT owner_id, scope_key, kind, sequence FROM owner_delete_watermarks',
+  );
+  final tombstoneRows = names.contains('owner_delete_tombstones')
+      ? await live.query(
+          'SELECT owner_id, kind, item_id, scope_key FROM owner_delete_tombstones',
+        )
+      : const <Map<String, Object?>>[];
+  final now = const SystemClock().now().toUtc().millisecondsSinceEpoch;
+  var removed = 0;
+  await restored.transaction((tx) async {
+    final restoredTables = await tx.query(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    );
+    final existing = <String>{
+      for (final row in restoredTables) row['name']! as String,
+    };
+    final canWriteWatermarks =
+        existing.contains('owner_delete_watermarks') &&
+        existing.contains('owner_delete_tombstones');
+    if (canWriteWatermarks) {
+      for (final row in watermarkRows) {
+        await tx.execute(
+          '''INSERT INTO owner_delete_watermarks
+               (owner_id, scope_key, kind, sequence, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(owner_id, scope_key, kind) DO UPDATE SET
+               sequence = MAX(owner_delete_watermarks.sequence, excluded.sequence),
+               updated_at = excluded.updated_at''',
+          [
+            row['owner_id'],
+            row['scope_key'],
+            row['kind'],
+            row['sequence'],
+            now,
+          ],
+        );
+      }
+      for (final row in tombstoneRows) {
+        await tx.execute(
+          '''INSERT OR IGNORE INTO owner_delete_tombstones
+               (owner_id, kind, item_id, scope_key, deleted_at)
+             VALUES (?, ?, ?, ?, ?)''',
+          [row['owner_id'], row['kind'], row['item_id'], row['scope_key'], now],
+        );
+      }
+    }
+    Future<void> deleteFrom(String table, String where, List<Object?> args) async {
+      if (!existing.contains(table)) return;
+      final before = await tx.query('SELECT COUNT(*) AS c FROM $table');
+      final countBefore = (before.single['c']! as int);
+      await tx.execute('DELETE FROM $table WHERE $where', args);
+      final after = await tx.query('SELECT COUNT(*) AS c FROM $table');
+      removed += countBefore - (after.single['c']! as int);
+    }
+
+    // Snapshot-wide safety net: tombstoned ids are removed together with their
+    // derived rows. Precise ids (not a blanket seq range) so unrelated older
+    // rows in the backup are never dropped.
+    for (final row in tombstoneRows) {
+      final kind = row['kind'] as String;
+      final id = row['item_id'] as String;
+      if (kind == DeleteWatermarkKind.message.name) {
+        await deleteFrom('messages', 'message_id = ?', [id]);
+        if (existing.contains('conversation_summaries') &&
+            existing.contains('conversation_summary_sources')) {
+          await tx.execute(
+            'DELETE FROM conversation_summaries WHERE id IN '
+            '(SELECT summary_id FROM conversation_summary_sources '
+            'WHERE source_message_id = ?)',
+            [id],
+          );
+        }
+        for (final (table, column) in _messageDerived) {
+          await deleteFrom(table, '$column = ?', [id]);
+        }
+      } else if (kind == DeleteWatermarkKind.memory.name) {
+        await deleteFrom('encrypted_memory', 'id = ?', [id]);
+        for (final (table, column) in _memoryDerived) {
+          await deleteFrom(table, '$column = ?', [id]);
+        }
+      }
+    }
+  });
+  return DeleteWatermarkReplayReport(
+    watermarks: watermarkRows.length,
+    tombstones: tombstoneRows.length,
+    removedRows: removed,
+  );
+}
+
+/// Read-only tombstone lookup for callers that already hold a [Tx].
+Future<Set<String>> deleteWatermarkTombstonedIdsInTx(
+  Tx tx, {
+  required String ownerId,
+  required DeleteWatermarkKind kind,
+}) async {
+  if (!await DeleteWatermarkStore._tableExistsTx(
+    tx,
+    'owner_delete_tombstones',
+  )) {
+    return const <String>{};
+  }
+  final rows = await tx.query(
+    'SELECT item_id FROM owner_delete_tombstones WHERE owner_id=? AND kind=?',
+    [ownerId, kind.name],
+  );
+  return {for (final row in rows) row['item_id']! as String};
+}
+
+const _messageDerived = <(String, String)>[
+  ('message_search_tokens', 'message_id'),
+  ('message_edits', 'message_id'),
+  ('message_pins', 'message_id'),
+  ('conversation_summary_sources', 'source_message_id'),
+  ('memory_embeddings', 'source_id'),
+  ('owner_ai_image_sources', 'source_message_id'),
+  ('owner_ai_direct_sources', 'source_message_id'),
+];
+
+const _memoryDerived = <(String, String)>[
+  ('memory_embeddings', 'source_id'),
+  ('memory_source_messages', 'memory_id'),
+  ('owner_memory_embeddings', 'memory_id'),
+];

@@ -24,6 +24,7 @@ import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/moments/moments_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
+import 'package:jingyu_host/src/storage/delete_watermark_migration.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
@@ -45,6 +46,7 @@ List<Migration> departureTestMigrations() => [
   bindingMigration,
   ...lifeMigrations,
   ...lifecycleMigrations,
+  deleteWatermarkMigration,
 ];
 
 void main() {
@@ -165,6 +167,29 @@ void main() {
       ['g1'],
     );
     expect(owner.single['owner_account_id'], 'admin');
+
+    // 636: 离场删除必须在同一事务里留下独立水位 + 墓碑，供恢复重放。
+    final tombstones = await database.query(
+      'SELECT kind, item_id FROM owner_delete_tombstones '
+      'WHERE owner_id = ? ORDER BY kind, item_id',
+      ['u1'],
+    );
+    expect(
+      tombstones.map((row) => '${row['kind']}:${row['item_id']}'),
+      containsAll(<String>['message:m1', 'memory:mem1']),
+      reason: '离场删掉的每一条消息/记忆都要有墓碑',
+    );
+    final watermarks = await database.query(
+      'SELECT kind, scope_key, sequence FROM owner_delete_watermarks '
+      'WHERE owner_id = ?',
+      ['u1'],
+    );
+    expect(watermarks, isNotEmpty, reason: '离场必须推进独立删除水位');
+    expect(
+      watermarks.any((row) => row['kind'] == 'owner'),
+      isTrue,
+      reason: 'owner 级水位标记整账号已删除',
+    );
   });
 
   test('记忆来源边先于消息删除：离场不报外键错且无残留', () async {
