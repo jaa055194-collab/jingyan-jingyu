@@ -395,9 +395,11 @@ Future<void> main(List<String> args) async {
     var expectedHitAtFive = 0;
     final perCategory = <String, List<double>>{};
     final refusalByCategory = <String, List<bool>>{};
+    final latencySamples = <double>[];
     for (final item in cases) {
       final caseId = item['id']! as String;
       final query = item['query']! as String;
+      final watch = Stopwatch()..start();
       final outcome = await service.recall(
         RecallRequest(
           ownerAccountId: _owner,
@@ -412,6 +414,8 @@ Future<void> main(List<String> args) async {
           limits: config.limits,
         ),
       );
+      watch.stop();
+      latencySamples.add(watch.elapsedMicroseconds / 1000.0);
       final top10 = outcome.items.take(10).map((item) => item.id).toList();
       final top5 = top10.take(5).toSet();
       if (item['kind'] == 'positive') {
@@ -467,6 +471,16 @@ Future<void> main(List<String> args) async {
         for (final entry in refusalByCategory.entries)
           entry.key: entry.value.where((value) => value).length / entry.value.length,
       },
+      // Local wall-clock per recall call (includes any local embed/rerank work).
+      // Reported for the semantic-on vs semantic-off comparison; not a gate.
+      'latency': {
+        'samples': latencySamples.length,
+        'p50Ms': _percentile(latencySamples, 0.50),
+        'p95Ms': _percentile(latencySamples, 0.95),
+        'maxMs': latencySamples.isEmpty
+            ? null
+            : latencySamples.reduce((a, b) => a > b ? a : b),
+      },
       'referenceThresholds': {
         'recallAt10': 0.90,
         'precisionAt5Dense': 0.85,
@@ -492,6 +506,14 @@ Future<void> main(List<String> args) async {
 
 double _mean(List<double> values) =>
     values.isEmpty ? 0 : values.reduce((a, b) => a + b) / values.length;
+
+/// Nearest-rank percentile over milliseconds; null when there are no samples.
+double? _percentile(List<double> values, double fraction) {
+  if (values.isEmpty) return null;
+  final sorted = [...values]..sort();
+  final index = ((sorted.length - 1) * fraction).round();
+  return sorted[index];
+}
 
 Future<void> _seedIdentity(SqliteDatabase database) async {
   for (final (id, kind, name) in [
