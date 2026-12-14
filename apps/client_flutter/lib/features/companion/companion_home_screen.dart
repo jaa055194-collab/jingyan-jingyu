@@ -6,16 +6,19 @@ import '../../net/companion_api.dart';
 import '../../net/own_ai_api.dart';
 import '../../net/owner_history_backfill_api.dart';
 import '../../net/owner_memory_library_api.dart';
+import '../../net/owner_visibility_api.dart';
 import '../../net/sticky_api.dart';
 import '../../ui/ui.dart';
 import '../sticky/sticky_notes_screen.dart';
 import 'about_me_screen.dart';
+import 'agent_schedules_screen.dart';
 import 'companion_common.dart';
 import 'diary_screen.dart';
 import 'history_backfill_screen.dart';
 import 'memory_library_screen.dart';
 import 'proposal_inbox_screen.dart';
 import 'schedule_screen.dart';
+import 'visibility_screen.dart';
 
 /// 记忆与陪伴入口页：选择要查看的 AI，再进入四个子页面。
 ///
@@ -341,6 +344,36 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                 onTap: () => _open(
                   (api, ai) => MemoryLibraryScreen(
                     api: OwnerMemoryLibraryApi(api.connection),
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-visibility'),
+                icon: Icons.visibility_outlined,
+                title: '可见性与健康',
+                subtitle: '只读：生效授权、门槛原因与字节口径用量',
+                onTap: () => _open(
+                  (api, ai) => VisibilityScreen(
+                    api: OwnerVisibilityApi(api.connection),
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-agent-schedules'),
+                icon: Icons.schedule_outlined,
+                title: 'Agent 定时任务',
+                subtitle: '查看计划、下次执行与最近结果；可暂停或恢复',
+                onTap: () => _open(
+                  (api, ai) => AgentSchedulesScreen(
+                    api: AgentSchedulesApi(api.connection),
                     aiAccountId: ai.accountId,
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,

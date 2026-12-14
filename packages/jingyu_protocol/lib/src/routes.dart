@@ -302,6 +302,12 @@ abstract final class Routes {
   static const String aiOwnerSummaryConsolidate =
       '$prefix/ai-profiles/{aiId}/owner-summaries/consolidate';
 
+  /// P6 可见性与健康：只挂 GET，只读展示生效授权、门槛与字节口径用量。
+  static const String aiVisibility =
+      '$prefix/ai-profiles/{aiId}/visibility';
+  static const String aiVisibilityHealth =
+      '$prefix/ai-profiles/{aiId}/visibility/health';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
