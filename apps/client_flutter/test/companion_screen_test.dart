@@ -124,9 +124,10 @@ void main() {
     expect(find.byKey(const Key('companion-ai-selector')), findsOneWidget);
     expect(find.byKey(const Key('open-about-me')), findsOneWidget);
     expect(find.byKey(const Key('open-memory-library')), findsOneWidget);
-    expect(find.byKey(const Key('open-visibility')), findsOneWidget);
-    expect(find.byKey(const Key('open-agent-schedules')), findsOneWidget);
+    expect(find.byKey(const Key('open-owner-meme')), findsOneWidget);
     for (final key in const [
+      'open-visibility',
+      'open-agent-schedules',
       'open-diary',
       'open-schedule',
       'open-history-backfill',

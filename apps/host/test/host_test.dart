@@ -267,6 +267,7 @@ void main() {
         'owner_conversation_summary',
         'owner_visibility',
         'owner_noreply',
+        'owner_meme_library',
         'owner_history_context',
         'owner_recall_authorization',
         'owner_image_vision',

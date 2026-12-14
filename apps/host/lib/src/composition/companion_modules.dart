@@ -29,6 +29,8 @@ import '../ai/visibility/owner_visibility.dart';
 import '../ai/visibility/owner_visibility_module.dart';
 import '../ai/noreply/owner_noreply.dart';
 import '../ai/noreply/owner_noreply_module.dart';
+import '../ai/meme/owner_meme_library.dart';
+import '../ai/meme/owner_meme_library_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
 import '../brain/semantic_memory.dart';
@@ -72,6 +74,7 @@ typedef CompanionComposition = ({
   OwnerConversationSummary conversationSummary,
   OwnerVisibility visibility,
   OwnerNoReply noreply,
+  OwnerMemeLibrary memeLibrary,
   OwnerHistoryContext historyContext,
   OwnerRecallAuthorization recallAuthorization,
   StickyNoteObserver stickyObserver,
@@ -86,6 +89,7 @@ typedef CompanionComposition = ({
   OwnerConversationSummaryModule ownerConversationSummaryModule,
   OwnerVisibilityModule ownerVisibilityModule,
   OwnerNoReplyModule ownerNoReplyModule,
+  OwnerMemeLibraryModule ownerMemeLibraryModule,
   OwnerHistoryContextModule ownerHistoryContextModule,
   OwnerRecallAuthorizationModule ownerRecallAuthorizationModule,
   CompanionModule companionModule,
@@ -196,6 +200,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     database: storage.database,
     clock: clock,
   );
+  final memeLibrary = OwnerMemeLibrary(
+    database: storage.database,
+    clock: clock,
+  );
   final ownerHistoryContext = OwnerHistoryContext(
     database: storage.database,
     clock: clock,
@@ -301,6 +309,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     noreply: noreply,
     historyContext: ownerHistoryContext,
     recallAuthorization: ownerRecallAuthorization,
+    memeLibrary: memeLibrary,
     stickyObserver: stickyObserver,
     kurolaceRuntime: kurolaceRuntime,
     ownerReplyPreferencesModule: OwnerReplyPreferencesModule(
@@ -341,6 +350,10 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
     ),
     ownerNoReplyModule: OwnerNoReplyModule(
       noreply,
+      inputs.auth.authenticate,
+    ),
+    ownerMemeLibraryModule: OwnerMemeLibraryModule(
+      memeLibrary,
       inputs.auth.authenticate,
     ),
     ownerHistoryContextModule: OwnerHistoryContextModule(

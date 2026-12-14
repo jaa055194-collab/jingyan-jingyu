@@ -6,6 +6,7 @@ import '../../net/companion_api.dart';
 import '../../net/own_ai_api.dart';
 import '../../net/owner_history_backfill_api.dart';
 import '../../net/owner_memory_library_api.dart';
+import '../../net/owner_meme_api.dart';
 import '../../net/owner_visibility_api.dart';
 import '../../net/sticky_api.dart';
 import '../../ui/ui.dart';
@@ -16,6 +17,7 @@ import 'companion_common.dart';
 import 'diary_screen.dart';
 import 'history_backfill_screen.dart';
 import 'memory_library_screen.dart';
+import 'owner_meme_screen.dart';
 import 'proposal_inbox_screen.dart';
 import 'schedule_screen.dart';
 import 'visibility_screen.dart';
@@ -344,6 +346,21 @@ class _CompanionHomeScreenState extends State<CompanionHomeScreen> {
                 onTap: () => _open(
                   (api, ai) => MemoryLibraryScreen(
                     api: OwnerMemoryLibraryApi(api.connection),
+                    aiAccountId: ai.accountId,
+                    aiDisplayName: ai.displayName,
+                    sessionContext: widget.sessionContext,
+                    sessionChanges: widget.sessionChanges,
+                  ),
+                ),
+              ),
+              _EntryTile(
+                entryKey: const Key('open-owner-meme'),
+                icon: Icons.emoji_emotions_outlined,
+                title: '梗库',
+                subtitle: '默认关、每 AI 独立；仅本机处理，远程服务默认关闭',
+                onTap: () => _open(
+                  (api, ai) => OwnerMemeScreen(
+                    api: OwnerMemeApi(api.connection),
                     aiAccountId: ai.accountId,
                     aiDisplayName: ai.displayName,
                     sessionContext: widget.sessionContext,
