@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/migration/delete_watermark_replay.dart';
-import 'package:jingyu_host/src/messages/message_seq_deletions.dart';
+import 'package:jingyu_host/src/storage/message_seq_deletions.dart';
 import 'package:jingyu_host/src/storage/delete_watermark.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';

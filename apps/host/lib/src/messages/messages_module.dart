@@ -20,7 +20,7 @@ import 'accepted_message_observer.dart';
 import 'blind_index.dart';
 import 'favorites.dart';
 import 'flash_photos.dart';
-import 'message_seq_deletions.dart';
+import '../storage/message_seq_deletions.dart';
 import 'message_store.dart';
 import 'pins.dart';
 import 'reactions.dart';

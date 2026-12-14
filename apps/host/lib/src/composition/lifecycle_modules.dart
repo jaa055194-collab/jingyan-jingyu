@@ -15,7 +15,7 @@ import '../lifecycle/sqlite_cleanup_store.dart';
 import '../lifecycle/sqlite_departure_store.dart';
 import '../lifecycle/sqlite_import_sink.dart';
 import '../lifecycle/sqlite_quota_store.dart';
-import '../messages/message_seq_deletions.dart';
+import '../storage/message_seq_deletions.dart';
 import '../messages/sqlite_message_store.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';

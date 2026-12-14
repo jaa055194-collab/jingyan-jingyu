@@ -3,7 +3,7 @@ import 'dart:math' show min;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
-import '../messages/message_seq_deletions.dart';
+import '../storage/message_seq_deletions.dart';
 import '../messages/message_store.dart' show SyncPage;
 import 'export.dart';
 

@@ -16,7 +16,7 @@ import 'package:jingyu_host/src/lifecycle/chat_history_export_source.dart';
 import 'package:jingyu_host/src/lifecycle/departure.dart';
 import 'package:jingyu_host/src/lifecycle/export.dart';
 import 'package:jingyu_host/src/lifecycle/sqlite_departure_store.dart';
-import 'package:jingyu_host/src/messages/message_seq_deletions.dart';
+import 'package:jingyu_host/src/storage/message_seq_deletions.dart';
 import 'package:jingyu_host/src/messages/messages_module.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';

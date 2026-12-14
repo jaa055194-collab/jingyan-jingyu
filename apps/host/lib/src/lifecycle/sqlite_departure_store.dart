@@ -27,7 +27,7 @@ import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../storage/database.dart';
 import '../storage/delete_watermark.dart';
-import '../messages/message_seq_deletions.dart';
+import '../storage/message_seq_deletions.dart';
 import 'departure.dart';
 
 /// 举手表决：事务内用于"清点但不提交"的中断信号。
