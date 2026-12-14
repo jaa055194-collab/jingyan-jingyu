@@ -63,12 +63,18 @@ final class OwnerRecallAuthorizationModule extends HostModule {
     }
     final body = request.jsonObject().valueOrNull;
     if (body == null ||
-        body.length != 2 ||
+        (body.length != 2 && body.length != 3) ||
         body['expectedRevision'] is! int ||
         (body['expectedRevision'] as int) < 0 ||
         body['enabled'] is! bool) {
       return _invalid();
     }
+    final presetValue = body['preset'];
+    if (presetValue != null && presetValue is! String) return _invalid();
+    final preset = presetValue == null
+        ? RecallPreset.safe
+        : RecallPreset.parse(presetValue as String);
+    if (preset == null) return _invalid();
     return _response(
       await recallAuthorization.settings(
         owner: owner,
@@ -76,6 +82,7 @@ final class OwnerRecallAuthorizationModule extends HostModule {
         write: (
           expectedRevision: body['expectedRevision'] as int,
           enabled: body['enabled'] as bool,
+          preset: preset,
         ),
       ),
     );

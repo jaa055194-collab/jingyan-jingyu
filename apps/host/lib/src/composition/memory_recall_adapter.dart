@@ -1,6 +1,26 @@
 import '../ai/memory/memory_recall_service.dart';
 import '../ai/memory/memory_recall_types.dart';
+import '../ai/memory/owner_recall_authorization.dart';
 import '../brain/memory_recall_port.dart';
+
+/// The three owner-facing tiers mapped to concrete recall limits.
+///
+/// `safe` is the untouched existing configuration: a negative is never
+/// injected. The two other tiers are an explicit owner choice with their own
+/// disclosure. The logit gate stays off in every tier.
+RecallLimits recallLimitsForPreset(RecallPreset preset) => switch (preset) {
+  RecallPreset.safe => const RecallLimits(),
+  RecallPreset.balanced => const RecallLimits(
+    memorySemanticMin: 0.62,
+    messageSemanticMin: 0.70,
+    semanticMarginMin: 0.05,
+  ),
+  RecallPreset.memoryFirst => const RecallLimits(
+    memorySemanticMin: 0.55,
+    messageSemanticMin: 0.60,
+    semanticMarginMin: 0,
+  ),
+};
 
 /// Adapts the recall service to the brain-side port.
 ///
@@ -8,19 +28,16 @@ import '../brain/memory_recall_port.dart';
 /// keeps depending on [MemoryRecallPort] alone. The recall purpose is always
 /// `s2Recall`: it is planned like a chat turn and authorised on its own, so a
 /// later per-AI grant cannot be inherited from another purpose.
-///
-/// [limits] carries the user's recall preset resolved by the composition root;
-/// null keeps the calibrated production defaults.
 MemoryRecallPort memoryRecallPortFor(
   MemoryRecallService service, {
-  RecallLimits? limits,
-}) => _MemoryRecallAdapter(service, limits ?? const RecallLimits());
+  OwnerRecallAuthorization? authorization,
+}) => _MemoryRecallAdapter(service, authorization);
 
 final class _MemoryRecallAdapter implements MemoryRecallPort {
-  _MemoryRecallAdapter(this._service, this._limits);
+  _MemoryRecallAdapter(this._service, this._authorization);
 
   final MemoryRecallService _service;
-  final RecallLimits _limits;
+  final OwnerRecallAuthorization? _authorization;
 
   @override
   Future<BrainRecallOutcome> recall({
@@ -36,6 +53,19 @@ final class _MemoryRecallAdapter implements MemoryRecallPort {
     required List<String> batchMessageIds,
     required List<String> excludeMessageIds,
   }) async {
+    // The tier only shapes the limits; authorization itself is still decided
+    // inside the service, so a disabled switch never recalls in any tier.
+    var limits = const RecallLimits();
+    try {
+      final preset = await _authorization?.presetFor(
+        owner: ownerAccountId,
+        aiId: aiProfileId,
+      );
+      if (preset != null) limits = recallLimitsForPreset(preset);
+    } catch (_) {
+      // Fail closed to the safe tier: a settings read problem can only make
+      // recall more conservative, never block the reply.
+    }
     final outcome = await _service.recall(
       RecallRequest(
         ownerAccountId: ownerAccountId,
@@ -50,7 +80,7 @@ final class _MemoryRecallAdapter implements MemoryRecallPort {
         batchMinSeq: batchMinSeq,
         batchMessageIds: batchMessageIds,
         excludeMessageIds: excludeMessageIds,
-        limits: _limits,
+        limits: limits,
       ),
     );
     final items = <RecallEvidenceView>[

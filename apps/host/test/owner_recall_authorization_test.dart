@@ -245,7 +245,7 @@ final class _Fixture {
     return null;
   }
 
-  Future<void> setEnabled(bool enabled) async {
+  Future<void> setEnabled(bool enabled, {RecallPreset preset = RecallPreset.safe}) async {
     final current = await service.settings(owner: _owner, aiId: _profile);
     final written = await service.settings(
       owner: _owner,
@@ -253,6 +253,7 @@ final class _Fixture {
       write: (
         expectedRevision: current.value['revision']! as int,
         enabled: enabled,
+        preset: preset,
       ),
     );
     expect(written.isOk, isTrue, reason: written.failureOrNull?.message);
