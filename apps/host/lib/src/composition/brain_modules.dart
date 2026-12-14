@@ -189,7 +189,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     history: inputs.history,
     memoryRecall: memoryRecallPortFor(
       recallService,
-      limits: inputs.recallLimits,
+      authorization: recallAuthorization
     ),
     imageVisionContext: inputs.imageVision == null
         ? null

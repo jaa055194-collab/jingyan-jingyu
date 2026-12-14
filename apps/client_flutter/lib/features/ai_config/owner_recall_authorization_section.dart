@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../net/owner_recall_authorization_api.dart';
 
-/// 每 AI 召回授权开关卡：默认关、每 AI 独立授权，开启需二次确认并展示披露
-/// 文案。只读开关，不展示任何证据正文。
+/// 每 AI 召回授权卡：默认关、每 AI 独立授权，开启需二次确认并展示披露文案；
+/// 档位用三个短名（稳妥 / 均衡 / 记忆优先），每档一行说明，非默认档切换需
+/// 二次确认与披露。只读开关与档位，不展示任何证据正文。
 class OwnerRecallAuthorizationSection extends StatefulWidget {
   const OwnerRecallAuthorizationSection({
     super.key,
@@ -73,50 +74,55 @@ class _OwnerRecallAuthorizationSectionState
     }
   }
 
-  Future<void> _toggle(bool enabled) async {
+  Future<bool> _confirm({
+    required Key dialogKey,
+    required String title,
+    required String body,
+    required String confirmLabel,
+  }) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        key: dialogKey,
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            key: const Key('recall-auth-cancel'),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('recall-auth-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return approved == true && mounted && widget.isCurrent();
+  }
+
+  Future<void> _write({
+    required bool enabled,
+    required RecallPresetChoice preset,
+    required String doneNotice,
+  }) async {
     final current = _settings;
     if (current == null || _busy) return;
-    if (enabled && !current.enabled) {
-      final approved = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          key: const Key('recall-auth-disclosure'),
-          title: const Text('允许该 AI 检索你的历史与记忆？'),
-          content: const Text(
-            '开启后该 AI 会在回复前检索你的历史与记忆；仅本机处理，'
-            '远程能力仍默认关闭。\n\n'
-            '关闭后该 AI 立即停止检索；每项用途仍各自独立授权。',
-          ),
-          actions: [
-            TextButton(
-              key: const Key('recall-auth-cancel'),
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              key: const Key('recall-auth-confirm'),
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('确认开启'),
-            ),
-          ],
-        ),
-      );
-      if (approved != true || !mounted || !widget.isCurrent()) return;
-    }
     setState(() => _busy = true);
     try {
       final saved = await widget.api.write(
         widget.profile,
         expectedRevision: current.revision,
         enabled: enabled,
+        preset: preset,
       );
       if (!mounted || !widget.isCurrent()) return;
       setState(() {
         _settings = saved;
         _failed = false;
-        _notice = enabled
-            ? '已开启：该 AI 会在回复前检索你的历史与记忆。'
-            : '已关闭：该 AI 不再检索你的历史与记忆。';
+        _notice = doneNotice;
       });
     } catch (_) {
       if (!mounted || !widget.isCurrent()) return;
@@ -126,6 +132,52 @@ class _OwnerRecallAuthorizationSectionState
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _toggle(bool enabled) async {
+    final current = _settings;
+    if (current == null || _busy) return;
+    if (enabled && !current.enabled) {
+      final approved = await _confirm(
+        dialogKey: const Key('recall-auth-disclosure'),
+        title: '允许该 AI 检索你的历史与记忆？',
+        body:
+            '开启后该 AI 会在回复前检索你的历史与记忆；仅本机处理，'
+            '远程能力仍默认关闭。\n\n'
+            '关闭后该 AI 立即停止检索；每项用途仍各自独立授权。',
+        confirmLabel: '确认开启',
+      );
+      if (!approved) return;
+    }
+    await _write(
+      enabled: enabled,
+      preset: current.preset,
+      doneNotice: enabled
+          ? '已开启：该 AI 会在回复前检索你的历史与记忆。'
+          : '已关闭：该 AI 不再检索你的历史与记忆。',
+    );
+  }
+
+  Future<void> _choosePreset(RecallPresetChoice preset) async {
+    final current = _settings;
+    if (current == null || _busy || current.preset == preset) return;
+    if (preset != RecallPresetChoice.safe) {
+      final approved = await _confirm(
+        dialogKey: const Key('recall-auth-preset-disclosure'),
+        title: '切换到「${preset.label}」？',
+        body: '${preset.description}\n\n'
+            '当前档位在测试集上的负例拒答率为 '
+            '${preset == RecallPresetChoice.balanced ? '0.871' : '0.243'}；'
+            '默认的「稳妥」不放宽任何闸门。',
+        confirmLabel: '确认切换',
+      );
+      if (!approved) return;
+    }
+    await _write(
+      enabled: current.enabled,
+      preset: preset,
+      doneNotice: '已切换到「${preset.label}」。',
+    );
   }
 
   @override
@@ -166,6 +218,26 @@ class _OwnerRecallAuthorizationSectionState
                       '仅本机处理，远程能力仍默认关闭。',
                       key: const Key('recall-auth-default-note'),
                       style: text.bodySmall,
+                    ),
+                  const SizedBox(height: 8),
+                  for (final choice in RecallPresetChoice.values)
+                    ListTile(
+                      key: Key('recall-preset-${choice.wire}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(
+                        settings.preset == choice
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 20,
+                      ),
+                      title: Text(choice.label),
+                      subtitle: Text(
+                        choice.description,
+                        key: Key('recall-preset-note-${choice.wire}'),
+                        style: text.bodySmall,
+                      ),
+                      onTap: _busy ? null : () => _choosePreset(choice),
                     ),
                   if (_notice != null)
                     Padding(
