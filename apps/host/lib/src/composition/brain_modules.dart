@@ -4,6 +4,10 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
 import '../ai/memory/owner_auto_memory.dart';
+import '../ai/memory/memory_embedding_store.dart';
+import '../ai/memory/memory_recall_log.dart';
+import '../ai/memory/memory_recall_ports.dart';
+import '../ai/memory/memory_recall_service.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../brain/owner_about_me_context_port.dart';
@@ -28,12 +32,14 @@ import '../messages/sqlite_message_store.dart';
 import '../models/binding_matrix.dart';
 import '../models/budget_gate.dart';
 import '../models/model_runtime.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../models/provider_registry.dart';
 import '../models/stateless_owner_chat.dart';
 import '../models/usage_meter.dart';
 import '../social/group_ai_policy.dart';
 import 'composition_inputs.dart';
 import 'agent_modules.dart';
+import 'memory_recall_adapter.dart';
 
 typedef BrainInputs = ({
   StoragePorts storage,
@@ -94,6 +100,44 @@ BrainComposition composeBrain(BrainInputs inputs) {
     clock: clock,
     runtime: inputs.runtime,
   );
+  // P1-4b ordinary-S2 recall. Per-AI recall authorization has not landed yet:
+  // the purpose authorizer stays the default deny, so no owner-private evidence
+  // can be read until an authorization UI exists.
+  final recallBlindIndex = BlindIndexService(
+    database: storage.database,
+    cipher: storage.cipher,
+  );
+  final recallService = MemoryRecallService(
+    database: storage.database,
+    cipher: storage.cipher,
+    tokenizer: BlindIndexService.tokensFor,
+    tokenHasher: recallBlindIndex.tokenHmacs,
+    embeddings: MemoryEmbeddingStore(
+      database: storage.database,
+      cipher: storage.cipher,
+      modelKey: 'kurolace:embed-small-zh-v1.1:512:v1',
+      clock: clock,
+    ),
+    // Semantic channels stay off until the local Kurolace runtime is wired at a
+    // composition root; no remote provider embedding is ever called here.
+    embedder: (_) async => null,
+    grantVerifier: (tx, request) async {
+      final grant = await OwnerAiDirectConsent.resolveInTx(
+        tx,
+        ownerAccountId: request.ownerAccountId,
+        conversationId: request.conversationId,
+      );
+      if (grant == null ||
+          grant.aiProfileId != request.aiProfileId ||
+          grant.aiAccountId != request.aiAccountId ||
+          grant.revision != request.grantRevision) {
+        return RecallGrantCheck.stale;
+      }
+      return RecallGrantCheck.allowed;
+    },
+    authorizer: denyRecallPurpose,
+    log: MemoryRecallLog(database: storage.database, clock: clock),
+  );
   final ownerReplies = OwnerAiDirectReplyObserver(
     database: storage.database,
     cipher: storage.cipher,
@@ -117,6 +161,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     aboutMeContext: inputs.aboutMeContext,
     historyContext: inputs.historyContext,
     history: inputs.history,
+    memoryRecall: memoryRecallPortFor(recallService),
     liveness: brainLiveness,
     replyDecision: replyDecision,
     chat: inputs.statelessChat,
