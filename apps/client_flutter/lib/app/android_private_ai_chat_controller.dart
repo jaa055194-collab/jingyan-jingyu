@@ -10,6 +10,8 @@ import 'package:flutter/foundation.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../features/model_center/android_local_model_controller.dart';
+import '../data/offline_pending_queue.dart';
+import '../data/offline_pending_sync.dart';
 import '../net/android_private_model_api.dart';
 import 'android_private_ai_chat_port.dart';
 
@@ -98,6 +100,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
     push,
     DeviceLocalChatBackend? deviceLocal,
     String? Function(PrivateAiChatMode mode)? modePrompt,
+    OfflinePendingQueue? offlineQueue,
   }) : _deviceLocal = deviceLocal ?? defaultDeviceLocalBackend(),
        _session = session,
        _current = isSessionCurrent,
@@ -117,6 +120,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
        _closeModel = closeModel,
        _list = list,
        _push = push,
+       _offlineQueue = offlineQueue,
        _modePrompt = modePrompt {
     _wasOnline = _hostOnline();
     session.addListener(_sessionChanged);
@@ -160,6 +164,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   _list;
   final Future<int> Function(String, String, String, String) _push;
   final DeviceLocalChatBackend _deviceLocal;
+
+  /// Optional encrypted local queue for messages the host could not take.
+  /// Null keeps the existing behaviour: nothing is queued anywhere.
+  final OfflinePendingQueue? _offlineQueue;
 
   /// 会话模式提示解析器（由装配侧接入插件状态）。为空表示未接入任何模式
   /// 插件，工作/开发模式不可选。
@@ -336,6 +344,71 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
         !_busy) {
       unawaited(sync());
     }
+    if (offlineQueueAvailable) unawaited(retryOffline());
+  }
+
+  /// True only when an encrypted local vault exists on this platform.
+  bool get offlineQueueAvailable => _offlineQueue?.available ?? false;
+
+  Future<int> offlinePendingCount() async =>
+      (await _offlineQueue?.pending())?.length ?? 0;
+
+  Future<DateTime?> offlineLastSyncAt() async => _offlineQueue?.lastSyncAt();
+
+  Future<void> clearOfflineQueue() async => _offlineQueue?.clear();
+
+  /// Replays the local queue through the very same host push the ordinary sync
+  /// uses, so idempotency, authorization and visibility stay on the host.
+  Future<OfflineSyncReport> retryOffline() async {
+    final queue = _offlineQueue;
+    if (queue == null || !queue.available) {
+      return const OfflineSyncReport(pushed: 0, dropped: 0, kept: 0);
+    }
+    return OfflinePendingSync(
+      push:
+          (
+            String profile, {
+            required String exchangeId,
+            required String user,
+            required String assistant,
+          }) => _push(profile, exchangeId, user, assistant),
+      queue: queue,
+    ).run();
+  }
+
+  Future<int> _pushOrQueue(
+    String profile,
+    String id,
+    String user,
+    String assistant,
+  ) async {
+    try {
+      return await _push(profile, id, user, assistant);
+    } catch (_) {
+      // The host could not take it: keep it encrypted locally and rethrow so
+      // the ordinary sync behaviour is unchanged.
+      await _enqueueOffline(profile, id, user, assistant);
+      rethrow;
+    }
+  }
+
+  Future<void> _enqueueOffline(
+    String profile,
+    String id,
+    String user,
+    String assistant,
+  ) async {    final queue = _offlineQueue;
+    if (queue == null || !queue.available) return;
+    await queue.enqueue(
+      OfflinePendingItem(
+        profile: profile,
+        exchangeId: id,
+        user: user,
+        assistant: assistant,
+        attempt: 0,
+        createdAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
   }
 
   Future<bool> _action(
@@ -697,7 +770,7 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
             (item.user.contains(key) || item.assistant.contains(key))) {
           return _reject('有记录包含当前密钥，未同步。');
         }
-        final seq = await _push(profile, item.id, item.user, item.assistant);
+        final seq = await _pushOrQueue(profile, item.id, item.user, item.assistant);
         if (!canSync()) return false;
         if (seq < 1 ||
             _saved.exchanges.any(
