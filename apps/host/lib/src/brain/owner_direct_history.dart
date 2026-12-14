@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/delete_watermark.dart';
 
 /// One complete published turn: the owner's accepted text and the AI reply that
 /// was actually published for it.
@@ -104,6 +105,12 @@ LIMIT ?''',
     var skippedUnpaired = 0;
     var skippedInvisible = 0;
     var skippedUndecryptable = 0;
+    // 636: deleted messages never come back through a restored backup either.
+    final deleted = await deleteWatermarkTombstonedIdsInTx(
+      tx,
+      ownerId: ownerAccountId,
+      kind: DeleteWatermarkKind.message,
+    );
     final pairs = <OwnerDirectHistoryPair>[];
     for (final attempt in attempts) {
       final sourceId = attempt['source_message_id'];
@@ -111,6 +118,10 @@ LIMIT ?''',
       final requestId = attempt['request_id'];
       if (sourceId is! String || replyId is! String || requestId is! String) {
         skippedUnpaired++;
+        continue;
+      }
+      if (deleted.contains(sourceId) || deleted.contains(replyId)) {
+        skippedInvisible++;
         continue;
       }
       if (excludeMessageIds.contains(sourceId) ||

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import '../../storage/delete_watermark.dart';
 import 'memory_collection_gate.dart';
 import 'memory_embedding_store.dart';
 import 'memory_recall_fusion.dart';
@@ -83,6 +84,12 @@ final class MemoryRecallService {
   final MemoryRecallLog? _log;
   final MemoryRecallPlanner planner;
   final String? rerankerModelKey;
+
+  /// 636: read-only tombstone filter. Even if a restore left a deleted source
+  /// row in the live tables, recall must never surface it as evidence.
+  late final DeleteWatermarkStore _watermarks = DeleteWatermarkStore(
+    database: _database,
+  );
 
   static const List<String> channelNames = <String>[
     'memoryLexical',
@@ -173,6 +180,29 @@ final class MemoryRecallService {
         watch,
         skipReason: 'channelFailure',
       );
+    }
+    // 636: apply the independent deletion watermark before fusion. Read-only;
+    // when the watermark tables are absent (reduced migration sets) this is a
+    // no-op and behaviour is unchanged.
+    final deletedMemories = await _watermarks.tombstonedIds(
+      ownerId: request.ownerAccountId,
+      kind: DeleteWatermarkKind.memory,
+    );
+    final deletedMessages = await _watermarks.tombstonedIds(
+      ownerId: request.ownerAccountId,
+      kind: DeleteWatermarkKind.message,
+    );
+    if (deletedMemories.isNotEmpty || deletedMessages.isNotEmpty) {
+      for (final name in channelNames) {
+        final candidates = channels[name];
+        if (candidates == null) continue;
+        final isMemory = name.startsWith('memory');
+        final deleted = isMemory ? deletedMemories : deletedMessages;
+        channels[name] = [
+          for (final candidate in candidates)
+            if (!deleted.contains(candidate.id)) candidate,
+        ];
+      }
     }
     // Absolute-margin gate + per-category floors. The gate is deliberately
     // pre-fusion so a flat cosine field (no distinct evidence) cannot leak into

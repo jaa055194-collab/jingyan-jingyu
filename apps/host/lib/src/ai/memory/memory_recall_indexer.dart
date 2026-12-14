@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import '../../storage/delete_watermark.dart';
 import 'memory_collection_gate.dart';
 import 'memory_embedding_store.dart';
 import 'memory_recall_service.dart' show LocalEmbedder;
@@ -31,12 +32,32 @@ final class MemoryRecallIndexer {
   final MemoryEmbeddingStore _embeddings;
   final LocalEmbedder _embedder;
 
+  /// 636: tombstoned sources are never (re)indexed, even if the backup that is
+  /// being restored still contains their source rows.
+  late final DeleteWatermarkStore _watermarks = DeleteWatermarkStore(
+    database: _database,
+  );
+
   Future<Result<bool>> indexMemory({
     required String owner,
     required String aiProfileId,
     required String scopeKey,
     required String memoryId,
   }) async {
+    if (await _watermarks.isTombstoned(
+      ownerId: owner,
+      kind: DeleteWatermarkKind.memory,
+      itemId: memoryId,
+    )) {
+      await _embeddings.deleteSource(
+        owner: owner,
+        aiProfileId: aiProfileId,
+        scopeKey: scopeKey,
+        sourceKind: RecallSourceKind.memory,
+        sourceId: memoryId,
+      );
+      return const Ok(false);
+    }
     final rows = await _database.query(
       'SELECT status, tier, evidence, encrypted_body FROM encrypted_memory '
       'WHERE id=? AND owning_operator_id=? AND ai_profile_id=? AND scope_key=?',
@@ -98,6 +119,20 @@ final class MemoryRecallIndexer {
     required String scopeKey,
     required String messageId,
   }) async {
+    if (await _watermarks.isTombstoned(
+      ownerId: owner,
+      kind: DeleteWatermarkKind.message,
+      itemId: messageId,
+    )) {
+      await _embeddings.deleteSource(
+        owner: owner,
+        aiProfileId: aiProfileId,
+        scopeKey: scopeKey,
+        sourceKind: RecallSourceKind.message,
+        sourceId: messageId,
+      );
+      return const Ok(false);
+    }
     final rows = await _database.query(
       '''
 SELECT m.body, m.sent_at,

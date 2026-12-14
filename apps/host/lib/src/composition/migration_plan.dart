@@ -57,6 +57,7 @@ import '../social/owner_ai_direct_migration.dart';
 import '../social/private_conversation_migration.dart';
 import '../social/social_migrations.dart';
 import '../social/topic_migrations.dart';
+import '../storage/delete_watermark_migration.dart';
 import '../storage/migrations.dart';
 import '../voice/voice_migrations.dart';
 import '../world/world_migrations.dart';
@@ -115,6 +116,7 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   conversationSummaryMigration,
   androidPrivateChatMigration,
   androidPrivateChatLinksMigration,
+  deleteWatermarkMigration,
   ...brainMigrations,
   lifePersonaSyncMigration,
   ...creativeMigrations,
