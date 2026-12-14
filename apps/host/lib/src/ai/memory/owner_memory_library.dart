@@ -93,7 +93,7 @@ final class OwnerMemoryLibrary {
         await _tableGate(tx, 'owner_about_me_context', 'about_me_context'),
         await _tableGate(tx, 'owner_history_context', 'history_context'),
         await _tableGate(tx, 'owner_recall_grants', 'recall'),
-        await _tableGate(tx, 'conversation_summaries', 'summaries'),
+        await _summaryHealthGate(tx, owner, gate.profile),
       ],
     });
   });
@@ -210,11 +210,57 @@ LIMIT ?''',
   }) => _database.transaction((tx) async {
     final gate = await _gate(tx, owner, aiId);
     if (gate.failure != null) return Err(gate.failure!);
+    final grant = await _summaryGrant(tx, owner, gate.profile);
+    if (grant.failure != null) return Err(grant.failure!);
+    final page = _summaryPage(after, limit, grant.generation);
+    if (page.failure != null) return Err(page.failure!);
+    final rows = await tx.query(
+      '''
+SELECT id,status,kind,version,source_count,omitted_turns,event_start,event_end,
+source_set_hash,encrypted_body,created_at FROM conversation_summaries
+WHERE owner_account_id=? AND ai_profile_id=? AND status='published'
+  AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
+  AND NOT EXISTS (
+    SELECT 1 FROM conversation_summary_sources s
+    JOIN memory_source_messages ms ON ms.source_message_id = s.source_message_id
+    JOIN encrypted_memory em ON em.id = ms.memory_id AND em.tier = 't2'
+    WHERE s.summary_id = conversation_summaries.id)
+ORDER BY created_at DESC, id DESC
+LIMIT ?''',
+      [
+        owner,
+        gate.profile,
+        page.afterCreatedAt,
+        page.afterCreatedAt,
+        page.afterCreatedAt,
+        page.afterId,
+        page.limit + 1,
+      ],
+    );
+    final items = <Map<String, Object?>>[];
+    var last = <String, Object?>{};
+    for (final row in rows.take(page.limit)) {
+      final text = _summaryText(row, owner, gate.profile);
+      if (text == null) continue;
+      items.add(<String, Object?>{
+        'summaryId': row['id'],
+        'status': row['status'],
+        'kind': row['kind'],
+        'version': row['version'],
+        'sourceCount': row['source_count'],
+        'omittedTurns': row['omitted_turns'],
+        'eventStart': row['event_start'],
+        'eventEnd': row['event_end'],
+        'recordedAt': row['created_at'],
+        'preview': _preview(text),
+      });
+      last = <String, Object?>{'createdAt': row['created_at'], 'id': row['id']};
+    }
+    final hasMore = rows.length > page.limit && items.isNotEmpty;
     return Ok(<String, Object?>{
-      'available': false,
-      'reason': 'summaries_not_delivered',
-      'items': const <Object?>[],
-      'nextAfter': null,
+      'available': true,
+      'items': items,
+      'nextAfter': hasMore ? _summaryCursor(grant.generation, last) : null,
     });
   });
 
@@ -225,9 +271,54 @@ LIMIT ?''',
   }) => _database.transaction((tx) async {
     final gate = await _gate(tx, owner, aiId);
     if (gate.failure != null) return Err(gate.failure!);
+    final grant = await _summaryGrant(tx, owner, gate.profile);
+    if (grant.failure != null) return Err(grant.failure!);
+    final row = (await tx.query(
+      '''
+SELECT id,status,kind,version,template_version,source_set_hash,source_count,
+omitted_turns,event_start,event_end,encrypted_body,created_at,expired_at
+FROM conversation_summaries
+WHERE id=? AND owner_account_id=? AND ai_profile_id=? AND status='published'
+  AND NOT EXISTS (
+    SELECT 1 FROM conversation_summary_sources s
+    JOIN memory_source_messages ms ON ms.source_message_id = s.source_message_id
+    JOIN encrypted_memory em ON em.id = ms.memory_id AND em.tier = 't2'
+    WHERE s.summary_id = conversation_summaries.id)''',
+      [id, owner, gate.profile],
+    )).singleOrNull;
+    if (row == null) return err(FailureCode.notFound, 'Summary not found');
+    final text = _summaryText(row, owner, gate.profile);
+    if (text == null) return err(FailureCode.notFound, 'Summary not found');
+    final sources = await tx.query(
+      'SELECT source_message_id, source_sent_at FROM conversation_summary_sources'
+      ' WHERE summary_id=? ORDER BY position ASC',
+      [id],
+    );
+    final count = (await tx.query(
+      'SELECT COUNT(*) AS n FROM conversation_summary_sources WHERE summary_id=?',
+      [id],
+    )).single['n']! as int;
     return Ok(<String, Object?>{
-      'available': false,
-      'reason': 'summaries_not_delivered',
+      'available': true,
+      'summaryId': row['id'],
+      'status': row['status'],
+      'kind': row['kind'],
+      'version': row['version'],
+      'templateVersion': row['template_version'],
+      'sourceCount': count,
+      'omittedTurns': row['omitted_turns'],
+      'eventStart': row['event_start'],
+      'eventEnd': row['event_end'],
+      'recordedAt': row['created_at'],
+      'expiredAt': row['expired_at'],
+      'text': text,
+      'sources': <Map<String, Object?>>[
+        for (final source in sources)
+          <String, Object?>{
+            'messageId': source['source_message_id'],
+            'sentAt': source['source_sent_at'],
+          },
+      ],
     });
   });
 
@@ -255,6 +346,130 @@ LIMIT ?''',
       'reason': 'not_read_by_this_slice',
     };
   }
+
+  Future<Map<String, Object?>> _summaryHealthGate(
+    Tx tx,
+    String owner,
+    String profile,
+  ) async {
+    final installed = (await tx.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_summary_settings'",
+    )).isNotEmpty;
+    if (!installed) {
+      return <String, Object?>{
+        'id': 'summaries',
+        'state': 'not_connected',
+        'reason': 'table_missing',
+      };
+    }
+    final row = (await tx.query(
+      'SELECT enabled FROM owner_summary_settings'
+      ' WHERE owner_account_id=? AND ai_profile_id=?',
+      [owner, profile],
+    )).singleOrNull;
+    final enabled = row != null && row['enabled'] == 1;
+    return <String, Object?>{
+      'id': 'summaries',
+      'state': enabled ? 'granted' : 'denied',
+      'reason': enabled ? 'summary_enabled' : 'summary_disabled',
+    };
+  }
+
+  Future<_SummaryGrant> _summaryGrant(
+    Tx tx,
+    String owner,
+    String profile,
+  ) async {
+    final installed = (await tx.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_summary_settings'",
+    )).isNotEmpty;
+    if (!installed) {
+      return _SummaryGrant.failed(
+        const Failure(FailureCode.forbidden, 'Summaries not authorized'),
+      );
+    }
+    final row = (await tx.query(
+      'SELECT enabled FROM owner_summary_settings'
+      ' WHERE owner_account_id=? AND ai_profile_id=?',
+      [owner, profile],
+    )).singleOrNull;
+    if (row == null || row['enabled'] != 1) {
+      return _SummaryGrant.failed(
+        const Failure(FailureCode.forbidden, 'Summaries not authorized'),
+      );
+    }
+    final invalidation = (await tx.query(
+      'SELECT generation FROM conversation_summary_invalidation'
+      ' WHERE owner_account_id=? AND ai_profile_id=?',
+      [owner, profile],
+    )).singleOrNull;
+    return _SummaryGrant(
+      generation: invalidation?['generation'] as int? ?? 0,
+    );
+  }
+
+  String? _summaryText(Map<String, Object?> row, String owner, String profile) {
+    final body = row['encrypted_body'];
+    if (body is! String) return null;
+    final aad = jsonEncode([
+      'conversation-summary',
+      'v1',
+      owner,
+      profile,
+      row['id'],
+      row['kind'],
+      row['version'],
+      row['source_set_hash'],
+    ]);
+    final plain = _cipher.decrypt(body, aad: aad);
+    if (plain.isErr) return null;
+    final text = plain.value.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  _Page _summaryPage(String? after, int? limit, int generation) {
+    final bounded = limit ?? defaultLimit;
+    if (bounded < 1 || bounded > maxLimit) {
+      return _Page.failed(
+        const Failure(FailureCode.invalidArgument, 'Invalid memory library limit'),
+      );
+    }
+    if (after == null || after.isEmpty) {
+      return _Page(limit: bounded, afterCreatedAt: null, afterId: null);
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(base64Url.decode(after)));
+    } on FormatException {
+      return _Page.failed(
+        const Failure(FailureCode.invalidArgument, 'Invalid memory library cursor'),
+      );
+    }
+    if (decoded is! Map ||
+        decoded['g'] != generation ||
+        decoded['c'] is! String ||
+        decoded['i'] is! String) {
+      return _Page.failed(
+        const Failure(FailureCode.invalidArgument, 'Invalid memory library cursor'),
+      );
+    }
+    return _Page(
+      limit: bounded,
+      afterCreatedAt: decoded['c']! as String,
+      afterId: decoded['i']! as String,
+    );
+  }
+
+  String _summaryCursor(int generation, Map<String, Object?> last) =>
+      base64UrlEncode(
+        utf8.encode(
+          jsonEncode({
+            'g': generation,
+            'c': last['createdAt'],
+            'i': last['id'],
+          }),
+        ),
+      );
 
   String _scopeKey(String owner, String profile) => 'private:$profile:$owner';
 
@@ -490,5 +705,16 @@ final class _Page {
   final int limit;
   final String? afterCreatedAt;
   final String? afterId;
+  final Failure? failure;
+}
+
+final class _SummaryGrant {
+  const _SummaryGrant({required this.generation}) : failure = null;
+
+  const _SummaryGrant.failed(Failure failure)
+    : generation = 0,
+      failure = failure;
+
+  final int generation;
   final Failure? failure;
 }

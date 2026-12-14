@@ -161,18 +161,16 @@ void main() {
     expect((await f.call('GET', '$_base/memories/missing')).status, 404);
   });
 
-  test('summaries are reported as not connected, never as zero', () async {
+  test('summaries need the per-AI summary switch and never leak counts',
+      () async {
     await f.enableGrant();
     final list = await f.call('GET', '$_base/summaries');
-    expect(list.status, 200);
-    final json = list.json as Map;
-    expect(json['available'], isFalse);
-    expect(json['reason'], isA<String>());
-    expect(json['items'], isEmpty);
+    expect(list.status, 403);
+    expect(jsonEncode(list.json), isNot(contains('items')));
+    expect(jsonEncode(list.json), isNot(contains('nextAfter')));
 
     final item = await f.call('GET', '$_base/summaries/s-1');
-    expect(item.status, 200);
-    expect((item.json as Map)['available'], isFalse);
+    expect(item.status, 403);
   });
 
   test('the read path writes nothing and mounts GET only', () async {

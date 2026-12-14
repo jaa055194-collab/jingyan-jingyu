@@ -263,11 +263,11 @@ final class OwnerMemoryLibraryApi {
         await _get(_path(Routes.aiMemoryLibraryMemoryItem, aiId, itemId: id)),
       );
 
-  Future<MemoryLibrarySection> summaries(
+  Future<MemoryLibrarySummarySection> summaries(
     String aiId, {
     String? after,
     int? limit,
-  }) async => MemoryLibrarySection.fromJson(
+  }) async => MemoryLibrarySummarySection.fromJson(
     await _get(
       _path(
         Routes.aiMemoryLibrarySummaries,
@@ -276,6 +276,11 @@ final class OwnerMemoryLibraryApi {
       ),
     ),
   );
+
+  Future<MemoryLibrarySummaryDetail> summary(String aiId, String id) async =>
+      MemoryLibrarySummaryDetail.fromJson(
+        await _get(_path(Routes.aiMemoryLibrarySummaryItem, aiId, itemId: id)),
+      );
 
   static String? _query({String? after, int? limit}) {
     final parts = <String>[
@@ -309,4 +314,143 @@ final class OwnerMemoryLibraryApi {
 Map<String, Object?> _map(Object? value, String message) {
   if (value is! Map<String, Object?>) throw FormatException(message);
   return value;
+}
+
+/// One conversation summary row. The list never carries the body: only a
+/// bounded preview and non-content metadata.
+final class MemoryLibrarySummaryItem {
+  const MemoryLibrarySummaryItem({
+    required this.summaryId,
+    required this.status,
+    required this.kind,
+    required this.version,
+    required this.sourceCount,
+    required this.recordedAt,
+    required this.preview,
+  });
+
+  final String summaryId;
+  final String status;
+  final String kind;
+  final int version;
+  final int sourceCount;
+  final String recordedAt;
+  final String preview;
+
+  factory MemoryLibrarySummaryItem.fromJson(Object? value) {
+    final json = _map(value, '摘要条目响应无效');
+    if (json.containsKey('text')) {
+      throw const FormatException('摘要列表不得包含正文');
+    }
+    if (json['summaryId'] is! String ||
+        json['status'] is! String ||
+        json['kind'] is! String ||
+        json['version'] is! int ||
+        json['sourceCount'] is! int ||
+        json['recordedAt'] is! String ||
+        json['preview'] is! String) {
+      throw const FormatException('摘要条目响应无效');
+    }
+    return MemoryLibrarySummaryItem(
+      summaryId: json['summaryId']! as String,
+      status: json['status']! as String,
+      kind: json['kind']! as String,
+      version: json['version']! as int,
+      sourceCount: json['sourceCount']! as int,
+      recordedAt: json['recordedAt']! as String,
+      preview: json['preview']! as String,
+    );
+  }
+}
+
+final class MemoryLibrarySummarySection {
+  const MemoryLibrarySummarySection({
+    required this.available,
+    required this.reason,
+    required this.items,
+    required this.nextAfter,
+  });
+
+  final bool available;
+  final String? reason;
+  final List<MemoryLibrarySummaryItem> items;
+  final String? nextAfter;
+
+  factory MemoryLibrarySummarySection.fromJson(Object? value) {
+    final json = _map(value, '摘要分区响应无效');
+    final available = json['available'];
+    final reason = json['reason'];
+    final items = json['items'];
+    final nextAfter = json['nextAfter'];
+    if (available is! bool ||
+        (reason != null && reason is! String) ||
+        items is! List ||
+        (nextAfter != null && nextAfter is! String)) {
+      throw const FormatException('摘要分区响应无效');
+    }
+    return MemoryLibrarySummarySection(
+      available: available,
+      reason: reason as String?,
+      items: List<MemoryLibrarySummaryItem>.unmodifiable(
+        items.map(MemoryLibrarySummaryItem.fromJson),
+      ),
+      nextAfter: nextAfter as String?,
+    );
+  }
+}
+
+final class MemoryLibrarySummaryDetail {
+  const MemoryLibrarySummaryDetail({
+    required this.summaryId,
+    required this.status,
+    required this.kind,
+    required this.version,
+    required this.recordedAt,
+    required this.text,
+    required this.sourceCount,
+    required this.sources,
+  });
+
+  final String summaryId;
+  final String status;
+  final String kind;
+  final int version;
+  final String recordedAt;
+  final String text;
+  final int sourceCount;
+  final List<({String messageId, String sentAt})> sources;
+
+  factory MemoryLibrarySummaryDetail.fromJson(Object? value) {
+    final json = _map(value, '摘要详情响应无效');
+    final sources = json['sources'];
+    if (json['summaryId'] is! String ||
+        json['status'] is! String ||
+        json['kind'] is! String ||
+        json['version'] is! int ||
+        json['recordedAt'] is! String ||
+        json['text'] is! String ||
+        json['sourceCount'] is! int ||
+        sources is! List) {
+      throw const FormatException('摘要详情响应无效');
+    }
+    return MemoryLibrarySummaryDetail(
+      summaryId: json['summaryId']! as String,
+      status: json['status']! as String,
+      kind: json['kind']! as String,
+      version: json['version']! as int,
+      recordedAt: json['recordedAt']! as String,
+      text: json['text']! as String,
+      sourceCount: json['sourceCount']! as int,
+      sources: List<({String messageId, String sentAt})>.unmodifiable([
+        for (final source in sources)
+          if (source is Map &&
+              source['messageId'] is String &&
+              source['sentAt'] is String)
+            (
+              messageId: source['messageId']! as String,
+              sentAt: source['sentAt']! as String,
+            ),
+      ]),
+    );
+  }
 }

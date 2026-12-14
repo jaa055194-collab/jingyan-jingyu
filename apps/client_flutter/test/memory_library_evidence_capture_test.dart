@@ -56,8 +56,8 @@ class _EvidenceConnection extends HostConnection {
           {'id': 'recall', 'state': 'not_connected', 'reason': 'table_missing'},
           {
             'id': 'summaries',
-            'state': 'not_connected',
-            'reason': 'table_missing',
+            'state': 'granted',
+            'reason': 'summary_enabled',
           },
         ],
       };
@@ -84,10 +84,35 @@ class _EvidenceConnection extends HostConnection {
         'nextAfter': null,
       };
     }
+    if (path.contains('/summaries/')) {
+      return {
+        'available': true,
+        'summaryId': 's-1',
+        'status': 'published',
+        'kind': 'rolling',
+        'version': 1,
+        'recordedAt': '2026-01-01T00:00:00.000Z',
+        'text': 'owner: 记住我喜欢桂花\nai: 好，我记住了',
+        'sourceCount': 2,
+        'sources': [
+          {'messageId': 'msg-1', 'sentAt': '2026-01-01T00:00:00.000Z'},
+          {'messageId': 'msg-2', 'sentAt': '2026-01-01T00:01:00.000Z'},
+        ],
+      };
+    }
     return {
-      'available': false,
-      'reason': 'summaries_not_delivered',
-      'items': const <Object?>[],
+      'available': true,
+      'items': [
+        {
+          'summaryId': 's-1',
+          'status': 'published',
+          'kind': 'rolling',
+          'version': 1,
+          'sourceCount': 2,
+          'recordedAt': '2026-01-01T00:00:00.000Z',
+          'preview': 'owner: 记住我喜欢桂花',
+        },
+      ],
       'nextAfter': null,
     };
   }
@@ -208,6 +233,30 @@ void main() {
       find.byKey(const Key('memory-library-evidence')),
       matchesGoldenFile(
         '../evidence/memory-library/after/memory-library-unauthorized.png',
+      ),
+    );
+  }, skip: !capture);
+
+  testWidgets('memory library summary detail', (tester) async {
+    final connection = _EvidenceConnection(unauthorized: false);
+    addTearDown(connection.close);
+    await _pump(
+      tester,
+      MemoryLibrarySummaryDetailScreen(
+        api: OwnerMemoryLibraryApi(connection),
+        aiAccountId: 'ai-1',
+        summaryId: 's-1',
+      ),
+    );
+    expect(
+      find.byKey(const Key('memory-library-summary-detail')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byKey(const Key('memory-library-evidence')),
+      matchesGoldenFile(
+        '../evidence/memory-library/after/memory-library-summary-detail.png',
       ),
     );
   }, skip: !capture);

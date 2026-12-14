@@ -14,6 +14,8 @@ class _FakeConnection extends HostConnection {
   final List<({String method, String path})> calls = [];
   bool unauthorized = false;
   bool failReads = false;
+  bool summariesUnauthorized = false;
+  bool summariesNotConnected = false;
 
   @override
   Future<Map<String, Object?>> request(
@@ -51,7 +53,7 @@ class _FakeConnection extends HostConnection {
         'settingsRevision': 1,
         'gates': [
           {'id': 'memory_capture', 'state': 'granted', 'reason': 'enabled'},
-          {'id': 'summaries', 'state': 'not_connected', 'reason': 'table_missing'},
+          {'id': 'summaries', 'state': 'granted', 'reason': 'summary_enabled'},
         ],
       };
     }
@@ -85,10 +87,53 @@ class _FakeConnection extends HostConnection {
         'nextAfter': null,
       };
     }
+    if (path.contains('/summaries/')) {
+      if (summariesUnauthorized) {
+        throw const HostRequestException(
+          Failure(FailureCode.forbidden, 'Summaries not authorized'),
+        );
+      }
+      return {
+        'available': true,
+        'summaryId': 's-1',
+        'status': 'published',
+        'kind': 'rolling',
+        'version': 1,
+        'recordedAt': '2026-01-01T00:00:00.000Z',
+        'text': 'owner: 记住我喜欢桂花\nai: 好，我记住了',
+        'sourceCount': 2,
+        'sources': [
+          {'messageId': 'msg-1', 'sentAt': '2026-01-01T00:00:00.000Z'},
+          {'messageId': 'msg-2', 'sentAt': '2026-01-01T00:01:00.000Z'},
+        ],
+      };
+    }
+    if (summariesUnauthorized) {
+      throw const HostRequestException(
+        Failure(FailureCode.forbidden, 'Summaries not authorized'),
+      );
+    }
+    if (summariesNotConnected) {
+      return {
+        'available': false,
+        'reason': 'table_missing',
+        'items': const <Object?>[],
+        'nextAfter': null,
+      };
+    }
     return {
-      'available': false,
-      'reason': 'summaries_not_delivered',
-      'items': const <Object?>[],
+      'available': true,
+      'items': [
+        {
+          'summaryId': 's-1',
+          'status': 'published',
+          'kind': 'rolling',
+          'version': 1,
+          'sourceCount': 2,
+          'recordedAt': '2026-01-01T00:00:00.000Z',
+          'preview': 'owner: 记住我喜欢桂花',
+        },
+      ],
       'nextAfter': null,
     };
   }
@@ -124,7 +169,7 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('shows bytes-only context, gates, previews and not-connected layers',
+  testWidgets('shows bytes-only context, gates, memory and summary previews',
       (tester) async {
     final connection = _FakeConnection();
     addTearDown(connection.close);
@@ -134,12 +179,60 @@ void main() {
     expect(find.byKey(const Key('memory-library-health')), findsOneWidget);
     expect(find.byKey(const Key('memory-library-gate-summaries')), findsOneWidget);
     expect(find.byKey(const Key('memory-library-item-m-1')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-summary-s-1')), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory-library-summaries-not-connected')),
+      findsNothing,
+    );
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
+  });
+
+  testWidgets('an undelivered summary layer still reads as not connected',
+      (tester) async {
+    final connection = _FakeConnection()..summariesNotConnected = true;
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
     expect(
       find.byKey(const Key('memory-library-summaries-not-connected')),
       findsOneWidget,
     );
-    expect(find.textContaining('未接入'), findsWidgets);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('memory-library-summary-s-1')), findsNothing);
+  });
+
+  testWidgets('an unauthorized summary layer keeps the rest of the page',
+      (tester) async {
+    final connection = _FakeConnection()..summariesUnauthorized = true;
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    expect(find.byKey(const Key('memory-library-body')), findsOneWidget);
+    expect(find.byKey(const Key('memory-library-item-m-1')), findsOneWidget);
+    expect(
+      find.byKey(const Key('memory-library-summaries-unauthorized')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('memory-library-summary-s-1')), findsNothing);
+  });
+
+  testWidgets('a summary detail read shows body and source handles only',
+      (tester) async {
+    final connection = _FakeConnection();
+    addTearDown(connection.close);
+    await _pump(tester, connection);
+
+    await tester.tap(find.byKey(const Key('memory-library-summary-s-1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('memory-library-summary-detail')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('记住我喜欢桂花'), findsWidgets);
+    expect(
+      find.byKey(const Key('memory-library-summary-detail-sources')),
+      findsOneWidget,
+    );
     expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
   });
 
