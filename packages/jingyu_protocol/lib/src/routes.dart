@@ -323,6 +323,16 @@ abstract final class Routes {
   static const String aiOwnerNoReplyResume =
       '$prefix/ai-profiles/{aiId}/noreply/resume';
 
+  /// 梗库（默认关、每 AI 独立）：GET 列表/候选只读；PUT 启停为 CAS；
+  /// POST used 为显式记录一次主动发起，用于冷却与每日上限。
+  static const String aiOwnerMeme = '$prefix/ai-profiles/{aiId}/meme';
+  static const String aiOwnerMemeCandidates =
+      '$prefix/ai-profiles/{aiId}/meme/candidates';
+  static const String aiOwnerMemeItem =
+      '$prefix/ai-profiles/{aiId}/meme/{memeId}';
+  static const String aiOwnerMemeUsed =
+      '$prefix/ai-profiles/{aiId}/meme/{memeId}/used';
+
   // ---- M06 记忆与陪伴（阶段二）：关于我、日记、约定、提议收件箱 ----
 
   /// FR-51「关于我」档案：owner 读取/整体保存；AI 只能通过 proposals 提议。
