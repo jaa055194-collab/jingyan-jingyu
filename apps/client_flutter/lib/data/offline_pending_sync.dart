@@ -40,12 +40,26 @@ final class OfflineSyncReport {
 /// id, so a retry, a resend or a repeated sync can never create a duplicate.
 /// No authorization or visibility rule is re-implemented here.
 final class OfflinePendingSync {
-  const OfflinePendingSync({required this.push, required this.queue});
+  OfflinePendingSync({required this.push, required this.queue});
 
   final OfflinePush push;
   final OfflinePendingQueue queue;
 
-  Future<OfflineSyncReport> run() async {
+  /// One replay at a time, so overlapping callers can never push the same row
+  /// twice or race a dequeue against an enqueue.
+  Future<OfflineSyncReport>? _inFlight;
+
+  Future<OfflineSyncReport> run() {
+    final existing = _inFlight;
+    if (existing != null) return existing;
+    final next = _runOnce();
+    _inFlight = next;
+    return next.whenComplete(() {
+      if (identical(_inFlight, next)) _inFlight = null;
+    });
+  }
+
+  Future<OfflineSyncReport> _runOnce() async {
     if (!queue.available) {
       return const OfflineSyncReport(pushed: 0, dropped: 0, kept: 0);
     }

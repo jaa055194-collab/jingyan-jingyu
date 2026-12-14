@@ -86,9 +86,21 @@ final class OfflinePendingQueue {
   final VaultRecordStore? store;
   final String _scope;
 
+  /// Serialises every read-modify-write so a failed send, a manual retry and a
+  /// reconnect replay can never interleave and lose or duplicate a row.
+  Future<void> _tail = Future<void>.value();
+
+  Future<T> _locked<T>(Future<T> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.then<void>((_) {}, onError: (_) {});
+    return next;
+  }
+
   bool get available => store != null;
 
-  Future<List<OfflinePendingItem>> pending() async {
+  Future<List<OfflinePendingItem>> pending() => _locked(_readPending);
+
+  Future<List<OfflinePendingItem>> _readPending() async {
     final record = await store?.readRecord(_scope);
     final items = record?['items'];
     if (items is! Map) return const [];
@@ -104,60 +116,59 @@ final class OfflinePendingQueue {
     return List.unmodifiable(result);
   }
 
-  Future<DateTime?> lastSyncAt() async {
+  Future<DateTime?> lastSyncAt() => _locked(_readLastSync);
+
+  Future<DateTime?> _readLastSync() async {
     final record = await store?.readRecord(_scope);
     final value = record?['lastSyncAt'];
     if (value is! String) return null;
     return DateTime.tryParse(value);
   }
 
-  Future<bool> enqueue(OfflinePendingItem item) async {
+  Future<bool> enqueue(OfflinePendingItem item) => _locked(() async {
     final vault = store;
     if (vault == null) return false;
-    final items = await pending();
+    final items = await _readPending();
     if (items.any((existing) => existing.exchangeId == item.exchangeId)) {
       return false;
     }
     if (items.length >= maxItems) return false;
-    await vault.writeRecord(_scope, {
-      'items': {
-        for (final existing in items) existing.exchangeId: existing.toJson(),
-        item.exchangeId: item.toJson(),
-      },
-      'lastSyncAt': (await lastSyncAt())?.toIso8601String(),
-    });
+    await _write([
+      ...items,
+      item,
+    ], await _readLastSync());
     return true;
-  }
+  });
 
-  Future<void> replace(OfflinePendingItem item) async {
+  Future<void> replace(OfflinePendingItem item) => _locked(() async {
     if (store == null) return;
-    final items = await pending();
+    final items = await _readPending();
     await _write([
       for (final existing in items)
         if (existing.exchangeId != item.exchangeId) existing,
       item,
-    ], await lastSyncAt());
-  }
+    ], await _readLastSync());
+  });
 
-  Future<void> remove(String exchangeId) async {
+  Future<void> remove(String exchangeId) => _locked(() async {
     if (store == null) return;
-    final items = await pending();
+    final items = await _readPending();
     await _write([
       for (final existing in items)
         if (existing.exchangeId != exchangeId) existing,
-    ], await lastSyncAt());
-  }
+    ], await _readLastSync());
+  });
 
-  Future<void> clear() async {
+  Future<void> clear() => _locked(() async {
     final vault = store;
     if (vault == null) return;
     await vault.writeRecord(_scope, {'items': const {}, 'lastSyncAt': null});
-  }
+  });
 
-  Future<void> markSyncedAt(DateTime at) async {
+  Future<void> markSyncedAt(DateTime at) => _locked(() async {
     if (store == null) return;
-    await _write(await pending(), at);
-  }
+    await _write(await _readPending(), at);
+  });
 
   Future<void> _write(
     List<OfflinePendingItem> items,

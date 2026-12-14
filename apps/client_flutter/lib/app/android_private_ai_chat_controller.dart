@@ -12,6 +12,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../features/model_center/android_local_model_controller.dart';
 import '../data/offline_pending_queue.dart';
 import '../data/offline_pending_sync.dart';
+import '../features/chat/offline_queue_section.dart';
 import '../net/android_private_model_api.dart';
 import 'android_private_ai_chat_port.dart';
 
@@ -168,6 +169,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
   /// Optional encrypted local queue for messages the host could not take.
   /// Null keeps the existing behaviour: nothing is queued anywhere.
   final OfflinePendingQueue? _offlineQueue;
+
+  /// One replay at a time: reconnect, manual retry and a failed send must not
+  /// produce overlapping replays.
+  Future<OfflineSyncReport>? _offlineSyncInFlight;
 
   /// 会话模式提示解析器（由装配侧接入插件状态）。为空表示未接入任何模式
   /// 插件，工作/开发模式不可选。
@@ -357,14 +362,27 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
 
   Future<void> clearOfflineQueue() async => _offlineQueue?.clear();
 
+  /// Page-facing binding for the collapsible offline section, or null when no
+  /// encrypted vault is wired. The chat port itself stays unchanged.
+  OfflineQueueBinding? get offlineQueueBinding =>
+      _offlineQueue == null ? null : _ControllerOfflineBinding(this);
+
   /// Replays the local queue through the very same host push the ordinary sync
   /// uses, so idempotency, authorization and visibility stay on the host.
-  Future<OfflineSyncReport> retryOffline() async {
+  ///
+  /// Single-flight: a reconnect replay, a manual retry and a failed-send
+  /// enqueue may overlap, but only one replay runs at a time and every queue
+  /// mutation is serialised by the queue itself.
+  Future<OfflineSyncReport> retryOffline() {
     final queue = _offlineQueue;
     if (queue == null || !queue.available) {
-      return const OfflineSyncReport(pushed: 0, dropped: 0, kept: 0);
+      return Future<OfflineSyncReport>.value(
+        const OfflineSyncReport(pushed: 0, dropped: 0, kept: 0),
+      );
     }
-    return OfflinePendingSync(
+    final existing = _offlineSyncInFlight;
+    if (existing != null) return existing;
+    final run = OfflinePendingSync(
       push:
           (
             String profile, {
@@ -374,6 +392,10 @@ final class AndroidPrivateAiChatController extends AndroidPrivateAiChatPort {
           }) => _push(profile, exchangeId, user, assistant),
       queue: queue,
     ).run();
+    _offlineSyncInFlight = run;
+    return run.whenComplete(() {
+      if (identical(_offlineSyncInFlight, run)) _offlineSyncInFlight = null;
+    });
   }
 
   Future<int> _pushOrQueue(
@@ -1177,4 +1199,27 @@ class _PrivateAiRecord {
       contextTurns: contextTurns ?? 0,
     );
   }
+}
+
+/// Adapter that exposes the controller's queue to the page section without
+/// widening the chat port.
+final class _ControllerOfflineBinding implements OfflineQueueBinding {
+  _ControllerOfflineBinding(this._controller);
+
+  final AndroidPrivateAiChatController _controller;
+
+  @override
+  bool get available => _controller.offlineQueueAvailable;
+
+  @override
+  Future<int> pendingCount() => _controller.offlinePendingCount();
+
+  @override
+  Future<DateTime?> lastSyncAt() => _controller.offlineLastSyncAt();
+
+  @override
+  Future<void> retry() => _controller.retryOffline();
+
+  @override
+  Future<void> clear() => _controller.clearOfflineQueue();
 }

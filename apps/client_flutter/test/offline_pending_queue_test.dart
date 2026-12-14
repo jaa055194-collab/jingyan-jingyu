@@ -121,6 +121,50 @@ void main() {
     expect(report.isEmpty, isTrue);
   });
 
+  test('interleaved enqueue, remove and clear leave a consistent queue', () async {
+    final vault = _FakeVault();
+    final queue = OfflinePendingQueue(store: vault, owner: 'owner');
+    final ops = <Future<void>>[];
+    for (var i = 0; i < 20; i++) {
+      ops.add(queue.enqueue(_item('ex-$i')).then((_) {}));
+      if (i.isOdd) ops.add(queue.remove('ex-${i - 1}'));
+      if (i == 10) ops.add(queue.clear());
+    }
+    await Future.wait(ops);
+
+    final pending = await queue.pending();
+    final ids = pending.map((item) => item.exchangeId).toList();
+    expect(ids.toSet().length, ids.length, reason: 'no duplicate rows');
+    for (final item in pending) {
+      expect(item.exchangeId, startsWith('ex-'));
+    }
+    // After the clear at i=10, every row that was enqueued and not removed by
+    // the interleaved odd-index removals must still be there.
+    for (final id in ['ex-11', 'ex-13', 'ex-15', 'ex-17', 'ex-19']) {
+      expect(ids, contains(id), reason: 'no lost rows after the clear');
+    }
+    expect(ids, isNot(contains('ex-12')));
+  });
+
+  test('overlapping replays never push the same id twice', () async {
+    final vault = _FakeVault();
+    final queue = OfflinePendingQueue(store: vault, owner: 'owner');
+    final push = _FakePush();
+    for (var i = 0; i < 5; i++) {
+      await queue.enqueue(_item('ex-$i'));
+    }
+    final sync = OfflinePendingSync(push: push.call, queue: queue);
+
+    await Future.wait([
+      sync.run(),
+      sync.run(),
+      queue.enqueue(_item('ex-late')),
+    ]);
+
+    final ids = push.pushed;
+    expect(ids.toSet().length, ids.length, reason: 'no duplicate pushes');
+  });
+
   test('clear empties the queue and dequeue removes one item', () async {
     final vault = _FakeVault();
     final queue = OfflinePendingQueue(store: vault, owner: 'owner');
