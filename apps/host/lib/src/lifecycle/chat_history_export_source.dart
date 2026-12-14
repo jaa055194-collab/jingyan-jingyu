@@ -3,6 +3,7 @@ import 'dart:math' show min;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../storage/message_seq_deletions.dart';
 import '../messages/message_store.dart' show SyncPage;
 import 'export.dart';
 
@@ -29,6 +30,7 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
       int limit,
     })
     readPage,
+    MessageDeletionLog? deletions,
     int pageSize = 200,
     int maxConversations = 10000,
     int maxMessages = 100000,
@@ -38,6 +40,7 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
        _readVisibilitySnapshot = readVisibilitySnapshot,
        _headSeq = headSeq,
        _readPage = readPage,
+       _deletions = deletions,
        _pageSize = RangeError.checkValueInInterval(
          pageSize,
          1,
@@ -63,6 +66,7 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
     int limit,
   })
   _readPage;
+  final MessageDeletionLog? _deletions;
   final int _pageSize;
   final int _maxConversations;
   final int _maxMessages;
@@ -174,14 +178,23 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
         limit: limit,
       );
       final page = result.valueOrNull;
-      if (page == null ||
-          page.messages.isEmpty ||
-          page.messages.length > limit) {
+      if (page == null || page.messages.length > limit) {
         throw StateError('Unreadable or invalid message page');
       }
+      if (page.messages.isEmpty) {
+        // 只剩被删除的序号：账号离开保留群后的合法空洞（P1-01）。
+        await _requireExplainedGap(id, after + 1, head);
+        after = head;
+        break;
+      }
+      final pageStart = after;
       for (final message in page.messages) {
-        if (message.conversationId != id || message.seq != after + 1) {
+        if (message.conversationId != id || message.seq <= after) {
           throw StateError('Unexpected message conversation or sequence');
+        }
+        if (message.seq != after + 1) {
+          // 差集与导出共用同一条缺口判定：只有删除记录能解释缺号。
+          await _requireExplainedGap(id, after + 1, message.seq - 1);
         }
         final exported = ExportMessage(
           messageId: message.messageId,
@@ -196,11 +209,34 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
         messages.add(exported);
         after = message.seq;
       }
-      if (!page.hasMore && after < head) {
-        throw StateError('Message page ended before the snapshot head');
+      if (!page.hasMore) {
+        // 快照头之前只剩删除记录时也是完整导出，而不是坏页。
+        if (after < head) {
+          await _requireExplainedGap(id, after + 1, head);
+          after = head;
+        }
+        break;
+      }
+      if (after == pageStart) {
+        throw StateError('Unreadable or invalid message page');
       }
     }
     return messages;
+  }
+
+  /// 要求 `(fromSeq, toSeq]` 内的每个序号都有删除记录；否则按坏页失败。
+  Future<void> _requireExplainedGap(String id, int fromSeq, int toSeq) async {
+    if (toSeq < fromSeq) return;
+    final unexplained = await unexplainedSeqGaps(
+      conversationId: id,
+      fromSeq: fromSeq,
+      toSeq: toSeq,
+      presentSeqs: const <int>{},
+      deletions: _deletions,
+    );
+    if (!unexplained.isEmpty) {
+      throw StateError('Unexpected message conversation or sequence');
+    }
   }
 }
 

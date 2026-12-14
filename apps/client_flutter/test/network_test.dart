@@ -403,12 +403,17 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (messages, {int? nextAfterSeq}) async {
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
           applied.add([for (final message in messages) message.seq]);
           appliedText.add([
             for (final message in messages) message.body['text'],
           ]);
           scanned.add(nextAfterSeq);
+          expect(deletedSeqs, isEmpty);
         },
       );
       expect(applied, [
@@ -423,6 +428,202 @@ void main() {
       expect(scanned, [3, null]);
     },
   );
+
+  test(
+    'sync applies recorded deletions and revisions with one page callback',
+    () async {
+      final requested = <Uri>[];
+      server.listen((request) async {
+        requested.add(request.uri);
+        await request.drain<void>();
+        request.response.write(
+          jsonEncode({
+            'messages': [_syncMessage(1, 'one'), _syncMessage(3, 'three')],
+            'hasMore': false,
+            'deletedSeqs': [2, 4],
+            'revisions': [
+              {..._syncMessage(3, 'three'), 'revision': 7},
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final events = <String>[];
+      final revisions = <MessageEventFrame>[];
+      await connection.sync(
+        SyncRequestFrame(
+          id: 'sync-deleted',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          events.add(
+            'page:${messages.map((m) => m.seq).join(',')}'
+            '+deleted:${deletedSeqs.join(',')}',
+          );
+        },
+        applyRevisions: (rows) async {
+          events.add('revisions:${rows.map((r) => r.revision).join(',')}');
+          revisions.addAll(rows);
+        },
+        revisionAfter: 5,
+      );
+      expect(events, ['page:1,3+deleted:2,4', 'revisions:7']);
+      expect(revisions.single.revision, 7);
+      expect(revisions.single.seq, 3);
+      expect(requested.single.queryParameters['afterRevision'], '5');
+      expect(requested.single.queryParameters['afterSeq'], '0');
+    },
+  );
+
+  test(
+    'filtered flash gaps and recorded deletions reach the page together',
+    () async {
+      server.listen((request) async {
+        await request.drain<void>();
+        request.response.write(
+          jsonEncode({
+            'messages': [_syncMessage(1, 'one'), _syncMessage(4, 'four')],
+            'hasMore': false,
+            // 2 是已焚毁的闪照（隐藏），3 是账号离开后的删除。
+            'nextAfterSeq': 4,
+            'deletedSeqs': [3],
+          }),
+        );
+        await request.response.close();
+      });
+      var pages = 0;
+      await connection.sync(
+        SyncRequestFrame(
+          id: 'sync-mixed-gap',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
+          pages++;
+          expect(messages.map((m) => m.seq), [1, 4]);
+          expect(nextAfterSeq, 4);
+          expect(deletedSeqs, [3]);
+        },
+      );
+      expect(pages, 1);
+    },
+  );
+
+  test('an unexplained sequence gap still fails loudly', () async {
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(
+        jsonEncode({
+          'messages': [_syncMessage(1, 'one'), _syncMessage(3, 'three')],
+          'hasMore': false,
+        }),
+      );
+      await request.response.close();
+    });
+    await expectLater(
+      connection.sync(
+        SyncRequestFrame(
+          id: 'sync-gap',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {},
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('a recorded deletion beyond the scanned bound is rejected', () async {
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(
+        jsonEncode({
+          'messages': [_syncMessage(1, 'one')],
+          'hasMore': false,
+          'nextAfterSeq': 2,
+          'deletedSeqs': [5],
+        }),
+      );
+      await request.response.close();
+    });
+    await expectLater(
+      connection.sync(
+        SyncRequestFrame(
+          id: 'sync-deletion-bound',
+          at: DateTime.utc(2026, 12, 1),
+          conversationId: 'conversation-a',
+          afterSeq: 0,
+        ),
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {},
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('revision rows must be positive and ordered', () async {
+    final bodies = [
+      jsonEncode({
+        'messages': <Object>[],
+        'hasMore': false,
+        'revisions': [
+          {..._syncMessage(1, 'one'), 'revision': 2},
+          {..._syncMessage(2, 'two'), 'revision': 1},
+        ],
+      }),
+      jsonEncode({
+        'messages': <Object>[],
+        'hasMore': false,
+        'revisions': [
+          {..._syncMessage(1, 'one'), 'revision': 0},
+        ],
+      }),
+    ];
+    var next = 0;
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.write(bodies[next++]);
+      await request.response.close();
+    });
+    for (var i = 0; i < bodies.length; i++) {
+      await expectLater(
+        connection.sync(
+          SyncRequestFrame(
+            id: 'sync-revision-order',
+            at: DateTime.utc(2026, 12, 1),
+            conversationId: 'conversation-a',
+            afterSeq: 3,
+          ),
+          (
+            messages, {
+            int? nextAfterSeq,
+            List<int> deletedSeqs = const <int>[],
+          }) async {},
+          applyRevisions: (_) async {},
+        ),
+        throwsFormatException,
+      );
+    }
+  });
 }
 
 Map<String, Object?> _syncMessage(int seq, String text) => {

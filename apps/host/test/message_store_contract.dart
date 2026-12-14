@@ -228,5 +228,67 @@ void messageStoreContract(String label, MessageStore Function() create) {
         isEmpty,
       );
     });
+
+    test('编辑/撤回按会话修订号可重放，且 seq 不变（两实现一致）', () async {
+      final sent = await send('c1', 'u1', 'rev-1', 'v1');
+      final id = sent.message.messageId;
+      final seq = sent.message.seq;
+      expect(await store.revision('c1'), 0);
+      expect(
+        (await store.changesSince(
+          conversationId: 'c1',
+          afterRevision: 0,
+        )).value.messages,
+        isEmpty,
+      );
+
+      final edited = (await store.edit(
+        conversationId: 'c1',
+        messageId: id,
+        senderId: 'u1',
+        body: {'text': 'v2'},
+      )).value;
+      expect(edited.message.revision, 1);
+      expect(await store.revision('c1'), 1);
+      final replay = (await store.changesSince(
+        conversationId: 'c1',
+        afterRevision: 0,
+      )).value;
+      expect(replay.messages.single.messageId, id);
+      expect(replay.messages.single.seq, seq);
+      expect(replay.messages.single.revision, 1);
+      expect(replay.messages.single.body['text'], 'v2');
+
+      final recalled = (await store.recall(
+        conversationId: 'c1',
+        messageId: id,
+        senderId: 'u1',
+      )).value;
+      expect(recalled.revision, 2);
+      expect(recalled.message.seq, seq);
+      expect(recalled.message.body, {'recalled': true});
+      expect(await store.revision('c1'), 2);
+      final recallReplay = (await store.changesSince(
+        conversationId: 'c1',
+        afterRevision: 1,
+      )).value;
+      expect(recallReplay.messages.single.body, {'recalled': true});
+      expect(
+        (await store.changesSince(
+          conversationId: 'c1',
+          afterRevision: 2,
+        )).value.messages,
+        isEmpty,
+      );
+      // 会话之间互不影响；非法参数失败。
+      expect(await store.revision('c2'), 0);
+      expect(
+        (await store.changesSince(
+          conversationId: 'c1',
+          afterRevision: -1,
+        )).isErr,
+        isTrue,
+      );
+    });
   });
 }

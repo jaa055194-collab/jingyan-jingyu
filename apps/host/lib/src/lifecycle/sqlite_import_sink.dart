@@ -46,6 +46,13 @@ class SqliteImportSink implements ImportSink {
   Completer<bool>? _release;
   Future<void>? _transaction;
 
+  /// 开启导入事务。
+  ///
+  /// 事务可能在**进入回调之前**就失败（数据库已关闭时 `transaction` 直接返回
+  /// `Future.error`，或 `BEGIN IMMEDIATE` 抛错）。旧实现只在回调内完成
+  /// [entered]，于是 `begin()` 永久挂起、`_transaction` 也不复位，后续导入持续
+  /// 得到"落点不可用"。这里把启动错误交给 `entered.completeError`，并且只在
+  /// 本次事务仍是当前事务时复位状态（提交/回滚/并发拒绝共用同一生命周期）。
   @override
   Future<void> begin() async {
     if (_transaction != null) {
@@ -54,15 +61,29 @@ class SqliteImportSink implements ImportSink {
     final entered = Completer<void>();
     final release = Completer<bool>();
     _release = release;
-    final future = _database.transaction((tx) async {
+    late final Future<void> future;
+    future = _database.transaction((tx) async {
       _tx = tx;
       if (!entered.isCompleted) entered.complete();
       final commit = await release.future;
       if (!commit) throw const _Rollback();
     });
     _transaction = future;
-    // 事务错误可能在 commit/rollback 之前完成；先挂上 handler 避免未处理错误。
-    unawaited(future.then((_) {}, onError: (Object _, StackTrace _) {}));
+    // 必须先挂 error handler：既避免未处理错误，也保证启动失败时 begin() 有界
+    // 失败而不是等待一个永远不会完成的 entered。
+    unawaited(
+      future.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          if (identical(_transaction, future)) {
+            _transaction = null;
+            _release = null;
+            _tx = null;
+          }
+          if (!entered.isCompleted) entered.completeError(error, stack);
+        },
+      ),
+    );
     await entered.future;
   }
 
@@ -91,7 +112,7 @@ class SqliteImportSink implements ImportSink {
     _release = null;
     _tx = null;
     if (future == null || release == null) return;
-    release.complete(false);
+    if (!release.isCompleted) release.complete(false);
     try {
       await future;
     } catch (_) {
@@ -169,7 +190,7 @@ class SqliteImportSink implements ImportSink {
   }
 
   @override
-  Future<void> putConversation(
+  Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
     List<ExportMessage> messages,
@@ -180,6 +201,18 @@ class SqliteImportSink implements ImportSink {
       for (final message in messages) message.messageId,
     ]);
     final now = clock.now().toUtc();
+    // P1-02：导出可以是可见后缀（首序号不是 1）或含合法删除空洞。导入副本按
+    // 实际保留行**连续重编号**（保持原顺序），owner 的 first_visible_seq=1 与
+    // 连续 seq 因此总是自洽：客户端从 1 读取不会遇到格式错误，也不会把"已删除"
+    // 与"存储损坏"混在一起。消息 id 不变，正文不重写。
+    final retained =
+        <ExportMessage>[
+          for (final message in messages)
+            if (!tombstoned.contains(message.messageId)) message,
+        ]..sort((a, b) {
+          final bySeq = a.seq.compareTo(b.seq);
+          return bySeq != 0 ? bySeq : a.messageId.compareTo(b.messageId);
+        });
     // 导出包 v1 只携带 conversationId + 消息，**没有**会话类型/名称/参与者
     // （`ExportConversation` 仅这两项）。因此无法忠实区分私聊与群聊：
     // * 不把它误写成可被未来成员读取的 'all' 群：导入历史只对 owner 可见；
@@ -198,11 +231,11 @@ class SqliteImportSink implements ImportSink {
          VALUES (?, ?, ?, 1)''',
       [conversationId, ownerAccountId, now.millisecondsSinceEpoch],
     );
-    var maxSeq = 0;
-    for (final message in messages) {
+    var seq = 0;
+    var written = 0;
+    for (final message in retained) {
       _validateId(message.messageId);
       _validateId(message.senderId);
-      if (tombstoned.contains(message.messageId)) continue;
       if (message.seq <= 0) {
         throw const ImportRejected('seq');
       }
@@ -218,7 +251,8 @@ class SqliteImportSink implements ImportSink {
         encoded,
         aad: 'messages:body:${message.messageId}',
       );
-      final clientMsgId = 'imported-${message.seq}';
+      seq += 1;
+      final clientMsgId = 'imported-$seq';
       if (clientMsgId.length > 64) throw const ImportRejected('seq');
       await tx.execute(
         '''INSERT INTO messages
@@ -228,7 +262,7 @@ class SqliteImportSink implements ImportSink {
         [
           message.messageId,
           conversationId,
-          message.seq,
+          seq,
           message.senderId,
           clientMsgId,
           kind.wire,
@@ -236,12 +270,16 @@ class SqliteImportSink implements ImportSink {
           message.sentAt.toUtc().toIso8601String(),
         ],
       );
-      if (message.seq > maxSeq) maxSeq = message.seq;
+      written++;
     }
     await tx.execute(
       '''INSERT INTO message_heads(conversation_id, seq) VALUES (?, ?)
          ON CONFLICT(conversation_id) DO UPDATE SET seq = excluded.seq''',
-      [conversationId, maxSeq],
+      [conversationId, seq],
+    );
+    return ImportConversationResult(
+      written: written,
+      skipped: messages.length - written,
     );
   }
 

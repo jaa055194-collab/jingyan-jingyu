@@ -2447,6 +2447,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             )
           : await api.editMessage(source: source, text: edit.text);
       if (!currentSession()) return const MessageWriteCancelled();
+      final editAccepted = result is EditAccepted ? result : null;
       final body = switch (result) {
         EditAccepted(:final body) => body,
         MessageWriteAccepted() => const <String, Object?>{'recalled': true},
@@ -2470,9 +2471,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
               kind: source.kind,
               body: body,
               sentAt: source.sentAt,
+              revision: editAccepted?.revision ?? 0,
             ),
           ],
           markEdited: edit == null ? null : messageId,
+          // 本机回执只证明自己这一行；修订游标必须由差集页整体推进，否则会
+          // 跳过另一台设备在同一区间产生的、尚未合并的更高修订号。
           checkActive: () {
             if (!currentSession()) throw const _SyncInterrupted();
           },
@@ -4085,11 +4089,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await transport.sync(
         frame,
-        (messages, {int? nextAfterSeq}) async {
+        (
+          messages, {
+          int? nextAfterSeq,
+          List<int> deletedSeqs = const <int>[],
+        }) async {
           final applied = await sessionShell.applySyncPage(
             frame.conversationId,
             messages,
             nextAfterSeq: nextAfterSeq,
+            // P1-01：账号离开后保留群留下真实删除空洞：按宿主删除记录在
+            // 同一检查点内越过，不能先单独推进游标再落消息行。
+            deletedSeqs: deletedSeqs,
             checkActive: checkActive,
           );
           for (final message in applied) {
@@ -4107,6 +4118,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             checkActive: checkActive,
           );
         },
+        // P1-03：编辑/撤回保留 seq，按会话修订号增量合并到已同步的设备。
+        applyRevisions: (rows) => sessionShell.applyMessageRevisions(
+          frame.conversationId,
+          rows,
+          revision: rows.fold<int>(
+            0,
+            (highest, row) => row.revision > highest ? row.revision : highest,
+          ),
+          checkActive: checkActive,
+        ),
+        revisionAfter: sessionShell.revisionFor(frame.conversationId),
         checkActive: checkActive,
       );
       checkActive();
@@ -5992,6 +6014,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         _onStreamClosed(transport, epoch, generation);
       case 'message.event':
         unawaited(_applyStreamMessage(transport, generation, payload));
+      case 'message.revision':
+        unawaited(_applyStreamRevision(transport, generation, payload));
       case 'ai.reply.delta':
         _applyAiReplyDelta(payload);
       case 'world.snapshot':
@@ -6083,6 +6107,53 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _clearAiDraftsForRow(message);
     notifyListeners();
     unawaited(_maybeNotifyMessage(message));
+  }
+
+  /// Merges one pushed edit/recall row (P1-03).
+  ///
+  /// Revisions keep the original `seq`, so they never advance the read cursor and
+  /// are merged by message identity + revision instead. A recall is terminal:
+  /// a stale or out-of-order older event can never make the removed text
+  /// reappear. The revision cursor is not advanced here: the next sync reads the
+  /// same revision again and is idempotent, so a dropped event cannot leave a
+  /// permanent hole.
+  Future<void> _applyStreamRevision(
+    HostConnection transport,
+    int generation,
+    Map<String, Object?> payload,
+  ) async {
+    final conversationId = payload['conversationId'];
+    if (conversationId is! String || conversationId.isEmpty) return;
+    if (!_current(generation) || !identical(connection, transport)) return;
+    if (conversationId != _selected &&
+        !_conversations.any(
+          (conversation) => conversation.id == conversationId,
+        )) {
+      return;
+    }
+    final MessageEventFrame row;
+    try {
+      row = transport.decodeMessage(payload);
+    } on FormatException {
+      return;
+    }
+    if (row.revision < 1) return;
+    final sessionShell = shell;
+    try {
+      await sessionShell.applyMessageRevisions(
+        conversationId,
+        [row],
+        checkActive: () {
+          if (!_canSync(generation, _historySyncEpoch)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+    } catch (_) {
+      return;
+    }
+    if (!_current(generation)) return;
+    notifyListeners();
   }
 
   // ---- S1 Android message notifications ------------------------------------

@@ -452,7 +452,7 @@ INSERT INTO attachments(
     expect(detail.value['summary'], summaryText);
     expect(detail.value['audioRef'], 'voice-ok');
     expect(await db.integrityCheck(), 'ok');
-    expect(await db.schemaVersion(), 813);
+    expect(await db.schemaVersion(), 1308);
   });
 
   test('deleted attachment downgrades playable but keeps audioRef', () async {

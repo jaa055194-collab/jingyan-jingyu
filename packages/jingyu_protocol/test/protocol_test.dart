@@ -421,6 +421,101 @@ void main() {
     });
   });
 
+  group('message.revision（仅追加）', () {
+    MessageRevisionFrame revisionFrame() => MessageRevisionFrame(
+      id: 'c1-m2',
+      at: at,
+      conversationId: 'c1',
+      seq: 2,
+      messageId: 'c1-m2',
+      senderId: 'u1',
+      kind: MessageKind.text,
+      body: const {'text': '改好的内容'},
+      sentAt: DateTime.utc(2026, 1, 1),
+      revision: 3,
+    );
+
+    test('修订帧往返一致', () {
+      final frame = revisionFrame();
+      final envelope = frame.toEnvelope();
+      expect(envelope['v'], protocolVersion);
+      expect(envelope['type'], 'message.revision');
+      final back = decodeFrame(encodeFrame(frame)).unwrap();
+      expect(back, isA<MessageRevisionFrame>());
+      final revision = back as MessageRevisionFrame;
+      expect(revision.type, FrameType.messageRevision);
+      expect(revision.conversationId, 'c1');
+      expect(revision.seq, 2);
+      expect(revision.revision, 3);
+      expect(revision.body, {'text': '改好的内容'});
+    });
+
+    test('消息事件的 revision 可选：旧载荷解析为 0，新载荷保留', () {
+      Map<String, Object?> payload({int? revision}) => {
+        'conversationId': 'c1',
+        'seq': 1,
+        'messageId': 'm1',
+        'senderId': 'u1',
+        'kind': 'text',
+        'body': {'text': '正文'},
+        'sentAt': at.toUtc().toIso8601String(),
+        'revision': ?revision,
+      };
+      Map<String, Object?> envelope(Map<String, Object?> payload) => {
+        'v': protocolVersion,
+        'type': 'message.event',
+        'id': 'm1',
+        'at': at.toUtc().toIso8601String(),
+        'payload': payload,
+      };
+      final legacy = decodeFrameMap(envelope(payload())).unwrap();
+      expect((legacy as MessageEventFrame).revision, 0);
+      final revised = decodeFrameMap(envelope(payload(revision: 4))).unwrap();
+      expect((revised as MessageEventFrame).revision, 4);
+      expect(revised.toEnvelope()['payload'], containsPair('revision', 4));
+      expect(legacy.toEnvelope()['payload'], isNot(contains('revision')));
+    });
+
+    test('修订帧必须带正修订号', () {
+      for (final payloadRevision in [null, 0, -1, 'x']) {
+        final decoded = decodeFrameMap({
+          'v': protocolVersion,
+          'type': 'message.revision',
+          'id': 'm1',
+          'at': at.toUtc().toIso8601String(),
+          'payload': {
+            'conversationId': 'c1',
+            'seq': 1,
+            'messageId': 'm1',
+            'senderId': 'u1',
+            'kind': 'text',
+            'body': {'text': '正文'},
+            'sentAt': at.toUtc().toIso8601String(),
+            'revision': ?payloadRevision,
+          },
+        });
+        expect(
+          decoded.failureOrNull?.code,
+          FailureCode.invalidArgument,
+          reason: 'revision=$payloadRevision',
+        );
+      }
+    });
+
+    test('未知帧类型仍按"未知"拒绝（旧客户端忽略路径不变）', () {
+      final decoded = decodeFrameMap({
+        'v': protocolVersion,
+        'type': 'message.revision.v2',
+        'id': 'x',
+        'at': at.toUtc().toIso8601String(),
+        'payload': const <String, Object?>{},
+      });
+      expect(decoded.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(FrameType.tryParse('message.revision'), FrameType.messageRevision);
+      expect(protocolVersion, 1);
+    });
+  });
+
   group('错误码', () {
     test('失败分类映射到线上错误码', () {
       expect(ErrorCode.fromFailure(FailureCode.forbidden).wire, 'forbidden');

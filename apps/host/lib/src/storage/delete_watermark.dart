@@ -218,7 +218,8 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
 }) async {
   final tables = await live.query(
     "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
-    "('owner_delete_watermarks','owner_delete_tombstones')",
+    "('owner_delete_watermarks','owner_delete_tombstones',"
+    "'message_seq_deletions')",
   );
   final names = {for (final row in tables) row['name']! as String};
   if (!names.contains('owner_delete_watermarks')) {
@@ -234,6 +235,14 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
   final tombstoneRows = names.contains('owner_delete_tombstones')
       ? await live.query(
           'SELECT owner_id, kind, item_id, scope_key FROM owner_delete_tombstones',
+        )
+      : const <Map<String, Object?>>[];
+  // P1-01：删除标记与删除本身在同一事务写入。恢复更早的快照时，按 id 删除
+  // 的消息必须同时恢复"这些序号是合法删除"的证据，否则会话会重新出现无法
+  // 解释的缺口（差集与导出都会判损坏）。
+  final seqDeletionRows = names.contains('message_seq_deletions')
+      ? await live.query(
+          'SELECT conversation_id, seq, deleted_at FROM message_seq_deletions',
         )
       : const <Map<String, Object?>>[];
   final now = const SystemClock().now().toUtc().millisecondsSinceEpoch;
@@ -272,6 +281,16 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
                (owner_id, kind, item_id, scope_key, deleted_at)
              VALUES (?, ?, ?, ?, ?)''',
           [row['owner_id'], row['kind'], row['item_id'], row['scope_key'], now],
+        );
+      }
+    }
+    if (existing.contains('message_seq_deletions')) {
+      for (final row in seqDeletionRows) {
+        await tx.execute(
+          '''INSERT OR IGNORE INTO message_seq_deletions
+               (conversation_id, seq, deleted_at)
+             VALUES (?, ?, ?)''',
+          [row['conversation_id'], row['seq'], row['deleted_at'] ?? now],
         );
       }
     }

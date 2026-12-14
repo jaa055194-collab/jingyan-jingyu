@@ -475,6 +475,13 @@ Future<Host> buildHost({
   if (registry.services.maybeGet<MessageEventPublisher>() == null) {
     registry.services.provide<MessageEventPublisher>(streams, owner: 'stream');
   }
+  // 编辑/撤回的修订事件复用同一条事件流；未装配时差集同步仍会补齐。
+  if (registry.services.maybeGet<MessageRevisionPublisher>() == null) {
+    registry.services.provide<MessageRevisionPublisher>(
+      streams,
+      owner: 'stream',
+    );
+  }
   // The observer/composition slot starts forwarding previews and canonical AI
   // rows only once the hub above exists.
   publisherSlot.delegate = streams;

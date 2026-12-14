@@ -441,16 +441,28 @@ class HostConnection {
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
   ///
   /// Each validated page is handed over exactly once — including a page with
-  /// no visible row — so the receiver can merge its rows and commit the page's
-  /// scanned cursor in one checkpoint instead of advancing the cursor per row.
+  /// no visible row — so the receiver can merge its rows, its recorded deletions
+  /// and the page's scanned cursor in one checkpoint. [deletedSeqs] are sequence
+  /// numbers the host proved deleted (a departed account leaves real holes in a
+  /// retained group); they advance the cursor without a row to merge.
+  /// [applyRevisions] merges edit/recall rows for messages the cache already
+  /// holds (P1-03); [revisionAfter] is this conversation's revision cursor,
+  /// which lets a host send only revisions newer than what was already merged.
   Future<void> sync(
     SyncRequestFrame frame,
-    Future<void> Function(List<MessageEventFrame> messages, {int? nextAfterSeq})
+    Future<void> Function(
+      List<MessageEventFrame> messages, {
+      int? nextAfterSeq,
+      List<int> deletedSeqs,
+    })
     applyPage, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
+    Future<void> Function(List<MessageEventFrame> rows)? applyRevisions,
+    int revisionAfter = 0,
     void Function()? checkActive,
   }) async {
     var after = frame.afterSeq;
+    var revisionCursor = revisionAfter;
     while (true) {
       checkActive?.call();
       final page = await request(
@@ -459,7 +471,7 @@ class HostConnection {
           '{conversationId}',
           Uri.encodeComponent(frame.conversationId),
         ),
-        query: {'afterSeq': '$after'},
+        query: {'afterSeq': '$after', 'afterRevision': '$revisionCursor'},
       );
       checkActive?.call();
       final floor = page['firstVisibleSeq'];
@@ -484,12 +496,46 @@ class HostConnection {
       if (scannedCursor is int && scannedCursor < next) {
         throw const FormatException('差集响应无效');
       }
+      // Recorded deletions fill real sequence holes: strictly ascending, after
+      // the current position and never past the scanned upper bound.
+      final deleted = <int>[];
+      if (page.containsKey('deletedSeqs')) {
+        final rawDeleted = page['deletedSeqs'];
+        if (rawDeleted is! List) {
+          throw const FormatException('差集响应无效');
+        }
+        for (final value in rawDeleted) {
+          if (value is! int || value < 1) {
+            throw const FormatException('差集响应无效');
+          }
+          deleted.add(value);
+        }
+        deleted.sort();
+        for (var i = 0; i < deleted.length; i++) {
+          if (deleted[i] <= next ||
+              (i > 0 && deleted[i] == deleted[i - 1]) ||
+              (scannedCursor is int && deleted[i] > scannedCursor)) {
+            throw const FormatException('差集响应无效');
+          }
+        }
+      }
       final messages = <MessageEventFrame>[];
+      var deletedIndex = 0;
       for (final row in rows) {
         if (row is! Map<String, Object?>) {
           throw const FormatException('消息响应无效');
         }
         final message = decodeMessage(row);
+        // 已证明删除的序号也要算进连续判定：缺号只能由删除记录解释。
+        while (deletedIndex < deleted.length &&
+            deleted[deletedIndex] < message.seq) {
+          final deletedSeq = deleted[deletedIndex];
+          if (scannedCursor == null && deletedSeq != next + 1) {
+            throw const FormatException('差集会话或序号不匹配');
+          }
+          next = deletedSeq;
+          deletedIndex++;
+        }
         if (message.conversationId != frame.conversationId ||
             message.seq <= next ||
             (scannedCursor == null && message.seq != next + 1) ||
@@ -506,13 +552,55 @@ class HostConnection {
         messages.add(message);
         next = message.seq;
       }
+      while (deletedIndex < deleted.length) {
+        final deletedSeq = deleted[deletedIndex++];
+        if (scannedCursor == null && deletedSeq != next + 1) {
+          throw const FormatException('差集会话或序号不匹配');
+        }
+        next = deletedSeq;
+      }
+
+      // Revisions are merged only after the page rows exist in the cache.
+      final revisions = <MessageEventFrame>[];
+      if (page.containsKey('revisions')) {
+        final rawRevisions = page['revisions'];
+        if (rawRevisions is! List) {
+          throw const FormatException('差集响应无效');
+        }
+        var lastRevision = 0;
+        for (final raw in rawRevisions) {
+          if (raw is! Map<String, Object?>) {
+            throw const FormatException('修订响应无效');
+          }
+          final revision = decodeMessage(raw);
+          if (revision.conversationId != frame.conversationId ||
+              revision.revision < 1 ||
+              revision.revision < lastRevision) {
+            throw const FormatException('修订响应无效');
+          }
+          try {
+            jsonEncode(revision.body);
+          } on JsonUnsupportedObjectError {
+            throw const FormatException('消息正文无效');
+          }
+          revisions.add(revision);
+          lastRevision = revision.revision;
+        }
+      }
+
       if (floor is int && applyHistoryFloor != null) {
         await applyHistoryFloor(floor);
       }
       await applyPage(
         messages,
         nextAfterSeq: scannedCursor is int ? scannedCursor : null,
+        deletedSeqs: deleted,
       );
+      // Revisions are merged only after the page rows exist in the cache.
+      if (revisions.isNotEmpty && applyRevisions != null) {
+        await applyRevisions(revisions);
+        revisionCursor = revisions.last.revision;
+      }
       if (!hasMore) return;
       after = scannedCursor is int ? scannedCursor : next;
     }

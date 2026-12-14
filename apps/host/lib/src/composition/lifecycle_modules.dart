@@ -15,6 +15,7 @@ import '../lifecycle/sqlite_cleanup_store.dart';
 import '../lifecycle/sqlite_departure_store.dart';
 import '../lifecycle/sqlite_import_sink.dart';
 import '../lifecycle/sqlite_quota_store.dart';
+import '../storage/message_seq_deletions.dart';
 import '../messages/sqlite_message_store.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
@@ -50,6 +51,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       readVisibilitySnapshot: inputs.membership.historySnapshot,
       headSeq: inputs.messages.headSeq,
       readPage: inputs.messages.since,
+      deletions: SqliteMessageDeletionLog(database: storage.database),
     ),
   );
   return LifecycleModule(

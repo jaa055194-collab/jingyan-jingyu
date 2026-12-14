@@ -183,4 +183,22 @@ CREATE UNIQUE INDEX scheduled_client_id
   ON scheduled_messages(conversation_id, sender_id, client_scheduled_id)
   WHERE client_scheduled_id IS NOT NULL;
 '''),
+  // P1-01 / P1-03：编辑与撤回保留原 seq，因此需要会话内单调修订号让已同步的
+  // 另一台设备增量合并；账号离开后保留群留下的真实序号空洞必须与"存储损坏"
+  // 区分开，这里只记录被删除的序号（不含任何正文）。
+  Migration(1308, 'message revisions and sequence deletion markers', '''
+ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0
+  CHECK(revision >= 0);
+CREATE INDEX idx_messages_revision ON messages(conversation_id, revision);
+CREATE TABLE conversation_revisions (
+  conversation_id TEXT PRIMARY KEY NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0)
+);
+CREATE TABLE message_seq_deletions (
+  conversation_id TEXT NOT NULL,
+  seq INTEGER NOT NULL CHECK(seq > 0),
+  deleted_at INTEGER NOT NULL,
+  PRIMARY KEY(conversation_id, seq)
+);
+'''),
 ];

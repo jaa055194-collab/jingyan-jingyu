@@ -10,6 +10,7 @@ MessageEventFrame revision(
   MessageEventFrame base, {
   Map<String, Object?>? body,
   String? messageId,
+  int revision = 0,
 }) => MessageEventFrame(
   id: base.id,
   at: base.at,
@@ -20,6 +21,7 @@ MessageEventFrame revision(
   kind: base.kind,
   body: body ?? base.body,
   sentAt: base.sentAt,
+  revision: revision,
 );
 
 ClientShellController shellFor(MemoryPersistence store) =>
@@ -155,4 +157,126 @@ void main() {
       expect(shell.lastSeqFor('c'), 2);
     },
   );
+
+  test(
+    'a stale older revision never overwrites a newer merged edit',
+    () async {
+      final store = MemoryPersistence();
+      final shell = shellFor(store);
+      await shell.initialize();
+      final edited = message(2);
+      await shell.acceptMessage(message(1));
+      await shell.acceptMessage(edited);
+
+      expect(
+        await shell.applyMessageRevisions('c', [
+          revision(edited, body: const {'text': '第二版'}, revision: 2),
+        ], revision: 2),
+        1,
+      );
+      // 乱序到达的旧修订（1）不得覆盖已合并的修订 2。
+      expect(
+        await shell.applyMessageRevisions('c', [
+          revision(edited, body: const {'text': '第一版'}, revision: 1),
+        ]),
+        0,
+      );
+      expect(shell.messagesFor('c').last.body, {'text': '第二版'});
+      expect(shell.revisionFor('c'), 2);
+    },
+  );
+
+  test('a recalled row stays terminal against a stale edit event', () async {
+    final store = MemoryPersistence();
+    final shell = shellFor(store);
+    await shell.initialize();
+    final target = message(2);
+    await shell.acceptMessage(message(1));
+    await shell.acceptMessage(target);
+    await shell.applyMessageRevisions('c', [
+      revision(target, body: const {'text': '改好的内容'}, revision: 4),
+    ], revision: 4);
+    await shell.applyMessageRevisions('c', [
+      revision(
+        target,
+        body: const {'recalled': true, 'text': '残留正文'},
+        revision: 5,
+      ),
+    ], revision: 5);
+    expect(shell.messagesFor('c').last.body, {'recalled': true});
+
+    // 乱序的旧编辑事件（修订 4）绝不能复活已撤回的正文。
+    expect(
+      await shell.applyMessageRevisions('c', [
+        revision(target, body: const {'text': '改好的内容'}, revision: 4),
+      ]),
+      0,
+    );
+    expect(shell.messagesFor('c').last.body, {'recalled': true});
+    expect(shell.revisionFor('c'), 5);
+
+    final reopened = shellFor(store);
+    await reopened.initialize();
+    expect(reopened.messagesFor('c').last.body, {'recalled': true});
+    expect(reopened.revisionFor('c'), 5);
+  });
+
+  test('a same-body newer revision records the revision cursor', () async {
+    final store = MemoryPersistence();
+    final shell = shellFor(store);
+    await shell.initialize();
+    final second = message(2);
+    await shell.acceptMessage(message(1));
+    await shell.acceptMessage(second);
+    expect(
+      await shell.applyMessageRevisions('c', [revision(second, revision: 3)], revision: 3),
+      1,
+    );
+    expect(shell.messagesFor('c').last.revision, 3);
+    expect(shell.revisionFor('c'), 3);
+
+    final reopened = shellFor(store);
+    await reopened.initialize();
+    expect(reopened.revisionFor('c'), 3);
+    expect(reopened.messagesFor('c').last.revision, 3);
+  });
+
+  test('deleted sequence holes advance the cursor only when contiguous', () async {
+    final store = MemoryPersistence();
+    final shell = shellFor(store);
+    await shell.initialize();
+    await shell.acceptMessage(message(1));
+    expect(await shell.skipDeletedSeqs('c', [2]), isTrue);
+    expect(shell.lastSeqFor('c'), 2);
+    await shell.acceptMessage(message(3));
+    expect(shell.lastSeqFor('c'), 3);
+
+    // 重复下发不前进、不写快照。
+    final writes = store.writeAttempts;
+    expect(await shell.skipDeletedSeqs('c', [2]), isFalse);
+    expect(store.writeAttempts, writes);
+
+    // 不是紧邻的下一条：协议错误，游标不变。
+    await expectLater(shell.skipDeletedSeqs('c', [5]), throwsFormatException);
+    expect(shell.lastSeqFor('c'), 3);
+
+    final reopened = shellFor(store);
+    await reopened.initialize();
+    expect(reopened.lastSeqFor('c'), 3);
+  });
+
+  test('allowGaps crosses a hidden filtered row between recorded deletions', () async {
+    final store = MemoryPersistence();
+    final shell = shellFor(store);
+    await shell.initialize();
+    await shell.acceptMessage(message(1));
+    // 2 是闪照隐藏行（由扫描游标越过），3 是删除记录；同一页交错时允许跨过。
+    expect(
+      await shell.skipDeletedSeqs('c', [3], allowGaps: true),
+      isTrue,
+    );
+    expect(shell.lastSeqFor('c'), 3);
+    await shell.acceptMessage(message(4));
+    expect(shell.lastSeqFor('c'), 4);
+  });
 }

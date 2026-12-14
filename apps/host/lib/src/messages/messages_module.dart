@@ -20,6 +20,7 @@ import 'accepted_message_observer.dart';
 import 'blind_index.dart';
 import 'favorites.dart';
 import 'flash_photos.dart';
+import '../storage/message_seq_deletions.dart';
 import 'message_store.dart';
 import 'pins.dart';
 import 'reactions.dart';
@@ -75,6 +76,7 @@ class MessagesModule extends HostModule {
     AttachmentService? attachments,
     FlashPhotoService? flash,
     AcceptedMessageDispatcher? acceptedDispatch,
+    MessageDeletionLog? deletions,
     this.clock = const SystemClock(),
   }) : _store = store ?? InMemoryMessageStore(),
        _appendIncoming = appendIncoming,
@@ -87,7 +89,8 @@ class MessagesModule extends HostModule {
        _favorites = favorites,
        _attachments = attachments,
        _flash = flash,
-       _dispatch = acceptedDispatch;
+       _dispatch = acceptedDispatch,
+       _deletions = deletions;
 
   final MessageStore _store;
   final IncomingMessageAppend? _appendIncoming;
@@ -101,6 +104,9 @@ class MessagesModule extends HostModule {
   final AttachmentService? _attachments;
   final FlashPhotoService? _flash;
   final AcceptedMessageDispatcher? _dispatch;
+
+  /// 账号离开后的合法删除标记（P1-01）；未装配时保持严格连续语义。
+  final MessageDeletionLog? _deletions;
   final Clock clock;
   late HostServices _services;
   Timer? _deliveryTimer;
@@ -154,6 +160,19 @@ class MessagesModule extends HostModule {
     }
     try {
       _services.maybeGet<MessageEventPublisher>()?.publishMessageEvent(
+        message.toPayload(),
+      );
+    } catch (_) {
+      // Optional real-time delivery; the client still syncs.
+    }
+  }
+
+  /// 编辑/撤回的实时扇出（P1-03）。失败只影响实时性：差集同步的
+  /// `revisions` 仍会让另一端收敛，因此绝不改变写入结果。
+  void _publishRevision(StoredMessage message) {
+    if (message.revision < 1 || message.kind == MessageKind.flash) return;
+    try {
+      _services.maybeGet<MessageRevisionPublisher>()?.publishMessageRevision(
         message.toPayload(),
       );
     } catch (_) {
@@ -1384,6 +1403,7 @@ class MessagesModule extends HostModule {
     );
     if (result.isErr) return HostResponse.failure(result.failureOrNull!);
     final edited = result.value;
+    _publishRevision(edited.message);
     final blind = _blind;
     if (blind != null) {
       try {
@@ -1466,6 +1486,7 @@ class MessagesModule extends HostModule {
       senderId: principal.accountId,
     );
     if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    _publishRevision(result.value.message);
     final blind = _blind;
     if (blind != null) {
       try {
@@ -1556,12 +1577,21 @@ class MessagesModule extends HostModule {
     }
     final afterSeq = int.tryParse(request.query['afterSeq'] ?? '0');
     final limit = int.tryParse(request.query['limit'] ?? '200');
-    if (afterSeq == null || limit == null) {
+    final rawRevision = request.query['afterRevision'];
+    final afterRevision = rawRevision == null
+        ? null
+        : int.tryParse(rawRevision);
+    if (afterSeq == null ||
+        limit == null ||
+        (rawRevision != null && afterRevision == null)) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad query'),
       );
     }
-    if (afterSeq < 0 || limit <= 0 || limit > 1000) {
+    if (afterSeq < 0 ||
+        limit <= 0 ||
+        limit > 1000 ||
+        (afterRevision != null && afterRevision < 0)) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad query'),
       );
@@ -1590,10 +1620,12 @@ class MessagesModule extends HostModule {
     // 伪造墓碑或清除既有历史。一个窗口整页隐藏时继续向后翻页。
     final flash = _flash;
     final visible = <StoredMessage>[];
+    final hiddenFlashSeqs = <int>{};
     var hasMore = false;
     var pages = 0;
     var filteredFlash = false;
     var scannedAfter = visibleAfter;
+    final scanStart = visibleAfter;
     while (true) {
       final page = await _store.since(
         conversationId: conversationId,
@@ -1613,8 +1645,15 @@ class MessagesModule extends HostModule {
         viewerId: principal.accountId,
         messages: stored.messages,
       );
-      filteredFlash =
-          filteredFlash || pageVisible.length != stored.messages.length;
+      if (pageVisible.length != stored.messages.length) {
+        filteredFlash = true;
+        final shown = {for (final message in pageVisible) message.messageId};
+        for (final message in stored.messages) {
+          if (!shown.contains(message.messageId)) {
+            hiddenFlashSeqs.add(message.seq);
+          }
+        }
+      }
       visible.addAll(pageVisible);
       if (pageVisible.isNotEmpty) break;
       // 整页都隐藏了：按本页最后一条已检查消息推进游标，继续向后翻。
@@ -1628,6 +1667,52 @@ class MessagesModule extends HostModule {
         break;
       }
     }
+    // P1-01：账号离开保留群会真实删除离开者的消息但保留 seq，留下序号空洞。
+    // 只有存在删除记录的空洞才是合法删除；其余一律按存储损坏显式失败，
+    // 绝不把损坏当成分页空洞静默跳过。导出共用同一判定。
+    final present = <int>{
+      for (final message in visible) message.seq,
+      ...hiddenFlashSeqs,
+    };
+    final unexplained = await unexplainedSeqGaps(
+      conversationId: conversationId,
+      fromSeq: scanStart + 1,
+      toSeq: scannedAfter,
+      presentSeqs: present,
+      deletions: _deletions,
+    );
+    if (!unexplained.isEmpty) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'message sequence gap'),
+      );
+    }
+    List<int> deletedSeqs = const <int>[];
+    final deletions = _deletions;
+    if (deletions != null && scannedAfter > scanStart) {
+      final recorded = await deletions.deletedSeqs(
+        conversationId,
+        fromSeq: scanStart + 1,
+        toSeq: scannedAfter,
+      );
+      deletedSeqs = [
+        for (final seq in recorded)
+          if (!present.contains(seq)) seq,
+      ]..sort();
+    }
+    final revisions = <Map<String, Object?>>[];
+    if (afterRevision != null) {
+      final changed = await _store.changesSince(
+        conversationId: conversationId,
+        afterRevision: afterRevision,
+        limit: 1000,
+      );
+      if (changed.isErr) return HostResponse.fromResult(changed);
+      for (final message in changed.value.messages) {
+        // 历史下界之外的消息对当前成员不可见（AC-01）：修订同样不能绕过。
+        if (firstVisibleSeq != null && message.seq < firstVisibleSeq) continue;
+        revisions.add(message.toPayload());
+      }
+    }
     return HostResponse.ok({
       'messages': [for (final m in visible) m.toPayload()],
       'hasMore': hasMore,
@@ -1636,6 +1721,10 @@ class MessagesModule extends HostModule {
       // stored sequence so the client can advance without inventing a tombstone
       // or treating the visible rows as a contiguous membership-floor reset.
       'nextAfterSeq': ?(filteredFlash ? scannedAfter : null),
+      // 账号离开后的合法删除空洞：客户端只跳过这些已证明删除的序号。
+      'deletedSeqs': ?(deletedSeqs.isEmpty ? null : deletedSeqs),
+      // P1-03：编辑/撤回原地保留 seq，按会话修订号增量下发当前状态。
+      'revisions': ?(revisions.isEmpty ? null : revisions),
     });
   }
 }

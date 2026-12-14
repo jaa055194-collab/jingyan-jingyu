@@ -61,7 +61,8 @@ class WebSocketStreamSocket implements StreamSocket {
 }
 
 /// 实时事件流中心：持有已升级连接，并把领域事件按可见性扇出。
-class StreamHub implements MessageEventPublisher, WorldFrameSink {
+class StreamHub
+    implements MessageEventPublisher, MessageRevisionPublisher, WorldFrameSink {
   StreamHub({
     required Authenticator authenticate,
     required ConversationAccessCheck canRead,
@@ -264,6 +265,42 @@ class StreamHub implements MessageEventPublisher, WorldFrameSink {
       return;
     }
     _fanOut(frame, conversationId);
+  }
+
+  @override
+  void publishMessageRevision(Map<String, Object?> messagePayload) {
+    if (_closed) return;
+    final conversationId = messagePayload['conversationId'];
+    if (conversationId is! String || conversationId.isEmpty) {
+      _drop('invalid_message_revision_payload');
+      return;
+    }
+    final revision = messagePayload['revision'];
+    final event = _messageEventFrame(messagePayload, conversationId);
+    // 闪照正文不得进入任何广播面（C-2），修订事件同样跳过。
+    if (event == null || event.kind == MessageKind.flash) {
+      _drop('invalid_message_revision_payload');
+      return;
+    }
+    if (revision is! int || revision < 1) {
+      _drop('invalid_message_revision_payload');
+      return;
+    }
+    _fanOut(
+      MessageRevisionFrame(
+        id: event.id,
+        at: event.at,
+        conversationId: event.conversationId,
+        seq: event.seq,
+        messageId: event.messageId,
+        senderId: event.senderId,
+        kind: event.kind,
+        body: event.body,
+        sentAt: event.sentAt,
+        revision: revision,
+      ),
+      conversationId,
+    );
   }
 
   @override

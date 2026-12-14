@@ -75,6 +75,11 @@ Result<Frame> decodeFrameMap(Map<String, Object?> map) {
       _decodeSendMessage(id: id.value, at: at, payload: payload),
     FrameType.messageEvent =>
       _decodeMessageEvent(id: id.value, at: at, payload: payload),
+    FrameType.messageRevision => _decodeMessageRevision(
+      id: id.value,
+      at: at,
+      payload: payload,
+    ),
     FrameType.ack => _decodeAck(id: id.value, at: at, payload: payload),
     FrameType.syncRequest =>
       _decodeSyncRequest(id: id.value, at: at, payload: payload),
@@ -231,6 +236,60 @@ Result<Frame> _decodeMessageEvent({
   required DateTime at,
   required Map<String, Object?> payload,
 }) {
+  final fields = _messageFields(payload);
+  if (fields is Err<_MessageFields>) return Err<Frame>(fields.failure);
+  final revision = payload.containsKey('revision')
+      ? _asInt(payload['revision'], 'revision')
+      : const Ok<int>(0);
+  if (revision is Err<int>) return Err<Frame>(revision.failure);
+  if (revision.value < 0) {
+    return err<Frame>(FailureCode.invalidArgument, '字段 revision 不能为负');
+  }
+  final value = fields.value;
+  return Ok<Frame>(MessageEventFrame(
+    id: id,
+    at: at,
+    conversationId: value.conversationId,
+    seq: value.seq,
+    messageId: value.messageId,
+    senderId: value.senderId,
+    kind: value.kind,
+    body: value.body,
+    sentAt: value.sentAt,
+    revision: revision.value,
+  ));
+}
+
+/// 修订事件的载荷与消息事件同构，但必须带正的 [revision]。
+Result<Frame> _decodeMessageRevision({
+  required String id,
+  required DateTime at,
+  required Map<String, Object?> payload,
+}) {
+  final fields = _messageFields(payload);
+  if (fields is Err<_MessageFields>) return Err<Frame>(fields.failure);
+  final revision = _requireField(payload, 'revision', (v) => _asInt(v, 'revision'));
+  if (revision is Err<int>) return Err<Frame>(revision.failure);
+  if (revision.value < 1) {
+    return err<Frame>(FailureCode.invalidArgument, '字段 revision 必须为正');
+  }
+  final value = fields.value;
+  return Ok<Frame>(MessageRevisionFrame(
+    id: id,
+    at: at,
+    conversationId: value.conversationId,
+    seq: value.seq,
+    messageId: value.messageId,
+    senderId: value.senderId,
+    kind: value.kind,
+    body: value.body,
+    sentAt: value.sentAt,
+    revision: revision.value,
+  ));
+}
+
+/// 消息事件与修订事件共用的字段解析。
+Result<_MessageFields> _messageFields(Map<String, Object?> payload) {
   final conversationId = _requireField(
       payload, 'conversationId', (v) => _asString(v, 'conversationId'));
   final seq = _requireField(payload, 'seq', (v) => _asInt(v, 'seq'));
@@ -242,22 +301,27 @@ Result<Frame> _decodeMessageEvent({
   final body = _requireField(payload, 'body', (v) => _asMap(v, 'body'));
   final sentAt = _requireField(payload, 'sentAt', (v) => _asTime(v, 'sentAt'));
 
-  if (conversationId is Err<String>) return Err<Frame>(conversationId.failure);
-  if (seq is Err<int>) return Err<Frame>(seq.failure);
-  if (messageId is Err<String>) return Err<Frame>(messageId.failure);
-  if (senderId is Err<String>) return Err<Frame>(senderId.failure);
-  if (kindRaw is Err<String>) return Err<Frame>(kindRaw.failure);
-  if (body is Err<Map<String, Object?>>) return Err<Frame>(body.failure);
-  if (sentAt is Err<DateTime>) return Err<Frame>(sentAt.failure);
+  if (conversationId is Err<String>) {
+    return Err<_MessageFields>(conversationId.failure);
+  }
+  if (seq is Err<int>) return Err<_MessageFields>(seq.failure);
+  if (messageId is Err<String>) return Err<_MessageFields>(messageId.failure);
+  if (senderId is Err<String>) return Err<_MessageFields>(senderId.failure);
+  if (kindRaw is Err<String>) return Err<_MessageFields>(kindRaw.failure);
+  if (body is Err<Map<String, Object?>>) {
+    return Err<_MessageFields>(body.failure);
+  }
+  if (sentAt is Err<DateTime>) return Err<_MessageFields>(sentAt.failure);
 
   final kind = MessageKind.tryParse(kindRaw.value);
   if (kind == null) {
-    return err<Frame>(FailureCode.invalidArgument, '未知消息类型 ${kindRaw.value}');
+    return err<_MessageFields>(
+      FailureCode.invalidArgument,
+      '未知消息类型 ${kindRaw.value}',
+    );
   }
 
-  return Ok<Frame>(MessageEventFrame(
-    id: id,
-    at: at,
+  return Ok<_MessageFields>(_MessageFields(
     conversationId: conversationId.value,
     seq: seq.value,
     messageId: messageId.value,
@@ -266,6 +330,26 @@ Result<Frame> _decodeMessageEvent({
     body: body.value,
     sentAt: sentAt.value,
   ));
+}
+
+class _MessageFields {
+  const _MessageFields({
+    required this.conversationId,
+    required this.seq,
+    required this.messageId,
+    required this.senderId,
+    required this.kind,
+    required this.body,
+    required this.sentAt,
+  });
+
+  final String conversationId;
+  final int seq;
+  final String messageId;
+  final String senderId;
+  final MessageKind kind;
+  final Map<String, Object?> body;
+  final DateTime sentAt;
 }
 
 Result<Frame> _decodeAck({

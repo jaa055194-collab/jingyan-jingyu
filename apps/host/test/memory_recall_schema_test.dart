@@ -213,7 +213,9 @@ void main() {
       [_ai, _owner],
     );
     await database.execute(
-      "INSERT INTO messages VALUES('msg-1','conv-1',1,?,'c1','text','sealed',? ,NULL)",
+      'INSERT INTO messages(message_id, conversation_id, seq, sender_id, '
+      "client_msg_id, kind, body, sent_at, recalled_at) "
+      "VALUES('msg-1','conv-1',1,?,'c1','text','sealed',?,NULL)",
       [_owner, '2026-12-14T00:00:00.000Z'],
     );
     final result = await store.upsert(
@@ -291,7 +293,10 @@ void main() {
       [_ai, _owner],
     );
     await database.execute(
-      "INSERT INTO messages VALUES('msg-2','conv-2',1,?,'c2','text','sealed','2026-12-14T00:00:00.000Z',NULL)",
+      'INSERT INTO messages(message_id, conversation_id, seq, sender_id, '
+      "client_msg_id, kind, body, sent_at, recalled_at) "
+      "VALUES('msg-2','conv-2',1,?,'c2','text','sealed',"
+      "'2026-12-14T00:00:00.000Z',NULL)",
       [_owner],
     );
     final written = await store.upsert(
