@@ -30,6 +30,7 @@ import '../ai/memory/memory_recall_types.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
 import '../ai/memory/owner_recall_authorization.dart';
+import 'memory_recall_adapter.dart';
 import '../messages/blind_index.dart';
 import '../messages/favorites.dart';
 import '../messages/attachments.dart';
@@ -213,6 +214,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     database: inputs.storage.database,
     clock: inputs.clock,
     service: recallService,
+    authorization: recallAuthorization
   );
   final ownerFiles = AgentOwnerFileService(
     database: inputs.storage.database,
@@ -385,6 +387,7 @@ AgentMemoryRecall composeAgentMemoryRecall({
   required Database database,
   required Clock clock,
   required MemoryRecallService service,
+  OwnerRecallAuthorization? authorization,
 }) {
   return ({
     required String ownerAccountId,
@@ -424,11 +427,27 @@ AgentMemoryRecall composeAgentMemoryRecall({
         currentText: query,
         requestId: 'agent-recall',
         now: clock.now(),
-        limits: RecallLimits(
+        limits: recallLimitsForPreset(
+          await _presetFor(authorization, ownerAccountId, aiProfileId),
           maxSelectedMemories: limit,
           maxSelectedMessages: limit,
         ),
       ),
     );
   };
+}
+
+/// The stored tier for this owner+AI. Any read problem falls back to `safe`,
+/// the most conservative tier, so a settings failure can never widen a gate.
+Future<RecallPreset> _presetFor(
+  OwnerRecallAuthorization? authorization,
+  String owner,
+  String profile,
+) async {
+  if (authorization == null) return RecallPreset.safe;
+  try {
+    return await authorization.presetFor(owner: owner, aiId: profile);
+  } catch (_) {
+    return RecallPreset.safe;
+  }
 }
