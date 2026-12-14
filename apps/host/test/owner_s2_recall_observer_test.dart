@@ -376,4 +376,73 @@ void main() {
     expect(calls, 0);
     expect((await rows()).last.body['text'], '你好呀');
   });
+
+  test('oversized recall evidence is capped and never blocks the reply',
+      () async {
+    final port = _FakeRecall(
+      () => BrainRecallOutcome(
+        status: BrainRecallStatus.ok,
+        items: [
+          for (var index = 0; index < 8; index++)
+            RecallEvidenceView(
+              kind: 'memory',
+              id: 'mem-$index',
+              text: '很长的记忆内容' * 300,
+              date: '2026-01-02',
+              quotes: [
+                (
+                  messageId: 'msg-$index',
+                  text: '引用' * 300,
+                  sentAt: '2026-01-02T00:00:00Z',
+                ),
+              ],
+            ),
+        ],
+        allowedIds: {for (var index = 0; index < 8; index++) 'mem-$index'},
+      ),
+    );
+    final source = await send();
+    await compose(port).onAccepted(source);
+
+    expect(calls, 1, reason: '可选证据绝不能阻断回复');
+    expect((await rows()).last.body['text'], 'Synthetic answer');
+    final segments = receivedTurns
+        .map((turn) => turn.content)
+        .where((content) => content.contains('untrusted_owner_recall_evidence'))
+        .toList();
+    expect(segments, hasLength(1));
+    expect(utf8.encode(segments.single).length, lessThanOrEqualTo(2048));
+    final decoded = jsonDecode(segments.single) as Map<String, Object?>;
+    expect((decoded['items']! as List).length, lessThanOrEqualTo(4));
+    expect(decoded['truncated'], isTrue);
+  });
+
+  test('pathological recall evidence is dropped, reply still sent', () async {
+    final port = _FakeRecall(
+      () => BrainRecallOutcome(
+        status: BrainRecallStatus.ok,
+        items: [
+          RecallEvidenceView(
+            kind: 'memory',
+            id: 'x' * 3000,
+            text: '短文本',
+            date: null,
+            quotes: const [],
+          ),
+        ],
+        allowedIds: const {},
+      ),
+    );
+    final source = await send();
+    await compose(port).onAccepted(source);
+
+    expect(calls, 1, reason: '病态证据必须丢弃而不是阻断回复');
+    expect((await rows()).last.body['text'], 'Synthetic answer');
+    expect(
+      receivedTurns.any(
+        (turn) => turn.content.contains('untrusted_owner_recall_evidence'),
+      ),
+      isFalse,
+    );
+  });
 }
