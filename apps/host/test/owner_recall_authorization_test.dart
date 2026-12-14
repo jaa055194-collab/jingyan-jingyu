@@ -38,6 +38,7 @@ void main() {
     expect(read.value, {
       'revision': 0,
       'enabled': false,
+      'preset': 'safe',
       'defaults': true,
       'updatedAt': null,
     });
@@ -121,7 +122,7 @@ void main() {
     );
     expect(audit.length, 1);
     final meta = jsonDecode(audit.single['meta'] as String) as Map;
-    expect(meta.keys.toSet(), {'enabled', 'revision'});
+    expect(meta.keys.toSet(), {'enabled', 'preset', 'revision'});
   });
 
   test('recall stays denied until the switch is on', () async {
