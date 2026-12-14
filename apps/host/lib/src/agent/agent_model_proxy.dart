@@ -5,6 +5,7 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
+import '../models/usage_meter.dart';
 import 'agent_policy_store.dart';
 
 /// Budgeting StreamFunction for one complete-agent run.
@@ -82,16 +83,23 @@ final class AgentModelProxy {
           outer.push(_error(model, 'Agent policy disabled'));
           return;
         }
-        if (_elapsed(policy) >= policy.budgets.maxDurationSeconds) {
-          outer.push(_error(model, 'Agent budget exhausted'));
-          return;
-        }
         if (event is DoneEvent) {
+          // A terminal provider report is settled before any budget check so
+          // real usage is never dropped, even when the run outlived its
+          // duration; the hard stop is applied after durable settlement.
           final failure = await _settleAndCheck(event.message.usage, policy);
+          final expired =
+              _elapsed(policy) >= policy.budgets.maxDurationSeconds;
           outer.push(
-            failure == null
-                ? event
-                : _error(model, failure, usage: event.message.usage),
+            failure != null
+                ? _error(model, failure, usage: event.message.usage)
+                : expired
+                ? _error(
+                    model,
+                    'Agent budget exhausted',
+                    usage: event.message.usage,
+                  )
+                : event,
           );
           return;
         }
@@ -104,6 +112,10 @@ final class AgentModelProxy {
             }
           }
           outer.push(event);
+          return;
+        }
+        if (_elapsed(policy) >= policy.budgets.maxDurationSeconds) {
+          outer.push(_error(model, 'Agent budget exhausted'));
           return;
         }
         outer.push(event);
@@ -158,10 +170,17 @@ WHERE p.id=? AND o.operator_id=?
         return const _BeginResult(error: 'Agent policy disabled');
       }
       final unknown = await tx.query(
-        "SELECT 1 FROM usage_ledger WHERE owner_id=? AND ai_id=? AND layer='agent' AND source_usage_unknown=1 LIMIT 1",
+        "SELECT layer,budget_day,offset_minutes FROM usage_ledger WHERE owner_id=? AND ai_id=? AND layer='agent' AND source_usage_unknown=1",
         [_ownerId, _ai.value],
       );
-      if (unknown.isNotEmpty) {
+      if (unknown.any(
+        (row) => usageReservationBlocks(
+          layer: row['layer'] as String,
+          budgetDay: row['budget_day'] as String,
+          offsetMinutes: row['offset_minutes'] as int,
+          now: _clock.now(),
+        ),
+      )) {
         return const _BeginResult(error: 'Agent model usage unavailable');
       }
       final config = await tx.query(

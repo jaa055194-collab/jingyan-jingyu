@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -21,6 +22,9 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
+import '../features/agent/agent_api_client.dart';
+import '../features/agent/agent_chat_run_controller.dart';
+import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/onboarding/room_presets.dart';
@@ -187,6 +191,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool _ownAiDirectorySynced = false;
   final _ownAiDirect = <String, ShellOwnAiDirectState>{};
   Object _ownAiDirectEpoch = Object();
+
+  /// The Agent run attached to the owner's currently visible private AI chat.
+  /// It is owned here because the transport, the session identity and the
+  /// ownership proof all live here; the shell only receives it while that exact
+  /// chat is on screen.
+  AgentChatRunController? _agentChatRun;
+  String? _agentChatRunConversation;
+  Object? _agentChatRunSession;
+  HostConnection? _agentChatRunConnection;
   static int _nextVoiceRequestId = 0;
   bool _androidNative = false;
   bool _androidVoicePlayback = false;
@@ -237,6 +250,76 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _invalidateOwnAiDirect() {
     _ownAiDirectEpoch = Object();
     _ownAiDirect.clear();
+    // A refreshed ownership snapshot, lock, logout or account switch can change
+    // which private chat (if any) belongs to this owner. The run attachment
+    // must not outlive that proof.
+    _releaseAgentChatRun();
+  }
+
+  void _releaseAgentChatRun() {
+    final controller = _agentChatRun;
+    _agentChatRun = null;
+    _agentChatRunConversation = null;
+    _agentChatRunSession = null;
+    _agentChatRunConnection = null;
+    if (controller != null) {
+      // The old chat panel can still be mounted until this rebuild finishes.
+      // Dispose after the frame so its listener detaches from a live notifier.
+      SchedulerBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    }
+  }
+
+  /// Whether this session may attach a host run to [conversationId]: it must be
+  /// the unlocked, online owner's canonical private chat with one of the owner's
+  /// enabled AI accounts.
+  bool _agentChatEligible(String conversationId) =>
+      _controllersReady &&
+      authenticated &&
+      !_sessionRejected &&
+      !locked &&
+      !_switching &&
+      _online &&
+      conversationId.isNotEmpty &&
+      stickyAiForConversation(conversationId) != null;
+
+  @override
+  AgentRunController? agentRunFor(
+    String conversationId, {
+    required bool active,
+  }) {
+    final session = connection;
+    final epoch = ownAiSessionContext;
+    if (!active ||
+        session == null ||
+        epoch == null ||
+        !_agentChatEligible(conversationId)) {
+      _releaseAgentChatRun();
+      return null;
+    }
+    final existing = _agentChatRun;
+    if (existing != null &&
+        _agentChatRunConversation == conversationId &&
+        identical(_agentChatRunSession, epoch) &&
+        identical(_agentChatRunConnection, session)) {
+      return existing;
+    }
+    _releaseAgentChatRun();
+    late final AgentChatRunController controller;
+    controller = AgentChatRunController(
+      api: AgentApiClient(session),
+      conversationId: conversationId,
+      sessionValid: () =>
+          identical(_agentChatRun, controller) &&
+          identical(connection, session) &&
+          identical(ownAiSessionContext, epoch) &&
+          _agentChatEligible(conversationId),
+    );
+    _agentChatRun = controller;
+    _agentChatRunConversation = conversationId;
+    _agentChatRunSession = epoch;
+    _agentChatRunConnection = session;
+    controller.start();
+    return controller;
   }
 
   /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
