@@ -26,6 +26,7 @@ import 'dart:math';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../storage/database.dart';
+import '../storage/delete_watermark.dart';
 import 'departure.dart';
 
 /// 举手表决：事务内用于"清点但不提交"的中断信号。
@@ -63,6 +64,11 @@ class SqliteDepartureStore implements DepartureStore {
 
   final Database _database;
   final int retentionDays;
+
+  /// 636: independent deletion watermarks; written in the same purge transaction.
+  late final DeleteWatermarkStore _watermarks = DeleteWatermarkStore(
+    database: _database,
+  );
 
   /// 附件根目录（默认装配为 `<dataDir>/media`）；为空时只删索引、不删 blob。
   final String? mediaDir;
@@ -388,6 +394,53 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       '${_orInList('conversation_id', clearedConversations)})',
       [accountId, ...clearedConversations],
     );
+    // 636: record independent watermarks/tombstones **before** deleting the
+    // rows and inside this same transaction. A rollback rolls the watermarks
+    // back with the deletion; a restore must replay them before publishing.
+    final departureNowMillis =
+        DateTime.now().toUtc().millisecondsSinceEpoch;
+    final departingMessages = await tx.query(
+      'SELECT message_id, conversation_id, seq FROM messages '
+      'WHERE sender_id = ?'
+      '${_orInList('conversation_id', clearedConversations)}',
+      [accountId, ...clearedConversations],
+    );
+    if (departingMessages.isNotEmpty) {
+      final byConversation = <String, Map<String, int>>{};
+      var maxSeq = 0;
+      for (final row in departingMessages) {
+        final conversation = row['conversation_id']! as String;
+        final seq = row['seq']! as int;
+        byConversation.putIfAbsent(
+          conversation,
+          () => <String, int>{},
+        )[row['message_id']! as String] = seq;
+        if (seq > maxSeq) maxSeq = seq;
+      }
+      for (final entry in byConversation.entries) {
+        await _watermarks.recordDeletionsInTx(
+          tx,
+          ownerId: accountId,
+          scopeKey: entry.key,
+          kind: DeleteWatermarkKind.message,
+          items: entry.value,
+        );
+      }
+      await _watermarks.advanceInTx(
+        tx,
+        ownerId: accountId,
+        scopeKey: 'account',
+        kind: DeleteWatermarkKind.owner,
+        sequence: maxSeq,
+      );
+    }
+    await _watermarks.advanceInTx(
+      tx,
+      ownerId: accountId,
+      scopeKey: 'account',
+      kind: DeleteWatermarkKind.owner,
+      sequence: departureNowMillis,
+    );
     await tx.execute(
       'DELETE FROM messages WHERE sender_id = ?'
       '${_orInList('conversation_id', clearedConversations)}',
@@ -430,6 +483,29 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     // --- 4) 记忆（FR-49：来源用户离开时删除其来源条目） ----------------------
     // 来源边已在删除 messages 之前清空（见 2 节），这里只删记忆行本身，
     // 避免 parent/child 删除顺序导致外键失败。
+    // 636: tombstones first, still inside this transaction.
+    final departingMemories = await tx.query(
+      'SELECT id, scope_key FROM encrypted_memory WHERE owning_operator_id = ? '
+      'OR source_account_id = ? OR about_account_id = ?',
+      [accountId, accountId, accountId],
+    );
+    if (departingMemories.isNotEmpty) {
+      final byScope = <String, Map<String, int>>{};
+      for (final row in departingMemories) {
+        byScope.putIfAbsent(row['scope_key']! as String, () => <String, int>{})[
+          row['id']! as String
+        ] = departureNowMillis;
+      }
+      for (final entry in byScope.entries) {
+        await _watermarks.recordDeletionsInTx(
+          tx,
+          ownerId: accountId,
+          scopeKey: entry.key,
+          kind: DeleteWatermarkKind.memory,
+          items: entry.value,
+        );
+      }
+    }
     await tx.execute(
       'DELETE FROM encrypted_memory WHERE owning_operator_id = ? '
       'OR source_account_id = ? OR about_account_id = ?',
@@ -867,6 +943,11 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       'ai_operator',
       'audit_log',
       'schema_migrations',
+      // 636: the watermark tables are the *evidence* of the deletion itself and
+      // must survive the account sweep, otherwise a later backup restore could
+      // resurrect the very rows that were just deleted.
+      'owner_delete_watermarks',
+      'owner_delete_tombstones',
       ...skipTables,
     };
     for (final table in tables) {

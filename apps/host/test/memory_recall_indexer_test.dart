@@ -29,6 +29,8 @@ import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/delete_watermark.dart';
+import 'package:jingyu_host/src/storage/delete_watermark_migration.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
@@ -70,6 +72,7 @@ void main() {
         bindingMigration,
         ...memoryMigrations,
         ...memoryRecallMigrations,
+        deleteWatermarkMigration,
       ],
     );
     cipher = AesGcmColumnCipher(List.filled(32, 13));
@@ -578,6 +581,39 @@ void main() {
       scopeKey: scope,
     );
     expect(await db.query('SELECT * FROM memory_embeddings'), isEmpty);
+  });
+
+  test('tombstoned memory is not returned by recall', () async {
+    final message = await appendOwnerText('我喜欢桂花');
+    await seedMemory('mem-dead', '主人喜欢桂花');
+    await db.execute('INSERT INTO memory_source_messages VALUES (?,?)', [
+      'mem-dead',
+      message.messageId,
+    ]);
+    await indexer.indexMemory(
+      owner: _owner,
+      aiProfileId: _profile,
+      scopeKey: scope,
+      memoryId: 'mem-dead',
+    );
+    await DeleteWatermarkStore(database: db).recordDeletion(
+      ownerId: _owner,
+      scopeKey: scope,
+      kind: DeleteWatermarkKind.memory,
+      itemId: 'mem-dead',
+      sequence: 1,
+    );
+    await DeleteWatermarkStore(database: db).recordDeletion(
+      ownerId: _owner,
+      scopeKey: conversation!,
+      kind: DeleteWatermarkKind.message,
+      itemId: message.messageId,
+      sequence: message.seq,
+    );
+    final outcome = await semanticRecall('花的偏好');
+    expect(outcome.items, isEmpty, reason: '已删除记忆/消息不得被召回');
+    expect(outcome.channelCounts['memorySemantic'], 0);
+    expect(outcome.channelCounts['messageSemantic'], 0);
   });
 }
 
