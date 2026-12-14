@@ -273,6 +273,11 @@ abstract final class Routes {
   static const String aiOwnerHistoryBackfill =
       '$prefix/ai-profiles/{aiId}/owner-history-backfill';
 
+  /// P5 图片视觉理解：GET 读取当前每会话图片许可，POST 只用 `action`
+  /// (`set`/`revoke`) 携带授权开关与披露确认；绝不接受图片或正文。
+  static const String aiOwnerImageVision =
+      '$prefix/ai-profiles/{aiId}/owner-image-vision';
+
   /// 每 AI 只读「记忆库」：只挂 GET，不接受任何写方法。
   static const String aiMemoryLibraryContext =
       '$prefix/ai-profiles/{aiId}/memory-library/context';

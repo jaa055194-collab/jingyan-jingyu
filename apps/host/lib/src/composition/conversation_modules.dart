@@ -26,6 +26,7 @@ import '../social/group_tools/group_tools_module.dart';
 import '../social/private_conversations.dart';
 import '../social/social_module.dart';
 import '../storage/database.dart';
+import '../storage/image_vision_ports.dart';
 import '../storage/sqlite_audit_log.dart';
 import '../world/journey.dart';
 import '../world/database_visit_access_policy.dart';
@@ -46,6 +47,7 @@ typedef ConversationInputs = ({
   AuthPorts auth,
   Future<void> Function(String conversationId, String accountId)
   onMemberRemoved,
+  ImageSourceStamperSlot? imageStamper,
 });
 
 typedef ConversationComposition = ({
@@ -135,6 +137,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
   final ownerIncoming = OwnerAiDirectIncoming(
     database: storage.database,
     messages: messages,
+    imageStamper: inputs.imageStamper?.call,
   );
   final blindIndex = BlindIndexService(
     database: storage.database,
