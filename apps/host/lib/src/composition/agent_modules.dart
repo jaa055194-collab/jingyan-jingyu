@@ -25,6 +25,7 @@ import '../ai/memory/memory_recall_service.dart';
 import '../ai/memory/memory_recall_types.dart';
 import '../ai/memory/memory_store.dart';
 import '../ai/memory/owner_memory_authorization.dart';
+import '../ai/memory/owner_recall_authorization.dart';
 import '../messages/blind_index.dart';
 import '../messages/favorites.dart';
 import '../messages/attachments.dart';
@@ -139,6 +140,10 @@ AgentComposition composeAgent(AgentInputs inputs) {
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
   );
+  final recallAuthorization = OwnerRecallAuthorization(
+    database: inputs.storage.database,
+    clock: inputs.clock,
+  );
   final recallService = MemoryRecallService(
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -154,9 +159,17 @@ AgentComposition composeAgent(AgentInputs inputs) {
     // this composition root; no remote provider embedding is ever called here.
     embedder: (_) async => null,
     grantVerifier: agentRecallGrantVerifier,
-    // Per-AI recall authorization has not landed yet: default deny, so an
-    // unattended or unauthorised call can never read owner-private evidence.
-    authorizer: denyRecallPurpose,
+    // Per-AI recall authorization: the owner must have explicitly enabled it for
+    // this AI and the live grant must still match the captured identity and
+    // revision. No row, disabled, revoked or re-bound grants all deny.
+    authorizer: (tx, request) => recallAuthorization.isAuthorizedInTx(
+      tx,
+      ownerAccountId: request.ownerAccountId,
+      aiProfileId: request.aiProfileId,
+      aiAccountId: request.aiAccountId,
+      conversationId: request.conversationId,
+      grantRevision: request.grantRevision,
+    ),
     log: MemoryRecallLog(
       database: inputs.storage.database,
       clock: inputs.clock,

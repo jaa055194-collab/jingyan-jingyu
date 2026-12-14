@@ -225,6 +225,11 @@ abstract final class Routes {
   /// 只存开关与 revision，不接受任何消息正文或模型输出。
   static const String aiOwnerHistoryContext =
       '$prefix/ai-profiles/{aiId}/owner-history-context';
+
+  /// 每 AI 召回授权开关：GET 读取（无行=默认关），PUT CAS 写入。
+  /// 只存开关与 revision，不接受任何消息正文、证据或模型输出。
+  static const String aiOwnerRecallAuthorization =
+      '$prefix/ai-profiles/{aiId}/owner-recall-authorization';
   static const String aiOwnerMemoryNote =
       '$prefix/ai-profiles/{aiId}/owner-memory-notes/{noteId}';
   static const String aiOwnerMemoryNoteSettings =

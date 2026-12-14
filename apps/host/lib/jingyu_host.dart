@@ -354,6 +354,7 @@ List<HostModule> defaultModules(
     companion.ownerConversationSummaryModule,
     companion.ownerVisibilityModule,
     companion.ownerHistoryContextModule,
+    companion.ownerRecallAuthorizationModule,
     imageVision.module,
     companion.companionModule,
     companion.stickyNoteModule,
