@@ -439,10 +439,14 @@ class HostConnection {
 
   /// Validate each page before applying its authorized floor or any rows.
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
+  ///
+  /// Each validated page is handed over exactly once — including a page with
+  /// no visible row — so the receiver can merge its rows and commit the page's
+  /// scanned cursor in one checkpoint instead of advancing the cursor per row.
   Future<void> sync(
     SyncRequestFrame frame,
-    Future<void> Function(MessageEventFrame message, {int? nextAfterSeq})
-    accept, {
+    Future<void> Function(List<MessageEventFrame> messages, {int? nextAfterSeq})
+    applyPage, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
     void Function()? checkActive,
   }) async {
@@ -505,15 +509,49 @@ class HostConnection {
       if (floor is int && applyHistoryFloor != null) {
         await applyHistoryFloor(floor);
       }
-      for (final message in messages) {
-        await accept(
-          message,
-          nextAfterSeq: scannedCursor is int ? scannedCursor : null,
-        );
-      }
+      await applyPage(
+        messages,
+        nextAfterSeq: scannedCursor is int ? scannedCursor : null,
+      );
       if (!hasMore) return;
       after = scannedCursor is int ? scannedCursor : next;
     }
+  }
+
+  /// Reads visible rows strictly after [afterSeq] without advancing any local
+  /// cursor. Used to backfill rows an older build skipped below its committed
+  /// cursor; the host still applies this account's visibility floor and flash
+  /// filtering, so the backfill never leaves the authorized history.
+  Future<List<MessageEventFrame>> fetchVisibleRows(
+    String conversationId, {
+    required int afterSeq,
+    required int limit,
+  }) async {
+    if (limit < 1 || limit > 1000) {
+      throw ArgumentError.value(limit, 'limit', 'must be within 1..1000');
+    }
+    final page = await request(
+      'GET',
+      Routes.sync.replaceAll(
+        '{conversationId}',
+        Uri.encodeComponent(conversationId),
+      ),
+      query: {'afterSeq': '$afterSeq', 'limit': '$limit'},
+    );
+    final rows = page['messages'];
+    if (rows is! List) throw const FormatException('消息响应无效');
+    final result = <MessageEventFrame>[];
+    for (final row in rows) {
+      if (row is! Map<String, Object?>) {
+        throw const FormatException('消息响应无效');
+      }
+      final message = decodeMessage(row);
+      if (message.conversationId != conversationId || message.seq <= afterSeq) {
+        throw const FormatException('差集会话或序号不匹配');
+      }
+      result.add(message);
+    }
+    return result;
   }
 
   /// Opens the host event stream. [receive] gets every frame the shared strict

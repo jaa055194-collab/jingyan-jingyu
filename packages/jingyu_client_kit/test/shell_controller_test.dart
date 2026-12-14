@@ -132,6 +132,7 @@ void main() {
           'dropped': [],
           'drafts': {},
           'cursors': {'c': 2},
+          'syncGapRepair': 1,
           'readSeq': {},
           'messages': [],
         },
@@ -150,27 +151,30 @@ void main() {
     },
   );
 
-  test('a scanned flash gap persists the visible row without recursive resync', () async {
-    final requests = <SyncRequestFrame>[];
-    final store = MemoryPersistence();
-    final shell = historyShell(store, requests: requests);
-    await shell.initialize();
+  test(
+    'a scanned flash gap persists the visible row without recursive resync',
+    () async {
+      final requests = <SyncRequestFrame>[];
+      final store = MemoryPersistence();
+      final shell = historyShell(store, requests: requests);
+      await shell.initialize();
 
-    expect(
-      await shell.acceptMessage(message(2), nextAfterSeq: 2),
-      MergeOutcome.applied,
-    );
-    expect(shell.lastSeqFor('c'), 2);
-    expect(shell.messagesFor('c').map((m) => m.seq), [2]);
-    expect(requests, isEmpty);
+      final applied = await shell.applySyncPage('c', [
+        message(2),
+      ], nextAfterSeq: 2);
+      expect(applied.map((m) => m.seq), [2]);
+      expect(shell.lastSeqFor('c'), 2);
+      expect(shell.messagesFor('c').map((m) => m.seq), [2]);
+      expect(requests, isEmpty);
 
-    final reboot = historyShell(store, requests: requests);
-    await reboot.initialize();
-    expect(reboot.lastSeqFor('c'), 2);
-    expect(reboot.messagesFor('c').map((m) => m.seq), [2]);
-    expect(await reboot.acceptMessage(message(3)), MergeOutcome.applied);
-    expect(requests, isEmpty);
-  });
+      final reboot = historyShell(store, requests: requests);
+      await reboot.initialize();
+      expect(reboot.lastSeqFor('c'), 2);
+      expect(reboot.messagesFor('c').map((m) => m.seq), [2]);
+      expect(await reboot.acceptMessage(message(3)), MergeOutcome.applied);
+      expect(requests, isEmpty);
+    },
+  );
 
   test('rejoin prunes only restricted messages without rewinding', () async {
     final store = MemoryPersistence();
@@ -792,4 +796,316 @@ void main() {
       expect(shell.outbox.items.single.clientMsgId, 'a-1');
     },
   );
+
+  group('applySyncPage', () {
+    test(
+      'stores every visible row and the scanned cursor in one checkpoint',
+      () async {
+        final store = MemoryPersistence();
+        final shell = historyShell(store);
+        await shell.initialize();
+        await shell.acceptMessage(message(1));
+        final writes = store.writeAttempts;
+
+        final applied = await shell.applySyncPage('c', [
+          message(3),
+          message(4),
+        ], nextAfterSeq: 4);
+
+        expect(applied.map((m) => m.seq), [3, 4]);
+        expect(shell.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+        expect(shell.lastSeqFor('c'), 4);
+        expect(
+          store.writeAttempts,
+          writes + 1,
+          reason: 'one checkpoint per page, not per row',
+        );
+
+        final reboot = historyShell(store);
+        await reboot.initialize();
+        expect(reboot.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+        expect(reboot.lastSeqFor('c'), 4);
+      },
+    );
+
+    test(
+      'keeps every visible row across a first-row gap and several gaps',
+      () async {
+        final store = MemoryPersistence();
+        final shell = historyShell(store);
+        await shell.initialize();
+
+        final applied = await shell.applySyncPage('c', [
+          message(2),
+          message(5),
+          message(7),
+        ], nextAfterSeq: 8);
+
+        expect(applied.map((m) => m.seq), [2, 5, 7]);
+        expect(shell.messagesFor('c').map((m) => m.seq), [2, 5, 7]);
+        expect(
+          shell.lastSeqFor('c'),
+          8,
+          reason:
+              'the scanned bound also covers hidden rows after the last one',
+        );
+      },
+    );
+
+    test('an empty page commits only its scanned cursor', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.acceptMessage(message(1));
+      final writes = store.writeAttempts;
+
+      expect(
+        await shell.applySyncPage('c', const [], nextAfterSeq: 6),
+        isEmpty,
+      );
+      expect(shell.lastSeqFor('c'), 6);
+      expect(shell.messagesFor('c').map((m) => m.seq), [1]);
+      expect(store.writeAttempts, writes + 1);
+
+      final reboot = historyShell(store);
+      await reboot.initialize();
+      expect(reboot.lastSeqFor('c'), 6);
+      expect(reboot.messagesFor('c').map((m) => m.seq), [1]);
+    });
+
+    test('a legacy page still requires contiguous rows', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.acceptMessage(message(1));
+      final writes = store.writeAttempts;
+
+      await expectLater(
+        shell.applySyncPage('c', [message(3)], nextAfterSeq: null),
+        throwsFormatException,
+      );
+      expect(shell.lastSeqFor('c'), 1);
+      expect(shell.messagesFor('c').map((m) => m.seq), [1]);
+      expect(store.writeAttempts, writes);
+
+      final applied = await shell.applySyncPage('c', [
+        message(2),
+        message(3),
+      ], nextAfterSeq: null);
+      expect(applied.map((m) => m.seq), [2, 3]);
+      expect(shell.lastSeqFor('c'), 3);
+    });
+
+    test('rejects an invalid page before any write', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.acceptMessage(message(1));
+      final writes = store.writeAttempts;
+
+      final invalid = <(List<MessageEventFrame>, int?)>[
+        ([message(3), message(5)], 4),
+        ([message(3), message(3)], 4),
+        ([message(2, conversationId: 'other')], 4),
+      ];
+      for (final page in invalid) {
+        await expectLater(
+          shell.applySyncPage('c', page.$1, nextAfterSeq: page.$2),
+          throwsFormatException,
+        );
+      }
+      expect(shell.lastSeqFor('c'), 1);
+      expect(shell.messagesFor('c').map((m) => m.seq), [1]);
+      expect(store.writeAttempts, writes);
+    });
+
+    test('a repeated or stale page never duplicates rows or rewinds', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.applySyncPage('c', [
+        message(1),
+        message(3),
+        message(4),
+      ], nextAfterSeq: 4);
+      final writes = store.writeAttempts;
+
+      expect(
+        await shell.applySyncPage('c', [
+          message(3),
+          message(4),
+        ], nextAfterSeq: 4),
+        isEmpty,
+      );
+      expect(
+        await shell.applySyncPage('c', const [], nextAfterSeq: 2),
+        isEmpty,
+      );
+      expect(shell.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+      expect(shell.lastSeqFor('c'), 4);
+      expect(store.writeAttempts, writes);
+    });
+
+    test(
+      'a failed checkpoint leaves cache and cursor unchanged and can retry',
+      () async {
+        final store = MemoryPersistence();
+        final shell = historyShell(store);
+        await shell.initialize();
+        await shell.acceptMessage(message(1));
+        final before = await store.read();
+        store.fail = true;
+
+        await expectLater(
+          shell.applySyncPage('c', [message(3), message(4)], nextAfterSeq: 4),
+          throwsStateError,
+        );
+        expect(shell.lastSeqFor('c'), 1);
+        expect(shell.messagesFor('c').map((m) => m.seq), [1]);
+        expect(await store.read(), before);
+
+        store.fail = false;
+        final applied = await shell.applySyncPage('c', [
+          message(3),
+          message(4),
+        ], nextAfterSeq: 4);
+        expect(applied.map((m) => m.seq), [3, 4]);
+        final reboot = historyShell(store);
+        await reboot.initialize();
+        expect(reboot.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+        expect(reboot.lastSeqFor('c'), 4);
+      },
+    );
+
+    test('checkActive cancels the page before its checkpoint', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.acceptMessage(message(1));
+      final writes = store.writeAttempts;
+
+      await expectLater(
+        shell.applySyncPage(
+          'c',
+          [message(3)],
+          nextAfterSeq: 4,
+          checkActive: () {
+            throw StateError('expired');
+          },
+        ),
+        throwsStateError,
+      );
+      expect(shell.lastSeqFor('c'), 1);
+      expect(shell.messagesFor('c').map((m) => m.seq), [1]);
+      expect(store.writeAttempts, writes);
+    });
+  });
+
+  group('pre-fix snapshot backfill', () {
+    test('a fresh install has nothing to repair', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      expect(shell.pendingGapRepair, isFalse);
+    });
+
+    test(
+      'a pre-fix snapshot backfills the skipped row below its cursor',
+      () async {
+        final store = MemoryPersistence();
+        final first = historyShell(store);
+        await first.initialize();
+        await first.applySyncPage('c', [
+          message(1),
+          message(3),
+        ], nextAfterSeq: 3);
+        // The pre-fix shape: the cursor advanced past a visible row the cache
+        // never stored, and the snapshot carries no backfill marker.
+        await first.applySyncPage('c', const [], nextAfterSeq: 4);
+        (store.data!['shell'] as Map).remove('syncGapRepair');
+
+        final shell = historyShell(store);
+        await shell.initialize();
+        expect(shell.pendingGapRepair, isTrue);
+        expect(shell.lastSeqFor('c'), 4);
+        expect(shell.uncachedSeqRanges('c'), [
+          (firstSeq: 2, lastSeq: 2),
+          (firstSeq: 4, lastSeq: 4),
+        ]);
+
+        expect(await shell.mergeBackfilledRows('c', [message(4)]), 1);
+        expect(await shell.mergeBackfilledRows('c', [message(4)]), 0);
+        expect(
+          await shell.mergeBackfilledRows('c', [message(9)]),
+          0,
+          reason: 'rows above the cursor belong to the ordinary sync',
+        );
+        expect(shell.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+        expect(shell.lastSeqFor('c'), 4);
+
+        await shell.markGapRepairDone();
+        expect(shell.pendingGapRepair, isFalse);
+        final reboot = historyShell(store);
+        await reboot.initialize();
+        expect(reboot.pendingGapRepair, isFalse);
+        expect(reboot.messagesFor('c').map((m) => m.seq), [1, 3, 4]);
+        expect(reboot.lastSeqFor('c'), 4);
+      },
+    );
+
+    test('ranges are split into host-sized pages', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.applySyncPage('c', [
+        message(1),
+        message(3000),
+      ], nextAfterSeq: 3000);
+
+      expect(shell.uncachedSeqRanges('c'), [
+        (firstSeq: 2, lastSeq: 1001),
+        (firstSeq: 1002, lastSeq: 2001),
+        (firstSeq: 2002, lastSeq: 2999),
+      ]);
+      expect(shell.uncachedSeqRanges('c', maxRanges: 2), [
+        (firstSeq: 2, lastSeq: 1001),
+        (firstSeq: 1002, lastSeq: 2001),
+      ]);
+    });
+
+    test('a failed backfill checkpoint leaves the cache untouched', () async {
+      final store = MemoryPersistence();
+      final shell = historyShell(store);
+      await shell.initialize();
+      await shell.applySyncPage('c', [message(1), message(3)], nextAfterSeq: 3);
+      final before = await store.read();
+      store.fail = true;
+
+      await expectLater(
+        shell.mergeBackfilledRows('c', [message(2)]),
+        throwsStateError,
+      );
+      expect(shell.messagesFor('c').map((m) => m.seq), [1, 3]);
+      expect(await store.read(), before);
+
+      store.fail = false;
+      expect(await shell.mergeBackfilledRows('c', [message(2)]), 1);
+      expect(shell.messagesFor('c').map((m) => m.seq), [1, 2, 3]);
+    });
+
+    test('a failed repair marker keeps the backfill pending', () async {
+      final store = MemoryPersistence();
+      final first = historyShell(store);
+      await first.initialize();
+      await first.applySyncPage('c', [message(1)], nextAfterSeq: 1);
+      (store.data!['shell'] as Map).remove('syncGapRepair');
+
+      final shell = historyShell(store);
+      await shell.initialize();
+      expect(shell.pendingGapRepair, isTrue);
+      store.fail = true;
+      await expectLater(shell.markGapRepairDone(), throwsStateError);
+      expect(shell.pendingGapRepair, isTrue);
+    });
+  });
 }
