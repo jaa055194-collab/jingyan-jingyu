@@ -57,7 +57,9 @@ final class AgentTimelineEntry {
 /// Subscriptions are disposable and resumable. No client lifecycle callback
 /// calls [AgentRunsApi.cancelRun]; only the explicit cancel/deny-and-stop
 /// actions do. Every reconnect uses the last successfully applied [cursor].
-final class AgentRunController extends ChangeNotifier {
+/// Subclassable only so the owner-chat attachment can add run discovery on top
+/// of the same projection; the timeline contract is unchanged.
+class AgentRunController extends ChangeNotifier {
   AgentRunController({
     required AgentRunsApi api,
     DateTime Function()? clock,
@@ -71,6 +73,7 @@ final class AgentRunController extends ChangeNotifier {
 
   AgentRunState? _state;
   String? _runId;
+  int _cursor = 0;
   StreamSubscription<AgentRunEvent>? _subscription;
   Timer? _reconnect;
   final List<AgentTimelineEntry> _entries = <AgentTimelineEntry>[];
@@ -81,20 +84,26 @@ final class AgentRunController extends ChangeNotifier {
   String? _notice;
 
   AgentRunState? get state => _state;
-  int get cursor => _state?.lastSeq ?? 0;
+  int get cursor => _cursor;
   bool get connected => _connected;
   String? get notice => _notice;
   DateTime now() => _clock();
   String? get runId => _runId;
+
+  /// False until a host run is attached. The chat panel uses this to stay
+  /// absent in every owner chat that has no active run.
+  bool get hasRun => _runId != null;
+
   List<AgentTimelineEntry> get entries =>
       List<AgentTimelineEntry>.unmodifiable(_entries);
   List<AgentApprovalRequest> get approvals =>
       List<AgentApprovalRequest>.unmodifiable(_approvals.values);
 
-  Future<void> watch(String runId) async {
+  Future<void> watch(String runId, {bool replay = false}) async {
     if (_disposed) return;
     await _stopSubscription();
     _runId = runId;
+    _cursor = 0;
     _entries.clear();
     _approvals.clear();
     _state = null;
@@ -104,6 +113,9 @@ final class AgentRunController extends ChangeNotifier {
       final state = await _api.getRun(runId);
       if (_disposed || _runId != runId) return;
       _state = state;
+      // The default keeps the existing snapshot cursor. Chat discovery opts in
+      // to replay because an approval can predate opening the conversation.
+      _cursor = replay ? 0 : state.lastSeq;
       notifyListeners();
       if (!state.isTerminal) _subscribe();
     } on Object {
@@ -139,7 +151,8 @@ final class AgentRunController extends ChangeNotifier {
   }
 
   void _apply(AgentRunEvent event) {
-    if (_disposed || event.runId != _runId || event.seq <= cursor) return;
+    if (_disposed || event.runId != _runId || event.seq <= _cursor) return;
+    _cursor = event.seq;
     final previous = _state;
     _state = AgentRunState(
       runId: event.runId,
@@ -205,7 +218,17 @@ final class AgentRunController extends ChangeNotifier {
         );
       case AgentRunEventType.approvalRequested:
         _approvalRequested(event);
+        _state = AgentRunState(
+          runId: event.runId,
+          status: AgentRunStatus.awaitingApproval,
+          lastSeq: event.seq,
+        );
       case AgentRunEventType.approvalResolved:
+        _state = AgentRunState(
+          runId: event.runId,
+          status: AgentRunStatus.running,
+          lastSeq: event.seq,
+        );
         final id = event.approvalId;
         final existing = id == null ? null : _approvals[id];
         if (id != null && existing != null) {
@@ -343,9 +366,11 @@ final class AgentRunController extends ChangeNotifier {
   }
 
   Future<void> denyAndStop(String approvalId) async {
-    await decide(approvalId, AgentApprovalDecision.deny);
     final runId = _runId;
-    if (runId != null && !_disposed) await _api.cancelRun(runId);
+    if (runId == null || _disposed) return;
+    await _api.resolveApproval(runId, approvalId, AgentApprovalDecision.deny);
+    // A delayed deny must never cancel a newer run attached to this controller.
+    if (!_disposed && _runId == runId) await _api.cancelRun(runId);
   }
 
   Future<void> cancel() async {

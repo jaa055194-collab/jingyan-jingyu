@@ -848,6 +848,18 @@ class _ShellHomeState extends State<_ShellHome> {
       // Only the visible conversation gets the low-latency read; a covered or
       // list-only chat keeps the periodic full refresh.
       model.setChatVisible(chatVisible);
+      // The Agent run surface exists only while the owner's canonical private
+      // AI chat is actually on screen. Hiding the chat (settings, another tab,
+      // the narrow list, a friend or group chat) releases the attachment, so no
+      // run stream survives the surface that showed it.
+      final selectedChat = model.selectedConversationId;
+      final agentRun = chatVisible && selectedChat != null
+          ? model.agentRunFor(selectedChat, active: true)
+          : model.agentRunFor('', active: false);
+      bool agentModeEnabled(String conversationId) =>
+          agentRun != null &&
+          conversationId == selectedChat &&
+          model.stickyAiForConversation(conversationId) != null;
       final chatRoot = wide
           // Wide (v3 2.2): open columns. The conversation list and the chat sit
           // directly on the canvas with a 12dp gap between them; no card wraps
@@ -879,6 +891,8 @@ class _ShellHomeState extends State<_ShellHome> {
                         openRevision: _chatOpenRevision,
                         avatar: _chatAvatar(active: chatVisible),
                         visible: chatVisible,
+                        agentRun: agentRun,
+                        agentModeEnabled: agentModeEnabled,
                       ),
                     ),
                   ),
@@ -900,6 +914,8 @@ class _ShellHomeState extends State<_ShellHome> {
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
                     visible: chatVisible,
+                    agentRun: agentRun,
+                    agentModeEnabled: agentModeEnabled,
                     // 通话与语音房入口仅接入 Android 原生运行时。
                     onOpenVoiceCall:
                         model is ClientRuntime &&

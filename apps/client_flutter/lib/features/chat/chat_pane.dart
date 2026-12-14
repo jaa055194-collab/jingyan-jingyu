@@ -1589,10 +1589,6 @@ class _ChatPaneState extends State<ChatPane> {
       (item) => item.id == conversationId && item.kind == 'group',
     );
     final agentRun = widget.agentRun;
-    final showAgentRun =
-        agentRun != null &&
-        !isGroup &&
-        widget.agentModeEnabled?.call(conversationId) == true;
     final stickyBinding = isGroup
         ? null
         : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
@@ -1815,7 +1811,22 @@ class _ChatPaneState extends State<ChatPane> {
             revision: _stickyBannerRevision + widget.openRevision,
             visible: widget.visible,
           ),
-        if (showAgentRun) AgentRunTimeline(controller: agentRun),
+        // The run panel exists only while a host run is attached to this exact
+        // owner chat. Until then it takes no space at all, so a chat with no run
+        // keeps the baseline layout; once attached it shares the pane with the
+        // messages instead of overflowing them.
+        if (agentRun != null &&
+            !isGroup &&
+            widget.agentModeEnabled?.call(conversationId) == true)
+          ListenableBuilder(
+            listenable: agentRun,
+            builder: (context, _) => agentRun.hasRun
+                ? Flexible(
+                    flex: 2,
+                    child: AgentRunTimeline(controller: agentRun),
+                  )
+                : const SizedBox.shrink(),
+          ),
         if (showVoice && model.assistantVoiceNotice != null)
           Padding(
             key: const Key('assistant-voice-notice'),
