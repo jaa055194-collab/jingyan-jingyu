@@ -54,9 +54,9 @@ class _EvidenceConnection extends HostConnection {
           },
           {
             'id': 'recall',
-            'state': 'not_connected',
-            'reason': 'table_missing',
-            'disableHint': '召回授权（尚未交付）',
+            'state': 'granted',
+            'reason': 'enabled',
+            'disableHint': 'AI 设置 → 召回授权',
           },
         ],
         'unanswered': {'available': false, 'reason': 'not_connected'},
@@ -98,9 +98,9 @@ class _EvidenceConnection extends HostConnection {
           },
           {
             'id': 'recall',
-            'state': 'not_connected',
-            'reason': 'table_missing',
-            'disableHint': '召回授权（尚未交付）',
+            'state': 'granted',
+            'reason': 'enabled',
+            'disableHint': 'AI 设置 → 召回授权',
           },
           {
             'id': 'summaries',

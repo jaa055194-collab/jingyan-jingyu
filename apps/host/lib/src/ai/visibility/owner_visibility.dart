@@ -118,7 +118,7 @@ LIMIT ?''',
       ),
       await _autoMemoryRow(tx, owner, profile),
       await _semanticRow(tx, owner, profile),
-      await _recallRow(tx),
+      await _recallRow(tx, owner, profile),
       await _summaryRow(tx, owner, profile),
       await _imageRow(tx, owner, profile),
     ];
@@ -208,12 +208,40 @@ LIMIT ?''',
         : _row('semantic_ranking', 'denied', 'disabled', hint);
   }
 
-  Future<Map<String, Object?>> _recallRow(Tx tx) async {
-    const hint = '召回授权（尚未交付）';
-    if (!await _installed(tx, 'owner_recall_grants')) {
+  Future<Map<String, Object?>> _recallRow(
+    Tx tx,
+    String owner,
+    String profile,
+  ) async {
+    const hint = 'AI 设置 → 召回授权';
+    if (!await _installed(tx, 'owner_recall_authorization')) {
       return _row('recall', 'not_connected', 'table_missing', hint);
     }
-    return _row('recall', 'not_connected', 'not_read_by_this_slice', hint);
+    final row = (await tx.query(
+      'SELECT enabled FROM owner_recall_authorization'
+      ' WHERE owner_id=? AND ai_profile_id=?',
+      [owner, profile],
+    )).singleOrNull;
+    if (row == null) return _row('recall', 'denied', 'default_off', hint);
+    if (row['enabled'] != 1) return _row('recall', 'denied', 'disabled', hint);
+    final grant = (await tx.query(
+      'SELECT revision FROM owner_ai_direct_grants'
+      ' WHERE owner_account_id=? AND ai_profile_id=? AND enabled=1',
+      [owner, profile],
+    )).singleOrNull;
+    if (grant == null) return _row('recall', 'denied', 'grant_revoked', hint);
+    if (await _installed(tx, 'owner_ai_direct_sources')) {
+      final stale = (await tx.query(
+        'SELECT 1 FROM owner_ai_direct_sources'
+        ' WHERE owner_account_id=? AND ai_profile_id=? AND grant_revision<>?'
+        ' LIMIT 1',
+        [owner, profile, grant['revision']],
+      )).isNotEmpty;
+      if (stale) {
+        return _row('recall', 'denied', 'grant_revision_mismatch', hint);
+      }
+    }
+    return _row('recall', 'granted', 'enabled', hint);
   }
 
   Future<Map<String, Object?>> _summaryRow(
