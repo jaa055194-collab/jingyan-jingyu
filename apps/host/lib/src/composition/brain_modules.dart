@@ -204,58 +204,85 @@ BrainComposition composeBrain(BrainInputs inputs) {
   final s1Dispatch = OwnerS1Dispatch((
     resolve: admission.resolve,
     budget: budgetGate.inspect,
-    tryConsumePost:
+    commitPost:
         ({
           required conversationId,
           required roundId,
           required actorAccountId,
           required day,
-        }) async {
-          final gate =
-              await GroupAiPolicy(
-                actorId: AccountId.parse(actorAccountId),
-                database: storage.database,
-                clock: clock,
-                budgetDay: (_) => day as BudgetDay,
-              ).tryConsumePost(
-                ConversationId.parse(conversationId),
-                roundId: roundId,
-                mentioned: true,
-              );
-          return gate.isOk;
-        },
-    append:
-        ({
-          required conversationId,
-          required senderId,
           required clientMsgId,
           required body,
         }) async {
-          final result = await inputs.messages.append(
-            conversationId: conversationId,
-            senderId: senderId,
-            clientMsgId: clientMsgId,
-            kind: MessageKind.text,
-            body: body,
+          final policy = GroupAiPolicy(
+            actorId: AccountId.parse(actorAccountId),
+            database: storage.database,
+            clock: clock,
+            budgetDay: (_) => day as BudgetDay,
           );
-          if (result.isErr) {
-            return (ok: false, duplicate: false, messageId: null, body: null);
-          }
-          if (!result.value.duplicate) {
-            try {
-              inputs.publisher?.publishMessageEvent(
-                result.value.message.toPayload(),
+          final group = ConversationId.parse(conversationId);
+          Map<String, Object?>? committedPayload;
+          // P2-09: the gate, the message and the admission slot share one
+          // transaction, so a failed append (or a crash before commit) never
+          // spends a group AI posting slot.
+          final sent = await storage.database.transaction<S1AppendResult?>((
+            tx,
+          ) async {
+            final gate = await policy.mayPostInTransaction(
+              tx,
+              group,
+              roundId: roundId,
+              mentioned: true,
+            );
+            if (gate.isErr) return null;
+            final appended = await inputs.messages.appendInTransaction(
+              tx,
+              conversationId: conversationId,
+              senderId: actorAccountId,
+              clientMsgId: clientMsgId,
+              kind: MessageKind.text,
+              body: body,
+            );
+            if (appended.isErr) {
+              return (ok: false, duplicate: false, messageId: null, body: null);
+            }
+            if (appended.value.duplicate) {
+              // A replay of an already-stored reply must not spend another
+              // slot, even when the round cap would allow a new post.
+              return (
+                ok: true,
+                duplicate: true,
+                messageId: appended.value.message.messageId,
+                body: appended.value.message.body,
               );
+            }
+            final consumed = await policy.tryConsumePostInTransaction(
+              tx,
+              group,
+              roundId: roundId,
+              mentioned: true,
+            );
+            if (consumed.isErr) {
+              // The gate just passed inside this serialized transaction; any
+              // denial still rolls the appended message back rather than
+              // committing a message without its slot.
+              throw StateError('S1 post admission changed before commit');
+            }
+            committedPayload = appended.value.message.toPayload();
+            return (
+              ok: true,
+              duplicate: false,
+              messageId: appended.value.message.messageId,
+              body: appended.value.message.body,
+            );
+          });
+          if (committedPayload != null) {
+            try {
+              inputs.publisher?.publishMessageEvent(committedPayload!);
             } catch (_) {
               // Real-time fan-out is optional; polling remains the fallback.
             }
           }
-          return (
-            ok: true,
-            duplicate: result.value.duplicate,
-            messageId: result.value.message.messageId,
-            body: result.value.message.body,
-          );
+          return sent;
         },
     indexMessage: inputs.blindIndex.indexMessage,
   ));

@@ -9,54 +9,11 @@ import 'dart:convert';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
-/// 已存储的消息。
-class StoredMessage {
-  const StoredMessage({
-    required this.conversationId,
-    required this.seq,
-    required this.messageId,
-    required this.senderId,
-    required this.clientMsgId,
-    required this.kind,
-    required this.body,
-    required this.sentAt,
-    this.revision = 0,
-  });
+import '../storage/message_append_port.dart';
 
-  final String conversationId;
-  final int seq;
-  final String messageId;
-  final String senderId;
-  final String clientMsgId;
-  final MessageKind kind;
-  final Map<String, Object?> body;
-  final DateTime sentAt;
-
-  /// 会话内单调修订号（P1-03）；0 表示从未编辑/撤回。
-  ///
-  /// 编辑与撤回原地更新正文并保留 [seq]，已同步的设备只能靠修订号增量合并。
-  final int revision;
-
-  /// 下发给客户端的载荷（与 MessageEventFrame.payload 同构）。
-  Map<String, Object?> toPayload() => {
-    'conversationId': conversationId,
-    'seq': seq,
-    'messageId': messageId,
-    'senderId': senderId,
-    'kind': kind.wire,
-    'body': body,
-    'sentAt': sentAt.toUtc().toIso8601String(),
-    if (revision > 0) 'revision': revision,
-  };
-}
-
-/// 追加结果：[duplicate] 为 true 表示命中幂等，返回的是首次写入的那条。
-class AppendResult {
-  const AppendResult(this.message, {required this.duplicate});
-
-  final StoredMessage message;
-  final bool duplicate;
-}
+// P2-14：消息记录与事务内追加端口定义在共享内核（storage/），这里重导出以保持
+// 既有 `import 'message_store.dart'` 的调用方不变。
+export '../storage/message_append_port.dart' show AppendResult, StoredMessage;
 
 /// 差集一页。
 class SyncPage {

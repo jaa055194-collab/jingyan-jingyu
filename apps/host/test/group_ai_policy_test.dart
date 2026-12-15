@@ -248,6 +248,85 @@ void main() {
   );
 
   test(
+    'in-transaction gate and consume see uncommitted caller state and roll back with it',
+    () async {
+      await configure(cap: 5);
+      final posting = policy('ai_a');
+      final configuration = GroupAiPolicy.configuration(
+        actorId: account('ai_a'),
+        database: db,
+        clock: clock,
+      );
+      await expectLater(
+        db.transaction((tx) async {
+          expect(
+            (await posting.mayPostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r1',
+              mentioned: true,
+            )).isOk,
+            isTrue,
+          );
+          expect(
+            (await posting.tryConsumePostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r1',
+              mentioned: true,
+            )).isOk,
+            isTrue,
+          );
+          // The same transaction sees its own uncommitted slot: the round cap
+          // and the minimum interval apply at commit time.
+          expect(
+            (await posting.tryConsumePostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r1',
+              mentioned: true,
+            )).failureOrNull?.code,
+            FailureCode.rateLimited,
+          );
+          expect(
+            (await posting.tryConsumePostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r2',
+              mentioned: true,
+            )).failureOrNull?.code,
+            FailureCode.rateLimited,
+          );
+          expect(
+            (await configuration.mayPostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r3',
+              mentioned: true,
+            )).failureOrNull?.code,
+            FailureCode.invalidArgument,
+          );
+          expect(
+            (await configuration.tryConsumePostInTransaction(
+              tx,
+              group('g'),
+              roundId: 'r3',
+              mentioned: true,
+            )).failureOrNull?.code,
+            FailureCode.invalidArgument,
+          );
+          throw StateError('roll back the caller transaction');
+        }),
+        throwsStateError,
+      );
+      expect(await db.query('SELECT * FROM group_ai_admissions'), isEmpty);
+      // A rolled-back consume leaves the round free for the next transaction.
+      expect((await consume('r1')).isOk, isTrue);
+      expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+    },
+  );
+
+  test(
     'unconfigured fails closed; persisted defaults reject unmentioned without consuming',
     () async {
       expect((await consume('r0')).isErr, isTrue);
