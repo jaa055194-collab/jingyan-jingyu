@@ -6,6 +6,7 @@ import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
 import 'package:jingyu_host/src/accounts/password_hasher.dart';
+import 'package:jingyu_host/src/messages/blind_index.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -22,6 +23,24 @@ import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
+
+class _Events implements MessageEventPublisher {
+  final messages = <Map<String, Object?>>[];
+
+  @override
+  void publishMessageEvent(Map<String, Object?> message) =>
+      messages.add(message);
+
+  @override
+  void publishAiReplyDelta({
+    required String conversationId,
+    required String requestId,
+    required String senderId,
+    required String delta,
+    required bool done,
+    String? errorCode,
+  }) => fail('unexpected AI preview');
+}
 
 class _ScheduledReadGate implements Database {
   _ScheduledReadGate(this.inner);
@@ -80,6 +99,8 @@ void main() {
   late AccountsDomain accounts;
   late SqliteMessageStore messages;
   late ScheduledMessageService scheduled;
+  late _Events events;
+  late BlindIndexService blind;
   late ConversationService conversations;
   late CombinedMembership membership;
   late Pipeline pipeline;
@@ -243,13 +264,17 @@ void main() {
       newId: () => 'scheduled_${clock.now().microsecondsSinceEpoch}',
     );
     final router = Router();
+    events = _Events();
+    blind = BlindIndexService(database: db, cipher: cipher);
     final services = HostServices()
+      ..provide<MessageEventPublisher>(events, owner: 'scheduled-test')
       ..provide<MembershipCheck>(membership, owner: 'scheduled-test')
       ..provide<HistoryMembershipCheck>(membership, owner: 'scheduled-test');
     final module = MessagesModule(
       store: messages,
       authenticate: DbAuthenticator(accounts).call,
       scheduled: scheduled,
+      blind: blind,
       clock: clock,
     );
     await module.configure(services);
@@ -397,6 +422,133 @@ void main() {
       );
     },
   );
+
+  test('old pending schedules remain discoverable and cancellable', () async {
+    final group = await createGroup();
+    final due = clock.now().add(const Duration(minutes: 5));
+    final old = (await scheduleText(group, 'old', due)).json! as Map;
+    for (var i = 0; i < 51; i++) {
+      clock.advance(const Duration(milliseconds: 1));
+      final item = (await scheduleText(group, 'new', due)).json! as Map;
+      if (i < 50) {
+        await deleteScheduled(group, item['id'] as String, tokens['member']);
+      }
+    }
+    final bearer = tokens['member']!;
+    final first = await readScheduled(group, bearer, {
+      'status': 'pending', 'limit': '1',
+    });
+    expect(first.status, 200);
+    final page = first.json! as Map;
+    expect((page['scheduledMessages'] as List).single['id'], old['id']);
+    expect(page['hasMore'], true);
+    final legacy = await readScheduled(group, bearer, const {});
+    expect(
+      [
+        for (final row
+            in (legacy.json! as Map)['scheduledMessages'] as List)
+          (row as Map)['id'],
+      ],
+      contains(old['id']),
+    );
+    await deleteScheduled(group, old['id'] as String, bearer);
+    final second = await readScheduled(group, bearer, {
+      'status': 'pending', 'cursor': page['nextCursor'] as String,
+    });
+    final last = second.json! as Map;
+    expect((last['scheduledMessages'] as List).single['id'], isNot(old['id']));
+    expect(last['hasMore'], false);
+    clock.advance(const Duration(minutes: 5));
+    expect(await scheduled.deliverDue(), 1);
+    expect((await syncMessages(group, bearer)).single['body'], {'text': 'new'});
+  });
+
+  test('due queries exclude future rows and bound simultaneous deliveries', () async {
+    final group = await createGroup();
+    final now = clock.now();
+    for (var i = 0; i < 102; i++) {
+      clock.advance(const Duration(microseconds: 1));
+      await scheduleText(group, 'due', now.add(const Duration(seconds: 2)));
+    }
+    await db.execute('''
+WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
+INSERT INTO scheduled_messages(id,conversation_id,sender_id,kind,body,deliver_at,status,created_at)
+SELECT 'later'||i,'x','y','text','','2030-01-01T00:00:00.000Z','pending','' FROM n
+''');
+    final gate = _ScheduledReadGate(db)..arm();
+    final worker = ScheduledMessageService(
+      database: gate, cipher: cipher, store: messages, clock: clock,
+      historyAccess: (tx, account, conversation, {required requirePost}) async => 1,
+    );
+    clock.advance(const Duration(seconds: 2));
+    final dispatch = worker.deliverDue();
+    final rows = await gate.observed.future;
+    gate.release.complete();
+    final delivered = await dispatch;
+    expect(rows.length, inInclusiveRange(1, 100));
+    expect(rows.any((row) => (row['id'] as String).startsWith('later')), false);
+    expect(delivered, rows.length);
+    expect(await worker.deliverDue(), 102 - delivered);
+    expect(await worker.deliverDue(), 0);
+  });
+
+  test('scheduled delivery recovers fan-out and indexing after commit', () async {
+    final group = await createGroup();
+    await scheduleText(group, '鲸落', clock.now().add(const Duration(seconds: 1)));
+    // Simulate a process exit between the delivery transaction and its
+    // post-commit callback: the row and message are committed, publication and
+    // indexing are not. The next tick must recover them without appending.
+    final callback = scheduled.onDelivered!;
+    scheduled.onDelivered = null;
+    clock.advance(const Duration(seconds: 1));
+    expect(await scheduled.deliverDue(), 1);
+    expect(events.messages, isEmpty);
+    expect((await blind.candidates('鲸落')).value, isEmpty);
+    scheduled.onDelivered = callback;
+    expect(await scheduled.deliverDue(), 0);
+    expect(await scheduled.deliverDue(), 0);
+    final message = (await syncMessages(group, tokens['member']!)).single;
+    expect(events.messages, [message]);
+    expect((await blind.candidates('鲸落')).value, [message['messageId']]);
+  });
+
+  test('the due lookup uses the status/due index', () async {
+    final plan = await db.query(
+      '''EXPLAIN QUERY PLAN SELECT id,deliver_at_us FROM scheduled_messages
+WHERE status='pending' AND deliver_at_us IS NOT NULL AND deliver_at_us <= ?
+ORDER BY deliver_at_us, id LIMIT ?''',
+      [0, 100],
+    );
+    final detail = plan.map((row) => row['detail']).join('\n');
+    expect(detail, contains('idx_scheduled_due_us'));
+  });
+
+  test('historical timezone-formatted due rows remain deliverable', () async {
+    final group = await createGroup();
+    final id = 'legacy-format';
+    final at = clock.now().add(const Duration(hours: 1));
+    final historical =
+        '${at.toUtc().add(const Duration(hours: 8)).toIso8601String().substring(0, 23)}+08:00';
+    await db.execute(
+      '''INSERT INTO scheduled_messages(id,conversation_id,sender_id,kind,body,deliver_at,status,created_at)
+VALUES(?,?,?,?,?,?, 'pending',?)''',
+      [
+        id,
+        group,
+        ids['member']!.value,
+        'text',
+        cipher.encrypt('{"text":"legacy due"}', aad: 'scheduled_messages:body:$id'),
+        historical,
+        clock.now().toIso8601String(),
+      ],
+    );
+    clock.advance(const Duration(hours: 1));
+    expect(await scheduled.deliverDue(), 1);
+    final refreshed = (await accounts.refresh(refreshTokens['member']!)).value;
+    expect((await syncMessages(group, refreshed.accessToken)).single['body'], {
+      'text': 'legacy due',
+    });
+  });
 
   test('a due scheduled message is delivered exactly once', () async {
     final group = await createGroup();

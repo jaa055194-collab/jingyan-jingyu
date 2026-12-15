@@ -23,18 +23,18 @@ class BlindIndexService {
   static final RegExp _cjk = RegExp(r'[\u3400-\u4DBF\u4E00-\u9FFF]+');
   static final RegExp _latin = RegExp(r'[a-z0-9]+');
 
-  /// 规范化分词：中文 bigram；英文/数字按连续词（≥2）。
+  /// 规范化分词：中文 unigram + bigram；英文/数字按连续词（≥2）。
+  ///
+  /// 单字入索引使「鲸」这类单字查询与 contains 语义一致；英文词内子串
+  /// 仍由扫描回退覆盖（索引不保存任意英文子串）。
   static Set<String> tokensFor(String text) {
     final normalized = text.toLowerCase();
     final tokens = <String>{};
     for (final match in _cjk.allMatches(normalized)) {
       final run = match.group(0)!;
-      if (run.length == 1) {
-        tokens.add(run);
-      } else {
-        for (var i = 0; i + 1 < run.length; i++) {
-          tokens.add(run.substring(i, i + 2));
-        }
+      for (var i = 0; i < run.length; i++) {
+        tokens.add(run[i]);
+        if (i + 1 < run.length) tokens.add(run.substring(i, i + 2));
       }
     }
     for (final match in _latin.allMatches(normalized)) {
@@ -155,6 +155,73 @@ HAVING COUNT(DISTINCT token_hmac) = ?
       [...hmacs, hmacs.length],
     );
     return Ok([for (final row in rows) row['message_id'] as String]);
+  }
+
+  /// 会话内有界候选页：按 seq 升序，只取 [afterSeq] 之后最多 [limit] 条。
+  ///
+  /// 候选仍可能在正文/过滤条件上不匹配，调用方必须 resolve 后复核。
+  Future<Result<List<Map<String, Object?>>>> candidatesInConversation({
+    required String conversationId,
+    required String query,
+    required int afterSeq,
+    required int limit,
+  }) async {
+    final tokens = tokensFor(query);
+    if (tokens.isEmpty) return Ok(const <Map<String, Object?>>[]);
+    final hmacs = <String>[];
+    for (final token in tokens) {
+      final hmac = await _hmac(token);
+      if (hmac.isErr) return Err(hmac.failureOrNull!);
+      hmacs.add(hmac.value);
+    }
+    final placeholders = List.filled(hmacs.length, '?').join(',');
+    final rows = await _database.query(
+      '''
+SELECT m.message_id, m.seq FROM messages m
+JOIN (
+  SELECT message_id FROM message_search_tokens
+  WHERE conversation_id=? AND token_hmac IN ($placeholders)
+  GROUP BY message_id
+  HAVING COUNT(DISTINCT token_hmac)=?
+) c ON c.message_id=m.message_id
+WHERE m.conversation_id=? AND m.seq>?
+ORDER BY m.seq LIMIT ?
+''',
+      [conversationId, ...hmacs, hmacs.length, conversationId, afterSeq, limit],
+    );
+    return Ok([
+      for (final row in rows)
+        {
+          'messageId': row['message_id'] as String,
+          'seq': row['seq'] as int,
+        },
+    ]);
+  }
+
+  /// 给定消息中，拥有 [query] 全部 token 的 message_id 集合（有界批量）。
+  Future<Set<String>> indexedMessageIds(
+    List<String> messageIds,
+    String query,
+  ) async {
+    final tokens = tokensFor(query);
+    if (messageIds.isEmpty || tokens.isEmpty) return <String>{};
+    final hmacs = <String>[];
+    for (final token in tokens) {
+      final hmac = await _hmac(token);
+      if (hmac.isErr) return <String>{};
+      hmacs.add(hmac.value);
+    }
+    final ids = List.filled(messageIds.length, '?').join(',');
+    final marks = List.filled(hmacs.length, '?').join(',');
+    final rows = await _database.query(
+      '''
+SELECT message_id FROM message_search_tokens
+WHERE message_id IN ($ids) AND token_hmac IN ($marks)
+GROUP BY message_id HAVING COUNT(DISTINCT token_hmac)=?
+''',
+      [...messageIds, ...hmacs, hmacs.length],
+    );
+    return {for (final row in rows) row['message_id'] as String};
   }
 
   /// 读取候选消息并解密正文；不可解密或已不存在的行被跳过。

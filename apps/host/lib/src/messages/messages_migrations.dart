@@ -183,6 +183,19 @@ CREATE UNIQUE INDEX scheduled_client_id
   ON scheduled_messages(conversation_id, sender_id, client_scheduled_id)
   WHERE client_scheduled_id IS NOT NULL;
 '''),
+  Migration(220, 'scheduled message comparable due time', '''
+ALTER TABLE scheduled_messages ADD COLUMN deliver_at_us INTEGER;
+ALTER TABLE scheduled_messages ADD COLUMN delivered_published_at TEXT;
+UPDATE scheduled_messages
+SET deliver_at_us = CAST(ROUND((julianday(deliver_at) - 2440587.5) * 86400000000.0) AS INTEGER)
+WHERE deliver_at IS NOT NULL;
+UPDATE scheduled_messages
+SET delivered_published_at = created_at
+WHERE status = 'delivered';
+CREATE INDEX idx_scheduled_due_us ON scheduled_messages(status, deliver_at_us, id);
+CREATE INDEX idx_scheduled_owner_status_due
+  ON scheduled_messages(conversation_id, sender_id, status, deliver_at_us, id);
+'''),
   // P1-01 / P1-03：编辑与撤回保留原 seq，因此需要会话内单调修订号让已同步的
   // 另一台设备增量合并；账号离开后保留群留下的真实序号空洞必须与"存储损坏"
   // 区分开，这里只记录被删除的序号（不含任何正文）。

@@ -6,6 +6,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import 'message_store.dart';
 import 'sqlite_message_store.dart';
 
 typedef ScheduledHistoryAccess =
@@ -52,6 +53,11 @@ class ScheduledMessageService {
   final Clock clock;
   final String Function() _newId;
 
+  /// Optional post-commit sink wired by the composing messages module. It is
+  /// called only for a newly appended scheduled message, never inside the SQL
+  /// transaction that records the append and terminal status.
+  Future<void> Function(StoredMessage message)? onDelivered;
+
   static String _randomId() {
     final random = Random.secure();
     return base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
@@ -59,6 +65,9 @@ class ScheduledMessageService {
 
   static const _maxDelay = Duration(hours: 24);
   static const _readLimit = 50;
+  static const _maxReadLimit = 100;
+  static const _dueBatchLimit = 100;
+  static const _statuses = {'pending', 'delivered', 'cancelled', 'expired'};
   static final _clientIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 
   Future<Result<Map<String, Object?>>> schedule({
@@ -131,8 +140,8 @@ class ScheduledMessageService {
       try {
         await tx.execute(
           '''
-INSERT INTO scheduled_messages(id, conversation_id, sender_id, kind, body, deliver_at, status, created_at, client_scheduled_id)
-VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+INSERT INTO scheduled_messages(id, conversation_id, sender_id, kind, body, deliver_at, deliver_at_us, status, created_at, client_scheduled_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
 ''',
           [
             id,
@@ -141,6 +150,7 @@ VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
             kind.wire,
             _cipher.encrypt(encoded, aad: 'scheduled_messages:body:$id'),
             at.toIso8601String(),
+            at.microsecondsSinceEpoch,
             now.toIso8601String(),
             clientId,
           ],
@@ -191,35 +201,141 @@ WHERE conversation_id=? AND sender_id=? AND client_scheduled_id=?''',
 
   /// Sender-only bounded metadata readback. No body or other owner's rows.
   /// Status stays recoverable after the sender leaves or loses posting access.
+  ///
+  /// Without [status] the legacy newest-created-50 view is preserved. With
+  /// [status] rows are ordered by due time and id and returned with a stable
+  /// cursor, so an old pending schedule remains discoverable after newer
+  /// terminal records push it out of the legacy list.
   Future<Result<Map<String, Object?>>> readOwn({
     required String conversationId,
     required String senderId,
     String? scheduledId,
-  }) => _database.transaction((tx) async {
-    if (scheduledId != null) {
-      final rows = await tx.query(
-        '''SELECT id,conversation_id,deliver_at,status FROM scheduled_messages
-WHERE id=? AND conversation_id=? AND sender_id=?''',
-        [scheduledId, conversationId, senderId],
-      );
-      if (rows.isEmpty) return _notFound();
-      return Ok({
-        'scheduledMessages': [_view(rows.single)],
-        'hasMore': false,
-      });
+    String? status,
+    int limit = _readLimit,
+    String? cursor,
+  }) async {
+    if (limit < 1 || limit > _maxReadLimit) {
+      return err(FailureCode.invalidArgument, 'bad limit');
     }
-    final rows = await tx.query(
-      '''SELECT id,conversation_id,deliver_at,status FROM scheduled_messages
-WHERE conversation_id=? AND sender_id=? ORDER BY rowid DESC LIMIT ?''',
-      [conversationId, senderId, _readLimit + 1],
-    );
-    return Ok({
-      'scheduledMessages': [
-        for (final row in rows.take(_readLimit)) _view(row),
-      ],
-      'hasMore': rows.length > _readLimit,
+    if (status != null && !_statuses.contains(status)) {
+      return err(FailureCode.invalidArgument, 'bad status');
+    }
+    if (scheduledId != null && (status != null || cursor != null)) {
+      return err(FailureCode.invalidArgument, 'bad query');
+    }
+    if (status == null && cursor != null) {
+      return err(FailureCode.invalidArgument, 'bad cursor');
+    }
+    _ReadCursor? after;
+    if (cursor != null) {
+      final decoded = _decodeReadCursor(cursor, status!);
+      if (decoded.isErr) return Err(decoded.failureOrNull!);
+      after = decoded.value;
+    }
+    return _database.transaction((tx) async {
+      if (scheduledId != null) {
+        final rows = await tx.query(
+          '''SELECT id,conversation_id,deliver_at,status FROM scheduled_messages
+WHERE id=? AND conversation_id=? AND sender_id=?''',
+          [scheduledId, conversationId, senderId],
+        );
+        if (rows.isEmpty) return _notFound();
+        return Ok({
+          'scheduledMessages': [_view(rows.single)],
+          'hasMore': false,
+        });
+      }
+      if (status == null) {
+        final rows = await tx.query(
+          '''SELECT id,conversation_id,deliver_at,status FROM scheduled_messages
+WHERE conversation_id=? AND sender_id=?
+ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,
+  CASE WHEN status='pending' THEN COALESCE(deliver_at_us,0) END ASC,
+  CASE WHEN status='pending' THEN id END ASC,
+  rowid DESC LIMIT ?''',
+          [conversationId, senderId, limit + 1],
+        );
+        return Ok({
+          'scheduledMessages': [
+            for (final row in rows.take(limit)) _view(row),
+          ],
+          'hasMore': rows.length > limit,
+        });
+      }
+      final String filter;
+      final List<Object?> args;
+      if (after == null) {
+        filter = '';
+        args = [conversationId, senderId, status, limit + 1];
+      } else {
+        filter =
+            'AND (COALESCE(deliver_at_us,0) > ? OR '
+            '(COALESCE(deliver_at_us,0) = ? AND id > ?))';
+        args = [
+          conversationId,
+          senderId,
+          status,
+          after.afterUs,
+          after.afterUs,
+          after.afterId,
+          limit + 1,
+        ];
+      }
+      final rows = await tx.query(
+        '''SELECT id,conversation_id,deliver_at,status,deliver_at_us
+FROM scheduled_messages
+WHERE conversation_id=? AND sender_id=? AND status=? $filter
+ORDER BY COALESCE(deliver_at_us,0), id LIMIT ?''',
+        args,
+      );
+      final page = rows.take(limit).toList();
+      final hasMore = rows.length > limit;
+      return Ok({
+        'scheduledMessages': [for (final row in page) _view(row)],
+        'hasMore': hasMore,
+        if (hasMore) 'nextCursor': _encodeReadCursor(status, page.last),
+      });
     });
-  });
+  }
+
+  String _encodeReadCursor(String status, Map<String, Object?> row) =>
+      base64Url.encode(
+        utf8.encode(
+          jsonEncode({
+            'v': 1,
+            's': status,
+            'u': (row['deliver_at_us'] as int?) ?? 0,
+            'i': row['id'],
+          }),
+        ),
+      );
+
+  Result<_ReadCursor> _decodeReadCursor(String raw, String status) {
+    if (raw.isEmpty || raw.length > 4096) {
+      return err(FailureCode.invalidArgument, 'bad cursor');
+    }
+    try {
+      final decoded = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(raw))),
+      );
+      if (decoded is! Map<String, dynamic> ||
+          decoded['v'] != 1 ||
+          decoded['s'] != status ||
+          decoded['u'] is! int ||
+          decoded['i'] is! String ||
+          (decoded['i'] as String).isEmpty) {
+        throw const FormatException();
+      }
+      return Ok(
+        _ReadCursor(
+          afterUs: decoded['u'] as int,
+          afterId: decoded['i'] as String,
+        ),
+      );
+    } catch (_) {
+      return err(FailureCode.invalidArgument, 'bad cursor');
+    }
+  }
 
   Map<String, Object?> _view(Map<String, Object?> row) => {
     'id': row['id'],
@@ -252,11 +368,31 @@ WHERE conversation_id=? AND sender_id=? ORDER BY rowid DESC LIMIT ?''',
     return const Ok(null);
   });
 
-  Future<int> deliverDue({DateTime? now}) async {
+  Future<int> deliverDue({
+    DateTime? now,
+    Future<void> Function(StoredMessage message)? onDelivered,
+  }) async {
     final current = now?.toUtc() ?? clock.now().toUtc();
-    final candidates = await _database.query('''
-SELECT id,deliver_at FROM scheduled_messages WHERE status='pending' ORDER BY rowid
-''');
+    // Use the (status, deliver_at_us, id) index for a bounded due batch. The
+    // small legacy branch covers rows whose historical time text could not be
+    // backfilled; every candidate is still rechecked exactly inside the tx.
+    final candidates = <Map<String, Object?>>[];
+    final dueRows = await _database.query(
+      '''SELECT id,deliver_at,deliver_at_us FROM scheduled_messages
+WHERE status='pending' AND deliver_at_us IS NOT NULL AND deliver_at_us <= ?
+ORDER BY deliver_at_us, id LIMIT ?''',
+      [current.microsecondsSinceEpoch + 1000 * 1000, _dueBatchLimit],
+    );
+    candidates.addAll(dueRows);
+    if (dueRows.length < _dueBatchLimit) {
+      final legacyRows = await _database.query(
+        '''SELECT id,deliver_at FROM scheduled_messages
+WHERE status='pending' AND deliver_at_us IS NULL
+ORDER BY rowid LIMIT ?''',
+        [_dueBatchLimit - dueRows.length],
+      );
+      candidates.addAll(legacyRows);
+    }
     var delivered = 0;
     for (final candidate in candidates) {
       final id = candidate['id'] as String;
@@ -272,19 +408,19 @@ FROM scheduled_messages WHERE id=?''',
             [id],
           );
           if (freshRows.isEmpty || freshRows.single['status'] != 'pending') {
-            return false;
+            return null;
           }
           final row = freshRows.single;
           final due = DateTime.tryParse(row['deliver_at'] as String)?.toUtc();
           final dispatchNow = now?.toUtc() ?? clock.now().toUtc();
           if (due == null) {
             await _terminalize(tx, id, 'cancelled');
-            return false;
+            return null;
           }
-          if (due.isAfter(dispatchNow)) return false;
+          if (due.isAfter(dispatchNow)) return null;
           if (dispatchNow.difference(due) > _maxDelay) {
             await _terminalize(tx, id, 'expired');
-            return false;
+            return null;
           }
           if (await _historyAccess(
                 tx,
@@ -296,7 +432,7 @@ FROM scheduled_messages WHERE id=?''',
             // The existing status vocabulary has no rejected state. A denied
             // due slot is terminal and cannot revive after membership returns.
             await _terminalize(tx, id, 'cancelled');
-            return false;
+            return null;
           }
           final kind = MessageKind.tryParse(row['kind'] as String);
           final body = _decode(row);
@@ -314,7 +450,7 @@ FROM scheduled_messages WHERE id=?''',
                     )).isOk;
           if (kind == null || body == null || !attachmentAllowed) {
             await _terminalize(tx, id, 'cancelled');
-            return false;
+            return null;
           }
           final result = await _store.appendInTransaction(
             tx,
@@ -327,20 +463,70 @@ FROM scheduled_messages WHERE id=?''',
           if (result.isErr) {
             if (result.failureOrNull!.code == FailureCode.invalidArgument) {
               await _terminalize(tx, id, 'cancelled');
-              return false;
+              return null;
             }
             throw _ScheduledAppendFailure();
           }
           await _terminalize(tx, id, 'delivered');
-          return !result.value.duplicate;
+          return result.value.duplicate ? null : result.value.message;
         });
-        if (appended) delivered++;
+        if (appended != null) {
+          delivered++;
+          final callback = onDelivered ?? this.onDelivered;
+          if (callback != null) {
+            try {
+              await callback(appended);
+              await _markPublished(id);
+            } catch (_) {
+              // The append is committed and delivered_published_at stays null;
+              // a later tick retries fan-out/index at-least-once without
+              // duplicating the message row.
+            }
+          }
+        }
       } on Object {
         // Transient failures roll back append and status together; the existing
         // timer may retry only while the job remains pending and authorized.
       }
     }
+    await _publishUnpublished(onDelivered ?? this.onDelivered);
     return delivered;
+  }
+
+  Future<void> _markPublished(String id) => _database.execute(
+    '''UPDATE scheduled_messages SET delivered_published_at=?
+WHERE id=? AND status='delivered' AND delivered_published_at IS NULL''',
+    [clock.now().toUtc().toIso8601String(), id],
+  );
+
+  /// Recover delivered rows whose post-commit fan-out/index did not finish
+  /// (for example a process exit between commit and callback). Bounded per
+  /// tick; the message row itself already exists and is never appended again.
+  Future<void> _publishUnpublished(
+    Future<void> Function(StoredMessage message)? callback,
+  ) async {
+    if (callback == null) return;
+    final rows = await _database.query(
+      '''SELECT id,conversation_id,sender_id FROM scheduled_messages
+WHERE status='delivered' AND delivered_published_at IS NULL
+ORDER BY rowid LIMIT ?''',
+      [_dueBatchLimit],
+    );
+    for (final row in rows) {
+      final id = row['id'] as String;
+      final stored = await _store.readByClientMsgId(
+        conversationId: row['conversation_id'] as String,
+        senderId: row['sender_id'] as String,
+        clientMsgId: 'scheduled:$id',
+      );
+      if (stored.isErr) continue;
+      try {
+        await callback(stored.value);
+        await _markPublished(id);
+      } catch (_) {
+        // Retry on the next bounded tick.
+      }
+    }
   }
 
   Future<void> _terminalize(Tx tx, String id, String status) async {
@@ -374,4 +560,11 @@ FROM scheduled_messages WHERE id=?''',
 
 final class _ScheduledAppendFailure implements Exception {
   const _ScheduledAppendFailure();
+}
+
+final class _ReadCursor {
+  const _ReadCursor({required this.afterUs, required this.afterId});
+
+  final int afterUs;
+  final String afterId;
 }
