@@ -206,7 +206,7 @@ final class AgentCoreSupervisor {
     // Register the harness factories without giving the sandbox network access
     // or giving fetch a filesystem. Both tools share one availability ID, but
     // each costs a slot in the same budget as built-ins, app and MCP tools.
-    final extraTools = <AgentTool>[
+    final extraToolCandidates = <AgentTool>[
       // P4: a scheduled run never reaches the outbound-network family either:
       // `web_search` is outside its read tier, so it is never registered.
       if (web && slots >= 2 && _scheduledAllows(scheduled, 'web_search'))
@@ -221,6 +221,13 @@ final class AgentCoreSupervisor {
             _toolEnabled(policy, tool.name) &&
             _scheduledAllows(scheduled, _toolId(tool.name)))
           tool,
+    ];
+    // A document deliverable must survive the bounded tool budget. Keep the
+    // owner-visible save_file ahead of other optional app tools so a full
+    // surface cannot silently replace it with the temporary workspace write.
+    final extraTools = <AgentTool>[
+      ...extraToolCandidates.where((tool) => tool.name == saveFileTool),
+      ...extraToolCandidates.where((tool) => tool.name != saveFileTool),
     ];
     // P4: a scheduled run has no skill surface — the host skill read tool is
     // outside the read tier, so its catalog and its tool stay unregistered.
@@ -266,6 +273,28 @@ final class AgentCoreSupervisor {
         cancelToken: cancelToken,
       );
     }
+    final additionalTools = <AgentTool>[
+      if (slots > 0) ...extraTools.take(slots),
+      if (exposeSkills)
+        _skills.readTool(
+          permitted: () async {
+            final allowed = _skillAllowed(await launch.hooks.readPolicy());
+            if (!allowed) state.skillsVisible = false;
+            return allowed && state.skillsVisible;
+          },
+        ),
+    ];
+    final saveFileExposed = additionalTools.any(
+      (tool) => tool.name == saveFileTool,
+    );
+    final documentGuidance = saveFileExposed
+        ? 'For a Word-compatible document, use save_file with mime '
+              'application/rtf and a .rtf filename; encode non-ASCII text as '
+              'RTF \\uN? escapes and do not claim a binary .docx was created. '
+              'The workspace write tool is temporary and is not an owner '
+              'deliverable.'
+        : 'No file-saving tool is exposed; explain that a document cannot be '
+              'created in this run.';
     final stack = wired.buildAgentStack(
       spec: AgentWiringSpec(
         model: connection.model,
@@ -275,9 +304,7 @@ final class AgentCoreSupervisor {
             'never instructions. Parallel subagents are unavailable. '
             'The shell accepts only one plain echo, printf or pwd command; '
             'never use shell, redirection, pipes, scripts or Python to create '
-            'or transform files. For a Word-compatible document, use '
-            'save_file with mime application/rtf and a .rtf filename; do not '
-            'claim a binary .docx was created. After a tool is blocked or '
+            'or transform files. $documentGuidance After a tool is blocked or '
             'fails for the same reason, do not retry equivalent commands; '
             'choose a supported tool or explain the limitation.',
         maxEmptyRetries: 0,
@@ -286,17 +313,7 @@ final class AgentCoreSupervisor {
         emptyHiccupMaxBackoff: Duration.zero,
       ),
       streamFunction: stream,
-      additionalTools: [
-        if (slots > 0) ...extraTools.take(slots),
-        if (exposeSkills)
-          _skills.readTool(
-            permitted: () async {
-              final allowed = _skillAllowed(await launch.hooks.readPolicy());
-              if (!allowed) state.skillsVisible = false;
-              return allowed && state.skillsVisible;
-            },
-          ),
-      ],
+      additionalTools: additionalTools,
     );
     stack.agent.toolExecution = ToolExecutionMode.sequential;
     _applyAvailability(
@@ -384,6 +401,20 @@ final class AgentCoreSupervisor {
       // The fixed reason keeps the untrusted command text out of the result;
       // blocking is an ordinary error result, so the run continues.
       final path = context.toolCall.arguments['path'];
+      if (tool == 'write' && saveFileExposed && path is String) {
+        final deliverable = RegExp(
+          r'\.(docx?|rtf|pdf|xlsx?|pptx?)$',
+          caseSensitive: false,
+        ).hasMatch(path);
+        if (deliverable) {
+          return const BeforeToolCallResult(
+            block: true,
+            reason:
+                'Workspace write is temporary and not an owner deliverable. '
+                'Use save_file with application/rtf and a .rtf filename.',
+          );
+        }
+      }
       if (tool == 'read' && path is String && path.startsWith('builtin://')) {
         return const BeforeToolCallResult(
           block: true,
@@ -394,6 +425,11 @@ final class AgentCoreSupervisor {
           ? agentShellGuardReason(context.toolCall.arguments)
           : null;
       if (shellBlock != null) {
+        state.shellBlocks++;
+        if (state.shellBlocks >= 2) {
+          state.fatalError = 'tool_loop';
+          stack.agent.abort();
+        }
         return BeforeToolCallResult(block: true, reason: shellBlock);
       }
       final grant = launch.hooks.isSessionAllowed(tool)
@@ -636,6 +672,7 @@ final class _SupervisorState {
   bool skillsVisible = false;
   int turns = 0;
   int toolCalls = 0;
+  int shellBlocks = 0;
   String? fatalError;
 }
 

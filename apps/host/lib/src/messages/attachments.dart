@@ -1061,6 +1061,7 @@ class AttachmentService {
       'text/html',
       'application/json',
       'application/xml',
+      'application/rtf',
     };
     try {
       validateId(ownerAccountId, kind: 'account');

@@ -311,7 +311,7 @@ final class AgentWriteTools {
         'mime': {
           'type': 'string',
           'description':
-              'text/plain, text/markdown, text/csv, text/html, application/json, application/xml or application/rtf. Use application/rtf with a .rtf name for a Word-compatible text document.',
+              'text/plain, text/markdown, text/csv, text/html, application/json, application/xml or application/rtf. For application/rtf use a .rtf name, start with {\\rtf1, end with }, keep the envelope ASCII, and encode non-ASCII text as \\uN? escapes.',
         },
         'text': {'type': 'string', 'description': 'The UTF-8 file content.'},
       },

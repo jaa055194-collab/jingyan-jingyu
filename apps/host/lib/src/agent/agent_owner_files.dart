@@ -387,6 +387,26 @@ final class AgentOwnerFileService {
         content.length > policy.maxContentBytes) {
       return const Failure(FailureCode.invalidArgument, 'invalid owner file');
     }
+    if (mime == 'application/rtf') {
+      // RTF is a text envelope, but Word compatibility requires an actual RTF
+      // header and ASCII-safe Unicode escapes. Raw non-ASCII UTF-8 inside an
+      // RTF body is not portable across Word versions/codepages.
+      const header = [0x7b, 0x5c, 0x72, 0x74, 0x66, 0x31];
+      final hasHeader = content.length >= header.length &&
+          List<int>.generate(header.length, (index) => content[index])
+                  .join(',') ==
+              header.join(',');
+      if (!name.toLowerCase().endsWith('.rtf') ||
+          !hasHeader ||
+          content.isEmpty ||
+          content.last != 0x7d ||
+          content.any((byte) => byte > 0x7f)) {
+        return const Failure(
+          FailureCode.invalidArgument,
+          'invalid RTF owner file',
+        );
+      }
+    }
     return null;
   }
 

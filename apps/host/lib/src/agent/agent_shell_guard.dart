@@ -33,8 +33,8 @@ const Set<String> agentShellAllowlist = {'echo', 'printf', 'pwd'};
 const String agentShellBlockedReason =
     'Shell command blocked: redirects, input redirects, pipes, command '
     'chaining, background separators and variable/command expansion are not '
-    'allowed in this agent shell. Retry with one plain echo, printf or pwd '
-    'command.';
+    'allowed in this agent shell. Shell cannot create or transform files; '
+    'use save_file for a text document and do not retry equivalent commands.';
 
 /// Characters that enable shell redirection, chaining or expansion. Any one
 /// of them blocks the command.

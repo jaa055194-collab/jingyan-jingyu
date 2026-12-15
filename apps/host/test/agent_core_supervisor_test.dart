@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/agent/agent_app_tools.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
@@ -87,7 +88,7 @@ void main() {
   );
 
   test(
-    'system prompt states shell limits and the Word-compatible file path',
+    'system prompt states shell limits without naming an unavailable file tool',
     () async {
       final provider = _ScriptedProvider([_Step.text('finished')]);
       final session = await supervisor(provider).create(
@@ -96,11 +97,156 @@ void main() {
       expect((await session.run()).status, AgentRunStatus.completed);
       final prompt = provider.contexts.single.systemPrompt!;
       expect(prompt, contains('one plain echo, printf or pwd'));
-      expect(prompt, contains('application/rtf'));
-      expect(prompt, contains('save_file'));
+      expect(prompt, contains('No file-saving tool is exposed'));
+      expect(prompt, isNot(contains('save_file')));
       expect(prompt, contains('do not retry equivalent commands'));
     },
   );
+
+  test(
+    'system prompt names the RTF path when save_file is exposed',
+    () async {
+      policy = policy.copyWith(
+        capabilities: const {AgentCapability.appWriteOwnerFiles: true},
+      );
+      final provider = _ScriptedProvider([_Step.text('finished')]);
+      final session = await supervisor(
+        provider,
+        appTools: (_) => [
+          AgentTool(
+            name: 'save_file',
+            description: 'save one text file',
+            parameters: const {
+              'type': 'object',
+              'properties': <String, dynamic>{},
+            },
+            execute: (arguments, cancelToken, onUpdate) async =>
+                ToolExecutionResult.text('{}'),
+          ),
+        ],
+      ).create(
+        launch('run-document-tool', (_) async => AgentApprovalDecision.once),
+      );
+      expect((await session.run()).status, AgentRunStatus.completed);
+      final prompt = provider.contexts.single.systemPrompt!;
+      expect(prompt, contains('application/rtf'));
+      expect(prompt, contains('save_file'));
+      expect(prompt, contains('.rtf filename'));
+    },
+  );
+
+  test('save_file is prioritized inside the bounded tool budget', () async {
+    policy = policy.copyWith(
+      capabilities: const {
+        AgentCapability.appReadConversations: true,
+        AgentCapability.appReadMessages: true,
+        AgentCapability.appReadGroups: true,
+        AgentCapability.appReadProfile: true,
+        AgentCapability.appReadSearch: true,
+        AgentCapability.appReadFavorites: true,
+        AgentCapability.appReadSchedule: true,
+        AgentCapability.appReadMoments: true,
+        AgentCapability.memoryRead: true,
+        AgentCapability.appReadPersona: true,
+        AgentCapability.appWriteMessage: true,
+        AgentCapability.appWriteSchedule: true,
+        AgentCapability.memoryWrite: true,
+        AgentCapability.appWriteMoment: true,
+        AgentCapability.appWriteOwnerFiles: true,
+      },
+    );
+    AgentTool tool(String name) => AgentTool(
+      name: name,
+      description: 'fake $name',
+      parameters: const {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+      },
+      execute: (arguments, cancelToken, onUpdate) async =>
+          ToolExecutionResult.text('{}'),
+    );
+    final provider = _ScriptedProvider([_Step.text('finished')]);
+    final session = await supervisor(
+      provider,
+      appTools: (_) => [
+        tool(listConversationsTool),
+        tool(readMessagesTool),
+        tool(listGroupsTool),
+        tool(getOwnProfileTool),
+        tool(searchMessagesTool),
+        tool(listFavoritesTool),
+        tool(listScheduledMessagesTool),
+        tool(listMomentsTool),
+        tool(readMemoryTool),
+        tool(readPersonaTool),
+        tool(sendMessageTool),
+        tool(createScheduledMessageTool),
+        tool(writeMemoryTool),
+        tool(publishMomentTool),
+        tool(saveFileTool),
+      ],
+    ).create(
+      launch('run-save-priority', (_) async => AgentApprovalDecision.once),
+    );
+    expect((await session.run()).status, AgentRunStatus.completed);
+    expect(
+      provider.contexts.single.tools!.map((tool) => tool.name),
+      contains(saveFileTool),
+    );
+  });
+
+  test('workspace write cannot create an owner document deliverable', () async {
+    policy = policy.copyWith(
+      capabilities: const {
+        AgentCapability.fileWrite: true,
+        AgentCapability.appWriteOwnerFiles: true,
+      },
+    );
+    final provider = _ScriptedProvider([
+      _Step.named('call-document', 'write', {'path': 'report.docx'}),
+      _Step.text('finished'),
+    ]);
+    final session = await supervisor(
+      provider,
+      appTools: (_) => [
+        AgentTool(
+          name: saveFileTool,
+          description: 'save one text file',
+          parameters: const {
+            'type': 'object',
+            'properties': <String, dynamic>{},
+          },
+          execute: (arguments, cancelToken, onUpdate) async =>
+              ToolExecutionResult.text('{}'),
+        ),
+      ],
+    ).create(
+      launch('run-document-write', (_) async => AgentApprovalDecision.once),
+    );
+    expect((await session.run()).status, AgentRunStatus.completed);
+    expect(
+      await File('${directory.path}/run-document-write/report.docx').exists(),
+      isFalse,
+    );
+    final result = events.lastWhere((event) => event.$1 == 'tool_result');
+    expect(result.$2['isError'], isTrue);
+    expect(result.$2['resultSummary'], contains('save_file'));
+  });
+
+  test('two blocked shell attempts stop the run as tool_loop', () async {
+    final provider = _ScriptedProvider([
+      _Step.tool('call-1', 'echo first>first.txt'),
+      _Step.tool('call-2', 'echo first|second'),
+      _Step.text('finished'),
+    ]);
+    final session = await supervisor(provider).create(
+      launch('run-tool-loop', (_) async => AgentApprovalDecision.once),
+    );
+    final outcome = await session.run();
+    expect(outcome.status, AgentRunStatus.failed);
+    expect(outcome.errorCode, 'tool_loop');
+    expect(provider.calls, 2);
+  });
 
   test(
     'redirection is blocked before approval and never writes a file',
