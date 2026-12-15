@@ -171,7 +171,7 @@ lifecycle 下的 backup_files.dart 没有独立界面；文件保存仍由配额
 - 读取中：`JyBusyIndicator(label: '正在读取用量')`，原位置、原条件。
 - `lifecycle-unknown`：StatusPanel（失败档），原卡片文字原样（含「状态未知」「不会自动重试」）；原来两段就 title + detail，不合并、不改写。
 - 用量（原卡片 → JyGroup，header 沿用原卡片标题，没有就不加）：「已用：…」「配额：…」两枚 raised 小块并排（titleLarge、等宽数字，整句一个 Text）；各类型计数和「对象合计：…」为行；「不代表可用」类说明放在 footer（bodySmall、text3）。不加用量条（问题 7）。
-- 导出与导入：说明文字（导出范围、不含人格、不是完整备份、含明文、重启不保留）bodySmall、text2；按钮用 Wrap（间距 12）：`export-lifecycle` FilledButton 主色；`save-lifecycle`、`import-lifecycle` 仍是 FilledButton，style 改成次级（raised 底、text1 字、outline 边）；`lifecycle-write-locked` → JyBanner(info)。
+- 导出与导入：说明文字（导出范围/缺失域、不是完整账号备份、含明文、重启不保留）bodySmall、text2；其中导出范围提示按导出 manifest 的能力表如实显示：旧聊天包沿用原文案「当前仅导出有权读取的聊天记录；不包含人格、记忆和附件内容，不是完整账号备份。」，新 accountData 包显示「当前导出不包含：<缺失域>。不是完整账号备份。」（P2-10；不回显文件内容或密钥）；按钮用 Wrap（间距 12）：`export-lifecycle` FilledButton 主色；`save-lifecycle`、`import-lifecycle` 仍是 FilledButton，style 改成次级（raised 底、text1 字、outline 边）；`lifecycle-write-locked` → JyBanner(info)。
 - 清理预览：读取中 `JyBusyIndicator(label: '正在读取清理预览')`；`cleanup-preview-unknown` → JyBanner(error)；每个运行日一组（「运行日：…」作组头，视频、语音等计数各一个 Text）；`cleanup-preview-refresh` 仍是 OutlinedButton；`cleanup-execution-gap`（两个分支）→ JyBanner(info)。没有执行按钮。
 - `lifecycle-action-notice`：JyBanner，成功类（已导出、已保存、导入完成、已清除）用 success，失败类用 error，其余 info；仍在列表末尾（问题 6）。
 
