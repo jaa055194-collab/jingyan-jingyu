@@ -69,12 +69,11 @@ final class OwnerRecallAuthorizationModule extends HostModule {
         body['enabled'] is! bool) {
       return _invalid();
     }
+    final hasPreset = body.containsKey('preset');
     final presetValue = body['preset'];
-    if (presetValue != null && presetValue is! String) return _invalid();
-    final preset = presetValue == null
-        ? RecallPreset.safe
-        : RecallPreset.parse(presetValue as String);
-    if (preset == null) return _invalid();
+    if (hasPreset && presetValue is! String) return _invalid();
+    final preset = hasPreset ? RecallPreset.parse(presetValue as String) : null;
+    if (hasPreset && preset == null) return _invalid();
     return _response(
       await recallAuthorization.settings(
         owner: owner,
