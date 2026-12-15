@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/lifecycle/chat_history_export_source.dart';
 import 'package:jingyu_host/src/lifecycle/export.dart';
 import 'package:jingyu_host/src/lifecycle/import.dart';
@@ -17,6 +18,7 @@ import 'package:jingyu_host/src/lifecycle/sqlite_import_sink.dart';
 import 'package:jingyu_host/src/messages/flash_migrations.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
+import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
@@ -35,6 +37,12 @@ List<Migration> importTestMigrations() => [
   ...socialMigrations,
   privateConversationMigration,
   deleteWatermarkMigration,
+  // P2-10：记忆导入需要目标 AI profile 表；旧的非空记忆 fail-closed 用例
+  // 在无 AI profile 的库上仍应显式失败（不是缺表导致的 500）。
+  aiIdentityMigration,
+  // P2-10：人格导入走 persona_cards/persona_history；旧包空人格/非空旧平面 map
+  // 的 fail-closed 语义不变。
+  ...personaMigrations,
 ];
 
 ExportMessage message(String id, String conv, int seq, String text) =>

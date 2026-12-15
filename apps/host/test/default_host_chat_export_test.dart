@@ -215,11 +215,24 @@ void main() {
         'attachments': 0,
         'persona': 0,
       });
-      expect(manifest['coverage'], {
-        'scope': 'chatHistory',
-        'completeAccountExport': false,
-        'pendingDomains': ['persona', 'memories', 'attachments'],
-      });
+      final coverage = _object(manifest['coverage']);
+      expect(coverage['scope'], 'accountData');
+      expect(coverage['completeAccountExport'], false);
+      expect(coverage['supportedDomainsComplete'], true);
+      expect(coverage['includedDomains'], ['chatHistory']);
+      expect(coverage['emptyDomains'], ['persona', 'memories', 'attachments']);
+      expect(coverage['excludedDomains'], isEmpty);
+      expect(
+        (coverage['unsupportedDomains']! as List).map(
+          (domain) => _object(domain)['id'],
+        ),
+        [
+          'aiProviders',
+          'accountSettings',
+          'uploadedModelAssets',
+          'deviceLocalModels',
+        ],
+      );
 
       final files = _object(bundle['files']).cast<String, String>();
       String chatFile(String id) => 'conversations/$id.jsonl';

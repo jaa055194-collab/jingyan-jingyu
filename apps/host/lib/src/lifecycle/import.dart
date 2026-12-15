@@ -5,7 +5,10 @@
 ///   损坏的包在任何落点写入之前被整体拒绝（FR-65 / AC-29，无部分写入）；
 /// * 支持"仅人格"与"人格 + 聊天记录"两种模式；
 /// * 与既有数据冲突时不覆盖：生成新 id 并在报告中列出；
-/// * 记忆里若混入 T2 也再次剔除（纵深防御）。
+/// * 记忆里若混入 T2 也再次剔除（纵深防御）；
+/// * 导入前可用 [ImportService.preflight] 做只读预检：按能力表报告包内各域
+///   是否可导入、哪些域当前宿主不支持、哪些目标条件（如唯一 AI profile）缺失；
+///   包中声明/携带能力表之外的域时整体拒绝（fail-closed）。
 library;
 
 import 'dart:convert';
@@ -14,6 +17,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'export.dart';
+import 'export_capabilities.dart';
 
 /// 导入范围。
 enum ImportMode { personaOnly, personaAndConversations }
@@ -121,7 +125,9 @@ abstract class ImportSink {
     List<ExportMessage> messages,
   );
 
-  Future<void> putMemories(
+  /// 写入记忆，并返回**实际写入**的条数（已存在的同 owner 条目可跳过，
+  /// 回执必须反映真实结果而不是请求条数）。
+  Future<int> putMemories(
     String ownerAccountId,
     List<Map<String, Object?>> memories,
   );
@@ -130,6 +136,18 @@ abstract class ImportSink {
     String ownerAccountId,
     List<Map<String, Object?>> attachments,
   );
+}
+
+/// 可选落点能力探测：供导入预检判断目标宿主是否具备落库前提。
+///
+/// 未实现本接口的落点（如测试用的 [InMemoryImportSink]）在预检中不产生目标
+/// 条件 blocker；实现方（默认装配的 SQLite 落点）如实报告目标事实。
+abstract interface class ImportTargetProbe {
+  /// JSON-safe 目标事实，例如 `{'aiProfiles': 1}`（目标账号自有的 AI profile 数）。
+  Future<Map<String, Object?>> targetCapabilities(String ownerAccountId);
+
+  /// 是否接受只有索引、没有 blob 字节的附件条目（默认装配不接受，缺字节即拒绝）。
+  bool get acceptsAttachmentIndexOnly;
 }
 
 /// 一个会话的导入计数。
@@ -248,13 +266,14 @@ class InMemoryImportSink implements ImportSink {
   }
 
   @override
-  Future<void> putMemories(
+  Future<int> putMemories(
     String ownerAccountId,
     List<Map<String, Object?>> memories,
   ) async {
     _memories
         .putIfAbsent(ownerAccountId, () => <Map<String, Object?>>[])
         .addAll(memories);
+    return memories.length;
   }
 
   @override
@@ -314,6 +333,365 @@ class ImportService {
     return (kind) => '$kind-imported-${++n}';
   }
 
+  static const Set<String> _knownPackageFiles = {
+    ExportService.checksumsFile,
+    ExportService.manifestFile,
+    ExportService.personaFile,
+    ExportService.memoriesFile,
+    ExportService.attachmentsFile,
+  };
+
+  bool _isKnownPackageFile(String path) {
+    if (_knownPackageFiles.contains(path)) return true;
+    // Mirror the import parser's conversation-file filter exactly.
+    return path.startsWith(ExportService.conversationsPrefix) &&
+        path.endsWith('.jsonl');
+  }
+
+  /// 包中携带了能力表之外的域/文件，或声明了不支持导入的数据域时返回安全原因；
+  /// 否则 null（旧聊天包没有 `domains` 字段，按 v1 默认处理，不受影响）。
+  String? _packageIncompatibility(ExportBundle bundle) {
+    final manifestText = bundle.file(ExportService.manifestFile);
+    if (manifestText != null) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(manifestText);
+      } on FormatException {
+        return '导出包清单损坏';
+      }
+      if (decoded is! Map) return '导出包清单损坏';
+      final manifest = decoded.cast<String, Object?>();
+      final version = manifest['formatVersion'];
+      if (version is num && version > ExportService.formatVersion) {
+        return '导出包版本不受支持';
+      }
+      final domains = manifest['domains'];
+      if (domains is List) {
+        for (final item in domains) {
+          if (item is! Map) continue;
+          final id = item['id'];
+          final state = item['state'];
+          if (id is! String) continue;
+          final carried =
+              state == null || state == 'included' || state == 'partial';
+          if (!carried) continue;
+          final capability = exportDomainCapability(id);
+          if (capability == null || !capability.importSupported) {
+            return '导入包含当前宿主暂不支持的域';
+          }
+        }
+      }
+    }
+    for (final path in bundle.files.keys) {
+      if (!_isKnownPackageFile(path)) {
+        return '导出包包含当前宿主不支持的数据域';
+      }
+    }
+    return null;
+  }
+
+  Map<String, Object?>? _manifestOrNull(
+    ExportBundle bundle,
+    List<Map<String, Object?>> problems,
+  ) {
+    final manifestText = bundle.file(ExportService.manifestFile);
+    if (manifestText == null) return null;
+    final parsed = _parseJsonMap(ExportService.manifestFile, manifestText);
+    if (parsed.isErr) {
+      problems.add(<String, Object?>{'code': 'manifest'});
+      return null;
+    }
+    return parsed.value;
+  }
+
+  /// 附件索引中缺少可校验 blob 字节的条目数（旧索引-only 包或超预算条目）。
+  int _countMissingAttachmentBytes(
+    List<Map<String, Object?>> attachments,
+  ) {
+    var missing = 0;
+    for (final entry in attachments) {
+      final inline = entry['blobBase64'];
+      final size = entry['size'];
+      final digest = entry['sha256'];
+      if (inline is! String || size is! int || digest is! String) {
+        missing++;
+        continue;
+      }
+      try {
+        final bytes = base64Decode(inline);
+        if (bytes.length != size ||
+            sha256.convert(bytes).toString() != digest) {
+          missing++;
+        }
+      } catch (_) {
+        missing++;
+      }
+    }
+    return missing;
+  }
+
+  /// 导入前只读预检：校验完整性/结构，按能力表报告包内各域的存在性、可导入性
+  /// 与目标 blocker；不写入任何数据。与正式导入共用解析器与能力表。
+  Future<Result<Map<String, Object?>>> preflight({
+    required ExportBundle bundle,
+    required String ownerAccountId,
+    required ImportSink sink,
+    ImportMode mode = ImportMode.personaAndConversations,
+  }) async {
+    if (ownerAccountId.trim().isEmpty) {
+      return err(FailureCode.invalidArgument, '账号标识不能为空');
+    }
+    final scoped = mode != ImportMode.personaOnly;
+    final problems = <Map<String, Object?>>[];
+    final checksum = _verifyChecksums(bundle);
+    if (checksum.isErr) problems.add(<String, Object?>{'code': 'checksum'});
+
+    final manifest = _manifestOrNull(bundle, problems);
+    if (_packageIncompatibility(bundle) != null) {
+      problems.add(<String, Object?>{'code': 'packageIncompatible'});
+    }
+
+    final personaText = bundle.file(ExportService.personaFile);
+    final memoriesText = bundle.file(ExportService.memoriesFile);
+    if (personaText == null || memoriesText == null) {
+      problems.add(<String, Object?>{'code': 'missingRequiredFile'});
+    }
+    var personaCount = 0;
+    var legacyPersona = false;
+    if (personaText != null) {
+      final parsed = _parseJsonMap(ExportService.personaFile, personaText);
+      if (parsed.isErr) {
+        problems.add(<String, Object?>{'code': 'personaStructure'});
+      } else {
+        personaCount = personaEntryCount(parsed.value);
+        legacyPersona =
+            parsed.value['personas'] is! List && parsed.value.isNotEmpty;
+      }
+    }
+
+    var memoryCount = 0;
+    var excludedT2 = 0;
+    final memoryProfiles = <String>{};
+    if (scoped && memoriesText != null) {
+      final root = _parseJsonMap(ExportService.memoriesFile, memoriesText);
+      if (root.isErr) {
+        problems.add(<String, Object?>{'code': 'memoriesStructure'});
+      } else {
+        final rawExcluded = root.value['excludedT2Count'];
+        if (rawExcluded is num) excludedT2 = rawExcluded.toInt();
+        final parsed = _parseMemories(ExportService.memoriesFile, memoriesText);
+        if (parsed.isErr) {
+          problems.add(<String, Object?>{'code': 'memoriesStructure'});
+        } else {
+          for (final memory in parsed.value) {
+            if (memory['tier'] == 'T2') continue;
+            memoryCount++;
+            final profile = memory['aiProfileId'];
+            if (profile is String && profile.isNotEmpty) {
+              memoryProfiles.add(profile);
+            }
+          }
+        }
+      }
+    }
+
+    var attachmentCount = 0;
+    var missingAttachmentBytes = 0;
+    final attachments = <Map<String, Object?>>[];
+    final attachmentsText = bundle.file(ExportService.attachmentsFile);
+    if (scoped && attachmentsText != null) {
+      final parsed = _parseAttachments(
+        ExportService.attachmentsFile,
+        attachmentsText,
+      );
+      if (parsed.isErr) {
+        problems.add(<String, Object?>{'code': 'attachmentsStructure'});
+      } else {
+        attachments.addAll(parsed.value);
+        attachmentCount = parsed.value.length;
+        missingAttachmentBytes = _countMissingAttachmentBytes(parsed.value);
+      }
+    }
+
+    var conversationFiles = 0;
+    var messageCount = 0;
+    if (scoped) {
+      for (final entry in bundle.files.entries) {
+        final path = entry.key;
+        if (!path.startsWith(ExportService.conversationsPrefix) ||
+            !path.endsWith('.jsonl')) {
+          continue;
+        }
+        conversationFiles++;
+        final parsed = _parseConversation(path, entry.value);
+        if (parsed.isErr) {
+          problems.add(<String, Object?>{'code': 'conversationStructure'});
+        } else {
+          messageCount += parsed.value.length;
+        }
+      }
+    }
+
+    final blockers = <Map<String, Object?>>[];
+    final probe = sink is ImportTargetProbe ? sink as ImportTargetProbe : null;
+    if (probe != null) {
+      var aiProfiles = 0;
+      try {
+        final capabilities = await probe.targetCapabilities(ownerAccountId);
+        aiProfiles = (capabilities['aiProfiles'] as num?)?.toInt() ?? 0;
+      } catch (_) {
+        blockers.add(<String, Object?>{
+          'domain': 'target',
+          'code': 'targetUnavailable',
+        });
+      }
+      if (personaCount > 0) {
+        if (legacyPersona) {
+          blockers.add(<String, Object?>{
+            'domain': 'persona',
+            'code': 'legacyPersonaNotImportable',
+          });
+        } else if (personaCount > 1) {
+          blockers.add(<String, Object?>{
+            'domain': 'persona',
+            'code': 'multiplePersonaCards',
+          });
+        } else if (aiProfiles != 1) {
+          blockers.add(<String, Object?>{
+            'domain': 'persona',
+            'code': 'requiresSingleAiProfile',
+            'aiProfiles': aiProfiles,
+          });
+        }
+      }
+      if (scoped && memoryCount > 0 && aiProfiles != 1) {
+        blockers.add(<String, Object?>{
+          'domain': 'memories',
+          'code': 'requiresSingleAiProfile',
+          'aiProfiles': aiProfiles,
+        });
+      }
+      if (scoped && memoryProfiles.length > 1) {
+        blockers.add(<String, Object?>{
+          'domain': 'memories',
+          'code': 'multipleSourceAiProfiles',
+          'count': memoryProfiles.length,
+        });
+      }
+      if (scoped &&
+          attachmentCount > 0 &&
+          !probe.acceptsAttachmentIndexOnly &&
+          missingAttachmentBytes > 0) {
+        blockers.add(<String, Object?>{
+          'domain': 'attachments',
+          'code': 'missingAttachmentBytes',
+          'count': missingAttachmentBytes,
+        });
+      }
+    }
+
+    final present = <String, bool>{
+      'chatHistory': scoped && conversationFiles > 0,
+      'persona': personaCount > 0,
+      'memories': scoped && memoryCount > 0,
+      'attachments': scoped && attachmentCount > 0,
+    };
+    final counts = <String, Map<String, Object?>>{
+      'chatHistory': {
+        'conversations': conversationFiles,
+        'messages': messageCount,
+      },
+      'persona': {'count': personaCount},
+      'memories': {'count': memoryCount, 'excludedT2': excludedT2},
+      'attachments': {
+        'count': attachmentCount,
+        'bytesMissing': missingAttachmentBytes,
+      },
+    };
+    final domains = <Map<String, Object?>>[];
+    final unsupported = <Map<String, Object?>>[];
+    for (final capability in exportDomainCapabilities) {
+      final domainBlockers = [
+        for (final blocker in blockers)
+          if (blocker['domain'] == capability.id) blocker,
+      ];
+      final isPresent = present[capability.id] ?? false;
+      final action = !capability.importSupported
+          ? 'unsupported'
+          : (isPresent
+                ? (domainBlockers.isEmpty ? 'import' : 'blocked')
+                : 'skip');
+      if (!capability.importSupported) {
+        unsupported.add(<String, Object?>{
+          'id': capability.id,
+          'reason': capability.boundary ?? capability.summary,
+        });
+      }
+      domains.add(<String, Object?>{
+        'id': capability.id,
+        'version': capability.version,
+        'importSupported': capability.importSupported,
+        'present': isPresent,
+        'action': action,
+        if (capability.boundary != null) 'boundary': capability.boundary,
+        if (isPresent || capability.id == 'memories')
+          'counts': counts[capability.id],
+        if (domainBlockers.isNotEmpty) 'blockers': domainBlockers,
+      });
+    }
+
+    final notIncluded = <Map<String, Object?>>[];
+    final coverage = manifest?['coverage'];
+    if (coverage is Map) {
+      final declaredUnsupported = coverage['unsupportedDomains'];
+      if (declaredUnsupported is List) {
+        for (final item in declaredUnsupported) {
+          if (item is Map) {
+            notIncluded.add(<String, Object?>{
+              'id': item['id'],
+              'state': 'unsupported',
+            });
+          }
+        }
+      }
+      final declaredExcluded = coverage['excludedDomains'];
+      if (declaredExcluded is List) {
+        for (final item in declaredExcluded) {
+          if (item is String) {
+            notIncluded.add(<String, Object?>{
+              'id': item,
+              'state': 'notIncluded',
+            });
+          }
+        }
+      }
+      // 旧聊天包（P2-10 修复前）的 manifest 用 pendingDomains 声明"待支持域"；
+      // 仍可读，并在预检里明确列出这些域没有随包导出。
+      final legacyPending = coverage['pendingDomains'];
+      if (legacyPending is List) {
+        for (final item in legacyPending) {
+          if (item is String) {
+            notIncluded.add(<String, Object?>{'id': item, 'state': 'pending'});
+          }
+        }
+      }
+    }
+
+    return Ok(<String, Object?>{
+      'capabilityVersion': exportCapabilityVersion,
+      'formatVersion':
+          manifest?['formatVersion'] ?? ExportService.formatVersion,
+      'mode': mode.name,
+      'checksumVerified': checksum.isOk,
+      'importable': problems.isEmpty && blockers.isEmpty,
+      'domains': domains,
+      'unsupportedDomains': unsupported,
+      'notIncludedDomains': notIncluded,
+      'blockers': blockers,
+      'problems': problems,
+    });
+  }
+
   Future<Result<ImportReport>> import({
     required ExportBundle bundle,
     required ImportMode mode,
@@ -325,6 +703,10 @@ class ImportService {
     }
     final checksum = _verifyChecksums(bundle);
     if (checksum.isErr) return Err(checksum.failureOrNull!);
+    final incompatibility = _packageIncompatibility(bundle);
+    if (incompatibility != null) {
+      return err(FailureCode.invalidArgument, incompatibility);
+    }
 
     final personaText = bundle.file(ExportService.personaFile);
     final memoriesText = bundle.file(ExportService.memoriesFile);
@@ -390,6 +772,7 @@ class ImportService {
 
     // 解析全部通过，开启导入事务后写入；任何失败整体回滚，绝不返回成功计数。
     final conflicts = <ImportConflict>[];
+    final conversationIdMap = <String, String>{};
     var importedPersona = 0;
     var importedConversations = 0;
     var importedMessages = 0;
@@ -413,7 +796,7 @@ class ImportService {
         );
       } else {
         await sink.putPersona(ownerAccountId, persona);
-        if (persona.isNotEmpty) importedPersona = 1;
+        importedPersona = personaEntryCount(persona);
       }
 
       if (mode != ImportMode.personaOnly) {
@@ -425,6 +808,7 @@ class ImportService {
           var targetConversationId = conversation.oldId;
           if (conflicting) {
             targetConversationId = _newId('conversation');
+            conversationIdMap[conversation.oldId] = targetConversationId;
             conflicts.add(
               ImportConflict(
                 kind: 'conversation',
@@ -468,12 +852,25 @@ class ImportService {
           importedMessages += written.written;
         }
 
-        await sink.putMemories(ownerAccountId, memories);
-        importedMemories = memories.length;
+        // 回执按落点真实写入数计（已存在而跳过的条目不计数）。
+        importedMemories = await sink.putMemories(ownerAccountId, memories);
 
         if (attachments != null) {
-          await sink.putAttachments(ownerAccountId, attachments);
-          importedAttachments = attachments.length;
+          // 会话冲突改名时，附件索引里的 conversationId 引用随之重建，
+          // 否则附件会挂在旧 id 上（owner 可见性/发送校验都依赖这一引用）。
+          final rebuilt = <Map<String, Object?>>[
+            for (final attachment in attachments)
+              if (attachment['conversationId'] case final String conversationId
+                  when conversationIdMap.containsKey(conversationId))
+                <String, Object?>{
+                  ...attachment,
+                  'conversationId': conversationIdMap[conversationId],
+                }
+              else
+                attachment,
+          ];
+          await sink.putAttachments(ownerAccountId, rebuilt);
+          importedAttachments = rebuilt.length;
         }
       }
 

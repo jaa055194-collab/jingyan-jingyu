@@ -19,31 +19,39 @@ LifecycleDepartureSurvey _survey() => LifecycleDepartureSurvey.fromJson({
   'totalObjects': 3,
 });
 
-LifecycleExportBundle _bundle({bool chatOnly = false}) =>
-    LifecycleExportBundle.fromJson({
-      'ownerAccountId': 'owner',
-      'files': {
-        'manifest.json': '{}',
-        'persona.json': '{"name":"secret-persona-text"}',
-      },
-      'manifest': {
-        'formatVersion': 1,
-        if (chatOnly)
-          'coverage': {
-            'scope': 'chatHistory',
-            'completeAccountExport': false,
-            'pendingDomains': ['persona', 'memories', 'attachments'],
-          },
-        'counts': {
-          'conversations': 1,
-          'messages': 2,
-          'memories': 3,
-          'attachments': 0,
-          'persona': 1,
-        },
-      },
-      'sha256sums': 'deadbeef  manifest.json',
-    });
+LifecycleExportBundle _bundle({
+  bool chatOnly = false,
+  Map<String, Object?>? coverage,
+}) {
+  final manifest = <String, Object?>{
+    'formatVersion': 1,
+    'counts': {
+      'conversations': 1,
+      'messages': 2,
+      'memories': 3,
+      'attachments': 0,
+      'persona': 1,
+    },
+  };
+  if (chatOnly) {
+    manifest['coverage'] = {
+      'scope': 'chatHistory',
+      'completeAccountExport': false,
+      'pendingDomains': ['persona', 'memories', 'attachments'],
+    };
+  } else if (coverage != null) {
+    manifest['coverage'] = coverage;
+  }
+  return LifecycleExportBundle.fromJson({
+    'ownerAccountId': 'owner',
+    'files': {
+      'manifest.json': '{}',
+      'persona.json': '{"name":"secret-persona-text"}',
+    },
+    'manifest': manifest,
+    'sha256sums': 'deadbeef  manifest.json',
+  });
+}
 
 LifecycleImportReport _report(LifecycleImportMode mode) =>
     LifecycleImportReport.fromJson({
@@ -221,6 +229,78 @@ void main() {
       expect(find.textContaining('不是完整账号备份'), findsOneWidget);
       expect(find.textContaining('secret-persona-text'), findsNothing);
       expect(api.importCalls, 0);
+    },
+  );
+
+  testWidgets(
+    'accountData export names unsupported and budget-excluded domains',
+    (tester) async {
+      final api = _FakeApi()
+        ..exportResult = _bundle(
+          coverage: {
+            'scope': 'accountData',
+            'completeAccountExport': false,
+            'supportedDomainsComplete': false,
+            'includedDomains': [
+              'chatHistory',
+              'persona',
+              'memories',
+              'attachments',
+            ],
+            'emptyDomains': <Object?>[],
+            'partialDomains': ['attachments'],
+            'excludedDomains': <Object?>[],
+            'unsupportedDomains': [
+              {'id': 'aiProviders', 'reason': 'keys'},
+              {'id': 'accountSettings', 'reason': 'settings'},
+              {'id': 'uploadedModelAssets', 'reason': 'vrm'},
+              {'id': 'deviceLocalModels', 'reason': 'local'},
+            ],
+          },
+        );
+      await pump(tester, api);
+      await tapKey(tester, 'export-lifecycle');
+      expect(find.textContaining('已导出到内存'), findsOneWidget);
+      expect(
+        find.textContaining(
+          '当前导出不包含：provider/密钥配置、账号设置、VRM 模型资产、设备本地模型、'
+          '附件（超出传输预算的部分未导出）。不是完整账号备份。',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('当前仅导出有权读取的聊天记录'), findsNothing);
+      expect(find.textContaining('secret-persona-text'), findsNothing);
+      expect(find.textContaining('keys'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'complete accountData coverage adds no missing-scope notice',
+    (tester) async {
+      final api = _FakeApi()
+        ..exportResult = _bundle(
+          coverage: {
+            'scope': 'accountData',
+            'completeAccountExport': true,
+            'supportedDomainsComplete': true,
+            'includedDomains': [
+              'chatHistory',
+              'persona',
+              'memories',
+              'attachments',
+            ],
+            'emptyDomains': <Object?>[],
+            'partialDomains': <Object?>[],
+            'excludedDomains': <Object?>[],
+            'unsupportedDomains': <Object?>[],
+          },
+        );
+      await pump(tester, api);
+      await tapKey(tester, 'export-lifecycle');
+      expect(find.textContaining('已导出到内存'), findsOneWidget);
+      expect(find.textContaining('当前导出不包含'), findsNothing);
+      expect(find.textContaining('不是完整账号备份'), findsNothing);
+      expect(find.textContaining('当前仅导出有权读取的聊天记录'), findsNothing);
     },
   );
 

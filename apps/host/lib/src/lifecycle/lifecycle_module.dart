@@ -122,7 +122,9 @@ class LifecycleModule extends HostModule {
     router.post(Routes.lifecycleUploadPreview, _previewUpload);
     router.post(Routes.lifecycleUploadCommit, _commitUpload);
     router.post(Routes.lifecycleExport, _exportData);
+    router.post(Routes.lifecycleExportPreflight, _exportPreflight);
     router.post(Routes.lifecycleImport, _importData);
+    router.post(Routes.lifecycleImportPreflight, _importPreflight);
     router.get(Routes.lifecycleDepartureSurvey, _departureSurvey);
     router.post(Routes.lifecycleDepartureReceipt, _departureReceipt);
   }
@@ -294,23 +296,62 @@ class LifecycleModule extends HostModule {
     );
   }
 
+  Future<HostResponse> _exportPreflight(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    final result = await exportService.preflightExport(accountId);
+    return HostResponse.fromResult(result);
+  }
+
   Future<HostResponse> _importData(HostRequest request) async {
     final accountId = request.principal!.accountId;
+    final parsed = _parseImportBody(request, modeRequired: true);
+    if (parsed.failure != null) return HostResponse.failure(parsed.failure!);
+    final result = await importService.import(
+      bundle: ExportBundle(ownerAccountId: accountId, files: parsed.files!),
+      mode: parsed.mode!,
+      ownerAccountId: accountId,
+      sink: importSink,
+    );
+    return HostResponse.fromResult(result, (report) => report.toJson());
+  }
+
+  Future<HostResponse> _importPreflight(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    final parsed = _parseImportBody(request, modeRequired: false);
+    if (parsed.failure != null) return HostResponse.failure(parsed.failure!);
+    final result = await importService.preflight(
+      bundle: ExportBundle(ownerAccountId: accountId, files: parsed.files!),
+      ownerAccountId: accountId,
+      sink: importSink,
+      mode: parsed.mode!,
+    );
+    return HostResponse.fromResult(result);
+  }
+
+  ({ImportMode? mode, Map<String, String>? files, Failure? failure})
+  _parseImportBody(HostRequest request, {required bool modeRequired}) {
     final body = request.jsonObject();
     if (body is Err<Map<String, Object?>>) {
-      return HostResponse.failure(body.failure);
+      return (mode: null, files: null, failure: body.failure);
     }
     final json = body.value;
     final modeRaw = json['mode'];
-    final mode = switch (modeRaw) {
-      'personaOnly' => ImportMode.personaOnly,
-      'personaAndConversations' => ImportMode.personaAndConversations,
-      _ => null,
-    };
+    final ImportMode? mode;
+    if (modeRaw == null && !modeRequired) {
+      mode = ImportMode.personaAndConversations;
+    } else {
+      mode = switch (modeRaw) {
+        'personaOnly' => ImportMode.personaOnly,
+        'personaAndConversations' => ImportMode.personaAndConversations,
+        _ => null,
+      };
+    }
     final filesRaw = json['files'];
     if (mode == null || filesRaw is! Map) {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad import request'),
+      return (
+        mode: null,
+        files: null,
+        failure: const Failure(FailureCode.invalidArgument, 'bad import request'),
       );
     }
     final files = <String, String>{};
@@ -318,19 +359,15 @@ class LifecycleModule extends HostModule {
       final key = entry.key;
       final value = entry.value;
       if (key is! String || value is! String) {
-        return HostResponse.failure(
-          const Failure(FailureCode.invalidArgument, 'bad files map'),
+        return (
+          mode: null,
+          files: null,
+          failure: const Failure(FailureCode.invalidArgument, 'bad files map'),
         );
       }
       files[key] = value;
     }
-    final result = await importService.import(
-      bundle: ExportBundle(ownerAccountId: accountId, files: files),
-      mode: mode,
-      ownerAccountId: accountId,
-      sink: importSink,
-    );
-    return HostResponse.fromResult(result, (report) => report.toJson());
+    return (mode: mode, files: files, failure: null);
   }
 
   Future<HostResponse> _departureSurvey(HostRequest request) async {

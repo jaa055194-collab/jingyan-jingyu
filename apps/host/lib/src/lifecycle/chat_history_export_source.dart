@@ -13,7 +13,8 @@ import 'export.dart';
 /// it never truncates history or treats those bounds as an account quota. The
 /// byte bound counts UTF-8 JSON messages plus one newline each, before final
 /// membership filtering. It does not measure total Dart object/assembly memory.
-class ChatHistoryExportSource implements ExportSource, ExportCoverage {
+class ChatHistoryExportSource
+    implements ExportSource, ExportCoveredDomains, ExportDomainPresence {
   ChatHistoryExportSource({
     required Future<List<String>> Function(String owner) listConversationIds,
     required Future<int?> Function(String owner, String conversation)
@@ -78,11 +79,18 @@ class ChatHistoryExportSource implements ExportSource, ExportCoverage {
   }
 
   @override
-  Map<String, Object?> get coverage => const {
-    'scope': 'chatHistory',
-    'completeAccountExport': false,
-    'pendingDomains': ['persona', 'memories', 'attachments'],
-  };
+  Set<String> get coveredDomains => const {'chatHistory'};
+
+  @override
+  Future<Map<String, Object?>> domainPresence(String ownerAccountId) async {
+    final ids = <String>{};
+    for (final id in await _listConversationIds(ownerAccountId)) {
+      ids.add(id);
+    }
+    return <String, Object?>{
+      'chatHistory': <String, Object?>{'conversations': ids.length},
+    };
+  }
 
   @override
   Future<Map<String, Object?>?> persona(String ownerAccountId) async => null;

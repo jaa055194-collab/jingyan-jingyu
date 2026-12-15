@@ -711,8 +711,16 @@ abstract final class Routes {
   /// 导出当前账号数据（JSON 导出内容；文件流接口受限时的替代）。
   static const String lifecycleExport = '$prefix/lifecycle/export';
 
+  /// 导出前预检（P2-10）：只读报告将包含/排除的数据域与能力边界。
+  static const String lifecycleExportPreflight =
+      '$prefix/lifecycle/export/preflight';
+
   /// 导入到当前账号（仅人格 / 人格 + 聊天记录）。
   static const String lifecycleImport = '$prefix/lifecycle/import';
+
+  /// 导入前预检（P2-10）：校验包并按域报告可导入性、不支持域与目标 blocker。
+  static const String lifecycleImportPreflight =
+      '$prefix/lifecycle/import/preflight';
 
   /// 离开前对象清点（当前账号）。
   static const String lifecycleDepartureSurvey =

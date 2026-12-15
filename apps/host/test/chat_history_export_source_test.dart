@@ -101,11 +101,24 @@ void main() {
         'sentAt': '2026-01-01T00:00:03.000Z',
       });
       expect(bundle.manifest()['formatVersion'], 1);
-      expect(bundle.manifest()['coverage'], {
-        'scope': 'chatHistory',
-        'completeAccountExport': false,
-        'pendingDomains': ['persona', 'memories', 'attachments'],
-      });
+      final coverage = (bundle.manifest()['coverage']! as Map).cast<String, Object?>();
+      expect(coverage['scope'], 'accountData');
+      expect(coverage['completeAccountExport'], false);
+      expect(coverage['supportedDomainsComplete'], false);
+      expect(coverage['includedDomains'], ['chatHistory']);
+      expect(coverage['emptyDomains'], isEmpty);
+      expect(coverage['excludedDomains'], ['persona', 'memories', 'attachments']);
+      expect(
+        (coverage['unsupportedDomains']! as List).map(
+          (domain) => (domain as Map)['id'],
+        ),
+        [
+          'aiProviders',
+          'accountSettings',
+          'uploadedModelAssets',
+          'deviceLocalModels',
+        ],
+      );
       expect(bundle.manifest()['counts'], {
         'conversations': 2,
         'messages': 3,
@@ -414,19 +427,38 @@ void main() {
       source: InMemoryExportSource(),
       clock: clock,
     ).export('owner')).value;
-    expect(bundle.manifest(), {
-      'formatVersion': 1,
-      'ownerAccountId': 'owner',
-      'generatedAt': '2026-01-01T00:00:00.000Z',
-      'counts': {
-        'conversations': 0,
-        'messages': 0,
-        'memories': 0,
-        'attachments': 0,
-        'persona': 0,
-      },
-      'excluded': {'t2Memories': 0, 'byokSecrets': 'stripped'},
+    final manifest = bundle.manifest();
+    expect(manifest['formatVersion'], 1);
+    expect(manifest['capabilityVersion'], 1);
+    expect(manifest['ownerAccountId'], 'owner');
+    expect(manifest['generatedAt'], '2026-01-01T00:00:00.000Z');
+    expect(manifest['counts'], {
+      'conversations': 0,
+      'messages': 0,
+      'memories': 0,
+      'attachments': 0,
+      'persona': 0,
     });
+    // v1 只追加字段：旧的 counts/excluded 形状保留，新增域声明与覆盖率。
+    expect(manifest['excluded'], {
+      't2Memories': 0,
+      'byokSecrets': 'stripped',
+      'attachmentBytes': 0,
+    });
+    expect((manifest['domains']! as List), hasLength(8));
+    final coverage = (manifest['coverage']! as Map).cast<String, Object?>();
+    expect(coverage['scope'], 'accountData');
+    expect(coverage['completeAccountExport'], false);
+    expect(coverage['supportedDomainsComplete'], true);
+    expect(coverage['includedDomains'], isEmpty);
+    expect(coverage['emptyDomains'], [
+      'chatHistory',
+      'persona',
+      'memories',
+      'attachments',
+    ]);
+    expect(coverage['excludedDomains'], isEmpty);
+    expect((coverage['unsupportedDomains']! as List), hasLength(4));
   });
 
   test('an unreadable source returns a sanitized failure', () async {
