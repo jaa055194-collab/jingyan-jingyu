@@ -320,6 +320,67 @@ void main() {
     },
   );
 
+  test(
+    'raw HTTP SSE serializes consecutive frames while a flush is pending',
+    () async {
+      runs.addEvent(_event(1, 'run_started'));
+      runs.addEvent(_event(2, 'text_delta', {'delta': 'two'}));
+      runs.addEvent(_event(3, 'text_delta', {'delta': 'three'}));
+      final uncaught = <Object>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final serving = runZonedGuarded<Future<void>>(
+        () => Future<void>(() async {
+          await for (final request in server) {
+            unawaited(bus.handleSse(request));
+          }
+        }),
+        (error, stackTrace) => uncaught.add(error),
+      )!;
+      final client = HttpClient();
+      try {
+        final request = await client.getUrl(
+          Uri.parse(
+            'http://127.0.0.1:${server.port}/api/v1/agent-runs/run-1/events?after=1',
+          ),
+        );
+        request.headers.set('authorization', 'Bearer good');
+        final response = await request.close();
+        expect(response.statusCode, 200);
+        final lines = StreamIterator(
+          response.transform(utf8.decoder).transform(const LineSplitter()),
+        );
+        Future<String> next() async {
+          final moved = await lines.moveNext().timeout(
+            const Duration(seconds: 2),
+          );
+          expect(moved, isTrue);
+          return lines.current;
+        }
+
+        expect(await next(), 'id: 2');
+        expect(await next(), 'event: text_delta');
+        expect(
+          jsonDecode((await next()).substring(6)),
+          containsPair('delta', 'two'),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(uncaught, isEmpty);
+        expect(await next(), '');
+        expect(await next(), 'id: 3');
+        expect(await next(), 'event: text_delta');
+        expect(
+          jsonDecode((await next()).substring(6)),
+          containsPair('delta', 'three'),
+        );
+        await lines.cancel();
+      } finally {
+        client.close(force: true);
+        await server.close(force: true);
+        await serving;
+      }
+    },
+  );
+
   test('invalid cursor is rejected before opening an SSE stream', () async {
     expect(
       () => bus.subscribe(id: 'run-1', ownerId: 'owner', after: -1),
