@@ -310,6 +310,7 @@ final class AgentEventBus {
     final response = request.response;
     StreamSubscription<AgentEventView>? subscription;
     Timer? heartbeat;
+    Future<void> writes = Future<void>.value();
     try {
       if (_closing || !matchesSse(request.method, request.uri.path)) {
         await _reject(response, HttpStatus.notFound);
@@ -362,6 +363,26 @@ final class AgentEventBus {
         if (!done.isCompleted) done.complete();
       }
 
+      // `IOSink.flush()` temporarily binds the sink to its internal stream, so
+      // another `write()` before that future completes throws
+      // `StreamSink is bound to a stream`. SSE events and heartbeats can arrive
+      // while the previous flush is still pending, so every frame goes through
+      // one serialized write/flush chain. A synchronous write/flush failure is
+      // contained in this handler instead of escaping the stream listener and
+      // killing the host process.
+      void enqueueFrame(String frame) {
+        if (transportClosed) return;
+        writes = writes.then((_) async {
+          if (transportClosed) return;
+          try {
+            response.write(frame);
+            await response.flush();
+          } catch (_) {
+            transportDone();
+          }
+        });
+      }
+
       unawaited(
         response.done.then<void>(
           (_) => transportDone(),
@@ -371,12 +392,10 @@ final class AgentEventBus {
       subscription =
           subscribe(id: id, ownerId: principal.accountId, after: after).listen(
             (event) {
-              if (transportClosed) return;
-              response.write('id: ${event.seq}\n');
-              response.write('event: ${event.type}\n');
-              response.write('data: ${jsonEncode(event.toJson())}\n\n');
-              unawaited(
-                response.flush().catchError((Object _) => transportDone()),
+              enqueueFrame(
+                'id: ${event.seq}\n'
+                'event: ${event.type}\n'
+                'data: ${jsonEncode(event.toJson())}\n\n',
               );
             },
             onError: (Object _) {
@@ -388,10 +407,7 @@ final class AgentEventBus {
             cancelOnError: true,
           );
       heartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
-        if (!transportClosed) {
-          response.write(': keepalive\n\n');
-          unawaited(response.flush().catchError((Object _) => transportDone()));
-        }
+        enqueueFrame(': keepalive\n\n');
       });
       await Future.any<void>([response.done, done.future]);
     } on FormatException {
@@ -401,6 +417,9 @@ final class AgentEventBus {
     } finally {
       heartbeat?.cancel();
       await subscription?.cancel();
+      try {
+        await writes;
+      } catch (_) {}
       try {
         await response.close();
       } catch (_) {}
