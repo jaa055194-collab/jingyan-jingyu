@@ -22,6 +22,40 @@ void main() {
     expect(voice.sha256, voiceEnvelope(bytes)['sha256']);
   });
 
+  test('accepts short (300 ms) and maximum (60 s) clips with the documented header contract', () {
+    for (final (samples, durationMs) in [(4800, 300), (960000, 60000)]) {
+      final bytes = wavPcm(samples: samples);
+      expect(bytes.length, 44 + samples * 2);
+      final view = ByteData.sublistView(bytes);
+      expect(view.getUint16(20, Endian.little), 1, reason: 'PCM');
+      expect(view.getUint16(22, Endian.little), 1, reason: 'mono');
+      expect(view.getUint32(24, Endian.little), 16000, reason: 'sample rate');
+      expect(view.getUint16(34, Endian.little), 16, reason: 'bits per sample');
+      expect(samples * 1000 ~/ 16000, durationMs);
+      expect(MessageVoice.isWave(bytes), isTrue);
+      expect(bytes.length, lessThanOrEqualTo(VoiceTranscriptionApi.maxBytes));
+      final voice = MessageVoice.fromJson(voiceEnvelope(bytes));
+      expect(voice.mime, MessageVoice.wavMime);
+      expect(voice.bytes.length, bytes.length);
+      final clip = VoiceClip.fromPlatform(
+        clipPlatform(bytes, durationMs: durationMs),
+      );
+      expect(clip.durationMs, durationMs);
+      expect(clip.sampleRate, VoiceClip.sampleRateHz);
+    }
+  });
+
+  test('rejects PCM WAV outside the 16 kHz mono 16-bit contract', () {
+    for (final bytes in <Uint8List>[
+      wavPcm(samples: 16000, sampleRate: 48000),
+      wavPcm(samples: 16000, channels: 2),
+      wavPcm(samples: 16000, bits: 8),
+    ]) {
+      expect(MessageVoice.isWave(bytes), isFalse);
+      expect(() => MessageVoice.fromJson(voiceEnvelope(bytes)), throwsFormatException);
+    }
+  });
+
   test('still accepts the legacy MP4 envelope', () {
     final bytes = Uint8List.fromList([
       0, 0, 0, 24, // box size

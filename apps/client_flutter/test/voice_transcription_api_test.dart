@@ -68,6 +68,24 @@ void main() {
     });
   });
 
+  test('accepts the maximum 60 s clip and rejects a valid WAV above the 2 MiB bound', () async {
+    final maxClip = wavPcm(samples: 960000); // 60 s, 16 kHz mono 16-bit PCM
+    expect(maxClip.length, 1920044);
+    expect(maxClip.length, lessThanOrEqualTo(VoiceTranscriptionApi.maxBytes));
+    final result = await api.transcribe(bytes: maxClip);
+    expect(result.text, '合成转写结果');
+    expect(requests, hasLength(1));
+    final body = jsonDecode(requests.single.$3) as Map<String, Object?>;
+    expect(body['mime'], 'audio/wav');
+    expect(body['size'], maxClip.length);
+
+    // A structurally valid WAV just over 2 MiB is rejected before any request.
+    final tooLong = wavPcm(samples: 1048577);
+    expect(tooLong.length, greaterThan(VoiceTranscriptionApi.maxBytes));
+    await expectLater(api.transcribe(bytes: tooLong), throwsFormatException);
+    expect(requests, hasLength(1));
+  });
+
   test('parses an optional confidence inside its bounds', () async {
     respond = (request) async {
       request.response.headers.contentType = ContentType.json;
