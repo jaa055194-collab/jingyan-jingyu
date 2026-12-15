@@ -266,19 +266,37 @@ class GroupAiPolicy {
     required String roundId,
     required bool mentioned,
   }) async {
-    final budgetDay = _budgetDay;
-    if (budgetDay == null) return _invalid();
-    return _db.transaction((tx) async {
-      final now = _clock.now().toUtc();
-      return _gate(
+    if (_budgetDay == null) return _invalid();
+    return _db.transaction(
+      (tx) => mayPostInTransaction(
         tx,
-        group.value,
+        group,
         roundId: roundId,
         mentioned: mentioned,
-        now: now,
-        day: budgetDay(_SnapshotClock(now)),
-      );
-    });
+      ),
+    );
+  }
+
+  /// Gate-only check inside a caller-owned transaction. No slot is consumed.
+  /// A caller that sends must also consume in the same transaction so the gate
+  /// is evaluated against the state it commits with.
+  Future<Result<void>> mayPostInTransaction(
+    Tx tx,
+    ConversationId group, {
+    required String roundId,
+    required bool mentioned,
+  }) async {
+    final budgetDay = _budgetDay;
+    if (budgetDay == null) return _invalid();
+    final now = _clock.now().toUtc();
+    return _gate(
+      tx,
+      group.value,
+      roundId: roundId,
+      mentioned: mentioned,
+      now: now,
+      day: budgetDay(_SnapshotClock(now)),
+    );
   }
 
   Future<Result<void>> _gate(
@@ -356,41 +374,64 @@ class GroupAiPolicy {
   }
 
   /// Atomically rechecks policy and consumes a slot. This is admission only;
-  /// it does not promise a subsequent message write will commit.
+  /// it does not promise a subsequent message write will commit. Callers that
+  /// write a message use [tryConsumePostInTransaction] with a caller-owned
+  /// transaction so the slot and the message commit or roll back together.
   Future<Result<void>> tryConsumePost(
+    ConversationId group, {
+    required String roundId,
+    required bool mentioned,
+  }) async {
+    if (_budgetDay == null) return _invalid();
+    return _db.transaction(
+      (tx) => tryConsumePostInTransaction(
+        tx,
+        group,
+        roundId: roundId,
+        mentioned: mentioned,
+      ),
+    );
+  }
+
+  /// Atomically rechecks policy and consumes a slot inside a caller-owned
+  /// transaction. The slot only exists once that transaction commits: rolling
+  /// it back (failed append, thrown error, process crash before commit)
+  /// releases the slot, so a failed send never spends one. Running the gate and
+  /// the insert in the caller's transaction keeps every cap, interval, mute and
+  /// membership check at commit time.
+  Future<Result<void>> tryConsumePostInTransaction(
+    Tx tx,
     ConversationId group, {
     required String roundId,
     required bool mentioned,
   }) async {
     final budgetDay = _budgetDay;
     if (budgetDay == null) return _invalid();
-    return _db.transaction((tx) async {
-      final now = _clock.now().toUtc();
-      final day = budgetDay(_SnapshotClock(now));
-      final gate = await _gate(
-        tx,
+    final now = _clock.now().toUtc();
+    final day = budgetDay(_SnapshotClock(now));
+    final gate = await _gate(
+      tx,
+      group.value,
+      roundId: roundId,
+      mentioned: mentioned,
+      now: now,
+      day: day,
+    );
+    if (gate.isErr) return gate;
+    await tx.execute(
+      '''INSERT INTO group_ai_admissions(group_id,ai_id,round_id,mentioned,posted_at,budget_day,offset_minutes)
+      VALUES (?,?,?,?,?,?,?)''',
+      [
         group.value,
-        roundId: roundId,
-        mentioned: mentioned,
-        now: now,
-        day: day,
-      );
-      if (gate.isErr) return gate;
-      await tx.execute(
-        '''INSERT INTO group_ai_admissions(group_id,ai_id,round_id,mentioned,posted_at,budget_day,offset_minutes)
-        VALUES (?,?,?,?,?,?,?)''',
-        [
-          group.value,
-          _actor,
-          roundId,
-          mentioned ? 1 : 0,
-          now.millisecondsSinceEpoch,
-          day.date,
-          day.offsetMinutes,
-        ],
-      );
-      return const Ok(null);
-    });
+        _actor,
+        roundId,
+        mentioned ? 1 : 0,
+        now.millisecondsSinceEpoch,
+        day.date,
+        day.offsetMinutes,
+      ],
+    );
+    return const Ok(null);
   }
 }
 

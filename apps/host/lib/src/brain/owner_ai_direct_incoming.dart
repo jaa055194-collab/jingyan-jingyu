@@ -1,11 +1,10 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
-import '../messages/message_store.dart';
-import '../messages/sqlite_message_store.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
 import '../storage/image_vision_ports.dart';
+import '../storage/message_append_port.dart';
 
 /// Trusted incoming append adapter. Tagged conversations are reauthorized in
 /// the same transaction that commits the message and its source consent stamp.
@@ -14,14 +13,14 @@ import '../storage/image_vision_ports.dart';
 class OwnerAiDirectIncoming {
   OwnerAiDirectIncoming({
     required Database database,
-    required SqliteMessageStore messages,
+    required MessageTxAppender messages,
     ImageSourceStamper? imageStamper,
   }) : _database = database,
        _messages = messages,
        _imageStamper = imageStamper;
 
   final Database _database;
-  final SqliteMessageStore _messages;
+  final MessageTxAppender _messages;
   final ImageSourceStamper? _imageStamper;
 
   Future<Result<AppendResult>> append({

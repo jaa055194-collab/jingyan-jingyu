@@ -14,8 +14,7 @@ import '../ai/prediction/reply_decision.dart';
 import '../ai/prediction/reply_merge.dart';
 import '../messages/accepted_message_observer.dart';
 import 'recall_evidence_segment.dart';
-import '../messages/message_store.dart';
-import '../messages/sqlite_message_store.dart';
+import '../storage/message_append_port.dart';
 import '../models/binding_matrix.dart';
 import '../models/openai_chat_adapter.dart';
 import '../models/provider_registry.dart';
@@ -67,7 +66,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
 
   final Database database;
   final ColumnCipher cipher;
-  final SqliteMessageStore messages;
+  final MessageTxAppender messages;
   final String system;
   final int maxTokens;
   final Future<bool> Function(OwnerAiDirectGrant grant) admitS1;

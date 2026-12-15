@@ -5,11 +5,11 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../creative/creative_time.dart';
-import '../../messages/sqlite_message_store.dart';
 import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
+import '../../storage/message_append_port.dart';
 import '../../storage/database.dart';
 import 'proactive_history.dart';
 import 'proactive_life_context.dart';
@@ -85,7 +85,7 @@ final class OwnerModelProactive {
   /// no message, no watermark and no token settlement. Never fabricate a reply.
   factory OwnerModelProactive.withoutModel({
     required Database database,
-    required SqliteMessageStore messages,
+    required MessageTxAppender messages,
     required Clock clock,
     ProactiveLifeContext? lifeContext,
     ProactiveHistoryStore? history,
@@ -113,7 +113,7 @@ final class OwnerModelProactive {
   );
 
   final Database database;
-  final SqliteMessageStore messages;
+  final MessageTxAppender messages;
   final Clock clock;
   final ProactiveChatPort chat;
   final int maxTokens;

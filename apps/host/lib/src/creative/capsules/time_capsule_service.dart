@@ -5,10 +5,10 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../audit/audit_log.dart';
-import '../../messages/sqlite_message_store.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import '../../storage/message_append_port.dart';
 
 /// 时间胶囊：本人写给自有 AI 的加密留言，到期后由 AI 在既有的已同意私聊投递。
 ///
@@ -27,7 +27,7 @@ class TimeCapsuleService {
   TimeCapsuleService({
     required Database database,
     required ColumnCipher cipher,
-    required SqliteMessageStore store,
+    required MessageTxAppender store,
     this.clock = const SystemClock(),
     Future<void> Function(Tx tx, AuditEntry entry)? writeAudit,
     String Function()? newId,
@@ -39,7 +39,7 @@ class TimeCapsuleService {
 
   final Database _database;
   final ColumnCipher _cipher;
-  final SqliteMessageStore _store;
+  final MessageTxAppender _store;
   final Clock clock;
   final Future<void> Function(Tx tx, AuditEntry entry)? _writeAudit;
   final String Function() _newId;

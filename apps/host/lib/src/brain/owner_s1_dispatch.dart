@@ -13,14 +13,6 @@ typedef S1Resolve =
 
 typedef S1Budget = Future<Object?> Function(OwnerDirectBinding target);
 
-typedef S1ConsumePost =
-    Future<bool> Function({
-      required String conversationId,
-      required String roundId,
-      required String actorAccountId,
-      required Object day,
-    });
-
 typedef S1AppendResult = ({
   bool ok,
   bool duplicate,
@@ -28,10 +20,18 @@ typedef S1AppendResult = ({
   Map<String, Object?>? body,
 });
 
-typedef S1Append =
-    Future<S1AppendResult> Function({
+/// One atomic S1 post: rechecks the group AI gate, appends the message and
+/// consumes the admission slot in a single transaction. Returns null when the
+/// gate denies (nothing is written and no slot is consumed); otherwise the
+/// append outcome. Implementations must keep the slot and the message in the
+/// same transaction so a failed append, thrown error or crash never spends a
+/// slot, and a duplicate append never spends a second one.
+typedef S1CommitPost =
+    Future<S1AppendResult?> Function({
       required String conversationId,
-      required String senderId,
+      required String roundId,
+      required String actorAccountId,
+      required Object day,
       required String clientMsgId,
       required Map<String, Object?> body,
     });
@@ -46,25 +46,24 @@ typedef S1IndexMessage =
 typedef OwnerS1DispatchDependencies = ({
   S1Resolve resolve,
   S1Budget budget,
-  S1ConsumePost tryConsumePost,
-  S1Append append,
+  S1CommitPost commitPost,
   S1IndexMessage indexMessage,
 });
 
 /// Owns the S1 dispatch sequence. Live services enter through narrow callbacks;
 /// this class does not depend on composition-root SQL or concrete model stores.
+/// [commitPost] owns the admission+append boundary, so a failed send cannot
+/// consume a group AI posting slot.
 final class OwnerS1Dispatch {
   OwnerS1Dispatch(OwnerS1DispatchDependencies dependencies)
     : resolve = dependencies.resolve,
       budget = dependencies.budget,
-      tryConsumePost = dependencies.tryConsumePost,
-      append = dependencies.append,
+      commitPost = dependencies.commitPost,
       indexMessage = dependencies.indexMessage;
 
   final S1Resolve resolve;
   final S1Budget budget;
-  final S1ConsumePost tryConsumePost;
-  final S1Append append;
+  final S1CommitPost commitPost;
   final S1IndexMessage indexMessage;
 
   Future<void> dispatch(
@@ -78,29 +77,23 @@ final class OwnerS1Dispatch {
     if (current == null || current != first) return;
     final day = await budget(current);
     if (day == null) return;
-    final admitted = await tryConsumePost(
+    final id =
+        's1_${sha256.convert(utf8.encode('${incoming.messageId}:$target')).toString().substring(0, 48)}';
+    final sent = await commitPost(
       conversationId: incoming.conversationId,
       roundId: incoming.messageId,
       actorAccountId: target,
       day: day,
-    );
-    if (!admitted) return;
-    final id =
-        's1_${sha256.convert(utf8.encode('${incoming.messageId}:$target')).toString().substring(0, 48)}';
-    final sent = await append(
-      conversationId: incoming.conversationId,
-      senderId: target,
       clientMsgId: id,
       body: {'text': reply.text, 'source': 's1', 'activityRefs': <String>[]},
     );
-    if (sent.ok && !sent.duplicate) {
-      try {
-        await indexMessage(
-          messageId: sent.messageId!,
-          conversationId: incoming.conversationId,
-          body: sent.body!,
-        );
-      } catch (_) {}
-    }
+    if (sent == null || !sent.ok || sent.duplicate) return;
+    try {
+      await indexMessage(
+        messageId: sent.messageId!,
+        conversationId: incoming.conversationId,
+        body: sent.body!,
+      );
+    } catch (_) {}
   }
 }

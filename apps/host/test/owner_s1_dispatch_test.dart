@@ -11,6 +11,7 @@ import 'package:jingyu_host/src/brain/owner_direct_admission.dart';
 import 'package:jingyu_host/src/brain/owner_s1_dispatch.dart';
 import 'package:jingyu_host/src/brain/router.dart';
 import 'package:jingyu_host/src/messages/blind_index.dart';
+import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/budget_gate.dart';
 import 'package:jingyu_host/src/models/usage_meter.dart';
 import 'package:jingyu_host/src/social/group_ai_policy.dart';
@@ -34,6 +35,7 @@ void main() {
   final clock = FakeClock(DateTime.utc(2026, 11, 16, 20));
 
   setUp(() async {
+    clock.set(DateTime.utc(2026, 11, 16, 20));
     dir = await Directory.systemTemp.createTemp('owner-s1-dispatch-');
     host = await buildHost(
       config: HostConfig(dataDir: dir.path),
@@ -122,37 +124,72 @@ void main() {
       return (
         resolve: admission.resolve,
         budget: budget.inspect,
-        tryConsumePost: ({required conversationId, required roundId, required actorAccountId, required day}) async {
-          final gate = await GroupAiPolicy(
-            actorId: AccountId.parse(actorAccountId),
-            database: db,
-            clock: clock,
-            budgetDay: (_) => day as BudgetDay,
-          ).tryConsumePost(
-            ConversationId.parse(conversationId),
-            roundId: roundId,
-            mentioned: true,
-          );
-          return gate.isOk;
-        },
-        append: ({required conversationId, required senderId, required clientMsgId, required body}) async {
-          final result = await messages.append(
-            conversationId: conversationId,
-            senderId: senderId,
-            clientMsgId: clientMsgId,
-            kind: MessageKind.text,
-            body: body,
-          );
-          if (result.isErr) {
-            return (ok: false, duplicate: false, messageId: null, body: null);
-          }
-          return (
-            ok: true,
-            duplicate: result.value.duplicate,
-            messageId: result.value.message.messageId,
-            body: result.value.message.body,
-          );
-        },
+        commitPost:
+            ({
+              required conversationId,
+              required roundId,
+              required actorAccountId,
+              required day,
+              required clientMsgId,
+              required body,
+            }) async {
+              final policy = GroupAiPolicy(
+                actorId: AccountId.parse(actorAccountId),
+                database: db,
+                clock: clock,
+                budgetDay: (_) => day as BudgetDay,
+              );
+              final group = ConversationId.parse(conversationId);
+              final store = messages as SqliteMessageStore;
+              return db.transaction<S1AppendResult?>((tx) async {
+                final gate = await policy.mayPostInTransaction(
+                  tx,
+                  group,
+                  roundId: roundId,
+                  mentioned: true,
+                );
+                if (gate.isErr) return null;
+                final appended = await store.appendInTransaction(
+                  tx,
+                  conversationId: conversationId,
+                  senderId: actorAccountId,
+                  clientMsgId: clientMsgId,
+                  kind: MessageKind.text,
+                  body: body,
+                );
+                if (appended.isErr) {
+                  return (
+                    ok: false,
+                    duplicate: false,
+                    messageId: null,
+                    body: null,
+                  );
+                }
+                if (appended.value.duplicate) {
+                  return (
+                    ok: true,
+                    duplicate: true,
+                    messageId: appended.value.message.messageId,
+                    body: appended.value.message.body,
+                  );
+                }
+                final consumed = await policy.tryConsumePostInTransaction(
+                  tx,
+                  group,
+                  roundId: roundId,
+                  mentioned: true,
+                );
+                if (consumed.isErr) {
+                  throw StateError('S1 post admission changed before commit');
+                }
+                return (
+                  ok: true,
+                  duplicate: false,
+                  messageId: appended.value.message.messageId,
+                  body: appended.value.message.body,
+                );
+              });
+            },
         indexMessage: blindIndex.indexMessage,
       );
     }
@@ -186,17 +223,36 @@ void main() {
     expect((await db.query('SELECT * FROM message_search_tokens')).isNotEmpty, isTrue);
   });
 
-  test('append failure propagates but leaves index untouched after one admission', () async {
+  test('append failure spends no slot, leaves no message or index, and a retry admits exactly once', () async {
     await db.execute(
       "CREATE TRIGGER reject_ai BEFORE INSERT ON messages WHEN NEW.sender_id='ai' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END",
     );
 
     await expectLater(dispatch.dispatch(source, 'ai', reply), throwsA(anything));
+
+    expect(await db.query('SELECT * FROM group_ai_admissions'), isEmpty);
+    expect(await messages.headSeq('group'), 1);
+    expect((await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.length, 1);
+    expect(await db.query('SELECT * FROM message_search_tokens'), isEmpty);
+
+    await db.execute('DROP TRIGGER reject_ai');
+    await dispatch.dispatch(source, 'ai', reply);
     await dispatch.dispatch(source, 'ai', reply);
 
-    expect((await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.length, 1);
     expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
-    expect((await db.query('SELECT * FROM message_search_tokens')), isEmpty);
+    final page = await messages.since(
+      conversationId: 'group',
+      afterSeq: 0,
+      limit: 10,
+    );
+    expect(page.value.messages.length, 2);
+    expect(page.value.messages.last.senderId, 'ai');
+    expect(page.value.messages.last.body, {
+      'text': '你好呀',
+      'source': 's1',
+      'activityRefs': [],
+    });
+    expect(await db.query('SELECT * FROM message_search_tokens'), isNotEmpty);
   });
 
   test('best-effort index failure does not undo the S1 append', () async {
@@ -213,6 +269,116 @@ void main() {
     );
     expect(page.value.messages.length, 2);
     expect((await db.query('SELECT * FROM message_search_tokens')), isEmpty);
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+  });
+
+  test('duplicate dispatch stays one message and one slot when the round cap allows retries', () async {
+    await db.execute(
+      "UPDATE group_ai_settings SET max_per_round=2 WHERE group_id='group'",
+    );
+
+    await dispatch.dispatch(source, 'ai', reply);
+    clock.advance(const Duration(seconds: 30));
+    await dispatch.dispatch(source, 'ai', reply);
+
+    final page = await messages.since(
+      conversationId: 'group',
+      afterSeq: 0,
+      limit: 10,
+    );
+    expect(page.value.messages.where((m) => m.senderId == 'ai').length, 1);
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+  });
+
+  test('minimum interval still rejects a new round after a failed attempt recovers', () async {
+    await db.execute(
+      "CREATE TRIGGER reject_ai BEFORE INSERT ON messages WHEN NEW.sender_id='ai' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END",
+    );
+
+    await expectLater(dispatch.dispatch(source, 'ai', reply), throwsA(anything));
+    await db.execute('DROP TRIGGER reject_ai');
+    await dispatch.dispatch(source, 'ai', reply);
+
+    final second = (await messages.append(
+      conversationId: 'group',
+      senderId: 'human',
+      clientMsgId: 'two',
+      kind: MessageKind.text,
+      body: {'text': '在吗', 'mentionAccountIds': ['ai']},
+    )).value.message;
+    final secondSource = (
+      messageId: second.messageId,
+      conversationId: second.conversationId,
+      senderId: second.senderId,
+      seq: second.seq,
+    );
+
+    clock.advance(const Duration(seconds: 29));
+    await dispatch.dispatch(secondSource, 'ai', reply);
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+    expect(
+      (await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.where((m) => m.senderId == 'ai').length,
+      1,
+    );
+
+    clock.advance(const Duration(seconds: 1));
+    await dispatch.dispatch(secondSource, 'ai', reply);
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 2);
+    expect(
+      (await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.where((m) => m.senderId == 'ai').length,
+      2,
+    );
+  });
+
+  test('admission write failure rolls the appended message back', () async {
+    await db.execute(
+      "CREATE TRIGGER reject_admission BEFORE INSERT ON group_ai_admissions BEGIN SELECT RAISE(ABORT,'synthetic admission failure'); END",
+    );
+
+    await expectLater(dispatch.dispatch(source, 'ai', reply), throwsA(anything));
+
+    expect(await db.query('SELECT * FROM group_ai_admissions'), isEmpty);
+    expect(await messages.headSeq('group'), 1);
+    expect((await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.length, 1);
+    expect(await db.query('SELECT * FROM message_search_tokens'), isEmpty);
+
+    await db.execute('DROP TRIGGER reject_admission');
+    await dispatch.dispatch(source, 'ai', reply);
+
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+    expect((await messages.since(conversationId: 'group', afterSeq: 0, limit: 10)).value.messages.length, 2);
+  });
+
+  test('concurrent dispatches cannot exceed the daily cap', () async {
+    await db.execute(
+      "UPDATE group_ai_settings SET daily_cap=1 WHERE group_id='group'",
+    );
+    final second = (await messages.append(
+      conversationId: 'group',
+      senderId: 'human',
+      clientMsgId: 'two',
+      kind: MessageKind.text,
+      body: {'text': '在吗', 'mentionAccountIds': ['ai']},
+    )).value.message;
+    final secondSource = (
+      messageId: second.messageId,
+      conversationId: second.conversationId,
+      senderId: second.senderId,
+      seq: second.seq,
+    );
+
+    await Future.wait([
+      dispatch.dispatch(source, 'ai', reply),
+      dispatch.dispatch(secondSource, 'ai', reply),
+    ]);
+
+    expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+    final page = await messages.since(
+      conversationId: 'group',
+      afterSeq: 0,
+      limit: 10,
+    );
+    expect(page.value.messages.where((m) => m.senderId == 'ai').length, 1);
   });
 
   test('a source changed between admission rechecks stops before consumption', () async {
@@ -232,8 +398,7 @@ void main() {
         return admission.resolve(incoming, target);
       },
       budget: budget.inspect,
-      tryConsumePost: dispatch.tryConsumePost,
-      append: dispatch.append,
+      commitPost: dispatch.commitPost,
       indexMessage: dispatch.indexMessage,
     ));
 

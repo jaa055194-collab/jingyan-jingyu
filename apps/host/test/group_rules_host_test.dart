@@ -1,3 +1,7 @@
+@Timeout(Duration(seconds: 120))
+library;
+
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -9,6 +13,8 @@ import 'package:jingyu_host/src/messages/accepted_message_observer.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
+
+import 'dispatch_idle_support.dart';
 
 class _BeforeObserver extends HostModule implements AcceptedMessageObserver {
   _BeforeObserver(this.delegate, this.before);
@@ -85,6 +91,23 @@ void main() {
             Routes.sync.replaceFirst('{conversationId}', 'group'),
           ))['messages']
           as List;
+  Future<void> waitForDispatchAttempt(String clientMsgId, int attempts) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (DateTime.now().isBefore(deadline)) {
+      final rows = await db.query(
+        'SELECT attempts, lease_until FROM accepted_message_jobs '
+        'WHERE client_msg_id=?',
+        [clientMsgId],
+      );
+      if (rows.isNotEmpty &&
+          (rows.single['attempts'] as int) >= attempts &&
+          rows.single['lease_until'] == null) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    throw TimeoutException('dispatch attempt $attempts did not finish');
+  }
   Future<void> level(String? value) async {
     await db.execute('DELETE FROM ai_social_levels');
     if (value != null) {
@@ -239,16 +262,38 @@ void main() {
     });
   }
   test(
-    'AI append failure preserves human input and conservatively burns admission',
+    'AI append failure spends no slot; a replayed round sends and admits once',
     () async {
       await db.execute(
         "CREATE TRIGGER reject_ai BEFORE INSERT ON messages WHEN NEW.sender_id='ai' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END",
       );
       await send('one');
+      // The durable queue retries the failed observer; wait for the first
+      // attempt to finish and leave the job waiting for its backoff.
+      await waitForDispatchAttempt('one', 1);
       expect((await sync()).length, 1);
+      expect(await db.query('SELECT * FROM group_ai_admissions'), isEmpty);
+
+      await db.execute('DROP TRIGGER reject_ai');
+      clock.advance(const Duration(seconds: 2));
+      await waitForDispatchIdle(host);
+      final recovered = await sync();
+      expect(recovered.length, 2);
+      expect(recovered.last['senderId'], 'ai');
       expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
-      await send('one');
+
+      // The recovered send started the minimum interval; a new round inside it
+      // is denied without leaving a slot or a message behind.
+      await send('two');
+      await waitForDispatchIdle(host);
+      expect((await sync()).length, 3);
       expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+
+      clock.advance(const Duration(seconds: 30));
+      await send('three');
+      await waitForDispatchIdle(host);
+      expect((await sync()).length, 5);
+      expect((await db.query('SELECT * FROM group_ai_admissions')).length, 2);
     },
   );
   test('canonical human source is rechecked before a rule reply', () async {

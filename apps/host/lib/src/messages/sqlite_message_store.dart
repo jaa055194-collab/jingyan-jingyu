@@ -6,6 +6,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/message_append_port.dart';
 import 'message_store.dart';
 
 /// Final same-transaction authorization for a message claiming generated-image
@@ -24,7 +25,7 @@ typedef GeneratedImageAppendGuard =
 /// MessageStore has no Principal argument: authorization and conversation
 /// membership checks belong to the MembershipCheck/service boundary. This
 /// repository deliberately provides no user isolation or permission decisions.
-class SqliteMessageStore implements MessageStore {
+class SqliteMessageStore implements MessageStore, MessageTxAppender {
   SqliteMessageStore({
     required Database database,
     required ColumnCipher cipher,
@@ -149,6 +150,7 @@ class SqliteMessageStore implements MessageStore {
   /// back earlier caller writes: throw from the transaction callback when those
   /// writes must also be reverted. Storage/cipher exceptions propagate and must
   /// not be swallowed if the caller requires the entire transaction to roll back.
+  @override
   Future<Result<AppendResult>> appendInTransaction(
     Tx tx, {
     required String conversationId,

@@ -5,10 +5,10 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../creative/creative_time.dart';
-import '../../messages/sqlite_message_store.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
+import '../../storage/message_append_port.dart';
 
 /// Trusted route context; the caller's bearer, account and device are checked
 /// together against current storage inside each settings transaction.
@@ -46,7 +46,7 @@ final class OwnerRuleGreeting {
   });
 
   final Database database;
-  final SqliteMessageStore messages;
+  final MessageTxAppender messages;
   final Clock clock;
   static const pollInterval = Duration(seconds: 10);
   static const _maxObservationGap = Duration(seconds: 30);
