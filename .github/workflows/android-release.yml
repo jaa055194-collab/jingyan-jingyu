@@ -218,6 +218,29 @@ jobs:
             --include AAB-PROVENANCE.txt \
             --checksums "$OUT_DIR/SHA256SUMS"
 
+      # P3-03: derive the host-conformant release copy from the actual built
+      # universal APK instead of a manual rename. Reads versionCode/versionName
+      # from AndroidManifest.xml (pure Python, no Android SDK), cross-checks
+      # them against apps/client_flutter/pubspec.yaml, and writes the versioned
+      # copy + delivery manifest atomically. Runs after the licence/ABI/resource
+      # gate so it never changes the verified artifact set or SHA256SUMS; the
+      # staged directory is uploaded alongside the existing artifacts.
+      - name: Stage versioned app-update copy and delivery manifest
+        env:
+          OUT_DIR: apps/client_flutter/build/app/outputs/flutter-apk
+          UPDATE_DIR: apps/client_flutter/build/app/outputs/flutter-apk/app-update
+        run: |
+          set -euo pipefail
+          python3 tool/stage_app_update_release.py \
+            "$OUT_DIR/app-release.apk" \
+            --output-dir "$UPDATE_DIR" \
+            --pubspec apps/client_flutter/pubspec.yaml \
+            --prefix jingyu \
+            --source app-release.apk \
+            --expected-package com.jingyu.client_flutter \
+            --commit "${{ github.sha }}" \
+            --run-id "${{ github.run_id }}"
+
       # Pin note: the same upload-artifact pin used by ci.yml.
       - name: Upload Android artifacts only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -231,6 +254,8 @@ jobs:
             apps/client_flutter/build/app/outputs/flutter-apk/APK-PROVENANCE.txt
             apps/client_flutter/build/app/outputs/flutter-apk/AAB-PROVENANCE.txt
             apps/client_flutter/build/app/outputs/flutter-apk/apk-licenses.json
+            apps/client_flutter/build/app/outputs/flutter-apk/app-update/jingyu-*.apk
+            apps/client_flutter/build/app/outputs/flutter-apk/app-update/app-update-manifest.json
           if-no-files-found: error
           retention-days: 30
 
