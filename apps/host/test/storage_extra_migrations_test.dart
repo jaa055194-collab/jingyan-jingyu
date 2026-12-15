@@ -15,8 +15,13 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/host.sqlite';
     final plan = defaultMigrationPlan();
+    // The legacy database predates the write-idempotency migrations (219, 623)
+    // and the comparable due-time migration (220), so the positional inserts
+    // below still describe the historical 8-column scheduled_messages row.
     final old = await SqliteDatabase.open(path,
-        migrations: plan.where((m) => m.version != 219 && m.version != 623).toList());
+        migrations: plan
+            .where((m) => m.version != 219 && m.version != 220 && m.version != 623)
+            .toList());
     final cipher = AesGcmColumnCipher(List.filled(32, 9));
     addTearDown(cipher.dispose);
     const scheduleAad = 'scheduled_messages:body:old-schedule';

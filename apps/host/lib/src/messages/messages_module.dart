@@ -129,6 +129,7 @@ class MessagesModule extends HostModule {
     if (dispatch != null) {
       services.provide<AcceptedMessageDispatcher>(dispatch, owner: name);
     }
+    _scheduled?.onDelivered = _publishScheduledDelivered;
   }
 
   @override
@@ -140,8 +141,33 @@ class MessagesModule extends HostModule {
     final scheduled = _scheduled;
     if (scheduled == null) return;
     _deliveryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      unawaited(_deliveryTick.run(scheduled.deliverDue));
+      unawaited(
+        _deliveryTick.run(() async {
+          await scheduled.deliverDue(
+            onDelivered: _publishScheduledDelivered,
+          );
+        }),
+      );
     });
+  }
+
+  /// Scheduled rows commit inside [ScheduledMessageService]; this runs only
+  /// after that transaction returns. It deliberately publishes and indexes but
+  /// never enters the accepted-message observer/AI-reply path.
+  Future<void> _publishScheduledDelivered(StoredMessage message) async {
+    _publishAccepted(message);
+    final blind = _blind;
+    if (blind != null && message.kind != MessageKind.flash) {
+      try {
+        await blind.indexMessage(
+          messageId: message.messageId,
+          conversationId: message.conversationId,
+          body: message.body,
+        );
+      } catch (_) {
+        // Search indexing is best-effort after the message is committed.
+      }
+    }
   }
 
   @override
@@ -706,6 +732,19 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.invalidArgument, 'bad type'),
       );
     }
+    final cursor = request.query['cursor'];
+    final pagedRaw = request.query['paged'];
+    if (pagedRaw != null && pagedRaw != '1') {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad paged'),
+      );
+    }
+    final paged = pagedRaw == '1' || cursor != null;
+    if ((cursor != null || pagedRaw != null) && type != 'message') {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad cursor'),
+      );
+    }
     if (type == 'file') {
       final attachments = _attachments;
       if (attachments == null) {
@@ -779,7 +818,7 @@ class MessagesModule extends HostModule {
     }
     final members = _members;
     final history = _services.maybeGet<HistoryMembershipCheck>();
-    final result = await search.search(
+    final result = await search.searchPage(
       accountId: principal.accountId,
       query: query,
       canRead: members.canRead,
@@ -794,15 +833,24 @@ class MessagesModule extends HostModule {
       from: from,
       to: to,
       limit: limit,
+      cursor: cursor,
     );
     // C-2：闪照消息不进入搜索（含盲索引与逐页扫描两条路径）。
     return HostResponse.fromResult(
       result,
-      (hits) => {
-        'hits': [
-          for (final hit in hits)
+      (page) {
+        final hits = [
+          for (final hit
+              in (page['hits']! as List).cast<Map<String, Object?>>())
             if (hit['kind'] != MessageKind.flash.wire) hit,
-        ],
+        ];
+        if (!paged) return {'hits': hits};
+        final nextCursor = page['nextCursor'];
+        return {
+          'hits': hits,
+          'hasMore': page['hasMore'] == true,
+          if (nextCursor is String) 'nextCursor': nextCursor,
+        };
       },
     );
   }
@@ -976,13 +1024,32 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.internal, 'scheduled messages unavailable'),
       );
     }
-    if (request.query.keys.any((key) => key != 'scheduledId') ||
-        request.query.length > 1) {
+    const allowed = {'scheduledId', 'status', 'limit', 'cursor'};
+    if (request.query.keys.any((key) => !allowed.contains(key))) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad query'),
       );
     }
     final scheduledId = request.query['scheduledId'];
+    if (scheduledId != null && request.query.length > 1) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final status = request.query['status'];
+    final cursor = request.query['cursor'];
+    if (cursor != null && status == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad cursor'),
+      );
+    }
+    final limitRaw = request.query['limit'];
+    final limit = limitRaw == null ? 50 : int.tryParse(limitRaw);
+    if (limit == null || limit < 1 || limit > 100) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad limit'),
+      );
+    }
     if (scheduledId != null) {
       try {
         validateId(scheduledId, kind: 'scheduledMessage');
@@ -997,6 +1064,9 @@ class MessagesModule extends HostModule {
         conversationId: conversationId,
         senderId: principal.accountId,
         scheduledId: scheduledId,
+        status: status,
+        limit: limit,
+        cursor: cursor,
       ),
     );
   }

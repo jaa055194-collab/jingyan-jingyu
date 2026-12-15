@@ -172,6 +172,126 @@ void main() {
   List<Map<String, Object?>> hits(HostResponse response) =>
       ((response.json! as Map)['hits'] as List).cast<Map<String, Object?>>();
 
+  test('a single character or infix beyond row 4000 is searchable', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Long history',
+    )).value;
+    await db.transaction((tx) async {
+      for (var i = 1; i <= 4499; i++) {
+        await tx.execute('''INSERT INTO messages(message_id,conversation_id,seq,
+sender_id,client_msg_id,kind,body,sent_at) VALUES(?,?,?,?,?,'text',?,?)''', [
+          'm$i', group.id, i, ids['member']!.value, 'c$i',
+          cipher.encrypt('{"text":"other"}', aad: 'messages:body:m$i'),
+          clock.now().toIso8601String(),
+        ]);
+      }
+      await tx.execute('INSERT INTO message_heads VALUES (?,4499)', [group.id]);
+    });
+    await sendMessage(group.id, tokens['member']!, 'end', '鲸落 moonbeam');
+    for (final q in ['鲸', 'moonbeam']) {
+      final result = await search(tokens['member'], query: {
+        'q': q, 'kind': 'text', 'senderId': ids['member']!.value,
+        'from': clock.now().toIso8601String(), 'limit': '1', 'paged': '1',
+      });
+      expect(hits(result).map((hit) => hit['seq']), [4500], reason: q);
+    }
+    // English infixes are not indexed; the bounded scan needs its cursor.
+    final infix = <int>[];
+    String? cursor;
+    do {
+      final result = await search(tokens['member'], query: {
+        'q': 'onBEa', 'kind': 'text', 'senderId': ids['member']!.value,
+        'from': clock.now().toIso8601String(), 'limit': '1',
+        'paged': '1', 'cursor': ?cursor,
+      });
+      infix.addAll(hits(result).map((hit) => hit['seq'] as int));
+      cursor = (result.json! as Map)['nextCursor'] as String?;
+    } while (cursor != null);
+    expect(infix, contains(4500));
+    // A legacy unindexed match beyond one request's scan budget remains
+    // reachable through the stable cursor.
+    await db.execute(
+      '''INSERT INTO messages(message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
+VALUES(?,?,?,?,?,'text',?,?)''',
+      [
+        'legacy',
+        group.id,
+        4501,
+        ids['member']!.value,
+        'legacy-client',
+        cipher.encrypt('{"text":"legacy"}', aad: 'messages:body:legacy'),
+        clock.now().toIso8601String(),
+      ],
+    );
+    await db.execute('UPDATE message_heads SET seq=4501 WHERE conversation_id=?', [
+      group.id,
+    ]);
+    final page = await search(tokens['member'], query: {
+      'q': 'legacy', 'paged': '1',
+    });
+    expect(hits(page), isEmpty);
+    expect((page.json! as Map)['hasMore'], true);
+    final more = await search(tokens['member'], query: {
+      'q': 'legacy', 'paged': '1',
+      'cursor': (page.json! as Map)['nextCursor'] as String,
+    });
+    expect(hits(more).single['seq'], 4501);
+    expect((more.json! as Map)['hasMore'], false);
+  });
+
+  test('indexed and unindexed hits page without duplicates', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value, name: 'Paging',
+    )).value;
+    for (var i = 0; i < 5; i++) {
+      await sendMessage(group.id, tokens['member']!, 's$i', 'needle');
+    }
+    await db.execute('DELETE FROM message_search_tokens WHERE message_id IN '
+        '(SELECT message_id FROM messages WHERE seq IN (2,4))');
+    final seen = <int>[];
+    String? cursor;
+    do {
+      final response = await search(tokens['member'], query: {
+        'q': 'needle', 'limit': '2', 'paged': '1', 'cursor': ?cursor,
+      });
+      final data = response.json! as Map;
+      expect(hits(response).length, lessThanOrEqualTo(2));
+      seen.addAll(hits(response).map((hit) => hit['seq'] as int));
+      expect(data['hasMore'], isNotNull);
+      cursor = data['nextCursor'] as String?;
+      expect(data['hasMore'], cursor != null);
+      expect(seen.length, lessThanOrEqualTo(5));
+    } while (cursor != null);
+    expect(seen, unorderedEquals([1,2,3,4,5]));
+    final legacy = await search(tokens['member'], query: {'q': 'needle'});
+    expect((legacy.json! as Map).keys, ['hits']);
+    expect((await search(tokens['member'], query: {
+      'q': 'needle', 'paged': '2',
+    })).status, 400);
+    expect((await search(tokens['member'], query: {
+      'q': 'needle', 'cursor': 'junk',
+    })).status, 400);
+  });
+
+  test('a common indexed word only checks each conversation once per page', () async {
+    for (var i = 0; i < 10; i++) {
+      final row = (await messages.append(conversationId: 'a', senderId: 'b',
+        clientMsgId: 'c$i', kind: MessageKind.text, body: {'text':'common'})).value.message;
+      await BlindIndexService(database: db, cipher: cipher).indexMessage(
+        messageId: row.messageId, conversationId: 'a', body: row.body);
+    }
+    var reads = 0;
+    final result = await MessageSearchService(database: db, store: messages,
+      blind: BlindIndexService(database: db, cipher: cipher)).search(
+      accountId: 'b', query: 'common', limit: 3,
+      canRead: (_, _) async { reads++; return true; },
+      firstVisibleSeq: (_, _) async => 1,
+    );
+    expect(result.value, hasLength(3));
+    expect(reads, 1);
+  });
+
   test(
     'search only returns messages in conversations the caller can read',
     () async {
