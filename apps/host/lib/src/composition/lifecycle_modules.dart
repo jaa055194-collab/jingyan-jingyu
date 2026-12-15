@@ -10,6 +10,7 @@ import '../lifecycle/departure.dart';
 import '../lifecycle/export.dart';
 import '../lifecycle/import.dart';
 import '../lifecycle/lifecycle_module.dart';
+import '../lifecycle/owner_data_export_source.dart';
 import '../lifecycle/quota_service.dart';
 import '../lifecycle/sqlite_cleanup_store.dart';
 import '../lifecycle/sqlite_departure_store.dart';
@@ -35,23 +36,29 @@ typedef LifecycleInputs = ({
 LifecycleModule composeLifecycle(LifecycleInputs inputs) {
   final storage = inputs.storage;
   final clock = inputs.clock;
+  final chatSource = ChatHistoryExportSource(
+    listConversationIds: (owner) async {
+      final groups = (await inputs.conversations.list(owner)).value;
+      final directs = (await inputs.direct.list(owner)).value;
+      return [
+        for (final group in groups) group.id,
+        for (final conversation in directs) conversation.id,
+      ];
+    },
+    firstVisibleSeq: inputs.membership.firstVisibleSeq,
+    readVisibilitySnapshot: inputs.membership.historySnapshot,
+    headSeq: inputs.messages.headSeq,
+    readPage: inputs.messages.since,
+    deletions: SqliteMessageDeletionLog(database: storage.database),
+  );
   final chatExport = ExportService(
     clock: clock,
     maxImportRequestBytes: maxJsonBodyBytes,
-    source: ChatHistoryExportSource(
-      listConversationIds: (owner) async {
-        final groups = (await inputs.conversations.list(owner)).value;
-        final directs = (await inputs.direct.list(owner)).value;
-        return [
-          for (final group in groups) group.id,
-          for (final conversation in directs) conversation.id,
-        ];
-      },
-      firstVisibleSeq: inputs.membership.firstVisibleSeq,
-      readVisibilitySnapshot: inputs.membership.historySnapshot,
-      headSeq: inputs.messages.headSeq,
-      readPage: inputs.messages.since,
-      deletions: SqliteMessageDeletionLog(database: storage.database),
+    source: OwnerDataExportSource(
+      chat: chatSource,
+      database: storage.database,
+      cipher: storage.cipher,
+      mediaDir: '${inputs.dataDir}/media',
     ),
   );
   return LifecycleModule(
@@ -71,6 +78,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       database: storage.database,
       cipher: storage.cipher,
       clock: clock,
+      mediaDir: '${inputs.dataDir}/media',
     ),
     departure: DepartureService(
       store: SqliteDepartureStore(
