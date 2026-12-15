@@ -5,6 +5,64 @@ import '../../net/lifecycle_api.dart';
 import '../../ui/ui.dart';
 import 'backup_files.dart';
 
+/// 导出范围提示（NFR-08 诚实口径；P2-10 分域能力）。
+///
+/// * 旧聊天包（`scope:'chatHistory'`）保留原文提示；
+/// * 新包（`scope:'accountData'`）按能力表如实说明不包含的域（明确不支持域、
+///   未导出域、超出传输预算而部分排除的域）；只有 `completeAccountExport==true`
+///   才不提示。
+/// 只输出域名与固定文案，不回显任何文件内容或密钥。
+String _exportScopeNotice(Object? coverage) {
+  if (coverage is! Map) return '';
+  final chatOnly =
+      coverage['scope'] == 'chatHistory' &&
+      coverage['completeAccountExport'] == false;
+  if (chatOnly) {
+    return '\n当前仅导出有权读取的聊天记录；不包含人格、记忆和附件内容，不是完整账号备份。';
+  }
+  if (coverage['completeAccountExport'] != false) return '';
+  const unsupportedLabels = <String, String>{
+    'aiProviders': 'provider/密钥配置',
+    'accountSettings': '账号设置',
+    'uploadedModelAssets': 'VRM 模型资产',
+    'deviceLocalModels': '设备本地模型',
+  };
+  const domainLabels = <String, String>{
+    'chatHistory': '聊天',
+    'persona': '人格',
+    'memories': '记忆',
+    'attachments': '附件',
+  };
+  final missing = <String>[];
+  void add(String label) {
+    if (label.isNotEmpty && !missing.contains(label)) missing.add(label);
+  }
+
+  final unsupported = coverage['unsupportedDomains'];
+  if (unsupported is List) {
+    for (final item in unsupported) {
+      final id = item is Map ? item['id'] : item;
+      add(unsupportedLabels[id] ?? '');
+    }
+  }
+  final excluded = coverage['excludedDomains'];
+  if (excluded is List) {
+    for (final id in excluded) {
+      final label = domainLabels[id] ?? unsupportedLabels[id];
+      if (label != null) add('$label（未导出）');
+    }
+  }
+  final partial = coverage['partialDomains'];
+  if (partial is List) {
+    for (final id in partial) {
+      final label = domainLabels[id];
+      if (label != null) add('$label（超出传输预算的部分未导出）');
+    }
+  }
+  if (missing.isEmpty) return '';
+  return '\n当前导出不包含：${missing.join('、')}。不是完整账号备份。';
+}
+
 /// Read-only quota/disk + lifecycle view with EXPLICIT export/import actions.
 ///
 /// Reads are non-destructive. Export is non-destructive (returns the account
@@ -172,14 +230,11 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
       setState(() {
         _exported = bundle;
         final coverage = bundle.manifest['coverage'];
-        final chatOnly =
-            coverage is Map &&
-            coverage['scope'] == 'chatHistory' &&
-            coverage['completeAccountExport'] == false;
+        final scopeNotice = _exportScopeNotice(coverage);
         _actionNotice =
             '已导出到内存：文件 ${bundle.fileCount} 个，计数 ${bundle.counts}，'
             '校验和${bundle.hasChecksums ? '存在' : '缺失'}。仅显示摘要，不显示文件内容或密钥。'
-            '${chatOnly ? '\n当前仅导出有权读取的聊天记录；不包含人格、记忆和附件内容，不是完整账号备份。' : ''}';
+            '$scopeNotice';
       });
     } catch (_) {
       if (mounted) {
