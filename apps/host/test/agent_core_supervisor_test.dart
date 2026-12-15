@@ -132,6 +132,8 @@ void main() {
       expect(prompt, contains('application/rtf'));
       expect(prompt, contains('save_file'));
       expect(prompt, contains('.rtf filename'));
+      expect(prompt, contains('short confirmation'));
+      expect(prompt, contains('do not repeat the file content'));
     },
   );
 

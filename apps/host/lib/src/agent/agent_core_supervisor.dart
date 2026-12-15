@@ -292,7 +292,8 @@ final class AgentCoreSupervisor {
               'application/rtf and a .rtf filename; encode non-ASCII text as '
               'RTF \\uN? escapes and do not claim a binary .docx was created. '
               'The workspace write tool is temporary and is not an owner '
-              'deliverable.'
+              'deliverable. After saving, reply with a short confirmation and '
+              'do not repeat the file content.'
         : 'No file-saving tool is exposed; explain that a document cannot be '
               'created in this run.';
     final stack = wired.buildAgentStack(

@@ -231,7 +231,9 @@ final class AgentPolicy {
     scenarios: {for (final value in AgentScenario.values) value: false},
     capabilities: {
       for (final value in AgentCapability.values)
-        value: value == AgentCapability.shell,
+        value:
+            value == AgentCapability.shell ||
+            value == AgentCapability.appWriteOwnerFiles,
     },
     toolGrants: const {'bash': AgentToolGrant.ask},
     budgets: AgentBudgets.defaults(),

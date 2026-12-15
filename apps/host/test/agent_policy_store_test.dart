@@ -56,7 +56,7 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  test('missing policy is default-off with only shell capability armed', () async {
+  test('missing policy arms shell and owner-file saving by default', () async {
     final result = await store.read(ownerId: 'owner', ai: ai);
     expect(result.isOk, isTrue);
     final policy = result.value;
@@ -70,9 +70,15 @@ void main() {
       expect(policy.scenarios[scenario], isFalse);
     }
     expect(policy.capabilities[AgentCapability.shell], isTrue);
+    expect(
+      policy.capabilities[AgentCapability.appWriteOwnerFiles],
+      isTrue,
+    );
     expect(policy.capabilities[AgentCapability.subagents], isFalse);
     for (final capability in AgentCapability.values.where(
-      (value) => value != AgentCapability.shell,
+      (value) =>
+          value != AgentCapability.shell &&
+          value != AgentCapability.appWriteOwnerFiles,
     )) {
       expect(policy.capabilities[capability], isFalse);
     }

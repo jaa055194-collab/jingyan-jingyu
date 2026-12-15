@@ -417,18 +417,20 @@ void main() {
     expect(again.failureOrNull?.code, FailureCode.rateLimited);
   });
 
-  test('new internal capability stays out of all shipped wire projections', () {
+  test('owner-file saving is default-on but stays out of v1 projections', () {
     final policy = AgentPolicy.defaults();
     expect(
       policy.capabilityEnabled(AgentCapability.appWriteOwnerFiles),
-      isFalse,
+      isTrue,
     );
     expect((policy.toWireJson()['capabilities']! as Map), hasLength(12));
     expect(
       (policy.toExtendedWireJson()['capabilities']! as Map),
       hasLength(21),
     );
-    expect((policy.toWriteWireJson()['capabilities']! as Map), hasLength(24));
+    final write = policy.toWriteWireJson()['capabilities']! as Map;
+    expect(write, hasLength(24));
+    expect(write['appWriteOwnerFiles'], isNull);
   });
 }
 
