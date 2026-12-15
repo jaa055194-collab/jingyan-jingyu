@@ -125,15 +125,32 @@ sealed class SearchOutcome {
 }
 
 /// The host answered with zero or more validated hits.
+///
+/// For a request that did not ask for a paged read, [hasMore] is always false
+/// and [nextCursor] is null: the legacy `{hits}` envelope has no truncation
+/// fields. A paged read (`paged: true`) mirrors the host's truncation envelope:
+/// [hasMore] is true only when the host stopped before exhausting the
+/// searchable history, and [nextCursor] is then the opaque cursor to pass to
+/// the next call. A host that predates the envelope (ignores `paged` and
+/// answers `{hits}` only) is treated as complete: `hasMore == false`.
 class SearchLoaded extends SearchOutcome {
-  const SearchLoaded(this.hits);
+  const SearchLoaded(this.hits, {this.hasMore = false, this.nextCursor})
+    : assert(!hasMore || nextCursor != null, 'hasMore 必须携带 nextCursor');
 
   final List<SearchHit> hits;
+
+  /// Whether the host stopped early and more searchable history remains.
+  /// This is a truncation signal, not a promise that more matches exist.
+  final bool hasMore;
+
+  /// Opaque cursor for the next page, present exactly when [hasMore] is true.
+  final String? nextCursor;
 
   bool get isEmpty => hits.isEmpty;
 
   @override
-  String toString() => 'SearchLoaded(${hits.length} hits)';
+  String toString() =>
+      'SearchLoaded(${hits.length} hits${hasMore ? ', hasMore' : ''})';
 }
 
 /// The caller is not authenticated, or the host denied this account.
@@ -173,12 +190,35 @@ class SearchApi {
   /// than half-parsed.
   static const String _type = 'message';
 
+  /// Host bound on the opaque `cursor` (see `MessageSearchService._decodeCursor`).
+  static const int maxCursorLength = 4096;
+
   /// One explicit `GET /search` read.
   ///
   /// An empty or whitespace-only [query] is a client-side `FormatException`:
   /// no request is sent, because the host would reject it as a bad query.
   /// Returns a [SearchOutcome] for every transport/server failure; only a
   /// locally invalid argument throws.
+  ///
+  /// By default this keeps the legacy one-shot behaviour: the request carries
+  /// no `paged` parameter and the response must be exactly `{hits}`. With
+  /// [paged] the request asks the host for its truncation envelope
+  /// (`paged=1`, plus [cursor] for a continuation) and the answer is parsed
+  /// strictly into [SearchLoaded.hasMore] / [SearchLoaded.nextCursor].
+  ///
+  /// Older hosts:
+  /// * A host that ignores `paged` answers `{hits}` only; that is accepted as a
+  ///   complete result (`hasMore == false`).
+  /// * A host that rejects the unknown `paged` parameter with `400
+  ///   invalid_argument` gets exactly one retry in the legacy request shape,
+  ///   whose answer is likewise treated as complete. A continuation (one that
+  ///   already carries [cursor]) is never retried this way: its 400 is a real
+  ///   rejected cursor.
+  ///
+  /// [cursor] is only valid together with [paged] and is passed through
+  /// untouched; it must be 1..[maxCursorLength] characters. It must be the
+  /// [SearchLoaded.nextCursor] of the previous page of the same query and
+  /// filters — the host binds cursors to both and rejects a mismatch.
   Future<SearchOutcome> searchMessages(
     String query, {
     int limit = 50,
@@ -188,6 +228,8 @@ class SearchApi {
     DateTime? to,
     String type = _type,
     bool retryAuthentication = true,
+    bool paged = false,
+    String? cursor,
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty || trimmed.length > maxQueryLength) {
@@ -198,6 +240,10 @@ class SearchApi {
     }
     if (type != _type) {
       throw const FormatException('搜索类型不受支持');
+    }
+    if (cursor != null &&
+        (!paged || cursor.isEmpty || cursor.length > maxCursorLength)) {
+      throw const FormatException('搜索游标参数无效');
     }
     final parameters = <String, String>{
       'q': trimmed,
@@ -214,6 +260,8 @@ class SearchApi {
     if (kind != null) parameters['kind'] = kind.wire;
     if (from != null) parameters['from'] = from.toUtc().toIso8601String();
     if (to != null) parameters['to'] = to.toUtc().toIso8601String();
+    if (paged) parameters['paged'] = '1';
+    if (cursor != null) parameters['cursor'] = cursor;
 
     final Map<String, Object?> json;
     try {
@@ -224,12 +272,38 @@ class SearchApi {
         retryAuthentication: retryAuthentication,
       );
     } on HostRequestException catch (error) {
-      return switch (error.failure.code) {
-        FailureCode.invalidArgument => const SearchInvalidArgument(),
-        FailureCode.unauthenticated ||
-        FailureCode.forbidden => const SearchUnauthenticated(),
-        _ => const SearchUnavailable(),
-      };
+      if (paged &&
+          cursor == null &&
+          error.failure.code == FailureCode.invalidArgument) {
+        // The host did not recognise `paged`. Retry once in the legacy shape
+        // and treat the answer as a complete result.
+        parameters.remove('paged');
+        final Map<String, Object?> legacy;
+        try {
+          legacy = await connection.request(
+            'GET',
+            Routes.search,
+            query: parameters,
+            retryAuthentication: retryAuthentication,
+          );
+        } on HostRequestException catch (legacyError) {
+          return _classify(legacyError);
+        } on SocketException {
+          return const SearchUnavailable();
+        } on HttpException {
+          return const SearchUnavailable();
+        } on TimeoutException {
+          return const SearchUnavailable();
+        } on FormatException {
+          return const SearchMalformed();
+        }
+        try {
+          return _parseLegacy(legacy);
+        } on FormatException {
+          return const SearchMalformed();
+        }
+      }
+      return _classify(error);
     } on SocketException {
       return const SearchUnavailable();
     } on HttpException {
@@ -240,16 +314,69 @@ class SearchApi {
       return const SearchMalformed();
     }
     try {
-      if (json.length != 1 || !json.containsKey('hits')) {
-        throw const FormatException('搜索响应无效');
-      }
-      final rows = json['hits'];
-      if (rows is! List) throw const FormatException('搜索响应无效');
-      return SearchLoaded(
-        List<SearchHit>.unmodifiable(rows.map(SearchHit.fromJson)),
-      );
+      return paged ? _parsePaged(json) : _parseLegacy(json);
     } on FormatException {
       return const SearchMalformed();
     }
+  }
+
+  static SearchOutcome _classify(HostRequestException error) =>
+      switch (error.failure.code) {
+        FailureCode.invalidArgument => const SearchInvalidArgument(),
+        FailureCode.unauthenticated ||
+        FailureCode.forbidden => const SearchUnauthenticated(),
+        _ => const SearchUnavailable(),
+      };
+
+  /// Legacy `{hits}` envelope: no truncation fields, strict single key.
+  static SearchLoaded _parseLegacy(Map<String, Object?> json) {
+    if (json.length != 1 || !json.containsKey('hits')) {
+      throw const FormatException('搜索响应无效');
+    }
+    final rows = json['hits'];
+    if (rows is! List) throw const FormatException('搜索响应无效');
+    return SearchLoaded(
+      List<SearchHit>.unmodifiable(rows.map(SearchHit.fromJson)),
+    );
+  }
+
+  /// Paged envelope: `{hits, hasMore}` plus `nextCursor` when truncated.
+  ///
+  /// A legacy host that ignores `paged` answers `{hits}` only (no `hasMore`,
+  /// no `nextCursor`); that absence is the only accepted legacy shape in a
+  /// paged answer and means the result is complete. Anything else is validated
+  /// strictly: `hasMore` must be a bool, `hasMore: true` must carry a non-empty
+  /// string `nextCursor` of at most [maxCursorLength] characters, and
+  /// `hasMore: false` must not carry one. Unknown top-level keys are rejected,
+  /// as in the legacy envelope.
+  static SearchLoaded _parsePaged(Map<String, Object?> json) {
+    const allowed = {'hits', 'hasMore', 'nextCursor'};
+    if (json.keys.any((key) => !allowed.contains(key))) {
+      throw const FormatException('搜索响应无效');
+    }
+    final rows = json['hits'];
+    if (rows is! List) throw const FormatException('搜索响应无效');
+    final hits = List<SearchHit>.unmodifiable(rows.map(SearchHit.fromJson));
+    if (!json.containsKey('hasMore')) {
+      if (json.containsKey('nextCursor')) {
+        throw const FormatException('搜索响应无效');
+      }
+      return SearchLoaded(hits);
+    }
+    final hasMore = json['hasMore'];
+    if (hasMore is! bool) throw const FormatException('搜索响应无效');
+    if (!hasMore) {
+      if (json.containsKey('nextCursor')) {
+        throw const FormatException('搜索响应无效');
+      }
+      return SearchLoaded(hits);
+    }
+    final nextCursor = json['nextCursor'];
+    if (nextCursor is! String ||
+        nextCursor.isEmpty ||
+        nextCursor.length > maxCursorLength) {
+      throw const FormatException('搜索响应无效');
+    }
+    return SearchLoaded(hits, hasMore: true, nextCursor: nextCursor);
   }
 }

@@ -11,6 +11,11 @@ import '../../net/search_api.dart';
 import '../../ui/ui.dart';
 
 /// Signature the settings entry binds to [SearchApi.searchMessages].
+///
+/// The screen always requests the paged contract (`paged: true`) so a host
+/// that supports it reports truncation; [cursor] is null for the first page
+/// and the previous page's `nextCursor` for a continuation. A searcher that
+/// predates pagination ignores both and returns a complete result.
 typedef MessageSearcher = Future<SearchOutcome> Function(
   String query, {
   required int limit,
@@ -18,6 +23,8 @@ typedef MessageSearcher = Future<SearchOutcome> Function(
   MessageKind? kind,
   DateTime? from,
   DateTime? to,
+  bool paged,
+  String? cursor,
 });
 
 enum _Phase {
@@ -74,6 +81,12 @@ class _SearchScreenState extends State<SearchScreen> {
   _Phase _phase = _Phase.idle;
   bool _busy = false;
 
+  /// Host truncation signal for the currently displayed result, and the
+  /// opaque cursor to continue from. Both are cleared by a new submit, a
+  /// failed continuation and session invalidation.
+  bool _hasMore = false;
+  String? _nextCursor;
+
   late final ShellViewModel? _session;
   late final String? _accountAtMount;
   late final Object? _sessionAtMount;
@@ -115,7 +128,10 @@ class _SearchScreenState extends State<SearchScreen> {
   void _invalidateSession() {
     if (_sessionInvalidated) return;
     _sessionInvalidated = true;
+    _busy = false;
     _hits = const <SearchHit>[];
+    _hasMore = false;
+    _nextCursor = null;
     _submitted = null;
     // Remove the field before notifying its controller listeners.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -136,6 +152,36 @@ class _SearchScreenState extends State<SearchScreen> {
     return !_sessionInvalidated;
   }
 
+  /// Runs one explicit host search and normalises every failure to a typed
+  /// outcome. Transport details never reach the UI.
+  Future<SearchOutcome> _run(
+    MessageSearcher search,
+    String query, {
+    required bool paged,
+    String? cursor,
+  }) async {
+    try {
+      return await search(
+        query,
+        limit: widget.pageSize,
+        paged: paged,
+        cursor: cursor,
+      );
+    } on HostRequestException catch (error) {
+      return switch (error.failure.code) {
+        FailureCode.invalidArgument => const SearchInvalidArgument(),
+        FailureCode.unauthenticated ||
+        FailureCode.forbidden => const SearchUnauthenticated(),
+        _ => const SearchUnavailable(),
+      };
+    } on FormatException {
+      return const SearchMalformed();
+    } catch (_) {
+      // Transport details never reach the UI; the result is simply unknown.
+      return const SearchUnavailable();
+    }
+  }
+
   Future<void> _submit() async {
     if (!_canUseSearch()) return;
     final search = widget.search;
@@ -146,51 +192,116 @@ class _SearchScreenState extends State<SearchScreen> {
       _busy = true;
       _phase = _Phase.loading;
       _hits = const <SearchHit>[];
+      _hasMore = false;
+      _nextCursor = null;
       _submitted = raw;
     });
-    SearchOutcome outcome;
-    try {
-      outcome = await search(raw, limit: widget.pageSize);
-    } on HostRequestException catch (error) {
-      outcome = switch (error.failure.code) {
-        FailureCode.invalidArgument => const SearchInvalidArgument(),
-        FailureCode.unauthenticated ||
-        FailureCode.forbidden => const SearchUnauthenticated(),
-        _ => const SearchUnavailable(),
-      };
-    } on FormatException {
-      outcome = const SearchMalformed();
-    } catch (_) {
-      // Transport details never reach the UI; the result is simply unknown.
-      outcome = const SearchUnavailable();
-    }
+    final outcome = await _run(search, raw, paged: true);
     if (!_canUseSearch()) return;
     final _Phase phase;
     final List<SearchHit> rows;
+    final bool pageHasMore;
+    final String? pageCursor;
     switch (outcome) {
-      case SearchLoaded(isEmpty: true):
+      case SearchLoaded(isEmpty: true, :final hasMore, :final nextCursor):
         phase = _Phase.empty;
         rows = const <SearchHit>[];
-      case SearchLoaded(:final hits):
+        pageHasMore = hasMore;
+        pageCursor = nextCursor;
+      case SearchLoaded(:final hits, :final hasMore, :final nextCursor):
         phase = _Phase.ready;
         rows = hits;
+        pageHasMore = hasMore;
+        pageCursor = nextCursor;
       case SearchUnauthenticated():
         phase = _Phase.denied;
         rows = const <SearchHit>[];
+        pageHasMore = false;
+        pageCursor = null;
       case SearchInvalidArgument():
         phase = _Phase.invalid;
         rows = const <SearchHit>[];
+        pageHasMore = false;
+        pageCursor = null;
       case SearchUnavailable():
         phase = _Phase.unavailable;
         rows = const <SearchHit>[];
+        pageHasMore = false;
+        pageCursor = null;
       case SearchMalformed():
         phase = _Phase.malformed;
         rows = const <SearchHit>[];
+        pageHasMore = false;
+        pageCursor = null;
     }
     setState(() {
       _busy = false;
       _phase = phase;
       _hits = rows;
+      // A truncation without a cursor cannot be continued: never show a dead
+      // "continue" control (SearchLoaded's contract already forbids it).
+      _hasMore = pageHasMore && pageCursor != null;
+      _nextCursor = _hasMore ? pageCursor : null;
+    });
+  }
+
+  /// Continues the currently displayed search from the host's cursor.
+  ///
+  /// The next page is appended after the hits already shown and de-duplicated
+  /// by message id. The query is the one that produced the displayed result,
+  /// not whatever the user may have typed since: the host binds a cursor to
+  /// its query and filters and rejects a mismatch. A failed continuation never
+  /// pretends the search ended; it drops the partial batch and shows the same
+  /// classified error state as a failed first search.
+  Future<void> _loadMore() async {
+    if (!_canUseSearch()) return;
+    final search = widget.search;
+    final cursor = _nextCursor;
+    final query = _submitted;
+    if (search == null ||
+        _busy ||
+        !_hasMore ||
+        cursor == null ||
+        query == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    final outcome = await _run(search, query, paged: true, cursor: cursor);
+    if (!_canUseSearch()) return;
+    switch (outcome) {
+      case SearchLoaded(:final hits, :final hasMore, :final nextCursor):
+        final seen = <String>{for (final hit in _hits) hit.messageId};
+        final merged = <SearchHit>[..._hits];
+        for (final hit in hits) {
+          if (seen.add(hit.messageId)) merged.add(hit);
+        }
+        final bool truncated = hasMore && nextCursor != null;
+        setState(() {
+          _busy = false;
+          _hits = List<SearchHit>.unmodifiable(merged);
+          _phase = merged.isEmpty ? _Phase.empty : _Phase.ready;
+          _hasMore = truncated;
+          _nextCursor = truncated ? nextCursor : null;
+        });
+      case SearchUnauthenticated():
+        _failContinuation(_Phase.denied);
+      case SearchInvalidArgument():
+        _failContinuation(_Phase.invalid);
+      case SearchUnavailable():
+        _failContinuation(_Phase.unavailable);
+      case SearchMalformed():
+        _failContinuation(_Phase.malformed);
+    }
+  }
+
+  void _failContinuation(_Phase phase) {
+    setState(() {
+      _busy = false;
+      _phase = phase;
+      _hits = const <SearchHit>[];
+      _hasMore = false;
+      _nextCursor = null;
+      _submitted = null;
     });
   }
 
@@ -256,6 +367,7 @@ class _SearchScreenState extends State<SearchScreen> {
               '没有命中：“${_submitted ?? ''}”。这只表示宿主本次没有返回命中，'
               '不代表该词在全部历史中不存在（扫描有界，盲索引可能未覆盖）。',
         ),
+        if (_hasMore) ..._truncated(context),
       ],
       _Phase.ready => <Widget>[
         Column(
@@ -289,10 +401,54 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
             ],
+            if (_hasMore) ..._truncated(context),
           ],
         ),
       ],
     };
+  }
+
+  /// The honest truncation notice and the only continuation control.
+  ///
+  /// Shown whenever the host stopped early ([_hasMore]), including when the
+  /// current page returned no hits: in that case the result is partial, not a
+  /// proof that nothing matches. The notice promises no more matches; it only
+  /// says the displayed result is partial and more history remains to search.
+  List<Widget> _truncated(BuildContext context) {
+    final JyPalette palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsetsDirectional.only(top: JySpace.lg),
+        child: Column(
+          key: const Key('search-truncated'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(Icons.info_outline, size: 16, color: palette.text3),
+                const SizedBox(width: JySpace.sm),
+                Expanded(
+                  child: Text(
+                    '宿主尚未检索完全部历史：当前仅显示部分结果，可能还有更多匹配。',
+                    key: const Key('search-truncated-hint'),
+                    style: text.bodyMedium?.copyWith(color: palette.text2),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: JySpace.md),
+            OutlinedButton.icon(
+              key: const Key('search-continue'),
+              onPressed: _busy || _nextCursor == null ? null : _loadMore,
+              icon: const Icon(Icons.expand_more),
+              label: Text(_busy ? '搜索中…' : '继续搜索'),
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 
   @override
