@@ -23,6 +23,8 @@ class _Recorder {
     MessageKind? kind,
     DateTime? from,
     DateTime? to,
+    bool paged = false,
+    String? cursor,
   }) async {
     queries.add(query);
     if (throwThis != null) throw throwThis!;
