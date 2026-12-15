@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +61,31 @@ class FakePublicHost implements PublicVrmHostApi {
 
   @override
   Future<Uint8List?> downloadAsset({required PublicVrmRef ref}) async => downloads[ref.assetId];
+
+  /// 默认模拟旧宿主（没有分块路由）；[serveChunks] 为真时按新分块协议返回。
+  bool serveChunks = false;
+  int chunkRequests = 0;
+
+  @override
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) async {
+    chunkRequests += 1;
+    final bytes = serveChunks ? downloads[ref.assetId] : null;
+    if (bytes == null) throw const VrmDownloadException(VrmDownloadFailure.notFound);
+    final offset = index * VrmPublicLimits.chunkBytes;
+    final end = (offset + VrmPublicLimits.chunkBytes).clamp(0, bytes.length);
+    final chunk = bytes.sublist(offset, end);
+    return VrmDownloadChunk(
+      offset: offset,
+      bytes: chunk,
+      totalBytes: bytes.length,
+      chunkSha256: vrmSha256Hex(chunk),
+      assetSha256: ref.sha256,
+    );
+  }
 }
 
 PublicVrmService serviceWith(FakePublicHost host, Directory temp) => PublicVrmService(
@@ -165,5 +190,30 @@ void main() {
     expect(await service.blockOwner('friend-1'), 1);
     final third = await service.resolveFriend(ref);
     expect(third.kind, PublicVrmResolutionKind.blocked);
+  });
+
+  test('resolveFriend streams chunks into the file cache, then serves a verified cache hit', () async {
+    final host = FakePublicHost()..serveChunks = true;
+    final temp = await Directory.systemTemp.createTemp('vrm-e8-stream');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList(List<int>.generate(VrmPublicLimits.chunkBytes + 9, (i) => (i * 13) & 0xff));
+    host.downloads['friend-asset'] = bytes;
+    final ref = PublicVrmRef(ownerId: 'friend-1', assetId: 'friend-asset', sha256: vrmSha256Hex(bytes), sizeBytes: bytes.length);
+    final progress = <VrmDownloadProgress>[];
+    final first = await service.resolveFriend(ref, onProgress: progress.add);
+    expect(first.kind, PublicVrmResolutionKind.downloaded, reason: first.reason);
+    expect(host.chunkRequests, 2);
+    expect(progress.map((item) => item.chunkIndex), [1, 2]);
+    expect(progress.last.fraction, 1.0);
+    final cache = Directory.fromUri(temp.uri.resolve('vrm-cache'));
+    final entries = (await cache.list().toList()).map((entity) => entity.uri.pathSegments.last).toList()..sort();
+    expect(entries, ['${ref.modelId}.glb', 'index.json']);
+    expect((await File.fromUri(cache.uri.resolve('${ref.modelId}.glb')).readAsBytes()), bytes);
+
+    // Re-enter: cache hit is verified by streaming, no more chunk requests.
+    final second = await service.resolveFriend(ref);
+    expect(second.kind, PublicVrmResolutionKind.cached);
+    expect(host.chunkRequests, 2);
   });
 }

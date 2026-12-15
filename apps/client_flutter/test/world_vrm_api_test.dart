@@ -1,6 +1,9 @@
-﻿import 'dart:convert';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:client_flutter/features/world/public_vrm_api.dart';
+import 'package:client_flutter/features/world/public_vrm_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -27,6 +30,17 @@ class FakeConnection extends HostConnection {
     requests.add(<String, Object?>{'method': method, 'path': path, 'body': body, 'query': query});
     return handler?.call(method, path, body, query) ?? <String, Object?>{};
   }
+
+  @override
+  Future<Map<String, Object?>> getBoundedJsonWithQuery(
+    String path, {
+    required Map<String, String> query,
+    required int maxResponseBytes,
+    HostReadCancellation? cancellation,
+  }) async {
+    requests.add(<String, Object?>{'method': 'GET', 'path': path, 'body': null, 'query': query});
+    return handler?.call('GET', path, null, query) ?? <String, Object?>{};
+  }
 }
 
 Map<String, Object?> assetJson(String assetId, String sha) => <String, Object?>{
@@ -41,6 +55,63 @@ Map<String, Object?> assetJson(String assetId, String sha) => <String, Object?>{
     };
 
 void main() {
+  // The host's create receipt and the list both carry unfinished assets: the
+  // row exists before any chunk is sent (sha256 '' and sizeBytes 0).
+  final draft = <String, Object?>{
+    ...assetJson('a', ''),
+    'sizeBytes': 0,
+    'displayName': null,
+    'backupExcluded': true,
+  };
+
+  test('publicVrmAssets keeps completed assets and skips unfinished drafts', () async {
+    final connection = FakeConnection();
+    final ready = assetJson('b', vrmSha256Hex([1, 2, 3, 4]));
+    connection.handler = (_, _, _, _) => <String, Object?>{'assets': [draft, ready]};
+    final assets = await WorldApi(connection).publicVrmAssets();
+    expect(assets.single.assetId, 'b');
+    expect(assets.single.sizeBytes, 4);
+
+    connection.handler = (_, _, _, _) => <String, Object?>{'assets': [{...draft, 'sizeBytes': 4}]};
+    await expectLater(WorldApi(connection).publicVrmAssets(), throwsFormatException);
+  });
+
+  test('createPublicVrmAsset accepts the host draft ack and validates it', () async {
+    final connection = FakeConnection();
+    final api = WorldApi(connection);
+    connection.handler = (_, _, _, _) => draft;
+    await api.createPublicVrmAsset(assetId: 'a', displayName: 'alice.vrm');
+
+    connection.handler = (_, _, _, _) => {...draft, 'sha256': vrmSha256Hex([1, 2, 3, 4])};
+    await expectLater(api.createPublicVrmAsset(assetId: 'a'), throwsFormatException);
+  });
+
+  test('PublicVrmService uploads through the real WorldApi chain with a draft create receipt', () async {
+    final connection = FakeConnection();
+    final bytes = Uint8List.fromList([1, 2, 3, 4]);
+    final temp = await Directory.systemTemp.createTemp('vrm-upload-chain');
+    addTearDown(() => temp.delete(recursive: true));
+    connection.handler = (_, path, body, _) {
+      if (path == Routes.vrmAssets) return draft;
+      if (path.endsWith('/chunks/0')) return <String, Object?>{'ok': true};
+      return assetJson('a', vrmSha256Hex(bytes));
+    };
+    final service = PublicVrmService(
+      accountId: 'owner-1',
+      api: WorldPublicVrmApi(WorldApi(connection)),
+      cacheDir: temp,
+    );
+    final asset = await service.upload(bytes: bytes, assetId: 'a', displayName: 'alice.vrm');
+    expect(asset.sha256, vrmSha256Hex(bytes));
+    expect(asset.sizeBytes, 4);
+    expect(connection.requests.map((request) => request['path']), [
+      Routes.vrmAssets,
+      Routes.vrmAssetChunks.replaceFirst('{assetId}', 'a').replaceFirst('{index}', '0'),
+      Routes.vrmAssetComplete.replaceFirst('{assetId}', 'a'),
+    ]);
+    expect(connection.requests[1]['body'], <String, Object?>{'dataBase64': base64Encode(bytes)});
+  });
+
   test('publicVrmAssets parses the host list', () async {
     final connection = FakeConnection();
     final api = WorldApi(connection);
@@ -56,10 +127,8 @@ void main() {
   test('createPublicVrmAsset posts only assetId/displayName', () async {
     final connection = FakeConnection();
     final api = WorldApi(connection);
-    final sha = vrmSha256Hex([5, 6, 7, 8]);
-    connection.handler = (_, _, _, _) => assetJson('a', sha);
-    final asset = await api.createPublicVrmAsset(assetId: 'a', displayName: 'alice.vrm');
-    expect(asset.sha256, sha);
+    connection.handler = (_, _, _, _) => draft;
+    await api.createPublicVrmAsset(assetId: 'a', displayName: 'alice.vrm');
     expect(connection.requests.single['method'], 'POST');
     expect(connection.requests.single['path'], Routes.vrmAssets);
     expect(connection.requests.single['body'], <String, Object?>{'assetId': 'a', 'displayName': 'alice.vrm'});

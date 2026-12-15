@@ -1,4 +1,4 @@
-﻿import 'dart:typed_data';
+import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:test/test.dart';
@@ -91,6 +91,7 @@ void main() {
       expect(asset.visibility, VrmAssetVisibility.friends);
       expect(asset.modelId, sha);
       expect(VrmPublicAsset.fromJson(asset.toJson()).assetId, 'asset-1');
+      expect(() => VrmPublicAsset.fromJson({...asset.toJson(),'sha256':'','sizeBytes':0}), throwsFormatException);
     });
 
     test('rejects malformed assets and refs', () {
@@ -263,6 +264,14 @@ void main() {
   });
 
   group('PublicVrmResolver', () {
+    test('a matching digest cannot hide a truncated download', () async {
+      final data = bytesOf(16);
+      final ref = PublicVrmRef(ownerId: 'friend', assetId: 'asset', sha256: vrmSha256Hex(data), sizeBytes: 17);
+      final cache = PublicVrmCache(store: InMemoryVrmPublicCacheStore());
+      final resolver = PublicVrmResolver(cache: cache, downloader: FakeDownloadApi({'asset': data}));
+      expect((await resolver.resolve(ref)).kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(cache.length, 0);
+    });
     test('returns cached model without downloading', () async {
       final bytes = bytesOf(128);
       final cache = PublicVrmCache(store: InMemoryVrmPublicCacheStore());
@@ -308,6 +317,262 @@ void main() {
       expect((await hashMismatch.resolve(other)).kind, PublicVrmResolutionKind.fallbackDefault);
     });
   });
+
+  group('PublicVrmResolver chunked binary download', () {
+    test('streams chunks with progress, verifies, caches, and re-entry verifies from cache', () async {
+      final bytes = bytesOf(VrmPublicLimits.chunkBytes * 2 + 5);
+      final ref = refFor(bytes);
+      final store = InMemoryVrmPublicCacheStore();
+      final cache = PublicVrmCache(store: store);
+      final downloader = FakeDownloadApi(<String, Uint8List?>{});
+      final chunked = FakeChunkApi(bytes, assetSha256: ref.sha256);
+      final progress = <VrmDownloadProgress>[];
+      final resolver = PublicVrmResolver(cache: cache, downloader: downloader, chunkDownloader: chunked);
+      final first = await resolver.resolve(ref, onProgress: progress.add);
+      expect(first.kind, PublicVrmResolutionKind.downloaded, reason: first.reason);
+      expect(chunked.requested, [0, 1, 2]);
+      expect(downloader.requested, isEmpty);
+      expect(progress.map((item) => item.chunkIndex), [1, 2, 3]);
+      expect(progress.last.receivedBytes, bytes.length);
+      expect(progress.last.fraction, 1.0);
+      expect(store.openWriters, 0);
+      expect(await cache.get(ref.modelId), bytes);
+
+      final second = await resolver.resolve(ref);
+      expect(second.kind, PublicVrmResolutionKind.cached);
+      expect(chunked.requested, [0, 1, 2], reason: 'cache hit is re-verified without downloading');
+      expect(downloader.requested, isEmpty);
+    });
+
+    test('rejects a corrupt chunk digest or a wrong asset digest without caching', () async {
+      final bytes = bytesOf(VrmPublicLimits.chunkBytes + 1);
+      final ref = refFor(bytes);
+      final store = InMemoryVrmPublicCacheStore();
+      final cache = PublicVrmCache(store: store);
+      final corrupt = PublicVrmResolver(
+        cache: cache,
+        downloader: FakeDownloadApi(<String, Uint8List?>{}),
+        chunkDownloader: FakeChunkApi(bytes, corruptAt: 1),
+      );
+      expect((await corrupt.resolve(ref)).kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(cache.length, 0);
+      expect(store.openWriters, 0);
+
+      final wrongAsset = PublicVrmResolver(
+        cache: cache,
+        downloader: FakeDownloadApi(<String, Uint8List?>{}),
+        chunkDownloader: FakeChunkApi(bytes, assetSha256: '0' * 64),
+      );
+      expect((await wrongAsset.resolve(ref)).kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(cache.length, 0);
+      expect(store.openWriters, 0);
+    });
+
+    test('cancellation mid-download aborts the temporary write and cleans up', () async {
+      final bytes = bytesOf(VrmPublicLimits.chunkBytes * 3);
+      final ref = refFor(bytes);
+      final store = InMemoryVrmPublicCacheStore();
+      final cache = PublicVrmCache(store: store);
+      final chunked = FakeChunkApi(bytes);
+      final cancellation = VrmDownloadCancellation();
+      final resolver = PublicVrmResolver(
+        cache: cache,
+        downloader: FakeDownloadApi(<String, Uint8List?>{}),
+        chunkDownloader: chunked,
+      );
+      final result = await resolver.resolve(ref, cancellation: cancellation, onProgress: (progress) {
+        if (progress.chunkIndex == 1) cancellation.cancel();
+      });
+      expect(result.kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(result.reason, 'cancelled');
+      expect(chunked.requested, [0]);
+      expect(cache.length, 0);
+      expect(store.openWriters, 0);
+      expect(await cache.verify(ref.modelId), isFalse);
+    });
+
+    test('chunk route 404 falls back to legacy JSON only within the small-file budget', () async {
+      final small = bytesOf(64);
+      final smallRef = refFor(small);
+      final cache = PublicVrmCache(store: InMemoryVrmPublicCacheStore());
+      final downloader = FakeDownloadApi(<String, Uint8List?>{'asset-1': small});
+      final resolver = PublicVrmResolver(
+        cache: cache,
+        downloader: downloader,
+        chunkDownloader: FakeChunkApi(small, notFoundAt: 0),
+      );
+      expect((await resolver.resolve(smallRef)).kind, PublicVrmResolutionKind.downloaded);
+      expect(downloader.requested, ['asset-1']);
+
+      final largeBytes = Uint8List(VrmPublicLimits.legacyJsonDownloadMaxBytes + 1);
+      final largeRef = refFor(largeBytes, assetId: 'asset-2');
+      final largeDownloader = FakeDownloadApi(<String, Uint8List?>{'asset-2': largeBytes});
+      final largeCache = PublicVrmCache(store: InMemoryVrmPublicCacheStore());
+      final large = PublicVrmResolver(
+        cache: largeCache,
+        downloader: largeDownloader,
+        chunkDownloader: FakeChunkApi(largeBytes, notFoundAt: 0),
+      );
+      final result = await large.resolve(largeRef);
+      expect(result.kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(result.reason, 'unavailable');
+      expect(largeDownloader.requested, isEmpty, reason: 'big models never fall back to whole-body JSON');
+    });
+
+    test('a not-found after the first chunk does not fall back to legacy', () async {
+      final bytes = bytesOf(VrmPublicLimits.chunkBytes + 1);
+      final ref = refFor(bytes);
+      final cache = PublicVrmCache(store: InMemoryVrmPublicCacheStore());
+      final downloader = FakeDownloadApi(<String, Uint8List?>{'asset-1': bytes});
+      final resolver = PublicVrmResolver(
+        cache: cache,
+        downloader: downloader,
+        chunkDownloader: FakeChunkApi(bytes, notFoundAt: 1),
+      );
+      expect((await resolver.resolve(ref)).kind, PublicVrmResolutionKind.fallbackDefault);
+      expect(downloader.requested, isEmpty);
+    });
+  });
+
+  group('VrmAssetDraft / list entries', () {
+    test('parses the host draft ack and skips drafts in lists', () {
+      final sha = vrmSha256Hex(bytesOf(32));
+      final draft = <String, Object?>{
+        'assetId': 'asset-1',
+        'ownerId': 'owner-1',
+        'sha256': '',
+        'sizeBytes': 0,
+        'visibility': 'friends',
+        'createdAt': '2026-12-11T00:00:00.000Z',
+        'updatedAt': '2026-12-11T00:00:00.000Z',
+        'backupExcluded': true,
+      };
+      final parsed = VrmAssetDraft.fromJson(draft);
+      expect(parsed.isDraft, isTrue);
+      expect(parsed.assetId, 'asset-1');
+      expect(parsed.ownerId, 'owner-1');
+      expect(VrmAssetDraft.fromJson(parsed.toJson()).visibility, VrmAssetVisibility.friends);
+      expect(vrmPublicAssetFromListEntry(draft), isNull);
+
+      final ready = <String, Object?>{...draft, 'sha256': sha, 'sizeBytes': 32};
+      expect(vrmPublicAssetFromListEntry(ready)!.sha256, sha);
+      expect(() => VrmAssetDraft.fromJson(ready), throwsFormatException);
+      expect(() => VrmAssetDraft.fromJson(<String, Object?>{...draft, 'sizeBytes': 4}), throwsFormatException);
+      expect(() => vrmPublicAssetFromListEntry(<String, Object?>{...draft, 'sizeBytes': 4}), throwsFormatException);
+      expect(() => vrmPublicAssetFromListEntry(<String, Object?>{...draft, 'sha256': 'x'}), throwsFormatException);
+    });
+  });
+
+  group('PublicVrmCache streaming', () {
+    test('putStreamed writes chunks, verifies the whole digest, and verify() re-hashes stored bytes', () async {
+      final store = InMemoryVrmPublicCacheStore();
+      final cache = PublicVrmCache(store: store);
+      final bytes = bytesOf(1300);
+      final ref = refFor(bytes);
+      final result = await cache.putStreamed(ref: ref, write: (writer) async {
+        for (var i = 0; i < bytes.length; i += 300) {
+          await writer.add(bytes.sublist(i, i + 300 > bytes.length ? bytes.length : i + 300));
+        }
+      });
+      expect(result, VrmCachePutResult.stored);
+      expect(store.openWriters, 0);
+      expect(cache.entry(ref.modelId)!.sizeBytes, 1300);
+      expect(await cache.verify(ref.modelId), isTrue);
+      expect(await cache.verify(refFor(bytesOf(1300, seed: 9), assetId: 'other').modelId), isFalse);
+
+      // Same-length tampered bytes on disk: verify() must re-hash and drop the entry.
+      await store.write(
+        CachedVrm(
+          modelId: ref.modelId,
+          ownerId: 'friend-1',
+          assetId: 'asset-1',
+          sizeBytes: 1300,
+          lastUsed: DateTime.utc(2026),
+        ),
+        Uint8List(1300),
+      );
+      expect(await cache.verify(ref.modelId), isFalse);
+      expect(cache.length, 0);
+    });
+
+    test('putStreamed rejects mismatches and aborts the writer when the callback throws', () async {
+      final store = InMemoryVrmPublicCacheStore();
+      final cache = PublicVrmCache(store: store);
+      final bytes = bytesOf(64);
+      final ref = refFor(bytes);
+      expect(
+        await cache.putStreamed(ref: ref, write: (writer) async => writer.add(bytes.sublist(0, 63))),
+        VrmCachePutResult.sizeMismatch,
+      );
+      expect(
+        await cache.putStreamed(ref: ref, write: (writer) async => writer.add(bytesOf(64, seed: 1))),
+        VrmCachePutResult.hashMismatch,
+      );
+      expect(
+        await cache.putStreamed(
+          ref: PublicVrmRef(ownerId: 'friend-1', assetId: 'asset-1', sha256: 'bad', sizeBytes: 64),
+          write: (writer) async => writer.add(bytes),
+        ),
+        VrmCachePutResult.hashMismatch,
+      );
+      expect(cache.length, 0);
+      expect(store.openWriters, 0);
+
+      await expectLater(
+        cache.putStreamed(ref: ref, write: (writer) async {
+          await writer.add(bytes.sublist(0, 32));
+          throw const VrmDownloadException(VrmDownloadFailure.network, 'cut');
+        }),
+        throwsA(isA<VrmDownloadException>()),
+      );
+      expect(cache.length, 0);
+      expect(store.openWriters, 0);
+      expect(await store.read(ref.modelId), isNull);
+    });
+  });
+}
+
+class FakeChunkApi implements VrmChunkDownloadApi {
+  FakeChunkApi(
+    this.bytes, {
+    this.assetSha256,
+    this.notFoundAt,
+    this.corruptAt,
+    this.failAt,
+  });
+
+  final Uint8List bytes;
+  final String? assetSha256;
+  final int? notFoundAt;
+  final int? corruptAt;
+  final int? failAt;
+  final List<int> requested = <int>[];
+
+  @override
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) async {
+    cancellation?.throwIfCancelled();
+    requested.add(index);
+    if (notFoundAt == index) {
+      throw const VrmDownloadException(VrmDownloadFailure.notFound);
+    }
+    if (failAt == index) {
+      throw const VrmDownloadException(VrmDownloadFailure.network, 'cut');
+    }
+    final offset = index * VrmPublicLimits.chunkBytes;
+    final end = (offset + VrmPublicLimits.chunkBytes).clamp(0, bytes.length);
+    final chunk = bytes.sublist(offset, end);
+    return VrmDownloadChunk(
+      offset: offset,
+      bytes: chunk,
+      totalBytes: bytes.length,
+      chunkSha256: corruptAt == index ? 'f' * 64 : vrmSha256Hex(chunk),
+      assetSha256: assetSha256,
+    );
+  }
 }
 
 class _MismatchedCompleteApi implements VrmAssetUploadApi {

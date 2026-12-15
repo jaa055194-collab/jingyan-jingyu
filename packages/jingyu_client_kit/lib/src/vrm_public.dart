@@ -1,14 +1,19 @@
-﻿/// v2.1 E8 客户端内核：公开 VRM（好友可见）资产模型、分片上传、内容寻址缓存与好友解析。
+/// v2.1 E8 客户端内核：公开 VRM（好友可见）资产模型、分片上传、内容寻址缓存与好友解析。
 ///
 /// 与宿主路由 `GET/POST /world/vrm/assets…` 对齐（apps/host/lib/src/world/vrm_module.dart）：
-/// 初始化 `{assetId, displayName?}` → 分片 ≤512KiB `{dataBase64}` → 完成 `{sha256, sizeBytes}`；
-/// 列表/删除/可见性/下载（下载只允许本人或好友，非好友/拉黑/私有一律 404）。
+/// 初始化 `{assetId, displayName?}`（只作 ack，返回未完成草稿 [VrmAssetDraft]）→ 分片
+/// ≤512KiB `{dataBase64}` → 完成 `{sha256, sizeBytes}`（完成态 [VrmPublicAsset] 保持严格
+/// 不变量）；列表/删除/可见性/下载（下载只允许本人或好友，非好友/拉黑/私有一律 404）。
+/// 好友下载优先走分块二进制（[VrmChunkDownloadApi]：逐块校验、增量 sha256、原子落位），
+/// 只有小文件/旧宿主才回退整份 JSON 的 [VrmDownloadApi]。
 ///
 /// 本模块不依赖 Flutter，也不做 HTTP：网络由调用方实现 [VrmAssetUploadApi] /
-/// [VrmDownloadApi]；这里保证分片、重试、取消、进度、sha256 校验、LRU 与黑名单语义可单测。
+/// [VrmDownloadApi] / [VrmChunkDownloadApi]；这里保证分片、重试、取消、进度、sha256 校验、
+/// LRU 与黑名单语义可单测。
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -26,6 +31,13 @@ abstract final class VrmPublicLimits {
   static final RegExp assetIdPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$');
   static final RegExp sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
   static const int defaultCacheBytes = 256 * 1024 * 1024;
+
+  /// 旧宿主只提供整份 Base64 JSON 下载；只有不超过该大小的模型才走兼容回退，
+  /// 避免把大模型整份读进内存（新宿主走分块二进制下载）。
+  static const int legacyJsonDownloadMaxBytes = 4 * 1024 * 1024;
+
+  /// 分块下载的读空闲超时：每收到一块数据就重新计时，慢但持续传输不会被误杀。
+  static const Duration chunkIdleTimeout = Duration(seconds: 15);
 
   static bool validAssetId(String value) =>
       value.length <= maxAssetIdLength && assetIdPattern.hasMatch(value);
@@ -141,6 +153,93 @@ class VrmPublicAsset {
       displayName: displayName as String?,
     );
   }
+}
+
+/// 宿主尚未完成的 VRM 资产行（草稿）。
+///
+/// 宿主 `POST /world/vrm/assets` 在客户端发出首个分片前就落一行草稿
+/// （`sha256 == ''` 且 `sizeBytes == 0`），完成校验后才写入最终摘要与大小；
+/// 上传中断留下的草稿也可能出现在列表里。完成的 [VrmPublicAsset] 保持严格
+/// 不变量（合法 64 位 sha256 且大小在 1..64MiB），草稿由本类型显式解析，
+/// 上传的 create 回执只按 ack 处理，不能按完成态解析。
+class VrmAssetDraft {
+  const VrmAssetDraft({
+    required this.assetId,
+    required this.ownerId,
+    required this.visibility,
+    required this.createdAt,
+    required this.updatedAt,
+    this.displayName,
+  });
+
+  final String assetId;
+  final String ownerId;
+  final VrmAssetVisibility visibility;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final String? displayName;
+
+  /// 草稿没有可校验的字节：宿主完成前 sha256 为空、大小为 0。
+  bool get isDraft => true;
+
+  Map<String, Object?> toJson() => {
+        'assetId': assetId,
+        'ownerId': ownerId,
+        'sha256': '',
+        'sizeBytes': 0,
+        'visibility': visibility.wire,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+        if (displayName != null) 'displayName': displayName,
+      };
+
+  factory VrmAssetDraft.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('公开 VRM 草稿无效');
+    final assetId = value['assetId'];
+    final ownerId = value['ownerId'];
+    final sha256 = value['sha256'];
+    final sizeBytes = value['sizeBytes'];
+    final visibility = VrmAssetVisibility.tryParse(value['visibility'] as String?);
+    final createdAt = value['createdAt'];
+    final updatedAt = value['updatedAt'];
+    final created = createdAt is String ? DateTime.tryParse(createdAt) : null;
+    final updated = updatedAt is String ? DateTime.tryParse(updatedAt) : null;
+    final displayName = value['displayName'];
+    if (assetId is! String ||
+        !VrmPublicLimits.validAssetId(assetId) ||
+        ownerId is! String ||
+        ownerId.isEmpty ||
+        ownerId.length > 64 ||
+        sha256 != '' ||
+        sizeBytes != 0 ||
+        visibility == null ||
+        created == null ||
+        updated == null ||
+        (displayName != null &&
+            (displayName is! String ||
+                displayName.length > VrmPublicLimits.maxDisplayNameLength))) {
+      throw const FormatException('公开 VRM 草稿无效');
+    }
+    return VrmAssetDraft(
+      assetId: assetId,
+      ownerId: ownerId,
+      visibility: visibility,
+      createdAt: created.toUtc(),
+      updatedAt: updated.toUtc(),
+      displayName: displayName as String?,
+    );
+  }
+}
+
+/// 解析 `GET /world/vrm/assets` 的单个条目：草稿行（宿主完成前 `sha256 == ''`
+/// 且 `sizeBytes == 0`）校验形状后返回 null 供调用方跳过；完成态保持
+/// [VrmPublicAsset] 的严格校验；其它畸形条目抛 [FormatException]。
+VrmPublicAsset? vrmPublicAssetFromListEntry(Object? value) {
+  if (value is Map && value['sha256'] == '' && value['sizeBytes'] == 0) {
+    VrmAssetDraft.fromJson(value);
+    return null;
+  }
+  return VrmPublicAsset.fromJson(value);
 }
 
 /// 好友的公开 VRM 引用（账号级公开形象；与 per-device active 分离）。
@@ -299,7 +398,139 @@ abstract interface class VrmAssetUploadApi {
 /// 好友下载 API（由 client_flutter 的 WorldApi 实现）。
 abstract interface class VrmDownloadApi {
   /// 仅本人/好友可取；非好友/拉黑/private 返回 null（宿主 404）。
+  ///
+  /// 这是旧协议（整份 Base64 JSON）的兼容回退路径，只用于小文件或旧宿主：
+  /// 实现必须对正文大小设上限（[VrmPublicLimits.legacyJsonDownloadMaxBytes]），
+  /// 不能让大模型整份进内存。新宿主/大文件走 [VrmChunkDownloadApi]。
   Future<Uint8List?> downloadAsset({required PublicVrmRef ref});
+}
+
+/// 下载失败原因（给解析器回退与 UI 文案用）。
+enum VrmDownloadFailure {
+  /// 调用方取消（[VrmDownloadCancellation]）。
+  cancelled,
+
+  /// 读空闲超时（按进度重置，持续传输不会触发）。
+  timeout,
+
+  /// 网络/连接中断。
+  network,
+
+  /// 宿主不可用或拒绝（鉴权、服务端错误等）。
+  unavailable,
+
+  /// 宿主没有该资产/路由，或非好友/拉黑/private（宿主不泄露区别）。
+  notFound,
+
+  /// 宿主响应超出允许大小或编码不受支持。
+  tooLarge,
+
+  /// 响应头/分块范围与预期协议不符。
+  protocol,
+
+  /// 分块或整份摘要/长度校验失败。
+  integrity,
+}
+
+class VrmDownloadException implements Exception {
+  const VrmDownloadException(this.failure, [this.detail]);
+  final VrmDownloadFailure failure;
+  final String? detail;
+
+  @override
+  String toString() => 'VrmDownloadException(${failure.name}${detail == null ? '' : ': $detail'})';
+}
+
+/// 下载取消令牌：分块之间、等待与传输中检查；传输实现可注册中止回调。
+class VrmDownloadCancellation {
+  bool _cancelled = false;
+  final Set<void Function()> _abort = <void Function()>{};
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final listeners = _abort.toList();
+    _abort.clear();
+    for (final listener in listeners) {
+      try {
+        listener();
+      } catch (_) {
+        // 中止回调只负责尽快断开传输；失败不影响取消语义。
+      }
+    }
+  }
+
+  /// 传输实现注册中止回调（例如取消底层 HTTP 请求/流订阅）。
+  void addAbortListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+      return;
+    }
+    _abort.add(listener);
+  }
+
+  void removeAbortListener(void Function() listener) => _abort.remove(listener);
+
+  void throwIfCancelled() {
+    if (_cancelled) throw const VrmDownloadException(VrmDownloadFailure.cancelled);
+  }
+}
+
+/// 下载进度（UI 可直接消费）。
+class VrmDownloadProgress {
+  const VrmDownloadProgress({
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.chunkIndex,
+    required this.chunkCount,
+  });
+
+  final int receivedBytes;
+  final int totalBytes;
+  final int chunkIndex;
+  final int chunkCount;
+
+  double get fraction => totalBytes <= 0 ? 0 : receivedBytes / totalBytes;
+}
+
+/// 宿主分块下载返回的单个分块（≤512 KiB，不把整份模型读进内存）。
+class VrmDownloadChunk {
+  const VrmDownloadChunk({
+    required this.offset,
+    required this.bytes,
+    required this.totalBytes,
+    required this.chunkSha256,
+    this.assetSha256,
+  });
+
+  /// 本块在整份模型中的字节偏移。
+  final int offset;
+
+  /// 本块原始字节。
+  final List<int> bytes;
+
+  /// 宿主声明的整份模型大小。
+  final int totalBytes;
+
+  /// 宿主声明的本块 sha256（hex）。
+  final String chunkSha256;
+
+  /// 宿主声明的整份模型 sha256（hex；旧替身可缺省）。与引用摘要不一致时立即拒绝。
+  final String? assetSha256;
+}
+
+/// 有界分块下载 API（由 client_flutter 的 WorldApi 实现）。
+///
+/// 宿主没有分块路由（旧宿主）或资产不可见时抛 [VrmDownloadException]
+/// （`notFound`），调用方再按小文件预算回退到旧 JSON 协议。
+abstract interface class VrmChunkDownloadApi {
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  });
 }
 
 /// 计算 sha256 hex（crypto 已是 client_kit 依赖，不新增依赖）。
@@ -475,12 +706,45 @@ class CachedVrm {
   }
 }
 
+/// 流式缓存写入句柄：分块写入临时位置，校验通过后原子落位到内容寻址文件。
+abstract interface class VrmPublicCacheWriter {
+  /// 追加一块字节到临时数据（不改变已提交的缓存）。
+  Future<void> add(List<int> chunk);
+
+  /// 全部字节已校验：把临时数据原子落位并写入索引。
+  Future<void> commit(CachedVrm entry);
+
+  /// 丢弃临时数据（失败/取消）；可重复调用。
+  Future<void> abort();
+}
+
 /// 缓存存储契约（内存用于测试；client_flutter 用文件实现）。
 abstract interface class VrmPublicCacheStore {
   Future<List<CachedVrm>> entries();
   Future<Uint8List?> read(String modelId);
   Future<void> write(CachedVrm entry, Uint8List bytes);
   Future<void> delete(String modelId);
+
+  /// 打开流式写入句柄：临时数据与最终内容寻址文件同目录，便于原子改名。
+  Future<VrmPublicCacheWriter> openWrite(String modelId);
+
+  /// 以流的方式读取已缓存模型（校验/加载不要求整份进内存）；缺失返回 null。
+  Future<Stream<List<int>>?> openRead(String modelId);
+}
+
+/// 流式写入缓存的结果。
+enum VrmCachePutResult {
+  /// 摘要与长度均一致，已原子落位。
+  stored,
+
+  /// 整份 sha256 与引用不一致（未缓存）。
+  hashMismatch,
+
+  /// 字节数与引用 sizeBytes 不一致（未缓存）。
+  sizeMismatch,
+
+  /// 超过模型上限或缓存容量（未缓存）。
+  tooLarge,
 }
 
 /// 内容寻址 LRU 缓存：按 sha256 校验后才落盘；超容量逐出最久未用。
@@ -531,6 +795,57 @@ class PublicVrmCache {
     return true;
   }
 
+  /// 流式写入：回调把分块交给临时写入句柄，边写边算整份 sha256 与字节数；只有
+  /// 两者都与 [ref] 一致时才原子落位并更新索引。回调抛出的异常（取消/网络）会
+  /// 清理临时数据后原样抛出；摘要/长度不符返回对应结果且不缓存。
+  Future<VrmCachePutResult> putStreamed({
+    required PublicVrmRef ref,
+    required Future<void> Function(VrmPublicCacheWriter writer) write,
+  }) async {
+    await load();
+    if (!VrmPublicLimits.validSha256(ref.sha256)) return VrmCachePutResult.hashMismatch;
+    if (ref.sizeBytes <= 0 ||
+        ref.sizeBytes > VrmPublicLimits.maxModelBytes ||
+        ref.sizeBytes > maxBytes) {
+      return VrmCachePutResult.tooLarge;
+    }
+    final writer = await store.openWrite(ref.modelId);
+    var committed = false;
+    try {
+      final hash = _CountingCacheWriter(writer, ref.sizeBytes);
+      await write(hash);
+      if (hash.count != ref.sizeBytes) {
+        await writer.abort();
+        return VrmCachePutResult.sizeMismatch;
+      }
+      if (hash.digest != ref.sha256) {
+        await writer.abort();
+        return VrmCachePutResult.hashMismatch;
+      }
+      final entry = CachedVrm(
+        modelId: ref.modelId,
+        ownerId: ref.ownerId,
+        assetId: ref.assetId,
+        sizeBytes: ref.sizeBytes,
+        lastUsed: _now(),
+      );
+      await writer.commit(entry);
+      committed = true;
+      _index[entry.modelId] = entry;
+      await _evict(keep: entry.modelId);
+      return VrmCachePutResult.stored;
+    } catch (_) {
+      if (!committed) {
+        try {
+          await writer.abort();
+        } catch (_) {
+          // 清理失败不覆盖原始取消/网络异常。
+        }
+      }
+      rethrow;
+    }
+  }
+
   Future<Uint8List?> get(String modelId) async {
     await load();
     final cached = _index[modelId];
@@ -542,6 +857,37 @@ class PublicVrmCache {
     }
     _index[modelId] = cached.copyWith(lastUsed: _now());
     return bytes;
+  }
+
+  /// 缓存命中校验：以流的方式重算已存文件的 sha256，不把整份模型读进内存。
+  /// 文件缺失或摘要不符时删除该条目并返回 false。
+  Future<bool> verify(String modelId) async {
+    await load();
+    final cached = _index[modelId];
+    if (cached == null) return false;
+    final stream = await store.openRead(modelId);
+    if (stream == null) {
+      await remove(modelId);
+      return false;
+    }
+    final sink = _DigestCapture();
+    final conversion = sha256.startChunkedConversion(sink);
+    try {
+      await for (final chunk in stream) {
+        conversion.add(chunk);
+      }
+      conversion.close();
+    } catch (_) {
+      // 读盘失败按缓存未命中处理（删索引，后续重下）。
+      await remove(modelId);
+      return false;
+    }
+    if (sink.digest?.toString() != modelId) {
+      await remove(modelId);
+      return false;
+    }
+    _index[modelId] = cached.copyWith(lastUsed: _now());
+    return true;
   }
 
   Future<void> remove(String modelId) async {
@@ -595,7 +941,8 @@ class PublicVrmResolution {
   String? get fallbackModelId => ready ? modelId : null;
 }
 
-/// 好友公开 VRM 解析：缓存命中 → 下载 → sha 校验 → 缓存；失败/超限/拉黑回退默认 VRM。
+/// 好友公开 VRM 解析：缓存命中 → 分块下载（有界内存）→ 逐块/整份校验 → 原子落位缓存；
+/// 旧宿主或小文件回退旧 JSON 协议；失败/超限/拉黑回退默认 VRM。
 ///
 /// 默认 VRM 由页面 v1.5 的随包 `default.glb` 承担；本类只返回应使用的 modelId（默认返回 null，
 /// 由调用方沿用内置默认 VRM）。
@@ -603,33 +950,151 @@ class PublicVrmResolver {
   PublicVrmResolver({
     required this.cache,
     required this.downloader,
+    this.chunkDownloader,
     this.blacklistedOwners = const <String>{},
   });
 
   final PublicVrmCache cache;
   final VrmDownloadApi downloader;
+
+  /// 分块二进制下载（新宿主）。为空时只走旧 JSON 回退（小文件/旧测试替身）。
+  final VrmChunkDownloadApi? chunkDownloader;
   final Set<String> blacklistedOwners;
 
-  Future<PublicVrmResolution> resolve(PublicVrmRef ref) async {
+  Future<PublicVrmResolution> resolve(
+    PublicVrmRef ref, {
+    VrmDownloadCancellation? cancellation,
+    void Function(VrmDownloadProgress progress)? onProgress,
+  }) async {
     if (blacklistedOwners.contains(ref.ownerId)) {
       return PublicVrmResolution(kind: PublicVrmResolutionKind.blocked, ref: ref, reason: 'blocked');
+    }
+    if (ref.sizeBytes <= 0 || !VrmPublicLimits.validSha256(ref.sha256)) {
+      return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'invalid-ref');
     }
     if (ref.sizeBytes > VrmPublicLimits.maxModelBytes) {
       return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'too-large');
     }
-    final cached = await cache.get(ref.modelId);
-    if (cached != null) {
+    // 缓存命中只流式复核已存文件的 sha256，不整份读入内存。
+    if (await cache.verify(ref.modelId)) {
       return PublicVrmResolution(kind: PublicVrmResolutionKind.cached, modelId: ref.modelId, ref: ref);
     }
+    final chunked = chunkDownloader;
+    if (chunked != null) {
+      final resolution = await _resolveChunked(ref, chunked, cancellation, onProgress);
+      if (resolution != null) return resolution;
+      // 分块路由不可用（旧宿主 404，与"非好友/拉黑/private"在宿主侧不可区分）。
+      // 只有小文件才肯走整份 JSON 回退，避免旧宿主大模型整份进内存。
+      if (ref.sizeBytes > VrmPublicLimits.legacyJsonDownloadMaxBytes) {
+        return const PublicVrmResolution(
+          kind: PublicVrmResolutionKind.fallbackDefault,
+          reason: 'unavailable',
+        );
+      }
+    }
+    return _resolveLegacy(ref, onProgress);
+  }
+
+  /// 分块下载并流式写入缓存。返回 null 表示宿主没有分块路由/资产不可见（可尝试旧回退）。
+  Future<PublicVrmResolution?> _resolveChunked(
+    PublicVrmRef ref,
+    VrmChunkDownloadApi chunks,
+    VrmDownloadCancellation? cancellation,
+    void Function(VrmDownloadProgress progress)? onProgress,
+  ) async {
+    final chunkBytes = VrmPublicLimits.chunkBytes;
+    final chunkCount = (ref.sizeBytes + chunkBytes - 1) ~/ chunkBytes;
+    try {
+      final result = await cache.putStreamed(ref: ref, write: (writer) async {
+        var index = 0;
+        var received = 0;
+        while (received < ref.sizeBytes) {
+          cancellation?.throwIfCancelled();
+          final offset = index * chunkBytes;
+          final remaining = ref.sizeBytes - offset;
+          final expectedLength = remaining < chunkBytes ? remaining : chunkBytes;
+          final VrmDownloadChunk chunk;
+          try {
+            chunk = await chunks.downloadChunk(ref: ref, index: index, cancellation: cancellation);
+          } on VrmDownloadException catch (error) {
+            if (error.failure == VrmDownloadFailure.notFound && index == 0) {
+              throw const _ChunkRouteUnavailable();
+            }
+            rethrow;
+          }
+          if (chunk.offset != offset ||
+              chunk.bytes.length != expectedLength ||
+              chunk.totalBytes != ref.sizeBytes) {
+            throw const VrmDownloadException(VrmDownloadFailure.protocol, '分块范围与引用不一致');
+          }
+          if (chunk.assetSha256 != null && chunk.assetSha256 != ref.sha256) {
+            throw const VrmDownloadException(VrmDownloadFailure.integrity, '资产摘要与引用不一致');
+          }
+          if (vrmSha256Hex(chunk.bytes) != chunk.chunkSha256) {
+            throw const VrmDownloadException(VrmDownloadFailure.integrity, '分块摘要不符');
+          }
+          await writer.add(chunk.bytes);
+          received += chunk.bytes.length;
+          index += 1;
+          onProgress?.call(VrmDownloadProgress(
+            receivedBytes: received,
+            totalBytes: ref.sizeBytes,
+            chunkIndex: index,
+            chunkCount: chunkCount,
+          ));
+        }
+      });
+      return switch (result) {
+        VrmCachePutResult.stored =>
+          PublicVrmResolution(kind: PublicVrmResolutionKind.downloaded, modelId: ref.modelId, ref: ref),
+        VrmCachePutResult.hashMismatch =>
+          const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'hash-mismatch'),
+        VrmCachePutResult.sizeMismatch =>
+          const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'size-mismatch'),
+        VrmCachePutResult.tooLarge =>
+          const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'too-large'),
+      };
+    } on _ChunkRouteUnavailable {
+      return null;
+    } on VrmDownloadException catch (error) {
+      if (error.failure == VrmDownloadFailure.cancelled) {
+        return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'cancelled');
+      }
+      return PublicVrmResolution(
+        kind: PublicVrmResolutionKind.fallbackDefault,
+        reason: 'download-failed: $error',
+      );
+    } catch (error) {
+      return PublicVrmResolution(
+        kind: PublicVrmResolutionKind.fallbackDefault,
+        reason: 'download-failed: $error',
+      );
+    }
+  }
+
+  /// 旧协议兼容回退（整份字节）：仅小文件/旧宿主；同样校验长度与 sha256。
+  Future<PublicVrmResolution> _resolveLegacy(
+    PublicVrmRef ref,
+    void Function(VrmDownloadProgress progress)? onProgress,
+  ) async {
     try {
       final bytes = await downloader.downloadAsset(ref: ref);
       if (bytes == null) {
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'not-friend');
       }
+      if (bytes.length != ref.sizeBytes || vrmSha256Hex(bytes) != ref.sha256) {
+        return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'hash-mismatch');
+      }
       final stored = await cache.put(ref: ref, bytes: bytes);
       if (!stored) {
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'hash-mismatch');
       }
+      onProgress?.call(VrmDownloadProgress(
+        receivedBytes: bytes.length,
+        totalBytes: ref.sizeBytes,
+        chunkIndex: 1,
+        chunkCount: 1,
+      ));
       return PublicVrmResolution(kind: PublicVrmResolutionKind.downloaded, modelId: ref.modelId, ref: ref);
     } catch (error) {
       return PublicVrmResolution(
@@ -640,10 +1105,65 @@ class PublicVrmResolver {
   }
 }
 
+/// 宿主没有分块路由/资产不可见：由调用方决定是否按小文件预算回退旧协议。
+class _ChunkRouteUnavailable implements Exception {
+  const _ChunkRouteUnavailable();
+}
+
+/// 收集分块 sha256 转换的最终摘要。
+class _DigestCapture implements Sink<Digest> {
+  Digest? digest;
+
+  @override
+  void add(Digest data) => digest = data;
+
+  @override
+  void close() {}
+}
+
+/// 流式写入包装：边写临时句柄边统计字节数并增量计算整份 sha256。
+class _CountingCacheWriter implements VrmPublicCacheWriter {
+  _CountingCacheWriter(this._inner, this._declaredSize);
+
+  final VrmPublicCacheWriter _inner;
+  final int _declaredSize;
+  final _DigestCapture _digestSink = _DigestCapture();
+  late final ByteConversionSink _hash = sha256.startChunkedConversion(_digestSink);
+  int _count = 0;
+
+  int get count => _count;
+  String get digest {
+    _hash.close();
+    return _digestSink.digest?.toString() ?? '';
+  }
+
+  @override
+  Future<void> add(List<int> chunk) async {
+    _count += chunk.length;
+    if (_count > _declaredSize) {
+      throw const VrmDownloadException(VrmDownloadFailure.integrity, '下载字节数超过声明大小');
+    }
+    _hash.add(chunk);
+    await _inner.add(chunk);
+  }
+
+  @override
+  Future<void> commit(CachedVrm entry) => _inner.commit(entry);
+
+  @override
+  Future<void> abort() => _inner.abort();
+}
+
 /// 内存缓存存储（测试/离线装配用）。
 class InMemoryVrmPublicCacheStore implements VrmPublicCacheStore {
   final Map<String, CachedVrm> _entries = <String, CachedVrm>{};
   final Map<String, Uint8List> _bytes = <String, Uint8List>{};
+
+  /// 未提交的临时缓冲（落位前不进入 [_bytes]）。
+  final Map<String, _MemoryCacheWriter> _writers = <String, _MemoryCacheWriter>{};
+
+  /// 仍处于打开状态的临时写入数（测试断言取消/失败后无泄漏）。
+  int get openWriters => _writers.length;
 
   @override
   Future<List<CachedVrm>> entries() async => List<CachedVrm>.of(_entries.values);
@@ -661,6 +1181,55 @@ class InMemoryVrmPublicCacheStore implements VrmPublicCacheStore {
   Future<void> delete(String modelId) async {
     _entries.remove(modelId);
     _bytes.remove(modelId);
+  }
+
+  @override
+  Future<VrmPublicCacheWriter> openWrite(String modelId) async {
+    final writer = _MemoryCacheWriter(this, modelId);
+    _writers[modelId] = writer;
+    return writer;
+  }
+
+  @override
+  Future<Stream<List<int>>?> openRead(String modelId) async {
+    final bytes = _bytes[modelId];
+    if (bytes == null) return null;
+    return Stream<List<int>>.value(bytes);
+  }
+
+  void _finishWriter(_MemoryCacheWriter writer) {
+    if (identical(_writers[writer.modelId], writer)) _writers.remove(writer.modelId);
+  }
+}
+
+class _MemoryCacheWriter implements VrmPublicCacheWriter {
+  _MemoryCacheWriter(this._store, this.modelId);
+
+  final InMemoryVrmPublicCacheStore _store;
+  final String modelId;
+  final List<int> _buffer = <int>[];
+  bool _closed = false;
+
+  @override
+  Future<void> add(List<int> chunk) async {
+    if (_closed) throw StateError('cache writer closed');
+    _buffer.addAll(chunk);
+  }
+
+  @override
+  Future<void> commit(CachedVrm entry) async {
+    if (_closed) throw StateError('cache writer closed');
+    _closed = true;
+    await _store.write(entry, Uint8List.fromList(_buffer));
+    _buffer.clear();
+    _store._finishWriter(this);
+  }
+
+  @override
+  Future<void> abort() async {
+    _closed = true;
+    _buffer.clear();
+    _store._finishWriter(this);
   }
 }
 
