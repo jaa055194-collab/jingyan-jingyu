@@ -244,8 +244,17 @@ INSERT INTO agent_model_usage(
   bool _knownUsage(Usage usage) =>
       usage.input >= 0 &&
       usage.output >= 0 &&
+      usage.cacheRead >= 0 &&
+      usage.cacheWrite >= 0 &&
       usage.totalTokens > 0 &&
-      BigInt.from(usage.input) + BigInt.from(usage.output) ==
+      // The harness reports cache reads/writes separately from uncached
+      // input, while totalTokens includes all four buckets. DeepSeek returns a
+      // large prompt-cache hit on tool-calling turns, so validating only
+      // input + output rejects a real provider report as unknown usage.
+      BigInt.from(usage.input) +
+              BigInt.from(usage.output) +
+              BigInt.from(usage.cacheRead) +
+              BigInt.from(usage.cacheWrite) ==
           BigInt.from(usage.totalTokens) &&
       usage.cost.total.isFinite &&
       usage.cost.total >= 0;
@@ -254,6 +263,13 @@ INSERT INTO agent_model_usage(
     if (!_knownUsage(usage)) return 'Agent model unavailable';
     final cost = (usage.cost.total * 1000000).round();
     final requestId = '${_runId}_model_$_calls';
+    // usage_ledger keeps the host-wide contract input + output == total. The
+    // harness separates cache reads/writes from uncached input, so fold both
+    // cache buckets into the stored input while keeping the provider total.
+    final ledgerInput =
+        BigInt.from(usage.input) +
+        BigInt.from(usage.cacheRead) +
+        BigInt.from(usage.cacheWrite);
     await _database.transaction((tx) async {
       final rows = await tx.query(
         "SELECT budget_day FROM usage_ledger WHERE owner_id=? AND ai_id=? AND request_id=? AND layer='agent' AND source_usage_unknown=1",
@@ -266,7 +282,7 @@ UPDATE usage_ledger SET input_tokens=?,output_tokens=?,total_tokens=?,source_usa
 WHERE owner_id=? AND ai_id=? AND request_id=? AND layer='agent' AND source_usage_unknown=1
 ''',
         [
-          usage.input.toString(),
+          ledgerInput.toString(),
           usage.output.toString(),
           usage.totalTokens.toString(),
           _ownerId,

@@ -533,6 +533,68 @@ void main() {
     expect(provider.calls, 1);
   });
 
+  test('accepts provider usage whose total includes cache tokens', () async {
+    final provider = _ScriptedProvider([
+      const _Reply(
+        'cached answer',
+        input: 295,
+        output: 199,
+        cacheRead: 4096,
+        cacheWrite: 0,
+      ),
+    ]);
+    final message = await invoke(proxy(provider, runId: 'run-cache'));
+    expect(message.stopReason, StopReason.stop);
+    expect(message.usage.totalTokens, 4590);
+    final row = (await database.query('SELECT * FROM usage_ledger')).single;
+    expect(row['input_tokens'], '4391');
+    expect(row['output_tokens'], '199');
+    expect(row['total_tokens'], '4590');
+    expect(row['source_usage_unknown'], 0);
+  });
+
+  test('normalizes cache reads and writes into ledger input', () async {
+    final provider = _ScriptedProvider([
+      const _Reply(
+        'cache write answer',
+        input: 10,
+        output: 5,
+        cacheRead: 2,
+        cacheWrite: 3,
+      ),
+    ]);
+    final message = await invoke(proxy(provider, runId: 'run-cache-write'));
+    expect(message.stopReason, StopReason.stop);
+    final row = (await database.query('SELECT * FROM usage_ledger')).single;
+    expect(row['input_tokens'], '15');
+    expect(row['output_tokens'], '5');
+    expect(row['total_tokens'], '20');
+    expect(row['source_usage_unknown'], 0);
+  });
+
+  test('cache tokens count toward the per-run token budget', () async {
+    policies.policy = policies.policy.copyWith(
+      budgets: _budgets(maxTokens: 1000, dailyTokens: 100000),
+    );
+    final provider = _ScriptedProvider([
+      const _Reply(
+        'cached overage',
+        input: 295,
+        output: 199,
+        cacheRead: 4096,
+        cacheWrite: 0,
+      ),
+    ]);
+    final message = await invoke(proxy(provider, runId: 'run-cache-budget'));
+    expect(message.stopReason, StopReason.error);
+    expect(message.errorMessage, 'Agent budget exhausted');
+    final row = (await database.query('SELECT * FROM usage_ledger')).single;
+    expect(row['input_tokens'], '4391');
+    expect(row['output_tokens'], '199');
+    expect(row['total_tokens'], '4590');
+    expect(row['source_usage_unknown'], 0);
+  });
+
   test(
     'per-run token hard stop records overage and blocks another provider call',
     () async {
@@ -665,11 +727,15 @@ final class _Reply {
     this.text, {
     required this.input,
     required this.output,
+    this.cacheRead = 0,
+    this.cacheWrite = 0,
     this.cost = 0,
   });
   final String text;
   final int input;
   final int output;
+  final int cacheRead;
+  final int cacheWrite;
   final double cost;
 }
 
@@ -693,9 +759,10 @@ final class _ScriptedProvider {
       usage: Usage(
         input: reply.input,
         output: reply.output,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: reply.input + reply.output,
+        cacheRead: reply.cacheRead,
+        cacheWrite: reply.cacheWrite,
+        totalTokens:
+            reply.input + reply.output + reply.cacheRead + reply.cacheWrite,
         cost: UsageCost(total: reply.cost),
       ),
       stopReason: reason,
