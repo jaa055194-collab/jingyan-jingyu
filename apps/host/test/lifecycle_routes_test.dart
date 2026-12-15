@@ -119,7 +119,9 @@ void main() {
       }),
       ('POST', Routes.lifecycleUploadCommit, {'permitId': 'x'}),
       ('POST', Routes.lifecycleExport, {}),
+      ('POST', Routes.lifecycleExportPreflight, {}),
       ('POST', Routes.lifecycleImport, {'mode': 'personaOnly', 'files': {}}),
+      ('POST', Routes.lifecycleImportPreflight, {'files': {}}),
       ('GET', Routes.lifecycleDepartureSurvey, null),
       ('POST', Routes.lifecycleDepartureReceipt, {'aiDisposition': 'retain'}),
     ];
@@ -243,6 +245,61 @@ void main() {
       expect(await importSink.hasPersona('b'), isTrue);
       expect(importSink.conversationCount('b'), 1);
       expect(await importSink.hasPersona('a'), isFalse);
+    });
+
+    test('导出/导入预检：只读、按当前账号、不支持域明确', () async {
+      final exportPreflight = await post(
+        Routes.lifecycleExportPreflight,
+        token: 'token-a',
+        body: {},
+      );
+      expect(exportPreflight.status, 200);
+      final pre = exportPreflight.json as Map;
+      expect(
+        pre['includedDomains'],
+        containsAll(['chatHistory', 'persona', 'memories']),
+      );
+      expect(
+        (pre['unsupportedDomains']! as List).map((d) => (d as Map)['id']),
+        [
+          'aiProviders',
+          'accountSettings',
+          'uploadedModelAssets',
+          'deviceLocalModels',
+        ],
+      );
+      // 预检不写入：导入落点仍为空。
+      expect(importSink.conversationCount('a'), 0);
+      expect(await importSink.hasPersona('a'), isFalse);
+
+      final exported = await post(
+        Routes.lifecycleExport,
+        token: 'token-a',
+        body: {},
+      );
+      final files = (exported.json as Map)['files'];
+      final importPreflight = await post(
+        Routes.lifecycleImportPreflight,
+        token: 'token-b',
+        body: {'files': files},
+      );
+      expect(importPreflight.status, 200);
+      final json = importPreflight.json as Map;
+      expect(json['mode'], 'personaAndConversations');
+      expect(json['checksumVerified'], true);
+      expect(json['importable'], true);
+      final byId = {
+        for (final domain
+            in (json['domains']! as List).cast<Map<String, Object?>>())
+          domain['id'] as String: domain,
+      };
+      expect(byId['chatHistory']!['action'], 'import');
+      expect(byId['persona']!['action'], 'import');
+      expect(byId['memories']!['action'], 'import');
+      expect(byId['aiProviders']!['action'], 'unsupported');
+      // 预检仍不写入。
+      expect(importSink.conversationCount('b'), 0);
+      expect(await importSink.hasPersona('b'), isFalse);
     });
   });
 
