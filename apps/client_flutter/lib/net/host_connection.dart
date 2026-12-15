@@ -568,6 +568,9 @@ class HostConnection {
   /// [applyRevisions] merges edit/recall rows for messages the cache already
   /// holds (P1-03); [revisionAfter] is this conversation's revision cursor,
   /// which lets a host send only revisions newer than what was already merged.
+  /// [applyAccountRead] receives the optional account+conversation merged read
+  /// upper bound (P2-01) that a newer host sends with every page; an older host
+  /// omits the field and the callback is simply never called.
   Future<void> sync(
     SyncRequestFrame frame,
     Future<void> Function(
@@ -577,6 +580,7 @@ class HostConnection {
     })
     applyPage, {
     Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
+    Future<void> Function(int accountReadSeq)? applyAccountRead,
     Future<void> Function(List<MessageEventFrame> rows)? applyRevisions,
     int revisionAfter = 0,
     void Function()? checkActive,
@@ -591,17 +595,26 @@ class HostConnection {
           '{conversationId}',
           Uri.encodeComponent(frame.conversationId),
         ),
-        query: {'afterSeq': '$after', 'afterRevision': '$revisionCursor'},
+        // `readState=1` 是新客户端的能力声明：旧宿主忽略它，旧客户端不传时
+        // 响应保持原字段集合（P2-01）。
+        query: {
+          'afterSeq': '$after',
+          'afterRevision': '$revisionCursor',
+          'readState': '1',
+        },
       );
       checkActive?.call();
       final floor = page['firstVisibleSeq'];
       final rows = page['messages'];
       final hasMore = page['hasMore'];
       final scannedCursor = page['nextAfterSeq'];
+      final accountReadRaw = page['accountReadSeq'];
       if ((page.containsKey('firstVisibleSeq') &&
               (floor is! int || floor < 1)) ||
           (page.containsKey('nextAfterSeq') &&
               (scannedCursor is! int || scannedCursor < after)) ||
+          (page.containsKey('accountReadSeq') &&
+              (accountReadRaw is! int || accountReadRaw < 0)) ||
           rows is! List ||
           hasMore is! bool ||
           (hasMore && scannedCursor is int && scannedCursor == after) ||
@@ -716,6 +729,9 @@ class HostConnection {
         nextAfterSeq: scannedCursor is int ? scannedCursor : null,
         deletedSeqs: deleted,
       );
+      if (accountReadRaw is int && applyAccountRead != null) {
+        await applyAccountRead(accountReadRaw);
+      }
       // Revisions are merged only after the page rows exist in the cache.
       if (revisions.isNotEmpty && applyRevisions != null) {
         await applyRevisions(revisions);

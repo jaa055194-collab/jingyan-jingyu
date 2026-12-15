@@ -48,7 +48,14 @@ enum FrameType {
   /// 仅追加帧类型：`protocolVersion` 不变；不认识它的旧客户端解析失败后按
   /// "未知帧"忽略即可（旧宿主也不会发送）。编辑与撤回保留原 `seq`，因此不
   /// 走 `message.event` 的游标合并，而是按消息身份 + 单调 `revision` 合并。
-  messageRevision('message.revision');
+  messageRevision('message.revision'),
+
+  /// 账号+会话合并已读上界（宿主 → 客户端，P2-01）。
+  ///
+  /// 仅追加帧类型：`protocolVersion` 不变；不认识它的旧客户端解析失败后按
+  /// "未知帧"忽略即可（旧宿主也不会发送）。已读按设备维度记录，事件携带的是
+  /// 该账号所有设备的最大值，客户端只把它当作未读上界，不当作本机设备游标。
+  messageRead('message.read');
 
   const FrameType(this.wire);
 
@@ -287,6 +294,34 @@ class MessageRevisionFrame extends MessageEventFrame {
 
   @override
   FrameType get type => FrameType.messageRevision;
+}
+
+/// 账号+会话合并已读上界事件（宿主 → 客户端，P2-01）。
+///
+/// 保留每设备 ACK（`POST .../ack`）作为设备维度游标；本帧携带该账号所有
+/// 设备的已读最大值，供同账号其它设备直接计算未读上界。它不代表本机用户
+/// 已阅读，也不是本机设备游标，只应单调推进。
+class MessageReadFrame extends Frame {
+  const MessageReadFrame({
+    required super.id,
+    required super.at,
+    required this.conversationId,
+    required this.accountReadSeq,
+  });
+
+  final String conversationId;
+
+  /// 账号在该会话的合并已读上界（所有设备已读的最大 seq）。
+  final int accountReadSeq;
+
+  @override
+  FrameType get type => FrameType.messageRead;
+
+  @override
+  Map<String, Object?> payload() => {
+        'conversationId': conversationId,
+        'accountReadSeq': accountReadSeq,
+      };
 }
 
 /// 客户端确认已收到某个序号（按设备维度取最大值，FR-14）。

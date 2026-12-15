@@ -674,6 +674,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final _submittedMessageFavorites = <(String, String)>{};
   final _messageWrites = <(ClientShellController, String, String)>{};
   final _unconfirmedMessageWrites = <(ClientShellController, String, String)>{};
+
+  /// P2-01：待补送回执的串行发送链。同一会话的快速重选或并发刷新不能在上
+  /// 一条回执确认前重复发送；后到的调用等前一条完成后再按当时的最大值处理。
+  /// 只保留飞行中的一次，完成后清空（不保留可能来自其它 zone 的已完成 future）。
+  Future<void>? _readReceiptFlush;
+
+  /// 宿主已接受、但当时会话不可写（如锁屏或本轮刚转离线）而未能落盘清除的
+  /// 回执值。仅在同一会话代次内有效：下次可写时只清除待送、不重复发送。
+  int _confirmedReceiptGeneration = -1;
+  final Map<String, int> _confirmedReadReceipts = {};
   String? get _selected => _selectedConversation;
   set _selected(String? value) {
     if (_selectedConversation != value) _favoriteSelectionRevision++;
@@ -1376,10 +1386,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool get conversationsLoaded => !authenticated || _conversationsLoaded;
 
   /// The cache is already pruned to the visible history floor, so every cached
-  /// canonical row above the read position is genuinely unread. The user's own
+  /// canonical row above the read position is genuinely unread. The read
+  /// upper bound is the newest of this device's explicit read position and the
+  /// host's account+conversation merged position (P2-01): another device's
+  /// reading clears the badge here without marking this user as having read.
+  /// Sync reception alone never advances either position. The user's own
   /// messages never badge, and outbox/dropped rows are not canonical messages.
   int _unreadFor(String conversationId) {
-    final read = shell.readSeqFor(conversationId);
+    final local = shell.readSeqFor(conversationId);
+    final merged = shell.accountReadSeqFor(conversationId);
+    final read = merged > local ? merged : local;
     final self = connectedAccountId;
     var count = 0;
     for (final message in shell.messagesFor(conversationId)) {
@@ -4118,6 +4134,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             checkActive: checkActive,
           );
         },
+        // P2-01：差集随页下发账号+会话合并已读上界；仅推进未读上界，
+        // 不代表本机用户已读，也不产生回执。
+        applyAccountRead: (accountReadSeq) => sessionShell.applyAccountRead(
+          frame.conversationId,
+          accountReadSeq,
+          checkActive: checkActive,
+        ),
         // P1-03：编辑/撤回保留 seq，按会话修订号增量合并到已同步的设备。
         applyRevisions: (rows) => sessionShell.applyMessageRevisions(
           frame.conversationId,
@@ -4366,6 +4389,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         }
       }
 
+      // P2-01：刷新/重连成功后补送离线阅读或此前失败的回执；每会话只发
+      // 当前最大待送值。回执失败留待下一次刷新，不影响本轮在线状态。
+      await _flushReadReceipts(
+        sessionConnection,
+        sessionShell,
+        generation,
+        epoch,
+      );
+      if (!_canSync(generation, epoch)) return;
+
       // One bounded own-AI directory read per session. The street cache only
       // keeps self + own-AI villas, so a first login must know its own AI
       // accounts before a later offline launch; this also feeds the read-aloud
@@ -4546,6 +4579,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final epoch = _historySyncEpoch;
     final sessionShell = shell;
     final before = sessionShell.lastSeqFor(conversationId);
+    final beforeAccountRead = sessionShell.accountReadSeqFor(conversationId);
     final work = _syncConversation(
       transport,
       sessionShell,
@@ -4566,7 +4600,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           _historySyncEpoch == epoch &&
           identical(connection, transport) &&
           identical(shell, sessionShell) &&
-          sessionShell.lastSeqFor(conversationId) > before) {
+          (sessionShell.lastSeqFor(conversationId) > before ||
+              sessionShell.accountReadSeqFor(conversationId) >
+                  beforeAccountRead)) {
         notifyListeners();
       }
     } catch (_) {
@@ -5648,9 +5684,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     unawaited(_markConversationRead(id));
   }
 
-  /// Persists the read position for [id] and reports it once. Nothing happens
-  /// when the position is already at the head, so repeated opens never send a
-  /// duplicate receipt.
+  /// Persists the local read position for [id] and queues its receipt in the
+  /// same checkpoint. Reading is local-first: an offline open still commits the
+  /// local position and keeps the receipt pending, and a reconnect/reselect
+  /// retries it even when the local position is already at the head (P2-01).
   Future<void> _markConversationRead(String id) async {
     final generation = _generation;
     final sessionShell = shell;
@@ -5662,12 +5699,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         locked ||
         _switching ||
         _sessionRejected ||
-        !_online ||
         !identical(shell, sessionShell)) {
       return;
     }
     final head = sessionShell.lastSeqFor(id);
-    if (head < 1 || sessionShell.readSeqFor(id) >= head) return;
+    if (head < 1 && sessionShell.pendingReadReceiptFor(id) < 1) return;
     bool current() =>
         _current(generation) &&
         epoch == _historySyncEpoch &&
@@ -5678,52 +5714,230 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         !locked &&
         !_switching &&
         !_sessionRejected;
-    try {
-      await sessionShell.markRead(
-        id,
-        head,
-        checkActive: () {
-          if (!current()) throw const _ReadInterrupted();
-        },
-      );
-    } catch (_) {
-      return;
+    if (head >= 1 && sessionShell.readSeqFor(id) < head) {
+      try {
+        await sessionShell.markRead(
+          id,
+          head,
+          queueReceipt: true,
+          checkActive: () {
+            if (!current()) throw const _ReadInterrupted();
+          },
+        );
+      } catch (_) {
+        // The local checkpoint was superseded or failed; any older pending
+        // receipt stays durable and is retried by a later refresh.
+      }
     }
-    if (!current()) return;
-    await _sendReadReceipt(id, head, generation, epoch, sessionConnection);
+    if (_online) {
+      await _flushReadReceipts(
+        sessionConnection,
+        sessionShell,
+        generation,
+        epoch,
+        conversationId: id,
+      );
+    }
   }
 
-  /// Exactly one best-effort receipt per successful advance. A failure is
-  /// silent and is never retried; a later lock/logout/switch discards it.
-  Future<void> _sendReadReceipt(
-    String id,
-    int head,
+  /// Best-effort delivery of pending read receipts (P2-01). Each conversation
+  /// sends its maximum pending position; a success clears only the value that
+  /// was acknowledged, so a read that advanced while the request was in flight
+  /// stays pending and is sent next. Failures keep the pending value for a
+  /// later refresh/reconnect; a permanently invisible conversation is dropped
+  /// instead of being retried forever. Never throws and never marks the session
+  /// offline.
+  /// Serializes receipt flushes so a rapid reselect or a concurrent refresh
+  /// waits for the in-flight acknowledgement instead of sending the same value
+  /// twice. Later callers then re-read the pending maximum (possibly zero).
+  ///
+  /// Only an in-flight flush is ever chained, and the link is dropped as soon
+  /// as it settles. A completed future created in another zone (a widget test
+  /// builds the runtime inside `FakeAsync`, a real session builds it in the
+  /// live zone) must never become the link that stalls a later flush.
+  Future<void> _flushReadReceipts(
+    HostConnection sessionConnection,
+    ClientShellController sessionShell,
+    int generation,
+    int epoch, {
+    String? conversationId,
+  }) {
+    final previous = _readReceiptFlush;
+    final Future<void> next;
+    if (previous == null) {
+      next = _flushReadReceiptsNow(
+        sessionConnection,
+        sessionShell,
+        generation,
+        epoch,
+        conversationId: conversationId,
+      );
+    } else {
+      next = previous.then(
+        (_) => _flushReadReceiptsNow(
+          sessionConnection,
+          sessionShell,
+          generation,
+          epoch,
+          conversationId: conversationId,
+        ),
+        onError: (Object _) => _flushReadReceiptsNow(
+          sessionConnection,
+          sessionShell,
+          generation,
+          epoch,
+          conversationId: conversationId,
+        ),
+      );
+    }
+    _readReceiptFlush = next;
+    return next.whenComplete(() {
+      if (identical(_readReceiptFlush, next)) _readReceiptFlush = null;
+    });
+  }
+
+  Future<void> _flushReadReceiptsNow(
+    HostConnection sessionConnection,
+    ClientShellController sessionShell,
+    int generation,
+    int epoch, {
+    String? conversationId,
+  }) async {
+    bool sessionCurrent() =>
+        _current(generation) &&
+        epoch == _historySyncEpoch &&
+        authenticated &&
+        !locked &&
+        !_switching &&
+        !_sessionRejected &&
+        identical(shell, sessionShell) &&
+        identical(connection, sessionConnection) &&
+        _online;
+    if (!sessionCurrent()) return;
+    final pending = sessionShell.pendingReadReceipts;
+    final ids = conversationId == null
+        ? pending.keys.toList(growable: false)
+        : (pending.containsKey(conversationId)
+              ? <String>[conversationId]
+              : const <String>[]);
+    for (final id in ids) {
+      while (sessionCurrent()) {
+        final seq = sessionShell.pendingReadReceiptFor(id);
+        if (seq < 1) break;
+        // The host accepted this value earlier while the session could not
+        // write (lock or a brief offline race). Clear the durable pending entry
+        // now without sending the same receipt again.
+        if (generation == _confirmedReceiptGeneration &&
+            (_confirmedReadReceipts[id] ?? 0) >= seq) {
+          try {
+            await sessionShell.confirmReadReceipt(
+              id,
+              seq,
+              checkActive: _confirmReceiptActive(
+                generation,
+                epoch,
+                sessionShell,
+                sessionConnection,
+              ),
+            );
+            _confirmedReadReceipts.remove(id);
+          } catch (_) {
+            return;
+          }
+          continue;
+        }
+        try {
+          await sessionConnection.request(
+            'POST',
+            Routes.messageAck.replaceAll(
+              '{conversationId}',
+              Uri.encodeComponent(id),
+            ),
+            body: {'seq': seq},
+          );
+        } on HostRequestException catch (error) {
+          if (!sessionCurrent()) return;
+          final code = error.failure.code;
+          if (code == FailureCode.notFound ||
+              code == FailureCode.forbidden ||
+              code == FailureCode.invalidArgument) {
+            // The conversation is no longer visible (or the host permanently
+            // rejects the receipt): do not retry it on every refresh.
+            try {
+              await sessionShell.confirmReadReceipt(id, seq);
+            } catch (_) {
+              return;
+            }
+          }
+          break;
+        } catch (_) {
+          // Transient/offline: keep the pending maximum for the next attempt.
+          break;
+        }
+        // The ack succeeded while the same account session is still open, even
+        // if a lock incremented the history epoch or the connection briefly
+        // reported offline. A different session (logout/switch/account epoch)
+        // must not clear or resend through this shell's state.
+        final sameSession =
+            _current(generation) &&
+            authenticated &&
+            !_switching &&
+            !_sessionRejected &&
+            identical(shell, sessionShell) &&
+            identical(connection, sessionConnection);
+        if (!sameSession) return;
+        if (!sessionCurrent()) {
+          // The host accepted the receipt, but a lock or offline transition
+          // landed before the checkpoint could clear it. Remember the value for
+          // this session generation so the next allowed flush clears it
+          // silently; a restart before then may resend it once (idempotent).
+          if (_confirmedReceiptGeneration != generation) {
+            _confirmedReceiptGeneration = generation;
+            _confirmedReadReceipts.clear();
+          }
+          if (seq > (_confirmedReadReceipts[id] ?? 0)) {
+            _confirmedReadReceipts[id] = seq;
+          }
+          return;
+        }
+        try {
+          await sessionShell.confirmReadReceipt(
+            id,
+            seq,
+            checkActive: _confirmReceiptActive(
+              generation,
+              epoch,
+              sessionShell,
+              sessionConnection,
+            ),
+          );
+        } catch (_) {
+          return;
+        }
+      }
+    }
+  }
+
+  /// Checkpoint guard for clearing a read receipt: the session must still be
+  /// authenticated and unlocked; being briefly offline does not discard a
+  /// confirmation already accepted by the host.
+  void Function() _confirmReceiptActive(
     int generation,
     int epoch,
+    ClientShellController sessionShell,
     HostConnection sessionConnection,
-  ) async {
+  ) => () {
     if (!_current(generation) ||
         epoch != _historySyncEpoch ||
-        _selected != id ||
         !authenticated ||
         locked ||
         _switching ||
-        _sessionRejected) {
-      return;
+        _sessionRejected ||
+        !identical(shell, sessionShell) ||
+        !identical(connection, sessionConnection)) {
+      throw const _ReadInterrupted();
     }
-    try {
-      await sessionConnection.request(
-        'POST',
-        Routes.messageAck.replaceAll(
-          '{conversationId}',
-          Uri.encodeComponent(id),
-        ),
-        body: {'seq': head},
-      );
-    } catch (_) {
-      // Reading must never be blocked by a best-effort read receipt.
-    }
-  }
+  };
 
   @override
   void updateDraft(String value) {
@@ -6016,6 +6230,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         unawaited(_applyStreamMessage(transport, generation, payload));
       case 'message.revision':
         unawaited(_applyStreamRevision(transport, generation, payload));
+      case 'message.read':
+        unawaited(_applyStreamRead(transport, generation, payload));
       case 'ai.reply.delta':
         _applyAiReplyDelta(payload);
       case 'world.snapshot':
@@ -6143,6 +6359,50 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       await sessionShell.applyMessageRevisions(
         conversationId,
         [row],
+        checkActive: () {
+          if (!_canSync(generation, _historySyncEpoch)) {
+            throw const _SyncInterrupted();
+          }
+        },
+      );
+    } catch (_) {
+      return;
+    }
+    if (!_current(generation)) return;
+    notifyListeners();
+  }
+
+  /// Merges one pushed account+conversation merged read upper bound (P2-01).
+  ///
+  /// The event only moves the unread ceiling (monotonically, stale values are
+  /// ignored); it never marks this user as having read on this device and never
+  /// queues a receipt. A conversation this session does not know yet is left
+  /// to the next sync/refresh, which carries the same bound.
+  Future<void> _applyStreamRead(
+    HostConnection transport,
+    int generation,
+    Map<String, Object?> payload,
+  ) async {
+    final conversationId = payload['conversationId'];
+    final accountReadSeq = payload['accountReadSeq'];
+    if (conversationId is! String ||
+        conversationId.isEmpty ||
+        accountReadSeq is! int ||
+        accountReadSeq < 0) {
+      return;
+    }
+    if (!_current(generation) || !identical(connection, transport)) return;
+    if (conversationId != _selected &&
+        !_conversations.any(
+          (conversation) => conversation.id == conversationId,
+        )) {
+      return;
+    }
+    final sessionShell = shell;
+    try {
+      await sessionShell.applyAccountRead(
+        conversationId,
+        accountReadSeq,
         checkActive: () {
           if (!_canSync(generation, _historySyncEpoch)) {
             throw const _SyncInterrupted();

@@ -441,6 +441,67 @@ void main() {
       await b.close();
     });
 
+    test('已读上界事件只发给同账号且可读的连接，非法值被丢弃', () async {
+      await start();
+      final a1 = await _TestClient.connect(server.port, token: 'token-a');
+      final a2 = await _TestClient.connect(server.port, token: 'token-a');
+      final b = await _TestClient.connect(server.port, token: 'token-b');
+      a1.hello(id: 'ha1');
+      a2.hello(id: 'ha2');
+      b.hello(id: 'hb', accountId: 'b', deviceId: 'device-b');
+      await a1.next<ReadyFrame>();
+      await a2.next<ReadyFrame>();
+      await b.next<ReadyFrame>();
+
+      hub.publishMessageRead(
+        conversationId: 'shared',
+        accountId: 'a',
+        accountReadSeq: 4,
+      );
+      final first = await a1.next<MessageReadFrame>();
+      final second = await a2.next<MessageReadFrame>();
+      expect(first.type, FrameType.messageRead);
+      expect(first.payload(), {
+        'conversationId': 'shared',
+        'accountReadSeq': 4,
+      });
+      expect(second.accountReadSeq, 4);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(b.frames.whereType<MessageReadFrame>(), isEmpty);
+
+      // 账号 b 的已读进度只给 b，不泄漏给同群里的 a。
+      hub.publishMessageRead(
+        conversationId: 'shared',
+        accountId: 'b',
+        accountReadSeq: 2,
+      );
+      expect((await b.next<MessageReadFrame>()).accountReadSeq, 2);
+      // 同账号但不可读的会话不投递（该夹具里 b 只可读 shared）。
+      hub.publishMessageRead(
+        conversationId: 'private-a',
+        accountId: 'b',
+        accountReadSeq: 1,
+      );
+      // 非法载荷被丢弃：空会话、非正上界。
+      hub.publishMessageRead(
+        conversationId: '',
+        accountId: 'a',
+        accountReadSeq: 1,
+      );
+      hub.publishMessageRead(
+        conversationId: 'shared',
+        accountId: 'a',
+        accountReadSeq: 0,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(a1.frames.whereType<MessageReadFrame>(), isEmpty);
+      expect(a2.frames.whereType<MessageReadFrame>(), isEmpty);
+      expect(b.frames.whereType<MessageReadFrame>(), isEmpty);
+      await a1.close();
+      await a2.close();
+      await b.close();
+    });
+
     test('未握手的连接不收事件', () async {
       await start();
       final ready = await _TestClient.connect(server.port, token: 'token-a');

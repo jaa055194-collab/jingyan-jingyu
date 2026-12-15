@@ -206,6 +206,20 @@ class MessagesModule extends HostModule {
     }
   }
 
+  /// 账号+会话合并已读上界的实时扇出（P2-01）。只在最大值前进时发布；
+  /// 失败只影响实时性，差集同步的 `accountReadSeq` 仍会让另一端收敛。
+  void _publishRead(String conversationId, String accountId, int readSeq) {
+    try {
+      _services.maybeGet<MessageReadPublisher>()?.publishMessageRead(
+        conversationId: conversationId,
+        accountId: accountId,
+        accountReadSeq: readSeq,
+      );
+    } catch (_) {
+      // Optional real-time delivery; the client still syncs.
+    }
+  }
+
   MembershipCheck get _members =>
       _services.maybeGet<MembershipCheck>() ?? _DenyAll();
 
@@ -1629,11 +1643,24 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.notFound, 'not visible'),
       );
     }
+    final previousRead = await _store.accountReadSeq(
+      conversationId: conversationId,
+      accountId: current.accountId,
+    );
     final seq = await _store.ack(
       conversationId: conversationId,
       deviceId: current.deviceId,
       seq: body.value['seq'] as int,
+      accountId: current.accountId,
     );
+    final accountReadSeq = await _store.accountReadSeq(
+      conversationId: conversationId,
+      accountId: current.accountId,
+    );
+    // 保留设备 ACK 响应形状；账号合并上界的变化经事件与后续差集下发。
+    if (accountReadSeq > previousRead) {
+      _publishRead(conversationId, current.accountId, accountReadSeq);
+    }
     return HostResponse.ok({'acknowledgedSeq': seq});
   }
 
@@ -1651,6 +1678,14 @@ class MessagesModule extends HostModule {
     final afterRevision = rawRevision == null
         ? null
         : int.tryParse(rawRevision);
+    // P2-01：新客户端显式请求账号合并已读上界；旧客户端不传时响应保持原样。
+    final rawReadState = request.query['readState'];
+    if (rawReadState != null && rawReadState != '1') {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final includeReadState = rawReadState == '1';
     if (afterSeq == null ||
         limit == null ||
         (rawRevision != null && afterRevision == null)) {
@@ -1783,10 +1818,19 @@ class MessagesModule extends HostModule {
         revisions.add(message.toPayload());
       }
     }
+    int? accountReadSeq;
+    if (includeReadState) {
+      accountReadSeq = await _store.accountReadSeq(
+        conversationId: conversationId,
+        accountId: principal.accountId,
+      );
+    }
     return HostResponse.ok({
       'messages': [for (final m in visible) m.toPayload()],
       'hasMore': hasMore,
       'firstVisibleSeq': ?firstVisibleSeq,
+      // P2-01：账号+会话合并已读上界；仅在客户端传 readState=1 时出现。
+      'accountReadSeq': ?accountReadSeq,
       // A filtered flash leaves a real sequence gap. Expose the highest scanned
       // stored sequence so the client can advance without inventing a tombstone
       // or treating the visible rows as a contiguous membership-floor reset.

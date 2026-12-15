@@ -452,7 +452,12 @@ INSERT INTO attachments(
     expect(detail.value['summary'], summaryText);
     expect(detail.value['audioRef'], 'voice-ok');
     expect(await db.integrityCheck(), 'ok');
-    expect(await db.schemaVersion(), 1308);
+    // Derived from the applied plan so a new migration (e.g. 1309) cannot
+    // silently desynchronize this restart assertion.
+    expect(
+      await db.schemaVersion(),
+      migrations().map((m) => m.version).reduce((a, b) => a > b ? a : b),
+    );
   });
 
   test('deleted attachment downgrades playable but keeps audioRef', () async {

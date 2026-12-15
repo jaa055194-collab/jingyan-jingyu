@@ -80,6 +80,8 @@ Result<Frame> decodeFrameMap(Map<String, Object?> map) {
       at: at,
       payload: payload,
     ),
+    FrameType.messageRead =>
+      _decodeMessageRead(id: id.value, at: at, payload: payload),
     FrameType.ack => _decodeAck(id: id.value, at: at, payload: payload),
     FrameType.syncRequest =>
       _decodeSyncRequest(id: id.value, at: at, payload: payload),
@@ -285,6 +287,38 @@ Result<Frame> _decodeMessageRevision({
     body: value.body,
     sentAt: value.sentAt,
     revision: revision.value,
+  ));
+}
+
+/// 账号+会话合并已读上界事件：会话 id 非空，已读位点为非负整数。
+Result<Frame> _decodeMessageRead({
+  required String id,
+  required DateTime at,
+  required Map<String, Object?> payload,
+}) {
+  final conversationId = _requireField(
+    payload,
+    'conversationId',
+    (v) => _asString(v, 'conversationId'),
+  );
+  final accountReadSeq = _requireField(
+    payload,
+    'accountReadSeq',
+    (v) => _asInt(v, 'accountReadSeq'),
+  );
+  if (conversationId is Err<String>) return Err<Frame>(conversationId.failure);
+  if (accountReadSeq is Err<int>) return Err<Frame>(accountReadSeq.failure);
+  if (conversationId.value.isEmpty) {
+    return err<Frame>(FailureCode.invalidArgument, '字段 conversationId 不能为空');
+  }
+  if (accountReadSeq.value < 0) {
+    return err<Frame>(FailureCode.invalidArgument, '字段 accountReadSeq 不能为负');
+  }
+  return Ok<Frame>(MessageReadFrame(
+    id: id,
+    at: at,
+    conversationId: conversationId.value,
+    accountReadSeq: accountReadSeq.value,
   ));
 }
 

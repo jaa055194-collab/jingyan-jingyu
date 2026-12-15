@@ -51,6 +51,20 @@ abstract interface class MessageRevisionPublisher {
   void publishMessageRevision(Map<String, Object?> messagePayload);
 }
 
+/// 账号+会话合并已读上界的实时扇出端口（P2-01）。
+///
+/// 已读仍按设备 ACK 记录在 `message_acks`；这里只发布该账号所有设备的最大
+/// 已读序号，供同账号其它设备直接计算未读上界。这是**可选能力**：未装配时
+/// 差集同步的可选 `accountReadSeq` 仍会让另一端收敛，语义不变。实现必须限定
+/// 为同账号且仍有读权限的连接，并且永不抛错或阻塞调用方。
+abstract interface class MessageReadPublisher {
+  void publishMessageRead({
+    required String conversationId,
+    required String accountId,
+    required int accountReadSeq,
+  });
+}
+
 /// Late-bound publisher for trusted components built before the host service
 /// registry exists (for example the owner-DM reply observer). The delegate is
 /// assigned once the stream hub is constructed; before that every call is a

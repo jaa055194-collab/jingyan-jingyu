@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -149,6 +150,10 @@ void main() {
 
     await runtime.selectConversation(_read);
     await waitFor(() => host.acks.isNotEmpty, reason: 'the read receipt');
+    await waitFor(
+      () => runtime.shell.pendingReadReceiptFor(_read) == 0,
+      reason: 'the acknowledged receipt checkpoint',
+    );
     expect(runtime.shell.readSeqFor(_read), 2);
     expect(runtime.conversations.first.unread, 0);
     expect(runtime.conversations.last.unread, 3);
@@ -175,6 +180,10 @@ void main() {
     // Re-selecting at the head sends nothing more.
     await runtime.selectConversation(_read);
     await settle();
+    await waitFor(
+      () => runtime.shell.pendingReadReceiptFor(_read) == 0,
+      reason: 'the acknowledged receipt checkpoint',
+    );
     expect(host.acks, hasLength(1));
     expect(runtime.conversations.first.unread, 0);
   });
@@ -189,6 +198,10 @@ void main() {
     await waitFor(
       () => runtime.conversations.first.unread == 0,
       reason: 'the initial read position',
+    );
+    await waitFor(
+      () => runtime.shell.pendingReadReceiptFor(_read) == 0,
+      reason: 'the acknowledged receipt checkpoint',
     );
     expect(runtime.conversations.first.unread, 0);
 
@@ -244,6 +257,10 @@ void main() {
       () => host.acks.length == 2 && runtime.conversations.first.unread == 0,
       reason: 'the re-tap receipt and cleared badge',
     );
+    await waitFor(
+      () => runtime.shell.pendingReadReceiptFor(_read) == 0,
+      reason: 'the acknowledged receipt checkpoint',
+    );
     expect(runtime.conversations.first.unread, 0);
     expect(host.acks, hasLength(2));
     expect(host.acks.last.$2, {'seq': 2});
@@ -277,7 +294,7 @@ void main() {
   });
 
   test(
-    'ack failure is silent, not retried, and keeps reading usable',
+    'ack failure is silent, keeps reading usable, and only retries on a later refresh',
     () async {
       final host = await _Host.start({
         _read: [_message(_read, 1)],
@@ -306,8 +323,8 @@ void main() {
       expect(runtime.conversations.first.unread, 0);
       expect(runtime.shell.readSeqFor(_read), 1);
 
-      // Reading still works after a rejected ack; nothing is retried in the
-      // background, so the count stays at one attempt.
+      // Reading still works after a rejected ack; this test never refreshes, so
+      // the pending receipt waits for a later refresh instead of retrying here.
       await runtime.selectConversation(_unread);
       await settle();
       expect(ackAttempts, 1);
@@ -349,10 +366,28 @@ void main() {
       release.complete();
       await settle();
       expect(runtime.error, isNull);
-      // No further local write, no second receipt, no retry after unlock.
+      // While locked no further local write happens; the accepted receipt was
+      // remembered in memory, so unlocking clears the pending value through the
+      // post-unlock refresh without sending a second receipt.
       expect(await shellFile.readAsString(), beforeLock);
       expect(host.acks, hasLength(1));
+      // Let the native PIN check succeed so the post-unlock refresh really runs
+      // (the generic fixture answers every unknown channel method with null).
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('jingyu/platform'),
+            (call) async => switch (call.method) {
+              'unlockPin' => (call.arguments as Map)['pin'] == '1234',
+              _ => null,
+            },
+          );
       await runtime.unlock('1234');
+      expect(runtime.error, isNull);
+      expect(runtime.locked, isFalse);
+      await waitFor(
+        () => runtime.shell.pendingReadReceiptFor(_read) == 0,
+        reason: 'the accepted receipt to be cleared after unlock',
+      );
       await settle();
       expect(host.acks, hasLength(1));
     },

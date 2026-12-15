@@ -84,10 +84,22 @@ abstract class MessageStore {
   });
 
   /// 记录设备已读位点，只前进不后退（按设备取最大值）。
+  ///
+  /// [accountId] 存在时在同一次写入中推进账号+会话合并已读上界（所有设备
+  /// 最大值）；旧调用方不传时只保留设备游标，行为不变。
   Future<int> ack({
     required String conversationId,
     required String deviceId,
     required int seq,
+    String? accountId,
+  });
+
+  /// 账号+会话合并已读上界（该账号各设备已读的最大 seq）；没有记录为 0。
+  ///
+  /// 与设备游标分开持久化：设备撤销或 ACK 重放都不应让上界倒退。
+  Future<int> accountReadSeq({
+    required String conversationId,
+    required String accountId,
   });
 
   /// 会话当前最大 seq。
@@ -146,6 +158,7 @@ class InMemoryMessageStore implements MessageStore {
   final Map<String, List<StoredMessage>> _byConversation = {};
   final Map<String, StoredMessage> _byIdempotencyKey = {};
   final Map<String, int> _acks = {};
+  final Map<String, int> _accountReads = {};
   final Set<String> _recalled = {};
   final Map<String, int> _revisions = {};
   final Map<String, List<EditVersion>> _edits = {};
@@ -208,6 +221,7 @@ class InMemoryMessageStore implements MessageStore {
     required String conversationId,
     required String deviceId,
     required int seq,
+    String? accountId,
   }) async {
     final key = '$conversationId|$deviceId';
     final head = await headSeq(conversationId);
@@ -215,8 +229,19 @@ class InMemoryMessageStore implements MessageStore {
     final current = _acks[key] ?? 0;
     final next = clamped > current ? clamped : current;
     _acks[key] = next;
+    if (accountId != null) {
+      final accountKey = '$conversationId|$accountId';
+      final accountCurrent = _accountReads[accountKey] ?? 0;
+      _accountReads[accountKey] = next > accountCurrent ? next : accountCurrent;
+    }
     return next;
   }
+
+  @override
+  Future<int> accountReadSeq({
+    required String conversationId,
+    required String accountId,
+  }) async => _accountReads['$conversationId|$accountId'] ?? 0;
 
   @override
   Future<int> headSeq(String conversationId) async =>
