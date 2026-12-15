@@ -73,6 +73,63 @@ void messageStoreContract(String label, MessageStore Function() create) {
       expect(await store.ack(conversationId: 'c1', deviceId: 'd2', seq: 1), 1);
     });
 
+    test('账号合并已读上界取各设备最大值，设备游标独立且上界不倒退', () async {
+      await send('c1', 'u1', 'a');
+      await send('c1', 'u1', 'b');
+      await send('c1', 'u1', 'c');
+      Future<int> accountRead(String conversation, String account) => store
+          .accountReadSeq(conversationId: conversation, accountId: account);
+      expect(await accountRead('c1', 'acc1'), 0);
+      expect(
+        await store.ack(
+          conversationId: 'c1',
+          deviceId: 'd1',
+          seq: 2,
+          accountId: 'acc1',
+        ),
+        2,
+      );
+      expect(await accountRead('c1', 'acc1'), 2);
+      // 另一台设备读得更少：设备游标各自记录，账号上界保持 2。
+      expect(
+        await store.ack(
+          conversationId: 'c1',
+          deviceId: 'd2',
+          seq: 1,
+          accountId: 'acc1',
+        ),
+        1,
+      );
+      expect(await accountRead('c1', 'acc1'), 2);
+      // 另一台设备读得更多：账号上界前进到 3。
+      expect(
+        await store.ack(
+          conversationId: 'c1',
+          deviceId: 'd2',
+          seq: 3,
+          accountId: 'acc1',
+        ),
+        3,
+      );
+      expect(await accountRead('c1', 'acc1'), 3);
+      // 其它账号/会话互不影响。
+      expect(await accountRead('c1', 'acc2'), 0);
+      expect(await accountRead('c2', 'acc1'), 0);
+      // 旧调用不传 accountId 只写设备游标，不改变账号上界；重放低位也不倒退。
+      expect(await store.ack(conversationId: 'c1', deviceId: 'd3', seq: 3), 3);
+      expect(await accountRead('c1', 'acc1'), 3);
+      expect(
+        await store.ack(
+          conversationId: 'c1',
+          deviceId: 'd1',
+          seq: 0,
+          accountId: 'acc1',
+        ),
+        2,
+      );
+      expect(await accountRead('c1', 'acc1'), 3);
+    });
+
     test('非法参数返回失败', () async {
       final bad = await store.append(
         conversationId: 'c1',

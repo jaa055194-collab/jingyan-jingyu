@@ -482,6 +482,10 @@ Future<Host> buildHost({
       owner: 'stream',
     );
   }
+  // P2-01：账号+会话合并已读上界事件；未装配时差集同步仍会补齐。
+  if (registry.services.maybeGet<MessageReadPublisher>() == null) {
+    registry.services.provide<MessageReadPublisher>(streams, owner: 'stream');
+  }
   // The observer/composition slot starts forwarding previews and canonical AI
   // rows only once the hub above exists.
   publisherSlot.delegate = streams;

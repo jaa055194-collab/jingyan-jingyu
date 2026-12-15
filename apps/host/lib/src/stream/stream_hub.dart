@@ -62,7 +62,11 @@ class WebSocketStreamSocket implements StreamSocket {
 
 /// 实时事件流中心：持有已升级连接，并把领域事件按可见性扇出。
 class StreamHub
-    implements MessageEventPublisher, MessageRevisionPublisher, WorldFrameSink {
+    implements
+        MessageEventPublisher,
+        MessageRevisionPublisher,
+        MessageReadPublisher,
+        WorldFrameSink {
   StreamHub({
     required Authenticator authenticate,
     required ConversationAccessCheck canRead,
@@ -304,6 +308,26 @@ class StreamHub
   }
 
   @override
+  void publishMessageRead({
+    required String conversationId,
+    required String accountId,
+    required int accountReadSeq,
+  }) {
+    if (_closed) return;
+    if (conversationId.isEmpty || accountId.isEmpty || accountReadSeq < 1) {
+      _drop('invalid_message_read_payload');
+      return;
+    }
+    final frame = MessageReadFrame(
+      id: _nextFrameId('read'),
+      at: _clock.now().toUtc(),
+      conversationId: conversationId,
+      accountReadSeq: accountReadSeq,
+    );
+    _fanOutToAccount(frame, conversationId, accountId);
+  }
+
+  @override
   void publishAiReplyDelta({
     required String conversationId,
     required String requestId,
@@ -399,6 +423,41 @@ class StreamHub
     if (_closed) return;
     for (final connection in List<_StreamConnection>.of(_connections)) {
       if (!connection.isReady || connection.isClosing) continue;
+      if (!await connection.canReadConversation(conversationId)) continue;
+      connection.enqueue(encoded);
+    }
+  }
+
+  /// 已读上界只对同一账号可见：同账号的其它设备需要它来收敛未读，其他
+  /// 成员设备则不应收到该账号的阅读进度。
+  void _fanOutToAccount(
+    Frame frame,
+    String conversationId,
+    String accountId,
+  ) {
+    final String encoded;
+    try {
+      encoded = encodeFrame(frame);
+    } catch (_) {
+      _drop('unencodable_frame');
+      return;
+    }
+    _fanoutChain = _fanoutChain
+        .then<void>((_) => _deliverToAccount(encoded, conversationId, accountId))
+        .catchError((Object _) {
+      _drop('fanout_failed');
+    });
+  }
+
+  Future<void> _deliverToAccount(
+    String encoded,
+    String conversationId,
+    String accountId,
+  ) async {
+    if (_closed) return;
+    for (final connection in List<_StreamConnection>.of(_connections)) {
+      if (!connection.isReady || connection.isClosing) continue;
+      if (connection.accountId != accountId) continue;
       if (!await connection.canReadConversation(conversationId)) continue;
       connection.enqueue(encoded);
     }

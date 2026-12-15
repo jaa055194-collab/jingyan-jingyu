@@ -43,6 +43,9 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
   final String Function() _newId;
   final GeneratedImageAppendGuard? _generatedImageGuard;
 
+  /// 旧宿主只写 message_acks；首次需要账号合并位点时按 device 表归属回填一次。
+  bool _legacyAccountReadsChecked = false;
+
   static String _randomId() {
     final random = Random.secure();
     return base64UrlEncode(List.generate(24, (_) => random.nextInt(256)));
@@ -339,24 +342,81 @@ SELECT * FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq LIMIT 
     required String conversationId,
     required String deviceId,
     required int seq,
-  }) => _database.transaction((tx) async {
-    final head = await headSeqInTransaction(tx, conversationId);
-    final clamped = seq.clamp(0, head);
-    await tx.execute(
-      '''
+    String? accountId,
+  }) async {
+    final deviceSeq = await _database.transaction((tx) async {
+      if (accountId != null) await _backfillLegacyAccountReads(tx);
+      final head = await headSeqInTransaction(tx, conversationId);
+      final clamped = seq.clamp(0, head);
+      await tx.execute(
+        '''
 INSERT INTO message_acks(conversation_id, device_id, seq) VALUES (?, ?, ?)
 ON CONFLICT(conversation_id, device_id) DO UPDATE SET seq = MAX(message_acks.seq, excluded.seq)
 ''',
-      [conversationId, deviceId, clamped],
-    );
-    return (await tx.query(
-          '''
+        [conversationId, deviceId, clamped],
+      );
+      final deviceSeq =
+          (await tx.query(
+                '''
 SELECT seq FROM message_acks WHERE conversation_id = ? AND device_id = ?
 ''',
-          [conversationId, deviceId],
-        )).single['seq']
-        as int;
-  });
+                [conversationId, deviceId],
+              )).single['seq']
+              as int;
+      if (accountId != null) {
+        // 账号合并上界单调前进：所有设备的已读最大值只增不减，设备撤销或
+        // 乱序/重放 ACK 都不能把它拉低。
+        await tx.execute(
+          '''
+INSERT INTO message_account_reads(conversation_id, account_id, seq) VALUES (?, ?, ?)
+ON CONFLICT(conversation_id, account_id) DO UPDATE SET seq = MAX(message_account_reads.seq, excluded.seq)
+''',
+          [conversationId, accountId, clamped],
+        );
+      }
+      return deviceSeq;
+    });
+    if (accountId != null) _legacyAccountReadsChecked = true;
+    return deviceSeq;
+  }
+
+  @override
+  Future<int> accountReadSeq({
+    required String conversationId,
+    required String accountId,
+  }) async {
+    if (!_legacyAccountReadsChecked) {
+      await _database.transaction(_backfillLegacyAccountReads);
+      _legacyAccountReadsChecked = true;
+    }
+    final rows = await _database.query(
+      'SELECT seq FROM message_account_reads '
+      'WHERE conversation_id = ? AND account_id = ?',
+      [conversationId, accountId],
+    );
+    return rows.isEmpty ? 0 : rows.single['seq'] as int;
+  }
+
+  /// 把升级前只写 `message_acks` 的设备记录按 `device.account_id` 归并到
+  /// 账号合并表。缩减迁移集的测试库可能没有 device 表：此时只创建/保留账号
+  /// 表即可。幂等（ON CONFLICT 取最大值），事务回滚后可安全重试。
+  Future<void> _backfillLegacyAccountReads(Tx tx) async {
+    final tables = await tx.query(
+      "SELECT name FROM sqlite_master WHERE type = 'table' "
+      "AND name IN ('device', 'message_account_reads')",
+    );
+    final names = {for (final row in tables) row['name'] as String?};
+    if (!names.contains('device') || !names.contains('message_account_reads')) {
+      return;
+    }
+    await tx.execute('''
+INSERT INTO message_account_reads(conversation_id, account_id, seq)
+SELECT a.conversation_id, d.account_id, MAX(a.seq)
+FROM message_acks a JOIN device d ON d.id = a.device_id
+GROUP BY a.conversation_id, d.account_id
+ON CONFLICT(conversation_id, account_id) DO UPDATE SET seq = MAX(message_account_reads.seq, excluded.seq)
+''');
+  }
 
   /// Reads the head within a caller-owned membership transaction, so joining
   /// a conversation and establishing its history boundary are atomic.

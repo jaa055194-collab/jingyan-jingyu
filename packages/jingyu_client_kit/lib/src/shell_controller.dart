@@ -37,6 +37,14 @@ class ClientShellController {
   final _drafts = <String, String>{};
   final _readSeq = <String, int>{};
 
+  /// 宿主下发的账号+会话合并已读上界（所有设备已读的最大值，P2-01）。
+  /// 只用于计算未读上界，不是本机用户的阅读位点，也不是本机设备游标。
+  final _accountReadSeq = <String, int>{};
+
+  /// 本机用户显式阅读、但尚未确认送达的 ack（每会话最大待送 seq，P2-01）。
+  /// 与 [markRead] 的本地读位点同一次检查点提交；同步接收/实时消息不产生。
+  final _pendingReadReceipts = <String, int>{};
+
   /// 每个会话已合并到的修订号（P1-03），用于向宿主请求增量修订。
   final _revisions = <String, int>{};
 
@@ -53,6 +61,16 @@ class ClientShellController {
       List.unmodifiable(_messages[id] ?? []);
   String draftFor(String id) => _drafts[id] ?? '';
   int readSeqFor(String id) => _readSeq[id] ?? 0;
+
+  /// 宿主下发的账号+会话合并已读上界（所有设备最大值）；0 表示未知/旧宿主。
+  int accountReadSeqFor(String id) => _accountReadSeq[id] ?? 0;
+
+  /// 尚未确认送达的显式阅读回执（每会话最大待送 seq）；0 表示没有。
+  int pendingReadReceiptFor(String id) => _pendingReadReceipts[id] ?? 0;
+
+  /// 待补送回执的只读快照，供会话层在刷新/重连时逐会话补送。
+  Map<String, int> get pendingReadReceipts =>
+      Map<String, int>.unmodifiable(_pendingReadReceipts);
 
   Future<void> initialize() => _serial.run(() async {
     if (_initialized) return;
@@ -93,6 +111,24 @@ class ClientShellController {
           final value = entry.value;
           if (entry.key is String && value is int && value > 0) {
             _readSeq[entry.key as String] = value;
+          }
+        }
+      }
+      final accountReadSeq = data['accountReadSeq'];
+      if (accountReadSeq is Map) {
+        for (final entry in accountReadSeq.entries) {
+          final value = entry.value;
+          if (entry.key is String && value is int && value > 0) {
+            _accountReadSeq[entry.key as String] = value;
+          }
+        }
+      }
+      final pendingReadReceipts = data['pendingReadReceipts'];
+      if (pendingReadReceipts is Map) {
+        for (final entry in pendingReadReceipts.entries) {
+          final value = entry.value;
+          if (entry.key is String && value is int && value > 0) {
+            _pendingReadReceipts[entry.key as String] = value;
           }
         }
       }
@@ -281,19 +317,79 @@ class ClientShellController {
 
   /// Advances the persisted read position, clamped to the cached canonical head.
   /// Only an explicit open calls this; a failed checkpoint keeps the old value.
-  Future<void> markRead(String id, int seq, {void Function()? checkActive}) =>
-      _serial.run(() async {
-        _requireInitialized();
-        checkActive?.call();
-        final head = lastSeqFor(id);
-        final next = seq < 0 ? 0 : (seq > head ? head : seq);
-        if (next <= readSeqFor(id)) return;
-        await _persist(
-          readSeq: {..._readSeq, id: next},
-          checkActive: checkActive,
-        );
-        _readSeq[id] = next;
-      });
+  ///
+  /// [queueReceipt] records the same advance as a pending host receipt in the
+  /// same checkpoint (P2-01): the local read commits first, so an unacknowledged
+  /// advance survives a failure/restart and is retried with its maximum value.
+  /// Any advance while a receipt is already pending merges into that maximum;
+  /// a repeated read at or below the current position never rewinds either.
+  Future<void> markRead(
+    String id,
+    int seq, {
+    void Function()? checkActive,
+    bool queueReceipt = false,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    final head = lastSeqFor(id);
+    final requested = seq < 0 ? 0 : (seq > head ? head : seq);
+    final current = readSeqFor(id);
+    final next = requested > current ? requested : current;
+    final pending = _pendingReadReceipts[id] ?? 0;
+    var queued = pending;
+    if (queueReceipt || pending > 0) {
+      if (next > queued) queued = next;
+    }
+    final readChanged = next > current;
+    final pendingChanged = queued > 0 && queued != pending;
+    if (!readChanged && !pendingChanged) return;
+    await _persist(
+      readSeq: readChanged ? {..._readSeq, id: next} : null,
+      pendingReadReceipts: pendingChanged
+          ? {..._pendingReadReceipts, id: queued}
+          : null,
+      checkActive: checkActive,
+    );
+    if (readChanged) _readSeq[id] = next;
+    if (pendingChanged) _pendingReadReceipts[id] = queued;
+  });
+
+  /// Clears a pending receipt only when the acknowledged sequence covers the
+  /// pending maximum. An older acknowledgement leaves a newer pending value
+  /// untouched so the next flush sends the maximum (P2-01).
+  Future<void> confirmReadReceipt(
+    String id,
+    int sentSeq, {
+    void Function()? checkActive,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    final pending = _pendingReadReceipts[id] ?? 0;
+    if (pending < 1 || sentSeq < pending) return;
+    final remaining = {..._pendingReadReceipts}..remove(id);
+    await _persist(pendingReadReceipts: remaining, checkActive: checkActive);
+    _pendingReadReceipts.remove(id);
+  });
+
+  /// Applies the host's account+conversation merged read upper bound from a
+  /// sync page or `message.read` event. It only advances (stale/lower values
+  /// are ignored), persists independently of the local read position, and never
+  /// queues a receipt: another device's reading does not make this device's
+  /// user read anything.
+  Future<void> applyAccountRead(
+    String id,
+    int readSeq, {
+    void Function()? checkActive,
+  }) => _serial.run(() async {
+    _requireInitialized();
+    checkActive?.call();
+    if (id.isEmpty || readSeq <= accountReadSeqFor(id)) return;
+    await _persist(
+      accountReadSeq: {..._accountReadSeq, id: readSeq},
+      checkActive: checkActive,
+    );
+    _accountReadSeq[id] = readSeq;
+  });
 
   /// Checkpoints a host-confirmed visibility bound before applying its page.
   /// Only this conversation's canonical cache can be pruned; other gaps still
@@ -756,6 +852,8 @@ class ClientShellController {
     Map<String, String>? drafts,
     Map<String, SyncCursor>? cursors,
     Map<String, int>? readSeq,
+    Map<String, int>? accountReadSeq,
+    Map<String, int>? pendingReadReceipts,
     Map<String, int>? revisions,
     Map<String, List<MessageEventFrame>>? messages,
     Map<String, Set<String>>? edited,
@@ -780,6 +878,10 @@ class ClientShellController {
     },
     if (_gapRepairDone) 'syncGapRepair': 1,
     'readSeq': {...(readSeq ?? _readSeq)},
+    if ((accountReadSeq ?? _accountReadSeq).isNotEmpty)
+      'accountReadSeq': {...(accountReadSeq ?? _accountReadSeq)},
+    if ((pendingReadReceipts ?? _pendingReadReceipts).isNotEmpty)
+      'pendingReadReceipts': {...(pendingReadReceipts ?? _pendingReadReceipts)},
     if ((revisions ?? _revisions).isNotEmpty)
       'revisions': {...(revisions ?? _revisions)},
     if ((edited ?? _edited).isNotEmpty)

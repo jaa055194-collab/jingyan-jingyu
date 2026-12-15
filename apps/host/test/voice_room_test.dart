@@ -81,6 +81,13 @@ class _ForbiddenMessageStore implements MessageStore {
     required String conversationId,
     required String deviceId,
     required int seq,
+    String? accountId,
+  }) async => _denied();
+
+  @override
+  Future<int> accountReadSeq({
+    required String conversationId,
+    required String accountId,
   }) async => _denied();
 
   @override

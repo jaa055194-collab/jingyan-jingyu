@@ -214,4 +214,15 @@ CREATE TABLE message_seq_deletions (
   PRIMARY KEY(conversation_id, seq)
 );
 '''),
+  // P2-01：已读按设备维度保留在 message_acks；账号+会话合并已读上界单独
+  // 保存，使设备撤销后上界仍单调不倒退。只存序号，不含任何消息内容。
+  // 旧宿主的 message_acks 行由 SqliteMessageStore 按 device 表归属回填。
+  Migration(1309, 'account merged read positions', '''
+CREATE TABLE message_account_reads (
+  conversation_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  seq INTEGER NOT NULL CHECK(seq >= 0),
+  PRIMARY KEY(conversation_id, account_id)
+);
+'''),
 ];
