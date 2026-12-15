@@ -1363,6 +1363,19 @@ void main() {
     );
   });
 
+  test('save_file accepts a Word-compatible RTF text document', () async {
+    final result = await call('save_file', const {
+      'name': 'self-introduction.rtf',
+      'mime': 'application/rtf',
+      'text': r'{\rtf1}',
+    });
+    expect(result['attachmentId'], isNotEmpty);
+    expect(result['mime'], 'application/rtf');
+    expect(result['duplicate'], isFalse);
+    final row = (await db.query('SELECT * FROM owner_files')).single;
+    expect(row['mime'], 'application/rtf');
+  });
+
   test('save_file policy denial writes nothing', () async {
     await expectLater(
       toolFor(

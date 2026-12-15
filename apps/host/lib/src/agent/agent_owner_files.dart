@@ -147,6 +147,7 @@ final class AgentOwnerFileService {
     'text/html',
     'application/json',
     'application/xml',
+    'application/rtf',
   };
 
   Future<Result<OwnerFileItem>> save({

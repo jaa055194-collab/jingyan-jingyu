@@ -87,6 +87,22 @@ void main() {
   );
 
   test(
+    'system prompt states shell limits and the Word-compatible file path',
+    () async {
+      final provider = _ScriptedProvider([_Step.text('finished')]);
+      final session = await supervisor(provider).create(
+        launch('run-document-guidance', (_) async => AgentApprovalDecision.once),
+      );
+      expect((await session.run()).status, AgentRunStatus.completed);
+      final prompt = provider.contexts.single.systemPrompt!;
+      expect(prompt, contains('one plain echo, printf or pwd'));
+      expect(prompt, contains('application/rtf'));
+      expect(prompt, contains('save_file'));
+      expect(prompt, contains('do not retry equivalent commands'));
+    },
+  );
+
+  test(
     'redirection is blocked before approval and never writes a file',
     () async {
       final provider = _ScriptedProvider([
