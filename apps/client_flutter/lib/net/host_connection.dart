@@ -183,6 +183,126 @@ class HostConnection {
     );
   }
 
+  /// One authenticated GET whose raw body is handed to the caller in bounded
+  /// pieces (no JSON decoding, no redirect, no authentication replay).
+  ///
+  /// [onHeaders] sees the lower-cased response headers before any body byte, so
+  /// the caller can reject a response without reading it; a non-2xx response is
+  /// drained and mapped to [HostRequestException] like the JSON routes.
+  /// [maxResponseBytes] bounds the whole body. [idleTimeout] restarts on every
+  /// received piece (a transfer that keeps moving is not cut off; a stalled one
+  /// is), and [totalTimeout] additionally bounds the whole exchange.
+  Future<void> streamBoundedBinary(
+    String path, {
+    Map<String, String>? query,
+    required int maxResponseBytes,
+    Duration idleTimeout = const Duration(seconds: 15),
+    Duration? totalTimeout,
+    HostReadCancellation? cancellation,
+    required void Function(Map<String, String> headers) onHeaders,
+    required Future<void> Function(List<int> chunk) onData,
+  }) async {
+    if (maxResponseBytes < 1) {
+      throw ArgumentError.value(maxResponseBytes, 'maxResponseBytes');
+    }
+    final stop = cancellation ?? HostReadCancellation();
+    stop._check();
+    if (stop._signal != null) throw StateError('Read already started');
+    final signal = Completer<void>();
+    stop._signal = signal;
+
+    Future<void> transfer() async {
+      final request = await client.openUrl('GET', route(path, query));
+      if (stop._cancelled) {
+        request.done.ignore();
+        request.abort(HostReadCancellation._error);
+        throw HostReadCancellation._error;
+      }
+      request
+        ..followRedirects = false
+        ..headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token')
+        ..headers.set(HttpHeaders.acceptEncodingHeader, 'identity')
+        ..headers.set(HttpHeaders.acceptHeader, 'application/octet-stream');
+      stop._abort = () => request.abort(HostReadCancellation._error);
+      final response = await request.close().timeout(idleTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final failure = HostRequestException(
+          Failure(
+            _failureCodeForStatus(response.statusCode),
+            '宿主请求失败 (${response.statusCode})',
+          ),
+        );
+        try {
+          await response.drain<void>();
+        } on Object {
+          // The failure classification matters; the body does not.
+        }
+        throw failure;
+      }
+      final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
+      if ((encoding != null && encoding.toLowerCase() != 'identity') ||
+          response.contentLength > maxResponseBytes) {
+        await response.listen(null).cancel();
+        throw const FormatException('宿主响应过大或编码不受支持');
+      }
+      final headers = <String, String>{};
+      response.headers.forEach(
+        (name, values) => headers[name.toLowerCase()] = values.join(','),
+      );
+      try {
+        onHeaders(headers);
+      } on Object {
+        await response.listen(null).cancel();
+        rethrow;
+      }
+      final chunks = StreamIterator<List<int>>(response);
+      stop._abort = () => chunks.cancel().ignore();
+      var received = 0;
+      try {
+        while (await chunks.moveNext().timeout(idleTimeout)) {
+          stop._check();
+          final chunk = chunks.current;
+          if (chunk.length > maxResponseBytes - received) {
+            throw const FormatException('宿主响应过大');
+          }
+          received += chunk.length;
+          await onData(chunk);
+        }
+        stop._check();
+      } finally {
+        await chunks.cancel();
+      }
+    }
+
+    try {
+      final body = Future.any<void>([
+        transfer(),
+        signal.future.then<void>((_) => throw HostReadCancellation._error),
+      ]);
+      if (totalTimeout == null) {
+        await body;
+      } else {
+        await body.timeout(totalTimeout, onTimeout: () {
+          stop.cancel();
+          throw TimeoutException('宿主响应超时');
+        });
+      }
+    } finally {
+      stop._abort = null;
+      if (!signal.isCompleted) signal.complete();
+    }
+  }
+
+  static FailureCode _failureCodeForStatus(int status) => switch (status) {
+        400 => FailureCode.invalidArgument,
+        401 => FailureCode.unauthenticated,
+        403 => FailureCode.forbidden,
+        404 => FailureCode.notFound,
+        409 => FailureCode.conflict,
+        429 => FailureCode.rateLimited,
+        _ => FailureCode.unavailable,
+      };
+
   Future<Map<String, Object?>> _getBoundedJson(
     String path, {
     String method = 'GET',

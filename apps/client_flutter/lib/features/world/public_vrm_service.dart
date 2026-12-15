@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -94,11 +94,23 @@ class PublicVrmService {
     }
   }
 
-  /// Friend-side resolution: cached → download → sha256 → cache, falling back
-  /// to the bundled default VRM when the model is unavailable or forbidden.
-  Future<PublicVrmResolution> resolveFriend(PublicVrmRef ref) async {
-    final resolver = PublicVrmResolver(cache: _cache, downloader: api, blacklistedOwners: _blockedOwners);
-    return resolver.resolve(ref);
+  /// Friend-side resolution: cached (streamed sha256 re-check) → chunked binary
+  /// download into a temp cache file (per-chunk + whole-model sha256/size checks,
+  /// progress, idle timeout, cancellation) → atomic placement; small models on
+  /// old hosts fall back to the legacy JSON body; failures fall back to the
+  /// bundled default VRM.
+  Future<PublicVrmResolution> resolveFriend(
+    PublicVrmRef ref, {
+    VrmDownloadCancellation? cancellation,
+    void Function(VrmDownloadProgress progress)? onProgress,
+  }) async {
+    final resolver = PublicVrmResolver(
+      cache: _cache,
+      downloader: api,
+      chunkDownloader: api,
+      blacklistedOwners: _blockedOwners,
+    );
+    return resolver.resolve(ref, cancellation: cancellation, onProgress: onProgress);
   }
 
   /// A blocked owner is never requested again, and its cached references are purged.

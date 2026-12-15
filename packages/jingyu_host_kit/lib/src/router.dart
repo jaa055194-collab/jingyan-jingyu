@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -73,11 +74,18 @@ class HostRequest {
 }
 
 /// 响应。
+///
+/// 普通接口返回 JSON（[json]）；需要返回原始字节的有界二进制接口（例如 VRM
+/// 分块下载）用 [bytes]，由适配层按 `content-type` 直接写出，绝不 JSON 编码。
 class HostResponse {
-  const HostResponse(this.status, {this.json, this.headers = const <String, String>{}});
+  const HostResponse(this.status, {this.json, this.bytes, this.headers = const <String, String>{}});
 
   final int status;
   final Object? json;
+
+  /// 原始响应字节；与 [json] 互斥（JSON 响应为 null）。
+  final Uint8List? bytes;
+
   final Map<String, String> headers;
 
   factory HostResponse.ok(Object? json) => HostResponse(200, json: json);

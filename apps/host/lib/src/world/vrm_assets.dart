@@ -101,6 +101,25 @@ class VrmAssetMeta {
       };
 }
 
+/// 一次授权过的分块下载结果（只含该分块字节，不把整份模型读进内存）。
+class VrmDownloadedChunk {
+  const VrmDownloadedChunk({
+    required this.meta,
+    required this.index,
+    required this.offset,
+    required this.chunkCount,
+    required this.bytes,
+  });
+
+  final VrmAssetMeta meta;
+  final int index;
+  final int offset;
+  final int chunkCount;
+  final List<int> bytes;
+
+  int get totalBytes => meta.sizeBytes;
+}
+
 /// 资产存储契约（内存与 SQLite+文件系统双实现共用同一组协议测试）。
 abstract interface class VrmAssetStore {
   Future<Result<VrmAssetMeta>> create({required String ownerId, required String assetId, String? displayName});
@@ -128,6 +147,15 @@ abstract interface class VrmAssetStore {
   Future<Result<void>> setVisibility(String ownerId, String assetId, VrmVisibility visibility);
 
   Future<Result<List<int>?>> readBytes(String ownerId, String assetId);
+
+  /// 只读取 `[offset, offset + length)` 区间的字节（下载分块用，不整份读入内存）。
+  /// 资产不存在返回 null；文件短于请求区间时返回实际可读的字节，由调用方判长度。
+  Future<Result<List<int>?>> readRange(
+    String ownerId,
+    String assetId, {
+    required int offset,
+    required int length,
+  });
 
   Future<Result<int>> ownerCount(String ownerId);
 
@@ -235,9 +263,62 @@ final class VrmAssetService {
     required String ownerId,
     required String assetId,
   }) async {
+    final authorized = await _authorizedMeta(
+      viewerId: viewerId,
+      ownerId: ownerId,
+      assetId: assetId,
+    );
+    if (authorized.isErr) return Err(authorized.failureOrNull!);
+    return store.readBytes(ownerId, assetId);
+  }
+
+  /// 授权并读取一个下载分块（≤512KiB）。只读取该区间，不整份加载模型。
+  ///
+  /// 未完成草稿、不存在、非好友/拉黑/private 一律 404（不泄露存在性）。
+  Future<Result<VrmDownloadedChunk>> downloadChunk({
+    required String viewerId,
+    required String ownerId,
+    required String assetId,
+    required int index,
+  }) async {
+    if (index < 0) return err(FailureCode.invalidArgument, 'bad chunk index');
+    final authorized = await _authorizedMeta(
+      viewerId: viewerId,
+      ownerId: ownerId,
+      assetId: assetId,
+    );
+    if (authorized.isErr) return Err(authorized.failureOrNull!);
+    final meta = authorized.value;
+    final chunkCount = (meta.sizeBytes + VrmAssetLimits.chunkBytes - 1) ~/ VrmAssetLimits.chunkBytes;
+    if (index >= chunkCount) return err(FailureCode.invalidArgument, 'chunk index out of range');
+    final offset = index * VrmAssetLimits.chunkBytes;
+    final remaining = meta.sizeBytes - offset;
+    final length = remaining < VrmAssetLimits.chunkBytes ? remaining : VrmAssetLimits.chunkBytes;
+    final read = await store.readRange(ownerId, assetId, offset: offset, length: length);
+    if (read.isErr) return Err(read.failureOrNull!);
+    final data = read.valueOrNull;
+    if (data == null || data.length != length) {
+      return err(FailureCode.conflict, 'bytes incomplete');
+    }
+    return Ok(VrmDownloadedChunk(
+      meta: meta,
+      index: index,
+      offset: offset,
+      chunkCount: chunkCount,
+      bytes: data,
+    ));
+  }
+
+  /// 下载鉴权并返回完成态元数据；草稿/不存在/不可见统一 notFound。
+  Future<Result<VrmAssetMeta>> _authorizedMeta({
+    required String viewerId,
+    required String ownerId,
+    required String assetId,
+  }) async {
     final meta = await store.get(ownerId, assetId);
     final record = meta.valueOrNull;
-    if (record == null) return err(FailureCode.notFound, 'asset not found');
+    // 草稿（sha256 空、sizeBytes 0）尚无最终字节，不是可下载资产。
+    if (record == null || record.isDraft) return err(FailureCode.notFound, 'asset not found');
     if (viewerId != ownerId) {
       if (record.visibility != VrmVisibility.friends) {
         return err(FailureCode.notFound, 'asset not found');
@@ -248,7 +329,7 @@ final class VrmAssetService {
       final friends = await policy.areFriends(viewerId, ownerId);
       if (!friends) return err(FailureCode.notFound, 'asset not found');
     }
-    return store.readBytes(ownerId, assetId);
+    return Ok(record);
   }
 
   Future<bool> _blocked(String viewerId, String ownerId) async {
@@ -404,6 +485,21 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
   @override
   Future<Result<List<int>?>> readBytes(String ownerId, String assetId) async =>
       Ok(_bytes[_key(ownerId, assetId)]);
+
+  @override
+  Future<Result<List<int>?>> readRange(
+    String ownerId,
+    String assetId, {
+    required int offset,
+    required int length,
+  }) async {
+    if (offset < 0 || length < 0) return err(FailureCode.invalidArgument, 'bad range');
+    final data = _bytes[_key(ownerId, assetId)];
+    if (data == null) return const Ok(null);
+    final start = offset > data.length ? data.length : offset;
+    final end = start + length > data.length ? data.length : start + length;
+    return Ok(List<int>.of(data.sublist(start, end)));
+  }
 
   @override
   Future<Result<int>> ownerCount(String ownerId) async =>

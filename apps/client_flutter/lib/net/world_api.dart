@@ -1,6 +1,8 @@
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -701,9 +703,15 @@ class WorldActionResult {
 }
 
 class WorldApi {
-  WorldApi(this.connection);
+  WorldApi(
+    this.connection, {
+    this.vrmChunkIdleTimeout = VrmPublicLimits.chunkIdleTimeout,
+  });
 
   final HostConnection connection;
+
+  /// 好友 VRM 分块下载的读空闲超时（收到数据就重新计时）。
+  final Duration vrmChunkIdleTimeout;
 
   /// Host `RoomStyle` wire values accepted by the layout endpoint.
   static const Set<String> _styles = {
@@ -1243,7 +1251,9 @@ class WorldApi {
   //   GET  /world/vrm/assets                        本人资产列表
   //   DELETE /world/vrm/assets/{id}
   //   PUT  /world/vrm/assets/{id}/visibility        {visibility: private|friends}
-  //   GET  /world/vrm/assets/{id}/bytes?owner=      本人或好友下载，其他返回 404
+  //   GET  /world/vrm/assets/{id}/bytes?owner=      本人或好友下载，其他返回 404（旧整份 JSON）
+  //   GET  /world/vrm/assets/{id}/chunks/{i}?owner= 本人或好友分块下载：每块 ≤512KiB 原始二进制
+  //                                                 + x-vrm-offset/size/sha256/chunk-sha256 头
   // The uploader in client_kit (`VrmAssetUploader`) drives these in order; the API
   // below only projects the wire shape.
 
@@ -1252,13 +1262,23 @@ class WorldApi {
       final json = await connection.request('GET', Routes.vrmAssets);
       final assets = json['assets'];
       if (assets is! List) throw const FormatException('公开 VRM 列表响应无效');
-      return List<VrmPublicAsset>.unmodifiable(assets.map(VrmPublicAsset.fromJson));
+      final out = <VrmPublicAsset>[];
+      for (final entry in assets) {
+        // 未完成的草稿（上传中断留下）不是可展示/可选择的资产：校验形状后跳过。
+        final asset = vrmPublicAssetFromListEntry(entry);
+        if (asset != null) out.add(asset);
+      }
+      return List<VrmPublicAsset>.unmodifiable(out);
     } on FormatException {
       throw const FormatException('公开 VRM 列表响应无效');
     }
   }
 
-  Future<VrmPublicAsset> createPublicVrmAsset({
+  /// The host acknowledges a new upload with the unfinished draft row it just
+  /// created (`sha256 == ''`, `sizeBytes == 0`). It is only an ack: the bytes
+  /// arrive through the chunk route and the reviewed meta is returned by
+  /// [completePublicVrmAsset].
+  Future<VrmAssetDraft> createPublicVrmAsset({
     required String assetId,
     String? displayName,
   }) async {
@@ -1275,7 +1295,9 @@ class WorldApi {
         body: {'assetId': assetId, 'displayName': ?displayName},
         retryAuthentication: false,
       );
-      return VrmPublicAsset.fromJson(json);
+      final draft = VrmAssetDraft.fromJson(json);
+      if (draft.assetId != assetId) throw const FormatException('公开 VRM 初始化响应无效');
+      return draft;
     } on FormatException {
       throw const FormatException('公开 VRM 初始化响应无效');
     }
@@ -1351,8 +1373,12 @@ class WorldApi {
     );
   }
 
-  /// Download only when the viewer is the owner or a friend. 404 (non-friend /
-  /// blocked / private) intentionally maps to null so callers can fall back.
+  /// Legacy single-body JSON download kept for small models and old hosts.
+  ///
+  /// Bounded to [VrmPublicLimits.legacyJsonDownloadMaxBytes] before JSON decoding
+  /// or base64 decoding, so an old host can never make the client buffer a whole
+  /// 64 MiB model; the new chunked route (`downloadPublicVrmChunk`) is the normal
+  /// path. 404 (non-friend / blocked / private) maps to null as before.
   Future<Uint8List?> downloadPublicVrm({
     required String ownerId,
     required String assetId,
@@ -1361,21 +1387,124 @@ class WorldApi {
     if (!VrmPublicLimits.validAssetId(assetId)) {
       throw const FormatException('资产标识非法');
     }
+    const maxModel = VrmPublicLimits.legacyJsonDownloadMaxBytes;
+    // base64 4/3 膨胀 + JSON 信封（assetId/ownerId/sizeBytes 等）余量。
+    final maxResponseBytes = ((maxModel + 2) ~/ 3) * 4 + 4096;
     try {
-      final json = await connection.request(
-        'GET',
+      final json = await connection.getBoundedJsonWithQuery(
         Routes.vrmAssetBytes.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
         query: {'owner': ownerId},
-        retryAuthentication: false,
+        maxResponseBytes: maxResponseBytes,
       );
       final data = json['dataBase64'];
-      if (data is! String) throw const FormatException('好友 VRM 下载响应无效');
-      return base64Decode(data);
+      if (data is! String) {
+        throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 下载响应无效');
+      }
+      try {
+        return base64Decode(data);
+      } on FormatException {
+        throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 下载响应无效');
+      }
     } on HostRequestException catch (error) {
       if (error.failure.code == FailureCode.notFound) return null;
+      throw VrmDownloadException(VrmDownloadFailure.unavailable, error.toString());
+    } on VrmDownloadException {
       rethrow;
-    } on FormatException {
-      throw const FormatException('好友 VRM 下载响应无效');
+    } on FormatException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.tooLarge, error.message);
+    } on TimeoutException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.timeout, error.message);
+    } on HttpException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.network, error.message);
     }
+  }
+
+  /// 分块下载好友 VRM 的一个分块（≤512 KiB，原始二进制响应，不整份进内存）。
+  ///
+  /// 宿主没有该路由（旧宿主）或资产不可见时抛 `notFound`（宿主不泄露区别），
+  /// 由解析器决定是否按小文件预算回退到 [downloadPublicVrm]。传输按进度计时：
+  /// 每收到数据就重置的空闲超时（[vrmChunkIdleTimeout]），收到一半卡住会被判定
+  /// 超时；取消会中止底层请求/流订阅。
+  Future<VrmDownloadChunk> downloadPublicVrmChunk({
+    required String ownerId,
+    required String assetId,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) async {
+    if (ownerId.isEmpty) throw const FormatException('好友标识非法');
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('资产标识非法');
+    }
+    if (index < 0) throw const FormatException('分块序号非法');
+    cancellation?.throwIfCancelled();
+    final stop = HostReadCancellation();
+    void abort() => stop.cancel();
+    cancellation?.addAbortListener(abort);
+    var offset = -1;
+    var total = -1;
+    var chunkSha = '';
+    String? assetSha;
+    final body = BytesBuilder(copy: false);
+    try {
+      await connection.streamBoundedBinary(
+        Routes.vrmAssetChunks
+            .replaceFirst('{assetId}', Uri.encodeComponent(assetId))
+            .replaceFirst('{index}', '$index'),
+        query: {'owner': ownerId},
+        maxResponseBytes: VrmPublicLimits.chunkBytes,
+        idleTimeout: vrmChunkIdleTimeout,
+        cancellation: stop,
+        onHeaders: (headers) {
+          final contentType = (headers['content-type'] ?? '').toLowerCase();
+          if (!contentType.startsWith('application/octet-stream')) {
+            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 分块响应类型无效');
+          }
+          offset = int.tryParse(headers['x-vrm-offset'] ?? '') ?? -1;
+          total = int.tryParse(headers['x-vrm-size'] ?? '') ?? -1;
+          chunkSha = headers['x-vrm-chunk-sha256'] ?? '';
+          if (offset < 0 || total <= 0 || !VrmPublicLimits.validSha256(chunkSha)) {
+            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 分块响应头无效');
+          }
+          final claimed = headers['x-vrm-sha256'];
+          if (claimed != null && !VrmPublicLimits.validSha256(claimed)) {
+            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 资产摘要无效');
+          }
+          assetSha = claimed;
+        },
+        onData: (chunk) async => body.add(chunk),
+      );
+    } on VrmDownloadException {
+      rethrow;
+    } on HostRequestException catch (error) {
+      if (error.failure.code == FailureCode.notFound) {
+        throw const VrmDownloadException(VrmDownloadFailure.notFound);
+      }
+      throw VrmDownloadException(VrmDownloadFailure.unavailable, error.toString());
+    } on TimeoutException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.timeout, error.message);
+    } on HttpException catch (error) {
+      throw VrmDownloadException(
+        cancellation?.isCancelled == true ? VrmDownloadFailure.cancelled : VrmDownloadFailure.network,
+        error.message,
+      );
+    } on SocketException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.network, error.message);
+    } on FormatException catch (error) {
+      throw VrmDownloadException(VrmDownloadFailure.tooLarge, error.message);
+    } on Object catch (error) {
+      if (cancellation?.isCancelled == true) {
+        throw const VrmDownloadException(VrmDownloadFailure.cancelled);
+      }
+      throw VrmDownloadException(VrmDownloadFailure.network, error.toString());
+    } finally {
+      cancellation?.removeAbortListener(abort);
+    }
+    return VrmDownloadChunk(
+      offset: offset,
+      bytes: body.takeBytes(),
+      totalBytes: total,
+      chunkSha256: chunkSha,
+      assetSha256: assetSha,
+    );
   }
 }

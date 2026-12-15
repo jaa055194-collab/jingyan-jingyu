@@ -117,6 +117,21 @@ Future<void> _write(HttpResponse response, HostResponse result) async {
     await _writeFile(response, result, filePath);
     return;
   }
+  final bytes = result.bytes;
+  if (bytes != null) {
+    response.statusCode = result.status;
+    response.headers.contentType = ContentType.parse(
+      result.headers['content-type'] ?? 'application/octet-stream',
+    );
+    result.headers.forEach((name, value) {
+      if (name == 'content-type') return;
+      response.headers.set(name, value);
+    });
+    response.headers.contentLength = bytes.length;
+    response.add(bytes);
+    await response.close();
+    return;
+  }
   response.statusCode = result.status;
   response.headers.contentType = ContentType.json;
   result.headers.forEach(response.headers.set);

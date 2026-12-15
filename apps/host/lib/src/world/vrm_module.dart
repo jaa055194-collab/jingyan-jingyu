@@ -6,7 +6,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -49,6 +51,9 @@ class VrmAssetModule extends HostModule {
     router.delete(Routes.vrmAsset, _delete);
     router.put(Routes.vrmAssetVisibility, _visibility);
     router.get(Routes.vrmAssetBytes, _download);
+    // 有界分块下载：与上传分片同一路径（GET 与 POST 不冲突），按 512KiB 区间只读
+    // 该块，返回原始二进制。旧客户端仍走上面的整份 JSON 下载，不受影响。
+    router.get(Routes.vrmAssetChunks, _downloadChunk);
   }
 
   Future<HostResponse> _unauth() async =>
@@ -138,7 +143,14 @@ class VrmAssetModule extends HostModule {
     final result = await _service.list(principal.accountId);
     return HostResponse.fromResult(
       result,
-      (metas) => {'assets': [for (final meta in metas) meta.toJson()]},
+      // 草稿行（尚未完成校验）不是可用资产：不进入 wire 列表，旧客户端按完成态
+      // 严格解析列表时也不会被一条中断的上传整体阻断。完成态格式不变。
+      (metas) => {
+        'assets': [
+          for (final meta in metas)
+            if (!meta.isDraft) meta.toJson(),
+        ],
+      },
     );
   }
 
@@ -190,6 +202,48 @@ class VrmAssetModule extends HostModule {
       'sizeBytes': bytes.length,
       'dataBase64': base64Encode(bytes),
     });
+  }
+
+  /// GET `/world/vrm/assets/{assetId}/chunks/{index}?owner=`：只读该区间（≤512KiB）
+  /// 的二进制响应；鉴权与整份下载一致（未完成草稿/非好友/拉黑/私有/不存在 404）。
+  Future<HostResponse> _downloadChunk(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final assetId = request.pathParams['assetId'] ?? '';
+    final index = int.tryParse(request.pathParams['index'] ?? '');
+    if (index == null || index < 0) return _bad();
+    final ownerId = request.query['owner'] ?? '';
+    if (ownerId.isEmpty) return _bad();
+    final result = await _service.downloadChunk(
+      viewerId: principal.accountId,
+      ownerId: ownerId,
+      assetId: assetId,
+      index: index,
+    );
+    if (result.isErr) {
+      final failure = result.failureOrNull!;
+      // 非好友/拉黑/草稿/不存在统一 404，不泄露存在性。
+      if (failure.code == FailureCode.notFound) return _notFound();
+      return HostResponse.failure(failure);
+    }
+    final chunk = result.value;
+    return HostResponse(
+      200,
+      bytes: Uint8List.fromList(chunk.bytes),
+      headers: {
+        'content-type': 'application/octet-stream',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-vrm-asset-id': assetId,
+        'x-vrm-owner-id': ownerId,
+        'x-vrm-index': '${chunk.index}',
+        'x-vrm-offset': '${chunk.offset}',
+        'x-vrm-size': '${chunk.totalBytes}',
+        'x-vrm-chunk-count': '${chunk.chunkCount}',
+        'x-vrm-chunk-sha256': sha256.convert(chunk.bytes).toString(),
+        'x-vrm-sha256': chunk.meta.sha256,
+      },
+    );
   }
 }
 

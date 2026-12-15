@@ -224,6 +224,37 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
   }
 
   @override
+  Future<Result<List<int>?>> readRange(
+    String ownerId,
+    String assetId, {
+    required int offset,
+    required int length,
+  }) async {
+    if (offset < 0 || length < 0) return err(FailureCode.invalidArgument, 'bad range');
+    final file = _file(ownerId, assetId);
+    if (!await file.exists()) return const Ok(null);
+    RandomAccessFile? handle;
+    try {
+      handle = await file.open(mode: FileMode.read);
+      final size = await handle.length();
+      final start = offset > size ? size : offset;
+      final end = start + length > size ? size : start + length;
+      await handle.setPosition(start);
+      final data = await handle.read(end - start);
+      return Ok(data);
+    } catch (_) {
+      return err(FailureCode.internal, 'read failed');
+    } finally {
+      final open = handle;
+      if (open != null) {
+        try {
+          await open.close();
+        } catch (_) {}
+      }
+    }
+  }
+
+  @override
   Future<Result<int>> ownerCount(String ownerId) async {
     final rows = await database.query(
       'SELECT COUNT(*) AS n FROM vrm_assets WHERE owner_id = ?',

@@ -1,4 +1,4 @@
-﻿import 'dart:typed_data';
+import 'dart:typed_data';
 
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 
@@ -7,7 +7,7 @@ import '../../net/world_api.dart';
 /// Narrow host surface used by [PublicVrmService]: upload/download plus the
 /// reference registry and per-owner asset management. [WorldApi] implements it
 /// through [WorldPublicVrmApi]; tests can supply an in-memory fake.
-abstract interface class PublicVrmHostApi implements VrmAssetUploadApi, VrmDownloadApi {
+abstract interface class PublicVrmHostApi implements VrmAssetUploadApi, VrmDownloadApi, VrmChunkDownloadApi {
   Future<List<VrmPublicAsset>> ownAssets();
   Future<void> deleteAsset(String assetId);
   Future<void> setVisibility(String assetId, VrmAssetVisibility visibility);
@@ -21,8 +21,11 @@ class WorldPublicVrmApi implements PublicVrmHostApi {
   final WorldApi world;
 
   @override
-  Future<void> createAsset({required String assetId, String? displayName}) =>
-      world.createPublicVrmAsset(assetId: assetId, displayName: displayName);
+  Future<void> createAsset({required String assetId, String? displayName}) async {
+    // Host create only acknowledges the draft row; nothing to return to the
+    // uploader (completed meta comes from completeAsset).
+    await world.createPublicVrmAsset(assetId: assetId, displayName: displayName);
+  }
 
   @override
   Future<void> uploadChunk({required String assetId, required int index, required List<int> bytes}) =>
@@ -49,4 +52,17 @@ class WorldPublicVrmApi implements PublicVrmHostApi {
   @override
   Future<Uint8List?> downloadAsset({required PublicVrmRef ref}) =>
       world.downloadPublicVrm(ownerId: ref.ownerId, assetId: ref.assetId);
+
+  @override
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) =>
+      world.downloadPublicVrmChunk(
+        ownerId: ref.ownerId,
+        assetId: ref.assetId,
+        index: index,
+        cancellation: cancellation,
+      );
 }
