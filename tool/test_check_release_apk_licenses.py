@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import zipfile
@@ -18,9 +19,11 @@ ALL_REQUIRED = FLUTTER_REQUIRED + VIEWER_REQUIRED
 
 
 class ReleaseApkLicensesTest(unittest.TestCase):
-    def check_entries(self, entries: list[str]) -> dict:
+    def check_entries(
+        self, entries: list[str], name: str = "app-release.apk"
+    ) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
-            apk = Path(tmp) / "app-release.apk"
+            apk = Path(tmp) / name
             with zipfile.ZipFile(apk, "w") as archive:
                 for entry in entries:
                     archive.writestr(entry, "synthetic test fixture")
@@ -78,6 +81,74 @@ class ReleaseApkLicensesTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["missingRequired"], VIEWER_REQUIRED)
         self.assertEqual(result["licensesFound"], [])
+
+    def test_aab_applies_license_rules_under_base_module(self):
+        result = self.check_entries(
+            [f"base/{entry}" for entry in ALL_REQUIRED], "app-release.aab"
+        )
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["kind"], "aab")
+        self.assertEqual(result["file"], "app-release.aab")
+        self.assertEqual(result["missingRequired"], [])
+        self.assertEqual(
+            result["licensesFound"],
+            [
+                "assets/live2d/viewer/vrm/vendor/LICENSE-three.txt",
+                "assets/live2d/viewer/vrm/vendor/LICENSE-three-vrm.txt",
+            ],
+        )
+
+    def test_aab_resources_outside_base_do_not_satisfy_the_gate(self):
+        result = self.check_entries(ALL_REQUIRED, "app-release.aab")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            result["missingRequired"],
+            [
+                "assets/licenses/llama_runtime.txt",
+                "assets/licenses/qwen2.5.txt",
+                *VIEWER_REQUIRED,
+            ],
+        )
+
+    def test_aab_missing_resource_fails_independently_of_apks(self):
+        aab_entries = [f"base/{entry}" for entry in ALL_REQUIRED[:-1]]
+        result = self.check_entries(aab_entries, "app-release.aab")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["missingRequired"], [VIEWER_REQUIRED[-1]])
+
+    def test_aab_forbidden_model_fails(self):
+        forbidden = "base/assets/flutter_assets/assets/models/private.moc3"
+        result = self.check_entries(
+            [f"base/{entry}" for entry in ALL_REQUIRED] + [forbidden],
+            "app-release.aab",
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["forbidden"], [forbidden])
+
+    def test_directory_scan_reports_both_apk_and_aab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with zipfile.ZipFile(root / "app-release.apk", "w") as archive:
+                for entry in ALL_REQUIRED:
+                    archive.writestr(entry, "synthetic test fixture")
+            with zipfile.ZipFile(root / "app-release.aab", "w") as archive:
+                for entry in ALL_REQUIRED:
+                    archive.writestr(f"base/{entry}", "synthetic test fixture")
+            report = root / "apk-licenses.json"
+
+            self.assertEqual(
+                checker.main([str(root), "--report", str(report)]), 0
+            )
+            summary = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {item["file"] for item in summary["artifacts"]},
+                {"app-release.apk", "app-release.aab"},
+            )
+            self.assertTrue(all(item["ok"] for item in summary["artifacts"]))
 
     def test_forbidden_model_in_flutter_assets_still_fails(self):
         forbidden = "assets/flutter_assets/assets/models/private.moc3"

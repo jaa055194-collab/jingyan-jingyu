@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -95,6 +96,14 @@ void main() {
       (await call(
         'PUT',
         _path,
+        body: {'expectedRevision': 0, 'enabled': true, 'preset': null},
+      )).status,
+      400,
+    );
+    expect(
+      (await call(
+        'PUT',
+        _path,
         body: {'expectedRevision': 9, 'enabled': true},
       )).status,
       409,
@@ -107,6 +116,7 @@ void main() {
     );
     expect(enabled.status, 200);
     expect((enabled.json as Map)['enabled'], true);
+    expect((enabled.json as Map)['preset'], 'safe');
     expect((enabled.json as Map)['revision'], 1);
     expect(
       (await call(
@@ -123,7 +133,70 @@ void main() {
     expect(audit.length, 1);
     final meta = jsonDecode(audit.single['meta'] as String) as Map;
     expect(meta.keys.toSet(), {'enabled', 'preset', 'revision'});
+    expect(meta['preset'], 'safe');
   });
+
+  test(
+    'legacy toggles preserve the selected preset after migration 638',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'recall-upgrade-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/host.sqlite';
+      final legacy = await _Fixture.create(withPreset: false, path: path);
+      await legacy.db.execute(
+        'INSERT INTO owner_recall_authorization VALUES(?,?,?,?,?)',
+        [_owner, _profile, 0, 1, legacy.clock.now().toIso8601String()],
+      );
+      await legacy.db.close();
+      final db = await SqliteDatabase.open(
+        path,
+        migrations: _Fixture.migrations(),
+      );
+      addTearDown(db.close);
+      final service = OwnerRecallAuthorization(
+        database: db,
+        clock: legacy.clock,
+      );
+      final router = Router();
+      OwnerRecallAuthorizationModule(service, legacy.auth).mount(router);
+      final pipeline = Pipeline(router: router, authenticate: legacy.auth);
+      Future<HostResponse> call([Map<String, Object>? body]) => pipeline.handle(
+        HostRequest(
+          method: body == null ? 'GET' : 'PUT',
+          path: _path,
+          body: body,
+          headers: {'authorization': 'Bearer ${legacy.tokens[_owner]}'},
+        ),
+      );
+
+      expect(((await call()).json as Map)['preset'], 'safe');
+      final selected = await call({
+        'expectedRevision': 1,
+        'enabled': true,
+        'preset': 'balanced',
+      });
+      expect(selected.status, 200);
+      final off = await call({'expectedRevision': 2, 'enabled': false});
+      expect(off.status, 200);
+      expect((off.json as Map)['enabled'], false);
+      expect(((await call()).json as Map)['preset'], 'balanced');
+      final audit = await db.query(
+        "SELECT meta FROM audit_log WHERE action='owner_recall_authorization.settings' ORDER BY id DESC",
+      );
+      expect(jsonDecode(audit.first['meta'] as String), {
+        'enabled': false,
+        'preset': 'balanced',
+        'revision': 3,
+      });
+      final reset = {'expectedRevision': 2, 'enabled': true, 'preset': 'safe'};
+      expect((await call(reset)).status, 409);
+      expect(((await call()).json as Map)['preset'], 'balanced');
+      expect((await call({...reset, 'expectedRevision': 3})).status, 200);
+      expect(((await call()).json as Map)['preset'], 'safe');
+    },
+  );
 
   test('recall stays denied until the switch is on', () async {
     expect(await f.authorized(), isFalse, reason: 'default is denied');
@@ -193,22 +266,27 @@ final class _Fixture {
   late String conversationId;
   late int grantRevision;
 
-  static Future<_Fixture> create({bool withPreset = true}) async {
+  static List<Migration> migrations({bool withPreset = true}) => [
+    ...allMigrations,
+    ...accountsMigrations,
+    aiIdentityMigration,
+    ...modelsMigrations,
+    bindingMigration,
+    ...socialMigrations,
+    friendshipMigration,
+    privateConversationMigration,
+    ownerAiDirectMigration,
+    ownerRecallAuthorizationMigration,
+    if (withPreset) ownerRecallPresetMigration,
+  ];
+
+  static Future<_Fixture> create({
+    bool withPreset = true,
+    String path = ':memory:',
+  }) async {
     final db = await SqliteDatabase.open(
-      ':memory:',
-      migrations: [
-        ...allMigrations,
-        ...accountsMigrations,
-        aiIdentityMigration,
-        ...modelsMigrations,
-        bindingMigration,
-        ...socialMigrations,
-        friendshipMigration,
-        privateConversationMigration,
-        ownerAiDirectMigration,
-        ownerRecallAuthorizationMigration,
-        if (withPreset) ownerRecallPresetMigration,
-      ],
+      path,
+      migrations: migrations(withPreset: withPreset),
     );
     final clock = FakeClock(DateTime.utc(2026, 12, 14));
     final tokens = <String, String>{};

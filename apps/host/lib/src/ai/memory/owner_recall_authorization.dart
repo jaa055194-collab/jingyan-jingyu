@@ -39,7 +39,7 @@ final class OwnerRecallAuthorization {
   Future<Result<Map<String, Object?>>> settings({
     required String owner,
     required String aiId,
-    ({int expectedRevision, bool enabled, RecallPreset preset})? write,
+    ({int expectedRevision, bool enabled, RecallPreset? preset})? write,
   }) => _database.transaction((tx) async {
     final profile = await _resolveProfile(tx, owner, aiId);
     if (profile == null) {
@@ -60,6 +60,10 @@ final class OwnerRecallAuthorization {
       return err(FailureCode.conflict, 'Recall authorization revision changed');
     }
     final next = revision + 1;
+    final nextPreset =
+        write.preset ??
+        RecallPreset.parse(row?['preset'] as String?) ??
+        RecallPreset.safe;
     final now = _clock.now().toUtc().toIso8601String();
     try {
       await tx.execute(
@@ -67,7 +71,7 @@ final class OwnerRecallAuthorization {
 INSERT INTO owner_recall_authorization(owner_id,ai_profile_id,enabled,revision,updated_at,preset)
 VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
 enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_at,preset=excluded.preset''',
-        [owner, profile, write.enabled ? 1 : 0, next, now, write.preset.name],
+        [owner, profile, write.enabled ? 1 : 0, next, now, nextPreset.name],
       );
     } catch (_) {
       // A database that has not run migration 638 has no preset column. The
@@ -87,7 +91,7 @@ enabled=excluded.enabled,revision=excluded.revision,updated_at=excluded.updated_
         'ai_profile',
         profile,
         '{"enabled":${write.enabled ? 'true' : 'false'},'
-            '"preset":"${write.preset.name}","revision":$next}',
+            '"preset":"${nextPreset.name}","revision":$next}',
       ],
     );
     return Ok(_render(next, await _row(tx, owner, profile)));

@@ -26,6 +26,9 @@ jobs:
       JINGYU_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.JINGYU_RELEASE_KEYSTORE_PASSWORD }}
       JINGYU_RELEASE_KEY_ALIAS: ${{ secrets.JINGYU_RELEASE_KEY_ALIAS }}
       JINGYU_RELEASE_KEY_PASSWORD: ${{ secrets.JINGYU_RELEASE_KEY_PASSWORD }}
+      # Single source of truth for release targets: used by all three builds
+      # and by the final ABI coverage/resource gate below.
+      RELEASE_TARGET_PLATFORMS: android-arm,android-arm64,android-x64
     steps:
       # Pin note: every `uses:` below is a full 40-character commit SHA. The
       # checkout, Flutter, and upload-artifact pins are the audited pins already
@@ -103,7 +106,7 @@ jobs:
         working-directory: apps/client_flutter
         env:
           JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
-        run: flutter build appbundle --release
+        run: flutter build appbundle --release --target-platform "$RELEASE_TARGET_PLATFORMS"
 
       - name: Verify AAB signer against protected keystore
         working-directory: apps/client_flutter/android
@@ -134,7 +137,7 @@ jobs:
         working-directory: apps/client_flutter
         env:
           JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform "$RELEASE_TARGET_PLATFORMS"
 
       - name: Verify universal APK with existing Gradle gate
         working-directory: apps/client_flutter/android
@@ -146,7 +149,7 @@ jobs:
         working-directory: apps/client_flutter
         env:
           JINGYU_RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/jingyu-release.jks
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi --target-platform "$RELEASE_TARGET_PLATFORMS"
 
       - name: Verify every ABI APK and record provenance
         env:
@@ -169,17 +172,15 @@ jobs:
           EXPECTED="$(sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' \
             "$RUNNER_TEMP/keystore-public.txt" | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
           test "${#EXPECTED}" -eq 64
-          FOUND=0
           : > "$RUNNER_TEMP/APK-PROVENANCE.txt"
           UNIVERSAL_SHA="$(sha256sum "$OUT_DIR/app-release.apk" | cut -d' ' -f1)"
           printf 'verifyReleaseApkProvenance  %s  app-release.apk\n' \
             "$UNIVERSAL_SHA" >> "$RUNNER_TEMP/APK-PROVENANCE.txt"
+          # Sign every split APK produced by the target-platform build. The
+          # final gate requires exactly the expected ABI set from
+          # RELEASE_TARGET_PLATFORMS, so a partial set cannot be uploaded.
           for APK in "$OUT_DIR"/app-*-release.apk; do
             test -f "$APK" || continue
-            case "$APK" in
-              *arm64-v8a*|*armeabi-v7a*|*x86_64*) ;;
-              *) continue ;;
-            esac
             REPORT="$RUNNER_TEMP/$(basename "$APK").signer.txt"
             "$APKSIGNER" verify --print-certs "$APK" > "$REPORT"
             if grep -q 'CN=Android Debug' "$REPORT"; then
@@ -191,17 +192,17 @@ jobs:
             test "$ACTUAL" = "$EXPECTED"
             printf '%s  %s  %s\n' "$ACTUAL" "$(sha256sum "$APK" | cut -d' ' -f1)" \
               "$(basename "$APK")" >> "$RUNNER_TEMP/APK-PROVENANCE.txt"
-            FOUND=$((FOUND + 1))
           done
-          test "$FOUND" -ge 1
           cp "$RUNNER_TEMP/APK-PROVENANCE.txt" "$OUT_DIR/APK-PROVENANCE.txt"
           printf 'commit=%s\n' "${{ github.sha }}" >> "$OUT_DIR/APK-PROVENANCE.txt"
 
       # Runbook W-10: no model bytes / official Cubism Core may ship, and the
-      # third-party licence texts that are packaged must be present. Keep the
-      # machine-readable report with the approved artifacts and cover it with
-      # the same checksum manifest as the APKs and provenance.
-      - name: Check APK model and licence boundary
+      # third-party licence texts that are packaged must be present. The report
+      # covers each APK and the AAB's base module. The final gate derives the
+      # expected ABI files from RELEASE_TARGET_PLATFORMS, requires each one in
+      # the report, and covers artifacts plus independent signing provenance
+      # with SHA256SUMS.
+      - name: Check release ABI coverage, model and licence boundary
         env:
           OUT_DIR: apps/client_flutter/build/app/outputs/flutter-apk
         run: |
@@ -209,7 +210,13 @@ jobs:
           python3 tool/check_release_apk_licenses.py \
             "$OUT_DIR" \
             --report "$OUT_DIR/apk-licenses.json"
-          (cd "$OUT_DIR" && sha256sum app-release.apk app-release.aab app-*-release.apk APK-PROVENANCE.txt AAB-PROVENANCE.txt apk-licenses.json > SHA256SUMS)
+          python3 tool/verify_android_release_artifacts.py \
+            "$OUT_DIR" \
+            --target-platforms "$RELEASE_TARGET_PLATFORMS" \
+            --license-report "$OUT_DIR/apk-licenses.json" \
+            --include APK-PROVENANCE.txt \
+            --include AAB-PROVENANCE.txt \
+            --checksums "$OUT_DIR/SHA256SUMS"
 
       # Pin note: the same upload-artifact pin used by ci.yml.
       - name: Upload Android artifacts only

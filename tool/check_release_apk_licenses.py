@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Release APK licence/model boundary check (Runbook W-10).
+"""Release APK/AAB licence/model boundary check (Runbook W-10).
 
-Fails when a release APK contains a Live2D model file or the official Cubism
-Core, or when the third-party licence texts that must ship with the app are
-missing. PurismCore (the compatible runtime) is allowed and expected to carry
-its own LICENSE; project LICENSE travels with the source archive, not the APK.
+Fails when a release APK or AAB contains a Live2D model file or the official
+Cubism Core, or when the third-party licence texts that must ship with the app
+are missing. APK entries are checked at the archive root; AAB entries are
+checked under the `base/` module using the same resource rules. PurismCore (the
+compatible runtime) is allowed and expected to carry its own LICENSE; project
+LICENSE travels with the source archive, not the APK.
 
 Usage:
-  python tool/check_release_apk_licenses.py <apk-or-directory> [...] \
+  python tool/check_release_apk_licenses.py <apk-aab-or-directory> [...] \
       [--report reports/apk-licenses.json]
 
 Exit codes: 0 ok, 1 violation, 2 usage/IO error.
@@ -45,19 +47,31 @@ REPORT_ENTRIES = (
 FLUTTER_ASSET_PREFIX = "assets/flutter_assets/"
 
 
-def apk_paths(args: list[str]) -> list[str]:
-    paths: list[str] = []
+ARTIFACT_SUFFIXES = (".apk", ".aab")
+
+
+def artifact_paths(args: list[str]) -> list[str]:
+    paths: set[str] = set()
     for arg in args:
         if os.path.isdir(arg):
-            paths.extend(sorted(glob.glob(os.path.join(arg, "*.apk"))))
+            for suffix in ARTIFACT_SUFFIXES:
+                paths.update(glob.glob(os.path.join(arg, f"*{suffix}")))
         else:
-            paths.append(arg)
-    return paths
+            paths.add(arg)
+    return sorted(paths)
 
 
-def check_apk(path: str) -> dict:
+def apk_paths(args: list[str]) -> list[str]:
+    """Backward-compatible alias; directories now include AAB files."""
+    return artifact_paths(args)
+
+
+def check_artifact(path: str) -> dict:
+    kind = "aab" if path.lower().endswith(".aab") else "apk"
+    module_prefix = "base/" if kind == "aab" else ""
     result = {
-        "apk": os.path.basename(path),
+        "file": os.path.basename(path),
+        "kind": kind,
         "ok": True,
         "forbidden": [],
         "missingRequired": [],
@@ -65,11 +79,11 @@ def check_apk(path: str) -> dict:
         "entryCount": 0,
     }
     try:
-        with zipfile.ZipFile(path) as apk:
-            names = apk.namelist()
+        with zipfile.ZipFile(path) as artifact:
+            names = artifact.namelist()
     except (OSError, zipfile.BadZipFile) as error:
         result["ok"] = False
-        result["error"] = f"cannot read APK: {error.__class__.__name__}"
+        result["error"] = f"cannot read {kind.upper()}: {error.__class__.__name__}"
         return result
     result["entryCount"] = len(names)
     lowered = {name.lower() for name in names}
@@ -78,35 +92,43 @@ def check_apk(path: str) -> dict:
         if any(part in low for part in FORBIDDEN_NAME_PARTS):
             result["forbidden"].append(name)
     for required in REQUIRED_ENTRIES:
-        accepted = {required.lower()}
+        accepted = {module_prefix + required.lower()}
         if required in FLUTTER_ASSET_ENTRIES:
-            accepted.add(FLUTTER_ASSET_PREFIX + required.lower())
+            accepted.add(module_prefix + FLUTTER_ASSET_PREFIX + required.lower())
         if lowered.isdisjoint(accepted):
             result["missingRequired"].append(required)
     for entry in REPORT_ENTRIES:
-        if entry.lower() in lowered:
+        if module_prefix + entry.lower() in lowered:
             result["licensesFound"].append(entry)
     result["ok"] = not result["forbidden"] and not result["missingRequired"]
     return result
 
 
+def check_apk(path: str) -> dict:
+    """Check an APK or AAB; the name is retained for existing callers."""
+    return check_artifact(path)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="+", help="APK files or directories")
+    parser.add_argument("paths", nargs="+", help="APK/AAB files or directories")
     parser.add_argument("--report", help="write a JSON report to this path")
     args = parser.parse_args(argv)
 
-    paths = apk_paths(args.paths)
+    paths = artifact_paths(args.paths)
     if not paths:
-        print("check_release_apk_licenses: no APK found", file=sys.stderr)
+        print(
+            "check_release_apk_licenses: no release APK or AAB found",
+            file=sys.stderr,
+        )
         return 2
-    results = [check_apk(path) for path in paths]
+    results = [check_artifact(path) for path in paths]
     failed = [item for item in results if not item["ok"]]
     summary = {
         "status": "ok" if not failed else "fail",
         "checked": len(results),
         "failed": len(failed),
-        "apks": results,
+        "artifacts": results,
     }
     if args.report:
         report_dir = os.path.dirname(os.path.abspath(args.report))
@@ -118,7 +140,7 @@ def main(argv: list[str]) -> int:
         for item in failed:
             print(
                 "check_release_apk_licenses: FAIL "
-                f"{item['apk']} forbidden={item['forbidden']} "
+                f"{item['file']} forbidden={item['forbidden']} "
                 f"missing={item['missingRequired']}",
                 file=sys.stderr,
             )
