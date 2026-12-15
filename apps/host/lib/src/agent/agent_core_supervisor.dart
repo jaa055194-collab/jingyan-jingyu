@@ -403,7 +403,7 @@ final class AgentCoreSupervisor {
       final path = context.toolCall.arguments['path'];
       if (tool == 'write' && saveFileExposed && path is String) {
         final deliverable = RegExp(
-          r'\.(docx?|rtf|pdf|xlsx?|pptx?)$',
+          r'\.(docx?|rtf)$',
           caseSensitive: false,
         ).hasMatch(path);
         if (deliverable) {

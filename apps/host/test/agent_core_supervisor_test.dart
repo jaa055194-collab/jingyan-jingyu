@@ -154,6 +154,16 @@ void main() {
         AgentCapability.appWriteMoment: true,
         AgentCapability.appWriteOwnerFiles: true,
       },
+      budgets: AgentBudgets(
+        maxSteps: policy.budgets.maxSteps,
+        maxToolCalls: policy.budgets.maxToolCalls,
+        maxTokens: policy.budgets.maxTokens,
+        maxCostMicros: policy.budgets.maxCostMicros,
+        maxDurationSeconds: policy.budgets.maxDurationSeconds,
+        dailyTokens: policy.budgets.dailyTokens,
+        dailyCostMicros: policy.budgets.dailyCostMicros,
+        toolCountCap: 8,
+      ),
     );
     AgentTool tool(String name) => AgentTool(
       name: name,
