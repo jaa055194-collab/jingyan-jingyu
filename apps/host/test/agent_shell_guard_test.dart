@@ -56,6 +56,12 @@ void main() {
     expect(reason, isNot(contains('>')));
   });
 
+  test('the blocked reason points to save_file and forbids retry loops', () {
+    expect(agentShellBlockedReason, contains('save_file'));
+    expect(agentShellBlockedReason, contains('do not retry equivalent'));
+    expect(agentShellBlockedReason, isNot(contains('Retry with one plain')));
+  });
+
   test('the cube allowlist and shell capability defaults are unchanged', () {
     final defaults = AgentPolicy.defaults();
     expect(defaults.capabilities[AgentCapability.shell], isTrue);

@@ -129,6 +129,66 @@ void main() {
     expect(name, isNot('report.txt'));
   });
 
+  test('RTF saves and reads back with escaped Unicode', () async {
+    final large = AgentOwnerFileService(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      attachments: agentOwnerFileAttachmentPort(attachments),
+      policy: const AgentOwnerFilePolicy(
+        maxOwnerBytes: 4096,
+        maxOwnerFiles: 4,
+        maxWritesPerRun: 4,
+      ),
+    );
+    const text = r'{\rtf1\ansi\u20013?\u25991?}';
+    final saved = await large.save(
+      ownerId: 'owner',
+      runId: 'run-rtf',
+      idempotencyKey: 'rtf',
+      name: 'self-introduction.rtf',
+      mime: 'application/rtf',
+      content: utf8.encode(text),
+    );
+    expect(saved.isOk, isTrue, reason: '${saved.failureOrNull}');
+    final read = await large.read(
+      ownerId: 'owner',
+      attachmentId: saved.value.attachmentId,
+    );
+    expect(read.isOk, isTrue, reason: '${read.failureOrNull}');
+    expect(utf8.decode(read.value.bytes), text);
+  });
+
+  test('RTF requires a .rtf name and an ASCII RTF envelope', () async {
+    final large = AgentOwnerFileService(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      attachments: agentOwnerFileAttachmentPort(attachments),
+      policy: const AgentOwnerFilePolicy(
+        maxOwnerBytes: 4096,
+        maxOwnerFiles: 4,
+        maxWritesPerRun: 4,
+      ),
+    );
+    for (final (name, text) in [
+      ('self-introduction.docx', r'{\rtf1}'),
+      ('self-introduction.rtf', 'plain text'),
+      ('self-introduction.rtf', '{\rtf1 中文}'),
+    ]) {
+      final result = await large.save(
+        ownerId: 'owner',
+        runId: 'run-rtf-invalid',
+        idempotencyKey: 'invalid-$name-$text',
+        name: name,
+        mime: 'application/rtf',
+        content: utf8.encode(text),
+      );
+      expect(result.isErr, isTrue, reason: '$name $text');
+      expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+    }
+  });
+
   test(
     'invalid names, unsupported mime and oversized text write nothing',
     () async {
@@ -357,18 +417,20 @@ void main() {
     expect(again.failureOrNull?.code, FailureCode.rateLimited);
   });
 
-  test('new internal capability stays out of all shipped wire projections', () {
+  test('owner-file saving is default-on but stays out of v1 projections', () {
     final policy = AgentPolicy.defaults();
     expect(
       policy.capabilityEnabled(AgentCapability.appWriteOwnerFiles),
-      isFalse,
+      isTrue,
     );
     expect((policy.toWireJson()['capabilities']! as Map), hasLength(12));
     expect(
       (policy.toExtendedWireJson()['capabilities']! as Map),
       hasLength(21),
     );
-    expect((policy.toWriteWireJson()['capabilities']! as Map), hasLength(24));
+    final write = policy.toWriteWireJson()['capabilities']! as Map;
+    expect(write, hasLength(24));
+    expect(write['appWriteOwnerFiles'], isNull);
   });
 }
 

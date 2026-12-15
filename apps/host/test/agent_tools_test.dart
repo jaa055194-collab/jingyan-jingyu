@@ -309,7 +309,18 @@ void main() {
         'appWrite',
         'externalMcp',
       });
-      expect(AgentPolicy.parse(wire).toJson(), full);
+      // The v1 wire projection omits optional write capabilities, so parsing
+      // it cannot recover the new appWriteOwnerFiles default.
+      expect(
+        AgentPolicy.parse(wire).toJson(),
+        {
+          ...full,
+          'capabilities': {
+            ...(full['capabilities']! as Map<String, Object?>),
+            'appWriteOwnerFiles': false,
+          },
+        },
+      );
     });
 
     test('new owner reads persist privately without expanding v1', () async {
