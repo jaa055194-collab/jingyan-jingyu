@@ -21,7 +21,9 @@ import 'blind_index.dart';
 import 'favorites.dart';
 import 'flash_photos.dart';
 import '../storage/message_seq_deletions.dart';
+import 'message_dispatch.dart';
 import 'message_store.dart';
+import 'sqlite_message_store.dart';
 import 'pins.dart';
 import 'reactions.dart';
 import 'scheduled.dart';
@@ -128,6 +130,12 @@ class MessagesModule extends HostModule {
     final dispatch = _dispatch;
     if (dispatch != null) {
       services.provide<AcceptedMessageDispatcher>(dispatch, owner: name);
+      // R3 M1: appends and edit/recall through the SQLite store register their
+      // per-destination dispatch jobs inside the same transaction.
+      final store = _store;
+      if (store is SqliteMessageStore) {
+        store.followUps = dispatch;
+      }
     }
     _scheduled?.onDelivered = _publishScheduledDelivered;
   }
@@ -1221,17 +1229,12 @@ class MessagesModule extends HostModule {
       }
     }
 
-    // ACK 前置意图：先把“待派发”记录落库，append 提交后再提升为 ready。这样
-    // 即使进程在 append 与 observer 之间崩溃，重启恢复也能补派发（见
-    // AcceptedMessageDispatcher），而普通发送不必等待 observer 生成完回复。
+    // R3 M1：分发意图与消息在同一事务内提交（SQLite 存储经 followUps 钩子在
+    // append 事务内登记目的地），因此不再需要“先写 pending 意图、提交后再
+    // 提升”的两步握手。旧的 accepted_message_jobs pending 恢复保留给升级前
+    // 遗留行。HTTP ACK 仍不等待观察者；自定义追加接缝不在 SQLite 事务内时，
+    // 提交后按同一目的地键幂等补登记（已登记则无操作）。
     final dispatch = _dispatch;
-    if (dispatch != null) {
-      await dispatch.prepare(
-        conversationId: conversationId,
-        senderId: principal.accountId,
-        clientMsgId: clientMsgId,
-      );
-    }
 
     final result = await (_appendIncoming ?? _store.append)(
       conversationId: conversationId,
@@ -1287,23 +1290,22 @@ class MessagesModule extends HostModule {
       }
     }
     // 延迟 P0：盲索引和 accepted-message fanout（AI 回复、S1、记忆、便签）
-    // 改由宿主内持久队列在 HTTP ACK 之后执行；消息已经提交，派发失败不回滚、
-    // 也不延长发送响应。未装配队列的自定义模块列表保留原有同步语义。
-    if (dispatch != null) {
-      if (result.isOk) {
-        if (!result.value.duplicate) {
-          _publishAccepted(result.value.message);
-          await dispatch.commit(result.value.message);
+    // 由宿主内持久队列在 HTTP ACK 之后执行；消息已经提交，派发失败不回滚、
+    // 也不延长发送响应。实时事件仍按普通发送既有语义在 ACK 前同步尽力推送，
+    // 丢事件由差集同步补拉。未装配队列的自定义模块列表保留原有同步语义。
+    if (result.isOk) {
+      if (!result.value.duplicate) {
+        _publishAccepted(result.value.message);
+        if (dispatch != null) {
+          await dispatch.enqueueAfterCommit(
+            result.value.message,
+            origin: MessageOrigin.human,
+          );
         }
-      } else {
-        await dispatch.cancel(
-          conversationId: conversationId,
-          senderId: principal.accountId,
-          clientMsgId: clientMsgId,
-        );
       }
-    } else if (result.isOk) {
-      await _dispatchAcceptedInline(result.value, kind: kind);
+      if (dispatch == null) {
+        await _dispatchAcceptedInline(result.value, kind: kind);
+      }
     }
     return HostResponse.fromResult(
       result,
@@ -1337,6 +1339,36 @@ class MessagesModule extends HostModule {
         // Input is already committed. Optional observers cannot undo it.
       }
     }
+  }
+
+  /// Post-edit/recall side effects. With the durable dispatcher composed, the
+  /// SQLite store has already registered the revision's index and revision-event
+  /// jobs inside the mutation transaction; the after-commit call is a no-op for
+  /// that store and a idempotent fallback for custom stores. Without a
+  /// dispatcher the legacy synchronous publish/index is kept.
+  Future<void> _afterRevision(
+    StoredMessage message, {
+    required String operation,
+  }) async {
+    final dispatch = _dispatch;
+    if (dispatch != null) {
+      await dispatch.enqueueRevisionAfterCommit(message, operation: operation);
+      return;
+    }
+    _publishRevision(message);
+    final blind = _blind;
+    if (blind == null) return;
+    try {
+      if (operation == MessageOperation.recall) {
+        await blind.removeMessage(message.messageId);
+      } else {
+        await blind.indexMessage(
+          messageId: message.messageId,
+          conversationId: message.conversationId,
+          body: message.body,
+        );
+      }
+    } catch (_) {}
   }
 
   static const _generatedProvenanceFields = {
@@ -1374,13 +1406,6 @@ class MessagesModule extends HostModule {
       'generatedLabel': '生成',
     };
     final dispatch = _dispatch;
-    if (dispatch != null) {
-      await dispatch.prepare(
-        conversationId: conversationId,
-        senderId: senderId,
-        clientMsgId: clientMsgId,
-      );
-    }
     final result = await (_appendIncoming ?? _store.append)(
       conversationId: conversationId,
       senderId: senderId,
@@ -1388,26 +1413,17 @@ class MessagesModule extends HostModule {
       kind: MessageKind.image,
       body: body,
     );
-    if (result.isErr) {
+    if (result.isErr) return Err(result.failureOrNull!);
+    if (!result.value.duplicate) {
+      _publishAccepted(result.value.message);
       if (dispatch != null) {
-        await dispatch.cancel(
-          conversationId: conversationId,
-          senderId: senderId,
-          clientMsgId: clientMsgId,
-        );
+        // Trusted generated-image delivery keeps the existing full observer
+        // fanout and index lane; only the fixpoint of registration changes.
+        await dispatch.enqueueAfterCommit(result.value.message);
       }
-      return Err(result.failureOrNull!);
     }
-    if (dispatch != null) {
-      if (!result.value.duplicate) {
-        _publishAccepted(result.value.message);
-        await dispatch.commit(result.value.message);
-      }
-    } else {
-      await _dispatchAcceptedInline(
-        result.value,
-        kind: MessageKind.image,
-      );
+    if (dispatch == null) {
+      await _dispatchAcceptedInline(result.value, kind: MessageKind.image);
     }
     return Ok({
       'duplicate': result.value.duplicate,
@@ -1487,17 +1503,7 @@ class MessagesModule extends HostModule {
     );
     if (result.isErr) return HostResponse.failure(result.failureOrNull!);
     final edited = result.value;
-    _publishRevision(edited.message);
-    final blind = _blind;
-    if (blind != null) {
-      try {
-        await blind.indexMessage(
-          messageId: edited.message.messageId,
-          conversationId: conversationId,
-          body: edited.message.body,
-        );
-      } catch (_) {}
-    }
+    await _afterRevision(edited.message, operation: MessageOperation.edit);
     final audit = _services.maybeGet<AuditLog>();
     if (audit != null) {
       try {
@@ -1570,13 +1576,7 @@ class MessagesModule extends HostModule {
       senderId: principal.accountId,
     );
     if (result.isErr) return HostResponse.failure(result.failureOrNull!);
-    _publishRevision(result.value.message);
-    final blind = _blind;
-    if (blind != null) {
-      try {
-        await blind.removeMessage(messageId);
-      } catch (_) {}
-    }
+    await _afterRevision(result.value.message, operation: MessageOperation.recall);
     final audit = _services.maybeGet<AuditLog>();
     if (audit != null) {
       // The tombstone commit already happened inside the store transaction.

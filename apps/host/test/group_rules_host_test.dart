@@ -94,14 +94,18 @@ void main() {
   Future<void> waitForDispatchAttempt(String clientMsgId, int attempts) async {
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     while (DateTime.now().isBefore(deadline)) {
+      // R3 M1: per-destination rows joined to the canonical message.
       final rows = await db.query(
-        'SELECT attempts, lease_until FROM accepted_message_jobs '
-        'WHERE client_msg_id=?',
+        'SELECT j.attempts AS attempts, j.lease_until AS lease_until '
+        'FROM message_dispatch_jobs j JOIN messages m '
+        'ON m.message_id = j.message_id WHERE m.client_msg_id = ?',
         [clientMsgId],
       );
-      if (rows.isNotEmpty &&
-          (rows.single['attempts'] as int) >= attempts &&
-          rows.single['lease_until'] == null) {
+      if (rows.any(
+        (row) =>
+            (row['attempts'] as int) >= attempts &&
+            row['lease_until'] == null,
+      )) {
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 50));

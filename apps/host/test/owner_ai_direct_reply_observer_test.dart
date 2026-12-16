@@ -991,6 +991,7 @@ class _ErrAppend extends SqliteMessageStore {
     required clientMsgId,
     required kind,
     required body,
+    String? origin,
   }) async {
     await tx.execute(
       'UPDATE message_heads SET seq=999 WHERE conversation_id=?',

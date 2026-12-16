@@ -228,12 +228,18 @@ void main() {
 
     harness.observer.gate!.complete();
     await _waitUntil(() => harness.observer.seen.length == 1);
+    // R3 M1: new sends register per-destination rows; the legacy intent table
+    // only carries rows written by older processes.
     final jobs = await harness.database.query(
-      'SELECT state, failure_code FROM accepted_message_jobs',
+      'SELECT state, failure_code FROM message_dispatch_jobs',
     );
     expect(jobs, hasLength(1));
     expect(jobs.single['state'], 'done');
     expect(jobs.single['failure_code'], isNull);
+    expect(
+      await harness.database.query('SELECT 1 FROM accepted_message_jobs'),
+      isEmpty,
+    );
   });
 
   test('duplicate idempotent send never enqueues a second dispatch', () async {
@@ -247,7 +253,7 @@ void main() {
     expect((second.json as Map)['duplicate'], isTrue);
     await _waitUntil(() => harness.observer.seen.length == 1);
     final jobs = await harness.database.query(
-      'SELECT state, attempts FROM accepted_message_jobs',
+      'SELECT state, attempts FROM message_dispatch_jobs',
     );
     expect(jobs, hasLength(1));
     expect(jobs.single['attempts'], 1);
@@ -352,7 +358,7 @@ void main() {
     expect(harness.observer.seen, isEmpty);
   });
 
-  test('a rejected append from the send seam also cancels its intent', () async {
+  test('a rejected append from the send seam registers no dispatch', () async {
     final database = await SqliteDatabase.open(
       ':memory:',
       migrations: [...allMigrations, ...messagesMigrations],
@@ -423,6 +429,12 @@ void main() {
       ),
       isEmpty,
     );
+    expect(
+      await database.query(
+        'SELECT * FROM message_dispatch_jobs',
+      ),
+      isEmpty,
+    );
     expect(observer.seen, isEmpty);
   });
 
@@ -438,7 +450,7 @@ void main() {
     harness.clock.advance(const Duration(seconds: 1));
     await _waitUntil(() => harness.observer.seen.length == 1);
     final job = (await harness.database.query(
-      'SELECT state, attempts FROM accepted_message_jobs',
+      'SELECT state, attempts FROM message_dispatch_jobs',
     )).single;
     expect(job['state'], 'done');
     expect(job['attempts'], greaterThanOrEqualTo(2));

@@ -4,10 +4,12 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../message_event_publisher.dart';
 import '../storage/database.dart';
+import '../storage/message_append_port.dart';
 import 'accepted_message_observer.dart';
 import 'blind_index.dart';
-import 'message_store.dart';
+import 'message_dispatch.dart';
 import 'sqlite_message_store.dart';
 
 /// Durable post-commit dispatch queue for accepted messages.
@@ -15,22 +17,40 @@ import 'sqlite_message_store.dart';
 /// The HTTP send path used to await the whole accepted-message fanout (merge
 /// window, prediction, pacing, model call, final append) before answering the
 /// client. This queue decouples the client ACK from that work while keeping it
-/// crash-safe: an intent row is persisted before the message append, the row is
-/// promoted to `ready` after the append commits, and a small worker pool runs
-/// the optional [AcceptedMessageObserver] fanout plus the search blind index.
+/// crash-safe.
+///
+/// R3 M1 splits the queue in two cooperating lanes:
+///
+/// * **Per-destination jobs** (`message_dispatch_jobs`, keyed by message id +
+///   operation + revision + destination). The message store registers them in
+///   the *same transaction* that commits the message through
+///   [enqueueInTransaction] / [enqueueRevisionInTransaction]; a crash before
+///   commit leaves neither the message nor any job, and a crash after commit
+///   leaves replayable `ready` rows. Each destination (search index, real-time
+///   event, one named observer) keeps its own attempts, lease, backoff and
+///   terminal failure code, so one failing observer never re-runs or blocks the
+///   others.
+/// * **Legacy accepted intents** (`accepted_message_jobs`, `pending → ready →
+///   done`). Rows written by older processes before this change are still
+///   recovered and dispatched exactly as before; new sends no longer use the
+///   prepare/commit handshake.
 ///
 /// Guarantees and limits:
 /// * At-least-once dispatch across process restarts. Observer implementations
 ///   own their idempotency (the owner-DM reply observer already claims on
-///   `(source_message_id, ai_profile_id)`); a crash mid-fanout can replay a
-///   child, so new children must be idempotent.
+///   `(source_message_id, ai_profile_id)`); a crash mid-dispatch can replay a
+///   destination, so new observers must be idempotent per message/operation.
+/// * Dequeue revalidates the message revision: an append job whose message was
+///   edited or recalled since commit, or a revision job superseded by a newer
+///   revision, completes with `stale_revision` without side effects.
 /// * A failed dispatch never undoes the accepted message and never fails the
 ///   HTTP send.
 /// * Jobs are scoped by the canonical `(conversation_id, sender_id,
-///   client_msg_id)` idempotency key, so duplicate HTTP sends do not enqueue a
-///   second job.
+///   client_msg_id)` idempotency key and by the destination key, so duplicate
+///   HTTP sends do not enqueue a second job.
 /// * Only one host process owns the database; startup clears stale leases.
-final class AcceptedMessageDispatcher {
+final class AcceptedMessageDispatcher
+    implements MessageFollowUps<Tx>, MessageRevisionFollowUps<Tx> {
   AcceptedMessageDispatcher({
     required Database database,
     required Clock clock,
@@ -72,23 +92,27 @@ final class AcceptedMessageDispatcher {
 
   bool get isStarted => _started;
 
-  /// Registers the service graph used to resolve the observer and to persist
-  /// jobs. Call once from the owning module's `start()`.
+  /// Registers the service graph used to resolve observers and publishers and
+  /// to persist jobs. Call once from the owning module's `start()`.
   Future<void> start(HostServices services) async {
     if (_started) return;
     _services = services;
     _started = true;
     _stopping = false;
-    // The previous process is gone; any lease is stale. The canonical message
-    // row decides whether a `pending` intent is promoted or cancelled.
+    // The previous process is gone; any lease is stale. Ready rows are simply
+    // claimed again; legacy `pending` intents are resolved by looking up the
+    // canonical message row. Missing tables mean the migration has not run
+    // yet; the queue then processes nothing and never fails host startup.
     try {
       await _database.execute(
         'UPDATE accepted_message_jobs SET lease_until = NULL',
       );
-    } catch (_) {
-      // A missing table means the migration has not run yet; the queue simply
-      // processes nothing. Never fail host startup for an optional queue.
-    }
+    } catch (_) {}
+    try {
+      await _database.execute(
+        'UPDATE message_dispatch_jobs SET lease_until = NULL',
+      );
+    } catch (_) {}
     for (var i = 0; i < maxConcurrent; i++) {
       _workers.add(_workerLoop());
     }
@@ -108,11 +132,206 @@ final class AcceptedMessageDispatcher {
     try {
       await Future.wait(_workers).timeout(const Duration(seconds: 5));
     } catch (_) {
-      // A slow model call keeps its lease and is replayed after a restart.
+      // A slow observer keeps its lease and is replayed after a restart.
     }
     _workers.clear();
     _services = null;
   }
+
+  // ---------------------------------------------------------------------------
+  // Transactional registration (R3 M1)
+  // ---------------------------------------------------------------------------
+
+  /// Registers per-destination follow-up jobs for the message committed by the
+  /// caller's transaction. [message] is the canonical message id and [revision]
+  /// the revision this enqueue belongs to (0 for a fresh append). Returns
+  /// [EnqueueReceipt.indexAck] / [EnqueueReceipt.eventAck] for the lanes that
+  /// were registered (registration only, never execution).
+  ///
+  /// Must be called inside the transaction that wrote the message; the job
+  /// rows become visible together with the message. A missing message row (or
+  /// an unknown origin) registers nothing and returns a false receipt.
+  @override
+  Future<EnqueueReceipt> enqueueInTransaction(
+    Tx tx,
+    String message,
+    String origin,
+    int revision,
+  ) async {
+    if (revision < 0) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+    final rows = await tx.query(
+      'SELECT conversation_id FROM messages WHERE message_id = ? LIMIT 1',
+      [message],
+    );
+    if (rows.isEmpty) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+    return _insertDispatchRows(
+      tx,
+      messageId: message,
+      conversationId: rows.single['conversation_id']! as String,
+      origin: origin,
+      operation: MessageOperation.append,
+      revision: revision,
+      now: _clock.now().toUtc(),
+    );
+  }
+
+  /// Registers edit/recall/delete follow-ups in the caller's transaction. The
+  /// key carries [StoredMessage.revision] so append, edit and recall of the
+  /// same body produce separate rows.
+  @override
+  Future<EnqueueReceipt> enqueueRevisionInTransaction(
+    Tx tx,
+    StoredMessage message, {
+    required String operation,
+  }) => _insertDispatchRows(
+    tx,
+    messageId: message.messageId,
+    conversationId: message.conversationId,
+    origin: MessageOrigin.revision,
+    operation: operation,
+    revision: message.revision,
+    now: _clock.now().toUtc(),
+  );
+
+  /// Post-commit fallback for append seams that do not run on the SQLite
+  /// message store (custom `appendIncoming` callbacks and in-memory stores).
+  /// Idempotent with a transactional registration: the destination key makes
+  /// the second insert a no-op. Never throws and never fails the send.
+  Future<EnqueueReceipt> enqueueAfterCommit(
+    StoredMessage message, {
+    String origin = MessageOrigin.human,
+  }) async {
+    try {
+      return await _database.transaction(
+        (tx) => _insertDispatchRows(
+          tx,
+          messageId: message.messageId,
+          conversationId: message.conversationId,
+          origin: origin,
+          operation: MessageOperation.append,
+          revision: 0,
+          now: _clock.now().toUtc(),
+        ),
+      );
+    } catch (_) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+  }
+
+  /// Post-commit fallback for revision paths not running on the SQLite store.
+  /// Idempotent with [enqueueRevisionInTransaction].
+  Future<EnqueueReceipt> enqueueRevisionAfterCommit(
+    StoredMessage message, {
+    required String operation,
+  }) async {
+    try {
+      return await _database.transaction(
+        (tx) => _insertDispatchRows(
+          tx,
+          messageId: message.messageId,
+          conversationId: message.conversationId,
+          origin: MessageOrigin.revision,
+          operation: operation,
+          revision: message.revision,
+          now: _clock.now().toUtc(),
+        ),
+      );
+    } catch (_) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+  }
+
+  /// Whether [messageId] has any per-destination rows (in any state). Used by
+  /// callers whose older inline post-commit path must yield to the queue.
+  Future<bool> hasDispatchJobs(String messageId) async {
+    try {
+      final rows = await _database.query(
+        'SELECT 1 FROM message_dispatch_jobs WHERE message_id = ? LIMIT 1',
+        [messageId],
+      );
+      return rows.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<EnqueueReceipt> _insertDispatchRows(
+    Tx tx, {
+    required String messageId,
+    required String conversationId,
+    required String origin,
+    required String operation,
+    required int revision,
+    required DateTime now,
+  }) async {
+    final validRevisionOperation = operation == MessageOperation.append
+        ? origin != MessageOrigin.revision
+        : MessageOperation.revisionOperations.contains(operation) &&
+              origin == MessageOrigin.revision;
+    if (!validRevisionOperation || !MessageOrigin.values.contains(origin)) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+    final plan = dispatchPlanFor(origin, operation);
+    final destinations = <String>[];
+    // The index lane is registered only when a blind index is composed, so the
+    // receipt never acknowledges an index that has nowhere to go.
+    if (plan.index && _blindIndex != null) {
+      destinations.add(DispatchDestination.index);
+    }
+    if (plan.event) destinations.add(DispatchDestination.event);
+    if (plan.observers) {
+      final registry = _services?.maybeGet<AcceptedMessageObservers>();
+      if (registry != null && registry.entries.isNotEmpty) {
+        destinations.addAll(
+          registry.entries.map(
+            (entry) => DispatchDestination.observerFor(entry.id),
+          ),
+        );
+      } else {
+        destinations.add(DispatchDestination.observer);
+      }
+    }
+    if (destinations.isEmpty) {
+      return const EnqueueReceipt(indexAck: false, eventAck: false);
+    }
+    final nowIso = now.toIso8601String();
+    final created = destinations.toSet();
+    for (final destination in destinations) {
+      await tx.execute(
+        '''
+INSERT INTO message_dispatch_jobs(
+  message_id,operation,revision,destination,origin,conversation_id,
+  state,attempts,next_attempt_at,created_at
+) VALUES(?,?,?,?,?,?,'ready',0,?,?)
+ON CONFLICT(message_id,operation,revision,destination) DO NOTHING
+''',
+        [
+          messageId,
+          operation,
+          revision,
+          destination,
+          origin,
+          conversationId,
+          nowIso,
+          nowIso,
+        ],
+      );
+    }
+    // A receipt acknowledges the lanes requested for this key. On a repeated
+    // registration the rows already exist, so the same lanes are acknowledged.
+    final indexAck = created.contains(DispatchDestination.index);
+    final eventAck = created.contains(DispatchDestination.event);
+    _signal();
+    return EnqueueReceipt(indexAck: indexAck, eventAck: eventAck);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legacy accepted-intent API (kept for old pending rows and older callers)
+  // ---------------------------------------------------------------------------
 
   /// Persists the intent before the message append. A failure here must not
   /// block the send: the send path treats the queue as optional.
@@ -203,7 +422,7 @@ ON CONFLICT(conversation_id,sender_id,client_msg_id) DO NOTHING
 
   String _nowIso() => _clock.now().toUtc().toIso8601String();
 
-  /// Completes when every promoted accepted-message job has been dispatched.
+  /// Completes when every ready job in both lanes has been dispatched.
   ///
   /// The HTTP send path deliberately returns before the fanout runs, so
   /// integration tests that assert the post-send state must wait for the queue
@@ -215,10 +434,13 @@ ON CONFLICT(conversation_id,sender_id,client_msg_id) DO NOTHING
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       try {
-        final rows = await _database.query(
+        final dispatch = await _database.query(
+          "SELECT 1 FROM message_dispatch_jobs WHERE state='ready' LIMIT 1",
+        );
+        final legacy = await _database.query(
           "SELECT 1 FROM accepted_message_jobs WHERE state='ready' LIMIT 1",
         );
-        if (rows.isEmpty) return;
+        if (dispatch.isEmpty && legacy.isEmpty) return;
       } catch (_) {
         // No queue table: nothing can be pending.
         return;
@@ -238,23 +460,273 @@ ON CONFLICT(conversation_id,sender_id,client_msg_id) DO NOTHING
 
   Future<void> _workerLoop() async {
     while (!_stopping) {
-      final job = await _claimOne();
-      if (job == null) {
-        final wake = _wake;
-        await Future.any<void>([
-          wake.future,
-          Future<void>.delayed(pollInterval),
-        ]);
+      final dispatch = await _claimDispatchOne();
+      if (dispatch != null) {
+        try {
+          await _runDispatch(dispatch);
+        } finally {
+          await _releaseDispatchIfLeased(dispatch);
+        }
         continue;
       }
-      try {
-        await _run(job);
-      } finally {
-        // Release the claimed row when `_run` could not finish it.
-        await _releaseIfLeased(job);
+      final legacy = await _claimOne();
+      if (legacy != null) {
+        try {
+          await _run(legacy);
+        } finally {
+          // Release the claimed row when `_run` could not finish it.
+          await _releaseIfLeased(legacy);
+        }
+        continue;
       }
+      final wake = _wake;
+      await Future.any<void>([
+        wake.future,
+        Future<void>.delayed(pollInterval),
+      ]);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Per-destination lane
+  // ---------------------------------------------------------------------------
+
+  Future<_DispatchJob?> _claimDispatchOne() async {
+    final now = _nowIso();
+    try {
+      return await _database.transaction((tx) async {
+        // Preserve registration order per (message, operation, revision): a
+        // destination is claimed only while no sibling destination of the same
+        // key is in flight. A destination waiting for its retry backoff holds
+        // no lease, so it never blocks the remaining destinations.
+        final rows = await tx.query(
+          '''
+SELECT j.message_id,j.operation,j.revision,j.destination,j.origin,
+       j.conversation_id,j.attempts
+FROM message_dispatch_jobs j
+WHERE j.state='ready' AND j.lease_until IS NULL AND j.next_attempt_at <= ?
+  AND NOT EXISTS (
+    SELECT 1 FROM message_dispatch_jobs busy
+    WHERE busy.message_id=j.message_id AND busy.operation=j.operation
+      AND busy.revision=j.revision AND busy.lease_until IS NOT NULL
+  )
+ORDER BY j.created_at, j.rowid
+LIMIT 1
+''',
+          [now],
+        );
+        if (rows.isEmpty) return null;
+        final row = rows.single;
+        final claimed = await tx.execute(
+          '''
+UPDATE message_dispatch_jobs
+SET lease_until=?, attempts=attempts+1
+WHERE message_id=? AND operation=? AND revision=? AND destination=?
+  AND state='ready' AND lease_until IS NULL
+''',
+          [
+            now,
+            row['message_id'],
+            row['operation'],
+            row['revision'],
+            row['destination'],
+          ],
+        );
+        if (claimed != 1) return null;
+        return _DispatchJob(
+          messageId: row['message_id']! as String,
+          operation: row['operation']! as String,
+          revision: row['revision']! as int,
+          destination: row['destination']! as String,
+          origin: row['origin']! as String,
+          conversationId: row['conversation_id']! as String,
+          attempts: (row['attempts'] as int) + 1,
+          lease: now,
+        );
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _runDispatch(_DispatchJob job) async {
+    Result<StoredMessage>? loaded;
+    try {
+      loaded = await _messages.read(
+        conversationId: job.conversationId,
+        messageId: job.messageId,
+      );
+    } catch (_) {
+      await _retryDispatch(job, 'storage');
+      return;
+    }
+    final message = loaded.isOk ? loaded.value : null;
+    if (message == null && job.operation != MessageOperation.delete) {
+      await _finishDispatch(job, failureCode: 'missing_message');
+      return;
+    }
+    // Revalidate the effective revision before producing any effect. A stale
+    // append (message edited/recalled since commit) or a superseded revision
+    // job completes without side effects; the newer job owns the new state.
+    if (message != null && message.revision != job.revision) {
+      await _finishDispatch(job, failureCode: 'stale_revision');
+      return;
+    }
+
+    final destination = job.destination;
+    if (destination == DispatchDestination.index) {
+      final blind = _blindIndex;
+      if (blind == null) {
+        await _finishDispatch(job);
+        return;
+      }
+      try {
+        if (job.operation == MessageOperation.recall ||
+            job.operation == MessageOperation.delete) {
+          await blind.removeMessage(job.messageId);
+        } else if (message != null &&
+            message.kind != MessageKind.flash &&
+            message.body['recalled'] != true) {
+          await blind.indexMessage(
+            messageId: message.messageId,
+            conversationId: message.conversationId,
+            body: message.body,
+          );
+        }
+      } catch (_) {
+        await _retryDispatch(job, 'index');
+        return;
+      }
+      await _finishDispatch(job);
+      return;
+    }
+
+    if (destination == DispatchDestination.event) {
+      try {
+        if (job.operation == MessageOperation.append) {
+          if (message != null && message.kind != MessageKind.flash) {
+            _services
+                ?.maybeGet<MessageEventPublisher>()
+                ?.publishMessageEvent(message.toPayload());
+          }
+        } else if (message != null &&
+            message.revision >= 1 &&
+            message.kind != MessageKind.flash) {
+          _services
+              ?.maybeGet<MessageRevisionPublisher>()
+              ?.publishMessageRevision(message.toPayload());
+        }
+      } catch (_) {
+        await _retryDispatch(job, 'event');
+        return;
+      }
+      await _finishDispatch(job);
+      return;
+    }
+
+    if (destination == DispatchDestination.observer ||
+        destination.startsWith(DispatchDestination.observerPrefix)) {
+      if (job.operation != MessageOperation.append || message == null) {
+        await _finishDispatch(job, failureCode: 'unknown_destination');
+        return;
+      }
+      final AcceptedMessageObserver? observer;
+      if (destination == DispatchDestination.observer) {
+        observer = _services?.maybeGet<AcceptedMessageObserver>();
+      } else {
+        final id = destination.substring(
+          DispatchDestination.observerPrefix.length,
+        );
+        observer = _services?.maybeGet<AcceptedMessageObservers>()?.byId(id);
+      }
+      if (observer == null) {
+        await _finishDispatch(job, failureCode: 'observer_unavailable');
+        return;
+      }
+      try {
+        await observer.onAccepted(message);
+      } catch (_) {
+        await _retryDispatch(job, 'observer');
+        return;
+      }
+      await _finishDispatch(job);
+      return;
+    }
+
+    await _finishDispatch(job, failureCode: 'unknown_destination');
+  }
+
+  Future<void> _finishDispatch(_DispatchJob job, {String? failureCode}) async {
+    try {
+      await _database.execute(
+        '''
+UPDATE message_dispatch_jobs
+SET state='done', lease_until=NULL, completed_at=?, failure_code=?
+WHERE message_id=? AND operation=? AND revision=? AND destination=?
+''',
+        [
+          _nowIso(),
+          failureCode,
+          job.messageId,
+          job.operation,
+          job.revision,
+          job.destination,
+        ],
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _retryDispatch(_DispatchJob job, String failureCode) async {
+    if (job.attempts >= maxAttempts) {
+      await _finishDispatch(job, failureCode: failureCode);
+      return;
+    }
+    final seconds = 2 * job.attempts * job.attempts;
+    final next = _clock.now().toUtc().add(
+      _retryBackoff?.call(job.attempts) ?? Duration(seconds: seconds),
+    );
+    try {
+      await _database.execute(
+        '''
+UPDATE message_dispatch_jobs
+SET lease_until=NULL, next_attempt_at=?
+WHERE message_id=? AND operation=? AND revision=? AND destination=?
+  AND state='ready'
+''',
+        [
+          next.toIso8601String(),
+          job.messageId,
+          job.operation,
+          job.revision,
+          job.destination,
+        ],
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _releaseDispatchIfLeased(_DispatchJob job) async {
+    try {
+      await _database.execute(
+        '''
+UPDATE message_dispatch_jobs
+SET lease_until=NULL
+WHERE message_id=? AND operation=? AND revision=? AND destination=?
+  AND state='ready' AND lease_until=?
+''',
+        [
+          job.messageId,
+          job.operation,
+          job.revision,
+          job.destination,
+          job.lease,
+        ],
+      );
+    } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legacy lane (`accepted_message_jobs`)
+  // ---------------------------------------------------------------------------
 
   Future<_Job?> _claimOne() async {
     final now = _nowIso();
@@ -404,7 +876,8 @@ WHERE conversation_id=? AND sender_id=? AND client_msg_id=? AND state='ready' AN
     } catch (_) {}
   }
 
-  /// Resolves intents left behind by a crash between append and promotion.
+  /// Resolves legacy intents left behind by a crash between append and
+  /// promotion. New sends register atomically and never create `pending` rows.
   Future<void> _recoverPending() async {
     final now = _clock.now().toUtc();
     final cutoff = now.subtract(pendingRecoveryAfter).toIso8601String();
@@ -484,6 +957,28 @@ final class _Job {
   final String senderId;
   final String clientMsgId;
   final String? messageId;
+  final int attempts;
+  final String lease;
+}
+
+final class _DispatchJob {
+  const _DispatchJob({
+    required this.messageId,
+    required this.operation,
+    required this.revision,
+    required this.destination,
+    required this.origin,
+    required this.conversationId,
+    required this.attempts,
+    required this.lease,
+  });
+
+  final String messageId;
+  final String operation;
+  final int revision;
+  final String destination;
+  final String origin;
+  final String conversationId;
   final int attempts;
   final String lease;
 }
