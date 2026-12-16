@@ -7,6 +7,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/message_append_port.dart';
+import 'message_dispatch.dart';
 import 'message_store.dart';
 
 /// Final same-transaction authorization for a message claiming generated-image
@@ -32,6 +33,7 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
     this.clock = const SystemClock(),
     String Function()? newId,
     GeneratedImageAppendGuard? generatedImageGuard,
+    this.followUps,
   }) : _database = database,
        _cipher = cipher,
        _newId = newId ?? _randomId,
@@ -42,6 +44,12 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
   final Clock clock;
   final String Function() _newId;
   final GeneratedImageAppendGuard? _generatedImageGuard;
+
+  /// M1 transactional follow-up registrar. When set, every append carrying an
+  /// origin and every edit/recall registers its per-destination dispatch jobs
+  /// inside the same transaction. Composition attaches the accepted-message
+  /// dispatcher; leaving it null preserves the pre-M1 no-follow-up behavior.
+  MessageFollowUps<Tx>? followUps;
 
   /// 旧宿主只写 message_acks；首次需要账号合并位点时按 device 表归属回填一次。
   bool _legacyAccountReadsChecked = false;
@@ -161,6 +169,7 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
     required String clientMsgId,
     required MessageKind kind,
     required Map<String, Object?> body,
+    String? origin,
   }) async {
     if (clientMsgId.isEmpty || clientMsgId.length > 64) {
       return err(
@@ -231,6 +240,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         sentAt.toIso8601String(),
       ],
     );
+    // R3 M1: register per-destination follow-ups in this same transaction.
+    // Throwing here rolls the message and its sequence allocation back.
+    final registrar = followUps;
+    if (registrar != null && origin != null) {
+      await registrar.enqueueInTransaction(tx, id, origin, 0);
+    }
     // Decode the serialized snapshot, so later mutations of nested caller
     // maps cannot change the returned message relative to persistent data.
     return Ok(
@@ -494,6 +509,15 @@ WHERE conversation_id = ? AND message_id = ?
     );
     final recalled = _read({...row, 'body': sealed, 'revision': revision});
     if (recalled.isErr) return Err<RecallResult>(recalled.failureOrNull!);
+    // R3 M1: the recall revision, its index removal and its revision event are
+    // registered in the same transaction as the tombstone.
+    if (followUps case final MessageRevisionFollowUps<Tx> revisions) {
+      await revisions.enqueueRevisionInTransaction(
+        tx,
+        recalled.value,
+        operation: MessageOperation.recall,
+      );
+    }
     return Ok(RecallResult(recalled.value));
   });
 
@@ -573,6 +597,14 @@ VALUES (?, ?, ?, ?, ?, ?)
       sentAt: previous.value.sentAt,
       revision: revision,
     );
+    // R3 M1: reindex and revision event are registered with the edit itself.
+    if (followUps case final MessageRevisionFollowUps<Tx> revisions) {
+      await revisions.enqueueRevisionInTransaction(
+        tx,
+        updated,
+        operation: MessageOperation.edit,
+      );
+    }
     return Ok(EditResult(updated, editId));
   });
 

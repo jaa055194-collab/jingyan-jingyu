@@ -12,8 +12,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'database.dart';
 
 /// 已存储的消息。
-class StoredMessage {
-  const StoredMessage({
+class StoredMessage {  const StoredMessage({
     required this.conversationId,
     required this.seq,
     required this.messageId,
@@ -60,12 +59,64 @@ class AppendResult {
   final bool duplicate;
 }
 
+/// R3 M1 message origin classes. Lives in the shared storage kernel (next to
+/// [MessageTxAppender]) so every source module can tag its append without a
+/// new cross-module import edge. Stored as stable ASCII strings.
+abstract final class MessageOrigin {
+  /// Human-authored ordinary message (HTTP send, including owner↔AI direct).
+  static const human = 'human';
+
+  /// Rule-generated greeting (life rules, L3/L4).
+  static const ruleGreeting = 'rule_greeting';
+
+  /// Model-initiated proactive message.
+  static const modelProactive = 'model_proactive';
+
+  /// Independent scheduled message (`scheduled_messages` delivery).
+  static const scheduled = 'scheduled';
+
+  /// Group AI reply (curated S1 or group model reply).
+  static const groupAi = 'group_ai';
+
+  /// Agent final answer / synchronized DSH question written back to chat.
+  static const agent = 'agent';
+
+  /// Edit, recall or delete of an already stored message.
+  static const revision = 'revision';
+
+  static const values = <String>{
+    human,
+    ruleGreeting,
+    modelProactive,
+    scheduled,
+    groupAi,
+    agent,
+    revision,
+  };
+}
+
+/// Operations recorded in the dispatch key `(message, operation, revision,
+/// destination)`. Revision-bearing operations are separate rows from the
+/// original append so a single body still produces exactly one append effect.
+abstract final class MessageOperation {
+  static const append = 'append';
+  static const edit = 'edit';
+  static const recall = 'recall';
+  static const delete = 'delete';
+
+  static const revisionOperations = <String>{edit, recall, delete};
+}
+
 /// 事务内消息追加端口（P2-14）：由装配层注入 SQLite 存储实现。
 ///
 /// 实现必须在 [tx] 内完成幂等查重与写入：相同 (conversationId, senderId,
 /// clientMsgId) 只写一次并返回 `duplicate: true`；调用方在事务内抛出时随事务
 /// 回滚；提交前消息对其它请求不可见。本接口只承诺写入，不承诺实时发布或
 /// 搜索索引；需要这些下游动作的来源按显式策略在提交后处理。
+///
+/// R3 M1：[origin] 非空时，实现还必须在同一 [tx] 内为这条消息登记按来源选择
+/// 的后续分发目的地（索引/事件/观察者，见 `messages/message_dispatch.dart`），
+/// 使消息与分发意图一起提交或一起回滚。`null` 保持旧行为：不登记任何分发。
 abstract interface class MessageTxAppender {
   Future<Result<AppendResult>> appendInTransaction(
     Tx tx, {
@@ -74,5 +125,6 @@ abstract interface class MessageTxAppender {
     required String clientMsgId,
     required MessageKind kind,
     required Map<String, Object?> body,
+    String? origin,
   });
 }

@@ -196,6 +196,31 @@ CREATE INDEX idx_scheduled_due_us ON scheduled_messages(status, deliver_at_us, i
 CREATE INDEX idx_scheduled_owner_status_due
   ON scheduled_messages(conversation_id, sender_id, status, deliver_at_us, id);
 '''),
+  // R3 M1：按来源在提交事务内登记后续分发，每个目的地一条独立回执。
+  // 键固定为 (消息ID, 操作类型, 修订号, 目的地)；待处理时间索引供重试与恢复。
+  // 旧 accepted_message_jobs 保留用于升级前已存在的 pending 恢复。
+  Migration(221, 'message dispatch jobs by destination', '''
+CREATE TABLE message_dispatch_jobs (
+  message_id TEXT NOT NULL,
+  operation TEXT NOT NULL CHECK(operation IN ('append','edit','recall','delete')),
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0),
+  destination TEXT NOT NULL CHECK(length(destination) BETWEEN 1 AND 64),
+  origin TEXT NOT NULL CHECK(length(origin) BETWEEN 1 AND 32),
+  conversation_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('ready','done')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+  next_attempt_at TEXT NOT NULL,
+  lease_until TEXT,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  failure_code TEXT,
+  PRIMARY KEY(message_id, operation, revision, destination)
+);
+CREATE INDEX idx_message_dispatch_jobs_due
+  ON message_dispatch_jobs(state, next_attempt_at);
+CREATE INDEX idx_message_dispatch_jobs_message
+  ON message_dispatch_jobs(message_id);
+'''),
   // P1-01 / P1-03：编辑与撤回保留原 seq，因此需要会话内单调修订号让已同步的
   // 另一台设备增量合并；账号离开后保留群留下的真实序号空洞必须与"存储损坏"
   // 区分开，这里只记录被删除的序号（不含任何正文）。

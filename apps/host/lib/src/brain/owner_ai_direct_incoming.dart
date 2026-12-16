@@ -61,6 +61,9 @@ class OwnerAiDirectIncoming {
       clientMsgId: clientMsgId,
       kind: kind,
       body: body,
+      // Ordinary HTTP sends are the human origin; the follow-up jobs are
+      // registered inside this consent-checked transaction (R3 M1).
+      origin: MessageOrigin.human,
     );
     if (result.isErr || result.value.duplicate || grant == null) return result;
 
