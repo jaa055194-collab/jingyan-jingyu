@@ -24,6 +24,7 @@ import 'src/composition/lifecycle_modules.dart';
 import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
 import 'src/composition/models_modules.dart';
+import 'src/references/content_ref_backfill.dart';
 import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_history_context_adapter.dart';
@@ -101,6 +102,7 @@ export 'src/messages/message_store.dart';
 export 'src/messages/messages_module.dart';
 export 'src/stream/stream_hub.dart';
 export 'src/moments/moments_migration.dart';
+export 'src/references/content_ref_backfill.dart';
 export 'src/references/content_references.dart';
 export 'src/references/reference_migrations.dart';
 export 'src/moments/moments_module.dart';
@@ -362,6 +364,7 @@ List<HostModule> defaultModules(
     conversation.socialModule,
     conversation.groupToolsModule,
     conversation.momentsModule,
+    ReferenceUpgradeModule(backfill: conversation.referenceBackfill),
     conversation.worldModule,
     models.modelsModule,
     // P1 complete-agent control plane. Its policy is default-off; when on,
