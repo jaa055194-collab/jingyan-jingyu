@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../references/content_references.dart';
 import 'export.dart';
 
 /// owner 级默认导出源。
@@ -26,14 +27,21 @@ class OwnerDataExportSource
     required Database database,
     required ColumnCipher cipher,
     String? mediaDir,
+    ContentReferenceService? references,
   }) : _chat = chat,
        _database = database,
        _cipher = cipher,
-       _mediaDir = mediaDir;
+       _mediaDir = mediaDir,
+       _references = references;
 
   final ExportSource _chat;
   final Database _database;
   final ColumnCipher _cipher;
+
+  /// R3/A1 unified reference decision. When wired, the attachment domain
+  /// exports only objects with at least one currently visible reference for the
+  /// owner, and blob reads re-check visibility before delivery.
+  final ContentReferenceService? _references;
 
   /// 附件根目录（默认装配为 `<dataDir>/media`）；为空时只导出索引、不读 blob。
   final String? _mediaDir;
@@ -152,6 +160,11 @@ ORDER BY m.rowid''',
 
   @override
   Future<List<Map<String, Object?>>> attachments(String ownerAccountId) async {
+    final visible = await _references?.visibleAttachmentIds(
+      ownerAccountId,
+      ownerAccountId: ownerAccountId,
+      purpose: 'export',
+    );
     final rows = await _database.query(
       '''
 SELECT id, conversation_id, kind, mime, size, sha256, width, height,
@@ -164,6 +177,7 @@ ORDER BY rowid''',
     final entries = <Map<String, Object?>>[];
     for (final row in rows) {
       final id = row['id']! as String;
+      if (visible != null && !visible.contains(id)) continue;
       final sealedText = row['extracted_text'];
       String? extractedText;
       if (sealedText is String) {
@@ -205,6 +219,17 @@ ORDER BY rowid''',
     final size = attachment['size'];
     if (mediaDir == null || id is! String || size is! int || size < 0) {
       return null;
+    }
+    final refs = _references;
+    if (refs != null) {
+      // Delivery-time recheck: an object whose reference was revoked or deleted
+      // between the index snapshot and blob read is never inlined.
+      final visible = await refs.resolveAttachment(
+        principal: ownerAccountId,
+        attachmentId: id,
+        purpose: 'export',
+      );
+      if (visible.isErr) return null;
     }
     try {
       final file = File('$mediaDir/$ownerAccountId/$id');
@@ -264,9 +289,30 @@ ORDER BY rowid''',
       'WHERE owner_account_id = ?',
       [ownerAccountId],
     );
+    final visibleAttachments = await _references?.visibleAttachmentIds(
+      ownerAccountId,
+      ownerAccountId: ownerAccountId,
+      purpose: 'export',
+    );
+    var attachmentCount = (attachmentRows.single['n'] as num?)?.toInt() ?? 0;
+    var attachmentBytes = (attachmentRows.single['b'] as num?)?.toInt() ?? 0;
+    if (visibleAttachments != null) {
+      // Keep preflight counts consistent with the filtered export domain.
+      attachmentCount = visibleAttachments.length;
+      attachmentBytes = 0;
+      final rows = await _database.query(
+        'SELECT id, size FROM attachments WHERE owner_account_id = ?',
+        [ownerAccountId],
+      );
+      for (final row in rows) {
+        if (visibleAttachments.contains(row['id'])) {
+          attachmentBytes += (row['size'] as num).toInt();
+        }
+      }
+    }
     presence['attachments'] = <String, Object?>{
-      'count': (attachmentRows.single['n'] as num?)?.toInt() ?? 0,
-      'bytes': (attachmentRows.single['b'] as num?)?.toInt() ?? 0,
+      'count': attachmentCount,
+      'bytes': attachmentBytes,
     };
     return presence;
   }

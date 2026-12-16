@@ -34,10 +34,10 @@ ImageVisionComposition composeImageVision(ImageVisionInputs inputs) {
           required attachmentId,
           required ownerId,
           required conversationId,
-        }) async => (await inputs.attachments.readImageContent(
+        }) async => (await inputs.attachments.readVisibleImageContent(
+          viewerAccountId: ownerId,
           attachmentId: attachmentId,
           conversationId: conversationId,
-          senderId: ownerId,
           maxBytes: ImageVisionService.maxBytes,
         )).map(
           (content) => ImageAttachmentBytes(

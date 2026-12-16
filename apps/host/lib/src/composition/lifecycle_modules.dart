@@ -18,6 +18,7 @@ import '../lifecycle/sqlite_import_sink.dart';
 import '../lifecycle/sqlite_quota_store.dart';
 import '../storage/message_seq_deletions.dart';
 import '../messages/sqlite_message_store.dart';
+import '../references/content_references.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
 import '../social/private_conversations.dart';
@@ -31,6 +32,7 @@ typedef LifecycleInputs = ({
   ConversationService conversations,
   PrivateConversations direct,
   CombinedMembership membership,
+  ContentReferenceService references,
 });
 
 LifecycleModule composeLifecycle(LifecycleInputs inputs) {
@@ -59,6 +61,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       database: storage.database,
       cipher: storage.cipher,
       mediaDir: '${inputs.dataDir}/media',
+      references: inputs.references,
     ),
   );
   return LifecycleModule(

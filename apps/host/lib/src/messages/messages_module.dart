@@ -13,6 +13,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../audit/audit_log.dart';
+import '../references/content_references.dart';
 import '../runtime/single_flight_tick.dart';
 import 'attachments.dart';
 import 'accepted_message_dispatcher.dart';
@@ -79,6 +80,7 @@ class MessagesModule extends HostModule {
     FlashPhotoService? flash,
     AcceptedMessageDispatcher? acceptedDispatch,
     MessageDeletionLog? deletions,
+    ContentReferenceService? references,
     this.clock = const SystemClock(),
   }) : _store = store ?? InMemoryMessageStore(),
        _appendIncoming = appendIncoming,
@@ -92,7 +94,8 @@ class MessagesModule extends HostModule {
        _attachments = attachments,
        _flash = flash,
        _dispatch = acceptedDispatch,
-       _deletions = deletions;
+       _deletions = deletions,
+       _references = references;
 
   final MessageStore _store;
   final IncomingMessageAppend? _appendIncoming;
@@ -109,6 +112,11 @@ class MessagesModule extends HostModule {
 
   /// 账号离开后的合法删除标记（P1-01）；未装配时保持严格连续语义。
   final MessageDeletionLog? _deletions;
+
+  /// R3/A1 unified reference decision used by message attachment bytes, file
+  /// search and favorites. Unwired fixtures keep the pre-A1 per-source rules;
+  /// the default host always wires it.
+  final ContentReferenceService? _references;
   final Clock clock;
   late HostServices _services;
   Timer? _deliveryTimer;
@@ -431,6 +439,54 @@ class MessagesModule extends HostModule {
     final notFound = HostResponse.failure(
       const Failure(FailureCode.notFound, 'not visible'),
     );
+    final attachments = _attachments;
+    if (attachments == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'attachments unavailable'),
+      );
+    }
+    final refs = _references;
+    if (refs != null) {
+      // R3/A1 unified decision: current membership + history floor + live,
+      // non-recalled/non-flash message + slot still pointing at the object +
+      // original sender/conversation grant + active reference state.
+      final visible = await refs.resolveSource(
+        principal: principal.accountId,
+        sourceKind: ContentRefKind.message,
+        sourceId: messageId,
+        slot: 'attachment',
+        purpose: 'preview',
+      );
+      if (visible.isErr) return notFound;
+      final resolved = visible.value;
+      if (resolved.messageKind != kind.wire) return notFound;
+      if (resolved.conversationId != conversationId) return notFound;
+      final senderId = resolved.senderId;
+      if (senderId == null) return notFound;
+      final readContent = kind == MessageKind.audio
+          ? attachments.readVoiceContent
+          : attachments.readImageContent;
+      final content = await readContent(
+        attachmentId: resolved.attachmentId,
+        conversationId: conversationId,
+        senderId: senderId,
+      );
+      if (content.isErr) return notFound;
+      final media = content.value;
+      return HostResponse(
+        200,
+        json: {
+          'mime': media.mime,
+          'size': media.size,
+          'sha256': media.sha256,
+          'dataBase64': base64Encode(media.bytes),
+        },
+        headers: const {
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      );
+    }
     if (!await _members.canRead(principal.accountId, conversationId)) {
       return notFound;
     }
@@ -448,12 +504,6 @@ class MessagesModule extends HostModule {
       messageId: messageId,
     );
     if (message.isErr || message.value.seq < first) return notFound;
-    final attachments = _attachments;
-    if (attachments == null) {
-      return HostResponse.failure(
-        const Failure(FailureCode.internal, 'attachments unavailable'),
-      );
-    }
     final stored = message.value;
     final body = stored.body;
     if (body['recalled'] == true || stored.kind != kind) {
@@ -781,10 +831,18 @@ class MessagesModule extends HostModule {
           const Failure(FailureCode.internal, 'attachments unavailable'),
         );
       }
+      final Set<String>? visibleFiles = _references == null
+          ? null
+          : await _references.visibleAttachmentIds(
+              principal.accountId,
+              ownerAccountId: principal.accountId,
+              purpose: 'search',
+            );
       final result = await attachments.searchOwn(
         ownerAccountId: principal.accountId,
         query: query,
         limit: limit,
+        visibleAttachmentIds: visibleFiles,
       );
       return HostResponse.fromResult(
         result,
@@ -871,7 +929,10 @@ class MessagesModule extends HostModule {
         final hits = [
           for (final hit
               in (page['hits']! as List).cast<Map<String, Object?>>())
-            if (hit['kind'] != MessageKind.flash.wire) hit,
+            if (hit['kind'] != MessageKind.flash.wire &&
+                (hit['body'] is! Map ||
+                    (hit['body']! as Map)['recalled'] != true))
+              hit,
         ];
         if (!paged) return {'hits': hits};
         final nextCursor = page['nextCursor'];

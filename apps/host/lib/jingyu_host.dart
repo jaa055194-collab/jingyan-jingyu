@@ -348,6 +348,7 @@ List<HostModule> defaultModules(
     conversations: conversation.conversations,
     direct: conversation.direct,
     membership: conversation.membership,
+    references: conversation.references,
   ));
 
   return [
