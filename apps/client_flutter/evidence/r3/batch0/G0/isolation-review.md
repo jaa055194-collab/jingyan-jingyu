@@ -26,3 +26,13 @@ R3 要求“执行环境只获得授权工作区和工具，不直接持有鲸�
 
 - 未安装或运行私有构建；上述控制、反例、SAF 共享、额外绑定、路由守护、脱敏、工具预设隔离全部未运行验证。
 - 未审计完整 `app/android` 与 `runtime/lib/rtbuild.py`（本轮只核对了已列文件的 blob 引用）；完整源码审计与 grep/清单核对留给 G1 起的实现工单。
+
+## 4. 本轮运行观察（私有 x86_64 构建，2026-12-17）
+
+- 引擎由应用在同一 UID 下以 proot 启动（本次私有构建不含 tawcroot），工作区为 rootfs 内 `/root/workspace`。
+- 会话日志记录了工具调用与结果：`read`（只读）与 `write`（写入）；访问模式“仅可查看”下写入被拒并提示可升级，
+  带 `sandbox_permissions: workspace-write` 与理由重试时产生 `approval/asked`，人工“允许一次”后写入成功（`approval/decided: allowed-once`）。
+- 写入结果在 guest 内读回：`/root/workspace/g0-out.txt` = `g0-approved-write`（17 B）。
+- 本应用内不存在鲸言数据库、凭据或其他账号数据，因此**不能**据此声称同一应用内的账号隔离成立；
+  受控文件代理的账号/AI/授权代次/对象绑定与全部反例仍未实跑。
+- 引擎由宿主脚本驱动、官方界面在宿主浏览器中打开；应用自身 WebView 的请求、流、上传与重连未验证。

@@ -1,60 +1,79 @@
-# G0 · Android 私有嵌入试验（未完成）
+# G0 · Android 私有嵌入试验（x86_64 已跑通，app 内置路径与 arm64 未完成）
 
-2026-12-16；基线 `99761415b8f83a34fdbccde5973d69796b61d285`。**结论：停在构建准备阶段，没有私有 APK 和设备端通过样本，不能放行 G1。**
+2026-12-17，基线 `99761415b8f83a34fdbccde5973d69796b61d285`。私有 x86_64 运行时与调试 APK 已构建、安装并启动；官方 DSH Web 界面在宿主浏览器中跑通
+“安装 → 官方首屏 → 两轮历史会话 → 只读工具 → 获批写入 → 返回/重入 → 关闭一次”。应用内置 WebView 路径因模拟器宿主崩溃未验证，
+arm64 真机仍缺，鲸言同 UID 隔离仍只有静态核对。**仍不能放行 G1。** 本次只增证据；回退只需撤销该目录。
 
-本次只增 `apps/client_flutter/evidence/r3/batch0/G0/` 证据文件，不改变生产代码、界面、依赖、配置或数据；回退只需撤销本目录，无需迁移。当前可复核的是构建输入与模拟器环境。未测项保持“未验证”，不以静态核对、上游发布包或模拟器 ARM 转译代替真机结果。
+## G0-01 构建来源与许可
 
-## G0-01 构建锁定与许可（部分核对）
+[输入清单](inputs.json) 固定 Android DSH Go `ee03be9f5a72750c77372148007f22fa22af1e63`；[私有构建记录](data/private-build.json) 记录本次产物。
 
-[输入清单](inputs.json) 固定 Android DSH Go `ee03be9f5a72750c77372148007f22fa22af1e63`。`v2.0.0` 标签指向 `1d00824abdc13aaec5f3e96c2fbe6e873042e27c`；GitHub compare 显示从该标签到 pin 只改 `docs/changelog.md`（+66/−22 行）。发布产物由前一提交构建，与 pin 的代码/构建输入相同，但上游只发布 arm64 APK（标称 287,809,158 B）。本次下载到 6,150,389 B 后连接中断，未校验、未安装；它也不能代替鲸言私有包或包体增量。
+- 运行时：`runtime/build-runtime.sh x86_64` 在 Windows + Git Bash 上以记录在案的宿主移植执行，产出 `rootfs-x86_64.tar.xz`
+  222332804 B、sha256 `fb84b4b14e2ecb775f6ec57f656549f93adb87c99426ecfcd7185ac24831e0a7`，解包 911.6 MiB、31,464 文件、836 个 ELF 全部 x86-64、0 警告，
+  版本 `r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a`。
+- 应用：`flutter build apk --debug --flavor x64`（Gradle wrapper 改用 9.5.0，并跳过 Flutter 的 AGP 最低版本校验），
+  产出 `app-x64-debug.apk` 399729794 B、sha256 `f92577fddf12767e846eb0ffbd8bba90be1bf670d3ba856b46e860c83eb65b44`，versionCode 12170017，native-code x86_64。
+- 补丁与锁：Android 补丁集合 119 项、排除 32 项，补丁输入与报告哈希见 `data/private-build.json`；DSH npm lock 732 项、pnpm 11.28.5。
+  Ubuntu 额外 deb 锁在本机以 `UPDATE_DEB_LOCK=1` 重新解析一次：仍是同样 27 个包名，版本来自 noble-updates；固定锁保留在私有缓存。
+- 许可：主体 AGPL-3.0，七个上游包 MIT 0.3.0-rc.2，桥 MIT 0.4.0。完整源码、补丁、依赖、许可证与构建报告留在私有环境；公开仓库只含元数据。
+- 上游独立发布的 arm64 APK（287,809,158 B，sha256 `38833f7310f538d1f66153f068a3588721a00c4072f8b698a1729b462913ca2a`）已完整下载并校验，
+  可在 x86_64 AVD 上以 ARM 转译安装启动；它不是鲸言私有包，也不能替代 arm64 真机结论。
 
-- 以固定提交的递归 Git 树（12,800 个条目）核对 20 个关键输入的 blob 引用，再对落地字节计算 SHA-256（`verifiedInputsSha256`）。119 个 Android 补丁文件的 Git blob 引用记录在 `androidPatchesInOrder`，5 个目录的 tree 引用记录在 `treeIds`（私有清单另保留 172 个相关 blob 的引用）；这不表示已下载全部源码或已打补丁。
-- 补丁：`runtime/patches/series` 共 151 项（含 OHOS 条目）；Android 构建按 `pins.json` 的 `targetSets.android` 取 119 项，顺序与集合已核对，逐项存在 `0.3.0-rc.2` 的 before/after pin。其余 32 项不得进入 Android 包。
-- 工具链 pin（`runtime/build-runtime.sh`，r17）：DSH `0.3.0-rc.2`、Ubuntu 24.04.5、Node 24.22.3、pnpm 11.28.5、Python 3.12.15。`runtime/locks/dsh-0.3.0-rc.2/package-lock.json` 为 lockfileVersion 3，含根条目共 732 项；`ubuntu-noble-amd64.json` 与 `ubuntu-noble-arm64.json` 均存在。
-- 许可：主仓 `LICENSE` 为 AGPL-3.0；`runtime/bridge/dsh-go-bridge` 自声明 MIT 0.4.0；`packages/dsh_client` 为纯 Dart 客户端。锁文件中 7 个上游包（dsh、dsh-agent-loop、dsh-llm、dsh-llm-pi-ai、dsh-web-app、dsh-api-session-controller、dsh-tool-skill）版本均为 `0.3.0-rc.2`、许可 MIT，并记录 integrity。七项 MIT 不能外推到整包，整体仍按 AGPL-3.0 留存与使用。SDK、示例、名称与美术分别留档。私有环境应保留对应源码、补丁序列、依赖锁、许可证与构建报告；本轮未完成全量归档。公开仓只放元数据与证据；对外分发或修改版网络交互前另按 AGPL 第 4–6、13 条核对。
-- 主机为 Windows（无 WSL/Docker/Linux）。`runtime/build-runtime.sh` 要求 x86_64 Linux 主机（脚本第 2–5、99–100 行），因此本轮未产出 rootfs、JNI 库或私有 APK，也未执行 `patch-dsh`。iOS/OHOS 不在 G0 范围。
+## G0-02 设备与失败阶段
 
-## G0-02 ABI 矩阵（均未验证）
-
-[设备记录](device.json) 中 `null` 表示未执行或未测量。模拟器实际启动并核对：AVD `jy-street3d` 为 Android 16/API 36、x86_64，`ro.product.cpu.abilist=x86_64,arm64-v8a`、`ro.dalvik.vm.native.bridge=libndk_translation.so`、WebView 133.0.6943.137。这只说明后续可尝试安装 ARM 转译包，不是安装或运行通过。ADB 未连接实体设备。
+[设备记录](device.json) 与 [试验记录](data/device-trial.json) 给出实测值；null 表示未执行或未测量。
 
 | 目标 | 已知 | 缺口 |
 |---|---|---|
-| arm64-v8a 真机 | 上游有 arm64 基础环境锁；B0 普通包 arm64 含 llama 原生库 | 无实体设备；系统版本、WebView、发行版 rootfs、原生加载和本地模型均未测 |
-| x86_64 模拟器 | API 36 AVD 支持 ARM 转译；上游有 amd64 环境锁；B0 普通包 x86_64 仅有 Flutter 库 | 转译不等于真机或原生运行；未构建 x86_64 私有包，私有运行时与 llama、WebView 未测 |
-| 32 位 ARM | 普通包仍走既有制品检查 | 锁定组合只有 x86_64 与 arm64（脚本与锁）；私有不声明支持，单列缺口 |
+| arm64-v8a 真机 | 有 arm64 基础环境锁；上游 arm64 APK 已校验 | 无真机：系统版本、WebView、原生加载与模型均待测 |
+| x86_64 模拟器 | API 36 AVD，4 GB 访客内存；私有 x86_64 构建安装、解包、引擎启动与官方界面链路已跑通 | 应用内置 WebView 路径未跑；模拟器宿主在应用请求供应商/模型目录时崩溃 |
+| 32 位 ARM | 普通包保持原制品检查 | 没有对应锁定运行时组合，私有能力不声明支持 |
 
-## G0-03 隔离与受控文件代理（仅静态核对）
+失败阶段：首次启动引擎时模拟器宿主崩溃（qemu 异常 `0xc0000005`），并在应用打开“添加供应商”表单或模型选择器时再崩三次；
+详见 [崩溃记录](data/emulator-crashes.md)。中断的首次启动留下空的 profile 覆盖文件，DSH 以
+`overlay /root/.dsh/profiles/web/cordis.patch.yml must be a top-level YAML array` 拒绝启动，删除 profile 目录后恢复。
 
-详见 [isolation-review.md](isolation-review.md)。锁定源码显示：DSH Go 以应用自身 UID 经 proot/direct/tawcroot 在应用私有 rootfs 内启动 `dsh web`，只监听 `127.0.0.1` 并以每次启动 token 认证（`DshProcess.kt:97–138,428–445,536–551`）；`dsh-go-bridge` 的路由守护检查 Host/Origin/凭据，私有路由要求 WebServer 认可的 owner（`index.js:14–16,225–295,436–475,583–592`）；`/root/workspace` 可经 SAF 共享，rootfs 维护需停引擎并阻止启动（`runtime_bridge.dart:249–251,312–317,740–748`；`RuntimeController.kt:213–216,312–317,331–362`）；完整预设挂载 bash、fs、jobs、schedule 等工具（`cordis.patch.yml:11–53,56–230`）。
+## G0-03 隔离与文件代理
 
-这些都不是“执行端不接触鲸言数据”的隔离证明：同一应用 UID 下的独立进程、isolate、PRoot 均不足以证明文件隔离，SAF 共享也只描述工作区可见性。执行端必须只拿到授权工作区与受控工具，不直接持有鲸言库、密钥或其他账号/AI 数据；受控文件代理的权限绑定与反例见 [isolation-review.md](isolation-review.md) §2。本轮未运行验证。
+[静态核对](isolation-review.md) 仍有效。本轮运行观察（私有 x86_64 构建，guest 内 proot）：
 
-## G0-04 / G0-05 私有版规范差异（未验证）
+- 引擎与应用同 UID 运行；工作区为 rootfs 内 `/root/workspace`，工具调用记录在会话日志中（`read`、`write`）。
+- 访问模式切到“仅可查看”后，写入被拒绝：`[sandbox: file access denied under read-only mode]`；带
+  `sandbox_permissions: workspace-write` 与理由重试时产生 `approval/asked`，人工选择“允许一次”后写入成功（`approval/decided: allowed-once`）。
+- 本应用内不存在鲸言数据库、凭据或其他账号数据；**同一应用内对鲸言数据的隔离仍未验证**，受控文件代理与反例（跨账号、未授权对象、撤权、重复提交）均未实跑。
 
-逐条追踪见 [nfr-05-06-traceability.md](nfr-05-06-traceability.md)。
+## G0-04 / G0-05 私有版规范差异
 
-- **NFR-05**（规格正文 v4.3，第 655–661 行）：R3 官方页面入口需要应用内官方 WebView 连接当次本机服务，与“本机组件不构造 `http://127.0.0.1:…`”的原条款存在差异。候选处理仅限当前受控官方页面，与用户可填 provider URL 分离；普通出站仍走 `jingyu_net_guard`；保留两项要求的追溯，并核对受控页面、外链、导航、取消、换代失效。若必须严格保留原条款，首批须另验原生消息端口代理的完整请求、流、上传与重连。当前是待评审的差异记录，不是已批准偏离。
-- **NFR-06**（第 663–664 行）：手机 BYOK 由本地业务服务代发，凭据由 Android Keystore 保护；界面、日志、工具、导出只看配置标识或结果，远端宿主凭据留在宿主。DSH 运行时另有 provider/凭据配置与官方设置入口，必须限制在鲸言已授权模型，且不能把密钥暴露给界面、日志、工具或导出。离线建档、重启、换号、撤权与导出测试均未执行。
+[追踪表](nfr-05-06-traceability.md) 记录差异与待验证项。本轮新增观察：
 
-## G0-06 同档案首轮验收（未开始）
+- NFR-05：引擎接受写在 profile 用户层里的回环 provider `baseURL`（`http://127.0.0.1:3425/v1`）并按其发起请求；
+  应用内表单是否拒绝回环/私网地址未取得结论（表单打开期间模拟器崩溃）。官方页面与用户可填 provider URL 的边界仍未实现。
+- NFR-06：本次 provider 密钥由 guest 内 `$DSH_HOME/.env` 明文解析，DSH 托管凭据同样以明文文件存放在应用私有数据中；
+  与“手机自配项由 Keystore 保护、客户端不持钥”的原边界不同，未做离线、重启、换号、撤权与导出验证。
 
-**实际失败阶段：构建准备阶段（私有构建产物缺失），尚未到安装。** 未测得冷启动、峰值内存、包体增量、清理耗时或回退耗时；上游 APK 标称大小不能代替。按排单，逐 ABI 用同一合成档案执行：安装 → 官方首屏 → 带两轮历史的指定会话 → 只读工具 → 获批写文件 → 返回/重入/关闭一次；同步记录失败阶段与兼容回退。定位会话时不发送输入；审批只等真人确认。原始脱敏截图/录屏、日志、进程/端口/通知/页面释放记录与全进程 PSS 一并留存。
+## G0-06 同档案复验顺序（本轮结果）
 
-普通聊天不受影响：本次只新增证据文件，无生产改动；普通版基线回归通过（下节）。但“嵌入式 DSH 运行时与普通聊天、服务开关共存”未在设备上验证。
+| 步骤 | 结果 | 证据 |
+|---|---|---|
+| 安装 | 通过（20.5 s，x86_64） | `data/device-trial.json` |
+| 官方首屏 | 通过（宿主浏览器渲染私有运行时的官方 DSH Web） | `android/official-web-01-first-screen.png` |
+| 带两轮历史的指定会话 | 通过（收到一 / 收到二） | `android/official-web-06-turn1-done.png`、`android/official-web-07-turn2-done.png` |
+| 只读工具 | 通过（`note.txt` 第一行） | `android/official-web-08-read-tool.png`、`data/session-transcript.md` |
+| 获批写文件 | 通过（只读拒绝 → 审批一次 → `g0-out.txt`） | `android/official-web-09-write-request.png`、`android/official-web-10-write-approved.png` |
+| 返回 / 重入 | 通过（离开后重入，四轮历史完整） | `android/official-web-11-reenter-list.png` |
+| 关闭一次 | 通过（进程结束、端口拒绝连接） | `data/device-trial.json` |
+| 应用内置 WebView 内的同一链路 | 未跑 | `data/emulator-crashes.md` |
+| 普通聊天不受影响 | 未验证（本次未改普通版代码） | 基线回归 |
 
-## 基线现有测试
+指标：应用冷启动首帧 17,663 ms、就绪 20,350 ms；运行时安装 154 s（校验 6.5 s、解包 147.7 s）；引擎启动 prepare 812 ms、dsh 33.3 s；
+应用 PSS 约 585–609 MB，引擎 node RSS 约 305–308 MB；APK 399,729,794 B，rootfs 222,332,804 B（解包 911.6 MiB），设备上 `files/runtime` 约 1.1 GB。
+与同配置普通包的增量未测。
 
-- 源码核对：按主分支 `99761415` 的 Git blob 逐一校验 `apps/host`、`apps/client_flutter`、`packages`、`tool` 内排除 `evidence` 的 2,114 个文件，0 差异、0 缺失。GitHub compare 显示 `6268097e` → `99761415` 仅新增 B0 证据与 O1 文档，因此被测源码与 main 的应用源码一致。
-- 工具链：Flutter 3.50.0 / Dart 3.14.0；双端 `pub get --offline --enforce-lockfile` 成功。
-- 宿主：`dart test -r expanded test/agent_event_bus_test.dart test/agent_scheduled_claim_test.dart test/agent_scheduled_delivery_test.dart test/agent_mcp_test.dart` → **72 passed**（exit 0）。首次运行因宿主 `sqlite3` 原生依赖 hook 下载 GitHub 发布资产超时（exit 65，未执行用例）；复用 B0 同版本已缓存 hook 产物（`sqlite3.dll`、`onnxruntime.dll`）后重跑通过。
-- 客户端：`flutter test test/android_private_ai_agent_controller_test.dart test/android_private_ai_persona_v2_test.dart test/android_local_model_engine_test.dart` → **21 passed**。
-- 客户端补充：`flutter test test/android_private_ai_chat_controller_test.dart` → **26 passed**。
-- 以上只是普通版基线回归，不覆盖 DSH 私有运行时、官方 WebView、桥、工具调用、授权审批或 Android 安装。另尝试的 3 个宿主文件（`agent_owner_files_test`、`agent_read_tools_test`、`agent_write_policy_test`）在停止前通过 112 项但未跑完，不计入通过数。
+## 基线回归
 
-## 结论与未完成项
+按主分支 Git blob 核对两端应用、packages 和 tool 范围内排除 evidence 的 2,114 个文件，零差异、零缺失。Flutter 3.50.0，双端离线依赖锁检查。
+宿主首轮 SQLite 本机库下载超时（exit 65，未执行用例），复用 B0 同版本原生依赖缓存后重试。下列命令在各自应用目录执行。
 
-- 已核对：pin 与发布标签关系、20 个输入文件 SHA-256、119 个 Android 补丁引用、依赖锁、许可元数据、模拟器环境、普通版回归（21 + 26 + 72 passed）。
-- 未验证：私有构建与产物摘要、隔离与受控文件代理、ABI 安装运行、NFR-05/06 实际行为、G0-06 全部步骤、性能与内存、普通聊天与运行时共存。
-- 解除阻塞所需：独立 x86_64 Linux 构建环境（生成 x86_64 与 arm64 rootfs 及私有 APK，留存构建报告与源码/许可归档）与 arm64 真机。之后按 G0-06 逐 ABI 补测，并回填 [device.json](device.json)。
-- 下一单元按 R3 排单为 **G1（安装与开关状态机）**，其前置是 G0、B1；G0 未验收，G1 不得把本记录的未测项当作通过。
+- `flutter test test/android_private_ai_agent_controller_test.dart test/android_private_ai_persona_v2_test.dart test/android_local_model_engine_test.dart`：21 passed
+- `flutter test test/android_private_ai_chat_controller_test.dart`：26 passed
+- `dart test -r expanded test/agent_event_bus_test.dart test/agent_scheduled_claim_test.dart test/agent_scheduled_delivery_test.dart test/agent_mcp_test.dart`：72 passed

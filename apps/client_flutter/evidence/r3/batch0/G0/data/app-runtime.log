@@ -1,0 +1,144 @@
+[mono=5658263ms] [dsh-app] launch: first frame 17663 ms, ready 20350 ms, gone 20358 ms
+
+[mono=5771812ms] [dsh-app] unpacking runtime r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a (x86_64)
+
+[mono=5771835ms] [dsh-app] install assets: rootfs-x86_64.tar.xz (222332804 compressed bytes)
+
+[mono=5778292ms] [dsh-app] install verify: 6455 ms
+
+[mono=5925959ms] [dsh-app] install extract: 147666 ms
+
+[mono=5926010ms] [dsh-app] install group names: added 4
+
+[mono=5926490ms] [dsh-app] install sync: 463 ms
+
+[mono=5926510ms] [dsh-app] install activate: 498 ms
+
+[mono=5926511ms] [dsh-app] runtime ready in 154s
+
+[mono=5926873ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=5926910ms] [dsh-app] resolv.conf: atMs=1797442565789 elapsedMs=5926910 source=start result=written requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=5926993ms] [dsh-app] phone bridge listening on @dsh-app.phone.6af46a6ad08a403c
+
+[mono=5927389ms] [dsh-app] launch method: proot
+
+[mono=5927426ms] [dsh-app] launching /data/app/~~sgSYjpkPC_BkSFcrzuWWMg==/io.github.ccch1mneyyy.dsh_app-LqgVyxkmVngA-IPdi--umw==/lib/x86_64/libproot.so --kill-on-exit --link2symlink --sysvipc -L -0 --rootfs=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs --cwd=/root -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/empty:/sys/fs/selinux -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/shm:/dev/shm -b /system -b /apex /usr/bin/env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TERM=xterm-256color TMPDIR=/tmp DSH_HOME=/root/.dsh XDG_DATA_DIRS=/usr/local/share:/usr/share:/system pnpm_config_registry=https://registry.npmmirror.com/ UV_USE_IO_URING=0 NARB_DISABLE_NATIVE_CACHE=1 NODE_OPTIONS=--dns-result-order=ipv4first TZ=GMT DSH_APP_WORKSPACE_RECOVERY=0 NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=512 --import=/opt/dsh-go/direct/proot-dns.mjs UV_THREADPOOL_SIZE=2 DSH_APP_SIWC_SOCKET_SECRET=••• DSH_GO_RUNTIME_ROOT=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs /bin/sh -c echo $$ > /tmp/dsh-web.pid; exec /usr/local/bin/dsh web --patch /etc/dsh-app/dsh-web.patch.yml --patch /opt/dsh-app/speech.patch.yml --patch /opt/dsh-app/auth/auth.patch.yml --patch /opt/dsh-app/search.patch.yml --patch /opt/dsh-app/phone/phone.patch.yml --host 127.0.0.1 --port 3080 --no-open
+
+[mono=159155ms] [dsh-app] launch: first frame 23301 ms, ready 24417 ms, gone 24474 ms
+
+[mono=159245ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=159278ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=159351ms] [dsh-app] resolv.conf: atMs=1797442949462 elapsedMs=159348 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=159568ms] [dsh-app] phone bridge listening on @dsh-app.phone.145b264dfd63b4f3
+
+[mono=160569ms] [dsh-app] resolv.conf: atMs=1797442950675 elapsedMs=160562 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=160946ms] [dsh-app] phone bridge listening on @dsh-app.phone.0a79e08a808c68c8
+
+[mono=161357ms] [dsh-app] reclaimed 1 stale proot temporary directories
+
+[mono=161472ms] [dsh-app] launch method: proot
+
+[mono=161537ms] [dsh-app] launching /data/app/~~sgSYjpkPC_BkSFcrzuWWMg==/io.github.ccch1mneyyy.dsh_app-LqgVyxkmVngA-IPdi--umw==/lib/x86_64/libproot.so --kill-on-exit --link2symlink --sysvipc -L -0 --rootfs=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs --cwd=/root -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/empty:/sys/fs/selinux -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/shm:/dev/shm -b /system -b /apex /usr/bin/env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TERM=xterm-256color TMPDIR=/tmp DSH_HOME=/root/.dsh XDG_DATA_DIRS=/usr/local/share:/usr/share:/system pnpm_config_registry=https://registry.npmmirror.com/ UV_USE_IO_URING=0 NARB_DISABLE_NATIVE_CACHE=1 NODE_OPTIONS=--dns-result-order=ipv4first TZ=GMT DSH_APP_WORKSPACE_RECOVERY=0 NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=512 --import=/opt/dsh-go/direct/proot-dns.mjs UV_THREADPOOL_SIZE=2 DSH_APP_SIWC_SOCKET_SECRET=••• DSH_GO_RUNTIME_ROOT=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs /bin/sh -c echo $$ > /tmp/dsh-web.pid; exec /usr/local/bin/dsh web --patch /etc/dsh-app/dsh-web.patch.yml --patch /opt/dsh-app/speech.patch.yml --patch /opt/dsh-app/auth/auth.patch.yml --patch /opt/dsh-app/search.patch.yml --patch /opt/dsh-app/phone/phone.patch.yml --host 127.0.0.1 --port 3080 --no-open
+
+file:///opt/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js:5246
+
+	if (!Array.isArray(parsed)) throw new Error(`${binName}: ${label} ${file} must be a top-level YAML array of loader patch entries`);
+
+	                                  ^
+
+
+
+Error: dsh: overlay /root/.dsh/profiles/web/cordis.patch.yml must be a top-level YAML array of loader patch entries
+
+    at parsePatchList (file:///opt/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js:5246:36)
+
+    at loadOverlayPatches (file:///opt/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js:5214:9)
+
+    at loadProfileDirectory (file:///opt/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js:3079:73)
+
+    at loadProfile (file:///opt/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js:3111:9)
+
+    at prepareProfile (file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-CNviJeja.js:219:18)
+
+    at composeProfile (file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-CNviJeja.js:238:46)
+
+    at runProfile (file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-CNviJeja.js:285:26)
+
+    at async Module.runCli (file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin-W6I3O0EG.js:222:5)
+
+    at async runCli (file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js:21:2)
+
+    at async file:///opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js:25:33
+
+
+
+Node.js v24.22.3
+
+[mono=167439ms] [dsh-app] DSH exited with code 1
+
+[mono=167472ms] [dsh-app] classified as startupFailed; consecutive failures: 1
+
+[mono=167473ms] [dsh-app] runtime failed; system service recreation disabled
+
+[mono=341388ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=341418ms] [dsh-app] resolv.conf: atMs=1797443439876 elapsedMs=341416 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=341505ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=341543ms] [dsh-app] phone bridge listening on @dsh-app.phone.34d9e6e942f7e862
+
+[mono=341710ms] [dsh-app] resolv.conf: atMs=1797443440167 elapsedMs=341708 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=341761ms] [dsh-app] phone bridge listening on @dsh-app.phone.fbfd0cd9be72b092
+
+[mono=341903ms] [dsh-app] launch method: proot
+
+[mono=341947ms] [dsh-app] launching /data/app/~~sgSYjpkPC_BkSFcrzuWWMg==/io.github.ccch1mneyyy.dsh_app-LqgVyxkmVngA-IPdi--umw==/lib/x86_64/libproot.so --kill-on-exit --link2symlink --sysvipc -L -0 --rootfs=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs --cwd=/root -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/empty:/sys/fs/selinux -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/shm:/dev/shm -b /system -b /apex /usr/bin/env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TERM=xterm-256color TMPDIR=/tmp DSH_HOME=/root/.dsh XDG_DATA_DIRS=/usr/local/share:/usr/share:/system pnpm_config_registry=https://registry.npmmirror.com/ UV_USE_IO_URING=0 NARB_DISABLE_NATIVE_CACHE=1 NODE_OPTIONS=--dns-result-order=ipv4first TZ=GMT DSH_APP_WORKSPACE_RECOVERY=0 NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=512 --import=/opt/dsh-go/direct/proot-dns.mjs UV_THREADPOOL_SIZE=2 DSH_APP_SIWC_SOCKET_SECRET=••• DSH_GO_RUNTIME_ROOT=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs /bin/sh -c echo $$ > /tmp/dsh-web.pid; exec /usr/local/bin/dsh web --patch /etc/dsh-app/dsh-web.patch.yml --patch /opt/dsh-app/speech.patch.yml --patch /opt/dsh-app/auth/auth.patch.yml --patch /opt/dsh-app/search.patch.yml --patch /opt/dsh-app/phone/phone.patch.yml --host 127.0.0.1 --port 3080 --no-open
+
+(node:3716) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+dsh web: http://127.0.0.1:3080/?token=•••
+
+[mono=381654ms] [dsh-app] DSH is listening at http://127.0.0.1:3080
+
+[mono=381655ms] [dsh-app] startup: prepare 311 ms, dsh 39819 ms
+
+[mono=373647ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=373686ms] [dsh-app] background policy: battery optimization on, data saver off, notifications off
+
+[mono=373713ms] [dsh-app] resolv.conf: atMs=1797444041833 elapsedMs=373711 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=373946ms] [dsh-app] phone bridge listening on @dsh-app.phone.d5e4be7526ae86e5
+
+[mono=374096ms] [dsh-app] resolv.conf: atMs=1797444042217 elapsedMs=374094 source=start result=unchanged requested=ns1=10.0.2.3,ns2=223.5.5.5,ns3=119.29.29.29 options="timeout:2 attempts:2" networkRead=read
+
+[mono=374377ms] [dsh-app] phone bridge listening on @dsh-app.phone.2dcaa074eccc80be
+
+[mono=374625ms] [dsh-app] reclaimed 1 stale proot temporary directories
+
+[mono=374652ms] [dsh-app] launch method: proot
+
+[mono=374678ms] [dsh-app] launching /data/app/~~sgSYjpkPC_BkSFcrzuWWMg==/io.github.ccch1mneyyy.dsh_app-LqgVyxkmVngA-IPdi--umw==/lib/x86_64/libproot.so --kill-on-exit --link2symlink --sysvipc -L -0 --rootfs=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs --cwd=/root -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/empty:/sys/fs/selinux -b /data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs/var/lib/dsh-app/shm:/dev/shm -b /system -b /apex /usr/bin/env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TERM=xterm-256color TMPDIR=/tmp DSH_HOME=/root/.dsh XDG_DATA_DIRS=/usr/local/share:/usr/share:/system pnpm_config_registry=https://registry.npmmirror.com/ UV_USE_IO_URING=0 NARB_DISABLE_NATIVE_CACHE=1 NODE_OPTIONS=--dns-result-order=ipv4first TZ=GMT DSH_APP_WORKSPACE_RECOVERY=0 NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=512 --import=/opt/dsh-go/direct/proot-dns.mjs UV_THREADPOOL_SIZE=2 DSH_APP_SIWC_SOCKET_SECRET=••• DSH_GO_RUNTIME_ROOT=/data/user/0/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs /bin/sh -c echo $$ > /tmp/dsh-web.pid; exec /usr/local/bin/dsh web --patch /etc/dsh-app/dsh-web.patch.yml --patch /opt/dsh-app/speech.patch.yml --patch /opt/dsh-app/auth/auth.patch.yml --patch /opt/dsh-app/search.patch.yml --patch /opt/dsh-app/phone/phone.patch.yml --host 127.0.0.1 --port 3080 --no-open
+
+(node:3673) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+dsh web: http://127.0.0.1:3080/?token=•••
+
+[mono=407788ms] [dsh-app] DSH is listening at http://127.0.0.1:3080
+
+[mono=407788ms] [dsh-app] startup: prepare 812 ms, dsh 33266 ms
+
+[mono=527799ms] [dsh-app] DSH has been up for 2 minutes; recorded its plugin set as the last good one
+
