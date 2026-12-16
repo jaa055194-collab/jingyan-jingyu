@@ -1,0 +1,766 @@
+{
+  "name": "excel",
+  "latest": {
+    "version": "4.0.6",
+    "pubspec": {
+      "name": "excel",
+      "topics": [
+        "excel",
+        "office",
+        "storage",
+        "sheets",
+        "spreadsheet"
+      ],
+      "version": "4.0.6",
+      "homepage": "https://github.com/justkawal/excel",
+      "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+      "environment": {
+        "sdk": ">=3.0.0 <4.0.0"
+      },
+      "dependencies": {
+        "xml": ">=5.0.0 <7.0.0",
+        "archive": "^3.6.1",
+        "equatable": "^2.0.0",
+        "collection": "^1.15.0"
+      },
+      "dev_dependencies": {
+        "test": "^1.23.0",
+        "lints": "^2.1.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/excel-4.0.6.tar.gz",
+    "archive_sha256": "1a15327dcad260d5db21d1f6e04f04838109b39a2f6a84ea486ceda36e468780",
+    "published": "2024-08-20T02:35:36.706504Z"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.0",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.0.tar.gz",
+      "archive_sha256": "e657522c5960281925b68e15b2711ef987bce42be79360c6d66c8911ce3043c5",
+      "published": "2020-02-18T17:56:51.941823Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.1",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.1.tar.gz",
+      "archive_sha256": "d2b5e5dbecb8c0248d52d7c811744a05ab2571fdd8d788ff7d7f44c20d122789",
+      "published": "2020-02-18T18:03:52.770925Z"
+    },
+    {
+      "version": "1.0.2",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.2",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.2.tar.gz",
+      "archive_sha256": "d63cbd2f8f4c2a9cbb47221e0824086de17e82847fe5f90ec8e6e724560a56a9",
+      "published": "2020-02-18T18:06:28.167029Z"
+    },
+    {
+      "version": "1.0.3",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.3",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.3.tar.gz",
+      "archive_sha256": "eb0003fed2d40a12b423b3be6c3ae6ee1c7da151479022e8c767db2bff02e3db",
+      "published": "2020-05-10T05:47:06.288186Z"
+    },
+    {
+      "version": "1.0.4",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.4",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.4.tar.gz",
+      "archive_sha256": "481fb3653441bd9cb539f28a43c88ff6c96d4f93804bdcbf887f5f65ea41a453",
+      "published": "2020-05-10T07:10:10.114727Z"
+    },
+    {
+      "version": "1.0.5",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.5",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.5.tar.gz",
+      "archive_sha256": "c215cbf3fcb2468c9cb1030207a9a1862c3d7d6c9b1b27f871e673a9052406cc",
+      "published": "2020-05-15T16:38:12.322787Z"
+    },
+    {
+      "version": "1.0.6",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.6",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.6.tar.gz",
+      "archive_sha256": "958d1e37426d6817ffac6cd13b2b5f7f96677b85cf682f53942833d73e71e30c",
+      "published": "2020-05-21T09:35:26.584112Z"
+    },
+    {
+      "version": "1.0.7",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.7",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.7.tar.gz",
+      "archive_sha256": "f37a851f56cb9b059a70755a73973c87cd9dfae97ac8f2799c51fab764ceef7b",
+      "published": "2020-05-21T11:52:02.905850Z"
+    },
+    {
+      "version": "1.0.8",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.8",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.8.tar.gz",
+      "archive_sha256": "c8ef436120343846813db9b4e5f32696473795a638bb8c6dc8f243c4e7a350ed",
+      "published": "2020-05-23T07:34:02.565694Z"
+    },
+    {
+      "version": "1.0.9",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.0.9",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.0.9.tar.gz",
+      "archive_sha256": "c3039f51e0d47a4a0aa75341500f718ce02e88ddb3df2f3eb92b152559bd088b",
+      "published": "2020-06-05T18:52:59.716219Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.0",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.0.tar.gz",
+      "archive_sha256": "544c4fb39f64928b0888a58afa1ebee1d495089cf21c9a9a7d831a3b1788797f",
+      "published": "2020-06-26T08:22:06.365310Z"
+    },
+    {
+      "version": "1.1.1",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.1",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.1.tar.gz",
+      "archive_sha256": "87d10f2e22f9b50d846c22f8234d0a7d3d131a41509db61a8d80bcc488867a5d",
+      "published": "2020-07-18T18:16:30.325614Z"
+    },
+    {
+      "version": "1.1.2",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.2",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.2.tar.gz",
+      "archive_sha256": "81107df38223e3a98c7286e85a46d76b636995ff50826deb2b64664adec9962b",
+      "published": "2020-07-20T11:58:42.785729Z"
+    },
+    {
+      "version": "1.1.3",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.3",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.3.tar.gz",
+      "archive_sha256": "fb7b46695303051440dc7bd29a78ba9ac105c3f9a202b02b3f5475bca70b6857",
+      "published": "2020-07-23T08:31:37.510964Z"
+    },
+    {
+      "version": "1.1.4",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.4",
+        "homepage": "https://github.com/kawal7415/excel",
+        "description": "A flutter and dart library for creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.4.tar.gz",
+      "archive_sha256": "bb8f88e7acbd9a2f42ca5612476f77a1ae3c2e6b4b8377f25eb979cfe4d8f3d2",
+      "published": "2020-07-23T17:50:23.406795Z"
+    },
+    {
+      "version": "1.1.5",
+      "pubspec": {
+        "name": "excel",
+        "version": "1.1.5",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.1.0",
+          "archive": "^2.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-1.1.5.tar.gz",
+      "archive_sha256": "c7ac08c40c6431b04023f842451ab1d69490f94e78f38e2bf96f7791348db3f6",
+      "published": "2020-08-17T06:50:10.373459Z"
+    },
+    {
+      "version": "2.0.0-null-safety",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.0-null-safety",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.2",
+          "archive": "^3.1.2",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.5"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.0-null-safety.tar.gz",
+      "archive_sha256": "f8d48432e0e81d63831f707a658e521a921ffdcd6fdc36c2a69ea44f5c8a39d9",
+      "published": "2021-03-29T09:08:17.619465Z"
+    },
+    {
+      "version": "2.0.0-null-safety-1",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.0-null-safety-1",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.2",
+          "archive": "^3.1.2",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.5"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.0-null-safety-1.tar.gz",
+      "archive_sha256": "52f7a80c490e8c0e1e322a2ae075ac88c01e7c8534fa6dcdd693475360c23282",
+      "published": "2021-04-28T21:22:21.584609Z"
+    },
+    {
+      "version": "2.0.0-null-safety-2",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.0-null-safety-2",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.2",
+          "archive": "^3.1.2",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.5"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.0-null-safety-2.tar.gz",
+      "archive_sha256": "5de9c42e91a5600819216e2391dd336ea56eb60aa33e001d35be0e5cde5631e1",
+      "published": "2021-04-29T15:37:43.671772Z"
+    },
+    {
+      "version": "2.0.0-null-safety-3",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.0-null-safety-3",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.2",
+          "archive": "^3.1.2",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.5"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.0-null-safety-3.tar.gz",
+      "archive_sha256": "535415e6ddf722974d23357d253f7cda76136b379e3ca2013e7d76d4357c8f64",
+      "published": "2021-05-01T16:18:56.367674Z"
+    },
+    {
+      "version": "2.0.1",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.1",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.5 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.1.0 < 4.0.0",
+          "equatable": "^2.0.5"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.4"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.1.tar.gz",
+      "archive_sha256": "a637cecff4f20ff9c0e7d7b223af2ece252b8a31f018f9d46d4da88440c72c3c",
+      "published": "2022-12-16T17:25:36.551176Z"
+    },
+    {
+      "version": "2.0.2",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.2",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.1.0 <4.0.0",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.2.tar.gz",
+      "archive_sha256": "d0e9ac96bc9237646198b7f7c74a6f1c9cd29a5998fa5fd2eea6b9817592d681",
+      "published": "2023-03-12T06:38:40.313993Z"
+    },
+    {
+      "version": "2.0.3",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.3",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.1.0 <4.0.0",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.3.tar.gz",
+      "archive_sha256": "3a3fe338596834af038952d67673f75cd148d12d63981071cea4e2130d800579",
+      "published": "2023-03-12T08:54:30.197028Z"
+    },
+    {
+      "version": "2.0.4",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.0.4",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.1.0 <4.0.0",
+          "equatable": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.0.4.tar.gz",
+      "archive_sha256": "3b0751b14128f10e7bfde4e13cefb82e7c020006d1270efa82e138cb80605a99",
+      "published": "2023-03-12T09:12:01.424693Z"
+    },
+    {
+      "version": "2.1.0",
+      "pubspec": {
+        "name": "excel",
+        "version": "2.1.0",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.1.0 <4.0.0",
+          "equatable": "^2.0.0",
+          "collection": "^1.17.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-2.1.0.tar.gz",
+      "archive_sha256": "f6a76fff6ac14f48fd44a6528e72705965e02cbc593e00427ab1d9a9f5d3bffa",
+      "published": "2023-03-31T11:17:02.676565Z"
+    },
+    {
+      "version": "3.0.0",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage"
+        ],
+        "version": "3.0.0",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=2.17.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^3.0.0",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-3.0.0.tar.gz",
+      "archive_sha256": "f7cde34ffdbb397edeb4566621433bb820517cc0d8676c20d6122a85f749ee49",
+      "published": "2023-10-26T22:22:32.450934Z"
+    },
+    {
+      "version": "4.0.0",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage"
+        ],
+        "version": "4.0.0",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^3.0.0",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0",
+          "lints": "^2.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-4.0.0.tar.gz",
+      "archive_sha256": "afa039babd69dd86f203c60fa1260df8c786f1e7e3666693e9cd12bddfcc974f",
+      "published": "2023-11-25T15:55:46.567226Z"
+    },
+    {
+      "version": "4.0.1",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage"
+        ],
+        "version": "4.0.1",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^3.0.0",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0",
+          "lints": "^2.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-4.0.1.tar.gz",
+      "archive_sha256": "e92d9fb59548c40637b35042c9a9ccbac8dd42f9fcbb3615c125b96630f2f3e3",
+      "published": "2023-12-23T17:57:45.468285Z"
+    },
+    {
+      "version": "4.0.2",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "4.0.2",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^3.0.0",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0",
+          "lints": "^2.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-4.0.2.tar.gz",
+      "archive_sha256": "c299b5ccf14bb7f24fe64ca1a15e4a3796ab563575087ce3f7e07fc2e3429db5",
+      "published": "2023-12-23T18:02:43.593566Z"
+    },
+    {
+      "version": "4.0.3",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "4.0.3",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "3.4.9",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0",
+          "lints": "^2.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-4.0.3.tar.gz",
+      "archive_sha256": "86958dd0771d4ce372cc8332d17d18d803bbcef6ab6d12ddd071699e4c232573",
+      "published": "2024-03-17T01:52:11.837887Z"
+    },
+    {
+      "version": "4.0.6",
+      "pubspec": {
+        "name": "excel",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "4.0.6",
+        "homepage": "https://github.com/justkawal/excel",
+        "description": "A flutter and dart library for reading, creating, editing and updating excel sheets with compatible both on client and server side.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^3.6.1",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.23.0",
+          "lints": "^2.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel-4.0.6.tar.gz",
+      "archive_sha256": "1a15327dcad260d5db21d1f6e04f04838109b39a2f6a84ea486ceda36e468780",
+      "published": "2024-08-20T02:35:36.706504Z"
+    }
+  ]
+}

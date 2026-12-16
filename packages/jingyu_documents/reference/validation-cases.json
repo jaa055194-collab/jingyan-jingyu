@@ -1,0 +1,4860 @@
+{
+  "schema": "jingyu-documents.reference/validation-cases@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "tests": [
+      "docs/plugins/samples/work-modes/test/engine.test.cjs",
+      "docs/plugins/samples/work-modes/test/config.test.cjs",
+      "docs/plugins/samples/work-modes/test/modes.test.cjs",
+      "docs/plugins/samples/work-modes/test/browser.test.cjs"
+    ],
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "dependencies": {
+      "docx": "9.16.2",
+      "pptxgenjs": "4.0.1",
+      "jszip": "3.10.1",
+      "xlsx": "0.20.3"
+    },
+    "engineExports": [
+      "validateDocumentIr",
+      "generateOfficeDocument",
+      "buildWorkbookPreviewModel",
+      "readWorkbook",
+      "updateWorkbookCell",
+      "patchDocxTemplate"
+    ],
+    "engineAcceptsKinds": [
+      "docx",
+      "xlsx",
+      "pptx"
+    ],
+    "function": "validateDocumentIr",
+    "line": "engine.js:104-111 plus validators at 19-102"
+  },
+  "semantics": {
+    "function": "validateDocumentIr(ir)",
+    "returns": "the same input object reference; no clone, no defaults, no normalization, unknown keys stay on the input.",
+    "errorCategories": {
+      "TypeError": "wrong JS type/container, non-string fields, blank non-empty fields, control characters, unsupported cell value shape",
+      "RangeError": "numeric/container limits, unsupported schemaVersion/kind/style enum, reserved/duplicate sheet names, non-finite numbers"
+    },
+    "nonFiniteNumbers": "Number.isFinite: NaN, +Infinity and -Infinity are rejected with TypeError 单元格数字必须有限. These cannot be represented in JSON; see js-value-cases.json.",
+    "undefinedValues": "undefined behaves as a missing property in objects; an undefined cell is accepted like null/\"\". JSON cannot represent undefined; see js-value-cases.json.",
+    "sparseArrays": "Array holes are read as undefined by for...of; some are rejected, cell holes are skipped. See js-value-cases.json.",
+    "checkOrder": [
+      "top-level object/array/null check",
+      "schemaVersion",
+      "kind",
+      "docx: title text -> paragraphs array/count -> per paragraph: object -> text -> style",
+      "xlsx: sheets array/count -> per sheet: object -> name text -> name length(31)/reserved/duplicate -> rows array/count(5000) -> per row: array/columns(256) -> per cell: \"\"/null/undefined skip -> string text -> number finite -> formula shape -> formula text",
+      "pptx: slides array/count(min 1) -> count(max 100) -> per slide: object -> title text -> bullets array/count(50) -> per bullet text",
+      "text(): type -> blank check when allowEmpty=false -> length > 50000 (UTF-16 code units) -> C0 control regex"
+    ],
+    "controlCharactersRegex": "/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/u (TAB U+0009, LF U+000A, CR U+000D, DEL U+007F, C1 U+0080..U+009F, U+FFFE/U+FFFF and lone surrogates are NOT matched)",
+    "unreachable": "finiteInteger() at engine.js:30-35 is dead code; no validateDocumentIr path emits \"必须在1至N之间\".",
+    "dartMapping": "TypeError -> DocumentValidationException.type / DocumentErrorCategory.type; RangeError -> .range. Blank check in Dart mirrors JS trim (U+0085 is not trimmed; U+FEFF is trimmed). Dart validateDocumentIr returns typed IR and drops unknown keys; JS returns input unchanged."
+  },
+  "sentinels": {
+    "$repeat": {
+      "shape": {
+        "$repeat": {
+          "text": "string to repeat",
+          "count": "non-negative integer",
+          "prefix": "optional string",
+          "suffix": "optional string"
+        }
+      },
+      "expandsTo": "prefix + text.repeat(count) + suffix as a JS string"
+    },
+    "$repeatList": {
+      "shape": {
+        "$repeatList": {
+          "item": "any JSON value",
+          "count": "non-negative integer"
+        }
+      },
+      "expandsTo": "array of count deep clones of item"
+    }
+  },
+  "cases": [
+    {
+      "id": "top-valid-docx-minimal",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      }
+    },
+    {
+      "id": "top-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": null,
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "top-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": [],
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      },
+      "notes": "Arrays are objects but explicitly rejected by Array.isArray."
+    },
+    {
+      "id": "top-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": "x",
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "top-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": 42,
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "top-boolean",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": true,
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "schemaVersion-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      },
+      "notes": "undefined !== 1."
+    },
+    {
+      "id": "schemaVersion-2",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 2,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "schemaVersion-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": "1",
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "schemaVersion-number-1.0",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "notes": "JS and JSON decode both treat 1.0 as the number 1; Dart 1.0 == 1 is also true."
+    },
+    {
+      "id": "kind-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "kind-pdf",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pdf",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "kind-case-sensitive",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "DOCX",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "kind-html-old-engine",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      },
+      "notes": "work-modes engine.js accepts only docx/xlsx/pptx. Dart package accepts html/markdown as a Dart-only extension (see extension-cases.json)."
+    },
+    {
+      "id": "kind-markdown-old-engine",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      },
+      "notes": "Dart-only extension (see extension-cases.json)."
+    },
+    {
+      "id": "kind-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": 1,
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "order-version-before-kind-before-fields",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 2,
+        "kind": "pdf",
+        "title": 1,
+        "paragraphs": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "order-kind-before-fields",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pdf",
+        "title": 1,
+        "paragraphs": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "extra-top-level-keys-ignored",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [],
+        "extra": {
+          "deeply": [
+            1,
+            2,
+            3
+          ]
+        },
+        "another": null
+      },
+      "notes": "Unknown keys are accepted and preserved on the returned reference; Dart typed IR drops them."
+    },
+    {
+      "id": "docx-title-simple",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      }
+    },
+    {
+      "id": "docx-title-whitespace-preserved",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "  T  ",
+        "paragraphs": []
+      },
+      "notes": "Blank check uses trim(), but original text including leading/trailing spaces is kept."
+    },
+    {
+      "id": "docx-title-literal-html",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "<b>&\"'</b>",
+        "paragraphs": []
+      },
+      "notes": "No HTML/XML escaping or decoding at validation time; generation escapes text."
+    },
+    {
+      "id": "docx-title-allowed-controls",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\tb\nc\rdefg￾h￿i",
+        "paragraphs": []
+      },
+      "notes": "Allowed by the C0 regex: TAB/LF/CR, DEL, C1 (U+0080..U+009F), U+FFFE/U+FFFF. XML 1.0 cannot represent U+FFFE/U+FFFF; Dart writers are expected to reject such values at write time with DocumentWriteException while validation keeps reference behavior."
+    },
+    {
+      "id": "docx-title-u0085",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "",
+        "paragraphs": []
+      },
+      "notes": "JS trim() does NOT strip U+0085 NEL, so it counts as non-blank and is accepted. Dart String.trim() strips U+0085; Dart mirrors JS per Lead decision."
+    },
+    {
+      "id": "docx-title-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50000
+          }
+        },
+        "paragraphs": []
+      }
+    },
+    {
+      "id": "docx-title-astral-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "$repeat": {
+            "text": "😀",
+            "count": 25000
+          }
+        },
+        "paragraphs": []
+      },
+      "notes": "Each astral char is 2 UTF-16 code units: 25000 x 2 = 50000, accepted. Length is JS String.length / Dart String.length (UTF-16 code units), not code points or UTF-8 bytes."
+    },
+    {
+      "id": "docx-title-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": null,
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": 42,
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-boolean",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": true,
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "text": "T"
+        },
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-spaces",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "   ",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "docx-title-nbsp",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": " ",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      },
+      "notes": "JS trim removes NBSP (U+00A0)."
+    },
+    {
+      "id": "docx-title-bom",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "﻿",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      },
+      "notes": "JS and Dart both trim U+FEFF."
+    },
+    {
+      "id": "docx-title-tab-only",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "\t",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      },
+      "notes": "Blank check runs before the control-char check."
+    },
+    {
+      "id": "docx-title-vt-only",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "\u000b",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      },
+      "notes": "U+000B is both whitespace for trim() and in the control-char regex; blank check wins."
+    },
+    {
+      "id": "docx-title-50001-code-units",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50001
+          }
+        },
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX标题内容过长"
+      }
+    },
+    {
+      "id": "docx-title-astral-50002-code-units",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "$repeat": {
+            "text": "😀",
+            "count": 25001
+          }
+        },
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX标题内容过长"
+      },
+      "notes": "25001 x 2 = 50002 code units."
+    },
+    {
+      "id": "docx-title-control-nul",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\u0000b",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-control-u0001-only",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "\u0001",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      },
+      "notes": "A lone control char is not trim()-whitespace, so it reaches the control check."
+    },
+    {
+      "id": "docx-title-control-0x08",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\bb",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-control-0x0B",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\u000bb",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-control-0x0C",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\fb",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-control-0x0E",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\u000eb",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-control-0x1F",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "a\u001fb",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-title-length-before-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50001,
+            "suffix": "\u0001"
+          }
+        },
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX标题内容过长"
+      },
+      "notes": "Type/blank check, then length, then control chars."
+    },
+    {
+      "id": "docx-paragraphs-empty-array",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      }
+    },
+    {
+      "id": "docx-paragraphs-empty-text",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": ""
+          },
+          {
+            "text": "   "
+          }
+        ]
+      },
+      "notes": "Paragraph text uses allowEmpty=true: empty/whitespace strings are valid."
+    },
+    {
+      "id": "docx-paragraphs-default-style",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "no style"
+          },
+          {
+            "text": "null style",
+            "style": null
+          }
+        ]
+      },
+      "notes": "style defaults to \"body\" via ?? only for missing/null; generation treats missing/null/body identically."
+    },
+    {
+      "id": "docx-paragraphs-all-styles",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "h",
+            "style": "heading1"
+          },
+          {
+            "text": "b",
+            "style": "body"
+          },
+          {
+            "text": "l",
+            "style": "bullet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-paragraphs-extra-fields",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": "body",
+            "unknown": {
+              "any": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-paragraphs-2000-max",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": {
+          "$repeatList": {
+            "item": {
+              "text": "p"
+            },
+            "count": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "docx-paragraph-text-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-paragraph-text-astral-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "$repeat": {
+                "text": "😀",
+                "count": 25000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-paragraph-text-allowed-controls",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "a\tb\nc\rde￾f"
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-paragraphs-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "docx-paragraphs-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": null
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "docx-paragraphs-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "docx-paragraphs-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": {}
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "docx-paragraphs-2001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": {
+          "$repeatList": {
+            "item": {
+              "text": "p"
+            },
+            "count": 2001
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "docx-paragraph-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          null
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      }
+    },
+    {
+      "id": "docx-paragraph-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          "x"
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      }
+    },
+    {
+      "id": "docx-paragraph-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          1
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      }
+    },
+    {
+      "id": "docx-paragraph-true",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          true
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      }
+    },
+    {
+      "id": "docx-paragraph-empty-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          ""
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      },
+      "notes": "Empty string is falsy in JS (!paragraph)."
+    },
+    {
+      "id": "docx-paragraph-zero",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          0
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      },
+      "notes": "0 is falsy in JS (!paragraph)."
+    },
+    {
+      "id": "docx-paragraph-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          [
+            "text"
+          ]
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      },
+      "notes": "Arrays pass typeof === \"object\", then text is undefined."
+    },
+    {
+      "id": "docx-paragraph-empty-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {}
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": 1
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": null
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "value": "x"
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落内容过长"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-astral-50002",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "$repeat": {
+                "text": "😀",
+                "count": 25001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落内容过长"
+      }
+    },
+    {
+      "id": "docx-paragraph-text-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "ok\u0001"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "docx-paragraph-style-heading2",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": "heading2"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      }
+    },
+    {
+      "id": "docx-paragraph-style-title",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": "title"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      },
+      "notes": "Only body/heading1/bullet are paragraph styles; a title is the IR title field, not a paragraph style."
+    },
+    {
+      "id": "docx-paragraph-style-case",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": "Body"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      }
+    },
+    {
+      "id": "docx-paragraph-style-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": 1
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      }
+    },
+    {
+      "id": "docx-paragraph-style-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": ""
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      },
+      "notes": "?? only replaces null/undefined, so \"\" is not defaulted."
+    },
+    {
+      "id": "docx-paragraph-style-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      }
+    },
+    {
+      "id": "docx-paragraph-style-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": "x",
+            "style": {}
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落样式不受支持"
+      }
+    },
+    {
+      "id": "docx-order-paragraph-count-before-elements",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": {
+          "$repeatList": {
+            "item": null,
+            "count": 2001
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      },
+      "notes": "Array length is checked before inspecting elements."
+    },
+    {
+      "id": "docx-order-paragraph-body-before-style",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": 1,
+            "style": "heading2"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落必须是字符串"
+      },
+      "notes": "Per paragraph: object check, text check, then style check."
+    },
+    {
+      "id": "xlsx-minimal",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-full",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-16-sheets",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S1",
+            "rows": []
+          },
+          {
+            "name": "S2",
+            "rows": []
+          },
+          {
+            "name": "S3",
+            "rows": []
+          },
+          {
+            "name": "S4",
+            "rows": []
+          },
+          {
+            "name": "S5",
+            "rows": []
+          },
+          {
+            "name": "S6",
+            "rows": []
+          },
+          {
+            "name": "S7",
+            "rows": []
+          },
+          {
+            "name": "S8",
+            "rows": []
+          },
+          {
+            "name": "S9",
+            "rows": []
+          },
+          {
+            "name": "S10",
+            "rows": []
+          },
+          {
+            "name": "S11",
+            "rows": []
+          },
+          {
+            "name": "S12",
+            "rows": []
+          },
+          {
+            "name": "S13",
+            "rows": []
+          },
+          {
+            "name": "S14",
+            "rows": []
+          },
+          {
+            "name": "S15",
+            "rows": []
+          },
+          {
+            "name": "S16",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-extra-keys-ignored",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [],
+            "extra": 1
+          }
+        ]
+      },
+      "notes": "Unknown keys accepted/preserved on JS input; ignored by generation."
+    },
+    {
+      "id": "xlsx-sheet-name-31-ascii",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-31-code-units-astral",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": {
+              "$repeat": {
+                "text": "😀",
+                "count": 15,
+                "suffix": "a"
+              }
+            },
+            "rows": []
+          }
+        ]
+      },
+      "notes": "15 astral chars (30 units) + 1 ASCII = 31 UTF-16 code units."
+    },
+    {
+      "id": "xlsx-sheet-name-chinese-space-apostrophe",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "'汇报 2026'",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-ampersand-angle-quotes",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "A&B <\"x\">",
+            "rows": []
+          }
+        ]
+      },
+      "notes": "Only \\ / * ? : [ ] are reserved; & < > \" are allowed and must be XML-escaped on write."
+    },
+    {
+      "id": "xlsx-sheet-name-u0085",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "",
+            "rows": []
+          }
+        ]
+      },
+      "notes": "Accepted by engine.js (JS trim does not strip U+0085, not reserved, 1 char). Dart mirrors JS trim per Lead decision."
+    },
+    {
+      "id": "xlsx-sheet-names-case-distinct",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          },
+          {
+            "name": "s",
+            "rows": []
+          }
+        ]
+      },
+      "notes": "Duplicate detection is exact/case-sensitive even though Excel sheet names are case-insensitive."
+    },
+    {
+      "id": "xlsx-sheet-names-space-distinct",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          },
+          {
+            "name": "S ",
+            "rows": []
+          }
+        ]
+      },
+      "notes": "No trimming/normalization of sheet names for uniqueness."
+    },
+    {
+      "id": "xlsx-rows-5000-max",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": {
+              "$repeatList": {
+                "item": [
+                  "x"
+                ],
+                "count": 5000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-row-256-columns-max",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              {
+                "$repeatList": {
+                  "item": "x",
+                  "count": 256
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-empty-cells-and-whitespace",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                null,
+                " ",
+                "  ",
+                "\t",
+                "\n"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Cells \"\"/null/undefined are skipped; whitespace-only strings are NOT skipped and are valid text (allowEmpty=true)."
+    },
+    {
+      "id": "xlsx-cell-text-limit-50000",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 50000
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Validation accepts 50000-code-unit cell text. Note: the JS writer (SheetJS) and the Dart writer both enforce the Excel per-cell limit 32767 at write time; see operations/ir-reference."
+    },
+    {
+      "id": "xlsx-cell-text-astral-50000",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "😀",
+                    "count": 25000
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-cell-text-formula-like-strings",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "=1+1",
+                "=SUM(A1:A2)",
+                "001",
+                "1e3"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Strings that look like formulas/numbers stay strings (t:\"str\" inline on write)."
+    },
+    {
+      "id": "xlsx-cell-numbers-finite",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                0,
+                1,
+                -1,
+                1.5,
+                -3.5,
+                0.1,
+                1e+308,
+                5e-324,
+                9007199254740992
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Any finite JS number passes: fractional, negative, subnormal and >2^53 values are not rejected or rounded by validation."
+    },
+    {
+      "id": "xlsx-formula-simple",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(A1:A2)"
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-formula-leading-equals",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "=SUM(A1:A2)"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Formula is opaque text: no Excel syntax check, no stripping/adding of a leading \"=\"; generation stores it verbatim inside <f>."
+    },
+    {
+      "id": "xlsx-formula-xml-special-chars",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Formula text is XML-escaped when written."
+    },
+    {
+      "id": "xlsx-formula-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": {
+                    "$repeat": {
+                      "text": "x",
+                      "count": 50000
+                    }
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Validation accepts up to 50000 code units for formulas; no formula-length/Excel-syntax validation beyond text()."
+    },
+    {
+      "id": "xlsx-formula-astral-50000",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": {
+                    "$repeat": {
+                      "text": "😀",
+                      "count": 25000
+                    }
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-formula-u0085-only",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": ""
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "JS trim does not strip U+0085, so a non-empty formula of just NEL is accepted by engine.js (Dart mirrors JS trim per Lead decision)."
+    },
+    {
+      "id": "xlsx-sheet-rows-ragged-empty",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [],
+              [],
+              [
+                "x"
+              ],
+              []
+            ]
+          }
+        ]
+      },
+      "notes": "Empty rows are valid and trailing empty rows still affect the generated !ref (see samples/xlsx/edge-ref.xlsx)."
+    },
+    {
+      "id": "xlsx-sheets-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheets-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": null
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheets-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheets-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": {}
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheets-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheets-17",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S1",
+            "rows": []
+          },
+          {
+            "name": "S2",
+            "rows": []
+          },
+          {
+            "name": "S3",
+            "rows": []
+          },
+          {
+            "name": "S4",
+            "rows": []
+          },
+          {
+            "name": "S5",
+            "rows": []
+          },
+          {
+            "name": "S6",
+            "rows": []
+          },
+          {
+            "name": "S7",
+            "rows": []
+          },
+          {
+            "name": "S8",
+            "rows": []
+          },
+          {
+            "name": "S9",
+            "rows": []
+          },
+          {
+            "name": "S10",
+            "rows": []
+          },
+          {
+            "name": "S11",
+            "rows": []
+          },
+          {
+            "name": "S12",
+            "rows": []
+          },
+          {
+            "name": "S13",
+            "rows": []
+          },
+          {
+            "name": "S14",
+            "rows": []
+          },
+          {
+            "name": "S15",
+            "rows": []
+          },
+          {
+            "name": "S16",
+            "rows": []
+          },
+          {
+            "name": "S17",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "xlsx-sheet-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          null
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      }
+    },
+    {
+      "id": "xlsx-sheet-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          "x"
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      }
+    },
+    {
+      "id": "xlsx-sheet-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          1
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      }
+    },
+    {
+      "id": "xlsx-sheet-true",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          true
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      }
+    },
+    {
+      "id": "xlsx-sheet-empty-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          ""
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      },
+      "notes": "Empty string is falsy."
+    },
+    {
+      "id": "xlsx-sheet-empty-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {}
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          []
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      },
+      "notes": "Arrays are objects; name is undefined."
+    },
+    {
+      "id": "xlsx-sheet-name-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": null,
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": 42,
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-spaces",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "  ",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-nbsp",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": " ",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-32-ascii",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-32-code-units-astral",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": {
+              "$repeat": {
+                "text": "😀",
+                "count": 16
+              }
+            },
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      },
+      "notes": "16 astral chars = 32 UTF-16 code units."
+    },
+    {
+      "id": "xlsx-sheet-name-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": {
+              "$repeat": {
+                "text": "x",
+                "count": 50001
+              }
+            },
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称内容过长"
+      },
+      "notes": "text() length/control checks run before the 31-char/reserved/duplicate check."
+    },
+    {
+      "id": "xlsx-sheet-name-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a\u0001b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-backslash",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a\\b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-slash",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a/b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-star",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a*b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-question",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a?b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-colon",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a:b",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-reserved-brackets",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a[b]",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-duplicate-exact",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          },
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-name-duplicate-later",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "A",
+            "rows": []
+          },
+          {
+            "name": "B",
+            "rows": []
+          },
+          {
+            "name": "A",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-sheet-rows-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-rows-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": null
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-rows-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": "x"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-rows-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": {}
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-rows-5001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": {
+              "$repeatList": {
+                "item": [
+                  "x"
+                ],
+                "count": 5001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-row-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              null
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      },
+      "notes": "Non-array row gives the column-limit message."
+    },
+    {
+      "id": "xlsx-sheet-row-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              "row"
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-row-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              {}
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-sheet-row-257",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              {
+                "$repeatList": {
+                  "item": "x",
+                  "count": 257
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-cell-text-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 50001
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格文本内容过长"
+      }
+    },
+    {
+      "id": "xlsx-cell-text-astral-50002",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "😀",
+                    "count": 25001
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格文本内容过长"
+      }
+    },
+    {
+      "id": "xlsx-cell-text-control-nul",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "a\u0000b"
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格文本包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "xlsx-cell-text-control-0x1F",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "a\u001fb"
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格文本包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "xlsx-cell-true",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                true
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-false",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                false
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-empty-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                []
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                [
+                  "SUM(A1)"
+                ]
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-empty-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {}
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-html-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "html": "<img src=x onerror=alert(1)>"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": 5
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": null
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-boolean",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": true
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-extra-key",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(A1)",
+                  "cached": 1
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      },
+      "notes": "Exactly one own enumerable key is required."
+    },
+    {
+      "id": "xlsx-cell-formula-extra-key-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(A1)",
+                  "cached": null
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      },
+      "notes": "Object.keys length is 2 even when the extra value is null."
+    },
+    {
+      "id": "xlsx-cell-formula-extra-key-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(A1)",
+                  "": 1
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": ""
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-spaces",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "   "
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-tab-only",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "\t"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      },
+      "notes": "allowEmpty=false => trim() blank check."
+    },
+    {
+      "id": "xlsx-cell-formula-nbsp-only",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": " "
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": {
+                    "$repeat": {
+                      "text": "x",
+                      "count": 50001
+                    }
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格公式内容过长"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-astral-50002",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": {
+                    "$repeat": {
+                      "text": "😀",
+                      "count": 25001
+                    }
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格公式内容过长"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(\u0001)"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "xlsx-cell-formula-length-before-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": {
+                    "$repeat": {
+                      "text": "x",
+                      "count": 50001,
+                      "suffix": "\u0001"
+                    }
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格公式内容过长"
+      }
+    },
+    {
+      "id": "xlsx-order-sheet-count-before-sheet",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          null,
+          {
+            "name": "S0",
+            "rows": []
+          },
+          {
+            "name": "S1",
+            "rows": []
+          },
+          {
+            "name": "S2",
+            "rows": []
+          },
+          {
+            "name": "S3",
+            "rows": []
+          },
+          {
+            "name": "S4",
+            "rows": []
+          },
+          {
+            "name": "S5",
+            "rows": []
+          },
+          {
+            "name": "S6",
+            "rows": []
+          },
+          {
+            "name": "S7",
+            "rows": []
+          },
+          {
+            "name": "S8",
+            "rows": []
+          },
+          {
+            "name": "S9",
+            "rows": []
+          },
+          {
+            "name": "S10",
+            "rows": []
+          },
+          {
+            "name": "S11",
+            "rows": []
+          },
+          {
+            "name": "S12",
+            "rows": []
+          },
+          {
+            "name": "S13",
+            "rows": []
+          },
+          {
+            "name": "S14",
+            "rows": []
+          },
+          {
+            "name": "S15",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      },
+      "notes": "17 entries; count/array check before per-sheet checks."
+    },
+    {
+      "id": "xlsx-order-sheet-name-before-rows",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "a/b",
+            "rows": "bad"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      }
+    },
+    {
+      "id": "xlsx-order-rows-before-row",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              null
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      }
+    },
+    {
+      "id": "xlsx-order-column-before-cell",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                null,
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      },
+      "notes": "Row length 257 with an invalid first cell fails on length first."
+    },
+    {
+      "id": "xlsx-order-first-sheet-error-before-second-duplicate",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": "bad"
+          },
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表行数超出限制"
+      },
+      "notes": "Sheets are processed sequentially; first sheet rows error precedes duplicate-name check on the second."
+    },
+    {
+      "id": "xlsx-order-row1-error-before-row2",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                1
+              ],
+              [
+                "ok\u0001"
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格文本包含不支持的XML控制字符"
+      },
+      "notes": "First invalid cell in row-major order wins."
+    },
+    {
+      "id": "pptx-minimal",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-full",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "项目汇报 <Q4>",
+            "bullets": [
+              "目标",
+              "进展 & 风险"
+            ]
+          },
+          {
+            "title": "下一步",
+            "bullets": [
+              "真机验收"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-100-slides-max",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": {
+          "$repeatList": {
+            "item": {
+              "title": "T",
+              "bullets": []
+            },
+            "count": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "pptx-50-bullets-max",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": {
+              "$repeatList": {
+                "item": "b",
+                "count": 50
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-empty-bullet-strings",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              "",
+              "   ",
+              "\t\n\r"
+            ]
+          }
+        ]
+      },
+      "notes": "Bullets use allowEmpty=true."
+    },
+    {
+      "id": "pptx-title-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            },
+            "bullets": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-title-astral-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": {
+              "$repeat": {
+                "text": "😀",
+                "count": 25000
+              }
+            },
+            "bullets": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-title-allowed-controls",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "a\tb\nc\rde￾f",
+            "bullets": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-title-u0085-only",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "",
+            "bullets": []
+          }
+        ]
+      },
+      "notes": "Accepted by engine.js (JS trim does not strip U+0085); Dart mirrors JS trim per Lead decision."
+    },
+    {
+      "id": "pptx-bullet-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              {
+                "$repeat": {
+                  "text": "x",
+                  "count": 50000
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-bullet-astral-50000-code-units",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              {
+                "$repeat": {
+                  "text": "😀",
+                  "count": 25000
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-extra-fields-ignored",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [],
+            "extra": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-slides-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "pptx-slides-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": null
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "pptx-slides-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "pptx-slides-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": {}
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "pptx-slides-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "pptx-slides-101",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": {
+          "$repeatList": {
+            "item": {
+              "title": "T",
+              "bullets": []
+            },
+            "count": 101
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX幻灯片数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-slide-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          null
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片格式无效"
+      }
+    },
+    {
+      "id": "pptx-slide-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          "x"
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片格式无效"
+      }
+    },
+    {
+      "id": "pptx-slide-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          1
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片格式无效"
+      }
+    },
+    {
+      "id": "pptx-slide-false",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          false
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片格式无效"
+      }
+    },
+    {
+      "id": "pptx-slide-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          []
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-slide-empty-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {}
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-empty",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-spaces",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "  ",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": null,
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": 7,
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-nbsp",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": " ",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-title-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": {
+              "$repeat": {
+                "text": "x",
+                "count": 50001
+              }
+            },
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片标题内容过长"
+      }
+    },
+    {
+      "id": "pptx-title-astral-50002",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": {
+              "$repeat": {
+                "text": "😀",
+                "count": 25001
+              }
+            },
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片标题内容过长"
+      }
+    },
+    {
+      "id": "pptx-title-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "ok\u0001",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "pptx-bullets-missing",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-bullets-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": null
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-bullets-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": "x"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-bullets-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": {}
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-bullets-51",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": {
+              "$repeatList": {
+                "item": "b",
+                "count": 51
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-bullet-null",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              null
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    },
+    {
+      "id": "pptx-bullet-number",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              1
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    },
+    {
+      "id": "pptx-bullet-true",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              true
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    },
+    {
+      "id": "pptx-bullet-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              {}
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    },
+    {
+      "id": "pptx-bullet-array",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              []
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    },
+    {
+      "id": "pptx-bullet-50001",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              {
+                "$repeat": {
+                  "text": "x",
+                  "count": 50001
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点内容过长"
+      }
+    },
+    {
+      "id": "pptx-bullet-astral-50002",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              {
+                "$repeat": {
+                  "text": "😀",
+                  "count": 25001
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "幻灯片要点内容过长"
+      }
+    },
+    {
+      "id": "pptx-bullet-control",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              "ok\u0001"
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "pptx-order-slide-count-before-slide",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": {
+          "$repeatList": {
+            "item": {
+              "title": 1,
+              "bullets": []
+            },
+            "count": 101
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX幻灯片数量超出限制"
+      }
+    },
+    {
+      "id": "pptx-order-title-before-bullets-count",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "",
+            "bullets": {
+              "$repeatList": {
+                "item": "b",
+                "count": 51
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "pptx-order-slide1-error-before-slide2",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": [
+              1
+            ]
+          },
+          {
+            "title": "",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "幻灯片要点必须是字符串"
+      }
+    }
+  ]
+}

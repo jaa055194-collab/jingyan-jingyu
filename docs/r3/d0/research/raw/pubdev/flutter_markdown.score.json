@@ -1,0 +1,26 @@
+{
+  "likeCount": 1473,
+  "grantedPoints": 140,
+  "maxPoints": 160,
+  "tags": [
+    "is:discontinued",
+    "is:unlisted",
+    "publisher:flutter.dev",
+    "has:topic",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:bsd-3-clause",
+    "license:fsf-libre",
+    "license:osi-approved",
+    "topic:markdown",
+    "topic:widgets"
+  ]
+}

@@ -1,0 +1,218 @@
+{
+  "name": "open_xml",
+  "latest": {
+    "version": "0.3.2",
+    "pubspec": {
+      "name": "open_xml",
+      "version": "0.3.2",
+      "homepage": "https://github.com/rodydavis/open_xml",
+      "repository": "https://github.com/rodydavis/open_xml",
+      "description": "Open XML (OOXML) formatted documents.",
+      "environment": {
+        "sdk": "^3.10.0"
+      },
+      "dependencies": {
+        "xml": "^6.6.1",
+        "args": "^2.7.0",
+        "file": "^7.0.1",
+        "http": "^1.6.0",
+        "path": "^1.9.1",
+        "recase": "^4.1.0",
+        "archive": "^4.0.7",
+        "logging": "^1.3.0",
+        "collection": "^1.19.1",
+        "dart_style": "^3.1.3",
+        "code_builder": "^4.11.0"
+      },
+      "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+      "dev_dependencies": {
+        "test": "^1.25.6",
+        "uuid": "^4.5.3",
+        "lints": "^6.0.0",
+        "sqlite3": "^3.3.1",
+        "markdown": "^7.3.1"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/open_xml-0.3.2.tar.gz",
+    "archive_sha256": "93e050a759a77860f97b78875d0072229ae7009690e4d60b496cbbcc83b71d19",
+    "published": "2026-10-25T06:23:16.659384Z"
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "open_xml",
+        "version": "0.1.0",
+        "homepage": "https://github.com/rodydavis/open_xml",
+        "repository": "https://github.com/rodydavis/open_xml",
+        "description": "Open XML (OOXML) formatted documents.",
+        "environment": {
+          "sdk": "^3.10.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "args": "^2.7.0",
+          "file": "^7.0.1",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "recase": "^4.1.0",
+          "archive": "^4.0.7",
+          "logging": "^1.3.0",
+          "collection": "^1.19.1",
+          "dart_style": "^3.1.3",
+          "code_builder": "^4.11.0"
+        },
+        "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/open_xml-0.1.0.tar.gz",
+      "archive_sha256": "b838233f36404a5098f4c1023296d5dfa31ba2d0ce0dbe93e96082da0d6dde13",
+      "published": "2025-12-31T00:25:42.775599Z"
+    },
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "open_xml",
+        "version": "0.2.0",
+        "homepage": "https://github.com/rodydavis/open_xml",
+        "repository": "https://github.com/rodydavis/open_xml",
+        "description": "Open XML (OOXML) formatted documents.",
+        "environment": {
+          "sdk": "^3.10.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "args": "^2.7.0",
+          "file": "^7.0.1",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "recase": "^4.1.0",
+          "archive": "^4.0.7",
+          "logging": "^1.3.0",
+          "collection": "^1.19.1",
+          "dart_style": "^3.1.3",
+          "code_builder": "^4.11.0"
+        },
+        "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/open_xml-0.2.0.tar.gz",
+      "archive_sha256": "f30da50cd09380d879dba102bcea92e55909701a21833d80ff914d4273de5cd7",
+      "published": "2026-01-03T08:01:36.343071Z"
+    },
+    {
+      "version": "0.3.0",
+      "pubspec": {
+        "name": "open_xml",
+        "version": "0.3.0",
+        "homepage": "https://github.com/rodydavis/open_xml",
+        "repository": "https://github.com/rodydavis/open_xml",
+        "description": "Open XML (OOXML) formatted documents.",
+        "environment": {
+          "sdk": "^3.10.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "args": "^2.7.0",
+          "file": "^7.0.1",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "recase": "^4.1.0",
+          "archive": "^4.0.7",
+          "logging": "^1.3.0",
+          "collection": "^1.19.1",
+          "dart_style": "^3.1.3",
+          "code_builder": "^4.11.0"
+        },
+        "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/open_xml-0.3.0.tar.gz",
+      "archive_sha256": "a6527d02e94a77cb7d352a9a33558d4ca1d1a89b263408997794273673a98a66",
+      "published": "2026-05-05T05:58:10.079058Z"
+    },
+    {
+      "version": "0.3.1",
+      "pubspec": {
+        "name": "open_xml",
+        "version": "0.3.1",
+        "homepage": "https://github.com/rodydavis/open_xml",
+        "repository": "https://github.com/rodydavis/open_xml",
+        "description": "Open XML (OOXML) formatted documents.",
+        "environment": {
+          "sdk": "^3.10.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "args": "^2.7.0",
+          "file": "^7.0.1",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "recase": "^4.1.0",
+          "archive": "^4.0.7",
+          "logging": "^1.3.0",
+          "collection": "^1.19.1",
+          "dart_style": "^3.1.3",
+          "code_builder": "^4.11.0"
+        },
+        "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "uuid": "^4.5.3",
+          "lints": "^6.0.0",
+          "sqlite3": "^3.3.1",
+          "markdown": "^7.3.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/open_xml-0.3.1.tar.gz",
+      "archive_sha256": "10b9f25807c530ffb6ba5fae7d5c16f1286cadbe83ceae150e3b4545f75ce15d",
+      "published": "2026-06-11T04:47:49.949106Z"
+    },
+    {
+      "version": "0.3.2",
+      "pubspec": {
+        "name": "open_xml",
+        "version": "0.3.2",
+        "homepage": "https://github.com/rodydavis/open_xml",
+        "repository": "https://github.com/rodydavis/open_xml",
+        "description": "Open XML (OOXML) formatted documents.",
+        "environment": {
+          "sdk": "^3.10.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "args": "^2.7.0",
+          "file": "^7.0.1",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "recase": "^4.1.0",
+          "archive": "^4.0.7",
+          "logging": "^1.3.0",
+          "collection": "^1.19.1",
+          "dart_style": "^3.1.3",
+          "code_builder": "^4.11.0"
+        },
+        "issue_tracker": "https://github.com/rodydavis/open_xml/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "uuid": "^4.5.3",
+          "lints": "^6.0.0",
+          "sqlite3": "^3.3.1",
+          "markdown": "^7.3.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/open_xml-0.3.2.tar.gz",
+      "archive_sha256": "93e050a759a77860f97b78875d0072229ae7009690e4d60b496cbbcc83b71d19",
+      "published": "2026-10-25T06:23:16.659384Z"
+    }
+  ]
+}

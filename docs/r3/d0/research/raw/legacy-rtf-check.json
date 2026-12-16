@@ -1,0 +1,21 @@
+{
+  "path": "apps/client_flutter/evidence/r3/batch0/D0/samples/legacy.rtf",
+  "bytes": 172,
+  "sha256": "6250c7424c61485e3086b81a0ef99874c4091095a2b133890ad5e7f42028acff",
+  "manifestBytes": 172,
+  "manifestSha256": "6250c7424c61485e3086b81a0ef99874c4091095a2b133890ad5e7f42028acff",
+  "manifestMatches": true,
+  "inputKind": "rtf",
+  "inputMime": "application/rtf",
+  "inputName": "legacy.rtf",
+  "nameEndsWithRtf": true,
+  "mimeMatchesHostAllowlist": true,
+  "hasRtf1Header": true,
+  "endsWithCloseBrace": true,
+  "nonAsciiBytes": 0,
+  "asciiOnly": true,
+  "unicodeEscapeCount": 11,
+  "decodedText": "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fnil\\fcharset0 Arial;}}\\f0\\fs22 公司汇报\\par项目：完成案例\\par}",
+  "hostContractPass": true,
+  "inputTextEqualsSample": true
+}

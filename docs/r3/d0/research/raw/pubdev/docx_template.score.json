@@ -1,0 +1,24 @@
+{
+  "likeCount": 107,
+  "grantedPoints": 130,
+  "maxPoints": 160,
+  "tags": [
+    "sdk:dart",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "runtime:native-aot",
+    "runtime:native-jit",
+    "runtime:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:apache-2.0",
+    "license:fsf-libre",
+    "license:osi-approved"
+  ]
+}

@@ -1,0 +1,610 @@
+{
+  "name": "docx_template",
+  "latest": {
+    "version": "0.4.0",
+    "pubspec": {
+      "name": "docx_template",
+      "version": "0.4.0",
+      "homepage": "https://github.com/PavelS0/docx_template_dart",
+      "description": "A Docx template engine.",
+      "environment": {
+        "sdk": ">=3.0.0 <4.0.0"
+      },
+      "dependencies": {
+        "xml": "^6.4.2",
+        "path": "^1.8.2",
+        "archive": "^3.3.0",
+        "collection": "^1.16.0"
+      },
+      "dev_dependencies": {
+        "test": "^1.21.3",
+        "pedantic": "^1.11.1"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/docx_template-0.4.0.tar.gz",
+    "archive_sha256": "0dbdaa47c1ef6cf34565820c647771721886170d8fbc5dd6ca6c0af6adc17503",
+    "published": "2023-09-21T08:32:38.662439Z"
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "docx_template",
+        "author": "Pavel Snitko <brian57reg@gmail.com>",
+        "version": "0.1.0",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.5.0",
+          "archive": "^2.0.11"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.1.0.tar.gz",
+      "archive_sha256": "f5dae5c81de4fe44bc0d39f9b1f141edc98ffb91cd502ec0737e67507f086838",
+      "published": "2019-11-26T13:30:01.043478Z"
+    },
+    {
+      "version": "0.1.1",
+      "pubspec": {
+        "name": "docx_template",
+        "author": "Pavel Snitko <brian57reg@gmail.com>",
+        "version": "0.1.1",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.5.0",
+          "path": "^1.6.4",
+          "crypto": "^2.1.3",
+          "archive": "^2.0.11"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.1.1.tar.gz",
+      "archive_sha256": "1373a81fa15dd73eb797b7696702a42f4dbe91e4da52c422b34a3902a8af7419",
+      "published": "2019-11-26T16:34:02.139248Z"
+    },
+    {
+      "version": "0.1.2",
+      "pubspec": {
+        "name": "docx_template",
+        "author": "Pavel Snitko <brian57reg@gmail.com>",
+        "version": "0.1.2",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.5.0",
+          "path": "^1.6.4",
+          "crypto": "^2.1.3",
+          "archive": "^2.0.11"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.1.2.tar.gz",
+      "archive_sha256": "bbfd5a767ef6d2a0d79bb185b30d4364967c77212817311297d41fe9266d22d2",
+      "published": "2019-11-26T16:43:18.445192Z"
+    },
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.0",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.5.0",
+          "path": "^1.6.4",
+          "crypto": "^2.1.3",
+          "archive": "^2.0.11"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.0.tar.gz",
+      "archive_sha256": "c7b52e9bc588dbb230bd616a682a0ddf8a1f9a8c0ed4c5e924c037fd17b29512",
+      "published": "2020-08-19T23:26:36.009216Z"
+    },
+    {
+      "version": "0.2.1",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.1",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.1.tar.gz",
+      "archive_sha256": "28be570029d7f0ce9d1da0e2ee04e947526cc4bcaf49acbbebb4394b1de81357",
+      "published": "2020-08-25T17:07:54.291479Z"
+    },
+    {
+      "version": "0.2.2",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.2",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.2.tar.gz",
+      "archive_sha256": "a77d957235968de62ee670a06e2235096cba5e53eda90cdbe97dc99c57bc5328",
+      "published": "2020-09-21T11:31:55.757724Z"
+    },
+    {
+      "version": "0.2.4",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.4",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.4.tar.gz",
+      "archive_sha256": "a2477703298b5f8daebb57831c2059d25a232adaefb034ca114d2f17a9ef8954",
+      "published": "2020-11-11T19:00:39.709843Z"
+    },
+    {
+      "version": "0.2.5",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.5",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.5.tar.gz",
+      "archive_sha256": "f13e883ccb4277afba8bb1e8916b785f65a48bf3ba11857023cbf929ba1bc982",
+      "published": "2021-02-05T09:44:13.499186Z"
+    },
+    {
+      "version": "0.2.6",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.6",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.6.tar.gz",
+      "archive_sha256": "f4f69e839a9e3afb007a38d2ca0a36f5938ecbeefce1b6961d0a7d15c578cc1f",
+      "published": "2021-02-08T10:01:00.032230Z"
+    },
+    {
+      "version": "0.2.7",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.7",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.4.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.7.tar.gz",
+      "archive_sha256": "f7fac3267874dbee1790d7435c952758669680ab04887d6da6cc84156b9b800c",
+      "published": "2021-02-08T10:29:08.559293Z"
+    },
+    {
+      "version": "0.2.8",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.8",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.0.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.8.tar.gz",
+      "archive_sha256": "8292199e0a95badd40a3852939eae729de247c9f9631f12a43f2cba76f5dcffc",
+      "published": "2021-03-31T23:21:06.213963Z"
+    },
+    {
+      "version": "0.2.9",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.9",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.0.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.9.tar.gz",
+      "archive_sha256": "8556d9e7ed8431a0ca82a03d31c5040cfa6ec26b386107100ffd4119b28175cf",
+      "published": "2021-04-05T15:49:59.090057Z"
+    },
+    {
+      "version": "0.2.10",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.10",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.0.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.10.tar.gz",
+      "archive_sha256": "1d380f969b8d4fd67d73dcdbfa437a31521d319a5d6e80f4bcefbfd23970acbb",
+      "published": "2021-04-16T15:39:30.738263Z"
+    },
+    {
+      "version": "0.2.11",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.2.11",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.0.0",
+          "path": "^1.6.0",
+          "crypto": "^2.1.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.8.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.2.11.tar.gz",
+      "archive_sha256": "1e7ec23cfe8a055e161902ffc26b3e2695d9f9438ef53985b914ec36f221f388",
+      "published": "2021-07-01T17:36:26.279490Z"
+    },
+    {
+      "version": "0.3.0-nullsafety",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.0-nullsafety",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.1.0",
+          "path": "^1.8.0",
+          "crypto": "^3.0.1",
+          "archive": "^3.1.2",
+          "collection": "^1.15.0-nullsafety.4"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.8",
+          "pedantic": "^1.11.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.0-nullsafety.tar.gz",
+      "archive_sha256": "85d37e972f57b98e20bf50b7953510405b53a0fcdfbbf8b8de65b05da96d1e5a",
+      "published": "2021-04-16T22:57:39.381257Z"
+    },
+    {
+      "version": "0.3.0",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.0",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.1.0",
+          "path": "^1.8.0",
+          "crypto": "^3.0.1",
+          "archive": "^3.1.2",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.8",
+          "pedantic": "^1.11.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.0.tar.gz",
+      "archive_sha256": "ea0d37ed4d74217b04ebb1eeb2f5bbdad450da80996202a5f253c29dc3c187ca",
+      "published": "2021-06-02T14:43:53.310861Z"
+    },
+    {
+      "version": "0.3.1",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.1",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.1.0",
+          "path": "^1.8.0",
+          "crypto": "^3.0.1",
+          "archive": "^3.1.2",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.8",
+          "pedantic": "^1.11.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.1.tar.gz",
+      "archive_sha256": "6ae9413d37d68c5e0c068556dd136690fb34690da3ef9545af3d3ee34910f6aa",
+      "published": "2021-06-03T08:40:19.058765Z"
+    },
+    {
+      "version": "0.3.2",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.2",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.1.0",
+          "path": "^1.8.0",
+          "crypto": "^3.0.1",
+          "archive": "^3.1.2",
+          "collection": "^1.15.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.16.8",
+          "pedantic": "^1.11.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.2.tar.gz",
+      "archive_sha256": "9a6ac5da81345f1dc79ee2ca0a0c863625f79fedf1a41b7ed123c4d19d17b598",
+      "published": "2021-06-17T13:46:28.802709Z"
+    },
+    {
+      "version": "0.3.3",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.3",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.1.0",
+          "path": "^1.8.2",
+          "archive": "^3.3.0",
+          "collection": "^1.16.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.3",
+          "pedantic": "^1.11.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.3.tar.gz",
+      "archive_sha256": "8009a5db66063f00730c190cc79d087d240421774b1a1ce537abed547d1ddfa1",
+      "published": "2022-06-30T10:40:47.845887Z"
+    },
+    {
+      "version": "0.3.4",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.4",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.1.0",
+          "path": "^1.8.2",
+          "archive": "^3.3.0",
+          "collection": "^1.16.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.3",
+          "pedantic": "^1.11.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.4.tar.gz",
+      "archive_sha256": "69dbd025a671dc332bec18757c65bfdce0310afa798c84fc669c561cfe82c1c7",
+      "published": "2023-03-07T13:01:19.500624Z"
+    },
+    {
+      "version": "0.3.5",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.5",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.1.0",
+          "path": "^1.8.2",
+          "archive": "^3.3.0",
+          "collection": "^1.16.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.3",
+          "pedantic": "^1.11.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.5.tar.gz",
+      "archive_sha256": "3e8ca6201bd20dcf4f654435abf98f64e706dace7ae60d9c3694ea502ca6702c",
+      "published": "2023-09-13T13:12:29.651931Z"
+    },
+    {
+      "version": "0.3.6",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.3.6",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=2.12.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.1.0",
+          "path": "^1.8.2",
+          "archive": "^3.3.0",
+          "collection": "^1.16.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.3",
+          "pedantic": "^1.11.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.3.6.tar.gz",
+      "archive_sha256": "70691589ec0d3f15a0c10d8b42cb1b6ce1fa968840a9fedb6373f6e4db8bc2c0",
+      "published": "2023-09-13T13:24:53.090477Z"
+    },
+    {
+      "version": "0.4.0",
+      "pubspec": {
+        "name": "docx_template",
+        "version": "0.4.0",
+        "homepage": "https://github.com/PavelS0/docx_template_dart",
+        "description": "A Docx template engine.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.4.2",
+          "path": "^1.8.2",
+          "archive": "^3.3.0",
+          "collection": "^1.16.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.21.3",
+          "pedantic": "^1.11.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_template-0.4.0.tar.gz",
+      "archive_sha256": "0dbdaa47c1ef6cf34565820c647771721886170d8fbc5dd6ca6c0af6adc17503",
+      "published": "2023-09-21T08:32:38.662439Z"
+    }
+  ]
+}

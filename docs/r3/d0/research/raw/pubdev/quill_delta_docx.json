@@ -1,0 +1,143 @@
+{
+  "name": "quill_delta_docx",
+  "latest": {
+    "version": "0.1.2",
+    "pubspec": {
+      "name": "quill_delta_docx",
+      "topics": [
+        "quill",
+        "delta",
+        "docx",
+        "ooxml",
+        "converter"
+      ],
+      "version": "0.1.2",
+      "repository": "https://github.com/NeuralMobile/quill_delta_kit",
+      "description": "Quill Delta <-> DOCX (Office Open XML) conversion. Pure Dart. Importer pivots through HTML; exporter writes OOXML directly.",
+      "environment": {
+        "sdk": "^3.6.0"
+      },
+      "dependencies": {
+        "xml": "^7.0.0",
+        "archive": "^4.0.0",
+        "dart_quill_delta": "^10.8.0",
+        "quill_delta_core": "^0.1.0",
+        "quill_delta_html": "^0.1.0"
+      },
+      "issue_tracker": "https://github.com/NeuralMobile/quill_delta_kit/issues",
+      "dev_dependencies": {
+        "test": "^1.25.0",
+        "lints": "^4.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/quill_delta_docx-0.1.2.tar.gz",
+    "archive_sha256": "9bad0996f2a9fdd7dc44b9ef1e6954fc514754563054b7674a94508a653af32d",
+    "published": "2026-05-14T22:43:22.896514Z"
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "quill_delta_docx",
+        "topics": [
+          "quill",
+          "delta",
+          "docx",
+          "ooxml",
+          "converter"
+        ],
+        "version": "0.1.0",
+        "repository": "https://github.com/NeuralMobile/quill_delta_kit",
+        "resolution": "workspace",
+        "description": "Quill Delta <-> DOCX (Office Open XML) conversion. Pure Dart. Importer pivots through HTML; exporter writes OOXML directly.",
+        "environment": {
+          "sdk": "^3.6.0"
+        },
+        "dependencies": {
+          "xml": "^6.5.0",
+          "archive": "^3.6.0",
+          "dart_quill_delta": "^10.8.0",
+          "quill_delta_core": "^0.1.0",
+          "quill_delta_html": "^0.1.0"
+        },
+        "issue_tracker": "https://github.com/NeuralMobile/quill_delta_kit/issues",
+        "dev_dependencies": {
+          "test": "^1.25.0",
+          "lints": "^4.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/quill_delta_docx-0.1.0.tar.gz",
+      "archive_sha256": "d620e669769c5888585dd7431c731792874a19314bbdb2d109bd734482ba11d7",
+      "published": "2026-05-11T21:02:13.920705Z"
+    },
+    {
+      "version": "0.1.1",
+      "pubspec": {
+        "name": "quill_delta_docx",
+        "topics": [
+          "quill",
+          "delta",
+          "docx",
+          "ooxml",
+          "converter"
+        ],
+        "version": "0.1.1",
+        "repository": "https://github.com/NeuralMobile/quill_delta_kit",
+        "resolution": "workspace",
+        "description": "Quill Delta <-> DOCX (Office Open XML) conversion. Pure Dart. Importer pivots through HTML; exporter writes OOXML directly.",
+        "environment": {
+          "sdk": "^3.6.0"
+        },
+        "dependencies": {
+          "xml": ">=6.5.0 <8.0.0",
+          "archive": "^4.0.0",
+          "dart_quill_delta": "^10.8.0",
+          "quill_delta_core": "^0.1.0",
+          "quill_delta_html": "^0.1.0"
+        },
+        "issue_tracker": "https://github.com/NeuralMobile/quill_delta_kit/issues",
+        "dev_dependencies": {
+          "test": "^1.25.0",
+          "lints": "^4.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/quill_delta_docx-0.1.1.tar.gz",
+      "archive_sha256": "53a4ff13d1ad6822f6cb563f69139514c4abca18b5ce14d9928f9d4647eeb0f6",
+      "published": "2026-05-11T21:10:34.554990Z"
+    },
+    {
+      "version": "0.1.2",
+      "pubspec": {
+        "name": "quill_delta_docx",
+        "topics": [
+          "quill",
+          "delta",
+          "docx",
+          "ooxml",
+          "converter"
+        ],
+        "version": "0.1.2",
+        "repository": "https://github.com/NeuralMobile/quill_delta_kit",
+        "description": "Quill Delta <-> DOCX (Office Open XML) conversion. Pure Dart. Importer pivots through HTML; exporter writes OOXML directly.",
+        "environment": {
+          "sdk": "^3.6.0"
+        },
+        "dependencies": {
+          "xml": "^7.0.0",
+          "archive": "^4.0.0",
+          "dart_quill_delta": "^10.8.0",
+          "quill_delta_core": "^0.1.0",
+          "quill_delta_html": "^0.1.0"
+        },
+        "issue_tracker": "https://github.com/NeuralMobile/quill_delta_kit/issues",
+        "dev_dependencies": {
+          "test": "^1.25.0",
+          "lints": "^4.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/quill_delta_docx-0.1.2.tar.gz",
+      "archive_sha256": "9bad0996f2a9fdd7dc44b9ef1e6954fc514754563054b7674a94508a653af32d",
+      "published": "2026-05-14T22:43:22.896514Z"
+    }
+  ]
+}

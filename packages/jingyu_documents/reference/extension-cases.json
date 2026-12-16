@@ -1,0 +1,1700 @@
+{
+  "schema": "jingyu-documents.reference/extension-cases@1",
+  "source": {
+    "files": [
+      "packages/jingyu_documents/lib/src/ir.dart",
+      "packages/jingyu_documents/lib/src/validation.dart"
+    ],
+    "note": "Dart-only five-format extension. NOT derived from docs/plugins/samples/work-modes/src/engine.js, which accepts only docx/xlsx/pptx. Verified by reference/tools/verify_extensions.dart against the Dart package source; keep in sync if the HTML/Markdown declaration changes."
+  },
+  "engineBoundary": {
+    "workModesEngineAccepts": [
+      "docx",
+      "xlsx",
+      "pptx"
+    ],
+    "dartDeclaredKinds": [
+      "docx",
+      "xlsx",
+      "pptx",
+      "html",
+      "markdown"
+    ],
+    "note": "The old plugin rejects kind html/markdown with RangeError 文档类型不受支持 (see validation-cases.json ids kind-html-old-engine and kind-markdown-old-engine, verified against engine.js). The shared Dart package adds html (restricted block IR) and markdown (verbatim source)."
+  },
+  "semantics": {
+    "html": "Separate schemaVersion:1 + kind:\"html\" IR: {schemaVersion, kind, title, blocks}. Allowed blocks: {type:\"heading\", text, level?: 1..6 (default 1)} | {type:\"paragraph\", text} | {type:\"list\", ordered?: bool (default false), items: string[]}. Text fields reuse the 50000-code-unit + C0-control rules via _text; title is non-empty (JS trim). Limits: <=2000 blocks, <=2000 list items per list. Unknown keys are dropped by toJson(). No raw HTML block exists. Empty text/list items are allowed. Empty blocks array is allowed. text is stored verbatim and escaped only by the writer (textContent / HTML escaping at render time).",
+    "markdown": "Separate schemaVersion:1 + kind:\"markdown\" IR: {schemaVersion, kind, text}. No title/blocks. Source preserved exactly. Limits: text.length <= 2,000,000 UTF-16 code units; UTF-8 encoded length <= 4,194,304 bytes (4 MiB); C0 control regex (same as _text: TAB/LF/CR allowed, other C0 rejected); ill-formed UTF-16 (unpaired surrogates) explicitly rejected because utf8.encode would silently replace them with U+FFFD. Empty source allowed. Valid surrogate pairs count 2 code units and are accepted.",
+    "dartTyping": "Dart choices not present in engine.js: heading level must be a Dart int (1..6): 1.5 is rejected; note that JSON \"1.0\" decodes to a Dart double and would be rejected although a JS number 1.0 equals 1. ordered must be a Dart bool. JSON cannot express Dart-only integer/double typing distinctions for 1.0, so only 1.5 is covered by a fixture.",
+    "errors": "Dart throws DocumentValidationException with category type for error.name TypeError and range for RangeError; message strings are compared exactly. Dart validateDocumentIr returns typed IR (DocxIr/XlsxIr/PptxIr/HtmlIr/MarkdownIr) and toJson() materializes defaults and drops unknown keys; Office input semantics are otherwise aligned with validation-cases.json.",
+    "notFromEngine": "This file is not loaded by tools/verify_fixtures.mjs. Run: (from packages/jingyu_documents) dart reference/tools/verify_extensions.dart"
+  },
+  "sentinels": {
+    "$repeat": {
+      "shape": {
+        "$repeat": {
+          "text": "string",
+          "count": "int >= 0",
+          "prefix": "optional",
+          "suffix": "optional"
+        }
+      },
+      "expandsTo": "prefix + text.repeat(count) + suffix"
+    },
+    "$repeatList": {
+      "shape": {
+        "$repeatList": {
+          "item": "any",
+          "count": "int >= 0"
+        }
+      },
+      "expandsTo": "array of count deep clones"
+    }
+  },
+  "samples": [
+    {
+      "id": "html-minimal",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": []
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": []
+      }
+    },
+    {
+      "id": "html-full",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "周报 <草稿>",
+        "extra": "drop",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "本周进展",
+            "level": 2,
+            "extra": 1
+          },
+          {
+            "type": "paragraph",
+            "text": "第一行\n第二行 & <script>alert(1)</script>"
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              "完成 IR",
+              "完成样件"
+            ],
+            "extra": true
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "周报 <草稿>",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "本周进展",
+            "level": 2
+          },
+          {
+            "type": "paragraph",
+            "text": "第一行\n第二行 & <script>alert(1)</script>"
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              "完成 IR",
+              "完成样件"
+            ]
+          }
+        ]
+      },
+      "notes": "Unknown top-level/block keys are dropped by Dart toJson(); HTML text is kept verbatim (no HTML escaping/parsing); restricted block types only."
+    },
+    {
+      "id": "html-defaults",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H"
+          },
+          {
+            "type": "heading",
+            "text": "H2",
+            "level": null
+          },
+          {
+            "type": "list",
+            "items": [
+              "a"
+            ]
+          },
+          {
+            "type": "list",
+            "items": [
+              "a"
+            ],
+            "ordered": null
+          },
+          {
+            "type": "paragraph",
+            "text": ""
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": 1
+          },
+          {
+            "type": "heading",
+            "text": "H2",
+            "level": 1
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              "a"
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              "a"
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": ""
+          }
+        ]
+      },
+      "notes": "Dart defaults: heading level missing/null => 1; list ordered missing/null => false; empty paragraph text allowed."
+    },
+    {
+      "id": "html-empty-texts",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "",
+            "level": 1
+          },
+          {
+            "type": "paragraph",
+            "text": ""
+          },
+          {
+            "type": "list",
+            "items": [
+              "",
+              ""
+            ],
+            "ordered": true
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "",
+            "level": 1
+          },
+          {
+            "type": "paragraph",
+            "text": ""
+          },
+          {
+            "type": "list",
+            "ordered": true,
+            "items": [
+              "",
+              ""
+            ]
+          }
+        ]
+      },
+      "notes": "HTML block texts/items use _text allowEmpty=true: empty and whitespace-only strings are accepted."
+    },
+    {
+      "id": "html-title-u0085",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "",
+        "blocks": []
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "",
+        "blocks": []
+      },
+      "notes": "Dart _jsBlank matches JS trim (does not strip U+0085) so NEL-only title is accepted; U+FEFF-only would be rejected."
+    },
+    {
+      "id": "html-title-50000",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50000
+          }
+        },
+        "blocks": []
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50000
+          }
+        },
+        "blocks": []
+      }
+    },
+    {
+      "id": "html-block-count-2000",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": {
+          "$repeatList": {
+            "item": {
+              "type": "paragraph",
+              "text": "p"
+            },
+            "count": 2000
+          }
+        }
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": {
+          "$repeatList": {
+            "item": {
+              "type": "paragraph",
+              "text": "p"
+            },
+            "count": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "html-list-items-2000",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": {
+              "$repeatList": {
+                "item": "i",
+                "count": 2000
+              }
+            }
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "ordered": false,
+            "items": {
+              "$repeatList": {
+                "item": "i",
+                "count": 2000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "html-text-50000",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            },
+            "level": 6
+          },
+          {
+            "type": "paragraph",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            }
+          },
+          {
+            "type": "list",
+            "items": [
+              {
+                "$repeat": {
+                  "text": "x",
+                  "count": 50000
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            },
+            "level": 6
+          },
+          {
+            "type": "paragraph",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            }
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "$repeat": {
+                  "text": "x",
+                  "count": 50000
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "markdown-empty",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": ""
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": ""
+      }
+    },
+    {
+      "id": "markdown-full",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "# 周报\r\n\r\n- 条目  \n  续行\n\n原文 & <tag>\n",
+        "extra": 1
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "# 周报\r\n\r\n- 条目  \n  续行\n\n原文 & <tag>\n"
+      },
+      "notes": "Markdown source is preserved byte-for-byte after UTF-8 encoding: CRLF, trailing spaces, raw HTML-looking text all stay; unknown keys dropped. Markdown is not rendered/parsed by validation."
+    },
+    {
+      "id": "markdown-valid-pair",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "😀"
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "😀"
+      }
+    },
+    {
+      "id": "markdown-noncharacters",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "￾"
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "￾"
+      },
+      "notes": "Markdown rejects only the C0 control regex plus ill-formed UTF-16; U+0085/U+FFFE are allowed and UTF-8 encoded as-is."
+    },
+    {
+      "id": "markdown-allowed-whitespace-controls",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "a\tb\rc\nd"
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "a\tb\rc\nd"
+      }
+    },
+    {
+      "id": "markdown-2M-ascii",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "x",
+            "count": 2000000
+          }
+        }
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "x",
+            "count": 2000000
+          }
+        }
+      }
+    },
+    {
+      "id": "markdown-4MiB-exact",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "中",
+            "count": 1398101
+          }
+        }
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "中",
+            "count": 1398101
+          }
+        }
+      },
+      "notes": "1398101 * 3 UTF-8 bytes = 4194303 <= 4 MiB (4194304) and 1398101 code units <= 2000000; accepted."
+    }
+  ],
+  "cases": [
+    {
+      "id": "extension-schema-version-2-html",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 2,
+        "kind": "html",
+        "title": "T",
+        "blocks": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "extension-kind-unknown-with-html-shape",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pdf",
+        "title": "T",
+        "blocks": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "html-title-empty",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "",
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "html-title-spaces",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "   ",
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "html-title-bom",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "﻿",
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题必须是非空字符串"
+      },
+      "notes": "Dart _jsBlank includes U+FEFF (mirrors JS trim)."
+    },
+    {
+      "id": "html-title-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": 7,
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "html-title-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "html-title-50001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": {
+          "$repeat": {
+            "text": "x",
+            "count": 50001
+          }
+        },
+        "blocks": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题内容过长"
+      }
+    },
+    {
+      "id": "html-title-control",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "ok\u0001bad",
+        "blocks": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "html-blocks-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块必须是数组"
+      }
+    },
+    {
+      "id": "html-blocks-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": null
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块必须是数组"
+      }
+    },
+    {
+      "id": "html-blocks-string",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": "x"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块必须是数组"
+      }
+    },
+    {
+      "id": "html-blocks-object",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": {}
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块必须是数组"
+      }
+    },
+    {
+      "id": "html-blocks-2001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": {
+          "$repeatList": {
+            "item": {
+              "type": "paragraph",
+              "text": "p"
+            },
+            "count": 2001
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML内容块数量超出限制"
+      }
+    },
+    {
+      "id": "html-block-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          null
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块格式无效"
+      }
+    },
+    {
+      "id": "html-block-string",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          "x"
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块格式无效"
+      }
+    },
+    {
+      "id": "html-block-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          1
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块格式无效"
+      }
+    },
+    {
+      "id": "html-block-array",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          []
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML内容块格式无效"
+      },
+      "notes": "Dart requires Map; an array is rejected (unlike JS object-like checks)."
+    },
+    {
+      "id": "html-block-type-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "text": "x"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML内容块类型不受支持"
+      }
+    },
+    {
+      "id": "html-block-type-raw",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "raw",
+            "html": "<script>alert(1)</script>"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML内容块类型不受支持"
+      },
+      "notes": "There is no raw-HTML block by design."
+    },
+    {
+      "id": "html-block-type-html",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "html",
+            "text": "<b>x</b>"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML内容块类型不受支持"
+      }
+    },
+    {
+      "id": "html-block-type-script",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "script",
+            "text": "alert(1)"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML内容块类型不受支持"
+      }
+    },
+    {
+      "id": "html-heading-text-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题文本必须是字符串"
+      }
+    },
+    {
+      "id": "html-heading-text-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": null
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题文本必须是字符串"
+      }
+    },
+    {
+      "id": "html-heading-text-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": 1
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题文本必须是字符串"
+      }
+    },
+    {
+      "id": "html-heading-text-50001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题文本内容过长"
+      }
+    },
+    {
+      "id": "html-heading-text-control",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "ok\u0001"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML标题文本包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "html-heading-level-zero",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": 0
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-level-seven",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": 7
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-level-fraction",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": 1.5
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-level-string",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": "1"
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-level-true",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": true
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-level-array",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "H",
+            "level": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML标题级别必须在1至6之间"
+      }
+    },
+    {
+      "id": "html-heading-levels-1-and-6",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "a",
+            "level": 1
+          },
+          {
+            "type": "heading",
+            "text": "b",
+            "level": 6
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "heading",
+            "text": "a",
+            "level": 1
+          },
+          {
+            "type": "heading",
+            "text": "b",
+            "level": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "html-paragraph-text-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "paragraph"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML段落文本必须是字符串"
+      }
+    },
+    {
+      "id": "html-paragraph-text-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": null
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML段落文本必须是字符串"
+      }
+    },
+    {
+      "id": "html-paragraph-text-50001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML段落文本内容过长"
+      }
+    },
+    {
+      "id": "html-paragraph-text-control",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "a\u0001b"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML段落文本包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "html-list-items-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表items必须是数组"
+      }
+    },
+    {
+      "id": "html-list-items-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": null
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表items必须是数组"
+      }
+    },
+    {
+      "id": "html-list-items-string",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": "x"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表items必须是数组"
+      }
+    },
+    {
+      "id": "html-list-items-object",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": {}
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表items必须是数组"
+      }
+    },
+    {
+      "id": "html-list-items-2001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": {
+              "$repeatList": {
+                "item": "i",
+                "count": 2001
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML列表项数量超出限制"
+      }
+    },
+    {
+      "id": "html-list-ordered-string",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              "a"
+            ],
+            "ordered": "yes"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表ordered必须是布尔值"
+      }
+    },
+    {
+      "id": "html-list-ordered-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              "a"
+            ],
+            "ordered": 1
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表ordered必须是布尔值"
+      }
+    },
+    {
+      "id": "html-list-ordered-before-item-type",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              1
+            ],
+            "ordered": "yes"
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表ordered必须是布尔值"
+      },
+      "notes": "Order inside a list block: items array + length -> ordered type -> item text validation."
+    },
+    {
+      "id": "html-list-item-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              null
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表项必须是字符串"
+      }
+    },
+    {
+      "id": "html-list-item-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              1
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表项必须是字符串"
+      }
+    },
+    {
+      "id": "html-list-item-object",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {}
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表项必须是字符串"
+      }
+    },
+    {
+      "id": "html-list-item-50001",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              {
+                "$repeat": {
+                  "text": "x",
+                  "count": 50001
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "HTML列表项内容过长"
+      }
+    },
+    {
+      "id": "html-list-item-control",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": [
+          {
+            "type": "list",
+            "items": [
+              "a\u0001b"
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "HTML列表项包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "markdown-text-missing",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文必须是字符串"
+      }
+    },
+    {
+      "id": "markdown-text-null",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": null
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文必须是字符串"
+      }
+    },
+    {
+      "id": "markdown-text-number",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": 1
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文必须是字符串"
+      }
+    },
+    {
+      "id": "markdown-text-control-nul",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "ok\nbad\u0000"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含不支持的控制字符"
+      }
+    },
+    {
+      "id": "markdown-text-control-vt",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "ok\u000b"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含不支持的控制字符"
+      }
+    },
+    {
+      "id": "markdown-text-control-ff",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "ok\f"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含不支持的控制字符"
+      }
+    },
+    {
+      "id": "markdown-illformed-lone-high",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "\ud83d"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含无效Unicode"
+      }
+    },
+    {
+      "id": "markdown-illformed-lone-low",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "\udc00"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含无效Unicode"
+      }
+    },
+    {
+      "id": "markdown-illformed-high-then-ascii",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "\ud83dx"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含无效Unicode"
+      }
+    },
+    {
+      "id": "markdown-illformed-reversed-pair",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "\udc00\ud83d"
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "Markdown原文包含无效Unicode"
+      }
+    },
+    {
+      "id": "markdown-2000001-ascii",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "x",
+            "count": 2000001
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "Markdown原文内容过长"
+      }
+    },
+    {
+      "id": "markdown-2000001-cjk",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "中",
+            "count": 2000001
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "Markdown原文内容过长"
+      },
+      "notes": "Length check (2,000,000 code units) runs before UTF-8 byte check."
+    },
+    {
+      "id": "markdown-4MiB-plus",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": {
+          "$repeat": {
+            "text": "中",
+            "count": 1398102
+          }
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "Markdown原文超过4MiB限制"
+      },
+      "notes": "1398102 * 3 = 4194306 UTF-8 bytes > 4 MiB."
+    }
+  ]
+}

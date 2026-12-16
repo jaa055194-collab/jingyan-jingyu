@@ -1,0 +1,26 @@
+{
+  "likeCount": 411,
+  "grantedPoints": 150,
+  "maxPoints": 160,
+  "tags": [
+    "publisher:morn.fun",
+    "has:topic",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:mit",
+    "license:fsf-libre",
+    "license:osi-approved",
+    "has:screenshot",
+    "topic:markdown",
+    "topic:flutter",
+    "topic:widgets"
+  ]
+}

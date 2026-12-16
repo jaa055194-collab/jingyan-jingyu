@@ -1,0 +1,2327 @@
+{
+  "name": "excel_plus",
+  "latest": {
+    "version": "2.29.4",
+    "pubspec": {
+      "name": "excel_plus",
+      "topics": [
+        "excel",
+        "xlsx",
+        "xls",
+        "spreadsheet",
+        "csv"
+      ],
+      "version": "2.29.4",
+      "homepage": "https://github.com/almasumdev/excel_plus",
+      "repository": "https://github.com/almasumdev/excel_plus",
+      "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+      "environment": {
+        "sdk": "^3.11.4"
+      },
+      "screenshots": [
+        {
+          "path": "images/logo.png",
+          "description": "The excel_plus logo."
+        },
+        {
+          "path": "images/preview.png",
+          "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+        }
+      ],
+      "dependencies": {
+        "web": "^1.1.1",
+        "xml": "^7.0.1",
+        "archive": "^4.5.1",
+        "csv_plus": "^1.2.0"
+      },
+      "documentation": "https://excel-plus.web.app",
+      "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+      "dev_dependencies": {
+        "test": "^1.25.6",
+        "lints": "^6.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.4.tar.gz",
+    "archive_sha256": "c7a0f6b75b3e7c9704a4347deef917db35411e583f5cf22cb153f098155aab15",
+    "published": "2026-12-04T14:51:58.052990Z"
+  },
+  "versions": [
+    {
+      "version": "0.0.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "dart"
+        ],
+        "version": "0.0.1",
+        "homepage": "https://github.com/Masum-MSNR/excel_plus",
+        "repository": "https://github.com/Masum-MSNR/excel_plus",
+        "description": "A fast, memory-efficient Dart library for reading, creating, and editing Excel (.xlsx) files.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": "^4.0.4",
+          "equatable": "^2.0.0",
+          "collection": "^1.15.0"
+        },
+        "issue_tracker": "https://github.com/Masum-MSNR/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-0.0.1.tar.gz",
+      "archive_sha256": "8d517cc7fd660a9a23a09f9f01ef2d9ad2d5f6324ef506a9bc05b81b9b88008d",
+      "published": "2026-04-13T20:18:51.442734Z"
+    },
+    {
+      "version": "0.0.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "excel-parser"
+        ],
+        "version": "0.0.2",
+        "homepage": "https://github.com/Masum-MSNR/excel_plus",
+        "repository": "https://github.com/Masum-MSNR/excel_plus",
+        "description": "Read, create, and edit Excel .xlsx files in Dart and Flutter with high performance and low memory usage.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.3.0",
+          "archive": "^4.0.4"
+        },
+        "issue_tracker": "https://github.com/Masum-MSNR/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-0.0.2.tar.gz",
+      "archive_sha256": "125ab47b139e88dc33a07b387ab736e88dac73fabcb2e254490e64ddb6822643",
+      "published": "2026-04-14T08:59:43.627665Z"
+    },
+    {
+      "version": "0.0.3",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "excel-parser"
+        ],
+        "version": "0.0.3",
+        "homepage": "https://github.com/Masum-MSNR/excel_plus",
+        "repository": "https://github.com/Masum-MSNR/excel_plus",
+        "description": "Read, create, and edit Excel .xlsx files in Dart and Flutter with high performance and low memory usage.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.3.0",
+          "archive": "^4.0.4"
+        },
+        "issue_tracker": "https://github.com/Masum-MSNR/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-0.0.3.tar.gz",
+      "archive_sha256": "3378aed09027aa29e455ced604a05e9e49656a50e045182ebfd7a66d89824445",
+      "published": "2026-04-14T09:52:30.013469Z"
+    },
+    {
+      "version": "0.0.4",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "excel-parser"
+        ],
+        "version": "0.0.4",
+        "homepage": "https://github.com/Masum-MSNR/excel_plus",
+        "repository": "https://github.com/Masum-MSNR/excel_plus",
+        "description": "Read, create, and edit Excel .xlsx files in Dart and Flutter with high performance and low memory usage.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/Masum-MSNR/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-0.0.4.tar.gz",
+      "archive_sha256": "9df39b397cdd679f17abcd5fb543c8ad8cc79fb3ed7792ed518d1c538a4c22f6",
+      "published": "2026-05-30T08:45:28.955375Z"
+    },
+    {
+      "version": "0.0.5",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "flutter",
+          "dart"
+        ],
+        "version": "0.0.5",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-0.0.5.tar.gz",
+      "archive_sha256": "25477f128c5aec5c4f8ae1d6f1c45e9249e2daa1a885b92b0ac33194312f4675",
+      "published": "2026-06-12T11:06:30.760759Z"
+    },
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "1.0.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-1.0.0.tar.gz",
+      "archive_sha256": "0ecc633d9e41fb3028f15321b3da018df23521c78e640c4756e2022f9d9ba718",
+      "published": "2026-06-16T17:48:24.408164Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "1.1.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-1.1.0.tar.gz",
+      "archive_sha256": "288db40c0caa2561225a10d801fb0f2c5f15237d81d2a83d3ce63cef780428a9",
+      "published": "2026-06-17T22:41:44.140750Z"
+    },
+    {
+      "version": "2.0.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.0.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.0.0.tar.gz",
+      "archive_sha256": "d94e710a745e6c3901e62dbc6a2556bcaefc71a583dfcf6084aa1a2e9f6e6c4f",
+      "published": "2026-06-21T14:39:24.859337Z"
+    },
+    {
+      "version": "2.1.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.1.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.1.0.tar.gz",
+      "archive_sha256": "7e4b85a8083c7e93a2ed6e74c1777956ab24b8fd9fabe09bf15c754ab1e6ac94",
+      "published": "2026-06-22T16:19:10.064509Z"
+    },
+    {
+      "version": "2.2.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.2.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.2.0.tar.gz",
+      "archive_sha256": "d664b477792303f05ad10ff67499f5bba1a56887770278ffd65a729af82822ac",
+      "published": "2026-06-23T18:24:11.970394Z"
+    },
+    {
+      "version": "2.2.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.2.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.2.1.tar.gz",
+      "archive_sha256": "684846697f948e492b8de40de3367caa1ba9d9b0c15b24b1a0d47a4e07ff6680",
+      "published": "2026-07-01T20:58:36.477642Z"
+    },
+    {
+      "version": "2.3.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.3.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.3.0.tar.gz",
+      "archive_sha256": "5b659834222980e76029da4c6fde6eaba6eb74f4ad6462190534c6cec7812e9b",
+      "published": "2026-07-01T23:37:18.458893Z"
+    },
+    {
+      "version": "2.4.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.4.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.4.0.tar.gz",
+      "archive_sha256": "312a0a4937d704b3638bbf2707108dadaf3cac796f3ed0fcc284a87b8f762f51",
+      "published": "2026-07-02T19:52:39.318601Z"
+    },
+    {
+      "version": "2.5.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "spreadsheet",
+          "office",
+          "workbook"
+        ],
+        "version": "2.5.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. A drop-in replacement for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.5.0.tar.gz",
+      "archive_sha256": "680cd7ecfd4a3a3e00de689958fd15cd46f68e9625da18dfce07560ab1cd4cc6",
+      "published": "2026-07-09T23:44:56.766309Z"
+    },
+    {
+      "version": "2.6.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.6.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. Drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.6.0.tar.gz",
+      "archive_sha256": "3323f75a897e44c04e5ef72b944f3dc56aed4603885a95cbccf022da9380a070",
+      "published": "2026-07-10T19:00:44.089406Z"
+    },
+    {
+      "version": "2.7.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.7.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.0.1"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.7.0.tar.gz",
+      "archive_sha256": "009e68586e5f4c2e16638c20d730be32c29e31810d0a75b83b447cca78f088d9",
+      "published": "2026-07-11T15:25:32.116850Z"
+    },
+    {
+      "version": "2.7.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.7.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.0.1"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.7.1.tar.gz",
+      "archive_sha256": "69813a294e943237c72b81b96edccbb2643f2b6d9bf08447e3ac12caec391d00",
+      "published": "2026-07-11T23:54:40.471455Z"
+    },
+    {
+      "version": "2.7.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.7.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.1.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.7.2.tar.gz",
+      "archive_sha256": "0a3efde5468619823f36fbebd7105039ada605e07b6c396e9ff734cdecbf5958",
+      "published": "2026-07-16T19:27:51.261775Z"
+    },
+    {
+      "version": "2.8.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.8.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.1.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.8.0.tar.gz",
+      "archive_sha256": "cb48ef00137aa8e518ce90625cc03defc14a995a53d49a0ae21b07a541f9e9b7",
+      "published": "2026-07-25T13:55:38.499975Z"
+    },
+    {
+      "version": "2.9.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.9.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.1.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.9.0.tar.gz",
+      "archive_sha256": "e32b816401e622ebb71d2ce002b41b1a8b8e152d1db6f581a50a009d2a467cf9",
+      "published": "2026-07-25T16:26:11.036674Z"
+    },
+    {
+      "version": "2.10.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.10.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.10.0.tar.gz",
+      "archive_sha256": "43cb9f8047829579c113fcb383abd77efef07c246df7a01cbeeb95dc7bff634b",
+      "published": "2026-07-25T17:00:11.219538Z"
+    },
+    {
+      "version": "2.11.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.11.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.11.0.tar.gz",
+      "archive_sha256": "81bac846c5b1ff98407552eb2792066258fba2e5924d540a920b2d46fb4b2677",
+      "published": "2026-07-25T17:23:17.694680Z"
+    },
+    {
+      "version": "2.11.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.11.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.11.1.tar.gz",
+      "archive_sha256": "da3f012bb5104c9cf2a41964be961bac153ad90e92258e04957347b8f0378577",
+      "published": "2026-07-25T18:31:29.597160Z"
+    },
+    {
+      "version": "2.11.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.11.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.11.2.tar.gz",
+      "archive_sha256": "63d5a708584db45a2599f7d7c907cd9cd123811d5043ac0253f9f5fc1c7a69d5",
+      "published": "2026-07-25T19:08:48.281845Z"
+    },
+    {
+      "version": "2.12.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx) library for Dart and Flutter to read, create, edit, and style spreadsheets. Opens legacy .xls. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.0.tar.gz",
+      "archive_sha256": "0f979329f2553c921d99acdff6850cd3bea59d694f1ed9375515c30e1f6fcbb6",
+      "published": "2026-07-25T19:46:44.906071Z"
+    },
+    {
+      "version": "2.12.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.1.tar.gz",
+      "archive_sha256": "3594f2901ea0716bff5774febe974ef997481905624b0ef0950eb1b2765a614b",
+      "published": "2026-07-25T20:05:41.772671Z"
+    },
+    {
+      "version": "2.12.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.2.tar.gz",
+      "archive_sha256": "52fe6b159fe4f0fe34651dd370dc0802aaf3ed4acce4bab20cb2485876c10866",
+      "published": "2026-07-28T10:32:53.102449Z"
+    },
+    {
+      "version": "2.12.3",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.3",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.3.tar.gz",
+      "archive_sha256": "d49037dffb05b0d65a1399ac5ee1a380f05f2c23563d7849420aa96da9e9b71f",
+      "published": "2026-07-29T08:45:06.680641Z"
+    },
+    {
+      "version": "2.12.4",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.4",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.4.tar.gz",
+      "archive_sha256": "59e593b550701840ce79109cfc0ca6e3501e8e77d04c21928d98102b876b0894",
+      "published": "2026-07-29T16:05:58.737176Z"
+    },
+    {
+      "version": "2.12.5",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.12.5",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.12.5.tar.gz",
+      "archive_sha256": "2cda6e3000660ae5080a4983d7dd85ae911d722747426a2823a44429911ab236",
+      "published": "2026-08-04T16:17:51.528544Z"
+    },
+    {
+      "version": "2.13.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "version": "2.13.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.13.0.tar.gz",
+      "archive_sha256": "843223b0468500e3b8ff5c82323431838df860d53d18c27a5be4c503cd5f65ee",
+      "published": "2026-08-15T19:45:39.936511Z"
+    },
+    {
+      "version": "2.14.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.14.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.14.1.tar.gz",
+      "archive_sha256": "d827da2c15c452eb1311cc01ef8e601353fd57eff6f9e5d4c04f9c0e6dbbbd32",
+      "published": "2026-08-15T20:27:52.632896Z"
+    },
+    {
+      "version": "2.14.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.14.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.14.2.tar.gz",
+      "archive_sha256": "975f2c3bcbef5c535e54339d04ab6174b9e868dc8a675a57191380a38ef6af6f",
+      "published": "2026-08-15T21:13:11.836672Z"
+    },
+    {
+      "version": "2.14.3",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.14.3",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.14.3.tar.gz",
+      "archive_sha256": "cf62b745172eb2bccd663503b30d1ba3ae3425be1aa6775fa4281a0e421e0ba2",
+      "published": "2026-08-21T18:46:31.582716Z"
+    },
+    {
+      "version": "2.15.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.15.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.15.0.tar.gz",
+      "archive_sha256": "1bdfe6b73cd0df24605810290d8c63b8da029cb6f714e30464edc99bbda25fae",
+      "published": "2026-08-24T08:34:10.502815Z"
+    },
+    {
+      "version": "2.16.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.16.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.16.0.tar.gz",
+      "archive_sha256": "267881005ae62f0dfc02700d2860f20eca410beedc8fcf3bbd63f495419e2294",
+      "published": "2026-08-29T19:50:44.629933Z"
+    },
+    {
+      "version": "2.17.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.17.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.17.0.tar.gz",
+      "archive_sha256": "327fb1323ea10788104f69dc4b61102894bcd2e59f6dc400aa30d520a2f00176",
+      "published": "2026-09-01T10:37:04.672623Z"
+    },
+    {
+      "version": "2.18.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.18.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.18.0.tar.gz",
+      "archive_sha256": "585fc2c53680383ed8567da3a9f5bd754bd3d072883ae3f5dfc01ca192a241a7",
+      "published": "2026-09-07T09:09:11.222772Z"
+    },
+    {
+      "version": "2.19.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.19.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.19.0.tar.gz",
+      "archive_sha256": "eccffacc7b9dd3bb0e9f70f70271c0bbb6f14f1a188182529c4915b7b9b654bf",
+      "published": "2026-09-09T18:08:58.762514Z"
+    },
+    {
+      "version": "2.20.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.20.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.20.0.tar.gz",
+      "archive_sha256": "aa5994224871867d6e19591a04f5086c071d820d659a2b024d93dda5e311d8c0",
+      "published": "2026-09-11T11:31:01.328958Z"
+    },
+    {
+      "version": "2.21.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.21.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.21.0.tar.gz",
+      "archive_sha256": "bc41cb5c2757a4a2986f2f9796afafced6da03a68b5fdf4047b594d09f78a89f",
+      "published": "2026-09-13T16:58:26.751594Z"
+    },
+    {
+      "version": "2.22.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.22.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.22.0.tar.gz",
+      "archive_sha256": "a361a52a2e8116f9ea9389aba1d10a9aa254ce1171152f6a611a1677cf534230",
+      "published": "2026-09-18T11:15:50.338028Z"
+    },
+    {
+      "version": "2.23.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.23.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.23.0.tar.gz",
+      "archive_sha256": "b759eccda40fb87f9239515ec92cac74c1d96f0f457dd3f6a9efe5588dc29972",
+      "published": "2026-09-24T12:15:52.761949Z"
+    },
+    {
+      "version": "2.24.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.24.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.24.0.tar.gz",
+      "archive_sha256": "1177823b1f3f437b003fc239f40becb47910e8c1a9b861c731ace4435cc6bd4f",
+      "published": "2026-09-28T19:56:40.856014Z"
+    },
+    {
+      "version": "2.25.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.25.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.25.0.tar.gz",
+      "archive_sha256": "f0d79952e42fa9449dbea25c558ef2df1b34e2ddf6d317119a20822a5f6e3d2c",
+      "published": "2026-10-04T19:51:36.506954Z"
+    },
+    {
+      "version": "2.26.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.26.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.26.0.tar.gz",
+      "archive_sha256": "4604125be3d4ab7bb414729a300cf4ae503b7f414ed1706f26ae4445777d6b5f",
+      "published": "2026-10-04T21:08:45.753463Z"
+    },
+    {
+      "version": "2.27.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.27.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.27.0.tar.gz",
+      "archive_sha256": "48d38ca850ea70671a1fd0825131ac7c2d7479694953eaf34530820607270d71",
+      "published": "2026-10-04T21:35:25.441249Z"
+    },
+    {
+      "version": "2.27.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.27.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.0.9",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.27.1.tar.gz",
+      "archive_sha256": "3dda20d1327e3b0e5916667f9c898be2bb9af47aa6b00924c283c6a8a4ca9e95",
+      "published": "2026-10-04T21:44:56.129938Z"
+    },
+    {
+      "version": "2.27.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.27.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.27.2.tar.gz",
+      "archive_sha256": "305820f6d66ad3b5f5f23129e993fb0c2618d753c039761d1fb01b9368c4d5bb",
+      "published": "2026-10-16T09:09:32.730677Z"
+    },
+    {
+      "version": "2.28.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.28.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.28.0.tar.gz",
+      "archive_sha256": "43c83eb5f6bfde9e7555f2768b3ba81f364a71c9e2bb5ef811c678d3279a42bc",
+      "published": "2026-10-16T09:42:02.426687Z"
+    },
+    {
+      "version": "2.29.0",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.29.0",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.0.tar.gz",
+      "archive_sha256": "d9165b6e22d65017538c574643cb598f58392d95f79ea69d117ec4f812409d0c",
+      "published": "2026-10-16T14:48:11.166712Z"
+    },
+    {
+      "version": "2.29.1",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.29.1",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.1.tar.gz",
+      "archive_sha256": "3febe16dc22485065e836c2fb9d459d6b54401df78b92c762c3b7128ecb1491f",
+      "published": "2026-10-23T14:00:31.565587Z"
+    },
+    {
+      "version": "2.29.2",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.29.2",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.2.tar.gz",
+      "archive_sha256": "108c638e2d69cea985791dbbc8d81d49baacb3dac4cd68a94288be2281d3d5e1",
+      "published": "2026-11-01T21:38:44.341241Z"
+    },
+    {
+      "version": "2.29.3",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.29.3",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.3.tar.gz",
+      "archive_sha256": "cd4a497699d36d3ab50c1d980a77315d841ec1be44e9ca2ffe6b9a1f9fe0fd8e",
+      "published": "2026-11-12T11:09:21.140265Z"
+    },
+    {
+      "version": "2.29.4",
+      "pubspec": {
+        "name": "excel_plus",
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "csv"
+        ],
+        "version": "2.29.4",
+        "homepage": "https://github.com/almasumdev/excel_plus",
+        "repository": "https://github.com/almasumdev/excel_plus",
+        "description": "Fast, low-memory Excel (.xlsx/.xls) library for Dart & Flutter to read, create, edit and style spreadsheets, charts, formulas and CSV. A faster drop-in for the excel package.",
+        "environment": {
+          "sdk": "^3.11.4"
+        },
+        "screenshots": [
+          {
+            "path": "images/logo.png",
+            "description": "The excel_plus logo."
+          },
+          {
+            "path": "images/preview.png",
+            "description": "A styled sheet with a merged title, a bold header row, coloured status cells, borders, and currency formatting."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": "^4.5.1",
+          "csv_plus": "^1.2.0"
+        },
+        "documentation": "https://excel-plus.web.app",
+        "issue_tracker": "https://github.com/almasumdev/excel_plus/issues",
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_plus-2.29.4.tar.gz",
+      "archive_sha256": "c7a0f6b75b3e7c9704a4347deef917db35411e583f5cf22cb153f098155aab15",
+      "published": "2026-12-04T14:51:58.052990Z"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+name: zip_probe
+description: Scratch probe - archive 4.7.1 ZIP round-trip with Chinese content on VM and AOT.
+publish_to: none
+environment:
+  sdk: ^3.9.0
+dependencies:
+  archive: 4.7.1

@@ -1,0 +1,110 @@
+{
+  "pptx": [
+    "quds_office_engine",
+    "universal_document_viewer",
+    "microsoft_viewer",
+    "easy_docs_viewer",
+    "document_viewer_plus",
+    "document_preview",
+    "flutter_office",
+    "flutter_deck_pptx_export",
+    "flutter_document_viewer",
+    "wasmoffice"
+  ],
+  "powerpoint": [
+    "quds_office_editor",
+    "universal_document_viewer",
+    "offline_document_viewer",
+    "office_viewer",
+    "universal_file_handler",
+    "document_viewer_plus",
+    "document_preview",
+    "apiverve_officetopdf",
+    "versatile_gradient_text",
+    "doc_viewer"
+  ],
+  "docx": [
+    "docs_gee",
+    "docx_to_text",
+    "docx_template",
+    "docx_file_viewer",
+    "docx_creator",
+    "docx_viewer",
+    "quds_office_engine",
+    "universal_document_viewer",
+    "microsoft_viewer",
+    "doc_text_extractor"
+  ],
+  "xlsx": [
+    "excel_plus",
+    "excel_community",
+    "excel_to_json",
+    "quds_office_engine",
+    "universal_document_viewer",
+    "microsoft_viewer",
+    "open_document",
+    "fitgrid_table",
+    "table_parser",
+    "essential_xlsx"
+  ],
+  "ooxml": [
+    "open_xml",
+    "docx_to_markdown",
+    "excel_decryptor",
+    "quill_delta_docx",
+    "docx_file_viewer",
+    "docx_creator",
+    "geoxml",
+    "excel2003",
+    "panthalassa_parsers",
+    "tessera_xlsx"
+  ],
+  "spreadsheet": [
+    "spreadsheet",
+    "excel_plus",
+    "spreadsheet_decoder",
+    "excel_community",
+    "editable",
+    "excel",
+    "worksheet",
+    "excel_to_json",
+    "a1",
+    "grid_sheet"
+  ],
+  "excel": [
+    "excel",
+    "excel_plus",
+    "csv",
+    "syncfusion_flutter_xlsio",
+    "syncfusion_flutter_datagrid_export",
+    "syncfusion_officecore",
+    "excel_community",
+    "worksheet",
+    "excel_to_json",
+    "to_csv"
+  ],
+  "word document": [
+    "docs_gee",
+    "docx_file_viewer",
+    "universal_document_viewer",
+    "offline_document_viewer",
+    "document_viewer_plus",
+    "sync_wording",
+    "document_preview",
+    "apiverve_pdftotext",
+    "rtf",
+    "ebook_parser"
+  ],
+  "office document": [
+    "docx_file_viewer",
+    "offline_document_viewer",
+    "panthalassa_parsers",
+    "libre_office_kit_converter_plugin",
+    "file_viewer_flutter",
+    "office_viewer",
+    "syncfusion_officechart",
+    "neo_office_core_types",
+    "neo_office_mobile_sdk",
+    "quds_office_engine"
+  ]
+}

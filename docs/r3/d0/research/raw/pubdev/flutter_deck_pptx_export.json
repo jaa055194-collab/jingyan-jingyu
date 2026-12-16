@@ -1,0 +1,435 @@
+{
+  "name": "flutter_deck_pptx_export",
+  "latest": {
+    "version": "0.5.0",
+    "pubspec": {
+      "name": "flutter_deck_pptx_export",
+      "topics": [
+        "flutterdeck",
+        "presentation",
+        "slides",
+        "pptx",
+        "export"
+      ],
+      "flutter": {
+        "uses-material-design": true
+      },
+      "funding": [
+        "https://github.com/sponsors/mkobuolys"
+      ],
+      "version": "0.5.0",
+      "homepage": "https://github.com/mkobuolys/flutter_deck",
+      "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+      "resolution": "workspace",
+      "description": "A flutter_deck plugin to export presentations to PPTX format.",
+      "environment": {
+        "sdk": ">=3.13.0 <4.0.0",
+        "flutter": ">=3.47.0"
+      },
+      "dependencies": {
+        "file": "^7.0.1",
+        "flutter": {
+          "sdk": "flutter"
+        },
+        "open_xml": "^0.3.1",
+        "file_saver": "^0.7.0",
+        "material_ui": "^1.11.0",
+        "flutter_deck": "^0.30.0"
+      },
+      "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+      "dev_dependencies": {
+        "test": "^1.26.3",
+        "flutter_test": {
+          "sdk": "flutter"
+        }
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.5.0.tar.gz",
+    "archive_sha256": "9c3967f46b6947031d4e8c14be5fcb144badf239959bd640076024d271aa6190",
+    "published": "2026-11-18T23:13:54.447532Z"
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.1.0",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.23.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.1.0.tar.gz",
+      "archive_sha256": "65e48c6e9fdab7663d63e61fc78d742c28764d2077f148874f211547dfbb8503",
+      "published": "2026-02-15T22:29:48.205679Z"
+    },
+    {
+      "version": "0.1.0+1",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.1.0+1",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.23.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.1.0%2B1.tar.gz",
+      "archive_sha256": "d143ef1af6e714b17f1864e7b2c6999d0f3f42763475015107e056bdbdcfabfe",
+      "published": "2026-02-15T22:48:37.170070Z"
+    },
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.2.0",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.23.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.2.0.tar.gz",
+      "archive_sha256": "e169bf4f0721a861107e80be2ddcff110da4570104df3b7879bb43fe92113f8c",
+      "published": "2026-02-16T00:46:17.073892Z"
+    },
+    {
+      "version": "0.3.0",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.3.0",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.25.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.3.0.tar.gz",
+      "archive_sha256": "a81603a3b346f15b2c2f78eb5d20b1c2237e9b3f5cf96b2d48ebd00f2b89881c",
+      "published": "2026-02-16T00:54:36.929409Z"
+    },
+    {
+      "version": "0.3.1",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.3.1",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "resolution": "workspace",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.25.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "dependency_overrides": {
+          "archive": "4.0.7"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.3.1.tar.gz",
+      "archive_sha256": "1477199fc368937964b06aba1099a97a2ba64161359bb7f357ae3d0e06e87439",
+      "published": "2026-02-17T21:16:30.731573Z"
+    },
+    {
+      "version": "0.4.0",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.4.0",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "resolution": "workspace",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.28.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "dependency_overrides": {
+          "archive": "4.0.7"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.4.0.tar.gz",
+      "archive_sha256": "3a733df165f3450cf1ffd9c09f730eea94042e89bb80cf741bd2f978012323f8",
+      "published": "2026-02-22T18:36:58.875849Z"
+    },
+    {
+      "version": "0.4.1",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.4.1",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "resolution": "workspace",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.8.0 <4.0.0",
+          "flutter": ">=3.32.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.2.0",
+          "file_saver": "^0.3.1",
+          "flutter_deck": "^0.29.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "dependency_overrides": {
+          "archive": "4.0.7"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.4.1.tar.gz",
+      "archive_sha256": "9c250312b2ca72ba7c68d0edde9c917053a2de28dc47aac81c716497e7bc0ded",
+      "published": "2026-07-01T22:13:53.907797Z"
+    },
+    {
+      "version": "0.5.0",
+      "pubspec": {
+        "name": "flutter_deck_pptx_export",
+        "topics": [
+          "flutterdeck",
+          "presentation",
+          "slides",
+          "pptx",
+          "export"
+        ],
+        "flutter": {
+          "uses-material-design": true
+        },
+        "funding": [
+          "https://github.com/sponsors/mkobuolys"
+        ],
+        "version": "0.5.0",
+        "homepage": "https://github.com/mkobuolys/flutter_deck",
+        "repository": "https://github.com/mkobuolys/flutter_deck/tree/main/packages/flutter_deck_pptx_export",
+        "resolution": "workspace",
+        "description": "A flutter_deck plugin to export presentations to PPTX format.",
+        "environment": {
+          "sdk": ">=3.13.0 <4.0.0",
+          "flutter": ">=3.47.0"
+        },
+        "dependencies": {
+          "file": "^7.0.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "open_xml": "^0.3.1",
+          "file_saver": "^0.7.0",
+          "material_ui": "^1.11.0",
+          "flutter_deck": "^0.30.0"
+        },
+        "issue_tracker": "https://github.com/mkobuolys/flutter_deck/issues",
+        "dev_dependencies": {
+          "test": "^1.26.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_deck_pptx_export-0.5.0.tar.gz",
+      "archive_sha256": "9c3967f46b6947031d4e8c14be5fcb144badf239959bd640076024d271aa6190",
+      "published": "2026-11-18T23:13:54.447532Z"
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "unit": "R3/D0",
+  "evidenceDir": "apps/client_flutter/evidence/r3/batch0/D0",
+  "readerVersions": {
+    "python": "3.12.10",
+    "python-docx": "1.2.0",
+    "openpyxl": "3.1.5",
+    "python-pptx": "1.0.2",
+    "lxml": "6.1.3"
+  },
+  "samples": {
+    "docx": {
+      "path": "samples/sample.docx",
+      "bytes": 4605,
+      "sha256": "1ead27a7e1b25ea42d53046e3415daf4dc346ae436958c0d050d5f168d2a217e",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": {
+        "crcError": null,
+        "entries": 9,
+        "uncompressedBytes": 9671,
+        "duplicates": [],
+        "unsafePaths": [],
+        "xmlInvalid": [],
+        "externalRelationships": [],
+        "macroParts": [],
+        "allChecks": true
+      },
+      "reader": {
+        "reader": "python-docx 1.2.0",
+        "opened": true,
+        "checks": {
+          "paragraphTextsMatch": true,
+          "titleStyledTitle": true,
+          "heading1Styled": true,
+          "bodyStyledNormal": true,
+          "bulletNumberingPresent": true,
+          "bulletParagraphCount": true,
+          "modifyResaveRoundTrip": true
+        },
+        "allChecks": true,
+        "paragraphs": [
+          {
+            "style": "Title",
+            "chars": 24
+          },
+          {
+            "style": "Heading 1",
+            "chars": 22
+          },
+          {
+            "style": "Normal",
+            "chars": 54
+          },
+          {
+            "style": "List Paragraph",
+            "chars": 30
+          },
+          {
+            "style": "List Paragraph",
+            "chars": 26
+          },
+          {
+            "style": "Normal",
+            "chars": 43
+          }
+        ]
+      },
+      "passed": true
+    },
+    "xlsx": {
+      "path": "samples/sample.xlsx",
+      "bytes": 4158,
+      "sha256": "f6986647dd62bf9c719ea5b01b905aca03a8408959250710e692d2c3a035b29b",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": {
+        "crcError": null,
+        "entries": 9,
+        "uncompressedBytes": 6961,
+        "duplicates": [],
+        "unsafePaths": [],
+        "xmlInvalid": [],
+        "externalRelationships": [],
+        "macroParts": [],
+        "allChecks": true
+      },
+      "reader": {
+        "reader": "openpyxl 3.1.5",
+        "opened": true,
+        "checks": {
+          "sheetNamesMatch": true,
+          "rowsMatch:周报": true,
+          "rowsMatch:明细": true,
+          "formulasPresent": true,
+          "noFabricatedCachedFormulaValue": true,
+          "modifyResaveRoundTrip": true
+        },
+        "allChecks": true,
+        "sheets": [
+          {
+            "name": "周报",
+            "rows": 4,
+            "cols": 4,
+            "textLeadingZeroPreserved": true,
+            "formulaCells": [
+              [
+                "C4",
+                "=SUM(C2:C3)"
+              ]
+            ]
+          },
+          {
+            "name": "明细",
+            "rows": 4,
+            "cols": 4,
+            "textLeadingZeroPreserved": false,
+            "formulaCells": [
+              [
+                "D2",
+                "=B2*C2"
+              ],
+              [
+                "D3",
+                "=B3*C3"
+              ],
+              [
+                "D4",
+                "=B4*C4"
+              ]
+            ]
+          }
+        ]
+      },
+      "passed": true
+    },
+    "pptx": {
+      "path": "samples/sample.pptx",
+      "bytes": 10137,
+      "sha256": "80629601ad829b9bb91765399084865409be0f8f33d2890359b148ac6a04454a",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": {
+        "crcError": null,
+        "entries": 19,
+        "uncompressedBytes": 20104,
+        "duplicates": [],
+        "unsafePaths": [],
+        "xmlInvalid": [],
+        "externalRelationships": [],
+        "macroParts": [],
+        "allChecks": true
+      },
+      "reader": {
+        "reader": "python-pptx 1.0.2",
+        "opened": true,
+        "checks": {
+          "slideCountMatches": true,
+          "slide1TextMatches": true,
+          "slide2TextMatches": true,
+          "slide3TextMatches": true,
+          "modifyResaveRoundTrip": true
+        },
+        "allChecks": true,
+        "slides": [
+          {
+            "index": 1,
+            "shapeCount": 2,
+            "textChars": 100,
+            "titlePresent": true,
+            "bulletsPresent": true
+          },
+          {
+            "index": 2,
+            "shapeCount": 2,
+            "textChars": 70,
+            "titlePresent": true,
+            "bulletsPresent": true
+          },
+          {
+            "index": 3,
+            "shapeCount": 2,
+            "textChars": 71,
+            "titlePresent": true,
+            "bulletsPresent": true
+          }
+        ]
+      },
+      "passed": true
+    },
+    "html": {
+      "path": "samples/sample.html",
+      "bytes": 1966,
+      "sha256": "87b0211c5d503628272543902a6a74482502a55aa5467f70659a5d0214d1e453",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": null,
+      "reader": {
+        "reader": "Python html.parser + byte checks",
+        "opened": true,
+        "checks": {
+          "noBom": true,
+          "titleMatches": true,
+          "allParagraphTextPresent": true,
+          "allHeadingTextPresent": true,
+          "allListItemsPresent": true,
+          "noActiveTags": true,
+          "scriptTextEscaped": true,
+          "cspBlocksScriptsAndExternalResources": true,
+          "noExternalUrls": true,
+          "hasDoctypeAndLang": true
+        },
+        "allChecks": true,
+        "sizeBytes": 1966
+      },
+      "passed": true
+    },
+    "markdown": {
+      "path": "samples/sample.md",
+      "bytes": 244,
+      "sha256": "6f187b1eb8a4bbcc82e8bd701c35bac74d185c31526d718cbe2c411df442ae9e",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": null,
+      "reader": {
+        "reader": "Python byte comparison",
+        "opened": true,
+        "checks": {
+          "byteForByteSource": true,
+          "utf8DecodesStrict": true,
+          "noBom": true,
+          "hasHeadingListAndTrailingNewline": true
+        },
+        "allChecks": true,
+        "sizeBytes": 244
+      },
+      "passed": true
+    },
+    "rtf": {
+      "path": "samples/legacy.rtf",
+      "bytes": 172,
+      "sha256": "6250c7424c61485e3086b81a0ef99874c4091095a2b133890ad5e7f42028acff",
+      "digestMatchesManifest": true,
+      "sizeMatchesManifest": true,
+      "zip": null,
+      "reader": {
+        "reader": "Existing host RTF envelope contract (agent_owner_files.dart)",
+        "opened": true,
+        "checks": {
+          "nameIsRtf": true,
+          "mimeIsApplicationRtf": true,
+          "nonEmpty": true,
+          "headerStartsRtf1": true,
+          "endsWithBrace": true,
+          "asciiOnly": true,
+          "matchesInputText": true
+        },
+        "allChecks": true,
+        "sizeBytes": 172,
+        "note": "Legacy RTF stays on the existing original-format read/download path; D0 does not convert or regenerate it."
+      },
+      "passed": true
+    }
+  },
+  "allPassed": true
+}

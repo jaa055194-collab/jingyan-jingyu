@@ -1,0 +1,133 @@
+{
+  "name": "panthalassa_parsers",
+  "latest": {
+    "version": "0.5.1",
+    "pubspec": {
+      "name": "panthalassa_parsers",
+      "topics": [
+        "documents",
+        "parsers"
+      ],
+      "version": "0.5.1",
+      "homepage": "https://github.com/turkananation/panthalassa_parsers",
+      "platforms": {
+        "ios": null,
+        "web": null,
+        "linux": null,
+        "macos": null,
+        "android": null,
+        "windows": null
+      },
+      "repository": "https://github.com/turkananation/panthalassa_parsers",
+      "description": "Pure-Dart, zero-FFI document parsers for healthcare, EDI, binary, PDF, office, EPUB, email, HTML, Markdown, CSV and common image documents, with SHA-256/384/512 content addressing.",
+      "environment": {
+        "sdk": "^3.12.0"
+      },
+      "executables": {
+        "panthalassa": "panthalassa"
+      },
+      "dependencies": {
+        "xml": "^7.1.0",
+        "args": "^2.7.0",
+        "meta": "^1.16.0",
+        "archive": "^4.6.0",
+        "pqforge": "^0.4.14",
+        "pointycastle": "^4.0.0",
+        "swissarmyknife": "^0.1.0"
+      },
+      "dev_dependencies": {
+        "test": "^1.25.0",
+        "lints": "^6.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/panthalassa_parsers-0.5.1.tar.gz",
+    "archive_sha256": "f9957eedb5aee9d86c7826e2700c85410a47f993e6c9bc7dcea92acdcc85b96d",
+    "published": "2026-11-11T12:20:14.783888Z"
+  },
+  "versions": [
+    {
+      "version": "0.5.0",
+      "pubspec": {
+        "name": "panthalassa_parsers",
+        "topics": [
+          "documents",
+          "parsers"
+        ],
+        "version": "0.5.0",
+        "homepage": "https://turkananation.github.io/panthalassa_parsers",
+        "platforms": {
+          "ios": null,
+          "web": null,
+          "linux": null,
+          "macos": null,
+          "android": null,
+          "windows": null
+        },
+        "repository": "https://github.com/turkananation/panthalassa_parsers",
+        "resolution": "workspace",
+        "description": "Pure-Dart, zero-FFI parsers for structured, binary, and composite document formats (FHIR/XML, USMTF, EDIFACT, STEP, DICOM, NITF, the STANAG family, PDF, ODF). Produces content-addressed, isolate-safe parse results for the Panthalassa Vault.",
+        "environment": {
+          "sdk": "^3.10.3"
+        },
+        "dependencies": {
+          "xml": "^6.5.0",
+          "meta": "^1.16.0",
+          "archive": "^4.0.9",
+          "pqforge": "^0.4.3",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/panthalassa_parsers-0.5.0.tar.gz",
+      "archive_sha256": "e3dec99bec102a3e8420a1e712522c3785c79b358f99a1441c36caeccc4d50aa",
+      "published": "2026-08-11T13:46:13.660367Z"
+    },
+    {
+      "version": "0.5.1",
+      "pubspec": {
+        "name": "panthalassa_parsers",
+        "topics": [
+          "documents",
+          "parsers"
+        ],
+        "version": "0.5.1",
+        "homepage": "https://github.com/turkananation/panthalassa_parsers",
+        "platforms": {
+          "ios": null,
+          "web": null,
+          "linux": null,
+          "macos": null,
+          "android": null,
+          "windows": null
+        },
+        "repository": "https://github.com/turkananation/panthalassa_parsers",
+        "description": "Pure-Dart, zero-FFI document parsers for healthcare, EDI, binary, PDF, office, EPUB, email, HTML, Markdown, CSV and common image documents, with SHA-256/384/512 content addressing.",
+        "environment": {
+          "sdk": "^3.12.0"
+        },
+        "executables": {
+          "panthalassa": "panthalassa"
+        },
+        "dependencies": {
+          "xml": "^7.1.0",
+          "args": "^2.7.0",
+          "meta": "^1.16.0",
+          "archive": "^4.6.0",
+          "pqforge": "^0.4.14",
+          "pointycastle": "^4.0.0",
+          "swissarmyknife": "^0.1.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/panthalassa_parsers-0.5.1.tar.gz",
+      "archive_sha256": "f9957eedb5aee9d86c7826e2700c85410a47f993e6c9bc7dcea92acdcc85b96d",
+      "published": "2026-11-11T12:20:14.783888Z"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "kind": "markdown",
+  "text": "# 鲸言鲸语 R3 文档引擎样件\n\n- 五格式：DOCX / XLSX / PPTX / HTML / Markdown\n- 原文逐字节保留，包括中文、空行与行尾空格  \n  ——续行与特殊字符 <&>\n\n## 下一步\n\n1. Office 互开复核\n2. 接入 D1 / D2\n"
+}

@@ -1,0 +1,10 @@
+{
+  "likeCount": 0,
+  "grantedPoints": 15,
+  "maxPoints": 160,
+  "tags": [
+    "has:error",
+    "license:unknown",
+    "is:dart3-incompatible"
+  ]
+}

@@ -1,0 +1,1993 @@
+{
+  "name": "markdown_widget",
+  "latest": {
+    "version": "2.3.2+8",
+    "pubspec": {
+      "name": "markdown_widget",
+      "topics": [
+        "markdown",
+        "flutter",
+        "widgets"
+      ],
+      "flutter": null,
+      "version": "2.3.2+8",
+      "homepage": "https://github.com/asjqkkkk/markdown_widget",
+      "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+      "environment": {
+        "sdk": ">=3.0.0 <4.0.0"
+      },
+      "screenshots": [
+        {
+          "path": "screenshots/screenshot.png",
+          "description": "Screenshot 1"
+        }
+      ],
+      "dependencies": {
+        "flutter": {
+          "sdk": "flutter"
+        },
+        "markdown": "^7.2.1",
+        "highlight": "^0.7.0",
+        "url_launcher": "^6.3.1",
+        "scroll_to_index": "^3.0.1",
+        "flutter_highlight": "^0.7.0",
+        "visibility_detector": "^0.4.0+2"
+      },
+      "dev_dependencies": {
+        "path": "^1.8.2",
+        "lints": "^2.1.1",
+        "mockito": "^5.3.2",
+        "build_runner": "^2.3.3",
+        "flutter_test": {
+          "sdk": "flutter"
+        },
+        "flutter_lints": "^2.0.1"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B8.tar.gz",
+    "archive_sha256": "b52c13d3ee4d0e60c812e15b0593f142a3b8a2003cde1babb271d001a1dbdc1c",
+    "published": "2025-04-26T06:15:39.942882Z"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "markdown widget support TOC、video、highlight code...",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.0.tar.gz",
+      "archive_sha256": "6c6794c7ec5c38e7b0d2b0cd0d69255f4ad2aca249a8733830576773120e0c66",
+      "published": "2020-04-10T09:16:27.540358Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "markdown widget support TOC、video、highlight code...",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.1.tar.gz",
+      "archive_sha256": "a0b40e8aaf965c9ddc80f179b7478022a9af07bb81d69c7f1cb09ca47c81fd8e",
+      "published": "2020-04-10T11:45:39.423370Z"
+    },
+    {
+      "version": "1.0.2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "markdown widget support TOC、video、highlight code...",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.2.tar.gz",
+      "archive_sha256": "af085c327cf12b60122fc559af6ae6aa1d5b78aeab126649252cf1dcc0381119",
+      "published": "2020-04-11T08:19:47.957746Z"
+    },
+    {
+      "version": "1.0.3",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.3",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "markdown widget support TOC、video、highlight code...",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.3.tar.gz",
+      "archive_sha256": "bc712c41d15564f8ae18294a48387d840aeb2e441453df6871178d3036c9dc7a",
+      "published": "2020-04-11T11:50:06.645942Z"
+    },
+    {
+      "version": "1.0.4",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.4",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "markdown widget support TOC、video、highlight code...",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.4.tar.gz",
+      "archive_sha256": "c5d5a56d21889431d751ace431c0c33f1f54dcadb522d45f6783374d84f246cf",
+      "published": "2020-04-13T15:21:16.757226Z"
+    },
+    {
+      "version": "1.0.5",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.5",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.5.tar.gz",
+      "archive_sha256": "eff1ecacce99d1358d60abacc50c0757c24ed4539fd16498e6883c6e512a1d6b",
+      "published": "2020-04-14T04:22:47.944009Z"
+    },
+    {
+      "version": "1.0.6",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.6",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.6.tar.gz",
+      "archive_sha256": "67eab16334e6423cd8b4082add79ee8cf6a6a5e29920986c2b06d147647d5050",
+      "published": "2020-04-17T07:58:48.948237Z"
+    },
+    {
+      "version": "1.0.7",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.7",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.7.tar.gz",
+      "archive_sha256": "dec8bc342b7477f7bc7b35275bded36080ef2eff37c78c25cdbc849f06f1762f",
+      "published": "2020-04-17T08:05:27.072184Z"
+    },
+    {
+      "version": "1.0.8",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.8",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.8.tar.gz",
+      "archive_sha256": "e2743819b551a0d45940abbf03ec7360d6d5d1b85393e23e870e0e26aff95fe9",
+      "published": "2020-04-18T02:20:58.856745Z"
+    },
+    {
+      "version": "1.0.9",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.0.9",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.0.9.tar.gz",
+      "archive_sha256": "86044ca929e5b5412b4e5f151d662787581ed1291cc199ee1e1bf8586c4d01e9",
+      "published": "2020-04-19T07:14:07.173656Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.0.tar.gz",
+      "archive_sha256": "454dbb69402b41916531d6c720d062b4b6e725714d839cd1545b8c5b05211c56",
+      "published": "2020-04-20T03:20:40.856996Z"
+    },
+    {
+      "version": "1.1.1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.1.tar.gz",
+      "archive_sha256": "ebf2138513e89cac75e7a7c916575cee1a746a95d14b5cb54a35c5e8de8ad206",
+      "published": "2020-04-21T13:58:52.678219Z"
+    },
+    {
+      "version": "1.1.2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.2.tar.gz",
+      "archive_sha256": "38b3961acf35542c61fc1e07377f17675cce9ca1a63e811661a6d7bf57d22e55",
+      "published": "2020-04-22T15:03:21.302526Z"
+    },
+    {
+      "version": "1.1.3",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.3",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.3.tar.gz",
+      "archive_sha256": "d15619b2c5a0aceb7e49c99acae0bf339242ba9e67addf441f925a1d33175a29",
+      "published": "2020-04-24T14:47:46.750952Z"
+    },
+    {
+      "version": "1.1.4",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.4",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.4.tar.gz",
+      "archive_sha256": "118c98edd68152a3a2a9747c789db50d28c98033e0b7b26b2a90ff722babcaa1",
+      "published": "2020-05-04T11:44:42.218996Z"
+    },
+    {
+      "version": "1.1.5-hotfix",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.5-hotfix",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.5-hotfix.tar.gz",
+      "archive_sha256": "ef23678c5595b94b475327cac0b21d3b6b3ec3423da6d3bd1d7c12e0afd2e13e",
+      "published": "2020-05-09T13:33:39.624369Z"
+    },
+    {
+      "version": "1.1.5",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.5",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.5.tar.gz",
+      "archive_sha256": "493b913979354df53e0d896b2be0363e6c1ab3a26c7c999c29de83bdcb6aa3c3",
+      "published": "2020-05-09T12:32:00.862565Z"
+    },
+    {
+      "version": "1.1.6",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.6",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.6.tar.gz",
+      "archive_sha256": "c906cce6469204c2d13b59a44d63a08f1d426db3184595c6c55d4c1c85a3f80c",
+      "published": "2020-05-09T13:50:01.819130Z"
+    },
+    {
+      "version": "1.1.7",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.7",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.7.tar.gz",
+      "archive_sha256": "5efc0a286659385c26cf3e29ce4da110cabe873c2747e47d4c99f1f43803c09a",
+      "published": "2020-05-09T15:11:29.765013Z"
+    },
+    {
+      "version": "1.1.8",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.8",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.8.tar.gz",
+      "archive_sha256": "03faf72a9c53353a8d706b6e38c1f3db748c2d93c4ef49675a648b3ca4883ab4",
+      "published": "2020-05-11T15:27:58.735771Z"
+    },
+    {
+      "version": "1.1.9",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.1.9",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.1.9.tar.gz",
+      "archive_sha256": "5252c1a43c67ccf2c88ca56eec9ffb71c4f8a40be6f70f8820127020645a635d",
+      "published": "2020-05-12T15:05:21.284174Z"
+    },
+    {
+      "version": "1.2.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.0.tar.gz",
+      "archive_sha256": "5c3cdd81b533089f84dd2b61faaeb168fcb3922cc975d3e454e261e8b5cf079c",
+      "published": "2020-05-26T14:10:33.413586Z"
+    },
+    {
+      "version": "1.2.1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.5",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.1.tar.gz",
+      "archive_sha256": "8e7b705c9d49a90162430e4091baf9cf65953f12dad75c018dd5e353f7a3b6f2",
+      "published": "2020-06-16T04:47:30.326802Z"
+    },
+    {
+      "version": "1.2.2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.5",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.2.tar.gz",
+      "archive_sha256": "d5e5665436b420e5271d2dbe0c49cacb581d77462fd8eb53bf756de1659d63a6",
+      "published": "2020-07-03T04:14:21.686779Z"
+    },
+    {
+      "version": "1.2.3",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.3",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+3",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.5",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.5",
+          "video_player_web": "^0.1.2+1",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.3"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.3.tar.gz",
+      "archive_sha256": "e855d9519e5f05ec9320a6dd1281204eaeae921c01e05dcdbb155060afe1d35b",
+      "published": "2020-07-26T11:15:12.332358Z"
+    },
+    {
+      "version": "1.2.4",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.4",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+4",
+          "chewie": "^0.9.10",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.8",
+          "highlight": "^0.6.0",
+          "video_player": "^0.10.12+5",
+          "video_player_web": "^0.1.4",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.8"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.4.tar.gz",
+      "archive_sha256": "37f9013d149306a806ce0d60660ae61ce0fe369b511a2e7afd4c3a6505621bb4",
+      "published": "2020-10-12T12:20:04.726576Z"
+    },
+    {
+      "version": "1.2.5",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.5",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^3.0.0",
+          "highlight": "^0.6.0",
+          "video_player": "^0.11.1+2",
+          "video_player_web": "^0.1.4",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.8"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.5.tar.gz",
+      "archive_sha256": "b420f8fd0f6fb8d5285f286741c4308e9835a870915fec27c0c43128d251846e",
+      "published": "2020-10-31T05:50:13.333199Z"
+    },
+    {
+      "version": "1.2.6-nullsafety",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.6-nullsafety",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0",
+          "highlight": "^0.7.0",
+          "video_player": "^2.1.1",
+          "video_player_web": "^2.0.0",
+          "flutter_highlight": "^0.7.0",
+          "scrollable_positioned_list": "^0.2.0-nullsafety.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.6-nullsafety.tar.gz",
+      "archive_sha256": "647f90a6d2fda3a427941648ea097e86998cb4617a350f082473e13746872e23",
+      "published": "2021-04-10T14:25:35.431568Z"
+    },
+    {
+      "version": "1.2.6",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.6",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.1.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.14.0+4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^3.0.0",
+          "highlight": "^0.6.0",
+          "video_player": "^1.0.0",
+          "video_player_web": "^0.1.4",
+          "flutter_highlight": "^0.6.0",
+          "scrollable_positioned_list": "^0.1.8"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.6.tar.gz",
+      "archive_sha256": "5f8a616708a9f0cb0c29fb8f4c7d4d7de2bcaa6bceaeea67d4f4d253de501e1a",
+      "published": "2020-11-05T07:01:06.347547Z"
+    },
+    {
+      "version": "1.2.7",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.7",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0",
+          "highlight": "^0.7.0",
+          "video_player": "^2.2.5",
+          "video_player_web": "^2.0.4",
+          "flutter_highlight": "^0.7.0",
+          "scrollable_positioned_list": "^0.2.2"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.7.tar.gz",
+      "archive_sha256": "f2337def0e26164d018cfadd1ef5a5c305cac8e062109da3297348b96aa7f775",
+      "published": "2021-10-18T01:31:44.506167Z"
+    },
+    {
+      "version": "1.2.8",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.8",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0",
+          "highlight": "^0.7.0",
+          "video_player": "^2.2.5",
+          "video_player_web": "^2.0.4",
+          "flutter_highlight": "^0.7.0",
+          "scrollable_positioned_list": "^0.2.2"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.8.tar.gz",
+      "archive_sha256": "692e56025bcf3d939f9736a6974d6334c129d08b98e8b6868ae0ef02623852ca",
+      "published": "2022-02-22T13:32:51.824686Z"
+    },
+    {
+      "version": "1.2.9",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.2.9",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0",
+          "highlight": "^0.7.0",
+          "video_player": "^2.4.2",
+          "video_player_web": "^2.0.10",
+          "flutter_highlight": "^0.7.0",
+          "scrollable_positioned_list": "^0.3.2"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.2.9.tar.gz",
+      "archive_sha256": "738c3f74f032ae3350018b5c49546d03a74a255ae7b211d15362442398aaf8e1",
+      "published": "2022-05-28T06:22:38.085786Z"
+    },
+    {
+      "version": "1.3.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.3.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0",
+          "highlight": "^0.7.0",
+          "collection": "^1.16.0",
+          "video_player": "^2.4.2",
+          "video_player_web": "^2.0.10",
+          "flutter_highlight": "^0.7.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.3.0.tar.gz",
+      "archive_sha256": "8ea4fa73be6c336b40ff2951822c3ffc7a9fbe193882aa5c39d4abb3e9850c17",
+      "published": "2022-09-15T07:02:37.670887Z"
+    },
+    {
+      "version": "1.3.0+1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.3.0+1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0",
+          "highlight": "^0.7.0",
+          "collection": "^1.16.0",
+          "video_player": "^2.4.2",
+          "video_player_web": "^2.0.10",
+          "flutter_highlight": "^0.7.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.3.0%2B1.tar.gz",
+      "archive_sha256": "088e0c837a91289da57d4e8ebd3f09b8427e16805afde13af86ca4ca80d06157",
+      "published": "2022-09-15T07:21:06.083168Z"
+    },
+    {
+      "version": "1.3.0+2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "1.3.0+2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, HTML video and img tag，and it works well on both the web and mobile",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "html": "^0.15.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0",
+          "highlight": "^0.7.0",
+          "collection": "^1.16.0",
+          "video_player": "^2.4.2",
+          "video_player_web": "^2.0.10",
+          "flutter_highlight": "^0.7.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        },
+        "verified publisher": [
+          "agedchen@gmail.com"
+        ]
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-1.3.0%2B2.tar.gz",
+      "archive_sha256": "54b636168cdf1b391544f00a481ff43dcee0ca31a1528aebc58ab6cc8b654def",
+      "published": "2022-09-30T04:47:01.859Z"
+    },
+    {
+      "version": "2.0.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.0.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.7",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.3.3"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.0.0.tar.gz",
+      "archive_sha256": "6f75b8b71250c7ac7b550a043152009a482cad2237354afbcd826a184ddb6962",
+      "published": "2023-01-07T18:22:31.995256Z"
+    },
+    {
+      "version": "2.0.0+1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.0.0+1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.7",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.3.3"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.0.0%2B1.tar.gz",
+      "archive_sha256": "8101f53616b653b2bd944690f5ef5649da477e76324c3c0117a8d005529e0a7e",
+      "published": "2023-01-08T03:02:23.010800Z"
+    },
+    {
+      "version": "2.1.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.1.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=2.17.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.jpg",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.9",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.1.0.tar.gz",
+      "archive_sha256": "72e2b7eda5b17eb4b4e6e22722aa22cc097310e5e23eafe8158064f18f142d1b",
+      "published": "2023-03-18T15:48:57.112670Z"
+    },
+    {
+      "version": "2.2.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.2.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.jpg",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.11",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.2.0.tar.gz",
+      "archive_sha256": "088feae6be2dd527c7dd54e06ad104a3e70505aff2ce14a3b464482551a0e273",
+      "published": "2023-05-18T13:22:09.156805Z"
+    },
+    {
+      "version": "2.3.0",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.3.0",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.14",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.0.tar.gz",
+      "archive_sha256": "0b25d1822f01587dc4a27dfe16b6552eede6713e888ed9618a59ca2064d9294d",
+      "published": "2023-10-13T17:17:51.054718Z"
+    },
+    {
+      "version": "2.3.1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.3.1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.1.14",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.1.tar.gz",
+      "archive_sha256": "b69334a1dd633c32d688735d771ebaf5490f713cd00917cb52b53c14c2c09d81",
+      "published": "2023-10-15T09:16:00.684210Z"
+    },
+    {
+      "version": "2.3.2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.3.2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2.tar.gz",
+      "archive_sha256": "e815fd1f7a8d533fb83be18c2ad1cd83169fcbe9d3c9ffe8fc96c473d01f44e7",
+      "published": "2023-12-13T04:41:52.596221Z"
+    },
+    {
+      "version": "2.3.2+1",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.3.2+1",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B1.tar.gz",
+      "archive_sha256": "74b6713861809b7750402b3bb0db0657d1ef8b5155843fc5a54d640f10038993",
+      "published": "2023-12-13T11:08:01.485801Z"
+    },
+    {
+      "version": "2.3.2+2",
+      "pubspec": {
+        "name": "markdown_widget",
+        "flutter": null,
+        "version": "2.3.2+2",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B2.tar.gz",
+      "archive_sha256": "f9bb0e494f454f4da44348deba48c2f1c0d5caece2ce46a3c99017accaf377d3",
+      "published": "2023-12-15T13:21:34.309197Z"
+    },
+    {
+      "version": "2.3.2+3",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+3",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B3.tar.gz",
+      "archive_sha256": "4ac442aa4debbcf16c4030e1313167f18e0fa29f4d7b6f2ff23405d6d7689f6f",
+      "published": "2023-12-27T17:17:04.363690Z"
+    },
+    {
+      "version": "2.3.2+4",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+4",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.2.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B4.tar.gz",
+      "archive_sha256": "3e1994e29c47330f28c69394568af6bf8d4d37d548ed4233503fe3cdfa495151",
+      "published": "2024-02-27T14:17:59.112789Z"
+    },
+    {
+      "version": "2.3.2+5",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+5",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.2.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B5.tar.gz",
+      "archive_sha256": "0ba8a7a8fc17553be74022594430fd438ae937f3e7fbe4e2681d1b535692f9f0",
+      "published": "2024-02-27T15:55:52.124774Z"
+    },
+    {
+      "version": "2.3.2+6",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+6",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.2.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "lints": "^2.1.1",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B6.tar.gz",
+      "archive_sha256": "216dced98962d7699a265344624bc280489d739654585ee881c95563a3252fac",
+      "published": "2024-02-28T14:03:36.712991Z"
+    },
+    {
+      "version": "2.3.2+7",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+7",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.2.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.2.2",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "lints": "^2.1.1",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B7.tar.gz",
+      "archive_sha256": "d424b4e606380f8dae86daa4cfc2cc27b87d03f13f4f6d1d6dca1488a54cd884",
+      "published": "2025-04-20T06:08:50.486522Z"
+    },
+    {
+      "version": "2.3.2+8",
+      "pubspec": {
+        "name": "markdown_widget",
+        "topics": [
+          "markdown",
+          "flutter",
+          "widgets"
+        ],
+        "flutter": null,
+        "version": "2.3.2+8",
+        "homepage": "https://github.com/asjqkkkk/markdown_widget",
+        "description": "A new markdown package. It supports TOC function, code highlighting, and it supports all platforms",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "screenshots/screenshot.png",
+            "description": "Screenshot 1"
+          }
+        ],
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.2.1",
+          "highlight": "^0.7.0",
+          "url_launcher": "^6.3.1",
+          "scroll_to_index": "^3.0.1",
+          "flutter_highlight": "^0.7.0",
+          "visibility_detector": "^0.4.0+2"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.2",
+          "lints": "^2.1.1",
+          "mockito": "^5.3.2",
+          "build_runner": "^2.3.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/markdown_widget-2.3.2%2B8.tar.gz",
+      "archive_sha256": "b52c13d3ee4d0e60c812e15b0593f142a3b8a2003cde1babb271d001a1dbdc1c",
+      "published": "2025-04-26T06:15:39.942882Z"
+    }
+  ]
+}

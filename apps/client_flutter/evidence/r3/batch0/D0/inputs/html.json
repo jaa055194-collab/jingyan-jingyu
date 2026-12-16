@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "kind": "html",
+  "title": "周报草稿 <内部>",
+  "blocks": [
+    {
+      "type": "heading",
+      "text": "本周进展",
+      "level": 1
+    },
+    {
+      "type": "paragraph",
+      "text": "第一行：完成五格式 IR。\n第二行：<script>alert(1)</script> 只作为文本显示。"
+    },
+    {
+      "type": "list",
+      "ordered": false,
+      "items": [
+        "校验与拒绝例",
+        "样件与摘要",
+        "许可复核"
+      ]
+    },
+    {
+      "type": "heading",
+      "text": "下周计划",
+      "level": 2
+    },
+    {
+      "type": "list",
+      "ordered": true,
+      "items": [
+        "Office 互开",
+        "Android AOT 复核"
+      ]
+    }
+  ]
+}

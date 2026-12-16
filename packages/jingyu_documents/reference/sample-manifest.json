@@ -1,0 +1,1125 @@
+{
+  "schema": "jingyu-documents.reference/sample-manifest@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "function": "generateOfficeDocument (createDocx / workbookBytes(workbookFromIr) / createPptx)",
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "dependencies": {
+      "docx": "9.16.2",
+      "pptxgenjs": "4.0.1",
+      "jszip": "3.10.1",
+      "xlsx": "0.20.3"
+    }
+  },
+  "notes": [
+    "Golden outputs of the Work Modes browser engine.js for the accepted IR in ir-samples.json. They are reference samples, not bytes the Dart writers must reproduce byte-for-byte: see checks/writeCheck for the semantic contract.",
+    "Determinism: XLSX output is byte-deterministic (same IR → same bytes, docProps/core.xml empty). DOCX and PPTX embed the current UTC time in docProps/core.xml (dcterms:created/dcterms:modified); every other part is stable across runs. Stored sample sha256 covers the exact file in this directory.",
+    "checks are asserted by tools/verify_fixtures.mjs. writeCheck regenerates each sample from its irSample and compares every part except ignoreParts with the stored file.",
+    "DOCX fldChar/footnotes/endnotes/theme/settings/fontTable/numbering parts are emitted by docx 9.16.2 and are not part of the IR contract; only the title/paragraphs/styles mapping and core properties are documented here.",
+    "PPTX notesSlides, slideMasters, slideLayouts, charts/media empty folders and app.xml internals are pptxgenjs 4.0.1 output details; the Dart package declares its own minimal OOXML package and is not required to mirror these parts."
+  ],
+  "semantics": {
+    "docx": {
+      "title": "Title paragraph: pStyle Title, bold TextRun(xml:space=\"preserve\").",
+      "paragraphStyles": {
+        "body": "plain paragraph, no pStyle",
+        "heading1": "pStyle Heading1",
+        "bullet": "pStyle ListParagraph + numPr ilvl=0 numId=1"
+      },
+      "escaping": "Text is XML-escaped (& < > etc.); IR is untouched.",
+      "metadata": "core.xml: dc:title=IR.title, dc:creator=\"Jingyu Work Modes Mini Engine\", dc:description=\"Generated locally from the versioned Work Modes IR.\", cp:lastModifiedBy=\"Un-named\", cp:revision=1, plus created/modified timestamps.",
+      "page": "A4 portrait section: pgSz 11906x16838 twips, margins 1440.",
+      "parts": "17 file entries; word/numbering.xml is emitted even when there are no bullets."
+    },
+    "xlsx": {
+      "strings": "Inline strings: <c r=\"A1\" t=\"str\"><v>text</v></c>; no sharedStrings part. Whitespace-only strings use xml:space=\"preserve\".",
+      "numbers": "Finite numbers: <c r=\"C2\"><v>0.8</v></c> (default t=\"n\" omitted); JS number formatting (e.g. 1e+308, -3.5, 0.1).",
+      "formulas": "Formula text is written as <f>...</f> without a cached <v>; leading \"=\" is preserved verbatim; XML-special chars escaped. SheetJS CE additionally emits t=\"e\" on formula cells — a library quirk, not the IR contract.",
+      "emptyCells": "\"\" / null / undefined cells are not written. !ref = A1 : (rows.length-1, last non-empty column) or A1 when there are no cells.",
+      "sheetNames": "workbook.xml <sheet name=\"...\" sheetId=\"N\" r:id=\"rIdN\"/> in IR order; XML-escaped; workbook/sheet/rels parts are standard SpreadsheetML.",
+      "coreProps": "docProps/core.xml is an empty cp:coreProperties element (no title/author/timestamps) → deterministic output.",
+      "readBack": "readWorkbook(full/edge) outputs documented in expectedReadBack: trailing empty rows/columns up to !ref come back as \"\", formulas as {formula} with cached values dropped."
+    },
+    "pptx": {
+      "layout": "LAYOUT_WIDE: sldSz 12192000x6858000 EMU (16:9), notesSz 6858000x12192000.",
+      "title": "Title text box at 0.65in/0.55in, 12in x 0.7in, 28pt bold #18212F, anchor ctr, guess-shrink (normAutofit), paragraph buNone.",
+      "bullets": "Single body text box at 0.85in/1.65in, 11.5in x 4.8in, 20pt #2E3A48, bullet U+2022, indent 18pt, space after 12pt, fit shrink; one paragraph per bullet; zero bullets → no body box.",
+      "background": "F7F8FA on every slide.",
+      "metadata": "core.xml: dc:title = slides[0].title, dc:subject=\"Generated locally from the versioned Work Modes IR\", dc:creator/cp:lastModifiedBy=\"Jingyu Work Modes Mini Engine\", cp:revision=1, timestamps. app.xml: Company=Jingyu, Slides/Notes counts, PresentationFormat \"On-screen Show (16:9)\", Application \"Microsoft Office PowerPoint\".",
+      "language": "Configured presentation.lang=\"zh-CN\" and theme.lang=\"zh-CN\" do not reach the emitted XML in pptxgenjs 4.0.1: text runs are lang=\"en-US\" and no \"zh-CN\" occurs in the package (verified: ANY(\"zh-CN\") check fails to find it). Dart must decide whether to emit zh-CN.",
+      "fonts": "theme1.xml contains Aptos Display (head) and Aptos (body) typefaces.",
+      "escaping": "Title/bullet text is XML-escaped; IR is untouched.",
+      "notes": "One empty notes slide per slide is generated; note shapes are empty."
+    }
+  },
+  "samples": [
+    {
+      "id": "docx-full",
+      "format": "docx",
+      "path": "samples/docx/full.docx",
+      "sizeBytes": 9836,
+      "sha256": "d041ee84f308d2b1632d232efa6e27f25c9cdd6a8beec5b55cdd37b8a75cb229",
+      "irSample": "docx-full",
+      "deterministic": false,
+      "nondeterministicParts": [
+        "docProps/core.xml"
+      ],
+      "nondeterminism": "docx/pptxgenjs write the current UTC time into docProps/core.xml dcterms:created/dcterms:modified; every other part is byte-identical across runs. XLSX docProps/core.xml is empty and deterministic.",
+      "writeCheck": {
+        "irSample": "docx-full",
+        "ignoreParts": [
+          "docProps/core.xml"
+        ]
+      },
+      "checks": [
+        {
+          "kind": "entryCount",
+          "count": 17
+        },
+        {
+          "kind": "partPresent",
+          "part": "word/document.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "word/styles.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "word/numbering.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "word/_rels/document.xml.rels"
+        },
+        {
+          "kind": "partPresent",
+          "part": "docProps/core.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:body><w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">项目汇报 &lt;Q4&gt; &amp; 风险</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"Heading1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">目标：完成安卓离线文档。</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">进展：生成、修改、预览。</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">下一步：真机验收。</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pgSz w:w=\"11906\" w:h=\"16838\" w:orient=\"portrait\"/>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "<Q4>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:title>项目汇报 &lt;Q4&gt; &amp; 风险</dc:title>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:creator>Jingyu Work Modes Mini Engine</dc:creator>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:description>Generated locally from the versioned Work Modes IR.</dc:description>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<cp:lastModifiedBy>Un-named</cp:lastModifiedBy>"
+        },
+        {
+          "kind": "partMatches",
+          "part": "docProps/core.xml",
+          "regex": "<dcterms:created xsi:type=\"dcterms:W3CDTF\">[^<]+</dcterms:created>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<cp:revision>1</cp:revision>"
+        }
+      ],
+      "notes": "Title paragraph = pStyle Title + bold TextRun. heading1 = pStyle Heading1. body = plain paragraph. bullet = pStyle ListParagraph + numPr ilvl 0 / numId 1. XML text is escaped by the docx library; the IR text is stored as-is. No dir entries; 17 file entries."
+    },
+    {
+      "id": "docx-minimal",
+      "format": "docx",
+      "path": "samples/docx/minimal.docx",
+      "sizeBytes": 9547,
+      "sha256": "785da83830fd309c408eaeb4672bceee03cba068d36d61fb955089931668a489",
+      "irSample": "docx-minimal",
+      "deterministic": false,
+      "nondeterministicParts": [
+        "docProps/core.xml"
+      ],
+      "nondeterminism": "docx/pptxgenjs write the current UTC time into docProps/core.xml dcterms:created/dcterms:modified; every other part is byte-identical across runs. XLSX docProps/core.xml is empty and deterministic.",
+      "writeCheck": {
+        "irSample": "docx-minimal",
+        "ignoreParts": [
+          "docProps/core.xml"
+        ]
+      },
+      "checks": [
+        {
+          "kind": "entryCount",
+          "count": 17
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"Title\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">T</w:t>"
+        },
+        {
+          "kind": "partPresent",
+          "part": "word/numbering.xml"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "Heading1"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "ListParagraph"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "numPr"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:title>T</dc:title>"
+        },
+        {
+          "kind": "noPartContains",
+          "value": "zh-CN"
+        }
+      ],
+      "notes": "No paragraphs: body contains only the title paragraph and sectPr. word/numbering.xml is still emitted by docx 9.16.2 even with zero bullets."
+    },
+    {
+      "id": "docx-template",
+      "format": "docx",
+      "path": "samples/docx/template.docx",
+      "sizeBytes": 9774,
+      "sha256": "1277bc4503008cda81a01b654262b6efff5d65edebdd69e9fb964d51d5adae67",
+      "irSample": "docx-template",
+      "deterministic": false,
+      "nondeterministicParts": [
+        "docProps/core.xml"
+      ],
+      "nondeterminism": "docx/pptxgenjs write the current UTC time into docProps/core.xml dcterms:created/dcterms:modified; every other part is byte-identical across runs. XLSX docProps/core.xml is empty and deterministic.",
+      "writeCheck": {
+        "irSample": "docx-template",
+        "ignoreParts": [
+          "docProps/core.xml"
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">模板 {{name}}</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">{{name}}：{{action}}</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">前缀 {{name}} 中缀 {{missing}} 后缀</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">{{empty}}结尾</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">无占位符段落</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">{{ name }} 带空格</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:t xml:space=\"preserve\">{{name}}{{name}}</w:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"Title\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"Heading1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"ListParagraph\"/>"
+        }
+      ],
+      "notes": "Template for patchDocxTemplate reference cases (see operation-cases.json: patch-docx-template-*). Placeholders are plain {{key}} text; {{ name }} with spaces and {{missing}} without a provided value are not replaced."
+    },
+    {
+      "id": "xlsx-full",
+      "format": "xlsx",
+      "path": "samples/xlsx/full.xlsx",
+      "sizeBytes": 8722,
+      "sha256": "91ed15b54ec38e8e6f8586aa8f8df77b2b120f24f06fd77931c19fd06d00eb09",
+      "irSample": "xlsx-full",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-full",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "entryCount",
+          "count": 10
+        },
+        {
+          "kind": "partAbsent",
+          "part": "xl/sharedStrings.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:C3\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A1\" t=\"str\"><v>事项</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A2\" t=\"str\"><v>插件包</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"C2\"><v>0.8</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"C3\"><v>1</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "特殊字符 &lt;&amp;&gt;"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/workbook.xml",
+          "value": "<sheets><sheet name=\"汇报\" sheetId=\"1\" r:id=\"rId1\"/></sheets>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<cp:coreProperties"
+        }
+      ],
+      "notes": "Strings are inline (t=\"str\" + <v>); no sharedStrings part. Numbers are <c r=\"C2\"><v>0.8</v></c> (default t=\"n\" omitted). Sheet1 order and values match the IR. readWorkbook readBack equals the IR exactly."
+    },
+    {
+      "id": "xlsx-minimal",
+      "format": "xlsx",
+      "path": "samples/xlsx/minimal.xlsx",
+      "sizeBytes": 8463,
+      "sha256": "b751892b7c6d53de3d1508717509ca48abc5a7303ffb64c4b9b914da07efd483",
+      "irSample": "xlsx-minimal",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-minimal",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "entryCount",
+          "count": 10
+        },
+        {
+          "kind": "partAbsent",
+          "part": "xl/sharedStrings.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<sheetData/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/workbook.xml",
+          "value": "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets>"
+        }
+      ],
+      "notes": "rows: [] produces <dimension ref=\"A1\"/> and an empty sheetData. readWorkbook MUST read that back as rows [[\"\"]] (the reader fills the A1 range with empty strings), so an empty sheet does not round-trip to []."
+    },
+    {
+      "id": "xlsx-one-cell",
+      "format": "xlsx",
+      "path": "samples/xlsx/one-cell.xlsx",
+      "sizeBytes": 8513,
+      "sha256": "b700b1726cafe11935b2267ae21890017c46cdf6dd1eab9a32fcec52003d186a",
+      "irSample": "xlsx-one-cell",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-one-cell",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A1\" t=\"str\"><v>x</v></c>"
+        }
+      ],
+      "notes": "Source package for zipPatchSample readWorkbook edge cases (long string, control char, long sheet name, duplicate sheet names)."
+    },
+    {
+      "id": "xlsx-edge-cells",
+      "format": "xlsx",
+      "path": "samples/xlsx/edge-cells.xlsx",
+      "sizeBytes": 8728,
+      "sha256": "12e98329f632a61807a788cbbd430964049cf47e43ae9745d74ade087947e1a6",
+      "irSample": "xlsx-edge-cells",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-edge-cells",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "=1+1",
+                "001",
+                0,
+                1e+308,
+                0.1,
+                -3.5,
+                "  "
+              ],
+              [
+                {
+                  "formula": "SUM(A1:B1)"
+                },
+                {
+                  "formula": "=SUM(A1:B1)"
+                },
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                },
+                "",
+                "",
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "entryCount",
+          "count": 10
+        },
+        {
+          "kind": "partAbsent",
+          "part": "xl/sharedStrings.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:G3\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A1\" t=\"str\"><v>=1+1</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B1\" t=\"str\"><v>001</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"C1\"><v>0</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"D1\"><v>1e+308</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"E1\"><v>0.1</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"F1\"><v>-3.5</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"G1\" t=\"str\"><v xml:space=\"preserve\">  </v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>SUM(A1:B1)</f>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>=SUM(A1:B1)</f>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>IF(A1&lt;5,&quot;a&amp;b&quot;,&quot;c&quot;)</f>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>SUM(A1:B1)</f><v>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>=SUM(A1:B1)</f><v>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>IF(A1&lt;5,&quot;a&amp;b&quot;,&quot;c&quot;)</f><v>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"D2\""
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"E2\""
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "sharedStrings"
+        }
+      ],
+      "notes": "Formula text is opaque: leading \"=\" stays, XML-special chars are escaped, and there is no cached <v> result. SheetJS CE 0.20.3 writes formula cells with an extra t=\"e\" attribute; that attribute is a SheetJS quirk, NOT part of the IR contract (Dart writer must emit a standard formula cell without t=\"e\"). null and \"\" cells are skipped; trailing empty row [] still extends !ref to row 3 (A1:G3); readWorkbook pads missing cells with \"\"."
+    },
+    {
+      "id": "xlsx-edge-ref",
+      "format": "xlsx",
+      "path": "samples/xlsx/edge-ref.xlsx",
+      "sizeBytes": 8554,
+      "sha256": "45a8188f1369b143554577ba8e685eef21026ffa15aaba9fd343d9f46bb622d4",
+      "irSample": "xlsx-edge-ref",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-edge-ref",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                "a"
+              ],
+              [
+                "",
+                ""
+              ],
+              [
+                "b",
+                ""
+              ],
+              [
+                "",
+                "c"
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:B4\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B1\" t=\"str\"><v>a</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A3\" t=\"str\"><v>b</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B4\" t=\"str\"><v>c</v></c>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<row r=\"2\">"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A1\""
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A2\""
+        }
+      ],
+      "notes": "rows=[[\"\",\"a\",\"\"], [], [\"b\"], [\"\",\"c\"]]. !ref always starts at A1 and ends at row rows.length-1 / the last non-empty column: A1:B4. Empty cells/rows are omitted from XML but preserved as \"\" on read (row 2, column A, trailing column B in rows 3/4). Leading empty columns are NOT trimmed."
+    },
+    {
+      "id": "xlsx-two-sheets",
+      "format": "xlsx",
+      "path": "samples/xlsx/two-sheets.xlsx",
+      "sizeBytes": 9156,
+      "sha256": "e10dabdb652ce704839e0a48aa91fcb2d683f2202fd40c2971764299d6ef8d92",
+      "irSample": "xlsx-two-sheets",
+      "deterministic": true,
+      "writeCheck": {
+        "irSample": "xlsx-two-sheets",
+        "ignoreParts": []
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "A&B <'x'>",
+            "rows": [
+              [
+                "s1"
+              ]
+            ]
+          },
+          {
+            "name": "S 2",
+            "rows": [
+              [
+                "s2"
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/workbook.xml",
+          "value": "<sheet name=\"A&amp;B &lt;&apos;x&apos;&gt;\" sheetId=\"1\" r:id=\"rId1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/workbook.xml",
+          "value": "<sheet name=\"S 2\" sheetId=\"2\" r:id=\"rId2\"/>"
+        },
+        {
+          "kind": "partPresent",
+          "part": "xl/worksheets/sheet1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "xl/worksheets/sheet2.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"A1\" t=\"str\"><v>s1</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet2.xml",
+          "value": "<c r=\"A1\" t=\"str\"><v>s2</v></c>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet2.xml",
+          "value": "<dimension ref=\"A1\"/>"
+        }
+      ],
+      "notes": "Sheet order follows the IR. Sheet names containing & < > ' are XML-escaped in workbook.xml and round-trip exactly. Two sheets → sheet1.xml, sheet2.xml with rId1/rId2."
+    },
+    {
+      "id": "pptx-full",
+      "format": "pptx",
+      "path": "samples/pptx/full.pptx",
+      "sizeBytes": 51908,
+      "sha256": "c8602883bfd795312837d0af353df8f5c55a6af43672d28b2f768363a151da8a",
+      "irSample": "pptx-full",
+      "deterministic": false,
+      "nondeterministicParts": [
+        "docProps/core.xml"
+      ],
+      "nondeterminism": "docx/pptxgenjs write the current UTC time into docProps/core.xml dcterms:created/dcterms:modified; every other part is byte-identical across runs. XLSX docProps/core.xml is empty and deterministic.",
+      "writeCheck": {
+        "irSample": "pptx-full",
+        "ignoreParts": [
+          "docProps/core.xml"
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partPresent",
+          "part": "ppt/presentation.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/slides/slide1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/slides/slide2.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/slides/_rels/slide1.xml.rels"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/slideLayouts/slideLayout1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/slideMasters/slideMaster1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/theme/theme1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/notesSlides/notesSlide1.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "ppt/notesSlides/notesSlide2.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "docProps/core.xml"
+        },
+        {
+          "kind": "partPresent",
+          "part": "docProps/app.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<p:sldSz cx=\"12192000\" cy=\"6858000\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<p:notesSz cx=\"6858000\" cy=\"12192000\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<p:sldId id=\"256\" r:id=\"rId2\"/><p:sldId id=\"257\" r:id=\"rId3\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<p:notesMasterId r:id=\"rId4\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/presentation.xml",
+          "value": "<a:latin typeface=\"+mn-lt\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<p:cSld name=\"Slide 1\">"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"F7F8FA\"/></a:solidFill></p:bgPr></p:bg>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:t>项目汇报 &lt;Q4&gt;</a:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:t>目标</a:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:t>进展 &amp; 风险</a:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:buChar char=\"&#x2022;\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:rPr lang=\"en-US\" sz=\"2800\" b=\"1\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"18212F\"/></a:solidFill></a:rPr>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:rPr lang=\"en-US\" sz=\"2000\" dirty=\"0\"><a:solidFill><a:srgbClr val=\"2E3A48\"/></a:solidFill></a:rPr>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:off x=\"594360\" y=\"502920\"/><a:ext cx=\"10972800\" cy=\"640080\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:off x=\"777240\" y=\"1508760\"/><a:ext cx=\"10515600\" cy=\"4389120\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:spcPts val=\"1200\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:normAutofit/>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<Q4>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide2.xml",
+          "value": "<p:cSld name=\"Slide 2\">"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide2.xml",
+          "value": "<a:t>下一步</a:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide2.xml",
+          "value": "<a:t>真机验收</a:t>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "ppt/slides/slide2.xml",
+          "value": "项目汇报"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:title>项目汇报 &lt;Q4&gt;</dc:title>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:subject>Generated locally from the versioned Work Modes IR</dc:subject>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:creator>Jingyu Work Modes Mini Engine</dc:creator>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<cp:lastModifiedBy>Jingyu Work Modes Mini Engine</cp:lastModifiedBy>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<cp:revision>1</cp:revision>"
+        },
+        {
+          "kind": "partMatches",
+          "part": "docProps/core.xml",
+          "regex": "<dcterms:created xsi:type=\"dcterms:W3CDTF\">[^<]+</dcterms:created>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Slides>2</Slides>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Notes>2</Notes>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Company>Jingyu</Company>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Application>Microsoft Office PowerPoint</Application>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<PresentationFormat>On-screen Show (16:9)</PresentationFormat>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/theme/theme1.xml",
+          "value": "Aptos Display"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/theme/theme1.xml",
+          "value": "Aptos"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "lang=\"en-US\""
+        },
+        {
+          "kind": "noPartContains",
+          "value": "zh-CN"
+        }
+      ],
+      "notes": "Wide 16:9 layout: sldSz 12192000x6858000 EMU (13.333in x 7.5in), notesSz 6858000x12192000. Background F7F8FA on every slide. Title text box: x=0.65in y=0.55in w=12in h=0.7in (594360/502920/10972800/640080 EMU), 28pt bold, color 18212F, anchor ctr, fit shrink (normAutofit). Bullets: ONE text box at x=0.85in y=1.65in w=11.5in h=4.8in (777240/1508760/10515600/4389120), 20pt color 2E3A48, bullet char U+2022, indent 18pt (marL 228600 / indent -228600), space after 12pt (1200), fit shrink. A slide with zero bullets gets NO bullet text box. presentation.xml title comes from slides[0].title; author/company/subject in core/app; each slide gets an empty notes slide (notesSlideN.xml). Language observation: engine sets presentation.lang=\"zh-CN\" and theme.lang=\"zh-CN\", but pptxgenjs 4.0.1 emits lang=\"en-US\" on text runs and NO \"zh-CN\" string occurs anywhere in the package; the slide1 check pins the observed reference sample while the Dart writer may choose its own lang emission. docx/pptxgenjs compile a theme with Aptos Display (head) / Aptos (body)."
+    },
+    {
+      "id": "pptx-minimal",
+      "format": "pptx",
+      "path": "samples/pptx/minimal.pptx",
+      "sizeBytes": 44879,
+      "sha256": "931aa626802c436340b2a9d17df96d2757c263cf6415b000fe931f91812ccdf0",
+      "irSample": "pptx-minimal",
+      "deterministic": false,
+      "nondeterministicParts": [
+        "docProps/core.xml"
+      ],
+      "nondeterminism": "docx/pptxgenjs write the current UTC time into docProps/core.xml dcterms:created/dcterms:modified; every other part is byte-identical across runs. XLSX docProps/core.xml is empty and deterministic.",
+      "writeCheck": {
+        "irSample": "pptx-minimal",
+        "ignoreParts": [
+          "docProps/core.xml"
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<p:cSld name=\"Slide 1\">"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:t>T</a:t>"
+        },
+        {
+          "kind": "partContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:off x=\"594360\" y=\"502920\"/><a:ext cx=\"10972800\" cy=\"640080\"/>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "<a:buChar"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "name=\"Text 1\""
+        },
+        {
+          "kind": "partNotContains",
+          "part": "ppt/slides/slide1.xml",
+          "value": "sz=\"2000\""
+        },
+        {
+          "kind": "partAbsent",
+          "part": "ppt/slides/slide2.xml"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/core.xml",
+          "value": "<dc:title>T</dc:title>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Slides>1</Slides>"
+        },
+        {
+          "kind": "partContains",
+          "part": "docProps/app.xml",
+          "value": "<Notes>1</Notes>"
+        }
+      ],
+      "notes": "One slide, zero bullets: only the title shape (Text 0) exists; there is no empty bullet body shape and no \"Text 1\" shape. Notes slide count follows slides."
+    }
+  ]
+}

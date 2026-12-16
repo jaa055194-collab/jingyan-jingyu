@@ -1,0 +1,464 @@
+{
+  "schema": "jingyu-documents.reference/preview-cases@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "tests": [
+      "docs/plugins/samples/work-modes/test/engine.test.cjs",
+      "docs/plugins/samples/work-modes/test/config.test.cjs",
+      "docs/plugins/samples/work-modes/test/modes.test.cjs",
+      "docs/plugins/samples/work-modes/test/browser.test.cjs"
+    ],
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "dependencies": {
+      "docx": "9.16.2",
+      "pptxgenjs": "4.0.1",
+      "jszip": "3.10.1",
+      "xlsx": "0.20.3"
+    },
+    "engineExports": [
+      "validateDocumentIr",
+      "generateOfficeDocument",
+      "buildWorkbookPreviewModel",
+      "readWorkbook",
+      "updateWorkbookCell",
+      "patchDocxTemplate"
+    ],
+    "engineAcceptsKinds": [
+      "docx",
+      "xlsx",
+      "pptx"
+    ],
+    "function": "buildWorkbookPreviewModel",
+    "line": "engine.js:339-351"
+  },
+  "semantics": {
+    "signature": "buildWorkbookPreviewModel(ir) -> {schemaVersion:1, kind:\"xlsx\", sheets:[{name, rows}]}",
+    "kindRestriction": "xlsx only (expectKind(ir, \"xlsx\")). Deliberate: this is the only preview model engine.js defines. Dart buildPreviewModel covers all five kinds; Dart-only additions are NOT reference semantics.",
+    "checks": "validateDocumentIr(ir) first, then if (ir.kind !== \"xlsx\") RangeError 文档类型不匹配：期望xlsx.",
+    "cellMapping": "cell && typeof cell === \"object\" ? { formula: cell.formula } : cell",
+    "clone": "New top-level object, new sheets array/objects, new row arrays, new formula objects; primitive cell values/name strings are shared. Mutating the returned model (row push, formula.formula change) does not affect input; mutating input formula objects does not change the model.",
+    "noHtmlKey": "Model has no keys other than schemaVersion/kind/sheets; sheet keys name/rows."
+  },
+  "cases": [
+    {
+      "id": "preview-xlsx-minimal",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "preview-xlsx-full",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "preview-empty-cells-preserved",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                null,
+                " ",
+                0,
+                {
+                  "formula": "SUM(A1:A2)"
+                },
+                "=1+1"
+              ]
+            ]
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                null,
+                " ",
+                0,
+                {
+                  "formula": "SUM(A1:A2)"
+                },
+                "=1+1"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "engine.js maps cells with (cell && typeof cell === \"object\") ? {formula: cell.formula} : cell. It does NOT normalize null or \"\" and does not add cached values. Dart buildPreviewModel normalizes null/\"\"/undefined cells to \"\" (Dart-only decision, see ir-reference.md)."
+    },
+    {
+      "id": "preview-drops-unknown-fields",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x"
+              ]
+            ],
+            "sheetExtra": "drop"
+          }
+        ],
+        "topExtra": "drop"
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Model contains only schemaVersion/kind/sheets -> name/rows; unknown input keys are dropped. Formula cell objects become fresh {formula} objects with no other keys."
+    },
+    {
+      "id": "preview-malicious-text-stays-data",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "<img src=x onerror=alert(1)>",
+            "rows": [
+              [
+                "<script>alert(1)</script>",
+                "& < > \" '"
+              ]
+            ]
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "<img src=x onerror=alert(1)>",
+            "rows": [
+              [
+                "<script>alert(1)</script>",
+                "& < > \" '"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "No escaping, no HTML rendering, no \"html\" key anywhere. Callers must render strings as text (textContent), never innerHTML."
+    },
+    {
+      "id": "preview-formula-only-object",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "output": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "preview-docx-valid",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不匹配：期望xlsx"
+      }
+    },
+    {
+      "id": "preview-pptx-valid",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不匹配：期望xlsx"
+      }
+    },
+    {
+      "id": "preview-docx-invalid-title-runs-validation-first",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      },
+      "notes": "expectKind runs validateDocumentIr before comparing kind."
+    },
+    {
+      "id": "preview-pptx-invalid-slides-runs-validation-first",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "preview-xlsx-invalid-cell",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "html": "<img>"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "preview-xlsx-empty-sheets",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "preview-html-old-engine",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "html",
+        "title": "T",
+        "blocks": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      },
+      "notes": "Old engine has no HTML preview. Dart buildPreviewModel covers html/markdown as a Dart-only extension."
+    },
+    {
+      "id": "preview-markdown-old-engine",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "markdown",
+        "text": "x"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    },
+    {
+      "id": "preview-null",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": null,
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "preview-schema-version-2",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 2,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "preview-unknown-kind",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pdf",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档类型不受支持"
+      }
+    }
+  ]
+}

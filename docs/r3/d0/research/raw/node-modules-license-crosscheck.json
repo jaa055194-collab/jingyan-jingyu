@@ -1,0 +1,1091 @@
+[
+  {
+    "key": "node_modules/@esbuild/aix-ppc64",
+    "name": "@esbuild/aix-ppc64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/android-arm",
+    "name": "@esbuild/android-arm",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/android-arm64",
+    "name": "@esbuild/android-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/android-x64",
+    "name": "@esbuild/android-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/darwin-arm64",
+    "name": "@esbuild/darwin-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/darwin-x64",
+    "name": "@esbuild/darwin-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/freebsd-arm64",
+    "name": "@esbuild/freebsd-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/freebsd-x64",
+    "name": "@esbuild/freebsd-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-arm",
+    "name": "@esbuild/linux-arm",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-arm64",
+    "name": "@esbuild/linux-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-ia32",
+    "name": "@esbuild/linux-ia32",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-loong64",
+    "name": "@esbuild/linux-loong64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-mips64el",
+    "name": "@esbuild/linux-mips64el",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-ppc64",
+    "name": "@esbuild/linux-ppc64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-riscv64",
+    "name": "@esbuild/linux-riscv64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-s390x",
+    "name": "@esbuild/linux-s390x",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/linux-x64",
+    "name": "@esbuild/linux-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/netbsd-arm64",
+    "name": "@esbuild/netbsd-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/netbsd-x64",
+    "name": "@esbuild/netbsd-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/openbsd-arm64",
+    "name": "@esbuild/openbsd-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/openbsd-x64",
+    "name": "@esbuild/openbsd-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/openharmony-arm64",
+    "name": "@esbuild/openharmony-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/sunos-x64",
+    "name": "@esbuild/sunos-x64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/win32-arm64",
+    "name": "@esbuild/win32-arm64",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/win32-ia32",
+    "name": "@esbuild/win32-ia32",
+    "installedVersion": null,
+    "installedLicense": null,
+    "installedLicenseFieldType": "undefined",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": false,
+    "licenseMatch": false,
+    "engines": null
+  },
+  {
+    "key": "node_modules/@esbuild/win32-x64",
+    "name": "@esbuild/win32-x64",
+    "installedVersion": "0.28.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {},
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/evanw/esbuild.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=18"
+    }
+  },
+  {
+    "key": "node_modules/@types/node",
+    "name": "@types/node",
+    "installedVersion": "26.6.11",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "26.6.11",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1141,
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "directory": "types/node"
+    },
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/core-util-is",
+    "name": "core-util-is",
+    "installedVersion": "1.0.3",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.3",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1077,
+        "sha256": "33b734d60042d0fe0c92dd1fc1e874193a1c899ec3e276a2eb935d2d0bf5b710"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/isaacs/core-util-is"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/docx",
+    "name": "docx",
+    "installedVersion": "9.16.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "9.16.2",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1072,
+        "sha256": "b5b2364c0c95a26b2a2399d7e706a61acac680be1d5b180b00592ee85830bffb"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/dolanmiu/docx.git"
+    },
+    "homepage": "https://docx.js.org",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=16"
+    }
+  },
+  {
+    "key": "node_modules/docx-preview",
+    "name": "docx-preview",
+    "installedVersion": "0.4.1",
+    "installedLicense": "Apache-2.0",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "0.4.1",
+    "lockedLicense": "Apache-2.0",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 11558,
+        "sha256": "8668bf4417d161e4eb4d47d6044526e4914d9eb3c748573d9bb7e87708c1253f"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/VolodymyrBaydalka/docxjs.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/esbuild",
+    "name": "esbuild",
+    "installedVersion": "0.28.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "0.28.2",
+    "lockedLicense": "MIT",
+    "dev": true,
+    "licenseFiles": {
+      "LICENSE.md": {
+        "bytes": 1069,
+        "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/evanw/esbuild.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=18"
+    }
+  },
+  {
+    "key": "node_modules/fflate",
+    "name": "fflate",
+    "installedVersion": "0.8.3",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "0.8.3",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1069,
+        "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+      }
+    },
+    "repo": "https://github.com/101arrowz/fflate",
+    "homepage": "https://101arrowz.github.io/fflate",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/https",
+    "name": "https",
+    "installedVersion": "1.0.0",
+    "installedLicense": "ISC",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.0",
+    "lockedLicense": "ISC",
+    "dev": false,
+    "licenseFiles": {},
+    "repo": null,
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/image-size",
+    "name": "image-size",
+    "installedVersion": "2.3.0",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "2.3.0",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1112,
+        "sha256": "3109783dad7527b490aabc49c3cb148573c19b41b843e70cf9388a93f3d7fccd"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://codeberg.org/image-size/image-size.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=22"
+    }
+  },
+  {
+    "key": "node_modules/immediate",
+    "name": "immediate",
+    "installedVersion": "3.0.6",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "3.0.6",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE.txt": {
+        "bytes": 1115,
+        "sha256": "809e66de579fb7d92503848bbe6d1f348f4f6521a71e5d294fe7cc0c87a3b4ff"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/calvinmetcalf/immediate.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/inherits",
+    "name": "inherits",
+    "installedVersion": "2.0.4",
+    "installedLicense": "ISC",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "2.0.4",
+    "lockedLicense": "ISC",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 749,
+        "sha256": "5ffe28e7ade7d8f10d85d5337a73fd793dac5c462fb9a28fbf8c5046c7fbca3b"
+      }
+    },
+    "repo": "git://github.com/isaacs/inherits",
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/isarray",
+    "name": "isarray",
+    "installedVersion": "1.0.0",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.0",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {},
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/juliangruber/isarray.git"
+    },
+    "homepage": "https://github.com/juliangruber/isarray",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/jszip",
+    "name": "jszip",
+    "installedVersion": "3.10.1",
+    "installedLicense": "(MIT OR GPL-3.0-or-later)",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "3.10.1",
+    "lockedLicense": "(MIT OR GPL-3.0-or-later)",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE.markdown": {
+        "bytes": 33753,
+        "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://github.com/Stuk/jszip.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/lie",
+    "name": "lie",
+    "installedVersion": "3.3.0",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "3.3.0",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "license.md": {
+        "bytes": 1084,
+        "sha256": "5c81b0caa98593408b03125efa25efe622341ed87ae55561968828cd887d64a4"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://github.com/calvinmetcalf/lie.git"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/nanoid",
+    "name": "nanoid",
+    "installedVersion": "6.0.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "6.0.2",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1095,
+        "sha256": "4383cb2c3608397ce7a4159502614ed66890f8999c2a9c056dd3b1024d6721f0"
+      }
+    },
+    "repo": "ai/nanoid",
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": "^22 || ^24 || >=26"
+    }
+  },
+  {
+    "key": "node_modules/pako",
+    "name": "pako",
+    "installedVersion": "1.0.11",
+    "installedLicense": "(MIT AND Zlib)",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.11",
+    "lockedLicense": "(MIT AND Zlib)",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1104,
+        "sha256": "a04665b3b2de56c66730c1f720f528175739e4104f79073614aa611da1e85539"
+      }
+    },
+    "repo": "nodeca/pako",
+    "homepage": "https://github.com/nodeca/pako",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/playwright",
+    "name": "playwright",
+    "installedVersion": "1.65.2",
+    "installedLicense": "Apache-2.0",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.65.2",
+    "lockedLicense": "Apache-2.0",
+    "dev": true,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 11601,
+        "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+      },
+      "NOTICE": {
+        "bytes": 254,
+        "sha256": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/microsoft/playwright.git"
+    },
+    "homepage": "https://playwright.dev",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=20"
+    }
+  },
+  {
+    "key": "node_modules/playwright-core",
+    "name": "playwright-core",
+    "installedVersion": "1.65.2",
+    "installedLicense": "Apache-2.0",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.65.2",
+    "lockedLicense": "Apache-2.0",
+    "dev": true,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 11601,
+        "sha256": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb"
+      },
+      "NOTICE": {
+        "bytes": 254,
+        "sha256": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/microsoft/playwright.git"
+    },
+    "homepage": "https://playwright.dev",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=20"
+    }
+  },
+  {
+    "key": "node_modules/pptxgenjs",
+    "name": "pptxgenjs",
+    "installedVersion": "4.0.1",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "4.0.1",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1081,
+        "sha256": "7a2bfe96150786ed1908b8e63f98ebab88875c1e79e28faff6649e0f11f77e52"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/gitbrent/PptxGenJS.git"
+    },
+    "homepage": "https://gitbrent.github.io/PptxGenJS/",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/pptxgenjs/node_modules/@types/node",
+    "name": "@types/node",
+    "installedVersion": "22.20.7",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "22.20.7",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1141,
+        "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
+      "directory": "types/node"
+    },
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/pptxgenjs/node_modules/undici-types",
+    "name": "undici-types",
+    "installedVersion": "6.21.0",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "6.21.0",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1090,
+        "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/nodejs/undici.git"
+    },
+    "homepage": "https://undici.nodejs.org",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/process-nextick-args",
+    "name": "process-nextick-args",
+    "installedVersion": "2.0.1",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "2.0.1",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "license.md": {
+        "bytes": 1064,
+        "sha256": "ecdccbcf39024f624ded480c01c0b25458e1eca8f26ecf040933865ce56d9a4f"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://github.com/calvinmetcalf/process-nextick-args.git"
+    },
+    "homepage": "https://github.com/calvinmetcalf/process-nextick-args",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/readable-stream",
+    "name": "readable-stream",
+    "installedVersion": "2.3.8",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "2.3.8",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 2337,
+        "sha256": "ec62dc96da0099b87f4511736c87309335527fb7031639493e06c95728dc8c54"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/nodejs/readable-stream"
+    },
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/safe-buffer",
+    "name": "safe-buffer",
+    "installedVersion": "5.1.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "5.1.2",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1081,
+        "sha256": "c7cc929b57080f4b9d0c6cf57669f0463fc5b39906344dfc8d3bc43426b30eac"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/feross/safe-buffer.git"
+    },
+    "homepage": "https://github.com/feross/safe-buffer",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/setimmediate",
+    "name": "setimmediate",
+    "installedVersion": "1.0.5",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.5",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE.txt": {
+        "bytes": 1103,
+        "sha256": "c4b4ad3a5746f1f5249a6dd90396ec519264e1bb02e01e48a6522c48a3a97cb4"
+      }
+    },
+    "repo": "YuzuJS/setImmediate",
+    "homepage": null,
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/string_decoder",
+    "name": "string_decoder",
+    "installedVersion": "1.1.1",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.1.1",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 2338,
+        "sha256": "11f2aafb37d06b3ee5bdaf06e9811141d0da05263c316f3d627f45c20d43261b"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/nodejs/string_decoder.git"
+    },
+    "homepage": "https://github.com/nodejs/string_decoder",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/undici-types",
+    "name": "undici-types",
+    "installedVersion": "8.9.0",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "8.9.0",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1090,
+        "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/nodejs/undici.git"
+    },
+    "homepage": "https://undici.nodejs.org",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/util-deprecate",
+    "name": "util-deprecate",
+    "installedVersion": "1.0.2",
+    "installedLicense": "MIT",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "1.0.2",
+    "lockedLicense": "MIT",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 1102,
+        "sha256": "0154425673db15cdfa80ecba2c9b1f1a867f7197a006764712849bfc3a93cbb7"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "git://github.com/TooTallNate/util-deprecate.git"
+    },
+    "homepage": "https://github.com/TooTallNate/util-deprecate",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": null
+  },
+  {
+    "key": "node_modules/xlsx",
+    "name": "xlsx",
+    "installedVersion": "0.20.3",
+    "installedLicense": "Apache-2.0",
+    "installedLicenseFieldType": "string",
+    "lockedVersion": "0.20.3",
+    "lockedLicense": "Apache-2.0",
+    "dev": false,
+    "licenseFiles": {
+      "LICENSE": {
+        "bytes": 11355,
+        "sha256": "4d2a38ac35cda06a555c84074a819d413339cd3691b822cae50f8f322fe01f64"
+      }
+    },
+    "repo": {
+      "type": "git",
+      "url": "https://git.sheetjs.com/SheetJS/sheetjs"
+    },
+    "homepage": "https://sheetjs.com/",
+    "versionMatch": true,
+    "licenseMatch": true,
+    "engines": {
+      "node": ">=0.8"
+    }
+  }
+]

@@ -1,0 +1,374 @@
+{
+  "schema": "jingyu-documents.reference/js-value-cases@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "functions": [
+      "validateDocumentIr",
+      "buildWorkbookPreviewModel",
+      "updateWorkbookCell",
+      "patchDocxTemplate",
+      "readWorkbook",
+      "generateOfficeDocument"
+    ],
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285"
+  },
+  "description": "Cases whose inputs cannot be represented in plain JSON: undefined, NaN, Infinity, sparse arrays, explicit undefined-valued own properties, boxed primitives, Symbol keys, Buffer/ArrayBuffer, prototype-inherited keys. Each case is a JavaScript expression evaluated by tools/verify_fixtures.mjs with engine.js in scope plus helpers bytes(relPath) and Buffer. They are NOT feedable to a Dart jsonDecode loader; Dart tests reproduce the equivalent conditions directly (double.nan, Uint8List, null for missing, etc.). expect=accept with expectedJson compares JSON.stringify(value); cases without expectedJson only assert that the call does not throw.",
+  "helpers": {
+    "bytes": "bytes(relPath) => Uint8Array read from reference/<relPath>",
+    "engine": "engine.js module namespace",
+    "Buffer": "Node Buffer"
+  },
+  "cases": [
+    {
+      "id": "validate-root-undefined",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr(undefined)",
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "validate-root-nan",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr(NaN)",
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "validate-root-number-object",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr(new Number(1))",
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "validate-schema-version-undefined",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: undefined, kind: \"docx\", title: \"T\", paragraphs: []})",
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "validate-title-boxed-string",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"docx\", title: new String(\"T\"), paragraphs: []})",
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "validate-paragraph-hole",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"docx\", title: \"T\", paragraphs: new Array(1)})",
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX段落格式无效"
+      }
+    },
+    {
+      "id": "validate-paragraphs-2001-holes",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"docx\", title: \"T\", paragraphs: new Array(2001)})",
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX段落必须是至多2000项的数组"
+      }
+    },
+    {
+      "id": "validate-xlsx-cells-hole-and-undefined",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[undefined, , \"x\"]]}]})",
+      "expectedJson": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                null,
+                null,
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "undefined and sparse holes are treated like null/\"\" (skipped). JSON.stringify turns them into null; Dart validates JSON input so it sees null/\"\" only."
+    },
+    {
+      "id": "validate-xlsx-cell-nan",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[NaN]]}]})",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格数字必须有限"
+      }
+    },
+    {
+      "id": "validate-xlsx-cell-infinity",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[Infinity]]}]})",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格数字必须有限"
+      }
+    },
+    {
+      "id": "validate-xlsx-cell-negative-infinity",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[-Infinity]]}]})",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格数字必须有限"
+      }
+    },
+    {
+      "id": "validate-xlsx-sheet-hole",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [, {name: \"S\", rows: []}]})",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表格式无效"
+      }
+    },
+    {
+      "id": "validate-xlsx-row-hole",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [, [\"x\"]]}]})",
+      "error": {
+        "name": "RangeError",
+        "message": "工作表列数超出限制"
+      }
+    },
+    {
+      "id": "validate-xlsx-formula-extra-undefined-key",
+      "api": "validateDocumentIr",
+      "expect": "reject",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[{formula: \"SUM(A1:A2)\", extra: undefined}]]}]})",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "validate-xlsx-formula-symbol-key-ignored",
+      "api": "validateDocumentIr",
+      "expect": "accept",
+      "expression": "engine.validateDocumentIr({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[{formula: \"SUM(A1:A2)\", [Symbol(\"x\")]: 1}]]}]})",
+      "expectedJson": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "SUM(A1:A2)"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Object.keys ignores Symbol keys, so the formula object has exactly one enumerable string key and passes. JSON has no Symbol keys; recorded for completeness."
+    },
+    {
+      "id": "preview-undefined-null-empty-cells",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "expression": "engine.buildWorkbookPreviewModel({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[undefined, null, \"\"]]}]})",
+      "expectedJson": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                null,
+                null,
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "JS model keeps undefined, null and \"\" distinct ([undefined, null, \"\"]); JSON.stringify renders undefined as null. Dart buildPreviewModel normalizes all empty cells to \"\" (Lead decision)."
+    },
+    {
+      "id": "preview-sparse-cell-hole",
+      "api": "buildWorkbookPreviewModel",
+      "expect": "accept",
+      "expression": "engine.buildWorkbookPreviewModel({schemaVersion: 1, kind: \"xlsx\", sheets: [{name: \"S\", rows: [[, \"x\"]]}]})",
+      "expectedJson": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                null,
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Array.prototype.map preserves holes; JSON shows null. Dart normalizes empty cells to \"\"."
+    },
+    {
+      "id": "update-null-value",
+      "api": "updateWorkbookCell",
+      "expect": "reject",
+      "expression": "engine.updateWorkbookCell(bytes('samples/xlsx/full.xlsx'), \"汇报\", \"B2\", null)",
+      "error": {
+        "name": "TypeError",
+        "message": "Cannot read properties of null (reading 'formula')"
+      }
+    },
+    {
+      "id": "update-undefined-value",
+      "api": "updateWorkbookCell",
+      "expect": "reject",
+      "expression": "engine.updateWorkbookCell(bytes('samples/xlsx/full.xlsx'), \"汇报\", \"B2\", undefined)",
+      "error": {
+        "name": "TypeError",
+        "message": "Cannot read properties of undefined (reading 'formula')"
+      }
+    },
+    {
+      "id": "update-nan-value",
+      "api": "updateWorkbookCell",
+      "expect": "reject",
+      "expression": "engine.updateWorkbookCell(bytes('samples/xlsx/full.xlsx'), \"汇报\", \"B2\", NaN)",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格数字必须有限"
+      }
+    },
+    {
+      "id": "update-boxed-number-value",
+      "api": "updateWorkbookCell",
+      "expect": "reject",
+      "expression": "engine.updateWorkbookCell(bytes('samples/xlsx/full.xlsx'), \"汇报\", \"B2\", new Number(1))",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "patch-undefined-value",
+      "api": "patchDocxTemplate",
+      "expect": "reject",
+      "expression": "engine.patchDocxTemplate(bytes('samples/docx/template.docx'), {name: undefined})",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-nan-value",
+      "api": "patchDocxTemplate",
+      "expect": "reject",
+      "expression": "engine.patchDocxTemplate(bytes('samples/docx/template.docx'), {name: NaN})",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-boxed-string-value",
+      "api": "patchDocxTemplate",
+      "expect": "reject",
+      "expression": "engine.patchDocxTemplate(bytes('samples/docx/template.docx'), {name: new String(\"x\")})",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-inherited-values-only",
+      "api": "patchDocxTemplate",
+      "expect": "accept",
+      "expression": "engine.patchDocxTemplate(bytes('samples/docx/template.docx'), Object.create({name: \"x\"}))",
+      "notes": "Object.entries iterates own enumerable keys only: inherited name is ignored, so no patches are applied and the call succeeds (text unchanged). JSON objects have no prototype chains; Dart Map input has no inherited keys."
+    },
+    {
+      "id": "read-arraybuffer-rejected",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "expression": "engine.readWorkbook(bytes('samples/xlsx/full.xlsx').buffer)",
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      }
+    },
+    {
+      "id": "read-buffer-accepted",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "expression": "engine.readWorkbook(Buffer.from(bytes('samples/xlsx/full.xlsx')))",
+      "expectedJson": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Node Buffer extends Uint8Array and is accepted. Dart counterpart: Uint8List / typed data."
+    },
+    {
+      "id": "generate-boxed-title",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "expression": "engine.generateOfficeDocument({schemaVersion: 1, kind: \"docx\", title: new String(\"T\"), paragraphs: []})",
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    }
+  ]
+}

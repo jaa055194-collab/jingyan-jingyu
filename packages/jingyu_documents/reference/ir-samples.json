@@ -1,0 +1,332 @@
+{
+  "schema": "jingyu-documents.reference/ir-samples@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "tests": [
+      "docs/plugins/samples/work-modes/test/engine.test.cjs",
+      "docs/plugins/samples/work-modes/test/config.test.cjs",
+      "docs/plugins/samples/work-modes/test/modes.test.cjs",
+      "docs/plugins/samples/work-modes/test/browser.test.cjs"
+    ],
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "dependencies": {
+      "docx": "9.16.2",
+      "pptxgenjs": "4.0.1",
+      "jszip": "3.10.1",
+      "xlsx": "0.20.3"
+    },
+    "engineExports": [
+      "validateDocumentIr",
+      "generateOfficeDocument",
+      "buildWorkbookPreviewModel",
+      "readWorkbook",
+      "updateWorkbookCell",
+      "patchDocxTemplate"
+    ],
+    "engineAcceptsKinds": [
+      "docx",
+      "xlsx",
+      "pptx"
+    ]
+  },
+  "notes": [
+    "Accepted minimal/full IR for the three Office kinds. The full fixtures are the three valid fixtures used by docs/plugins/samples/work-modes/test/engine.test.cjs.",
+    "validateDocumentIr returns the SAME object reference unchanged in engine.js; it does not normalize, clone or drop unknown keys. Defaults/omissions are applied later by generation and preview (see validation-cases.json accepted notes and docs/r3/d0/ir-reference.md).",
+    "The Dart package normalizes while validating: it returns typed IR whose toJson() materializes defaults (style \"body\", HTML level 1/ordered false) and drops unknown keys. That difference is a Dart design choice, not engine.js behavior.",
+    "Long/repeated values use the documented $repeat / $repeatList sentinels; they are expanded by tools/verify_fixtures.mjs before use and are never part of an IR that engine.js sees."
+  ],
+  "sentinels": {
+    "$repeat": {
+      "shape": {
+        "$repeat": {
+          "text": "string to repeat",
+          "count": "non-negative integer",
+          "prefix": "optional string",
+          "suffix": "optional string"
+        }
+      },
+      "expandsTo": "prefix + text.repeat(count) + suffix as a JS string"
+    },
+    "$repeatList": {
+      "shape": {
+        "$repeatList": {
+          "item": "any JSON value",
+          "count": "non-negative integer"
+        }
+      },
+      "expandsTo": "array of count deep clones of item"
+    }
+  },
+  "samples": [
+    {
+      "id": "docx-minimal",
+      "format": "docx",
+      "tier": "minimal",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      }
+    },
+    {
+      "id": "docx-full",
+      "format": "docx",
+      "tier": "full",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "项目汇报 <Q4> & 风险",
+        "paragraphs": [
+          {
+            "text": "目标：完成安卓离线文档。",
+            "style": "heading1"
+          },
+          {
+            "text": "进展：生成、修改、预览。",
+            "style": "body"
+          },
+          {
+            "text": "下一步：真机验收。",
+            "style": "bullet"
+          }
+        ]
+      }
+    },
+    {
+      "id": "docx-template",
+      "format": "docx",
+      "tier": "edge",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "模板 {{name}}",
+        "paragraphs": [
+          {
+            "text": "{{name}}：{{action}}",
+            "style": "body"
+          },
+          {
+            "text": "前缀 {{name}} 中缀 {{missing}} 后缀",
+            "style": "heading1"
+          },
+          {
+            "text": "{{empty}}结尾",
+            "style": "bullet"
+          },
+          {
+            "text": "无占位符段落",
+            "style": "body"
+          },
+          {
+            "text": "{{ name }} 带空格",
+            "style": "body"
+          },
+          {
+            "text": "{{name}}{{name}}",
+            "style": "body"
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-minimal",
+      "format": "xlsx",
+      "tier": "minimal",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-one-cell",
+      "format": "xlsx",
+      "tier": "edge",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-full",
+      "format": "xlsx",
+      "tier": "full",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-edge-cells",
+      "format": "xlsx",
+      "tier": "edge",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "=1+1",
+                "001",
+                0,
+                1e+308,
+                0.1,
+                -3.5,
+                "  "
+              ],
+              [
+                {
+                  "formula": "SUM(A1:B1)"
+                },
+                {
+                  "formula": "=SUM(A1:B1)"
+                },
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                },
+                null,
+                ""
+              ],
+              []
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-edge-ref",
+      "format": "xlsx",
+      "tier": "edge",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                "a",
+                ""
+              ],
+              [],
+              [
+                "b"
+              ],
+              [
+                "",
+                "c"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "xlsx-two-sheets",
+      "format": "xlsx",
+      "tier": "edge",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "A&B <'x'>",
+            "rows": [
+              [
+                "s1"
+              ]
+            ]
+          },
+          {
+            "name": "S 2",
+            "rows": [
+              [
+                "s2"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-minimal",
+      "format": "pptx",
+      "tier": "minimal",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "T",
+            "bullets": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "pptx-full",
+      "format": "pptx",
+      "tier": "full",
+      "ir": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": [
+          {
+            "title": "项目汇报 <Q4>",
+            "bullets": [
+              "目标",
+              "进展 & 风险"
+            ]
+          },
+          {
+            "title": "下一步",
+            "bullets": [
+              "真机验收"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

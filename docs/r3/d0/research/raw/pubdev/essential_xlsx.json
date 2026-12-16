@@ -1,0 +1,109 @@
+{
+  "name": "essential_xlsx",
+  "latest": {
+    "version": "2.0.0",
+    "pubspec": {
+      "name": "essential_xlsx",
+      "version": "2.0.0",
+      "homepage": "https://github.com/insinfo/essential_xlsx",
+      "description": "A library for create Excel XLSX file",
+      "environment": {
+        "sdk": ">=2.12.0 <3.0.0"
+      },
+      "dependencies": {
+        "xml": ">=5.0.0 <7.0.0",
+        "archive": ">=3.0.0 <4.0.0"
+      },
+      "dev_dependencies": {
+        "test": "any",
+        "pedantic": "any"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/essential_xlsx-2.0.0.tar.gz",
+    "archive_sha256": "54b2d05f84aecf5d2ff3bf5761cd1d0ca51359a8d3c5ca70dafbf0197905d5c4",
+    "published": "2023-07-21T14:17:24.736176Z"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "essential_xlsx",
+        "authors": [
+          "Isaque Neves <insinfo2008@gmail.com>"
+        ],
+        "version": "1.0.0",
+        "homepage": "https://github.com/insinfo/essential_xlsx",
+        "description": "A library for create Excel XLSX file",
+        "environment": {
+          "sdk": ">=2.4.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=3.7.0 <4.0.0",
+          "archive": ">=2.0.13 <3.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.7.0",
+          "build_test": "any",
+          "build_runner": "any",
+          "build_web_compilers": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/essential_xlsx-1.0.0.tar.gz",
+      "archive_sha256": "13847732378d6e24c541f108338b9355392f404e68b939edf3e147b5ec49bfde",
+      "published": "2020-05-04T16:46:53.000766Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "essential_xlsx",
+        "authors": [
+          "Isaque Neves <insinfo2008@gmail.com>"
+        ],
+        "version": "1.1.0",
+        "homepage": "https://github.com/insinfo/essential_xlsx",
+        "description": "A library for create Excel XLSX file",
+        "environment": {
+          "sdk": ">=2.4.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=3.7.0 <6.0.0",
+          "archive": ">=2.0.13 <3.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.6.0",
+          "pedantic": "^1.7.0",
+          "build_test": "any",
+          "build_runner": "any",
+          "build_web_compilers": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/essential_xlsx-1.1.0.tar.gz",
+      "archive_sha256": "ccd00803d9039f9965946954650ed1ee9e23cdd0ec836b71368a83cd820b4e22",
+      "published": "2020-10-28T16:23:43.990923Z"
+    },
+    {
+      "version": "2.0.0",
+      "pubspec": {
+        "name": "essential_xlsx",
+        "version": "2.0.0",
+        "homepage": "https://github.com/insinfo/essential_xlsx",
+        "description": "A library for create Excel XLSX file",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=3.0.0 <4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "any",
+          "pedantic": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/essential_xlsx-2.0.0.tar.gz",
+      "archive_sha256": "54b2d05f84aecf5d2ff3bf5761cd1d0ca51359a8d3c5ca70dafbf0197905d5c4",
+      "published": "2023-07-21T14:17:24.736176Z"
+    }
+  ]
+}
