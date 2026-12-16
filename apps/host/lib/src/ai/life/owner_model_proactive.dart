@@ -1047,6 +1047,9 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
           : 'mp_$owner/${ai.value}/$day/${consumed.slot.nominal.millisecondsSinceEpoch}',
       kind: MessageKind.text,
       body: {'text': text, 'source': 'owner_model_proactive'},
+      // R3 M1: proactive delivery registers its visible event lane in the same
+      // transaction as the slot/watermark/audit and never re-enters observers.
+      origin: MessageOrigin.modelProactive,
     );
     if (appended.isErr || appended.value.duplicate) {
       throw const _DeliveryRollback();

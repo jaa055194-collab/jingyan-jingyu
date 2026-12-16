@@ -32,9 +32,26 @@ import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/database.dart';
+import 'package:jingyu_host/src/storage/message_append_port.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
+
+final class _RecordingFollowUps implements MessageFollowUps<Tx> {
+  final List<({String message, String origin, int revision})> calls = [];
+
+  @override
+  Future<EnqueueReceipt> enqueueInTransaction(
+    Tx tx,
+    String message,
+    String origin,
+    int revision,
+  ) async {
+    calls.add((message: message, origin: origin, revision: revision));
+    return const EnqueueReceipt(indexAck: true, eventAck: false);
+  }
+}
 
 void main() {
   late Directory directory;
@@ -290,6 +307,26 @@ void main() {
       expect(view.deliveryStatus, agentDeliveryDelivered);
       expect(view.deliveryErrorCode, isNull);
       expect(view.finalMessageId, message['message_id']);
+    },
+  );
+
+  test(
+    'scheduled Agent delivery registers the agent origin in the append transaction',
+    () async {
+      final followUps = _RecordingFollowUps();
+      messages.followUps = followUps;
+      final created = await schedule(deliverToChat: true);
+      final service = broker(answer: 'scheduled answer');
+      final admission = await service.admitScheduled(
+        created,
+        created.runFor(created.dueAt),
+      );
+      expect(admission.state, AgentScheduledLaunchState.started);
+      final message = (await database.query('SELECT * FROM messages')).single;
+      expect(followUps.calls, hasLength(1));
+      expect(followUps.calls.single.message, message['message_id']);
+      expect(followUps.calls.single.origin, MessageOrigin.agent);
+      expect(followUps.calls.single.revision, 0);
     },
   );
 

@@ -12,6 +12,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 const _owner = 'greeting-owner';
 const _other = 'greeting-other';
 const _ai = 'greeting-ai';
@@ -224,6 +226,29 @@ void main() {
         'messageId': rows.single['messageId'],
         'day': '2026-01-01',
       });
+      // R3 M1: the greeting's visible event is registered inside the delivery
+      // transaction and processed by the queue; there is no observer lane.
+      await waitForDispatchIdle(f.host);
+      final greetingJobs = await f.db.query(
+        'SELECT operation,revision,destination,origin,state,failure_code '
+        'FROM message_dispatch_jobs WHERE message_id = ?',
+        [rows.single['messageId']],
+      );
+      expect(greetingJobs, hasLength(1));
+      expect(greetingJobs.single['destination'], 'event');
+      expect(greetingJobs.single['origin'], 'rule_greeting');
+      expect(greetingJobs.single['operation'], 'append');
+      expect(greetingJobs.single['revision'], 0);
+      expect(greetingJobs.single['state'], 'done');
+      expect(greetingJobs.single['failure_code'], isNull);
+      expect(
+        await f.db.query(
+          'SELECT * FROM message_search_tokens WHERE message_id = ?',
+          [rows.single['messageId']],
+        ),
+        isEmpty,
+      );
+      expect(await f.db.query('SELECT * FROM owner_reply_attempts'), isEmpty);
     },
   );
 

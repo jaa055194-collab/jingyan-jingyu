@@ -6,6 +6,7 @@ import '../audit/audit_log.dart';
 import '../messages/sqlite_message_store.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
+import '../storage/message_append_port.dart';
 import '../storage/sqlite_audit_log.dart';
 
 /// SQLite delivery: resolve → append → record, in ONE transaction.
@@ -94,6 +95,10 @@ final class SqliteAgentScheduledDelivery
             'source': 'scheduled',
             'activityRefs': <String>[],
           },
+          // R3 M1: the Agent final answer registers its index lane in the same
+          // transaction as the run/schedule receipt; the broker publishes the
+          // canonical event and no accepted-message observer is re-entered.
+          origin: MessageOrigin.agent,
         );
         if (appended.isErr) {
           return const AgentDeliveryReport.failed('message_append_failed');

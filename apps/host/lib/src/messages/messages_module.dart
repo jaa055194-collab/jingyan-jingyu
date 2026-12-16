@@ -160,9 +160,16 @@ class MessagesModule extends HostModule {
   }
 
   /// Scheduled rows commit inside [ScheduledMessageService]; this runs only
-  /// after that transaction returns. It deliberately publishes and indexes but
-  /// never enters the accepted-message observer/AI-reply path.
+  /// after that transaction returns. When the durable dispatcher has registered
+  /// the scheduled message's index/event lanes in that same transaction, this
+  /// callback becomes a no-op so the queue is the single post-commit path. Older
+  /// delivered rows without queued jobs keep the inline recovery path.
   Future<void> _publishScheduledDelivered(StoredMessage message) async {
+    final dispatch = _dispatch;
+    if (dispatch != null &&
+        await dispatch.hasDispatchJobs(message.messageId)) {
+      return;
+    }
     _publishAccepted(message);
     final blind = _blind;
     if (blind != null && message.kind != MessageKind.flash) {

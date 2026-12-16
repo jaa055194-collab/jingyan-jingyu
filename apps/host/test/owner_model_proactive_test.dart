@@ -18,6 +18,8 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
+import 'dispatch_idle_support.dart';
+
 const _owner = 'proactive-owner';
 const _other = 'proactive-other';
 const _ai = 'proactive-ai';
@@ -378,6 +380,28 @@ void main() {
         'revision': 1,
       });
       expect(await f.db.query('SELECT * FROM usage_ledger'), isEmpty);
+      // R3 M1: the proactive message publishes its visible event through the
+      // queued event lane, with no accepted-message observer effect.
+      await waitForDispatchIdle(f.host);
+      final proactiveJobs = await f.db.query(
+        'SELECT operation,revision,destination,origin,state,failure_code '
+        'FROM message_dispatch_jobs WHERE message_id = ?',
+        [rows.single['messageId']],
+      );
+      expect(proactiveJobs, hasLength(1));
+      expect(proactiveJobs.single['destination'], 'event');
+      expect(proactiveJobs.single['origin'], 'model_proactive');
+      expect(proactiveJobs.single['operation'], 'append');
+      expect(proactiveJobs.single['revision'], 0);
+      expect(proactiveJobs.single['state'], 'done');
+      expect(proactiveJobs.single['failure_code'], isNull);
+      expect(
+        await f.db.query(
+          'SELECT * FROM message_search_tokens WHERE message_id = ?',
+          [rows.single['messageId']],
+        ),
+        isEmpty,
+      );
     },
   );
 

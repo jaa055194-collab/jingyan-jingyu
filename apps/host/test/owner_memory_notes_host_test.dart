@@ -151,6 +151,36 @@ void main() {
     },
   );
 
+  test(
+    'accepted human send registers one destination per composed observer',
+    () async {
+      final conversation = await f.prerequisites();
+      await f.bind();
+      await f.send(conversation, 'fanout-destinations', question: '你好');
+      final rows = await f.sync(conversation);
+      final human = rows.firstWhere((m) => m['senderId'] == _owner);
+      final jobs = await f.db.query(
+        'SELECT operation,revision,destination,origin,state,failure_code,attempts '
+        'FROM message_dispatch_jobs WHERE message_id = ?',
+        [human['messageId']],
+      );
+      expect(jobs.map((j) => j['destination']).toSet(), {
+        'index',
+        'observer:rules',
+        'observer:ownerReplies',
+        'observer:autoMemory',
+        'observer:sticky',
+      });
+      expect(jobs.every((j) => j['origin'] == 'human'), isTrue);
+      expect(jobs.every((j) => j['operation'] == 'append'), isTrue);
+      expect(jobs.every((j) => j['revision'] == 0), isTrue);
+      expect(jobs.every((j) => j['state'] == 'done'), isTrue);
+      expect(jobs.every((j) => j['attempts'] == 1), isTrue);
+      expect(jobs.every((j) => j['failure_code'] == null), isTrue);
+      expect(await f.db.query('SELECT 1 FROM accepted_message_jobs'), isEmpty);
+    },
+  );
+
   test('old accepted message cannot obtain notes enabled later', () async {
     final conversation = await f.prerequisites();
     final provider = await f.bind();
