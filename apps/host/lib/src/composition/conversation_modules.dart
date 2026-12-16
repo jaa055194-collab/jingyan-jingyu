@@ -20,6 +20,7 @@ import '../messages/sqlite_message_store.dart';
 import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
+import '../references/content_ref_backfill.dart';
 import '../references/content_references.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
@@ -77,6 +78,7 @@ typedef ConversationComposition = ({
   GeneratedImageDeliveryHandler imageDelivery,
   GeneratedImageDeliveryService imageDeliveryService,
   ContentReferenceService references,
+  ContentRefBackfillService referenceBackfill,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -238,6 +240,12 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     canRead: membership.canRead,
     momentVisibleInTransaction: moments.visibleMomentInTransaction,
   );
+  final referenceBackfill = ContentRefBackfillService(
+    database: storage.database,
+    cipher: storage.cipher,
+    references: references,
+    clock: clock,
+  );
   final scheduledMessages = ScheduledMessageService(
     database: storage.database,
     cipher: storage.cipher,
@@ -371,5 +379,6 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     moments: moments,
     imageDeliveryService: imageDelivery,
     references: references,
+    referenceBackfill: referenceBackfill,
   );
 }

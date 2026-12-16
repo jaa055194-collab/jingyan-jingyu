@@ -12,13 +12,14 @@ Base: `main@bc441aab` (B1 merged as PR #422 / #423; D0 as PR #425).
 | `reference-model.md` | Migration 1312 `content_refs`, `refId` derivation, states, transactional write maintenance for all six sources, and the unified decision matrix. |
 | `overreach-matrix.md` | Acceptance matrix for B–C private chats, groups without A, pre-join, ex-member uploader/non-uploader, flash/recall/delete/pending, plus count/search/preview/export/AI consistency. |
 | `backfill-rollback.md` | Six B1 `storage_upgrades` registrations, bounded idempotent backfill, per-source reconciliation counters, authorized/unauthorized shadow comparison, cutover gate, rollback and startup module. |
+| `traceability.md` | Requirement → implementation → test/evidence matrix and explicit gaps handed to later units. |
 
 ## Delivery (three stacked PRs, merge in order through dsh)
 
-1. **PR 1 — reference model and unified decision**: migration 1312, `ContentReferenceService` + related
-   index/decision code, transactional reference writes for messages, group files, group albums, moments,
-   generated images and agent artifacts, resolver wiring in `composeConversation`, and attachment-service
-   read enforcement. Tests: `content_references_test.dart`.
+1. **PR 1 — reference model and unified decision**: migration 1312, `ContentReferenceService`, transactional
+   reference writes for messages, group files, group albums, moments, generated images and agent artifacts,
+   resolver wiring in `composeConversation` / models / agent, and attachment-service read enforcement.
+   Tests: `content_references_test.dart`.
 2. **PR 2 — read surfaces and overreach matrix**: HTTP enforcement for message attachment bytes, retired raw
    attachment detail/list/search, export domain filtering and delivery-time recheck, AI image-reference path,
    plus the HTTP overreach matrix. Tests: `content_visibility_http_test.dart`.
@@ -49,7 +50,17 @@ dart test -r compact `
   test/b1_durable_task_test.dart test/models_composition_test.dart
 ```
 
-Observed results are recorded in each evidence file and in the PR descriptions.
+## Verification record
+
+- `cd apps/host && dart analyze --fatal-infos` — **No issues found** (whole `apps/host`, including tests).
+- New A1 tests (`content_references_test.dart`, `content_visibility_http_test.dart`,
+  `content_ref_backfill_test.dart`) — **20 passed** (11 reference model/decision, 3 HTTP matrix,
+  6 backfill/rollback/shadow/startup).
+- Existing affected suites (23 files: attachments, attachment message/content, recall, edit, group files/album,
+  moments service/routes, favorites, agent owner files, image generation routes, attachment export/import,
+  owner data export, default assembly order, host models assembly, B1 upgrade/durable tasks, models
+  composition, host, composition split) — **all passed** (run locally on 2026-12-17; rerun commands above).
+- No UI changed; no screenshots required for A1.
 
 ## Scope and known limits
 
