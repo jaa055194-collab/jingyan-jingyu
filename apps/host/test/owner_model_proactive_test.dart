@@ -8,6 +8,7 @@ import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive_migration.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive_module.dart';
+import 'package:jingyu_host/src/messages/accepted_message_dispatcher.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/model_gateway.dart';
 import 'package:jingyu_host/src/models/openai_chat_adapter.dart';
@@ -1000,6 +1001,11 @@ final class _Fixture {
       ],
       onError: (error, stack) => print('HOST-ERR: $error\n$stack'),
     );
+    // R3 M1: in production the proactive service and MessagesModule share one
+    // store, so the dispatcher is attached as its follow-up registrar. Mirror
+    // that wiring here: the fixture's proactive service appends through its own
+    // store instance, while the host's dispatcher runs the queued event lane.
+    messages.followUps = host.registry.services.get<AcceptedMessageDispatcher>();
   }
 
   Future<void> restart() async {
