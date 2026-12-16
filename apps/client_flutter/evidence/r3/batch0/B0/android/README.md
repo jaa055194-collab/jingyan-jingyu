@@ -108,7 +108,7 @@ Screenshot verification: all three screenshots were inspected with `read_image` 
 5. **Concurrent activity by another agent in this ticket.** I did not create `evidence/android/recordings/baseline-launch-walkthrough.mp4` (70,590 B, 15:12:35) or `scratch/capture_launch_recording.py` (15:11:24); another agent was driving the same AVD at the same time. My attempt-2 recording window (15:11:18–15:11:35) overlaps with that activity, so its content may include taps from that agent. The install (15:04), screenshot 1 (15:06:33), screenshot 2 (15:09:22), the screenshot sequence (≈15:14–15:15) and screenshot 3 (15:16:15) are outside that window; the app pid (9636) never changed, so no reinstall occurred.
 6. **Cold-build log not preserved** (see section 2); the saved `build.log` is an up-to-date verification re-run that still reports `√ Built build\app\outputs\flutter-apk\app-debug.apk` with exit code 0.
 7. **APK not stored in git.** Only path, size and SHA256 are recorded.
-8. **Emulator left running** (background job) with the baseline debug APK installed and the app process alive, in case further captures are needed.
+8. **Emulator stopped after capture**; the baseline debug APK remained installed in the AVD data, but no local emulator process is required for review.
 
 ## 8. File index
 
