@@ -1,0 +1,36 @@
+{
+  "baselineCommit": "6268097e6a551c011a4cb4b37730032e11eb8380",
+  "ciPins": {
+    "dart": "3.14.0",
+    "flutter": "3.50.0",
+    "javaAndroidJvm": "17",
+    "node": "22"
+  },
+  "local": {
+    "flutter": "3.50.0 stable (framework ab2912035e, engine bf601093ad)",
+    "dart": "3.14.0",
+    "java": "21.0.13.0.2 (local); CI android-jvm pins 17",
+    "node": "22.19.0",
+    "python": "3.12.10",
+    "adb": "37.0.1-15733141",
+    "gradle": "9.5.0",
+    "agp": "9.3.1",
+    "kotlin": "2.4.20"
+  },
+  "lockEnforcement": {
+    "client": "flutter pub get --enforce-lockfile: exit 0",
+    "host": "dart pub get --enforce-lockfile: exit 0"
+  },
+  "fileSha256": {
+    "apps/client_flutter/pubspec.yaml": "ae1ca22cff78cf6df8f2c6978611c1836577d82ccc5f4e93cd42ae41426b91af",
+    "apps/client_flutter/pubspec.lock": "96ae33e248c8ce9b9138125db52a71a9a5acccfa0ac66f5ce44b5e8ec5844713",
+    "apps/host/pubspec.yaml": "1c74ead90b4d87640ebc2e64f30859e78e897f7d6caa9d2c4c66762137a47db9",
+    "apps/host/pubspec.lock": "15a879a0108767a2b954694e677bfcd2cbf625aa8cca74e737da07802abe4f4c"
+  },
+  "keyLockedDependencies": {
+    "flutter_agent_harness": "1.0.869",
+    "sqlite3": "3.9.3",
+    "pointycastle": "3.9.1",
+    "archive": "3.6.1"
+  }
+}

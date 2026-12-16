@@ -1,0 +1,14 @@
+[before]
+primaryCpuAbi=x86_64
+versionCode=11 minSdk=26 targetSdk=36
+versionName=1.2.0
+lastUpdateTime=2026-12-15 10:21:42
+firstInstallTime=2026-12-10 18:50:56
+[after]
+primaryCpuAbi=x86_64
+versionCode=8 minSdk=26 targetSdk=36
+versionName=1.1.0
+lastUpdateTime=2026-12-16 07:04:14
+firstInstallTime=2026-12-10 18:50:56
+install_output=Performing Streamed Install / Success
+note=versionCode 11 -> 8 is a baseline debug downgrade over preserved app data, not a normal upgrade conclusion.

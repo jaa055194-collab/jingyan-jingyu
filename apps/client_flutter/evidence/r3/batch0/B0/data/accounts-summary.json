@@ -1,0 +1,92 @@
+{
+  "baselineCommit": "6268097e6a551c011a4cb4b37730032e11eb8380",
+  "hostBase": "http://127.0.0.1:18787",
+  "dataDir": "$B0_WORK/evidence/db/seed-data",
+  "credentialPolicy": "Synthetic passwords/tokens remain only in the local handoff file and are not committed.",
+  "accounts": {
+    "A_owner": {
+      "accountId": "wEDODwAgbXkz_-NkU0I1xQ",
+      "displayName": "B0-A Owner",
+      "deviceName": "b0-device-A",
+      "inviteMaxUses": 1
+    },
+    "B_guest": {
+      "accountId": "Bo8fGEdDaK69E4SULYW5hA",
+      "displayName": "B0-B Guest",
+      "deviceName": "b0-device-B",
+      "inviteMaxUses": 1
+    },
+    "C_reentry": {
+      "accountId": "kKAH4wap-oyMKr96VkdhXA",
+      "displayName": "B0-C Reentry",
+      "deviceName": "b0-device-C",
+      "inviteMaxUses": 1
+    }
+  },
+  "group": {
+    "conversationId": "DJ63eOOzYwtXZ3hjFfCo_tOP",
+    "name": "R3-B0 基线复验群",
+    "owner": "A_owner",
+    "historyVisibility": "joined"
+  },
+  "messages": [
+    {
+      "clientMsgId": "b0-m1",
+      "seq": 1,
+      "messageId": "gqvM2HxLO1YwjK2cQLe1iwTbE94-X2nB",
+      "text": "B0 历史消息 1：书房基线"
+    },
+    {
+      "clientMsgId": "b0-m2",
+      "seq": 2,
+      "messageId": "0DZZlEyPBk62oTKzx4gXyRR3a9TJB2fD",
+      "text": "B0 历史消息 2：LDK 做饭基线"
+    },
+    {
+      "clientMsgId": "b0-m3",
+      "seq": 3,
+      "messageId": "OmdphSpsk5JqP2JetXkpDwDPoihPWh3t",
+      "text": "B0 重入前消息 3：C 离开期间不可见"
+    },
+    {
+      "clientMsgId": "b0-m4",
+      "seq": 4,
+      "messageId": "EF9SGbC0Vu6ZtMHdshfQJs3klpf66A-H",
+      "text": "B0 重入前消息 4：C 离开期间不可见"
+    },
+    {
+      "clientMsgId": "b0-m5",
+      "seq": 5,
+      "messageId": "3XeS6gszCmLNeNVHMZq-dmi0Y9NHLg55",
+      "text": "B0 重入后新消息 5：仅新历史可见"
+    }
+  ],
+  "visibility": {
+    "A_visibleSeqs": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "B_visibleSeqs": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "C_beforeLeave_visibleSeqs": [
+      1,
+      2
+    ],
+    "C_whileRemoved": {
+      "status": 404,
+      "body": "{\"error\":\"not_found\"}"
+    },
+    "C_afterReentry_visibleSeqs": [
+      5
+    ],
+    "C_afterReentry_firstVisibleSeq": 5
+  }
+}
