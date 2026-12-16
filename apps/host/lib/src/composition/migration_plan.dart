@@ -63,6 +63,7 @@ import '../social/social_migrations.dart';
 import '../social/topic_migrations.dart';
 import '../storage/delete_watermark_migration.dart';
 import '../storage/migrations.dart';
+import '../storage/upgrade_migrations.dart';
 import '../voice/voice_migrations.dart';
 import '../world/world_migrations.dart';
 
@@ -142,4 +143,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...worldMigrations,
   ...lifecycleMigrations,
   ...agentMigrations,
+  ...upgradeMigrations,
 ];

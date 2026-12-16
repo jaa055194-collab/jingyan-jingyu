@@ -46,6 +46,8 @@ import 'src/voice/voice_rooms.dart';
 import 'src/voice/voice_stream.dart';
 
 export 'src/brain/brain_content.dart';
+export 'src/storage/storage_upgrader.dart';
+export 'src/storage/upgrade_migrations.dart';
 export 'src/app_update/app_release.dart';
 export 'src/app_update/app_release_response.dart';
 export 'src/app_update/app_update_module.dart';
