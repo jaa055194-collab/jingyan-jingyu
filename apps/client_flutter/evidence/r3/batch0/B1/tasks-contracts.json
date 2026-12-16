@@ -1,0 +1,47 @@
+{
+  "unit": "R3/B1",
+  "checkedAt": "2026-12-16",
+  "baseline": {
+    "mainCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "mainTree": "939af9f622b15e6c3c4ca9519996ad70b0629004",
+    "schemaAfter": 1311,
+    "dart": "3.14.0",
+    "platform": "windows-x64",
+    "sqlitePackage": "3.9.3"
+  },
+  "testEntries": {
+    "hostDurableTasks": "apps/host/test/b1_durable_task_test.dart",
+    "sharedContracts": "packages/jingyu_core/test/r3_contracts_test.dart",
+    "syntheticSamples": "packages/jingyu_core/samples/r3.json"
+  },
+  "counts": {
+    "durableTaskTests": 9,
+    "contractTests": 21,
+    "corePackageTests": 52,
+    "combinedRelevantHostTests": 49
+  },
+  "taskScenarios": [
+    {"id": "B1-05", "scenario": "durable_task_persistence", "status": "verified", "test": "empty database receives durable task schema and records survive restart"},
+    {"id": "B1-06", "scenario": "grant_versions", "status": "verified", "test": "grants are versioned, revocable and isolate owners"},
+    {"id": "B1-07", "scenario": "business_id_idempotency", "status": "verified", "test": "task creation is idempotent by business ID and digest, and conflicts on changed input"},
+    {"id": "B1-08", "scenario": "account_switch", "status": "verified", "test": "account switch cannot read, progress, complete or list another account task"},
+    {"id": "B1-09", "scenario": "completion_idempotency", "status": "verified", "test": "completion is idempotent for the same result and conflicts for a different result"},
+    {"id": "B1-10", "scenario": "late_revoked_result", "status": "verified", "test": "late result after revocation is recorded but never delivered; renewed grant leaves old task stale"},
+    {"id": "B1-11", "scenario": "unknown_external_result", "status": "verified", "test": "unknown external result is parked for review and cannot be delivered automatically"},
+    {"id": "B1-12", "scenario": "rollback_retains_revocation_and_receipt", "status": "verified", "test": "upgrade rollback stops new writers while preserving revocations and delivered receipts"}
+  ],
+  "interfaceFamilies": [
+    {"unit": "M1", "interface": "MessageFollowUps", "methods": ["enqueueInTransaction"]},
+    {"unit": "A1/A2", "interface": "VisibleContent", "methods": ["resolveVisibleRef", "openContent"]},
+    {"unit": "T1/T2", "interface": "ScheduledDelivery", "methods": ["snapshotForRequest", "claimDue", "commitDelivery"]},
+    {"unit": "W2/W3", "interface": "HomeAccess", "methods": ["enterHome", "subscribeHome"]},
+    {"unit": "D2/G4a", "interface": "Documents", "methods": ["requestDocument", "create_document"]},
+    {"unit": "G1/G2", "interface": "OfficialService", "methods": ["setEnabled", "openOfficialUi", "leaveOfficialUi"]},
+    {"unit": "G3b/G4b", "interface": "TurnExchange", "methods": ["prepareSession", "commitTurn"]}
+  ],
+  "knownLimits": [
+    "Contracts are typed pure Dart definitions and samples; Flutter, web and DSH producers are not wired in B1.",
+    "Resolving an awaiting_review task into delivered/failed is left to later units.",
+    "Restoring a backup taken before B1 cannot preserve revocations/receipts created after that backup."
+  ]
+}

@@ -62,6 +62,7 @@ import '../social/private_conversation_migration.dart';
 import '../social/social_migrations.dart';
 import '../social/topic_migrations.dart';
 import '../storage/delete_watermark_migration.dart';
+import '../storage/durable_task_migrations.dart';
 import '../storage/migrations.dart';
 import '../storage/upgrade_migrations.dart';
 import '../voice/voice_migrations.dart';
@@ -144,4 +145,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...lifecycleMigrations,
   ...agentMigrations,
   ...upgradeMigrations,
+  ...durableTaskMigrations,
 ];

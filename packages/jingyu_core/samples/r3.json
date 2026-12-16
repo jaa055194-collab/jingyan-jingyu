@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "description": "B1 synthetic wire samples for the seven ahead interfaces. All identifiers, digests and payloads are synthetic. Each call is a complete input/output pair around the R3Frame v1 envelope; extensions are ignored by v1 readers.",
+  "families": [
+    {
+      "unit": "M1",
+      "interface": "MessageFollowUps",
+      "calls": [
+        {
+          "method": "enqueueInTransaction",
+          "input": {"message": "m1", "origin": "local", "revision": 2},
+          "output": {"indexAck": true, "eventAck": false}
+        }
+      ]
+    },
+    {
+      "unit": "A1/A2",
+      "interface": "VisibleContent",
+      "calls": [
+        {
+          "method": "resolveVisibleRef",
+          "input": {"principal": "p1", "refId": "r1", "purpose": "preview"},
+          "output": {"version": 3, "mime": "text/plain", "bytes": 3}
+        },
+        {
+          "method": "openContent",
+          "input": {"refId": "r1", "version": 3, "offset": 0, "length": 3},
+          "output": {"chunk": "YWJj"}
+        }
+      ]
+    },
+    {
+      "unit": "T1/T2",
+      "interface": "ScheduledDelivery",
+      "calls": [
+        {
+          "method": "snapshotForRequest",
+          "input": {"scope": "s1", "requestId": "q1"},
+          "output": {"fixedAtMs": 100, "snapshotId": "sn1"}
+        },
+        {
+          "method": "claimDue",
+          "input": {"now": 120, "limit": 1},
+          "output": {"leases": [{"taskId": "t1", "generation": 4}]}
+        },
+        {
+          "method": "commitDelivery",
+          "input": {"taskId": "t1", "generation": 4, "result": "sent"},
+          "output": {"messageId": "m2"}
+        }
+      ]
+    },
+    {
+      "unit": "W2/W3",
+      "interface": "HomeAccess",
+      "calls": [
+        {
+          "method": "enterHome",
+          "input": {"spaceId": "h1", "doorId": "d1"},
+          "output": {"epoch": 7, "lastEventSeq": 2, "snapshot": {"objects": []}}
+        },
+        {
+          "method": "subscribeHome",
+          "input": {"spaceId": "h1", "epoch": 7, "lastEventSeq": 2},
+          "output": {"epoch": 7, "eventSeq": 3, "event": "joined"}
+        }
+      ]
+    },
+    {
+      "unit": "D2/G4a",
+      "interface": "Documents",
+      "calls": [
+        {
+          "method": "requestDocument",
+          "input": {"format": "txt", "name": "example", "ir": {"text": "abc"}},
+          "output": {"requestId": "req-1", "status": "pending_approval"}
+        },
+        {
+          "method": "create_document",
+          "input": {"format": "txt", "name": "example", "ir": {"text": "abc"}},
+          "output": {
+            "artifactId": "a1",
+            "version": 3,
+            "bytes": 3,
+            "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "previewRef": "r1",
+            "delivery": "pending"
+          }
+        }
+      ]
+    },
+    {
+      "unit": "G1/G2",
+      "interface": "OfficialService",
+      "calls": [
+        {
+          "method": "setEnabled",
+          "input": {"desired": true, "account": "p1"},
+          "output": {"generation": 5, "enabled": true}
+        },
+        {
+          "method": "openOfficialUi",
+          "input": {},
+          "output": {"open": true}
+        },
+        {
+          "method": "leaveOfficialUi",
+          "input": {},
+          "output": {"open": false}
+        }
+      ]
+    },
+    {
+      "unit": "G3b/G4b",
+      "interface": "TurnExchange",
+      "calls": [
+        {
+          "method": "prepareSession",
+          "input": {"binding": "b1", "cutoff": 12, "revision": 2},
+          "output": {"sessionId": "ss1", "generation": 6, "expectedBoundary": 12}
+        },
+        {
+          "method": "commitTurn",
+          "input": {
+            "source": "src1",
+            "sessionId": "ss1",
+            "generation": 6,
+            "expectedBoundary": 12,
+            "result": {"text": "example"}
+          },
+          "output": {"messages": {"src1": "m3"}, "artifacts": {"doc1": "a1"}}
+        }
+      ]
+    }
+  ]
+}

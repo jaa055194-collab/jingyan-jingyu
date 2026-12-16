@@ -13,3 +13,4 @@ export 'src/memory.dart';
 export 'src/persona_v2.dart';
 export 'src/persona_v2_prompt.dart';
 export 'src/result.dart';
+export 'r3_contracts.dart';
