@@ -1,0 +1,91 @@
+{
+  "page": "http://127.0.0.1:50408/web/index.html?demo=1&home=1&cell=foyer&assets=1&quality=high&adaptive=0",
+  "pkg": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\interior-w0-0823a8a58a26\\repo\\packages\\jingyu_street3d_web",
+  "cell": "foyer",
+  "assets": "1",
+  "blockShell": false,
+  "width": 1080,
+  "height": 1920,
+  "deviceScaleFactor": 1,
+  "console": [],
+  "exceptions": [],
+  "residents": [
+    {
+      "id": "demo-resident-1",
+      "input": {
+        "x": -2,
+        "z": -1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": -2,
+        "z": -1
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-2",
+      "input": {
+        "x": 2,
+        "z": 1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": 2,
+        "z": 1
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-1",
+      "input": {
+        "x": -2,
+        "z": -1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": -2,
+        "z": -1
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-2",
+      "input": {
+        "x": 2,
+        "z": 1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": 2,
+        "z": 1
+      },
+      "motion": "idle"
+    }
+  ],
+  "screenshots": [
+    "no-manifest-interior.png",
+    "no-manifest-interior-settled.png"
+  ],
+  "final": {
+    "scene": "home",
+    "interior": {
+      "manifest": false,
+      "cells": null,
+      "mode": null,
+      "currentCell": null,
+      "doorsOpen": null,
+      "doors": null,
+      "player": null
+    },
+    "graph": null
+  },
+  "assetMode": null,
+  "fallbackReasons": [],
+  "manifestLoaded": false,
+  "ok": true
+}

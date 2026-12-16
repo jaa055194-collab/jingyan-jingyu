@@ -1,0 +1,352 @@
+{
+  "page": "http://127.0.0.1:52417/web/index.html?demo=1&home=1&cell=foyer&assets=1&quality=high&adaptive=0",
+  "pkg": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\interior-w0-0823a8a58a26\\repo\\packages\\jingyu_street3d_web",
+  "cell": "foyer",
+  "assets": "1",
+  "blockShell": false,
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "console": [],
+  "exceptions": [],
+  "residents": [
+    {
+      "id": "demo-resident-1",
+      "input": {
+        "x": -2,
+        "z": -1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": -2,
+        "z": -1
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-2",
+      "input": {
+        "x": 2,
+        "z": 1
+      },
+      "currentCell": null,
+      "cellBounds": null,
+      "actual": {
+        "x": 2,
+        "z": 1
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-1",
+      "input": {
+        "x": -2,
+        "z": -1
+      },
+      "currentCell": "foyer",
+      "cellBounds": {
+        "minX": 8.5,
+        "maxX": 12.5,
+        "minZ": -8,
+        "maxZ": -4
+      },
+      "actual": {
+        "x": 9.9,
+        "z": -6.3
+      },
+      "motion": "idle"
+    },
+    {
+      "id": "demo-resident-2",
+      "input": {
+        "x": 2,
+        "z": 1
+      },
+      "currentCell": "foyer",
+      "cellBounds": {
+        "minX": 8.5,
+        "maxX": 12.5,
+        "minZ": -8,
+        "maxZ": -4
+      },
+      "actual": {
+        "x": 11.1,
+        "z": -5.7
+      },
+      "motion": "idle"
+    }
+  ],
+  "screenshots": [
+    "orbit-foyer-interior.png",
+    "orbit-foyer-interior-settled.png",
+    "orbit-foyer-orbit-1.png",
+    "orbit-foyer-orbit-2.png",
+    "orbit-foyer-orbit-3.png",
+    "orbit-foyer-orbit-4.png",
+    "orbit-foyer-orbit-5.png",
+    "orbit-foyer-orbit-6.png"
+  ],
+  "final": {
+    "scene": "home",
+    "interior": {
+      "manifest": true,
+      "cells": [
+        "foyer",
+        "gallery",
+        "tea"
+      ],
+      "mode": "glb",
+      "currentCell": "foyer",
+      "doorsOpen": [
+        "case_gallery_ldk",
+        "case_tea_ldk",
+        "case_foyer_gallery",
+        "case_tea_foyer"
+      ],
+      "doors": [
+        {
+          "id": "entry",
+          "connects": [
+            "foyer",
+            "outside"
+          ],
+          "hinge": {
+            "x": 12.5,
+            "z": -6.5
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 1
+        },
+        {
+          "id": "ldk_corridor",
+          "connects": [
+            "ldk",
+            "corridor"
+          ],
+          "hinge": {
+            "x": 0.04999999999999999,
+            "z": 1
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.9
+        },
+        {
+          "id": "bed2",
+          "connects": [
+            "bed2",
+            "corridor"
+          ],
+          "hinge": {
+            "x": -10.45,
+            "z": 2.5
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.9
+        },
+        {
+          "id": "study",
+          "connects": [
+            "study",
+            "corridor"
+          ],
+          "hinge": {
+            "x": -5.7,
+            "z": 2.5
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.9
+        },
+        {
+          "id": "guestbath",
+          "connects": [
+            "guestbath",
+            "corridor"
+          ],
+          "hinge": {
+            "x": -1.9,
+            "z": 2.5
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.8
+        },
+        {
+          "id": "laundry",
+          "connects": [
+            "laundry",
+            "corridor"
+          ],
+          "hinge": {
+            "x": 0.85,
+            "z": 2.5
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.8
+        },
+        {
+          "id": "master",
+          "connects": [
+            "master",
+            "gallery"
+          ],
+          "hinge": {
+            "x": 5.3,
+            "z": 1.5
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 0.9
+        },
+        {
+          "id": "masterbath",
+          "connects": [
+            "master",
+            "masterbath"
+          ],
+          "hinge": {
+            "x": 9,
+            "z": 6.65
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 0.8
+        },
+        {
+          "id": "closet",
+          "connects": [
+            "master",
+            "closet"
+          ],
+          "hinge": {
+            "x": 9,
+            "z": 3.4
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 0.8
+        },
+        {
+          "id": "case_gallery_ldk",
+          "connects": [
+            "gallery",
+            "ldk"
+          ],
+          "hinge": {
+            "x": 2.5,
+            "z": 0
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 2
+        },
+        {
+          "id": "case_tea_ldk",
+          "connects": [
+            "tea",
+            "ldk"
+          ],
+          "hinge": {
+            "x": 2.5,
+            "z": -4.5
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 3
+        },
+        {
+          "id": "case_foyer_gallery",
+          "connects": [
+            "foyer",
+            "gallery"
+          ],
+          "hinge": {
+            "x": 9.5,
+            "z": -4
+          },
+          "dir": {
+            "x": 1,
+            "z": 0
+          },
+          "width": 2
+        },
+        {
+          "id": "case_tea_foyer",
+          "connects": [
+            "tea",
+            "foyer"
+          ],
+          "hinge": {
+            "x": 8.5,
+            "z": -5
+          },
+          "dir": {
+            "x": 0,
+            "z": -1
+          },
+          "width": 2
+        }
+      ],
+      "player": {
+        "x": 11.7,
+        "z": -7
+      }
+    },
+    "graph": {
+      "mode": "glb",
+      "shell": {
+        "children": 207,
+        "box": {
+          "min": [
+            -12.7,
+            -0.25,
+            -8.2
+          ],
+          "max": [
+            12.7,
+            3.3,
+            8.2
+          ],
+          "empty": false
+        }
+      },
+      "leafNodes": 9,
+      "cells": [
+        "foyer",
+        "gallery",
+        "tea"
+      ],
+      "visible": true
+    }
+  },
+  "assetMode": "glb",
+  "fallbackReasons": [],
+  "ok": true
+}
