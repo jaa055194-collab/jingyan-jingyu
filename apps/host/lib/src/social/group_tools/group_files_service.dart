@@ -12,6 +12,8 @@ import 'dart:math';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../references/content_references.dart';
+import '../../references/group_media_access.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import 'group_media_storage.dart';
@@ -84,11 +86,13 @@ class GroupFilesService {
     required Clock clock,
     required GroupMediaStorage storage,
     String Function()? newId,
+    ContentReferenceService? references,
   }) : _database = database,
        _cipher = cipher,
        _clock = clock,
        _storage = storage,
-       _newId = newId ?? _randomId;
+       _newId = newId ?? _randomId,
+       _references = references;
 
   /// 显示名的最大字符数（trim 后 1–200）。
   static const int maxNameLength = 200;
@@ -98,6 +102,11 @@ class GroupFilesService {
   final Clock _clock;
   final GroupMediaStorage _storage;
   final String Function() _newId;
+
+  /// R3/A1 reference index. When wired, registration/deletion maintain the
+  /// source's reference in the same transaction and reads apply the unified
+  /// visibility decision first.
+  final ContentReferenceService? _references;
 
   static String _randomId() {
     final random = Random.secure();
@@ -136,6 +145,13 @@ class GroupFilesService {
         limit > GroupMediaStorage.maxListLimit) {
       return _invalid();
     }
+    // R3/A1 unified mode: resolve visible references before the transaction so
+    // the list only contains items proof of whose visibility succeeds (first
+    // filter, then paginate). Legacy mode keeps the per-source query.
+    final visible = await _references?.visibleAttachmentIds(
+      actorAccountId,
+      purpose: 'list',
+    );
     return _database.transaction((tx) async {
       final access = await _access(tx, actorAccountId, conversationId);
       if (access == null) return _missing();
@@ -159,6 +175,9 @@ class GroupFilesService {
       );
       final items = <GroupFileItem>[];
       for (final row in rows) {
+        if (visible != null && !visible.contains(row['attachment_id'])) {
+          continue;
+        }
         final mime = row['attachment_mime'];
         final size = row['attachment_size'];
         if (mime is! String || size is! int) return _internal();
@@ -225,6 +244,15 @@ class GroupFilesService {
         'VALUES (?, ?, ?, ?, ?, ?)',
         [id, conversationId, actorAccountId, attachmentId, sealed, now],
       );
+      await _references?.putRefInTransaction(
+        tx,
+        sourceKind: ContentRefKind.groupFile,
+        sourceId: id,
+        slot: 'content',
+        attachmentId: attachmentId,
+        scopeId: conversationId,
+        createdAt: DateTime.parse(now),
+      );
       return Ok(
         GroupFileItem(
           id: id,
@@ -251,6 +279,20 @@ class GroupFilesService {
   }) async {
     if (!_validIds([actorAccountId, conversationId, fileId])) {
       return _invalid();
+    }
+    final refs = _references;
+    if (refs != null) {
+      // R3/A1: unified evidence first (current member + joined-at floor +
+      // surviving source row + active reference). Missing/revoked => 404; an
+      // authorized oversize file still reaches the honest 413 path below.
+      final decision = await refs.resolveSource(
+        principal: actorAccountId,
+        sourceKind: ContentRefKind.groupFile,
+        sourceId: fileId,
+        slot: 'content',
+        purpose: 'preview',
+      );
+      if (decision.isErr) return _missing();
     }
     final plan = await _database.transaction<Result<_ContentPlan>>((tx) async {
       final access = await _access(tx, actorAccountId, conversationId);
@@ -333,6 +375,12 @@ class GroupFilesService {
         'DELETE FROM group_files WHERE id = ? AND conversation_id = ?',
         [fileId, conversationId],
       );
+      await _references?.markSourceStateInTransaction(
+        tx,
+        ContentRefKind.groupFile,
+        fileId,
+        ContentRefState.deleted,
+      );
       return Ok((
         id: fileId,
         uploaderId: uploaderId,
@@ -381,34 +429,11 @@ class GroupFilesService {
     return trimmed;
   }
 
-  Future<_GroupAccess?> _access(
+  Future<GroupMediaAccess?> _access(
     Tx tx,
     String actorId,
     String conversationId,
-  ) async {
-    final rows = await tx.query(
-      '''SELECT m.joined_at, c.owner_account_id, c.history_visibility
-      FROM social_conversations c
-      JOIN social_members m ON m.conversation_id = c.id
-      JOIN account a ON a.id = m.account_id
-      WHERE c.id = ? AND a.id = ? AND a.disabled = 0
-        AND NOT EXISTS (SELECT 1 FROM direct_conversations d WHERE d.id = c.id)
-        AND (a.kind = 'human' OR (a.kind = 'ai' AND EXISTS (
-          SELECT 1 FROM ai_operator mapping
-          JOIN account operator ON operator.id = mapping.operator_id
-          WHERE mapping.ai_id = a.id
-            AND operator.kind = 'human' AND operator.disabled = 0
-        )))''',
-      [conversationId, actorId],
-    );
-    if (rows.isEmpty) return null;
-    final row = rows.single;
-    return _GroupAccess(
-      ownerId: row['owner_account_id'] as String,
-      historyVisibility: row['history_visibility'] as String,
-      joinedAtMs: row['joined_at'] as int,
-    );
-  }
+  ) => groupMediaAccess(tx, actorId, conversationId);
 
   static String _iso(DateTime instant) => DateTime.fromMillisecondsSinceEpoch(
     instant.toUtc().millisecondsSinceEpoch,
@@ -431,33 +456,4 @@ final class _BytesPlan extends _ContentPlan {
   const _BytesPlan(this.blob);
 
   final GroupStoredBlob blob;
-}
-
-class _GroupAccess {
-  const _GroupAccess({
-    required this.ownerId,
-    required this.historyVisibility,
-    required this.joinedAtMs,
-  });
-
-  final String ownerId;
-  final String historyVisibility;
-  final int joinedAtMs;
-
-  /// `history_visibility='joined'` 时，早于成员加入时刻创建的内容不可见；
-  /// 其它可见性返回 null（不设下限）。返回定宽 UTC ISO 字符串供 SQL 字典序比较。
-  String? historyFloorIso() {
-    if (historyVisibility != 'joined') return null;
-    return DateTime.fromMillisecondsSinceEpoch(
-      joinedAtMs,
-      isUtc: true,
-    ).toIso8601String();
-  }
-
-  bool hidesIso(String createdAt) {
-    if (historyVisibility != 'joined') return false;
-    final parsed = DateTime.tryParse(createdAt);
-    if (parsed == null) return true;
-    return parsed.millisecondsSinceEpoch < joinedAtMs;
-  }
 }

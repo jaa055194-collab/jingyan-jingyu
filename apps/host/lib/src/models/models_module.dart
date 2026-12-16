@@ -4,6 +4,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
 import '../accounts/db_authenticator.dart';
+import '../references/content_references.dart';
 import 'ai_routes.dart';
 import 'config_routes.dart';
 import 'budget_routes.dart';
@@ -38,6 +39,7 @@ class ModelsModule extends HostModule {
     this.imageFriendEligibility,
     this.imageFriendConversation,
     this.imageDelivery,
+    this.references,
   });
 
   final Database db;
@@ -51,6 +53,7 @@ class ModelsModule extends HostModule {
   final ImageGenerationFriendEligibility? imageFriendEligibility;
   final ImageGenerationFriendConversationResolver? imageFriendConversation;
   final GeneratedImageDeliveryHandler? imageDelivery;
+  final ContentReferenceService? references;
   late AuditLog _audit;
   AccountsDomain? _accounts;
 
@@ -130,6 +133,7 @@ class ModelsModule extends HostModule {
           friendEligibility: imageFriendEligibility,
           friendConversation: imageFriendConversation,
           delivery: imageDelivery,
+          references: references,
         );
       }
     }

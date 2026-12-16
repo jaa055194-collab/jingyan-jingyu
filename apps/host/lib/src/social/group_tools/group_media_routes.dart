@@ -15,6 +15,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../accounts/db_authenticator.dart';
 import '../../audit/audit_log.dart';
 import '../../messages/attachments.dart';
+import '../../references/content_references.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import 'group_album_service.dart';
@@ -33,6 +34,7 @@ void mountGroupMediaRoutes(
   required AuditLog audit,
   required AttachmentService attachments,
   required String mediaDir,
+  ContentReferenceService? references,
 }) {
   final storage = GroupMediaStorage(mediaDir: mediaDir);
   final album = GroupAlbumService(
@@ -40,12 +42,14 @@ void mountGroupMediaRoutes(
     cipher: cipher,
     clock: clock,
     storage: storage,
+    references: references,
   );
   final files = GroupFilesService(
     database: database,
     cipher: cipher,
     clock: clock,
     storage: storage,
+    references: references,
   );
 
   HostResponse invalid() => HostResponse.failure(

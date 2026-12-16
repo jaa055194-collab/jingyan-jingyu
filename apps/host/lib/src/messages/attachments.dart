@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../lifecycle/quota.dart';
+import '../references/content_references.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'attachment_extraction.dart';
@@ -72,6 +73,12 @@ class AttachmentService {
 
   /// 可注入的磁盘探针；缺省时使用尽力而为的默认实现。
   final DiskSpaceProbe? _diskSpace;
+
+  /// R3/A1 unified reference resolver. The composition root assigns it right
+  /// after construction (membership is composed after the attachment service).
+  /// Legacy/isolated fixtures that never assign it keep the pre-A1 per-source
+  /// owner/conversation rules; the default host always wires it.
+  ContentReferenceService? references;
 
   /// 单次上传声明的绝对上限。作为内存/磁盘 DoS 的第一道上界；真实配额由
   /// [QuotaPolicy]（M12 策略，尚未接入真实计量）判定。
@@ -578,6 +585,7 @@ class AttachmentService {
     required String attachmentId,
     Future<bool> Function(String, String)? canReadConversation,
     bool includeExtractedText = false,
+    ResolvedContentRef? resolved,
   }) async {
     try {
       validateId(accountId, kind: 'account');
@@ -585,21 +593,34 @@ class AttachmentService {
     } on FormatException {
       return err(FailureCode.notFound, 'attachment not found');
     }
-    final rows = await _database.query(
-      'SELECT * FROM attachments WHERE id = ?',
-      [attachmentId],
-    );
-    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
-    final row = rows.single;
-    final isOwner = row['owner_account_id'] == accountId;
-    var allowed = isOwner;
-    if (!allowed) {
-      final conversationId = row['conversation_id'] as String?;
-      if (conversationId != null && canReadConversation != null) {
-        allowed = await canReadConversation(accountId, conversationId);
+    final Map<String, Object?> row;
+    if (resolved != null) {
+      // R3/A1: the caller already proved visibility through the unified
+      // reference decision; read the same live row the decision resolved.
+      final rows = await _database.query(
+        'SELECT * FROM attachments WHERE id = ?',
+        [attachmentId],
+      );
+      if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+      row = rows.single;
+    } else {
+      final rows = await _database.query(
+        'SELECT * FROM attachments WHERE id = ?',
+        [attachmentId],
+      );
+      if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+      row = rows.single;
+      final isOwner = row['owner_account_id'] == accountId;
+      var allowed = isOwner;
+      if (!allowed) {
+        final conversationId = row['conversation_id'] as String?;
+        if (conversationId != null && canReadConversation != null) {
+          allowed = await canReadConversation(accountId, conversationId);
+        }
       }
+      if (!allowed) return err(FailureCode.notFound, 'attachment not found');
     }
-    if (!allowed) return err(FailureCode.notFound, 'attachment not found');
+    final isOwner = row['owner_account_id'] == accountId;
 
     final metadata = <String, Object?>{
       'id': row['id'],
@@ -791,16 +812,84 @@ class AttachmentService {
     );
   }
 
+  /// R3/A1 visible image consumer (AI image vision and similar): requires a
+  /// visible reference for [viewerAccountId], then performs the same bounded,
+  /// SHA-verified raster read as the message image route. `conversationId`,
+  /// when supplied, must match the resolved attachment's conversation.
+  Future<Result<AttachmentImageContent>> readVisibleImageContent({
+    required String viewerAccountId,
+    required String attachmentId,
+    String? conversationId,
+    int maxBytes = _maxImagePreviewBytes,
+  }) async {
+    final refs = references;
+    if (refs == null) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (maxBytes < 1 || maxBytes > _maxImagePreviewBytes) {
+      return err(FailureCode.invalidArgument, 'invalid image byte limit');
+    }
+    final visible = await refs.resolveAttachment(
+      principal: viewerAccountId,
+      attachmentId: attachmentId,
+      purpose: 'ai',
+    );
+    if (visible.isErr) return err(FailureCode.notFound, 'attachment not found');
+    final attachment = visible.value.attachment;
+    if (conversationId != null && attachment['conversation_id'] != conversationId) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final mime = attachment['mime'];
+    final declared = attachment['size'];
+    final digest = attachment['sha256'];
+    final relPath = attachment['rel_path'];
+    if (attachment['kind'] != 'image' ||
+        mime is! String ||
+        !_imageMimeTypes.contains(mime) ||
+        declared is! int ||
+        declared < 1 ||
+        declared > maxBytes ||
+        digest is! String ||
+        relPath is! String) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final bytes = await _readBoundedBlob(File('$_mediaDir/$relPath'), declared);
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    return Ok(
+      AttachmentImageContent(
+        mime: mime,
+        size: declared,
+        sha256: digest,
+        bytes: bytes,
+      ),
+    );
+  }
+
   /// 读取一个账号自己名下的一张光栅图片字节（AC-12 生图原图/朋友圈配图）。
   ///
   /// 只按 owner 授权：附件必须属于 [ownerAccountId]、kind=image、MIME 在允许
   /// 集合内、声明大小有界、SHA-256 与 blob 一致。任何不满足一律 notFound，
-  /// 不返回路径、抽取正文或会话归属。
+  /// 不返回路径、抽取正文或会话归属。When the unified reference service is
+  /// wired, the attachment must additionally be visible to the owner through at
+  /// least one active reference (unsent/pending uploads are not readable).
   Future<Result<AttachmentImageContent>> readOwnImageContent({
     required String ownerAccountId,
     required String attachmentId,
     int maxBytes = _maxImagePreviewBytes,
   }) async {
+    final refs = references;
+    if (refs != null) {
+      final visible = await refs.resolveAttachment(
+        principal: ownerAccountId,
+        attachmentId: attachmentId,
+        purpose: 'owner',
+      );
+      if (visible.isErr) {
+        return err(FailureCode.notFound, 'attachment not found');
+      }
+    }
     try {
       validateId(ownerAccountId, kind: 'account');
       validateId(attachmentId, kind: 'attachment');
@@ -1048,12 +1137,25 @@ class AttachmentService {
   }
 
   /// Reads a bounded owner text attachment for the in-process owner-file port.
-  /// This is intentionally not a generic binary download surface.
+  /// This is intentionally not a generic binary download surface. When the
+  /// unified reference service is wired, an active reference visible to the
+  /// owner (for example an agent artifact) is required first.
   Future<Result<AttachmentContent>> readOwnTextContent({
     required String ownerAccountId,
     required String attachmentId,
     int maxBytes = 256 * 1024,
   }) async {
+    final refs = references;
+    if (refs != null) {
+      final visible = await refs.resolveAttachment(
+        principal: ownerAccountId,
+        attachmentId: attachmentId,
+        purpose: 'owner',
+      );
+      if (visible.isErr) {
+        return err(FailureCode.notFound, 'attachment not found');
+      }
+    }
     const allowedMimes = {
       'text/plain',
       'text/markdown',
@@ -1126,10 +1228,16 @@ class AttachmentService {
     );
     if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
     final relPath = rows.single['rel_path'] as String;
-    await _database.execute(
-      'DELETE FROM attachments WHERE id = ? AND owner_account_id = ?',
-      [attachmentId, ownerAccountId],
-    );
+    // R3/A1: deletion is a revocation of every reference bound to this object.
+    // The state change commits with the row deletion so backfill can never
+    // resurrect a deleted object as active.
+    await _database.transaction((tx) async {
+      await tx.execute(
+        'DELETE FROM attachments WHERE id = ? AND owner_account_id = ?',
+        [attachmentId, ownerAccountId],
+      );
+      await references?.markAttachmentDeletedInTransaction(tx, attachmentId);
+    });
     try {
       final file = File('$_mediaDir/$relPath');
       if (await file.exists()) await file.delete();
@@ -1196,10 +1304,15 @@ class AttachmentService {
   }
 
   /// 在本人自有附件中，按抽取正文做包含匹配（私密，仅返回本人附件）。
+  ///
+  /// When [visibleAttachmentIds] is supplied (unified reference mode), only
+  /// attachments with at least one currently visible reference are searched,
+  /// so pending, revoked and deleted objects never surface as hits.
   Future<Result<List<Map<String, Object?>>>> searchOwn({
     required String ownerAccountId,
     required String query,
     int limit = 50,
+    Set<String>? visibleAttachmentIds,
   }) async {
     if (query.trim().isEmpty ||
         query.length > 200 ||
@@ -1221,9 +1334,13 @@ class AttachmentService {
     final items = <Map<String, Object?>>[];
     for (final row in rows) {
       if (items.length >= limit) break;
+      final id = row['id'] as String;
+      if (visibleAttachmentIds != null &&
+          !visibleAttachmentIds.contains(id)) {
+        continue;
+      }
       final sealed = row['extracted_text'] as String?;
       if (sealed == null) continue;
-      final id = row['id'] as String;
       final decoded = _cipher.decrypt(sealed, aad: 'attachments:text:$id');
       if (decoded.isErr) {
         return err(
@@ -1256,6 +1373,7 @@ class AttachmentService {
     String? conversationId,
     int limit = 50,
     String? before,
+    Set<String>? visibleAttachmentIds,
   }) async {
     try {
       validateId(ownerAccountId, kind: 'account');
@@ -1285,6 +1403,37 @@ class AttachmentService {
     if (conversationId != null) {
       clauses.add('conversation_id = ?');
       args.add(conversationId);
+    }
+    if (visibleAttachmentIds != null) {
+      // R3/A1 unified mode: filter before pagination so page sizes and the
+      // `before` cursor only count currently visible references.
+      final rows = await _database.query(
+        'SELECT id, conversation_id, kind, mime, size, extraction_status, created_at '
+        'FROM attachments WHERE ${clauses.join(' AND ')} '
+        'ORDER BY created_at DESC, rowid DESC',
+        args,
+      );
+      final items = <Map<String, Object?>>[];
+      for (final row in rows) {
+        if (items.length >= limit) break;
+        final id = row['id'] as String;
+        if (!visibleAttachmentIds.contains(id)) continue;
+        final createdAt = row['created_at'] as String?;
+        if (normalizedBefore != null &&
+            (createdAt == null || createdAt.compareTo(normalizedBefore) >= 0)) {
+          continue;
+        }
+        items.add(<String, Object?>{
+          'id': id,
+          'conversationId': row['conversation_id'],
+          'kind': row['kind'],
+          'mime': row['mime'],
+          'size': row['size'],
+          'extractionStatus': row['extraction_status'],
+          'createdAt': row['created_at'],
+        });
+      }
+      return Ok(items);
     }
     if (normalizedBefore != null) {
       clauses.add('created_at < ?');

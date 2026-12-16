@@ -24,6 +24,7 @@ void main() {
       clock: clock,
       urlGuard: UrlGuard(),
       imageAttachments: null,
+      references: null,
     );
   });
 
@@ -52,6 +53,7 @@ void main() {
       clock: clock,
       urlGuard: UrlGuard(),
       imageAttachments: null,
+      references: null,
     );
 
     expect(() => composeModels(invalid), throwsA(isA<ArgumentError>()));
@@ -66,6 +68,7 @@ void main() {
       clock: clock,
       urlGuard: UrlGuard(),
       imageAttachments: null,
+      references: null,
     );
 
     final composition = composeModels(configured);

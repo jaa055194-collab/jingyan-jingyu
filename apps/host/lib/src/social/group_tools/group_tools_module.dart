@@ -4,6 +4,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../../accounts/db_authenticator.dart';
 import '../../audit/audit_log.dart';
 import '../../messages/attachments.dart';
+import '../../references/content_references.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
 import 'group_calendar_routes.dart';
@@ -25,6 +26,7 @@ class GroupToolsModule extends HostModule {
     required this.audit,
     required this.attachments,
     required this.mediaDir,
+    this.references,
   });
 
   final Database database;
@@ -36,6 +38,9 @@ class GroupToolsModule extends HostModule {
 
   /// 附件本体目录（`{dataDir}/media`）；只用于群相册/群文件的有界读取。
   final String mediaDir;
+
+  /// R3/A1 unified reference decision; the default host always wires it.
+  final ContentReferenceService? references;
 
   @override
   String get name => 'group_tools';
@@ -76,6 +81,7 @@ class GroupToolsModule extends HostModule {
       audit: audit,
       attachments: attachments,
       mediaDir: mediaDir,
+      references: references,
     );
   }
 }

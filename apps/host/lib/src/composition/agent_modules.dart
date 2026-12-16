@@ -40,6 +40,7 @@ import '../moments/moments_service.dart';
 import '../messages/messages_module.dart';
 import '../messages/sqlite_message_store.dart';
 import '../messages/message_store.dart';
+import '../references/content_references.dart';
 import '../social/conversation_service.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
@@ -64,6 +65,7 @@ typedef AgentInputs = ({
   ScheduledMessageService scheduled,
   MomentService moments,
   AttachmentService attachments,
+  ContentReferenceService references,
   MessageEventPublisher? publisher,
   String? workerExecutable,
   String? workerPath,
@@ -221,6 +223,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     cipher: inputs.storage.cipher,
     clock: inputs.clock,
     attachments: agentOwnerFileAttachmentPort(inputs.attachments),
+    references: inputs.references,
   );
   final readPorts = (
     database: inputs.storage.database,

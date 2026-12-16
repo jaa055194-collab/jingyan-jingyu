@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../audit/audit_log.dart';
+import '../references/content_references.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -343,6 +344,7 @@ final class ImageGenerationService {
     this.policy = const RuleBasedImagePromptPolicy(),
     String Function()? newId,
     Future<void> Function(Tx tx, AuditEntry entry)? writeAudit,
+    this.references,
   }) : _ownerId = validateId(ownerId, kind: 'owner'),
        _db = db,
        _cipher = cipher,
@@ -362,6 +364,10 @@ final class ImageGenerationService {
   final ImagePromptPolicy policy;
   final String Function() _newId;
   final Future<void> Function(Tx tx, AuditEntry entry)? _writeAudit;
+
+  /// R3/A1 reference index. When wired, a completed generation indexes its
+  /// owner-visible image reference in the same transaction as completion.
+  final ContentReferenceService? references;
 
   static const maxPromptLength = 4000;
   static const maxOptionalTextLength = 4000;
@@ -991,6 +997,15 @@ SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
 UPDATE image_generations SET status='completed',attachment_id=?,completed_at=?
 WHERE id=? AND status='generating' ''',
           [attachmentId, now, reservation.id],
+        );
+        await references?.putRefInTransaction(
+          tx,
+          sourceKind: ContentRefKind.generatedImage,
+          sourceId: reservation.id,
+          slot: 'content',
+          attachmentId: attachmentId,
+          scopeId: _ownerId,
+          createdAt: DateTime.parse(now),
         );
         await _audit(
           tx,

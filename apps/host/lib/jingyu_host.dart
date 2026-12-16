@@ -101,6 +101,8 @@ export 'src/messages/message_store.dart';
 export 'src/messages/messages_module.dart';
 export 'src/stream/stream_hub.dart';
 export 'src/moments/moments_migration.dart';
+export 'src/references/content_references.dart';
+export 'src/references/reference_migrations.dart';
 export 'src/moments/moments_module.dart';
 export 'src/moments/moments_service.dart';
 export 'src/security/url_guard.dart';
@@ -214,6 +216,7 @@ List<HostModule> defaultModules(
               attachmentId: attachmentId,
             )).map((content) => (mime: content.mime, bytes: content.bytes)),
       ),
+      references: conversation.references,
     ),
     imageFriendEligibility: conversation.imageFriendEligibility,
     imageFriendConversation: conversation.imageFriendConversation,
@@ -249,6 +252,7 @@ List<HostModule> defaultModules(
     scheduled: conversation.scheduled,
     moments: conversation.moments,
     attachments: conversation.attachments,
+    references: conversation.references,
     publisher: eventPublisher,
     workerExecutable: config.modelWorkerExecutable,
     workerPath: config.modelWorkerPath,

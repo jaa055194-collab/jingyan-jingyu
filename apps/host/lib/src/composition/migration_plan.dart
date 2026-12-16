@@ -51,6 +51,7 @@ import '../models/budget_timezone_migration.dart';
 import '../models/models_migrations.dart';
 import '../models/usage_migrations.dart';
 import '../moments/moments_migration.dart';
+import '../references/reference_migrations.dart';
 import '../social/conversation_preferences_migration.dart';
 import '../social/friendship_migrations.dart';
 import '../social/group_ai_migrations.dart';
@@ -146,4 +147,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...agentMigrations,
   ...upgradeMigrations,
   ...durableTaskMigrations,
+  ...referenceMigrations,
 ];
