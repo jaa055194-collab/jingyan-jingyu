@@ -1,0 +1,13 @@
+Resolving dependencies...
+Downloading packages...
++ args 2.7.0
++ collection 1.19.1
++ csslib 1.0.2
++ html 0.15.8
++ markdown 7.4.0
++ path 1.9.1
++ source_span 1.10.2
++ term_glyph 1.2.2
+Would change 8 dependencies.
+
+[exit=0]

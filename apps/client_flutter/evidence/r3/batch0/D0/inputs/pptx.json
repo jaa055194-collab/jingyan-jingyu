@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "pptx",
+  "slides": [
+    {
+      "title": "鲸言鲸语 R3 文档引擎样件",
+      "bullets": [
+        "五格式：DOCX / XLSX / PPTX / HTML / Markdown",
+        "共享纯 Dart 实现，VM 与 Android AOT 同源",
+        "样件可重复生成并校验摘要"
+      ]
+    },
+    {
+      "title": "结构与安全边界",
+      "bullets": [
+        "IR 校验与参考引擎同语义，拒绝例可回归",
+        "流式 ZIP / XML，取消与内存有界",
+        "HTML 仅受限块结构，不执行脚本或外链"
+      ]
+    },
+    {
+      "title": "下一步",
+      "bullets": [
+        "Office / LibreOffice 互开与二次编辑复核",
+        "接入 D1 生成器与 D2 文档审批发布",
+        "无真机时的设备验收缺口如实记录"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+Resolving dependencies...
+dart : Because spreadsheet_decoder >=2.3.0 depends on xml ^6.5.0 and resolve_spreadsheet_decoder depends on xml ^7.2.0,
+ spreadsheet_decoder >=2.3.0 is forbidden.
+At line:1 char:1020
++ ... ' }) { Push-Location $d.FullName; $log = dart pub get -n 2>&1 | Out-S ...
++                                              ~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Because spreads...0 is forbidden.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+So, because resolve_spreadsheet_decoder depends on spreadsheet_decoder ^2.3.0, version solving failed.
+
+
+You can try the following suggestion to make the pubspec resolve:
+* Try updating the following constraints: dart pub add archive:^3.6.1 spreadsheet_decoder:^2.3.0 xml:^6.6.1
+
+[exit=1]

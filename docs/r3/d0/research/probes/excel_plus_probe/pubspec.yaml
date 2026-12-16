@@ -1,0 +1,8 @@
+name: excel_plus_probe
+description: Scratch probe - excel_plus 2.29.4 XLSX write/read with Chinese, text that looks like a number, and a formula.
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  archive: 4.7.1
+  excel_plus: 2.29.4

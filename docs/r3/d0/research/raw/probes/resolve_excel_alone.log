@@ -1,0 +1,16 @@
+Resolving dependencies...
+Downloading packages...
++ archive 3.6.1 (4.7.1 available)
++ collection 1.19.1
++ crypto 3.0.8
++ equatable 2.1.0 (3.0.0 available)
++ excel 4.0.6
++ meta 1.19.0
++ path 1.9.1
++ petitparser 7.3.0
++ xml 6.6.1 (7.2.0 available)
+Would change 9 dependencies.
+3 packages have newer versions incompatible with dependency constraints.
+Try `dart pub outdated` for more information.
+
+[exit=0]

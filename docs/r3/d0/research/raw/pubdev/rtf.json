@@ -1,0 +1,201 @@
+{
+  "name": "rtf",
+  "latest": {
+    "version": "0.1.0",
+    "pubspec": {
+      "name": "rtf",
+      "flutter": null,
+      "version": "0.1.0",
+      "homepage": "https://github.com/micruo/rtf",
+      "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write.",
+      "environment": {
+        "sdk": "^3.6.0",
+        "flutter": ">=1.17.0"
+      },
+      "dependencies": {
+        "flutter": {
+          "sdk": "flutter"
+        }
+      },
+      "dev_dependencies": {
+        "flutter_test": {
+          "sdk": "flutter"
+        },
+        "flutter_lints": "^5.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/rtf-0.1.0.tar.gz",
+    "archive_sha256": "2edb3d12489c41ab69d7f2562327e5f2d6e4c9edae81aceff4209e5f00415bf4",
+    "published": "2025-01-23T22:18:31.970073Z"
+  },
+  "versions": [
+    {
+      "version": "0.0.1",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.0.1",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an rtf document",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.0.1.tar.gz",
+      "archive_sha256": "e0ed320ec11f317734ad6acb26fd88cd8ab55efbd58d4c6abc18b83fbd3b687b",
+      "published": "2025-01-11T16:18:22.159565Z"
+    },
+    {
+      "version": "0.0.2",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.0.2",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write. This first library release implements a subset of the RTF features.",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.0.2.tar.gz",
+      "archive_sha256": "9307cd3e3d1bf88bd71473a3c8e5add971952015509d2874ee0f35a87617a35f",
+      "published": "2025-01-12T22:47:03.635834Z"
+    },
+    {
+      "version": "0.0.3",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.0.3",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write.",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.0.3.tar.gz",
+      "archive_sha256": "5ee8d0b106bea92cba534d0860bac460b6ccf237e303913c38225b3ca84b2444",
+      "published": "2025-01-13T15:41:02.501523Z"
+    },
+    {
+      "version": "0.0.4",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.0.4",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write.",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.0.4.tar.gz",
+      "archive_sha256": "e2d2c1500e88142c1abe72805662e6bd1a24ae08215bf148376b0648ef9b265e",
+      "published": "2025-01-17T11:06:13.240800Z"
+    },
+    {
+      "version": "0.0.5",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.0.5",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write.",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.0.5.tar.gz",
+      "archive_sha256": "7c35a178fa5cfda3b10f3bff1226c7b633a2bd52594a0fadcee004daac76ed9d",
+      "published": "2025-01-19T15:15:51.823260Z"
+    },
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "rtf",
+        "flutter": null,
+        "version": "0.1.0",
+        "homepage": "https://github.com/micruo/rtf",
+        "description": "A library to build an RTF document. RTF (Rich Text Format) is a document format that most word processors are able to read and write.",
+        "environment": {
+          "sdk": "^3.6.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "flutter_lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/rtf-0.1.0.tar.gz",
+      "archive_sha256": "2edb3d12489c41ab69d7f2562327e5f2d6e4c9edae81aceff4209e5f00415bf4",
+      "published": "2025-01-23T22:18:31.970073Z"
+    }
+  ]
+}

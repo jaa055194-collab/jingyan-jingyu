@@ -1,0 +1,257 @@
+{
+  "name": "office",
+  "latest": {
+    "version": "0.0.8",
+    "pubspec": {
+      "name": "office",
+      "author": "Liu Yang <once10301@gmail.com>",
+      "flutter": {
+        "plugin": {
+          "pluginClass": "OfficePlugin",
+          "androidPackage": "com.ly.office"
+        }
+      },
+      "version": "0.0.8",
+      "homepage": "https://github.com/once10301/office",
+      "description": "Flutter plugin providing Office.",
+      "environment": {
+        "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+        "flutter": ">=0.1.4 <2.0.0"
+      },
+      "dependencies": {
+        "flutter": {
+          "sdk": "flutter"
+        }
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/office-0.0.8.tar.gz",
+    "archive_sha256": "59c2871aa8bf2f30f43a293b58ba561c1ab640190aaa844cda3aa8b26b85466e",
+    "published": "2018-07-12T08:11:37.621359Z"
+  },
+  "versions": [
+    {
+      "version": "0.0.1",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.1",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.1.tar.gz",
+      "archive_sha256": "c3f8269277eb87767e4be3e003365c663bbdec1b3267814acf4e613c017ce30c",
+      "published": "2018-07-12T05:56:01.471858Z"
+    },
+    {
+      "version": "0.0.2",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.2",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.2.tar.gz",
+      "archive_sha256": "0ff402eaefba07d6018e26121b28b8ae67ddc3fddc24f6c3c7c82fd1905b3ccf",
+      "published": "2018-07-12T07:14:15.676115Z"
+    },
+    {
+      "version": "0.0.3",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.3",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.3.tar.gz",
+      "archive_sha256": "5e2dbef882be3dfb24bac94818ce6fa4765f15c30714b243d380b47dde473964",
+      "published": "2018-07-12T07:21:09.302535Z"
+    },
+    {
+      "version": "0.0.4",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.4",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.4.tar.gz",
+      "archive_sha256": "5328c1e58a9b6b2357af6f50895ac2879cd86eca283b7fe4987f4023a2e74c3b",
+      "published": "2018-07-12T07:27:02.486162Z"
+    },
+    {
+      "version": "0.0.5",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.5",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.5.tar.gz",
+      "archive_sha256": "d080a6864649c626e1df55ac8cfd45f4e49519dad07ebb7db78d0f627ec5958f",
+      "published": "2018-07-12T07:39:32.327696Z"
+    },
+    {
+      "version": "0.0.6",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.6",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.6.tar.gz",
+      "archive_sha256": "654f655eb59f9041434f9cb0e6f8083b2f4caf255d52752a22f63ac335303267",
+      "published": "2018-07-12T07:47:07.734656Z"
+    },
+    {
+      "version": "0.0.7",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.7",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.7.tar.gz",
+      "archive_sha256": "9e6505b52f86249cd6b0515dd437078913a47a076b21799064c9e8b082af1051",
+      "published": "2018-07-12T07:59:47.526122Z"
+    },
+    {
+      "version": "0.0.8",
+      "pubspec": {
+        "name": "office",
+        "author": "Liu Yang <once10301@gmail.com>",
+        "flutter": {
+          "plugin": {
+            "pluginClass": "OfficePlugin",
+            "androidPackage": "com.ly.office"
+          }
+        },
+        "version": "0.0.8",
+        "homepage": "https://github.com/once10301/office",
+        "description": "Flutter plugin providing Office.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.28.0 <3.0.0",
+          "flutter": ">=0.1.4 <2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/office-0.0.8.tar.gz",
+      "archive_sha256": "59c2871aa8bf2f30f43a293b58ba561c1ab640190aaa844cda3aa8b26b85466e",
+      "published": "2018-07-12T08:11:37.621359Z"
+    }
+  ]
+}

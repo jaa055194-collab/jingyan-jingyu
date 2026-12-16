@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "unit": "R3/D0",
+  "evidenceDir": "apps/client_flutter/evidence/r3/batch0/D0",
+  "generator": "packages/jingyu_documents/tool/generate_samples.dart",
+  "package": "packages/jingyu_documents",
+  "samples": [
+    {
+      "format": "docx",
+      "kind": "docx",
+      "file": "samples/sample.docx",
+      "input": "inputs/docx.json",
+      "bytes": 4605,
+      "sha256": "1ead27a7e1b25ea42d53046e3415daf4dc346ae436958c0d050d5f168d2a217e",
+      "deterministic": true,
+      "estimate": {
+        "estimatedBytes": 4401,
+        "upperBoundBytes": 11538,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "title",
+        "paragraphs"
+      ]
+    },
+    {
+      "format": "xlsx",
+      "kind": "xlsx",
+      "file": "samples/sample.xlsx",
+      "input": "inputs/xlsx.json",
+      "bytes": 4158,
+      "sha256": "f6986647dd62bf9c719ea5b01b905aca03a8408959250710e692d2c3a035b29b",
+      "deterministic": true,
+      "estimate": {
+        "estimatedBytes": 3770,
+        "upperBoundBytes": 9682,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "sheets"
+      ]
+    },
+    {
+      "format": "pptx",
+      "kind": "pptx",
+      "file": "samples/sample.pptx",
+      "input": "inputs/pptx.json",
+      "bytes": 10137,
+      "sha256": "80629601ad829b9bb91765399084865409be0f8f33d2890359b148ac6a04454a",
+      "deterministic": true,
+      "estimate": {
+        "estimatedBytes": 8750,
+        "upperBoundBytes": 24732,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "slides"
+      ]
+    },
+    {
+      "format": "html",
+      "kind": "html",
+      "file": "samples/sample.html",
+      "input": "inputs/html.json",
+      "bytes": 1966,
+      "sha256": "87b0211c5d503628272543902a6a74482502a55aa5467f70659a5d0214d1e453",
+      "deterministic": true,
+      "estimate": {
+        "estimatedBytes": 2063,
+        "upperBoundBytes": 3109,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "title",
+        "blocks"
+      ]
+    },
+    {
+      "format": "markdown",
+      "kind": "markdown",
+      "file": "samples/sample.md",
+      "input": "inputs/markdown.json",
+      "bytes": 244,
+      "sha256": "6f187b1eb8a4bbcc82e8bd701c35bac74d185c31526d718cbe2c411df442ae9e",
+      "deterministic": true,
+      "estimate": {
+        "estimatedBytes": 244,
+        "upperBoundBytes": 244,
+        "exact": true,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "text"
+      ]
+    },
+    {
+      "format": "rtf",
+      "kind": "rtf-legacy",
+      "file": "samples/legacy.rtf",
+      "input": "inputs/legacy-rtf.json",
+      "bytes": 172,
+      "sha256": "6250c7424c61485e3086b81a0ef99874c4091095a2b133890ad5e7f42028acff",
+      "generatedBy": "existing host RTF envelope contract (D0 compatibility sample)"
+    }
+  ]
+}

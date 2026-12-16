@@ -1,0 +1,2805 @@
+{
+  "name": "flutter_markdown",
+  "isDiscontinued": true,
+  "replacedBy": "flutter_markdown_plus",
+  "latest": {
+    "version": "0.7.7+1",
+    "pubspec": {
+      "name": "flutter_markdown",
+      "topics": [
+        "markdown",
+        "widgets"
+      ],
+      "version": "0.7.7+1",
+      "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+      "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+      "environment": {
+        "sdk": "^3.4.0",
+        "flutter": ">=3.22.0"
+      },
+      "dependencies": {
+        "meta": "^1.3.0",
+        "path": "^1.8.0",
+        "flutter": {
+          "sdk": "flutter"
+        },
+        "markdown": "^7.1.1"
+      },
+      "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+      "dev_dependencies": {
+        "mockito": "^5.4.4",
+        "flutter_test": {
+          "sdk": "flutter"
+        },
+        "standard_message_codec": "^0.0.1+3",
+        "leak_tracker_flutter_testing": "any"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.7%2B1.tar.gz",
+    "archive_sha256": "08fb8315236099ff8e90cb87bb2b935e0a724a3af1623000a9cec930468e0f27",
+    "published": "2025-05-06T16:37:40.772989Z"
+  },
+  "versions": [
+    {
+      "version": "0.0.9",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.0.9",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^0.11.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.0.9.tar.gz",
+      "archive_sha256": "0063d1d6af281ee1d20d5b82a6fb67c1134432b33ac7d733e3c09d5dae4871d8",
+      "published": "2017-05-04T18:42:21.355657Z"
+    },
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^1.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.0.tar.gz",
+      "archive_sha256": "7941b442151d564a223860c4840e8ea334f6335fb9b377152587ca06eb8ce895",
+      "published": "2017-11-07T18:14:08.947550Z"
+    },
+    {
+      "version": "0.1.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^1.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.1.tar.gz",
+      "archive_sha256": "69d3ad3d30d6007fbbd17bf84c1c532db61f60e55b98d8cba6cf48691fc159e0",
+      "published": "2017-12-22T18:17:41.987291Z"
+    },
+    {
+      "version": "0.1.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.2",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^1.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.2.tar.gz",
+      "archive_sha256": "40478999807df556b9dcaa8a106c5bf46b319f2518f69c695363f348b92c6335",
+      "published": "2018-02-20T14:31:08.357667Z"
+    },
+    {
+      "version": "0.1.3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.3",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "path": "^1.5.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^1.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "http": "^0.11.3+16",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.3.tar.gz",
+      "archive_sha256": "8991ad35d56adff006c576941bf12cfd91be52a45bae82d0e6f661d53347c6de",
+      "published": "2018-02-20T14:40:21.036130Z"
+    },
+    {
+      "version": "0.1.5",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.5",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "path": "^1.5.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^1.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0-alpha+2",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.5.tar.gz",
+      "archive_sha256": "81454a26e5693bb2adc5b4206f31deef92b4b122cd704bdad7fd550a3fc83758",
+      "published": "2018-03-28T23:54:53.072311Z"
+    },
+    {
+      "version": "0.1.6",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.1.6",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=1.19.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "path": "^1.5.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0-alpha+2",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.1.6.tar.gz",
+      "archive_sha256": "de3a9944956ae050baecca544b2ceb53f62d1dd1b77e822cbf4b53562342e251",
+      "published": "2018-08-01T17:22:52.372617Z"
+    },
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "version": "0.2.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.0.0-dev.58.0 <3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.0.5",
+          "path": "^1.5.1",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.0.0",
+          "string_scanner": "^1.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.2.0.tar.gz",
+      "archive_sha256": "70f9db7d056a3a93bcc31b25f9d83311cf4eb0d3d7ed884a562e33b6a8051510",
+      "published": "2018-08-21T12:23:02.331647Z"
+    },
+    {
+      "version": "0.3.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.0.tar.gz",
+      "archive_sha256": "ae6f48d5e93713a4d7142ce53f8f854dfec5540c1fffe8059354ab05ba16e713",
+      "published": "2019-10-23T23:02:44.163875Z"
+    },
+    {
+      "version": "0.3.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.1.tar.gz",
+      "archive_sha256": "b9227e87a55f8aa3ec41a5a77c1b98c21e26b28dbf74cdd60b4ffd76ce35e6c3",
+      "published": "2019-11-26T06:53:50.708434Z"
+    },
+    {
+      "version": "0.3.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.2",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.10.7 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.2.tar.gz",
+      "archive_sha256": "48a34889b3721fd1ecd69e93d008b3602870bdc8cd7106215f9fc14b7688cff2",
+      "published": "2019-11-27T03:40:23.064483Z"
+    },
+    {
+      "version": "0.3.3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.3",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.10.7 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.3.tar.gz",
+      "archive_sha256": "a2d4cf7ed65f0cf0bfaf26f01929f841bab20467c06249aef91c73b6a70ff961",
+      "published": "2020-01-28T03:59:54.819522Z"
+    },
+    {
+      "version": "0.3.4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.4",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.10.7 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^3.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.4.tar.gz",
+      "archive_sha256": "527516932c6d1c313cbf2f4efd4a07047415a2d5b94ec71038816c723c7e33a2",
+      "published": "2020-02-25T23:05:42.165790Z"
+    },
+    {
+      "version": "0.3.5",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.3.5",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.10.7 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.3.5.tar.gz",
+      "archive_sha256": "c6634366f619d4c35bd1721fed8099ce07f5bd26fc2a9cf5aefd328440fcc453",
+      "published": "2020-04-18T22:10:12.555176Z"
+    },
+    {
+      "version": "0.4.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.4.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.17.1 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.4.0.tar.gz",
+      "archive_sha256": "f4d5531c34ed27b6c4a4139221bc4c93381e569e1583d204bfe85d9bc6d6f73b",
+      "published": "2020-05-20T00:18:19.353360Z"
+    },
+    {
+      "version": "0.4.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "author": "Flutter Authors <flutter-dev@googlegroups.com>",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.4.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.17.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.4.1.tar.gz",
+      "archive_sha256": "06cbc42e7ceeb8d018560cfc69648900eafb2cf91cd9833ecd0f63a161087162",
+      "published": "2020-05-27T00:36:09.895972Z"
+    },
+    {
+      "version": "0.4.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.4.2",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.17.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.4.2.tar.gz",
+      "archive_sha256": "0ef9bad25f4abd2cce2a433869f4809a175e28a94783036f8eaff681f5608d3b",
+      "published": "2020-06-16T01:19:06.508211Z"
+    },
+    {
+      "version": "0.4.3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.4.3",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.5.0 <3.0.0",
+          "flutter": ">=1.17.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.4.3.tar.gz",
+      "archive_sha256": "9a5a5a25d1a9287cb45ed14d221c236330193eae70b49a9ba8c2fb2ae4c5dafa",
+      "published": "2020-08-04T02:00:13.553788Z"
+    },
+    {
+      "version": "0.4.4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.4.4",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0",
+          "flutter": ">=1.17.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^2.1.3"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.4.4.tar.gz",
+      "archive_sha256": "4cfcd93b1181d94de5ef2eee8951820525363ab49ede4043582458dacc32a3d9",
+      "published": "2020-08-31T21:38:38.617059Z"
+    },
+    {
+      "version": "0.5.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.5.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0",
+          "flutter": ">=1.17.0 <2.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.5.0.tar.gz",
+      "archive_sha256": "85d9ddcb07a85676ae42d74f031a45667ccf32abe05a04862c2701d0316f5a50",
+      "published": "2020-10-21T04:07:09.640363Z"
+    },
+    {
+      "version": "0.5.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.5.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.5.1.tar.gz",
+      "archive_sha256": "b2bb622bb72b5cbb9a963443f09390c9f90a8af786924689bc7f9e1967f08310",
+      "published": "2020-11-18T22:35:22.521863Z"
+    },
+    {
+      "version": "0.5.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.5.2",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.7.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^4.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.5.2.tar.gz",
+      "archive_sha256": "ae66fdae7d49291378ca6b263356af8b539d348b99e42a83d12cb93e04f9a188",
+      "published": "2021-01-04T20:39:51.277052Z"
+    },
+    {
+      "version": "0.6.0-nullsafety.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.6.0-nullsafety.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0-0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0-nullsafety.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^5.0.0-nullsafety.5",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.0-nullsafety.0.tar.gz",
+      "archive_sha256": "a803a14f6e3b709e56b790a65fa2e6248b7b7830672567cae26796c7fe40fc34",
+      "published": "2021-02-03T23:52:21.436870Z"
+    },
+    {
+      "version": "0.6.0-nullsafety.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "flutter": {
+          "assets": [
+            "assets/logo.png"
+          ]
+        },
+        "version": "0.6.0-nullsafety.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0-0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.1.7",
+          "path": "^1.6.4",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0-nullsafety.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^5.0.0-nullsafety.5",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.0-nullsafety.1.tar.gz",
+      "archive_sha256": "b0b0185bd9339ed5598025e20a6baa3be1fd12d714248f716f80923a926178a5",
+      "published": "2021-02-08T00:55:09.153824Z"
+    },
+    {
+      "version": "0.6.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.0",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0-0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^5.0.0-nullsafety.7",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.0.tar.gz",
+      "archive_sha256": "aa97ded436e08277f910b399a2d52f2d55003328606ff25a83cc8069aedff71c",
+      "published": "2021-02-18T05:09:46.664163Z"
+    },
+    {
+      "version": "0.6.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.1",
+        "homepage": "https://github.com/flutter/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.1.tar.gz",
+      "archive_sha256": "fddeb336e593537a8e96df7fd9d4b2422229970d1cf6dd4e847cb8335de2aff2",
+      "published": "2021-03-20T03:11:22.946821Z"
+    },
+    {
+      "version": "0.6.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.2",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.2.tar.gz",
+      "archive_sha256": "111ec66ca44a457add04f20d6791b2829ec412ac955d697b03eb668d686dc6ff",
+      "published": "2021-05-13T14:11:44.159880Z"
+    },
+    {
+      "version": "0.6.3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.3",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.3.tar.gz",
+      "archive_sha256": "92981aef18fe916c42aaaff5eb2dc118b5e3b2e6420bd9f39ee1215aa140a961",
+      "published": "2021-07-28T01:04:48.052380Z"
+    },
+    {
+      "version": "0.6.4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.4",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.4.tar.gz",
+      "archive_sha256": "e762a6a78a460492e1ea85a1aa034a813a4d6b26907a923a19b133df9d13f9d7",
+      "published": "2021-08-01T04:47:51.553270Z"
+    },
+    {
+      "version": "0.6.5",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.5",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.5.tar.gz",
+      "archive_sha256": "4443b7143f6a8c970a5e2c1a82b6521e5c1652b7ec3751129e0d66df1681d495",
+      "published": "2021-08-24T22:30:19.967180Z"
+    },
+    {
+      "version": "0.6.6",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.6",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.6.tar.gz",
+      "archive_sha256": "3777a3b3800aaa6a0906d8069aaa3f734f13a3f6029881bdd8614ace59b4db81",
+      "published": "2021-08-31T22:17:58.074813Z"
+    },
+    {
+      "version": "0.6.7",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.7",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.7.tar.gz",
+      "archive_sha256": "08a9b8303ebd8b882988d11b99bf49322e2e2d42cda0ebcd4077885633fa9496",
+      "published": "2021-10-06T07:34:44.794635Z"
+    },
+    {
+      "version": "0.6.8",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.8",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.8.tar.gz",
+      "archive_sha256": "453b7ddd0af5bb2f1f83204150de8ec921976dd69960abaa4a32723758692477",
+      "published": "2021-10-21T05:00:12.503622Z"
+    },
+    {
+      "version": "0.6.9",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.9",
+        "repository": "https://github.com/flutter/packages/tree/master/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.9.tar.gz",
+      "archive_sha256": "5a3ecbecfed294a464b952494daafc05cf97f6faf9441168f507e9c9400f50e0",
+      "published": "2021-12-17T12:56:09.159037Z"
+    },
+    {
+      "version": "0.6.9+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.9+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^4.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.9%2B1.tar.gz",
+      "archive_sha256": "7c4e42e66fb24bc912b64860c69806ef5cc0ad1480772aa2201ede568125a379",
+      "published": "2022-03-24T22:28:45.929205Z"
+    },
+    {
+      "version": "0.6.10",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10.tar.gz",
+      "archive_sha256": "8a7c06488c33d0f9b1318d7509fae626a00d9e24b817be7fe6ec018251d8db3f",
+      "published": "2022-04-16T08:30:14.639049Z"
+    },
+    {
+      "version": "0.6.10+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B1.tar.gz",
+      "archive_sha256": "46e82966a3bf1c67561bff5c37e3db941403e74199978b6d58cac4c7350ee189",
+      "published": "2022-05-24T09:33:23.881547Z"
+    },
+    {
+      "version": "0.6.10+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B2.tar.gz",
+      "archive_sha256": "61584248f5d79708be5924ad50acd959306c04650caddf2d7859d82464da8945",
+      "published": "2022-05-31T16:11:38.791959Z"
+    },
+    {
+      "version": "0.6.10+3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+3",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B3.tar.gz",
+      "archive_sha256": "de25c752fd248f7a23e3b9e3a7cba233e0b56fd44d7ac403566d1f6cb13c9115",
+      "published": "2022-07-20T14:54:27.664909Z"
+    },
+    {
+      "version": "0.6.10+4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+4",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B4.tar.gz",
+      "archive_sha256": "4977a9559ac8f068266f1c2f85b21a86699953a38f493043c43faf5ab34b042d",
+      "published": "2022-08-24T00:08:41.474250Z"
+    },
+    {
+      "version": "0.6.10+5",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+5",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B5.tar.gz",
+      "archive_sha256": "7b5c3480bb14ad29bf1e5f2d6c97a044d5a3379c777f697a2dc869af81e07d4c",
+      "published": "2022-08-25T17:26:36.237539Z"
+    },
+    {
+      "version": "0.6.10+6",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.10+6",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^5.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.10%2B6.tar.gz",
+      "archive_sha256": "e1fbb3f68f954eb61d1febb012fc1f5b87bef8f2a429cde2a5fda7d984ba2e75",
+      "published": "2022-09-13T01:17:37.587239Z"
+    },
+    {
+      "version": "0.6.11",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.11",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.11.tar.gz",
+      "archive_sha256": "11818a07fffe9d8444eea89832b518bedd4566f9a55c16bcf0ccda2d347f53c7",
+      "published": "2022-09-13T14:23:33.888731Z"
+    },
+    {
+      "version": "0.6.12",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.12",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.12.tar.gz",
+      "archive_sha256": "1e8cce3070d412de866905569e05fdd5407b78057be1cb9b09e6c5ae1579646c",
+      "published": "2022-09-14T14:57:01.278048Z"
+    },
+    {
+      "version": "0.6.13",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.13",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.13.tar.gz",
+      "archive_sha256": "981442432b632237ffc1cf8092b4173b9e9f2278b5740637287c3069b51c8f09",
+      "published": "2022-11-04T05:35:26.054798Z"
+    },
+    {
+      "version": "0.6.13+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.13+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^6.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.13%2B1.tar.gz",
+      "archive_sha256": "818cf6c28377ba2c91ed283c96fd712e9c175dd2d2488eb7fc93b6afb9ad2e08",
+      "published": "2023-01-31T21:53:55.925224Z"
+    },
+    {
+      "version": "0.6.14",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.14",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.0.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.14.tar.gz",
+      "archive_sha256": "7b25c10de1fea883f3c4f9b8389506b54053cd00807beab69fd65c8653a2711f",
+      "published": "2023-02-11T23:47:55.282876Z"
+    },
+    {
+      "version": "0.6.15",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.15",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=2.18.0 <4.0.0",
+          "flutter": ">=3.3.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.15.tar.gz",
+      "archive_sha256": "dc6d5258653f6857135b32896ccda7f7af0c54dcec832495ad6835154c6c77c0",
+      "published": "2023-05-30T21:12:00.205065Z"
+    },
+    {
+      "version": "0.6.15+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.15+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.15%2B1.tar.gz",
+      "archive_sha256": "9e0202b5339cd88ac0f109abae8502681bfab0b13a8e02a0e7158124610b5d98",
+      "published": "2023-06-29T13:19:35.684005Z"
+    },
+    {
+      "version": "0.6.16",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.16",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.16.tar.gz",
+      "archive_sha256": "86b76dbf30496024d6c816bdc13b97de9449dce1f035a73ee7b4ab7f67eab70b",
+      "published": "2023-07-05T15:44:42.024835Z"
+    },
+    {
+      "version": "0.6.17",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.17",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.17.tar.gz",
+      "archive_sha256": "4b1bfbb802d76320a1a46d9ce984106135093efd9d969765d07c2125af107bdf",
+      "published": "2023-07-07T19:03:06.608532Z"
+    },
+    {
+      "version": "0.6.17+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "version": "0.6.17+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.17%2B1.tar.gz",
+      "archive_sha256": "2b206d397dd7836ea60035b2d43825c8a303a76a5098e66f42d55a753e18d431",
+      "published": "2023-08-07T23:58:28.146311Z"
+    },
+    {
+      "version": "0.6.17+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.17+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.17%2B2.tar.gz",
+      "archive_sha256": "d4a1cb250c4e059586af0235f32e02882860a508e189b61f2b31b8810c1e1330",
+      "published": "2023-08-29T23:54:28.134796Z"
+    },
+    {
+      "version": "0.6.17+3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.17+3",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.17%2B3.tar.gz",
+      "archive_sha256": "a10979814c5f4ddbe2b6143fba25d927599e21e3ba65b3862995960606fae78f",
+      "published": "2023-09-12T15:36:21.407044Z"
+    },
+    {
+      "version": "0.6.17+4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.17+4",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.0.0"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.17%2B4.tar.gz",
+      "archive_sha256": "519bf9e1d5df40dbb77d2f0a357a40fadf6b72e4dc44301916b81cad294db676",
+      "published": "2023-10-02T19:50:42.228772Z"
+    },
+    {
+      "version": "0.6.18",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.18",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.18.tar.gz",
+      "archive_sha256": "8afc9a6aa6d8e8063523192ba837149dbf3d377a37c0b0fc579149a1fbd4a619",
+      "published": "2023-10-04T20:05:08.577269Z"
+    },
+    {
+      "version": "0.6.18+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.18+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.1",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.18%2B2.tar.gz",
+      "archive_sha256": "35108526a233cc0755664d445f8a6b4b61e6f8fe993b3658b80b4a26827fc196",
+      "published": "2023-11-06T19:59:55.487264Z"
+    },
+    {
+      "version": "0.6.18+3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.18+3",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.18%2B3.tar.gz",
+      "archive_sha256": "30088ce826b5b9cfbf9e8bece34c716c8a59fa54461dcae1e4ac01a94639e762",
+      "published": "2024-01-04T03:49:31.011561Z"
+    },
+    {
+      "version": "0.6.19",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.19",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": ">=3.0.0 <4.0.0",
+          "flutter": ">=3.10.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.19.tar.gz",
+      "archive_sha256": "21b085a1c185e46701373866144ced56cfb7a0c33f63c916bb8fe2d0c1491278",
+      "published": "2024-02-13T19:32:06.436172Z"
+    },
+    {
+      "version": "0.6.20",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.20",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.2.0",
+          "flutter": ">=3.16.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.20.tar.gz",
+      "archive_sha256": "5b24061317f850af858ef7151dadbb6eb77c1c449c954c7bb064e8a5e0e7d81f",
+      "published": "2024-02-20T16:07:12.062590Z"
+    },
+    {
+      "version": "0.6.20+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.20+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.20%2B1.tar.gz",
+      "archive_sha256": "a64c5323ac83ed2b7940d2b6288d160aa1753ff271ba9d9b2a86770414aa3eab",
+      "published": "2024-02-21T19:40:10.162065Z"
+    },
+    {
+      "version": "0.6.21",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.21",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.21.tar.gz",
+      "archive_sha256": "cb44f7831b23a6bdd0f501718b0d2e8045cbc625a15f668af37ddb80314821db",
+      "published": "2024-03-05T10:34:48.339768Z"
+    },
+    {
+      "version": "0.6.22",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.22",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.22.tar.gz",
+      "archive_sha256": "87e11b9df25a42e2db315b8b7a51fae8e66f57a4b2f50ec4b822d0fa155e6b52",
+      "published": "2024-03-19T20:56:34.938291Z"
+    },
+    {
+      "version": "0.6.22+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.22+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.22%2B1.tar.gz",
+      "archive_sha256": "31c12de79262b5431c5492e9c89948aa789158435f707d3519a7fdef6af28af7",
+      "published": "2024-04-02T18:01:06.689864Z"
+    },
+    {
+      "version": "0.6.23",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.6.23",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.6.23.tar.gz",
+      "archive_sha256": "04c4722cc36ec5af38acc38ece70d22d3c2123c61305d555750a091517bbe504",
+      "published": "2024-04-14T20:05:44.017877Z"
+    },
+    {
+      "version": "0.7.0",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.0",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.0.tar.gz",
+      "archive_sha256": "15f39b20486760f9b85531ed2ef7f63e3a376210d2ff83614119ee93fda5670c",
+      "published": "2024-04-19T05:48:45.897124Z"
+    },
+    {
+      "version": "0.7.1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.1.tar.gz",
+      "archive_sha256": "9921f9deda326f8a885e202b1e35237eadfc1345239a0f6f0f1ff287e047547f",
+      "published": "2024-04-19T21:18:19.810213Z"
+    },
+    {
+      "version": "0.7.2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.2.tar.gz",
+      "archive_sha256": "ff76a9300a06ad1f2b394e54c0b4beaaf6a95f95c98540c918b870221499bb10",
+      "published": "2024-06-11T00:41:16.754266Z"
+    },
+    {
+      "version": "0.7.2+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.2+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.2%2B1.tar.gz",
+      "archive_sha256": "85cc6f7daeae537844c92e2d56e2aff61b00095f8f77913b529ea4be12fc45ea",
+      "published": "2024-06-18T10:20:33.889391Z"
+    },
+    {
+      "version": "0.7.3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.3",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.3.tar.gz",
+      "archive_sha256": "2e8a801b1ded5ea001a4529c97b1f213dcb11c6b20668e081cafb23468593514",
+      "published": "2024-06-29T00:16:02.122708Z"
+    },
+    {
+      "version": "0.7.3+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.3+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.3%2B1.tar.gz",
+      "archive_sha256": "a23c41ee57573e62fc2190a1f36a0480c4d90bde3a8a8d7126e5d5992fb53fb7",
+      "published": "2024-08-08T09:32:16.976101Z"
+    },
+    {
+      "version": "0.7.3+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.3+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.3%2B2.tar.gz",
+      "archive_sha256": "e17575ca576a34b46c58c91f9948891117a1bd97815d2e661813c7f90c647a78",
+      "published": "2024-09-26T19:51:16.220262Z"
+    },
+    {
+      "version": "0.7.4",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.4",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.4.tar.gz",
+      "archive_sha256": "bd9c475d9aae256369edacafc29d1e74c81f78a10cdcdacbbbc9e3c43d009e4a",
+      "published": "2024-10-13T03:12:23.910328Z"
+    },
+    {
+      "version": "0.7.4+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.4+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.4%2B1.tar.gz",
+      "archive_sha256": "f0e599ba89c9946c8e051780f0ec99aba4ba15895e0380a7ab68f420046fc44e",
+      "published": "2024-10-21T20:39:15.339661Z"
+    },
+    {
+      "version": "0.7.4+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.4+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.4%2B2.tar.gz",
+      "archive_sha256": "999a4e3cb3e1532a971c86d6c73a480264f6a687959d4887cb4e2990821827e4",
+      "published": "2024-11-20T21:49:23.531786Z"
+    },
+    {
+      "version": "0.7.4+3",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.4+3",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.3.0",
+          "flutter": ">=3.19.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.4%2B3.tar.gz",
+      "archive_sha256": "255b00afa1a7bad19727da6a7780cf3db6c3c12e68d302d85e0ff1fdf173db9e",
+      "published": "2024-11-26T21:18:08.597660Z"
+    },
+    {
+      "version": "0.7.5",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.5",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.5.tar.gz",
+      "archive_sha256": "e37f4c69a07b07bb92622ef6b131a53c9aae48f64b176340af9e8e5238718487",
+      "published": "2025-01-05T06:37:50.196499Z"
+    },
+    {
+      "version": "0.7.6",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.6",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.6.tar.gz",
+      "archive_sha256": "46cdcdcd216f15ac04c80e24e814a89ea7143654442c53ba67fec349b4d44565",
+      "published": "2025-01-31T01:39:37.145090Z"
+    },
+    {
+      "version": "0.7.6+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.6+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.6%2B1.tar.gz",
+      "archive_sha256": "b3ff1ef5fb3924ee02b4d38b974ffae3969d50603e68787684ee9dd45f6f144a",
+      "published": "2025-02-04T21:36:59.798745Z"
+    },
+    {
+      "version": "0.7.6+2",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.6+2",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.6%2B2.tar.gz",
+      "archive_sha256": "e7bbc718adc9476aa14cfddc1ef048d2e21e4e8f18311aaac723266db9f9e7b5",
+      "published": "2025-02-10T17:44:47.699902Z"
+    },
+    {
+      "version": "0.7.7",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.7",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.7.tar.gz",
+      "archive_sha256": "634622a3a826d67cb05c0e3e576d1812c430fa98404e95b60b131775c73d76ec",
+      "published": "2025-04-02T12:11:09.750738Z"
+    },
+    {
+      "version": "0.7.7+1",
+      "pubspec": {
+        "name": "flutter_markdown",
+        "topics": [
+          "markdown",
+          "widgets"
+        ],
+        "version": "0.7.7+1",
+        "repository": "https://github.com/flutter/packages/tree/main/packages/flutter_markdown",
+        "description": "A Markdown renderer for Flutter. Create rich text output, including text styles, tables, links, and more, from plain text data formatted with simple Markdown tags.",
+        "environment": {
+          "sdk": "^3.4.0",
+          "flutter": ">=3.22.0"
+        },
+        "dependencies": {
+          "meta": "^1.3.0",
+          "path": "^1.8.0",
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "markdown": "^7.1.1"
+        },
+        "issue_tracker": "https://github.com/flutter/flutter/issues?q=is%3Aissue+is%3Aopen+label%3A%22p%3A+flutter_markdown%22",
+        "dev_dependencies": {
+          "mockito": "^5.4.4",
+          "flutter_test": {
+            "sdk": "flutter"
+          },
+          "standard_message_codec": "^0.0.1+3",
+          "leak_tracker_flutter_testing": "any"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/flutter_markdown-0.7.7%2B1.tar.gz",
+      "archive_sha256": "08fb8315236099ff8e90cb87bb2b935e0a724a3af1623000a9cec930468e0f27",
+      "published": "2025-05-06T16:37:40.772989Z"
+    }
+  ]
+}

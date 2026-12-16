@@ -1,0 +1,62 @@
+{
+  "name": "neo_office_core_types",
+  "latest": {
+    "version": "0.2.0",
+    "pubspec": {
+      "name": "neo_office_core_types",
+      "version": "0.2.0",
+      "homepage": "https://github.com/SahinBabazada/neo-office365-sdk",
+      "repository": "https://github.com/SahinBabazada/neo-office365-sdk/tree/master/flutter/neo_office_core_types",
+      "description": "Type definitions and models for Neo Office document rendering SDK. Shared types for DOCX, PPTX, XLSX parsing and rendering.",
+      "environment": {
+        "sdk": "^3.5.0"
+      },
+      "dev_dependencies": {
+        "lints": "^5.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/neo_office_core_types-0.2.0.tar.gz",
+    "archive_sha256": "1b520ccdebc30602fbd9a0916f05b6148bae4f7cff5f96601474e9dff52e0be2",
+    "published": "2026-03-28T12:30:49.445380Z"
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "pubspec": {
+        "name": "neo_office_core_types",
+        "version": "0.1.0",
+        "homepage": "https://github.com/SahinBabazada/neo-office365-sdk",
+        "repository": "https://github.com/SahinBabazada/neo-office365-sdk/tree/master/flutter/neo_office_core_types",
+        "description": "Type definitions and models for Neo Office document rendering SDK. Shared types for DOCX, PPTX, XLSX parsing and rendering.",
+        "environment": {
+          "sdk": "^3.5.0"
+        },
+        "dev_dependencies": {
+          "lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/neo_office_core_types-0.1.0.tar.gz",
+      "archive_sha256": "84c312eed9ce726c6cce7c8fa9fcb9c6b64692a2c6075d8bb098e709959c45fa",
+      "published": "2026-03-28T11:15:10.204204Z"
+    },
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "neo_office_core_types",
+        "version": "0.2.0",
+        "homepage": "https://github.com/SahinBabazada/neo-office365-sdk",
+        "repository": "https://github.com/SahinBabazada/neo-office365-sdk/tree/master/flutter/neo_office_core_types",
+        "description": "Type definitions and models for Neo Office document rendering SDK. Shared types for DOCX, PPTX, XLSX parsing and rendering.",
+        "environment": {
+          "sdk": "^3.5.0"
+        },
+        "dev_dependencies": {
+          "lints": "^5.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/neo_office_core_types-0.2.0.tar.gz",
+      "archive_sha256": "1b520ccdebc30602fbd9a0916f05b6148bae4f7cff5f96601474e9dff52e0be2",
+      "published": "2026-03-28T12:30:49.445380Z"
+    }
+  ]
+}

@@ -1,0 +1,1481 @@
+{
+  "name": "docx_creator",
+  "latest": {
+    "version": "2.0.0",
+    "pubspec": {
+      "name": "docx_creator",
+      "topics": [
+        "docx",
+        "pdf",
+        "markdown",
+        "html",
+        "converter"
+      ],
+      "version": "2.0.0",
+      "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+      "repository": "https://github.com/alihassan143/flutter-packages",
+      "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+      "environment": {
+        "sdk": "^3.0.0"
+      },
+      "dependencies": {
+        "web": ">=1.1.1 <2.0.0",
+        "xml": ">=7.0.1 <8.0.0",
+        "html": ">=0.15.7 <0.16.0",
+        "http": ">=1.6.0 <2.0.0",
+        "path": ">=1.9.1 <2.0.0",
+        "uuid": ">=4.6.0 <5.0.0",
+        "image": ">=4.9.2 <5.0.0",
+        "crypto": ">=3.0.7 <4.0.0",
+        "archive": ">=4.2.0 <5.0.0",
+        "markdown": ">=7.3.1 <8.0.0",
+        "equatable": ">=2.1.0 <3.0.0",
+        "pointycastle": ">=4.0.0 <5.0.0"
+      },
+      "dev_dependencies": {
+        "test": ">=1.31.2 <2.0.0",
+        "lints": ">=6.1.0 <7.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/docx_creator-2.0.0.tar.gz",
+    "archive_sha256": "3989328875554f638e7327c403f2a27f20fdbd751b6a768e710acfa52b381b91",
+    "published": "2026-11-30T19:25:35.102549Z"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.0",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "image": "^4.7.1",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.0.tar.gz",
+      "archive_sha256": "7cf9b44372822af30a1c6ecc14ec24c83601d0aa1c4da4507bade35f3104f65d",
+      "published": "2025-12-20T12:03:04.365857Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.1",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "image": "^4.7.1",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.1.tar.gz",
+      "archive_sha256": "94bb8c0625d5e60e57a7a0f4e1fdf5544ab1ca905ba73073a2bfbdef48e6e07c",
+      "published": "2025-12-20T18:35:41.143646Z"
+    },
+    {
+      "version": "1.0.2",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.2",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.1",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.2.tar.gz",
+      "archive_sha256": "f9594498b5ab4c3565c2919e00bfe7fdfd4fab52825fef67cbe02fe0ae72d8ad",
+      "published": "2025-12-21T08:49:48.153821Z"
+    },
+    {
+      "version": "1.0.3",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.3",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.3.tar.gz",
+      "archive_sha256": "13047eccedf0aaad7d42a33b2a8866ad11ef2f74314070f5003793035997cdc4",
+      "published": "2025-12-21T13:41:16.221671Z"
+    },
+    {
+      "version": "1.0.4",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.4",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.4.tar.gz",
+      "archive_sha256": "0b26fac443abad3485a316a0259dc93c07fee11b7fb2d6700672d4ce668c817e",
+      "published": "2025-12-21T20:24:02.533238Z"
+    },
+    {
+      "version": "1.0.5",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.5",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.7"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.5.tar.gz",
+      "archive_sha256": "f332849f9ac9b3e0a661d7b2307139cb323077ee60a117cb3ce22b0236f2f9d4",
+      "published": "2025-12-26T15:19:24.009850Z"
+    },
+    {
+      "version": "1.0.6",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.6",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.7"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.6.tar.gz",
+      "archive_sha256": "5b946a149c80ef8dbb37a7adf4eab8493002ffcd115beb91c5c7dc3eb0e19548",
+      "published": "2025-12-28T19:23:17.255770Z"
+    },
+    {
+      "version": "1.0.7",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.7",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.7"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.7.tar.gz",
+      "archive_sha256": "8229d97171c36f4b99110700771b152ae21831b8b04fff89a4ab2fae883fd124",
+      "published": "2026-01-01T18:07:21.520154Z"
+    },
+    {
+      "version": "1.0.8",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.8",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.7"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.8.tar.gz",
+      "archive_sha256": "b7e74a4b6cee8560f7063882ea0bc6cbcdd9d88bfb82e201e3f37bb95c943508",
+      "published": "2026-01-03T17:44:02.702713Z"
+    },
+    {
+      "version": "1.0.9",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.0.9",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.3.0",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.7"
+        },
+        "dev_dependencies": {
+          "test": "^1.25.6",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.0.9.tar.gz",
+      "archive_sha256": "7eaa87b5cb59e031e1247e15b9868d02481874b04135f51fdc0913cc5bb110e8",
+      "published": "2026-01-04T12:18:08.984855Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.0",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.0.tar.gz",
+      "archive_sha256": "d172854bfceff4d4f73e02e8f37f4766dabdfd7067da4cc36d67f2fe10fb42d4",
+      "published": "2026-01-08T18:48:09.447907Z"
+    },
+    {
+      "version": "1.1.1",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.1",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.1.tar.gz",
+      "archive_sha256": "95b3a5b897aba05aa0e038596fc393a3347bb140ac6585ed47a9a74f25bff6f2",
+      "published": "2026-01-08T20:03:41.583682Z"
+    },
+    {
+      "version": "1.1.2",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "document",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.2",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.2.tar.gz",
+      "archive_sha256": "44453ca8931c4d410fbaca221532714627329f2962337814d7dea658344d20b6",
+      "published": "2026-01-09T16:58:25.974536Z"
+    },
+    {
+      "version": "1.1.3",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.3",
+        "homepage": "https://github.com/alihassan143/htmltopdfwidgets/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/htmltopdfwidgets",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.3.tar.gz",
+      "archive_sha256": "344050bf6829b2d1d5d0158b2de01be57d47b481378a35f50c2d60b2688f3194",
+      "published": "2026-01-12T17:05:54.017983Z"
+    },
+    {
+      "version": "1.1.4",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.4",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0",
+          "flutter_web_plugins": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.4.tar.gz",
+      "archive_sha256": "7bc1529830e49f6dcdac64419082f34fa34e12591cabc830b2ca13a075afac53",
+      "published": "2026-01-28T18:00:56.391761Z"
+    },
+    {
+      "version": "1.1.5",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.5",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0",
+          "flutter_web_plugins": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.5.tar.gz",
+      "archive_sha256": "39fa49939cbc6ef4dff81752998a47e1cf4c82103f8ffb1e5aef4aef036fb8f8",
+      "published": "2026-01-28T18:27:19.989402Z"
+    },
+    {
+      "version": "1.1.6",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.6",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.6.tar.gz",
+      "archive_sha256": "02d5c61e0ccde708f03ca80c2dece9d9cfab0cd14d7406bf86e6bd5cd11feb2e",
+      "published": "2026-01-29T16:11:05.655384Z"
+    },
+    {
+      "version": "1.1.7",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.7",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.2",
+          "image": "^4.7.2",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.7",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.28.0",
+          "lints": "^6.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.7.tar.gz",
+      "archive_sha256": "909dff10fb3ddcf6980b8ac737fed644a8e72974d3fbdc7a12434623b1baf8ab",
+      "published": "2026-03-01T15:58:34.991734Z"
+    },
+    {
+      "version": "1.1.8",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.8",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.8.tar.gz",
+      "archive_sha256": "06353c32b918360c742a727a6e8f92131e0df5747b6437c9555b973b00eba423",
+      "published": "2026-03-01T16:35:07.510624Z"
+    },
+    {
+      "version": "1.1.9",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.1.9",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.1.9.tar.gz",
+      "archive_sha256": "e87293870b351cd798500528b6613ac3d97828e53ac8fd468d613ab8a129507e",
+      "published": "2026-03-07T07:52:28.725662Z"
+    },
+    {
+      "version": "1.2.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.0",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.0.tar.gz",
+      "archive_sha256": "f7c49d7a503e5c33202f4fc4c1a324c96caae55735eed5c5721c18aab0192b12",
+      "published": "2026-03-09T18:03:22.502135Z"
+    },
+    {
+      "version": "1.2.1",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.1",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.1.tar.gz",
+      "archive_sha256": "cef3ca195a2d4be528cbcf1106f8bae45597bd9b61ee4cb7b736e705359a09f2",
+      "published": "2026-04-09T19:39:43.766300Z"
+    },
+    {
+      "version": "1.2.2",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.2",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.2.tar.gz",
+      "archive_sha256": "ca8d87f94a3cac574313361cc84181b3209a96207810452b26650a4787878ce7",
+      "published": "2026-04-21T17:51:26.621870Z"
+    },
+    {
+      "version": "1.2.3",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.3",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.3.tar.gz",
+      "archive_sha256": "29aff6650c6ff5bc0e10bf31b6d335226c6ea51b109680443d9070f8c57c6e37",
+      "published": "2026-04-26T15:41:57.926025Z"
+    },
+    {
+      "version": "1.2.4",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.4",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.4.tar.gz",
+      "archive_sha256": "f5ae96d4bd19fe47746a5af591cf63e962ae04b522c2193d13f0fc15443e3302",
+      "published": "2026-04-30T18:12:45.554489Z"
+    },
+    {
+      "version": "1.2.5",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.5",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.5.tar.gz",
+      "archive_sha256": "d7c50225b42f5337ac8913c7c41a69342e3c5932f17b9cbf6aaac9064d31ca84",
+      "published": "2026-05-01T10:58:02.183683Z"
+    },
+    {
+      "version": "1.2.6",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.6",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.6.tar.gz",
+      "archive_sha256": "f73237d232d03ebea38fc45631f55e27a01c1479c53adbe6e24aca7a2c10762e",
+      "published": "2026-05-15T16:32:16.486525Z"
+    },
+    {
+      "version": "1.2.7",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.7",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.7.tar.gz",
+      "archive_sha256": "ef6ab24b3120a541b8d1b12a6b5f02be8e870216e8fab89f5af5364a96620c81",
+      "published": "2026-05-15T19:16:42.806540Z"
+    },
+    {
+      "version": "1.2.8",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "word",
+          "pdf",
+          "office",
+          "openxml"
+        ],
+        "version": "1.2.8",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "A developer-first Dart package for creating professional DOCX documents with fluent API, Markdown/HTML parsing, and comprehensive formatting.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.5.3",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.0",
+          "equatable": "^2.0.8",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.2.8.tar.gz",
+      "archive_sha256": "761564620dc36367bae54f8277aeda8edba1e49badef3c559bc124a132ba6724",
+      "published": "2026-07-25T17:29:28.366423Z"
+    },
+    {
+      "version": "1.3.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.3.0",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.6.0",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.1",
+          "equatable": "^2.1.0",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.3.0.tar.gz",
+      "archive_sha256": "83ae61b3a0aa7c54dc1af11b0ce74e2dc11871fab0f27e1f4f9e967c2edb123e",
+      "published": "2026-07-26T10:00:03.707919Z"
+    },
+    {
+      "version": "1.3.1",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.3.1",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.6.0",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.1",
+          "equatable": "^2.1.0",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.3.1.tar.gz",
+      "archive_sha256": "39484bb101c208fee8c0f2e5eddf6d6372e4c7963e25240d9464b09e540a1fc2",
+      "published": "2026-07-26T17:46:36.796310Z"
+    },
+    {
+      "version": "1.3.2",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.3.2",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "html": "^0.15.6",
+          "http": "^1.6.0",
+          "path": "^1.9.1",
+          "uuid": "^4.6.0",
+          "image": "^4.8.0",
+          "crypto": "^3.0.7",
+          "archive": "^4.0.9",
+          "markdown": "^7.3.1",
+          "equatable": "^2.1.0",
+          "pointycastle": "^4.0.0"
+        },
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.3.2.tar.gz",
+      "archive_sha256": "d7d815a903383375a849946c7b62a7e898d300f0449ad0472b68b35be594e50e",
+      "published": "2026-07-27T19:13:26.520165Z"
+    },
+    {
+      "version": "1.3.3",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.3.3",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": ">=1.1.1 <2.0.0",
+          "xml": ">=7.0.1 <8.0.0",
+          "html": ">=0.15.7 <0.16.0",
+          "http": ">=1.6.0 <2.0.0",
+          "path": ">=1.9.1 <2.0.0",
+          "uuid": ">=4.6.0 <5.0.0",
+          "image": ">=4.9.2 <5.0.0",
+          "crypto": ">=3.0.7 <4.0.0",
+          "archive": ">=4.2.0 <5.0.0",
+          "markdown": ">=7.3.1 <8.0.0",
+          "equatable": ">=2.1.0 <3.0.0",
+          "pointycastle": ">=4.0.0 <5.0.0"
+        },
+        "dev_dependencies": {
+          "test": ">=1.31.2 <2.0.0",
+          "lints": ">=6.1.0 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.3.3.tar.gz",
+      "archive_sha256": "cc80a4728f2daf4727e94d94410e7e4334a9a36093a575a42365dc116f80f228",
+      "published": "2026-09-13T07:16:12.769937Z"
+    },
+    {
+      "version": "1.3.4",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.3.4",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": ">=1.1.1 <2.0.0",
+          "xml": ">=7.0.1 <8.0.0",
+          "html": ">=0.15.7 <0.16.0",
+          "http": ">=1.6.0 <2.0.0",
+          "path": ">=1.9.1 <2.0.0",
+          "uuid": ">=4.6.0 <5.0.0",
+          "image": ">=4.9.2 <5.0.0",
+          "crypto": ">=3.0.7 <4.0.0",
+          "archive": ">=4.2.0 <5.0.0",
+          "markdown": ">=7.3.1 <8.0.0",
+          "equatable": ">=2.1.0 <3.0.0",
+          "pointycastle": ">=4.0.0 <5.0.0"
+        },
+        "dev_dependencies": {
+          "test": ">=1.31.2 <2.0.0",
+          "lints": ">=6.1.0 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.3.4.tar.gz",
+      "archive_sha256": "04971c958642f4448985f7d3b4594803ef73c84168959fd02ade0e1d9c566435",
+      "published": "2026-09-25T17:17:14.844839Z"
+    },
+    {
+      "version": "1.4.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "1.4.0",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": ">=1.1.1 <2.0.0",
+          "xml": ">=7.0.1 <8.0.0",
+          "html": ">=0.15.7 <0.16.0",
+          "http": ">=1.6.0 <2.0.0",
+          "path": ">=1.9.1 <2.0.0",
+          "uuid": ">=4.6.0 <5.0.0",
+          "image": ">=4.9.2 <5.0.0",
+          "crypto": ">=3.0.7 <4.0.0",
+          "archive": ">=4.2.0 <5.0.0",
+          "markdown": ">=7.3.1 <8.0.0",
+          "equatable": ">=2.1.0 <3.0.0",
+          "pointycastle": ">=4.0.0 <5.0.0"
+        },
+        "dev_dependencies": {
+          "test": ">=1.31.2 <2.0.0",
+          "lints": ">=6.1.0 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-1.4.0.tar.gz",
+      "archive_sha256": "90098c009254b78ec9fcd8e4344e60c5b9fb193df2237a7ce9425b693ca6c82f",
+      "published": "2026-09-30T17:28:42.493872Z"
+    },
+    {
+      "version": "2.0.0",
+      "pubspec": {
+        "name": "docx_creator",
+        "topics": [
+          "docx",
+          "pdf",
+          "markdown",
+          "html",
+          "converter"
+        ],
+        "version": "2.0.0",
+        "homepage": "https://github.com/alihassan143/flutter-packages/tree/main/packages/docx_creator",
+        "repository": "https://github.com/alihassan143/flutter-packages",
+        "description": "Create, read, and convert DOCX documents in pure Dart — fluent builder API, HTML/Markdown import and export, PDF export with Unicode fallback fonts, and a DOCX/PDF reader.",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "web": ">=1.1.1 <2.0.0",
+          "xml": ">=7.0.1 <8.0.0",
+          "html": ">=0.15.7 <0.16.0",
+          "http": ">=1.6.0 <2.0.0",
+          "path": ">=1.9.1 <2.0.0",
+          "uuid": ">=4.6.0 <5.0.0",
+          "image": ">=4.9.2 <5.0.0",
+          "crypto": ">=3.0.7 <4.0.0",
+          "archive": ">=4.2.0 <5.0.0",
+          "markdown": ">=7.3.1 <8.0.0",
+          "equatable": ">=2.1.0 <3.0.0",
+          "pointycastle": ">=4.0.0 <5.0.0"
+        },
+        "dev_dependencies": {
+          "test": ">=1.31.2 <2.0.0",
+          "lints": ">=6.1.0 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/docx_creator-2.0.0.tar.gz",
+      "archive_sha256": "3989328875554f638e7327c403f2a27f20fdbd751b6a768e710acfa52b381b91",
+      "published": "2026-11-30T19:25:35.102549Z"
+    }
+  ]
+}

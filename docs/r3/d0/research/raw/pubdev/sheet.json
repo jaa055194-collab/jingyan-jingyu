@@ -1,0 +1,401 @@
+{
+  "name": "sheet",
+  "latest": {
+    "version": "1.0.1",
+    "pubspec": {
+      "name": "sheet",
+      "flutter": null,
+      "version": "1.0.1",
+      "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+      "description": "A fully customizable draggable bottom sheet.",
+      "environment": {
+        "sdk": ">=3.3.0 <4.0.0"
+      },
+      "dependencies": {
+        "meta": "^1.9.1",
+        "flutter": {
+          "sdk": "flutter"
+        }
+      },
+      "dev_dependencies": {
+        "lints": ">=3.0.0 <5.0.0",
+        "mocktail": "^1.0.3",
+        "flutter_test": {
+          "sdk": "flutter"
+        }
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/sheet-1.0.1.tar.gz",
+    "archive_sha256": "f26f8bb57a1a963ed5eaad2c8847a3ebafbccbabe954341c41a166f88885ce28",
+    "published": "2026-07-21T12:38:24.089123Z"
+  },
+  "versions": [
+    {
+      "version": "0.0.1",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.1",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=1.17.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.1.tar.gz",
+      "archive_sha256": "b6bd965dd248671916022db88fa5ffa7f6b0bad244732be523713f5fe5e3199d",
+      "published": "2021-04-07T06:52:24.367511Z"
+    },
+    {
+      "version": "0.0.2",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.2",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.2.tar.gz",
+      "archive_sha256": "855742304499b271db23284efd7c9b6213dcd79df716d563a284da9ce338a8b6",
+      "published": "2021-05-02T07:58:39.518652Z"
+    },
+    {
+      "version": "0.0.3",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3.tar.gz",
+      "archive_sha256": "26a3044aa7bad9c8b30c9d5e1c6cfa64d2b9d9a9fcdb45cfa1be64fdc1ec220c",
+      "published": "2021-05-02T10:48:09.700490Z"
+    },
+    {
+      "version": "0.0.3+1",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+1",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B1.tar.gz",
+      "archive_sha256": "90c70cf5a83764c991f97daf9ae503cb822e1503d98ce3189028288ca6746c1f",
+      "published": "2021-05-02T14:25:26.384683Z"
+    },
+    {
+      "version": "0.0.3+2",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+2",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B2.tar.gz",
+      "archive_sha256": "592d51b9c73c21cbc3e87175be0490e5bdfa2d5fa5d68cc79db28e197537845e",
+      "published": "2021-05-02T15:39:37.825213Z"
+    },
+    {
+      "version": "0.0.3+3",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+3",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          },
+          "vector_math": null
+        },
+        "dev_dependencies": {
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B3.tar.gz",
+      "archive_sha256": "011f7e90b0b9d8beb374d577c4602aec7e90e6d01cb4dc3d46726e7a7a055cd0",
+      "published": "2021-05-02T15:47:14.764717Z"
+    },
+    {
+      "version": "0.0.3+4",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+4",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A new Flutter package project.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "mocktail": "^0.2.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B4.tar.gz",
+      "archive_sha256": "7a734e5cef7e3a393e90e3ffd7493b252f7a8c0fef068f206ea9c4022adda981",
+      "published": "2021-11-30T17:32:18.422365Z"
+    },
+    {
+      "version": "0.0.3+5",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+5",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "mocktail": "^0.2.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B5.tar.gz",
+      "archive_sha256": "d467c824db5474ca3ae67aae64235b0447fec60e2083d2a77a37955dd52ce2c6",
+      "published": "2022-01-03T11:50:22.549674Z"
+    },
+    {
+      "version": "0.0.3+6",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.3+6",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=2.12.0 <3.0.0",
+          "flutter": ">=2.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "mocktail": "^0.3.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.3%2B6.tar.gz",
+      "archive_sha256": "e370a1e2ae778c69e61a2f1b2e57e149a2e9d40331a889c1ddf92df2f0baa283",
+      "published": "2022-07-14T08:26:18.826976Z"
+    },
+    {
+      "version": "0.0.4+1",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "0.0.4+1",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0",
+          "flutter": ">=3.0.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "mocktail": "^0.3.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-0.0.4%2B1.tar.gz",
+      "archive_sha256": "0b354e79be302538dd3684f984100e818c56215539e3417aad23534a8bbf4119",
+      "published": "2022-08-25T14:21:11.542447Z"
+    },
+    {
+      "version": "1.0.0-pre",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "1.0.0-pre",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=2.17.0 <3.0.0",
+          "flutter": ">=3.7.0"
+        },
+        "dependencies": {
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "lints": "^2.0.0",
+          "mocktail": "^0.3.0",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-1.0.0-pre.tar.gz",
+      "archive_sha256": "4007db1db1c7000889d80efca8ab8009dd0ebe618dd77b5ed76cd9bda56763c0",
+      "published": "2023-01-28T16:23:07.260693Z"
+    },
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "1.0.0",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=3.3.0 <4.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.9.1",
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "lints": "^3.0.0",
+          "mocktail": "^1.0.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-1.0.0.tar.gz",
+      "archive_sha256": "f7619b2bd5e031f206d8c22228ef2b12794192dea25b5af0862fa5e37fe6e36d",
+      "published": "2024-03-12T09:53:35.182124Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "sheet",
+        "flutter": null,
+        "version": "1.0.1",
+        "homepage": "https://github.com/jamesblasco/modal_bottom_sheet",
+        "description": "A fully customizable draggable bottom sheet.",
+        "environment": {
+          "sdk": ">=3.3.0 <4.0.0"
+        },
+        "dependencies": {
+          "meta": "^1.9.1",
+          "flutter": {
+            "sdk": "flutter"
+          }
+        },
+        "dev_dependencies": {
+          "lints": ">=3.0.0 <5.0.0",
+          "mocktail": "^1.0.3",
+          "flutter_test": {
+            "sdk": "flutter"
+          }
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/sheet-1.0.1.tar.gz",
+      "archive_sha256": "f26f8bb57a1a963ed5eaad2c8847a3ebafbccbabe954341c41a166f88885ce28",
+      "published": "2026-07-21T12:38:24.089123Z"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+name: jingyu_documents
+description: 鲸言鲸语共享文档引擎：五格式 IR 校验、体积估算、流式字节输出与受限预览模型（纯 Dart，VM 与 Android AOT 同实现）。
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+dev_dependencies:
+  archive: ^4.7.1
+  crypto: ^3.0.7
+  lints: ^6.0.0
+  test: ^1.25.0

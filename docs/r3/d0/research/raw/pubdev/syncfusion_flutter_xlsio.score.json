@@ -1,0 +1,19 @@
+{
+  "likeCount": 406,
+  "grantedPoints": 150,
+  "maxPoints": 160,
+  "tags": [
+    "publisher:syncfusion.com",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:unknown"
+  ]
+}

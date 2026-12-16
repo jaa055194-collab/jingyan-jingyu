@@ -1,0 +1,9 @@
+name: resolve_excel
+description: Scratch pub resolution probe (not part of the repo).
+publish_to: none
+environment:
+  sdk: ^3.9.0
+dependencies:
+  archive: ^4.7.1
+  xml: ^7.2.0
+  excel: ^4.0.6

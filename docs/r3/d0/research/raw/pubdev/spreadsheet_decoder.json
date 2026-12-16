@@ -1,0 +1,571 @@
+{
+  "name": "spreadsheet_decoder",
+  "latest": {
+    "version": "2.3.0",
+    "pubspec": {
+      "name": "spreadsheet_decoder",
+      "version": "2.3.0",
+      "homepage": "https://github.com/sestegra/spreadsheet",
+      "description": "A lightweight library for parsing and updating spreadsheet documents",
+      "environment": {
+        "sdk": "^3.0.0"
+      },
+      "dependencies": {
+        "xml": "^6.5.0",
+        "archive": "^3.6.1"
+      },
+      "dev_dependencies": {
+        "path": "^1.9.0",
+        "test": "^1.25.8",
+        "lints": "^4.0.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.3.0.tar.gz",
+    "archive_sha256": "1370af9802bf14c7bdd9f24609294bbba0dbe715413922ce8e927d6d37aeefc6",
+    "published": "2024-09-09T21:22:05.926037Z"
+  },
+  "versions": [
+    {
+      "version": "0.2.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.2.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^2.4.0",
+          "archive": "^1.0.20"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.2.0.tar.gz",
+      "archive_sha256": "de417061e39bf6a25a58ce9b1f4731a34f39c412224520f2ec8e82c6b68c2558",
+      "published": "2016-01-03T01:28:26.479Z"
+    },
+    {
+      "version": "0.3.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.3.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^2.4.0",
+          "archive": "^1.0.20"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.3.0.tar.gz",
+      "archive_sha256": "974588885925a987fb1eaec4bf2ab52fd35b56585488bca8cf1bb0586cea0f96",
+      "published": "2016-01-04T22:31:54.747Z"
+    },
+    {
+      "version": "0.3.1",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.3.1",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^2.4.0",
+          "archive": "^1.0.20"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.3.1.tar.gz",
+      "archive_sha256": "99099b0f20f3604bb143316402f61ab65bdabc0ada9923183a53385b65c2e775",
+      "published": "2016-08-31T13:07:53.308Z"
+    },
+    {
+      "version": "0.3.2",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.3.2",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^2.4.4",
+          "archive": "^1.0.27"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.3.2.tar.gz",
+      "archive_sha256": "d9c2246e2d3f0b028d5c0c4f7025b7ccabe8ad7818178b4796cc827896e65113",
+      "published": "2016-12-17T14:11:28.105Z"
+    },
+    {
+      "version": "0.4.0-alpha",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.4.0-alpha",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0-alpha",
+          "archive": "^1.0.33"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.4.0-alpha.tar.gz",
+      "archive_sha256": "342ab542fce2830bfaffeaf89cc941d2fdaa79b114176f683cafe20451724868",
+      "published": "2017-12-20T09:56:09.019627Z"
+    },
+    {
+      "version": "0.4.1-alpha",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.4.1-alpha",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0-alpha",
+          "archive": "^1.0.33"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.4.1-alpha.tar.gz",
+      "archive_sha256": "fff70a972538309128d09fd8c118fb4f742aeb3c3273c8217000309896125c7d",
+      "published": "2017-12-20T12:19:27.601643Z"
+    },
+    {
+      "version": "0.4.2-alpha",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.4.2-alpha",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0-alpha",
+          "archive": "^1.0.33"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.4.2-alpha.tar.gz",
+      "archive_sha256": "9a9870496096f1910508351812ec8814a594ba7d501e5c2bbcd9bb0d1368358a",
+      "published": "2017-12-20T12:58:07.996832Z"
+    },
+    {
+      "version": "0.4.3-alpha",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.4.3-alpha",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0-alpha",
+          "archive": "^1.0.33"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.4.3-alpha.tar.gz",
+      "archive_sha256": "069fd1c9a56cfa87b270ca8726314018c3d155662e2317e5d5b2f7365ad8abde",
+      "published": "2018-01-08T14:31:56.504133Z"
+    },
+    {
+      "version": "0.4.3",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "0.4.3",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=1.13.0 <2.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^1.0.33"
+        },
+        "dev_dependencies": {
+          "test": "^0.12.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-0.4.3.tar.gz",
+      "archive_sha256": "901fb70f8eb4fc2903f314d43b5d819de704c154e8a5157f15905c67e6944379",
+      "published": "2018-04-17T12:46:28.216552Z"
+    },
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "1.0.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=2.0.0-dev.67.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-1.0.0.tar.gz",
+      "archive_sha256": "6840d0ee831c2b3fa3094281eb939f5891e1f5cf61b8c3efc40f45b4d29948a3",
+      "published": "2018-07-08T15:51:26.917020Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "1.0.1",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "Spreadsheet files decoder",
+        "environment": {
+          "sdk": ">=2.0.0-dev.67.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-1.0.1.tar.gz",
+      "archive_sha256": "cefa6ba71113d56cd323c15a7f0598533350ce6446a2b104e776c56c83e99bf6",
+      "published": "2019-02-22T10:57:14.259849Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "authors": [
+          "Stéphane Este-Gracias <sestegra@gmail.com>"
+        ],
+        "version": "1.1.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.0.0-dev.67.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^3.0.0",
+          "archive": "^2.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.5.1",
+          "test": "^1.2.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-1.1.0.tar.gz",
+      "archive_sha256": "cc6f552ae1cb99c89e923a9499d749317774b34b2677c48c75c6d4535cd342e4",
+      "published": "2019-11-25T13:33:29.106741Z"
+    },
+    {
+      "version": "1.1.1",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "1.1.1",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.0.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.2.0",
+          "archive": "^2.0.13"
+        },
+        "dev_dependencies": {
+          "path": "^1.7.0",
+          "test": "^1.15.3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-1.1.1.tar.gz",
+      "archive_sha256": "2282e6e6b09186066bb1061741977273c87e211797aeccc4631051273d6eecc2",
+      "published": "2020-07-16T08:53:03.524801Z"
+    },
+    {
+      "version": "1.2.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "1.2.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.0.0 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^4.2.0",
+          "archive": "^2.0.13"
+        },
+        "dev_dependencies": {
+          "path": "^1.7.0",
+          "test": "^1.15.3",
+          "pedantic": "^1.9.2"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-1.2.0.tar.gz",
+      "archive_sha256": "b5696421e83dd298b3dbc899e3856ec1c76df6a59df5098113ef81669ae11b30",
+      "published": "2020-07-16T09:39:17.508136Z"
+    },
+    {
+      "version": "2.0.0-nullsafety.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.0.0-nullsafety.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.12.0-133.7.beta <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.0-nullsafety.1",
+          "archive": "^3.0.0-nullsafety.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.0-nullsafety.3",
+          "test": "^1.16.0-nullsafety.16",
+          "pedantic": "^1.10.0-nullsafety.3"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.0.0-nullsafety.0.tar.gz",
+      "archive_sha256": "34f9287c12393072e89f64310f4f34941aaee337a45231d11cd6121e4cbd5581",
+      "published": "2021-01-27T12:49:10.934549Z"
+    },
+    {
+      "version": "2.0.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.0.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.12.0-259.14.beta <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.1",
+          "archive": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.0",
+          "test": "^1.16.3",
+          "pedantic": "^1.10.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.0.0.tar.gz",
+      "archive_sha256": "232425de1541e5d9a41889fd626c1348da099ff30ef04593fc6beadf4464edad",
+      "published": "2021-02-19T12:31:30.042535Z"
+    },
+    {
+      "version": "2.0.1",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.0.1",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.12.0-259.14.beta <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.1",
+          "archive": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.0",
+          "test": "^1.16.3",
+          "pedantic": "^1.10.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.0.1.tar.gz",
+      "archive_sha256": "afef4dff80ced74ce98c0c07e7d557ce1944be4442f27c37181b7dfc4ff145fe",
+      "published": "2022-02-22T20:06:35.884956Z"
+    },
+    {
+      "version": "2.0.2",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.0.2",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.12.0-259.14.beta <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^5.0.1",
+          "archive": "^3.0.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.0",
+          "test": "^1.16.3",
+          "pedantic": "^1.10.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.0.2.tar.gz",
+      "archive_sha256": "3d976ddcd56f5c82430f55b71504da8b91fdae044fb2dd89a8e57f40ee5b6ba1",
+      "published": "2022-03-09T16:31:00.108794Z"
+    },
+    {
+      "version": "2.1.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.1.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.0.1",
+          "archive": "^3.3.0"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.1",
+          "test": "^1.20.2",
+          "lints": "^1.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.1.0.tar.gz",
+      "archive_sha256": "fd7f3995b8fe3c7b29e27302366fa2ef29cf09d0d952f8de6449046efb3f9630",
+      "published": "2022-03-29T16:33:55.947607Z"
+    },
+    {
+      "version": "2.1.1",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.1.1",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.0.1",
+          "archive": "^3.1.11"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.1",
+          "test": "^1.20.2",
+          "lints": "^1.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.1.1.tar.gz",
+      "archive_sha256": "783b13e16839e564973b3f02217db33de5929838cb9312acee88030324f6d553",
+      "published": "2022-09-22T17:16:09.218Z"
+    },
+    {
+      "version": "2.2.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.2.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": ">=2.16.2 <3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.2.2",
+          "archive": "^3.3.6"
+        },
+        "dev_dependencies": {
+          "path": "^1.8.3",
+          "test": "^1.23.1",
+          "lints": "^2.0.1"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.2.0.tar.gz",
+      "archive_sha256": "1678ea1aa88880b9d69dd979851d05d424f2f5f5426f6b93bbd99c9a8cd1bff5",
+      "published": "2023-02-14T17:42:26.208318Z"
+    },
+    {
+      "version": "2.3.0",
+      "pubspec": {
+        "name": "spreadsheet_decoder",
+        "version": "2.3.0",
+        "homepage": "https://github.com/sestegra/spreadsheet",
+        "description": "A lightweight library for parsing and updating spreadsheet documents",
+        "environment": {
+          "sdk": "^3.0.0"
+        },
+        "dependencies": {
+          "xml": "^6.5.0",
+          "archive": "^3.6.1"
+        },
+        "dev_dependencies": {
+          "path": "^1.9.0",
+          "test": "^1.25.8",
+          "lints": "^4.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/spreadsheet_decoder-2.3.0.tar.gz",
+      "archive_sha256": "1370af9802bf14c7bdd9f24609294bbba0dbe715413922ce8e927d6d37aeefc6",
+      "published": "2024-09-09T21:22:05.926037Z"
+    }
+  ]
+}

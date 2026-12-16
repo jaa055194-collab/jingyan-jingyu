@@ -1,0 +1,1897 @@
+{
+  "name": "excel_community",
+  "latest": {
+    "version": "2.6.2",
+    "pubspec": {
+      "name": "excel_community",
+      "assets": [
+        "assets/logo.png"
+      ],
+      "topics": [
+        "excel",
+        "xlsx",
+        "xls",
+        "spreadsheet",
+        "workbook"
+      ],
+      "funding": [
+        "https://paypal.me/gonojuarez"
+      ],
+      "version": "2.6.2",
+      "homepage": "https://github.com/decksplayer/excel_community",
+      "repository": "https://github.com/decksplayer/excel_community",
+      "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+      "environment": {
+        "sdk": ">=3.6.0 <4.0.0"
+      },
+      "screenshots": [
+        {
+          "path": "assets/logo.png",
+          "description": "The excel_community logo."
+        }
+      ],
+      "dependencies": {
+        "web": "^1.1.1",
+        "xml": ">=7.0.0 <8.0.0",
+        "archive": ">=4.0.9 <=5.0.0",
+        "equatable": ">=2.0.7 <4.0.0",
+        "collection": ">=1.19.1 <2.0.0"
+      },
+      "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+      "dev_dependencies": {
+        "test": "^1.31.2",
+        "lints": "^6.1.0"
+      }
+    },
+    "archive_url": "https://pub.dev/api/archives/excel_community-2.6.2.tar.gz",
+    "archive_sha256": "dd702f4880fc0983955397efcd4a8d2c4f67e471a017099f8273e7236f1f7abd",
+    "published": "2026-10-25T20:40:27.864565Z"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "description": "A community-maintained fork of the excel library for reading, creating, editing and updating excel sheets. Compatible with both client and server side.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=4.0.2 <=5.0.0",
+          "equatable": ">=2.0.0 <3.0.0",
+          "collection": ">=1.0.0 <2.0.0"
+        },
+        "dev_dependencies": {
+          "test": ">=1.16.0 <2.0.0",
+          "lints": ">=5.1.1 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.0.tar.gz",
+      "archive_sha256": "739cb5254c952bb6b1e95b3f6b3ef2a32af7c353649d13becdd1f788d48cc9d5",
+      "published": "2026-03-14T19:34:33.182220Z"
+    },
+    {
+      "version": "1.0.1",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community-maintained fork of the excel library for reading, creating, editing and updating excel sheets. Supports XLSX format with client and server-side compatibility, including chart support.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=4.0.2 <=5.0.0",
+          "equatable": ">=2.0.0 <3.0.0",
+          "collection": ">=1.0.0 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": ">=1.16.0 <2.0.0",
+          "lints": ">=5.1.1 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.1.tar.gz",
+      "archive_sha256": "397f0d01b1c41a0afeb06845b2d1920061afde0ba74b05d18e5580526539fbe4",
+      "published": "2026-03-14T21:07:06.784168Z"
+    },
+    {
+      "version": "1.0.2",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community-maintained fork of the excel library for reading, creating, editing and updating excel sheets. Supports XLSX format with client and server-side compatibility, including chart support.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=5.0.0 <7.0.0",
+          "archive": ">=4.0.2 <=5.0.0",
+          "equatable": ">=2.0.0 <3.0.0",
+          "collection": ">=1.0.0 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": ">=1.16.0 <2.0.0",
+          "lints": ">=5.1.1 <7.0.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.2.tar.gz",
+      "archive_sha256": "93f969cfc0e32879c9fb435fc687ee726740f2175e2f7eb3e011845f3b2e4764",
+      "published": "2026-03-14T21:35:38.057429Z"
+    },
+    {
+      "version": "1.0.3",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.3",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community-maintained fork of the excel library for reading, creating, editing and updating excel sheets. Supports XLSX format with client and server-side compatibility, including chart support.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.3.tar.gz",
+      "archive_sha256": "cb191bccbfc5a484a89c1bfcf7a2c4a469e2707c13e1764b2c79b001739b7b33",
+      "published": "2026-03-14T22:35:32.506821Z"
+    },
+    {
+      "version": "1.0.4",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.4",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community-maintained fork of the excel library for reading, creating, editing and updating excel sheets. Supports XLSX format with client and server-side compatibility, including chart support.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.4.tar.gz",
+      "archive_sha256": "d32ed6e421d5e0f547e4feb3873599787434fb926e4919763fdda4f52408bbfd",
+      "published": "2026-03-16T16:11:35.877586Z"
+    },
+    {
+      "version": "1.0.5",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.5",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.5.tar.gz",
+      "archive_sha256": "20a7255b902772382b80f27e9c24a88c86e899ac331d2817482a4f57e006d681",
+      "published": "2026-03-16T17:37:19.931422Z"
+    },
+    {
+      "version": "1.0.6",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "version": "1.0.6",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.6.tar.gz",
+      "archive_sha256": "ae6a50065e7dc463a7cb795ac3cb62f3c4891bef262c680df3a68ff3e5f84754",
+      "published": "2026-03-17T17:48:52.951520Z"
+    },
+    {
+      "version": "1.0.7",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.0.7",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.7.tar.gz",
+      "archive_sha256": "163abe37c3da8b2c85f5159af14f93d28f871405fcc72a2f0ac199e7b751f05d",
+      "published": "2026-04-07T22:48:16.140669Z"
+    },
+    {
+      "version": "1.0.8",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.0.8",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.8.tar.gz",
+      "archive_sha256": "43c92394a4a17b6d7dfc4052c70dc7ed3de3f7d0e1d0d6e559439b5bc9d979aa",
+      "published": "2026-04-08T00:43:49.298087Z"
+    },
+    {
+      "version": "1.0.9",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.0.9",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.9.tar.gz",
+      "archive_sha256": "b22e1819c05d5c55b8ee2138ca3b51cf0f599e160ef1fde64e07de1f4444fc89",
+      "published": "2026-04-18T20:04:13.324631Z"
+    },
+    {
+      "version": "1.0.10",
+      "pubspec": {
+        "name": "excel_community",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.0.10",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^6.6.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.0.10.tar.gz",
+      "archive_sha256": "f80fb8bb07432cb184f96fdaac69bb7e55bada1ddbf374f41f59e4542bd5b9b0",
+      "published": "2026-05-01T21:03:53.301840Z"
+    },
+    {
+      "version": "1.1.0",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.svg",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.1.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.1.0.tar.gz",
+      "archive_sha256": "50bb1be0c56a50109964a844b01a949485a2b429c3bb40a43776f5d46206b0af",
+      "published": "2026-05-06T15:59:00.340181Z"
+    },
+    {
+      "version": "1.1.1",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.1.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.1.1.tar.gz",
+      "archive_sha256": "e63d8201430c862ca83fb549fa2b92705b1d2aaf6c1ab14e45aa90cb75f47d1d",
+      "published": "2026-05-06T16:16:11.403585Z"
+    },
+    {
+      "version": "1.1.2",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.1.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.1.2.tar.gz",
+      "archive_sha256": "2d69b77e01c295b699af38dedc6f1e38b4a8c6e0bd8b5f246ada4f19f6f04864",
+      "published": "2026-05-06T16:29:21.633132Z"
+    },
+    {
+      "version": "1.1.3",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.1.3",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.1.3.tar.gz",
+      "archive_sha256": "9e2f4bdfd7098fc9dd9030ddc8ca7887b3fc75c331ba6be335476750a73b1780",
+      "published": "2026-05-06T16:43:02.373852Z"
+    },
+    {
+      "version": "1.1.4",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.1.4",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.1.4.tar.gz",
+      "archive_sha256": "cb7966dc76fe63bf3f719af272153f49faf70fa120dfd4ebb93a1931a2bd1898",
+      "published": "2026-05-11T22:39:49.479126Z"
+    },
+    {
+      "version": "1.2.0",
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "1.2.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-1.2.0.tar.gz",
+      "archive_sha256": "ee26735d05d1c1e5473a9bb5e7b126f691a6529f550796316eae6171882b62ba",
+      "published": "2026-06-04T15:14:58.078169Z"
+    },
+    {
+      "version": "2.0.0+1",
+      "retracted": true,
+      "pubspec": {
+        "name": "excel_community",
+        "path": "assets/logo.png",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.0.0+1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": null,
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.0.0%2B1.tar.gz",
+      "archive_sha256": "3f9fbe1d7f49f7c1e01901755142c9b2dfce7ba56356b9593cf2338591c5f1b9",
+      "published": "2026-06-11T04:11:14.797385Z"
+    },
+    {
+      "version": "2.0.0+2",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.0.0+2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "Excel Community logo"
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.0.0%2B2.tar.gz",
+      "archive_sha256": "735196c6218e01134a383a9949556e566e7c1dfef82c4024e655340ab0e4499b",
+      "published": "2026-06-11T12:15:44.534936Z"
+    },
+    {
+      "version": "2.0.1",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.0.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "Excel Community logo"
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.0.1.tar.gz",
+      "archive_sha256": "1e468005d45a7cc4891ffc9a3c7aae8fecea2f42db24d921642ecc612b93a33d",
+      "published": "2026-06-11T12:28:36.934826Z"
+    },
+    {
+      "version": "2.0.2",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.0.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "Excel Community logo"
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.30.0",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.0.2.tar.gz",
+      "archive_sha256": "c8e57943fd1a1a54e662a56f4151823112c938dfedab86061e25b2fd74205885",
+      "published": "2026-06-16T14:57:35.333957Z"
+    },
+    {
+      "version": "2.1.0",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png"
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.0.tar.gz",
+      "archive_sha256": "1a79dae47c69374a2f5815bd9b94cb2af0783b7da4a7dfc804070035fc5a4456",
+      "published": "2026-06-28T22:16:49.289788Z"
+    },
+    {
+      "version": "2.1.1",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas."
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.1.tar.gz",
+      "archive_sha256": "f37b8e86795e5061d05de687883f41f30f59fb9c68b7af4d3b04c341e0976ada",
+      "published": "2026-06-29T19:59:57.066818Z"
+    },
+    {
+      "version": "2.1.2",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas."
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.2.tar.gz",
+      "archive_sha256": "093fac225dde02bc076f334ebf1ebffad912582199ceec87c7ba3f6c36dca85e",
+      "published": "2026-07-02T22:27:41.159351Z"
+    },
+    {
+      "version": "2.1.3",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas."
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.3",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.3.tar.gz",
+      "archive_sha256": "353e8022957193d6de92c84d334c57c8720a6433a1f50025236604507aebe551",
+      "published": "2026-07-02T22:34:20.200815Z"
+    },
+    {
+      "version": "2.1.4",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas."
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.4",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.4.tar.gz",
+      "archive_sha256": "5378768cc44f23a3622bb9ff8522649145385c14e50a9beac2f8759601757bfb",
+      "published": "2026-07-03T03:16:59.019416Z"
+    },
+    {
+      "version": "2.1.5",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas."
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.5",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.5.tar.gz",
+      "archive_sha256": "933dc2f213dae97baa45f8071c858d5319e0ad46229fb9baf63d1d4762713550",
+      "published": "2026-07-07T02:24:56.567952Z"
+    },
+    {
+      "version": "2.1.6",
+      "pubspec": {
+        "logo": {
+          "path": "assets/logo.png",
+          "description": "The excel_community logo"
+        },
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "office",
+          "storage",
+          "sheets",
+          "spreadsheet"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.6",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.6.tar.gz",
+      "archive_sha256": "3ccdc38e530c49c7d6d21f31311c855e62f161021cf26e88512e0f7ca9bbb333",
+      "published": "2026-07-07T02:37:46.596505Z"
+    },
+    {
+      "version": "2.1.7",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.7",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.7.tar.gz",
+      "archive_sha256": "6dfb58e0f4c6dede88baaa812ddcbb91c33aec83f975f8603f27e6ffef98eb17",
+      "published": "2026-07-09T18:52:16.172349Z"
+    },
+    {
+      "version": "2.1.8",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.8",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.8.tar.gz",
+      "archive_sha256": "12b5522b3f3175c2b974957bec5f35f57926daa868344fa5d10f8865745aeeb0",
+      "published": "2026-07-12T16:21:18.088387Z"
+    },
+    {
+      "version": "2.1.9",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.1.9",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.1.9.tar.gz",
+      "archive_sha256": "82c2c6dc66eab422130c7162240828373932efade35cb748cf39d242f1f385ba",
+      "published": "2026-07-19T16:12:02.718326Z"
+    },
+    {
+      "version": "2.2.0",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.2.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.2.0.tar.gz",
+      "archive_sha256": "5754066b98b62b3ba873fa5998e3e0e422f933f97e4916fb64737eda90eb2c9b",
+      "published": "2026-07-20T13:01:07.748723Z"
+    },
+    {
+      "version": "2.2.1",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.2.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.2.1.tar.gz",
+      "archive_sha256": "fd55a0c93faee3f7a6dd849b346cec1e410c157b0e48d12070d91c6830dbfc58",
+      "published": "2026-08-09T15:05:31.269710Z"
+    },
+    {
+      "version": "2.3.0",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.3.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.3.0.tar.gz",
+      "archive_sha256": "ed6f6a091afc31d0f99c83f1b6d03574513481400c487101c4ac90be44e1c8a2",
+      "published": "2026-08-22T14:42:40.825430Z"
+    },
+    {
+      "version": "2.4.0",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.4.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.4.0.tar.gz",
+      "archive_sha256": "44bab7128e73e04ce8f7440f1efe7a8140bc61c7406a8e76b43bdcef50d68651",
+      "published": "2026-09-09T13:13:57.114368Z"
+    },
+    {
+      "version": "2.4.1",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.4.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.4.1.tar.gz",
+      "archive_sha256": "77f2febf5a3841cc18892778498257fa4729e2f0885284de1ed50e212f964f7f",
+      "published": "2026-09-25T12:10:25.681648Z"
+    },
+    {
+      "version": "2.4.2",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.4.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.4.2.tar.gz",
+      "archive_sha256": "49c0b8acfc0d26f558d37a86335bc0b28d6ce7db8a50f85a91399d16a0791ce2",
+      "published": "2026-10-01T16:16:20.300609Z"
+    },
+    {
+      "version": "2.5.0",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.5.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": "^7.0.1",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": "^2.0.8",
+          "collection": "^1.19.1"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.5.0.tar.gz",
+      "archive_sha256": "8f3148c25633a255e0b42c5339e0a87a6839803a2eaad52bf42b5b85fc8d9c09",
+      "published": "2026-10-03T17:25:38.874034Z"
+    },
+    {
+      "version": "2.5.1",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.5.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=7.0.0 <8.0.0",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": ">=2.0.7 <4.0.0",
+          "collection": ">=1.19.1 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.5.1.tar.gz",
+      "archive_sha256": "75355ee3d3253b09a2426c96330ba4ba42a7ecc75736c08766ad636f7af2f5a7",
+      "published": "2026-10-04T16:15:21.310410Z"
+    },
+    {
+      "version": "2.5.2",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.5.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=7.0.0 <8.0.0",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": ">=2.0.7 <4.0.0",
+          "collection": ">=1.19.1 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.5.2.tar.gz",
+      "archive_sha256": "e1b106970edbf0be7d4b4e0c3cd3ab60a0f264f1d296304a0a5cbc2d4e357e67",
+      "published": "2026-10-06T20:50:50.481955Z"
+    },
+    {
+      "version": "2.6.0",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.6.0",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=7.0.0 <8.0.0",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": ">=2.0.7 <4.0.0",
+          "collection": ">=1.19.1 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.6.0.tar.gz",
+      "archive_sha256": "cb83aa4653f4a4e723f52b0ff77d623c1ca5f5bfcc2dc802b0400ddfc08e8ecd",
+      "published": "2026-10-07T15:30:33.307191Z"
+    },
+    {
+      "version": "2.6.1",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.6.1",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=7.0.0 <8.0.0",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": ">=2.0.7 <4.0.0",
+          "collection": ">=1.19.1 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.6.1.tar.gz",
+      "archive_sha256": "008999e382cef9fc896693dce602feb0f746bf8b196ab42a9c564c55298836ff",
+      "published": "2026-10-25T20:33:16.422951Z"
+    },
+    {
+      "version": "2.6.2",
+      "pubspec": {
+        "name": "excel_community",
+        "assets": [
+          "assets/logo.png"
+        ],
+        "topics": [
+          "excel",
+          "xlsx",
+          "xls",
+          "spreadsheet",
+          "workbook"
+        ],
+        "funding": [
+          "https://paypal.me/gonojuarez"
+        ],
+        "version": "2.6.2",
+        "homepage": "https://github.com/decksplayer/excel_community",
+        "repository": "https://github.com/decksplayer/excel_community",
+        "description": "A community fork of the excel library to read, create, and edit XLSX files. Cross-platform, high-performance, and supports charts, borders, and formulas.",
+        "environment": {
+          "sdk": ">=3.6.0 <4.0.0"
+        },
+        "screenshots": [
+          {
+            "path": "assets/logo.png",
+            "description": "The excel_community logo."
+          }
+        ],
+        "dependencies": {
+          "web": "^1.1.1",
+          "xml": ">=7.0.0 <8.0.0",
+          "archive": ">=4.0.9 <=5.0.0",
+          "equatable": ">=2.0.7 <4.0.0",
+          "collection": ">=1.19.1 <2.0.0"
+        },
+        "issue_tracker": "https://github.com/decksplayer/excel_community/issues",
+        "dev_dependencies": {
+          "test": "^1.31.2",
+          "lints": "^6.1.0"
+        }
+      },
+      "archive_url": "https://pub.dev/api/archives/excel_community-2.6.2.tar.gz",
+      "archive_sha256": "dd702f4880fc0983955397efcd4a8d2c4f67e471a017099f8273e7236f1f7abd",
+      "published": "2026-10-25T20:40:27.864565Z"
+    }
+  ]
+}

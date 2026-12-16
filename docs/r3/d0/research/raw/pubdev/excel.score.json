@@ -1,0 +1,31 @@
+{
+  "likeCount": 1246,
+  "grantedPoints": 115,
+  "maxPoints": 160,
+  "tags": [
+    "publisher:justkawal.dev",
+    "has:topic",
+    "sdk:dart",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "runtime:native-aot",
+    "runtime:native-jit",
+    "runtime:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:mit",
+    "license:fsf-libre",
+    "license:osi-approved",
+    "topic:excel",
+    "topic:office",
+    "topic:storage",
+    "topic:sheets",
+    "topic:spreadsheet"
+  ]
+}

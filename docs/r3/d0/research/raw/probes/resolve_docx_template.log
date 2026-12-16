@@ -1,0 +1,16 @@
+Resolving dependencies...
+dart : Because docx_template >=0.4.0 depends on xml ^6.4.2 and resolve_docx_template depends on xml ^7.2.0, docx_templa
+te >=0.4.0 is forbidden.
+At line:1 char:1020
++ ... ' }) { Push-Location $d.FullName; $log = dart pub get -n 2>&1 | Out-S ...
++                                              ~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Because docx_te...0 is forbidden.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+So, because resolve_docx_template depends on docx_template ^0.4.0, version solving failed.
+
+
+You can try the following suggestion to make the pubspec resolve:
+* Try updating the following constraints: dart pub add archive:^3.6.1 docx_template:^0.4.0 xml:^6.6.1
+
+[exit=1]

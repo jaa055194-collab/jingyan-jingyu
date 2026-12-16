@@ -1,0 +1,16 @@
+Resolving dependencies...
+dart : Because excel >=2.0.1 depends on xml >=5.0.0 <7.0.0 and resolve_excel depends on xml ^7.2.0, excel >=2.0.1 is fo
+rbidden.
+At line:1 char:1020
++ ... ' }) { Push-Location $d.FullName; $log = dart pub get -n 2>&1 | Out-S ...
++                                              ~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Because excel >...1 is forbidden.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+So, because resolve_excel depends on excel ^4.0.6, version solving failed.
+
+
+You can try the following suggestion to make the pubspec resolve:
+* Try updating the following constraints: dart pub add archive:^3.6.1 excel:^4.0.6 xml:^6.6.1
+
+[exit=1]

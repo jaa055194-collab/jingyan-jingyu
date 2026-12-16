@@ -1,0 +1,2796 @@
+{
+  "schema": "jingyu-documents.reference/operation-cases@1",
+  "source": {
+    "file": "docs/plugins/samples/work-modes/src/engine.js",
+    "functions": [
+      "generateOfficeDocument",
+      "readWorkbook",
+      "updateWorkbookCell",
+      "patchDocxTemplate"
+    ],
+    "repoCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "dependencies": {
+      "docx": "9.16.2",
+      "pptxgenjs": "4.0.1",
+      "jszip": "3.10.1",
+      "xlsx": "0.20.3"
+    }
+  },
+  "scopeNote": "D0 package responsibilities are validate / estimate / write stream / preview. generateOfficeDocument and readWorkbook are the reference inputs for the D0 writer and D1 reader; updateWorkbookCell and patchDocxTemplate are recorded here as reference examples for D1/D2 input, not as D0 APIs.",
+  "semantics": {
+    "generateOfficeDocument": "async: calls validateDocumentIr(ir) first, so invalid IR rejects the returned Promise (validation error is not thrown synchronously from this async function). Valid IR dispatches by kind to createDocx / workbookBytes(workbookFromIr) / createPptx. Returns Promise<Uint8Array>. Per-format bytes: see sample-manifest.json.",
+    "updateWorkbookCell": "Order: text(sheetName, 工作表名称, allowEmpty:false) -> address regex ^[A-Z]{1,3}[1-9][0-9]*$ -> decode_cell range (r < 5000, c < 256) -> validateXlsx({sheets:[{name, rows:[[value]]}]}) -> bytes Uint8Array/non-empty/<=16MiB -> assertSafeZipPackage -> XLSX.read -> SheetNames.includes(sheetName) -> set cell (string => {t:\"s\",v}; number => {t:\"n\",v}; else => {t:\"n\", f: value.formula}) -> expand !ref min/max with the address -> workbookBytes. Returns Promise<Uint8Array>. It does NOT re-validate other sheets/rows/cell counts of the input workbook and does NOT check that the updated result passes IR validation.",
+    "updateWorkbookCellValue": "Value may be string (any length? validateXlsx allows <=50000 code units, but SheetJS writer enforces 32767 at write time and throws a raw Error), finite number, or {formula: non-empty <=50000 string}. null/undefined pass validateXlsx (empty cell) then crash with raw TypeError when updateWorkbookCell reads value.formula (see js-value-cases.json). \"\" writes an explicit empty-string cell, not a clear.",
+    "patchDocxTemplate": "Order: bytes Uint8Array/non-empty/<=16MiB -> assertSafeZipPackage -> values must be non-null non-array object (null/array/string => TypeError 模板补丁必须是对象) -> for each Object.entries(values) in insertion order: key regex ^[A-Za-z][A-Za-z0-9_-]{0,63}$ -> text(value, `模板补丁${key}`, allowEmpty:true) -> patches[key] = {type: PARAGRAPH, children:[TextRun(value)]} -> patchDocument({outputType:\"uint8array\", data: bytes, patches, keepOriginalStyles:true}). Returns Promise<Uint8Array>. No DOCX-part validation: any safe ZIP is accepted. Empty values {} is valid. Missing values leave placeholders; extra values are ignored. Placeholder syntax is the docx library default {{key}} (literal key); keys with spaces or unknown placeholders are not touched. Replacement text is XML-escaped; surrounding paragraph text/style is kept; title paragraph is also patched.",
+    "readWorkbook": "Order: bytes Uint8Array/non-empty/<=16MiB -> assertSafeZipPackage -> XLSX.read(bytes, {cellFormula:true, cellText:false, cellDates:false}) -> 1..16 sheets -> per sheet: range from !ref (or A1) -> reject e.r>=5000 || e.c>=256 -> rows from range.s.r..e.r, cols from range.s.c..e.c; cellModel: falsy => \"\"; cell.f !== undefined => {formula: cell.f} (cached v dropped); v string/number => v; v undefined/null => \"\"; else RangeError 工作表包含不受支持的单元格类型 -> final validateDocumentIr(result) (sheet name length/reserved/duplicate, cell text/formula limits, control chars can reject here). Returns {schemaVersion:1, kind:\"xlsx\", sheets:[{name, rows}]}.",
+    "bytesRecipes": "Byte inputs are declarative specs interpreted by tools/verify_fixtures.mjs (builders: sample, zipPatchSample, zipExtendSample, sheetjs-workbook, empty, nonUint8, garbage, zeros, zip). They cannot be expressed as plain IR; Dart tests synthesize the same packages with their ZIP library and the same cell/sheet inputs."
+  },
+  "sentinels": {
+    "$repeat": {
+      "shape": {
+        "$repeat": {
+          "text": "string",
+          "count": "int >= 0",
+          "prefix": "optional",
+          "suffix": "optional"
+        }
+      },
+      "expandsTo": "prefix + text.repeat(count) + suffix"
+    },
+    "$repeatList": {
+      "shape": {
+        "$repeatList": {
+          "item": "any",
+          "count": "int >= 0"
+        }
+      },
+      "expandsTo": "array of count deep clones"
+    }
+  },
+  "cases": [
+    {
+      "id": "generate-docx-invalid-title",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "DOCX标题必须是非空字符串"
+      }
+    },
+    {
+      "id": "generate-xlsx-invalid-sheets",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX必须包含1至16个工作表"
+      }
+    },
+    {
+      "id": "generate-pptx-invalid-slides",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "pptx",
+        "slides": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "PPTX至少一张幻灯片"
+      }
+    },
+    {
+      "id": "generate-null-ir",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": null,
+      "error": {
+        "name": "TypeError",
+        "message": "文档IR必须是对象"
+      }
+    },
+    {
+      "id": "generate-schema-version-2",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 2,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": []
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "文档IR版本不受支持"
+      }
+    },
+    {
+      "id": "generate-docx-paragraph-50000",
+      "api": "generateOfficeDocument",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "docx",
+        "title": "T",
+        "paragraphs": [
+          {
+            "text": {
+              "$repeat": {
+                "text": "x",
+                "count": 50000
+              }
+            }
+          }
+        ]
+      },
+      "assertUint8Array": true
+    },
+    {
+      "id": "generate-xlsx-cell-32767",
+      "api": "generateOfficeDocument",
+      "expect": "accept",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 32767
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "assertUint8Array": true,
+      "notes": "Excel per-cell limit 32767: IR validation accepts it and the JS SheetJS writer succeeds."
+    },
+    {
+      "id": "generate-xlsx-cell-32768",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 32768
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "Error",
+        "message": "Text length must not exceed 32767 characters"
+      },
+      "libraryDependent": true,
+      "notes": "IR validation accepts 32768..50000 code units, but SheetJS CE 0.20.3 writes cells via XLSX.write and throws a raw Error before producing bytes. This is a library limit, not an engine.js validation message. Dart D0 writer must reject >32767 cell text with a controlled DocumentWriteException (Lead decision)."
+    },
+    {
+      "id": "generate-xlsx-cell-50000",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 50000
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "Error",
+        "message": "Text length must not exceed 32767 characters"
+      },
+      "libraryDependent": true
+    },
+    {
+      "id": "generate-order-validation-before-writing",
+      "api": "generateOfficeDocument",
+      "expect": "reject",
+      "input": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "$repeat": {
+                    "text": "x",
+                    "count": 50001
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格文本内容过长"
+      },
+      "notes": "Validation rejects >50000 first; generation never reaches the SheetJS 32767 limit for 50001."
+    },
+    {
+      "id": "read-bytes-non-uint8",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "nonUint8",
+          "value": "abc"
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      }
+    },
+    {
+      "id": "read-bytes-empty",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "empty"
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      }
+    },
+    {
+      "id": "read-bytes-oversize-16MiB-plus-1",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zeros",
+          "length": 16777217
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      },
+      "notes": "bytes.length > 16*1024*1024 is rejected before any ZIP parsing; exactly 16 MiB passes this check."
+    },
+    {
+      "id": "read-full",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-minimal",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/minimal.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Generated from rows: [] → !ref A1 → reader yields one row with one empty string."
+    },
+    {
+      "id": "read-one-cell",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/one-cell.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-edge-cells",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/edge-cells.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "=1+1",
+                "001",
+                0,
+                1e+308,
+                0.1,
+                -3.5,
+                "  "
+              ],
+              [
+                {
+                  "formula": "SUM(A1:B1)"
+                },
+                {
+                  "formula": "=SUM(A1:B1)"
+                },
+                {
+                  "formula": "IF(A1<5,\"a&b\",\"c\")"
+                },
+                "",
+                "",
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "Formulas read back as {formula} only; skipped null/\"\" cells become \"\"; missing cells up to !ref become \"\"; trailing empty row 3 is part of A1:G3 and reads back as 7 empty strings."
+    },
+    {
+      "id": "read-edge-ref",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/edge-ref.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "",
+                "a"
+              ],
+              [
+                "",
+                ""
+              ],
+              [
+                "b",
+                ""
+              ],
+              [
+                "",
+                "c"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-two-sheets",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/two-sheets.xlsx"
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "A&B <'x'>",
+            "rows": [
+              [
+                "s1"
+              ]
+            ]
+          },
+          {
+            "name": "S 2",
+            "rows": [
+              [
+                "s2"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-sheetjs-cached-formula",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "n",
+                  "v": 2,
+                  "f": "1+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                {
+                  "formula": "1+1"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "A file carrying <f>1+1</f><v>2</v> reads back as {formula:\"1+1\"}: cached result v is dropped, never exposed or re-used."
+    },
+    {
+      "id": "read-sheetjs-error-cell",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "e",
+                  "v": 42,
+                  "w": "#N/A"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                42
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "HAZARD: SheetJS represents an error cell as t=\"e\" with numeric error code v; cellModel sees a finite number and readWorkbook returns 42 as a number. Dart reader must decide explicitly how to handle t=\"e\" (the reference behavior is recorded, not endorsed)."
+    },
+    {
+      "id": "read-sheetjs-boolean-cell",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "b",
+                  "v": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表包含不受支持的单元格类型"
+      }
+    },
+    {
+      "id": "read-sheetjs-shifted-range",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "B2:C3",
+              "cells": [
+                {
+                  "r": "B2",
+                  "t": "s",
+                  "v": "x"
+                },
+                {
+                  "r": "C3",
+                  "t": "n",
+                  "v": 5
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x",
+                ""
+              ],
+              [
+                "",
+                5
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "The reader iterates the !ref range from its start (range.s.r/range.s.c) to end; output rows begin at B2, there is no A1 padding to row 1/col A."
+    },
+    {
+      "id": "read-sheetjs-sparse-range",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1:C3",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "x"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutput": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "S",
+            "rows": [
+              [
+                "x",
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-sheetjs-17-sheets",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S0",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s0"
+                }
+              ]
+            },
+            {
+              "name": "S1",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s1"
+                }
+              ]
+            },
+            {
+              "name": "S2",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s2"
+                }
+              ]
+            },
+            {
+              "name": "S3",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s3"
+                }
+              ]
+            },
+            {
+              "name": "S4",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s4"
+                }
+              ]
+            },
+            {
+              "name": "S5",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s5"
+                }
+              ]
+            },
+            {
+              "name": "S6",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s6"
+                }
+              ]
+            },
+            {
+              "name": "S7",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s7"
+                }
+              ]
+            },
+            {
+              "name": "S8",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s8"
+                }
+              ]
+            },
+            {
+              "name": "S9",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s9"
+                }
+              ]
+            },
+            {
+              "name": "S10",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s10"
+                }
+              ]
+            },
+            {
+              "name": "S11",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s11"
+                }
+              ]
+            },
+            {
+              "name": "S12",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s12"
+                }
+              ]
+            },
+            {
+              "name": "S13",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s13"
+                }
+              ]
+            },
+            {
+              "name": "S14",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s14"
+                }
+              ]
+            },
+            {
+              "name": "S15",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s15"
+                }
+              ]
+            },
+            {
+              "name": "S16",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "s16"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表数量超出限制"
+      }
+    },
+    {
+      "id": "read-sheetjs-iv1-range",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1:IV1",
+              "cells": []
+            }
+          ]
+        }
+      },
+      "expectedShape": {
+        "rows": 1,
+        "cols": 256
+      },
+      "notes": "e.c = 255 (column IV) is allowed; MAX_COLUMNS = 256."
+    },
+    {
+      "id": "read-sheetjs-a5000-range",
+      "api": "readWorkbook",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1:A5000",
+              "cells": []
+            }
+          ]
+        }
+      },
+      "expectedShape": {
+        "rows": 5000,
+        "cols": 1
+      },
+      "notes": "e.r = 4999 is allowed; MAX_ROWS = 5000."
+    },
+    {
+      "id": "read-sheetjs-iw1-range",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1:IW1",
+              "cells": []
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表尺寸超出限制"
+      },
+      "notes": "e.c = 256 (column IW) => rejected; checks are e.r >= 5000 || e.c >= 256."
+    },
+    {
+      "id": "read-sheetjs-a5001-range",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "S",
+              "ref": "A1:A5001",
+              "cells": []
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表尺寸超出限制"
+      }
+    },
+    {
+      "id": "read-zero-sheets",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zipPatchSample",
+          "sample": "samples/xlsx/one-cell.xlsx",
+          "ops": [
+            {
+              "entry": "xl/workbook.xml",
+              "regex": "<sheets>.*?</sheets>",
+              "flags": "s",
+              "replace": "<sheets/>"
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表数量超出限制"
+      },
+      "notes": "A package whose workbook.xml has an empty <sheets/> list is rejected by readWorkbook after XLSX.read; generateOfficeDocument/validateDocumentIr would reject sheets: [] earlier."
+    },
+    {
+      "id": "read-crafted-long-sheet-name",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zipPatchSample",
+          "sample": "samples/xlsx/one-cell.xlsx",
+          "ops": [
+            {
+              "entry": "xl/workbook.xml",
+              "find": "name=\"S\"",
+              "replace": "name=\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN\""
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      },
+      "notes": "SheetJS reads a 32-char sheet name without complaint; the final validateDocumentIr(result) rejects it. 31 chars is the max."
+    },
+    {
+      "id": "read-crafted-duplicate-sheet-names",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zipPatchSample",
+          "sample": "samples/xlsx/one-cell.xlsx",
+          "ops": [
+            {
+              "entry": "xl/workbook.xml",
+              "find": "</sheets>",
+              "replace": "<sheet name=\"S\" sheetId=\"2\" r:id=\"rId1\"/></sheets>"
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      },
+      "notes": "Duplicate names in the package are rejected by the final validateDocumentIr(result); duplicate detection is exact/case-sensitive (so \"S\" + \"s\" would pass validation, though Excel itself is case-insensitive)."
+    },
+    {
+      "id": "read-crafted-long-cell-string",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zipPatchSample",
+          "sample": "samples/xlsx/one-cell.xlsx",
+          "ops": [
+            {
+              "entry": "xl/worksheets/sheet1.xml",
+              "regex": "<v>x</v>",
+              "replace": {
+                "prefix": "<v>",
+                "repeat": {
+                  "text": "x",
+                  "count": 50001
+                },
+                "suffix": "</v>"
+              }
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "单元格文本内容过长"
+      },
+      "notes": "Final validateDocumentIr rejects >50000 code units; read path itself allows 32768..50000 strings (capped only by 16MiB package limits), unlike the JS writer."
+    },
+    {
+      "id": "read-crafted-control-cell-string",
+      "api": "readWorkbook",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "zipPatchSample",
+          "sample": "samples/xlsx/one-cell.xlsx",
+          "ops": [
+            {
+              "entry": "xl/worksheets/sheet1.xml",
+              "regex": "<v>x</v>",
+              "replace": "<v>a\u0001b</v>"
+            }
+          ]
+        }
+      },
+      "error": {
+        "name": "TypeError",
+        "message": "单元格文本包含不支持的XML控制字符"
+      },
+      "notes": "Raw U+0001 in a <v> node is parsed by SheetJS 0.20.3 (lenient parser) and then rejected by the final validateDocumentIr. Strict XML parsers would reject the file earlier; this is a synthetic/lenient-reader path."
+    },
+    {
+      "id": "update-b2-text",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": "小丽"
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "小丽",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B2\" t=\"str\"><v>小丽</v></c>"
+        }
+      ]
+    },
+    {
+      "id": "update-b2-empty-string",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": ""
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                "",
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B2\" t=\"str\"><v></v></c>"
+        }
+      ],
+      "notes": "JS updateWorkbookCell(\"\") writes an explicit EMPTY STRING cell (<c t=\"str\"><v></v></c>), not a cleared cell and not a skipped cell; readWorkbook returns \"\". null/undefined are accepted by validation but then crash (see js-value-cases.json)."
+    },
+    {
+      "id": "update-b2-number-zero",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": 0
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                0,
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"B2\"><v>0</v></c>"
+        }
+      ]
+    },
+    {
+      "id": "update-b2-formula",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "formula": "SUM(A1:A2)"
+        }
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                {
+                  "formula": "SUM(A1:A2)"
+                },
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>SUM(A1:A2)</f>"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<f>SUM(A1:A2)</f><v>"
+        }
+      ],
+      "notes": "No cached result is written. SheetJS 0.20.3 adds a t=\"e\" attribute to formula cells; the fixture does not pin that quirk (Dart should emit a standard formula cell). The write keeps all other cells and adds the !ref update."
+    },
+    {
+      "id": "update-b2-formula-leading-eq",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "formula": "=SUM(A1:A2)"
+        }
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度"
+              ],
+              [
+                "插件包",
+                {
+                  "formula": "=SUM(A1:A2)"
+                },
+                0.8
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      "notes": "A leading \"=\" is stored and returned verbatim; the engine never strips or adds it."
+    },
+    {
+      "id": "update-e5-expand-range",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "E5",
+        "value": "z"
+      },
+      "expect": "accept",
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "汇报",
+            "rows": [
+              [
+                "事项",
+                "负责人",
+                "进度",
+                "",
+                ""
+              ],
+              [
+                "插件包",
+                "小明",
+                0.8,
+                "",
+                ""
+              ],
+              [
+                "特殊字符 <&>",
+                "小红",
+                1,
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                "",
+                "",
+                ""
+              ],
+              [
+                "",
+                "",
+                "",
+                "",
+                "z"
+              ]
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:E5\"/>"
+        }
+      ],
+      "notes": "Writing to a cell outside the old !ref grows the range (min/max of start/end and the new address); intermediate cells/rows read back as \"\"."
+    },
+    {
+      "id": "update-iv1-expand-range",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "IV1",
+        "value": "z"
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:IV3\"/>"
+        },
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<c r=\"IV1\" t=\"str\"><v>z</v></c>"
+        }
+      ],
+      "notes": "IV is column 255 (allowed; IW would be 256 and rejected). Existing rows 1..3 stay, so the expanded !ref is A1:IV3 (end row 2, end column 255). Readback would be 3 rows x 256 columns, so only XML checks are asserted."
+    },
+    {
+      "id": "update-a5000-expand-range",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "A5000",
+        "value": "z"
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "partContains",
+          "part": "xl/worksheets/sheet1.xml",
+          "value": "<dimension ref=\"A1:C5000\"/>"
+        }
+      ],
+      "notes": "Row 5000 (index 4999) is allowed; A5001 (index 5000) is rejected. Readback would be 5000 x 3 cells, so only XML is asserted."
+    },
+    {
+      "id": "update-missing-sheet",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "不存在",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "工作表不存在"
+      }
+    },
+    {
+      "id": "update-sheet-name-case-sensitive",
+      "api": "updateWorkbookCell",
+      "expect": "reject",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "Report",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "a"
+                }
+              ]
+            }
+          ]
+        },
+        "sheetName": "report",
+        "address": "A1",
+        "value": "b"
+      },
+      "error": {
+        "name": "RangeError",
+        "message": "工作表不存在"
+      },
+      "notes": "Sheet lookup uses Array.includes on SheetNames: exact/case-sensitive; Excel itself is case-insensitive. Dart must decide its lookup rule."
+    },
+    {
+      "id": "update-sheet-name-exact-ascii",
+      "api": "updateWorkbookCell",
+      "expect": "accept",
+      "input": {
+        "bytes": {
+          "builder": "sheetjs-workbook",
+          "sheets": [
+            {
+              "name": "Report",
+              "ref": "A1",
+              "cells": [
+                {
+                  "r": "A1",
+                  "t": "s",
+                  "v": "a"
+                }
+              ]
+            }
+          ]
+        },
+        "sheetName": "Report",
+        "address": "A1",
+        "value": "b"
+      },
+      "expectedReadBack": {
+        "schemaVersion": 1,
+        "kind": "xlsx",
+        "sheets": [
+          {
+            "name": "Report",
+            "rows": [
+              [
+                "b"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "update-address-invalid-b2",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "b2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-A0",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "A0",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-A01",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "A01",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-A1:B2",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "A1:B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-AAAA1",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "AAAA1",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-empty",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-null",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": null,
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-invalid-123",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": 123,
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-address-out-of-range-IW1",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "IW1",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址超出限制"
+      }
+    },
+    {
+      "id": "update-address-out-of-range-XFD1",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "XFD1",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址超出限制"
+      }
+    },
+    {
+      "id": "update-address-out-of-range-ZZZ1",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "ZZZ1",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址超出限制"
+      }
+    },
+    {
+      "id": "update-address-out-of-range-A5001",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "A5001",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址超出限制"
+      }
+    },
+    {
+      "id": "update-sheetname-empty",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-sheetname-spaces",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "   ",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-sheetname-number",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": 42,
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-sheetname-control",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "a\u0001b",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "update-sheetname-32",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称重复、过长或包含保留字符"
+      },
+      "notes": "After the initial text() check, validateXlsx is run on a synthetic {name, rows:[[value]]} workbook; sheet-name rules come from validateXlsx with its message."
+    },
+    {
+      "id": "update-sheetname-50001",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": {
+          "$repeat": {
+            "text": "x",
+            "count": 50001
+          }
+        },
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "工作表名称内容过长"
+      },
+      "notes": "text() runs before validateXlsx: 50001 code units gives 内容过长 before the 31-char/reserved/duplicate rule."
+    },
+    {
+      "id": "update-value-invalid-object",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "html": "<b>"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "update-value-empty-formula",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "formula": ""
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-value-control-text",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": "a\u0001b"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格文本包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "update-value-too-long",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "$repeat": {
+            "text": "x",
+            "count": 50001
+          }
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格文本内容过长"
+      }
+    },
+    {
+      "id": "update-value-true",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": true
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "update-value-empty-array",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": []
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "update-value-formula-extra-key",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "formula": "SUM(A1)",
+          "cached": 1
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格只支持文本、有限数字或{formula}对象"
+      }
+    },
+    {
+      "id": "update-precedence-sheetname-before-address",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "",
+        "address": "b2",
+        "value": {
+          "formula": ""
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "工作表名称必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-precedence-address-before-value",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "sheetName": "汇报",
+        "address": "b2",
+        "value": {
+          "formula": ""
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-precedence-value-before-bytes",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "empty"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": {
+          "formula": ""
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "单元格公式必须是非空字符串"
+      }
+    },
+    {
+      "id": "update-precedence-address-before-bytes",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "empty"
+        },
+        "sheetName": "汇报",
+        "address": "b2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "单元格地址无效"
+      }
+    },
+    {
+      "id": "update-precedence-bytes-before-sheet-lookup",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "empty"
+        },
+        "sheetName": "NOPE",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      },
+      "notes": "With valid args, bytes/ZIP checks run before XLSX.read and the sheet lookup."
+    },
+    {
+      "id": "update-bytes-non-uint8",
+      "api": "updateWorkbookCell",
+      "input": {
+        "bytes": {
+          "builder": "nonUint8",
+          "value": "x"
+        },
+        "sheetName": "汇报",
+        "address": "B2",
+        "value": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "XLSX字节为空或超出16MiB限制"
+      }
+    },
+    {
+      "id": "patch-full-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": "小明 <&>",
+          "action": "提交汇报",
+          "empty": ""
+        }
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "docxParagraphTexts",
+          "texts": [
+            "模板 小明 <&>",
+            "小明 <&>：提交汇报",
+            "前缀 小明 <&> 中缀 {{missing}} 后缀",
+            "结尾",
+            "无占位符段落",
+            "{{ name }} 带空格",
+            "小明 <&>小明 <&>"
+          ]
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "小明 &lt;&amp;&gt;"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "提交汇报"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "{{name}}"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "{{action}}"
+        },
+        {
+          "kind": "partNotContains",
+          "part": "word/document.xml",
+          "value": "{{empty}}"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "{{missing}}"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "{{ name }}"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "<w:pStyle w:val=\"Title\"/>"
+        }
+      ],
+      "notes": "Placeholders are replaced inline inside every paragraph (including the Title paragraph and bullet paragraphs): surrounding text and paragraph styles stay; replacement text is XML-escaped. Repeated placeholders are all replaced. Placeholders without a matching key ({{missing}}) and keys with spaces ({{ name }}) stay literal. keepOriginalStyles:true copies run properties (e.g. bold in Title) onto replacement runs. The output is a freshly re-zipped DOCX; its docProps/core.xml timestamps come from the template bytes."
+    },
+    {
+      "id": "patch-partial-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": "N"
+        }
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "docxParagraphTexts",
+          "texts": [
+            "模板 N",
+            "N：{{action}}",
+            "前缀 N 中缀 {{missing}} 后缀",
+            "{{empty}}结尾",
+            "无占位符段落",
+            "{{ name }} 带空格",
+            "NN"
+          ]
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "{{action}}"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "{{empty}}"
+        },
+        {
+          "kind": "partContains",
+          "part": "word/document.xml",
+          "value": "{{missing}}"
+        }
+      ],
+      "notes": "Only supplied valid keys are patched; unsupplied placeholders remain literal (not an error)."
+    },
+    {
+      "id": "patch-empty-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {}
+      },
+      "expect": "accept",
+      "expectedUint8Array": true,
+      "checks": [
+        {
+          "kind": "docxParagraphTexts",
+          "texts": [
+            "模板 {{name}}",
+            "{{name}}：{{action}}",
+            "前缀 {{name}} 中缀 {{missing}} 后缀",
+            "{{empty}}结尾",
+            "无占位符段落",
+            "{{ name }} 带空格",
+            "{{name}}{{name}}"
+          ]
+        }
+      ],
+      "notes": "values:{} is valid; no placeholder is touched. The result still differs byte-wise from the template because patchDocument re-serializes word/document.xml and re-zipped the package; only text/style semantics are promised."
+    },
+    {
+      "id": "patch-empty-string-value",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "empty": ""
+        }
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "docxParagraphTexts",
+          "texts": [
+            "模板 {{name}}",
+            "{{name}}：{{action}}",
+            "前缀 {{name}} 中缀 {{missing}} 后缀",
+            "结尾",
+            "无占位符段落",
+            "{{ name }} 带空格",
+            "{{name}}{{name}}"
+          ]
+        }
+      ],
+      "notes": "Empty string is a valid patch value: the placeholder is removed (replaced with empty text), no error."
+    },
+    {
+      "id": "patch-extra-key-ignored",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": "N",
+          "unused": "U"
+        }
+      },
+      "expect": "accept",
+      "checks": [
+        {
+          "kind": "docxParagraphTexts",
+          "texts": [
+            "模板 N",
+            "N：{{action}}",
+            "前缀 N 中缀 {{missing}} 后缀",
+            "{{empty}}结尾",
+            "无占位符段落",
+            "{{ name }} 带空格",
+            "NN"
+          ]
+        }
+      ],
+      "notes": "Values whose key does not occur in the document are accepted and ignored."
+    },
+    {
+      "id": "patch-key-64-chars-allowed",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": "x"
+        }
+      },
+      "expect": "accept",
+      "assertUint8Array": true,
+      "notes": "Key regex ^[A-Za-z][A-Za-z0-9_-]{0,63}$ allows up to 64 characters; no matching placeholder so text is unchanged."
+    },
+    {
+      "id": "patch-key-valid-shapes",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "a_b-c": "x",
+          "A1": "y"
+        }
+      },
+      "expect": "accept",
+      "assertUint8Array": true,
+      "notes": "Letters/digits/_/- after the first ASCII letter are valid keys; keys not present in the document are ignored."
+    },
+    {
+      "id": "patch-key-invalid-empty",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-1a",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "1a": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-underscorea",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "_a": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-hyphena",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "-a": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-aspaceb",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "a b": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-adotb",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "a.b": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-xx",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "名字": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-key-invalid-65chars",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA": "x"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板占位符名称无效"
+      }
+    },
+    {
+      "id": "patch-values-null",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": null
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁必须是对象"
+      }
+    },
+    {
+      "id": "patch-values-array",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": []
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁必须是对象"
+      }
+    },
+    {
+      "id": "patch-values-string",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": "x"
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁必须是对象"
+      }
+    },
+    {
+      "id": "patch-value-number",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": 7
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-value-null",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": null
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-value-true",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": true
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-value-object",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": {}
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name必须是字符串"
+      }
+    },
+    {
+      "id": "patch-value-control",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": "a\u0001b"
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "TypeError",
+        "message": "模板补丁name包含不支持的XML控制字符"
+      }
+    },
+    {
+      "id": "patch-value-50001",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": {
+            "$repeat": {
+              "text": "x",
+              "count": 50001
+            }
+          }
+        }
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "模板补丁name内容过长"
+      }
+    },
+    {
+      "id": "patch-value-50000",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/docx/template.docx"
+        },
+        "values": {
+          "name": {
+            "$repeat": {
+              "text": "x",
+              "count": 50000
+            }
+          }
+        }
+      },
+      "expect": "accept",
+      "assertUint8Array": true,
+      "notes": "Exactly 50000 code units is accepted by text() and the docx 9.16.2 patcher succeeds. Message field name includes the key: 模板补丁${key}."
+    },
+    {
+      "id": "patch-bytes-empty-before-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "empty"
+        },
+        "values": null
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX模板字节为空或超出16MiB限制"
+      },
+      "notes": "bytes are checked before the values object."
+    },
+    {
+      "id": "patch-bytes-non-uint8-before-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "nonUint8",
+          "value": "x"
+        },
+        "values": null
+      },
+      "expect": "reject",
+      "error": {
+        "name": "RangeError",
+        "message": "DOCX模板字节为空或超出16MiB限制"
+      }
+    },
+    {
+      "id": "patch-bytes-garbage-before-values",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "garbage",
+          "bytes": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        "values": null
+      },
+      "expect": "reject",
+      "error": {
+        "name": "Error",
+        "message": "Can't find end of central directory : is this a zip file ? If it is, see https://stuk.github.io/jszip/documentation/howto/read_zip.html"
+      },
+      "libraryDependent": true,
+      "notes": "bytes length passes, then JSZip.loadAsync throws its raw Error before the values check. Dart should wrap malformed-ZIP errors in a controlled error."
+    },
+    {
+      "id": "patch-any-safe-zip-accepted",
+      "api": "patchDocxTemplate",
+      "input": {
+        "bytes": {
+          "builder": "sample",
+          "path": "samples/xlsx/full.xlsx"
+        },
+        "values": {
+          "name": "x"
+        }
+      },
+      "expect": "accept",
+      "assertUint8Array": true,
+      "notes": "No DOCX-part validation: passing an XLSX package (a safe ZIP) succeeds and returns re-zipped bytes (8722 -> 5826 bytes, all 10 xlsx parts still present). patchDocument only looks for placeholders. Dart D1/D2 must decide whether to require DOCX parts."
+    }
+  ]
+}

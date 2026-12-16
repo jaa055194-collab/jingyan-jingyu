@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "kind": "docx",
+  "title": "鲸言鲸语 R3 文档引擎样件 <Q4> & 复核",
+  "paragraphs": [
+    {
+      "text": "目标：离线生成并预览真实 OOXML 文档。",
+      "style": "heading1"
+    },
+    {
+      "text": "本周完成五格式 IR 校验、估算、流式字节输出与受限预览；中文长段落、特殊字符 <&> 与换行都按原文保留。",
+      "style": "body"
+    },
+    {
+      "text": "DOCX 使用最小 OOXML 模板，标题与列表可继续编辑。",
+      "style": "bullet"
+    },
+    {
+      "text": "旧 RTF 保持原格式读取与下载，不改写为其他格式。",
+      "style": "bullet"
+    },
+    {
+      "text": "下一步：在 Office / LibreOffice 与 Android 设备上复核。",
+      "style": "body"
+    }
+  ]
+}

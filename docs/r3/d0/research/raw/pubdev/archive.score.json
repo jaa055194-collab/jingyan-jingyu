@@ -1,0 +1,32 @@
+{
+  "likeCount": 909,
+  "grantedPoints": 150,
+  "maxPoints": 160,
+  "tags": [
+    "publisher:taosengine.com",
+    "has:topic",
+    "sdk:dart",
+    "sdk:flutter",
+    "platform:android",
+    "platform:ios",
+    "platform:windows",
+    "platform:linux",
+    "platform:macos",
+    "platform:web",
+    "runtime:native-aot",
+    "runtime:native-jit",
+    "runtime:web",
+    "is:null-safe",
+    "is:wasm-ready",
+    "is:dart3-compatible",
+    "license:mit",
+    "license:fsf-libre",
+    "license:osi-approved",
+    "has:executable",
+    "topic:archive",
+    "topic:zip",
+    "topic:tar",
+    "topic:gzip",
+    "topic:xz"
+  ]
+}
