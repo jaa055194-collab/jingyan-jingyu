@@ -8,7 +8,7 @@
 
 [输入清单](inputs.json) 固定 Android DSH Go `ee03be9f5a72750c77372148007f22fa22af1e63`。`v2.0.0` 标签指向 `1d00824abdc13aaec5f3e96c2fbe6e873042e27c`；GitHub compare 显示从该标签到 pin 只改 `docs/changelog.md`（+88 行）。发布产物由前一提交构建，与 pin 的代码/构建输入相同，但上游只发布 arm64 APK（标称 287,809,158 B）。本次下载到 6,150,389 B 后连接中断，未校验、未安装；它也不能代替鲸言私有包或包体增量。
 
-- 以固定提交的递归 Git 树（12,800 个条目）核对 20 个关键输入的 blob 引用，再对落地字节计算 SHA-256（`verifiedInputsSha256`）。170 个源码 blob 的引用记录在 `treeIds` 与 `androidPatchesInOrder`；这不表示已下载全部源码或已打补丁。
+- 以固定提交的递归 Git 树（12,800 个条目）核对 20 个关键输入的 blob 引用，再对落地字节计算 SHA-256（`verifiedInputsSha256`）。119 个 Android 补丁文件的 Git blob 引用记录在 `androidPatchesInOrder`，5 个目录的 tree 引用记录在 `treeIds`（私有清单另保留 172 个相关 blob 的引用）；这不表示已下载全部源码或已打补丁。
 - 补丁：`runtime/patches/series` 共 151 项（含 OHOS 条目）；Android 构建按 `pins.json` 的 `targetSets.android` 取 119 项，顺序与集合已核对，逐项存在 `0.3.0-rc.2` 的 before/after pin。其余 32 项不得进入 Android 包。
 - 工具链 pin（`runtime/build-runtime.sh`，r17）：DSH `0.3.0-rc.2`、Ubuntu 24.04.5、Node 24.22.3、pnpm 11.28.5、Python 3.12.15。`runtime/locks/dsh-0.3.0-rc.2/package-lock.json` 为 lockfileVersion 3，含根条目共 732 项；`ubuntu-noble-amd64.json` 与 `ubuntu-noble-arm64.json` 均存在。
 - 许可：主仓 `LICENSE` 为 AGPL-3.0；`runtime/bridge/dsh-go-bridge` 自声明 MIT 0.4.0；`packages/dsh_client` 为纯 Dart 客户端。锁文件中 7 个上游包（dsh、dsh-agent-loop、dsh-llm、dsh-llm-pi-ai、dsh-web-app、dsh-api-session-controller、dsh-tool-skill）版本均为 `0.3.0-rc.2`、许可 MIT，并记录 integrity。七项 MIT 不能外推到整包，整体仍按 AGPL-3.0 留存与使用。SDK、示例、名称与美术分别留档。私有环境应保留对应源码、补丁序列、依赖锁、许可证与构建报告；本轮未完成全量归档。公开仓只放元数据与证据；对外分发或修改版网络交互前另按 AGPL 第 4–6、13 条核对。
