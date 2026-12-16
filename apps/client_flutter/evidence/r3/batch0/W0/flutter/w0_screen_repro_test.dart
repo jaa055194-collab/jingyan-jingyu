@@ -7,10 +7,8 @@ import 'dart:convert';
 import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
 import 'package:client_flutter/features/world/street3d_source.dart';
-import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/world_api.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 final _now = DateTime.utc(2026, 11, 26);
