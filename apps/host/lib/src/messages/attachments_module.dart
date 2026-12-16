@@ -7,15 +7,21 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../references/content_references.dart';
 import 'attachments.dart';
 import 'messages_module.dart' show MembershipCheck;
 
-/// 附件模块。
+/// 附件模块。R3/A1：装配 [ContentReferenceService] 后，旧详情与列表统一走引用
+/// 可见性裁决（无证据一律 404）；未装配时保持升级前行为，供独立夹具使用。
 class AttachmentsModule extends HostModule {
-  AttachmentsModule({required AttachmentService attachments})
-    : _attachments = attachments;
+  AttachmentsModule({
+    required AttachmentService attachments,
+    ContentReferenceService? references,
+  }) : _attachments = attachments,
+       _references = references;
 
   final AttachmentService _attachments;
+  final ContentReferenceService? _references;
   late HostServices _services;
 
   @override
@@ -165,11 +171,20 @@ class AttachmentsModule extends HostModule {
       }
       limit = parsed;
     }
+    final refs = _references;
+    final Set<String>? visible = refs == null
+        ? null
+        : await refs.visibleAttachmentIds(
+            principal.accountId,
+            ownerAccountId: principal.accountId,
+            purpose: 'list',
+          );
     final result = await _attachments.listOwn(
       ownerAccountId: principal.accountId,
       conversationId: request.query['conversationId'],
       limit: limit,
       before: request.query['before'],
+      visibleAttachmentIds: visible,
     );
     return HostResponse.fromResult(result);
   }
@@ -186,6 +201,23 @@ class AttachmentsModule extends HostModule {
         const Failure(FailureCode.invalidArgument, 'bad includeExtractedText'),
       );
     }
+    // R3/A1: legacy detail is retired. With the reference service wired, an
+    // attachment is returned only when at least one currently visible reference
+    // proves the caller's authority; otherwise (pending upload, revoked, deleted
+    // or unproven legacy row) the route is a uniform 404.
+    final refs = _references;
+    ResolvedContentRef? resolved;
+    if (refs != null) {
+      final visible = await refs.resolveAttachment(
+        principal: principal.accountId,
+        attachmentId: attachmentId,
+        purpose: 'detail',
+      );
+      if (visible.isErr) {
+        return HostResponse.failure(visible.failureOrNull!);
+      }
+      resolved = visible.value;
+    }
     // Only the owner's read decrypts text: the service itself gates on
     // owner_account_id == caller, so a conversation member always gets
     // metadata only even though this route is shared. Android's metadata-only
@@ -195,6 +227,7 @@ class AttachmentsModule extends HostModule {
       attachmentId: attachmentId,
       canReadConversation: members?.canRead,
       includeExtractedText: rawIncludeText != 'false',
+      resolved: resolved,
     );
     return HostResponse.fromResult(result);
   }

@@ -296,6 +296,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     flash: flashPhotos,
     acceptedDispatch: acceptedDispatch,
     deletions: SqliteMessageDeletionLog(database: storage.database),
+    references: references,
     clock: clock,
   );
   final imageDelivery = GeneratedImageDeliveryService(
@@ -318,7 +319,10 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     presence: presence,
     journeys: journeys,
     messagesModule: messagesModule,
-    attachmentsModule: AttachmentsModule(attachments: attachments),
+    attachmentsModule: AttachmentsModule(
+      attachments: attachments,
+      references: references,
+    ),
     socialModule: SocialModule(
       direct: direct,
       conversations: conversations,
