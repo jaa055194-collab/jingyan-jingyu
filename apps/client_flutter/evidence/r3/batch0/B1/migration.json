@@ -11,10 +11,10 @@
     "sqlitePackage": "3.9.3"
   },
   "testEntry": "apps/host/test/b1_upgrade_test.dart",
-  "testsPassed": 10,
+  "testsPassed": 13,
   "integration": {
     "existingStorageAndSyncTestsPassed": 27,
-    "combinedRelevantHostTestsPassedInThisPr": 37
+    "combinedRelevantHostTestsPassedInThisPr": 40
   },
   "scenarios": [
     {"id": "B1-01", "scenario": "empty_db", "status": "verified", "test": "empty database receives append-only upgrade schema", "evidence": "schema 1310, storage_upgrades/storage_upgrade_events present, integrity ok"},
@@ -26,6 +26,9 @@
     {"id": "B1-07", "scenario": "restored_old_db", "status": "verified", "test": "restoring a pre-upgrade backup recovers legacy rows and re-applies additive migrations", "evidence": "pre-upgrade backup restored; migrations reapplied; legacy row retained; upgrades empty; integrity ok", "limitation": "backup taken before B1 cannot contain later revocations/receipts"},
     {"id": "B1-08", "scenario": "failed_batch", "status": "verified", "test": "failed batch rolls back rows and cursor, counts the error, and retries cleanly", "evidence": "processed 2; cursor 2; error_count 1; last_error_code StateError; retry completes 5 with attempts=1"},
     {"id": "B1-09", "scenario": "failed_verification", "status": "verified", "test": "verification failure blocks cutover and can be retried after fixing evidence", "evidence": "status failed; verification_failed; cutover refused; corrected evidence verifies and cuts over"},
-    {"id": "B1-10", "scenario": "definition_safety", "status": "verified", "test": "register validates identifiers and versions without SQL injection", "evidence": "invalid identifier and non-increasing version refused; key_store intact"}
+    {"id": "B1-10", "scenario": "definition_safety", "status": "verified", "test": "register validates identifiers and versions without SQL injection", "evidence": "invalid identifier and non-increasing version refused; key_store intact"},
+    {"id": "B1-11", "scenario": "primary_key_and_definition_binding", "status": "verified", "test": "registration is bound to one source table and single-column primary key", "evidence": "non-PK/composite/nullable-key/missing table refused; source/key change refused with definition_mismatch"},
+    {"id": "B1-12", "scenario": "source_change_before_cutover", "status": "verified", "test": "source writes after verification are caught by re-verification at cutover", "evidence": "cutover refused verification_failed; read stays 1 and writers off; resume from cursor applies row 4; reverify and cutover pass"},
+    {"id": "B1-13", "scenario": "separate_connections_delayed_runner", "status": "verified", "test": "separate connections resume batches and a delayed runner cannot revert cutover", "evidence": "batches 2->4->5 across two connections; delayed run after cutover remains verified/read 2/writer on; rollback succeeds"}
   ]
 }

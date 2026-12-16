@@ -7,6 +7,8 @@ const List<Migration> upgradeMigrations = [
   Migration(1310, 'storage upgrade state, backfill cursor and audit', '''
 CREATE TABLE storage_upgrades (
   name TEXT PRIMARY KEY NOT NULL,
+  source_table TEXT NOT NULL,
+  key_column TEXT NOT NULL,
   read_version INTEGER NOT NULL CHECK(read_version >= 1),
   write_version INTEGER NOT NULL CHECK(write_version >= 1),
   previous_read_version INTEGER NOT NULL CHECK(previous_read_version >= 1),
@@ -16,6 +18,7 @@ CREATE TABLE storage_upgrades (
   processed INTEGER NOT NULL DEFAULT 0 CHECK(processed >= 0),
   batch_count INTEGER NOT NULL DEFAULT 0 CHECK(batch_count >= 0),
   error_count INTEGER NOT NULL DEFAULT 0 CHECK(error_count >= 0),
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0),
   writer_enabled INTEGER NOT NULL DEFAULT 0 CHECK(writer_enabled IN (0,1)),
   last_error_code TEXT,
   evidence_json TEXT,

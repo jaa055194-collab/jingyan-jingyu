@@ -90,8 +90,8 @@ typedef BackfillVerify =
     Future<BackfillEvidence> Function(Tx tx, UpgradeState state);
 
 /// Registration of one domain-owned append-only upgrade. [sourceTable] and
-/// [keyColumn] are SQL identifiers validated by the upgrader; [apply] receives
-/// rows in ascending primary-key order.
+/// [keyColumn] are SQL identifiers and must name the table's single-column
+/// primary key; [apply] receives rows in ascending primary-key order.
 final class UpgradeDefinition {
   const UpgradeDefinition({
     required this.name,
@@ -120,6 +120,8 @@ final class UpgradeDefinition {
 final class UpgradeState {
   const UpgradeState({
     required this.name,
+    required this.sourceTable,
+    required this.keyColumn,
     required this.readVersion,
     required this.writeVersion,
     required this.previousReadVersion,
@@ -128,6 +130,7 @@ final class UpgradeState {
     required this.processed,
     required this.batchCount,
     required this.errorCount,
+    required this.revision,
     required this.writerEnabled,
     required this.lastErrorCode,
     required this.evidence,
@@ -136,6 +139,8 @@ final class UpgradeState {
   });
 
   final String name;
+  final String sourceTable;
+  final String keyColumn;
   final int readVersion;
   final int writeVersion;
   final int previousReadVersion;
@@ -144,6 +149,9 @@ final class UpgradeState {
   final int processed;
   final int batchCount;
   final int errorCount;
+
+  /// Optimistic state revision, incremented on every persisted transition.
+  final int revision;
 
   /// New writers must stay off while false. Cutover turns them on; rollback
   /// turns them off again before it lowers [readVersion].
@@ -200,13 +208,22 @@ final class UpgradeBatchException implements Exception {
   String toString() => 'UpgradeBatchException($name: $cause)';
 }
 
+final class _ApplyFailure implements Exception {
+  const _ApplyFailure(this.cause, this.revision);
+  final Object cause;
+  final int revision;
+}
+
+enum _BatchStep { progressed, settled }
+
 /// Coordinates append-only domain upgrades over SQLite.
 ///
 /// Each batch runs in one `BEGIN IMMEDIATE` transaction that contains the row
 /// updates, cursor advance, processed and batch counters. A crash therefore
-/// leaves either the whole batch and its cursor, or neither. A thrown batch is
-/// rolled back, counted in a separate transaction, and retried from the same
-/// cursor; callbacks must be idempotent so unique constraints absorb replays.
+/// leaves either the whole batch and its cursor, or neither. Lifecycle checks
+/// and transitions happen inside the same write transaction and carry the
+/// persisted [UpgradeState.revision], so delayed runners cannot overwrite a
+/// newer state (for example, reverting a cutover to `backfilled`).
 final class StorageUpgrader {
   StorageUpgrader(this.database, {Clock clock = const SystemClock()})
     : _clock = clock;
@@ -235,8 +252,41 @@ final class StorageUpgrader {
     }
   }
 
+  /// Requires the source table to exist with a single-column primary key that
+  /// cannot be NULL, so strict `key > cursor` pagination can neither skip a
+  /// duplicate key nor revisit an ambiguous one.
+  Future<void> _validateSourceKey(Tx tx, UpgradeDefinition definition) async {
+    final info = await tx.query(
+      'PRAGMA table_info("${definition.sourceTable}")',
+    );
+    if (info.isEmpty) {
+      throw const UpgradeException(
+        'invalid_definition',
+        'source table missing',
+      );
+    }
+    final keys = [
+      for (final row in info)
+        if (((row['pk'] as int?) ?? 0) > 0) row,
+    ];
+    if (keys.length != 1 || keys.single['name'] != definition.keyColumn) {
+      throw const UpgradeException(
+        'invalid_definition',
+        'single-column primary key required',
+      );
+    }
+    final type = ((keys.single['type'] as String?) ?? '').toUpperCase();
+    final notNull = (keys.single['notnull'] as int?) ?? 0;
+    if (notNull != 1 && type != 'INTEGER') {
+      throw const UpgradeException(
+        'invalid_definition',
+        'key column must be non-null',
+      );
+    }
+  }
+
   /// Inserts the upgrade registration once. Re-registering the same definition
-  /// is idempotent; changing its versions is refused.
+  /// is idempotent; changing its source, key or versions is refused.
   Future<UpgradeState> register(UpgradeDefinition definition) async {
     _validate(definition);
     final now = _now();
@@ -246,16 +296,20 @@ final class StorageUpgrader {
         [definition.name],
       );
       if (existing.isEmpty) {
+        await _validateSourceKey(tx, definition);
         await tx.execute(
-          'INSERT INTO storage_upgrades(name, read_version, write_version, '
-          'previous_read_version, cursor, status, processed, batch_count, '
-          'error_count, writer_enabled, updated_at) '
-          "VALUES (?, ?, ?, ?, NULL, 'pending', 0, 0, 0, 0, ?)",
+          'INSERT INTO storage_upgrades(name, source_table, key_column, '
+          'read_version, write_version, previous_read_version, cursor, status, '
+          'processed, batch_count, error_count, revision, writer_enabled, '
+          'updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, 0, 0, 0, 0, ?)',
           [
             definition.name,
+            definition.sourceTable,
+            definition.keyColumn,
             definition.fromVersion,
             definition.toVersion,
             definition.fromVersion,
+            'pending',
             now,
           ],
         );
@@ -265,17 +319,23 @@ final class StorageUpgrader {
           'registered',
           definition.fromVersion,
           definition.toVersion,
-          {'batchSize': definition.batchSize},
+          {
+            'batchSize': definition.batchSize,
+            'sourceTable': definition.sourceTable,
+            'keyColumn': definition.keyColumn,
+          },
           now,
         );
         return;
       }
       final row = existing.single;
       if (row['previous_read_version'] != definition.fromVersion ||
-          row['write_version'] != definition.toVersion) {
+          row['write_version'] != definition.toVersion ||
+          row['source_table'] != definition.sourceTable ||
+          row['key_column'] != definition.keyColumn) {
         throw const UpgradeException(
           'definition_mismatch',
-          'registered versions differ',
+          'registered definition differs',
         );
       }
     });
@@ -293,7 +353,10 @@ final class StorageUpgrader {
     return _stateFromRow(rows.single);
   }
 
-  /// Runs up to [maxBatches] batches (all remaining batches when null).
+  /// Runs up to [maxBatches] batches (all remaining batches when null). The
+  /// lifecycle state and cursor are checked inside each batch transaction, so
+  /// this is safe to call from concurrent connections and is a no-op once the
+  /// upgrade is backfilled, verified or rolled back.
   Future<UpgradeState> run(
     UpgradeDefinition definition, {
     int? maxBatches,
@@ -302,104 +365,147 @@ final class StorageUpgrader {
       throw const UpgradeException('invalid_definition', 'maxBatches');
     }
     await register(definition);
-    var current = await state(definition.name);
-    if (current.status == UpgradeStatus.backfilled ||
-        current.status == UpgradeStatus.verified) {
-      return current;
-    }
-    if (current.status == UpgradeStatus.rolledBack) {
-      throw const UpgradeException('invalid_state', 'rolled back');
-    }
-    if (current.status == UpgradeStatus.failed &&
-        current.lastErrorCode == 'verification_failed') {
-      return current;
-    }
-
     var batches = 0;
     while (maxBatches == null || batches < maxBatches) {
       final now = _now();
+      _BatchStep step;
       try {
-        final done = await database.transaction((tx) async {
+        step = await database.transaction((tx) async {
           final rows = await tx.query(
-            'SELECT cursor FROM storage_upgrades WHERE name = ?',
+            'SELECT * FROM storage_upgrades WHERE name = ?',
             [definition.name],
           );
-          final cursor = rows.single['cursor'] as String?;
-          final batch = await _nextBatch(tx, definition, cursor);
+          if (rows.isEmpty) {
+            throw UpgradeException('not_registered', definition.name);
+          }
+          final current = _stateFromRow(rows.single);
+          if (current.status == UpgradeStatus.rolledBack) {
+            throw const UpgradeException('invalid_state', 'rolled back');
+          }
+          if (current.status == UpgradeStatus.backfilled ||
+              current.status == UpgradeStatus.verified) {
+            return _BatchStep.settled;
+          }
+          final batch = await _nextBatch(tx, definition, current.cursor);
           if (batch.isEmpty) {
-            await tx.execute(
+            final updated = await tx.execute(
               'UPDATE storage_upgrades SET status = ?, last_error_code = NULL, '
-              'updated_at = ? WHERE name = ?',
-              ['backfilled', now, definition.name],
+              'revision = revision + 1, updated_at = ? '
+              'WHERE name = ? AND revision = ?',
+              ['backfilled', now, definition.name, current.revision],
             );
-            return true;
+            _expectOne(updated);
+            return _BatchStep.settled;
           }
-          await definition.apply(tx, batch);
+          try {
+            await definition.apply(tx, batch);
+          } catch (error) {
+            throw _ApplyFailure(error, current.revision);
+          }
+          for (final row in batch) {
+            final key = row[definition.keyColumn];
+            if (key is! int && key is! String) {
+              throw _ApplyFailure(
+                StateError(
+                  'Backfill key ${definition.keyColumn} must be int or String',
+                ),
+                current.revision,
+              );
+            }
+          }
           final key = batch.last[definition.keyColumn];
-          if (key is! int && key is! String) {
-            throw StateError(
-              'Backfill key ${definition.keyColumn} must be int or String',
-            );
-          }
           final completion = batch.length < definition.batchSize;
-          await tx.execute(
+          final updated = await tx.execute(
             'UPDATE storage_upgrades SET cursor = ?, processed = processed + ?, '
             'batch_count = batch_count + 1, status = ?, last_error_code = NULL, '
-            'updated_at = ? WHERE name = ?',
+            'revision = revision + 1, updated_at = ? '
+            'WHERE name = ? AND revision = ?',
             [
               key.toString(),
               batch.length,
               completion ? 'backfilled' : 'running',
               now,
               definition.name,
+              current.revision,
             ],
           );
-          return completion;
+          _expectOne(updated);
+          return completion ? _BatchStep.settled : _BatchStep.progressed;
         });
-        batches++;
-        if (done) break;
-      } catch (error) {
-        final code = _errorCode(error);
+      } on UpgradeException {
+        rethrow;
+      } on _ApplyFailure catch (failure) {
+        final code = _errorCode(failure.cause);
         await _recordFailure(
           definition.name,
           code,
           now,
           detail: {'phase': 'backfill'},
+          expectedRevision: failure.revision,
+        );
+        throw UpgradeBatchException(definition.name, failure.cause);
+      } catch (error) {
+        final current = await state(definition.name);
+        await _recordFailure(
+          definition.name,
+          _errorCode(error),
+          now,
+          detail: {'phase': 'backfill'},
+          expectedRevision: current.revision,
         );
         throw UpgradeBatchException(definition.name, error);
       }
+      if (step == _BatchStep.settled) break;
+      batches++;
     }
-    current = await state(definition.name);
-    return current;
+    return state(definition.name);
   }
 
   /// Compares effective/source rows, references, query plans and a sample
   /// digest. Only a passing verification allows [cutover].
   Future<UpgradeState> verify(UpgradeDefinition definition) async {
     await register(definition);
-    var current = await state(definition.name);
-    if (current.status == UpgradeStatus.verified) return current;
-    final verificationRetry =
-        current.status == UpgradeStatus.failed &&
-        current.lastErrorCode == 'verification_failed';
-    if (current.status != UpgradeStatus.backfilled && !verificationRetry) {
-      throw const UpgradeException('invalid_state', 'not backfilled');
-    }
     final now = _now();
     try {
-      final evidence = await database.transaction(
-        (tx) => definition.verify(tx, current),
-      );
-      final passed = evidence.passed;
-      final digest = evidence.evidenceDigest;
-      final encoded = jsonEncode(evidence.toJson());
       await database.transaction((tx) async {
+        final rows = await tx.query(
+          'SELECT * FROM storage_upgrades WHERE name = ?',
+          [definition.name],
+        );
+        if (rows.isEmpty) {
+          throw UpgradeException('not_registered', definition.name);
+        }
+        final current = _stateFromRow(rows.single);
+        if (current.status == UpgradeStatus.verified) return;
+        final verificationRetry =
+            current.status == UpgradeStatus.failed &&
+            current.lastErrorCode == 'verification_failed';
+        if (current.status != UpgradeStatus.backfilled && !verificationRetry) {
+          throw const UpgradeException('invalid_state', 'not backfilled');
+        }
+        BackfillEvidence evidence;
+        try {
+          evidence = await definition.verify(tx, current);
+        } catch (error) {
+          throw _ApplyFailure(error, current.revision);
+        }
+        final passed = evidence.passed;
+        final digest = evidence.evidenceDigest;
+        final encoded = jsonEncode(evidence.toJson());
+        final int updated;
         if (passed) {
-          await tx.execute(
+          updated = await tx.execute(
             'UPDATE storage_upgrades SET status = ?, last_error_code = NULL, '
-            'evidence_json = ?, verification_digest = ?, updated_at = ? '
-            'WHERE name = ?',
-            ['verified', encoded, digest, now, definition.name],
+            'evidence_json = ?, verification_digest = ?, revision = revision + 1, '
+            'updated_at = ? WHERE name = ? AND revision = ?',
+            [
+              'verified',
+              encoded,
+              digest,
+              now,
+              definition.name,
+              current.revision,
+            ],
           );
           await _appendEvent(
             tx,
@@ -411,10 +517,11 @@ final class StorageUpgrader {
             now,
           );
         } else {
-          await tx.execute(
+          updated = await tx.execute(
             'UPDATE storage_upgrades SET status = ?, last_error_code = ?, '
             'error_count = error_count + 1, evidence_json = ?, '
-            'verification_digest = ?, updated_at = ? WHERE name = ?',
+            'verification_digest = ?, revision = revision + 1, updated_at = ? '
+            'WHERE name = ? AND revision = ?',
             [
               'failed',
               'verification_failed',
@@ -422,6 +529,7 @@ final class StorageUpgrader {
               digest,
               now,
               definition.name,
+              current.revision,
             ],
           );
           await _appendEvent(
@@ -438,59 +546,153 @@ final class StorageUpgrader {
             now,
           );
         }
+        _expectOne(updated);
       });
-    } catch (error) {
-      final code = _errorCode(error);
+    } on UpgradeException {
+      rethrow;
+    } on _ApplyFailure catch (failure) {
+      final code = _errorCode(failure.cause);
       await _recordFailure(
         definition.name,
         code,
         now,
         detail: {'phase': 'verification'},
+        expectedRevision: failure.revision,
+      );
+      throw UpgradeBatchException(definition.name, failure.cause);
+    } catch (error) {
+      final current = await state(definition.name);
+      await _recordFailure(
+        definition.name,
+        _errorCode(error),
+        now,
+        detail: {'phase': 'verification'},
+        expectedRevision: current.revision,
       );
       throw UpgradeBatchException(definition.name, error);
     }
-    current = await state(definition.name);
-    return current;
+    return state(definition.name);
   }
 
   /// Switches readers to [UpgradeState.writeVersion] and enables new writers.
-  /// Requires a passing verification. Repeating after success is a no-op.
-  Future<UpgradeState> cutover(String name) async {
+  ///
+  /// Requires a prior passing [verify], then repeats the same verification
+  /// inside the cutover transaction so source writes between verify and
+  /// cutover cannot leave the new model incomplete. Repeating after success is
+  /// a no-op.
+  Future<UpgradeState> cutover(UpgradeDefinition definition) async {
     final now = _now();
-    await database.transaction((tx) async {
-      final rows = await tx.query(
-        'SELECT * FROM storage_upgrades WHERE name = ?',
-        [name],
-      );
-      if (rows.isEmpty) throw UpgradeException('not_registered', name);
-      final current = _stateFromRow(rows.single);
-      if (current.status == UpgradeStatus.rolledBack ||
-          current.status != UpgradeStatus.verified) {
+    try {
+      final passed = await database.transaction((tx) async {
+        final rows = await tx.query(
+          'SELECT * FROM storage_upgrades WHERE name = ?',
+          [definition.name],
+        );
+        if (rows.isEmpty) {
+          throw UpgradeException('not_registered', definition.name);
+        }
+        final current = _stateFromRow(rows.single);
+        if (current.status == UpgradeStatus.rolledBack ||
+            current.status != UpgradeStatus.verified) {
+          throw const UpgradeException(
+            'invalid_state',
+            'cutover requires verified',
+          );
+        }
+        _checkDefinition(current, definition);
+        if (current.readVersion == current.writeVersion &&
+            current.writerEnabled) {
+          return true;
+        }
+        BackfillEvidence evidence;
+        try {
+          evidence = await definition.verify(tx, current);
+        } catch (error) {
+          throw _ApplyFailure(error, current.revision);
+        }
+        final digest = evidence.evidenceDigest;
+        final encoded = jsonEncode(evidence.toJson());
+        if (!evidence.passed) {
+          final updated = await tx.execute(
+            'UPDATE storage_upgrades SET status = ?, last_error_code = ?, '
+            'error_count = error_count + 1, evidence_json = ?, '
+            'verification_digest = ?, revision = revision + 1, updated_at = ? '
+            'WHERE name = ? AND revision = ?',
+            [
+              'failed',
+              'verification_failed',
+              encoded,
+              digest,
+              now,
+              definition.name,
+              current.revision,
+            ],
+          );
+          _expectOne(updated);
+          await _appendEvent(
+            tx,
+            definition.name,
+            'failed',
+            current.readVersion,
+            current.writeVersion,
+            {
+              'phase': 'cutover_verification',
+              'evidenceDigest': digest,
+              'evidence': evidence.toJson(),
+            },
+            now,
+          );
+          return false;
+        }
+        final updated = await tx.execute(
+          'UPDATE storage_upgrades SET read_version = write_version, '
+          'writer_enabled = 1, last_error_code = NULL, evidence_json = ?, '
+          'verification_digest = ?, revision = revision + 1, updated_at = ? '
+          'WHERE name = ? AND revision = ?',
+          [encoded, digest, now, definition.name, current.revision],
+        );
+        _expectOne(updated);
+        await _appendEvent(
+          tx,
+          definition.name,
+          'cutover',
+          current.readVersion,
+          current.writeVersion,
+          {'writerEnabled': true, 'evidenceDigest': digest},
+          now,
+        );
+        return true;
+      });
+      if (!passed) {
         throw const UpgradeException(
-          'invalid_state',
-          'cutover requires verified',
+          'verification_failed',
+          'source changed since verification',
         );
       }
-      if (current.readVersion == current.writeVersion &&
-          current.writerEnabled) {
-        return;
-      }
-      await tx.execute(
-        'UPDATE storage_upgrades SET read_version = write_version, '
-        'writer_enabled = 1, updated_at = ? WHERE name = ?',
-        [now, name],
-      );
-      await _appendEvent(
-        tx,
-        name,
-        'cutover',
-        current.readVersion,
-        current.writeVersion,
-        {'writerEnabled': true},
+    } on UpgradeException {
+      rethrow;
+    } on _ApplyFailure catch (failure) {
+      final code = _errorCode(failure.cause);
+      await _recordFailure(
+        definition.name,
+        code,
         now,
+        detail: {'phase': 'cutover_verification'},
+        expectedRevision: failure.revision,
       );
-    });
-    return state(name);
+      throw UpgradeBatchException(definition.name, failure.cause);
+    } catch (error) {
+      final current = await state(definition.name);
+      await _recordFailure(
+        definition.name,
+        _errorCode(error),
+        now,
+        detail: {'phase': 'cutover_verification'},
+        expectedRevision: current.revision,
+      );
+      throw UpgradeBatchException(definition.name, error);
+    }
+    return state(definition.name);
   }
 
   /// Stops new writers, restores the retained previous reader version, and
@@ -514,12 +716,13 @@ final class StorageUpgrader {
           'rollback requires an active cutover',
         );
       }
-      await tx.execute(
+      final updated = await tx.execute(
         'UPDATE storage_upgrades SET read_version = previous_read_version, '
-        "writer_enabled = 0, status = 'rolled_back', updated_at = ? "
-        'WHERE name = ?',
-        [now, name],
+        "writer_enabled = 0, status = 'rolled_back', revision = revision + 1, "
+        'updated_at = ? WHERE name = ? AND revision = ?',
+        [now, name, current.revision],
       );
+      _expectOne(updated);
       await _appendEvent(
         tx,
         name,
@@ -571,18 +774,51 @@ final class StorageUpgrader {
     );
   }
 
+  void _checkDefinition(UpgradeState state, UpgradeDefinition definition) {
+    if (state.sourceTable != definition.sourceTable ||
+        state.keyColumn != definition.keyColumn ||
+        state.previousReadVersion != definition.fromVersion ||
+        state.writeVersion != definition.toVersion) {
+      throw const UpgradeException(
+        'definition_mismatch',
+        'registered definition differs',
+      );
+    }
+  }
+
+  void _expectOne(int updated) {
+    if (updated != 1) {
+      throw const UpgradeException('conflict', 'upgrade state changed');
+    }
+  }
+
   Future<void> _recordFailure(
     String name,
     String code,
     String at, {
     required Map<String, Object?> detail,
+    required int expectedRevision,
   }) async {
     await database.transaction((tx) async {
-      await tx.execute(
-        'UPDATE storage_upgrades SET status = ?, error_count = error_count + 1, '
-        'last_error_code = ?, updated_at = ? WHERE name = ?',
-        ['failed', code, at, name],
+      final rows = await tx.query(
+        'SELECT * FROM storage_upgrades WHERE name = ?',
+        [name],
       );
+      if (rows.isEmpty) return;
+      final current = _stateFromRow(rows.single);
+      if (current.revision != expectedRevision ||
+          current.status == UpgradeStatus.backfilled ||
+          current.status == UpgradeStatus.verified ||
+          current.status == UpgradeStatus.rolledBack) {
+        return;
+      }
+      final updated = await tx.execute(
+        'UPDATE storage_upgrades SET status = ?, error_count = error_count + 1, '
+        'last_error_code = ?, revision = revision + 1, updated_at = ? '
+        'WHERE name = ? AND revision = ?',
+        ['failed', code, at, name, expectedRevision],
+      );
+      if (updated != 1) return;
       await _appendEvent(tx, name, 'failed', null, null, {
         ...detail,
         'errorCode': code,
@@ -618,6 +854,8 @@ final class StorageUpgrader {
 
   static UpgradeState _stateFromRow(Map<String, Object?> row) => UpgradeState(
     name: row['name']! as String,
+    sourceTable: row['source_table']! as String,
+    keyColumn: row['key_column']! as String,
     readVersion: row['read_version']! as int,
     writeVersion: row['write_version']! as int,
     previousReadVersion: row['previous_read_version']! as int,
@@ -626,6 +864,7 @@ final class StorageUpgrader {
     processed: row['processed']! as int,
     batchCount: row['batch_count']! as int,
     errorCount: row['error_count']! as int,
+    revision: row['revision']! as int,
     writerEnabled: (row['writer_enabled']! as int) == 1,
     lastErrorCode: row['last_error_code'] as String?,
     evidence: BackfillEvidence.fromJson(row['evidence_json']),

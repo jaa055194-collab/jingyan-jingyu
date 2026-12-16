@@ -133,12 +133,94 @@ void main() {
     },
   );
 
+  test(
+    'registration is bound to one source table and single-column primary key',
+    () async {
+      final db = await openWithFixture();
+      await db.execute('CREATE TABLE b1_not_pk (id INTEGER, label TEXT)');
+      await db.execute('INSERT INTO b1_not_pk VALUES (1, ?)', ['dup-a']);
+      await db.execute('INSERT INTO b1_not_pk VALUES (1, ?)', ['dup-b']);
+      await db.execute(
+        'CREATE TABLE b1_composite (a INTEGER, b INTEGER, label TEXT, '
+        'PRIMARY KEY(a, b))',
+      );
+      await db.execute(
+        'CREATE TABLE b1_nullable_key (id TEXT PRIMARY KEY, label TEXT)',
+      );
+      final upgrader = StorageUpgrader(db);
+      Future<BackfillEvidence> evidence() async => const BackfillEvidence(
+        effectiveRows: 0,
+        observedRows: 0,
+        orphanCount: 0,
+        referencesOk: true,
+        queryPlan: ['SCAN'],
+        sampleDigest: 'sample',
+      );
+      Future<void> noop(Tx _, List<Map<String, Object?>> _) async {}
+      UpgradeDefinition def(String table, String key, {String name = 'bad'}) =>
+          UpgradeDefinition(
+            name: name,
+            sourceTable: table,
+            keyColumn: key,
+            fromVersion: 1,
+            toVersion: 2,
+            batchSize: 1,
+            apply: noop,
+            verify: (_, _) => evidence(),
+          );
+      for (final bad in [
+        def('b1_not_pk', 'id', name: 'no-pk'),
+        def('b1_composite', 'a', name: 'composite'),
+        def('b1_nullable_key', 'id', name: 'nullable'),
+        def('missing_table', 'id', name: 'missing'),
+        def('b1_items', 'label', name: 'not-pk-column'),
+      ]) {
+        await expectLater(
+          upgrader.register(bad),
+          throwsA(
+            isA<UpgradeException>().having(
+              (e) => e.code,
+              'code',
+              'invalid_definition',
+            ),
+          ),
+          reason: bad.name,
+        );
+      }
+      expect(
+        (await db.query(
+          'SELECT COUNT(*) AS n FROM storage_upgrades',
+        )).single['n'],
+        0,
+      );
+
+      final registered = await upgrader.register(
+        def('b1_items', 'id', name: 'items'),
+      );
+      expect(registered.sourceTable, 'b1_items');
+      expect(registered.keyColumn, 'id');
+      expect(registered.revision, 0);
+      await expectLater(
+        upgrader.register(def('b1_item_views', 'item_id', name: 'items')),
+        throwsA(
+          isA<UpgradeException>().having(
+            (e) => e.code,
+            'code',
+            'definition_mismatch',
+          ),
+        ),
+      );
+    },
+  );
+
   test('empty source registers, verifies and cuts over exactly once', () async {
     final db = await openWithFixture();
     final upgrader = StorageUpgrader(db);
     final def = itemsDefinition();
     final registered = await upgrader.register(def);
     expect(registered.status, UpgradeStatus.pending);
+    expect(registered.sourceTable, 'b1_items');
+    expect(registered.keyColumn, 'id');
     expect(registered.readVersion, 1);
     expect(registered.writeVersion, 2);
     expect(registered.previousReadVersion, 1);
@@ -167,13 +249,13 @@ void main() {
     expect(verifiedAgain.status, UpgradeStatus.verified);
     expect(verifiedAgain.errorCount, 0);
 
-    final cut = await upgrader.cutover(def.name);
+    final cut = await upgrader.cutover(def);
     expect(cut.status, UpgradeStatus.verified);
     expect(cut.readVersion, 2);
     expect(cut.writeVersion, 2);
     expect(cut.previousReadVersion, 1);
     expect(cut.writerEnabled, isTrue);
-    final cutAgain = await upgrader.cutover(def.name);
+    final cutAgain = await upgrader.cutover(def);
     expect(cutAgain.readVersion, 2);
     expect(cutAgain.writerEnabled, isTrue);
     final events = await upgrader.events(def.name);
@@ -216,7 +298,7 @@ void main() {
         4,
       );
       await expectLater(
-        upgrader.cutover(def.name),
+        upgrader.cutover(def),
         throwsA(
           isA<UpgradeException>().having(
             (e) => e.code,
@@ -270,7 +352,7 @@ void main() {
       expect(verified.readVersion, 1, reason: 'verify must not switch readers');
       expect(verified.writerEnabled, isFalse);
 
-      final cut = await upgrader2.cutover(def.name);
+      final cut = await upgrader2.cutover(def);
       expect(cut.readVersion, 2);
       expect(cut.writerEnabled, isTrue);
       expect(
@@ -352,7 +434,7 @@ void main() {
       );
       final verified = await upgrader.verify(def);
       expect(verified.status, UpgradeStatus.verified);
-      final cut = await upgrader.cutover(def.name);
+      final cut = await upgrader.cutover(def);
       expect(cut.readVersion, 2);
     },
   );
@@ -388,7 +470,7 @@ void main() {
       expect(rejected.evidence?.passed, isFalse);
       expect(rejected.evidence?.evidenceDigest, isNotEmpty);
       await expectLater(
-        upgrader.cutover(def.name),
+        upgrader.cutover(def),
         throwsA(
           isA<UpgradeException>().having(
             (e) => e.code,
@@ -403,9 +485,103 @@ void main() {
       expect(accepted.status, UpgradeStatus.verified);
       expect(accepted.errorCount, 1);
       expect(accepted.evidence?.passed, isTrue);
-      final cut = await upgrader.cutover(def.name);
+      final cut = await upgrader.cutover(def);
       expect(cut.readVersion, 2);
       expect(cut.writerEnabled, isTrue);
+    },
+  );
+
+  test(
+    'source writes after verification are caught by re-verification at cutover',
+    () async {
+      final db = await openWithFixture();
+      await seedUpgradeItems(db, 3);
+      final upgrader = StorageUpgrader(db);
+      final def = itemsDefinition();
+      await upgrader.run(def);
+      final verified = await upgrader.verify(def);
+      expect(verified.status, UpgradeStatus.verified);
+
+      // A legacy writer inserts a new source row between verify and cutover.
+      await db.execute("INSERT INTO b1_items(id, label) VALUES (4, 'item-4')");
+      await expectLater(
+        upgrader.cutover(def),
+        throwsA(
+          isA<UpgradeException>().having(
+            (e) => e.code,
+            'code',
+            'verification_failed',
+          ),
+        ),
+      );
+      final blocked = await upgrader.state(def.name);
+      expect(blocked.status, UpgradeStatus.failed);
+      expect(blocked.lastErrorCode, 'verification_failed');
+      expect(blocked.errorCount, 1);
+      expect(blocked.readVersion, 1);
+      expect(blocked.writerEnabled, isFalse);
+      expect(blocked.evidence?.passed, isFalse);
+
+      // Re-running the backfill picks up the new row from the saved cursor.
+      final resumed = await upgrader.run(def);
+      expect(resumed.status, UpgradeStatus.backfilled);
+      expect(resumed.processed, 4);
+      final reverified = await upgrader.verify(def);
+      expect(reverified.status, UpgradeStatus.verified);
+      final cut = await upgrader.cutover(def);
+      expect(cut.readVersion, 2);
+      expect(cut.writerEnabled, isTrue);
+      expect(
+        (await db.query('SELECT COUNT(*) AS n FROM b1_item_views')).single['n'],
+        4,
+      );
+    },
+  );
+
+  test(
+    'separate connections resume batches and a delayed runner cannot revert cutover',
+    () async {
+      final a = await openWithFixture();
+      final b = await openWithFixture();
+      await seedUpgradeItems(a, 5);
+      final ua = StorageUpgrader(a);
+      final ub = StorageUpgrader(b);
+      final def = itemsDefinition();
+      await ua.register(def);
+      final first = await ua.run(def, maxBatches: 1);
+      expect(first.status, UpgradeStatus.running);
+      expect(first.processed, 2);
+      expect(first.cursor, '2');
+      final second = await ub.run(def, maxBatches: 1);
+      expect(second.status, UpgradeStatus.running);
+      expect(second.processed, 4);
+      expect(second.cursor, '4');
+      final done = await ub.run(def);
+      expect(done.status, UpgradeStatus.backfilled);
+      expect(done.processed, 5);
+      expect(done.cursor, '5');
+      expect(
+        (await a.query(
+          'SELECT COUNT(*) AS n FROM b1_apply_counts WHERE attempts != 1',
+        )).single['n'],
+        0,
+      );
+      expect(
+        (await a.query(
+          'SELECT item_id FROM b1_item_views ORDER BY item_id',
+        )).map((r) => r['item_id']),
+        [1, 2, 3, 4, 5],
+      );
+      await ub.verify(def);
+      final cut = await ua.cutover(def);
+      expect(cut.readVersion, 2);
+      expect(cut.status, UpgradeStatus.verified);
+      // A delayed runner on the old connection cannot revert verified state.
+      final delayed = await ub.run(def);
+      expect(delayed.status, UpgradeStatus.verified);
+      expect(delayed.readVersion, 2);
+      expect(delayed.writerEnabled, isTrue);
+      expect((await ua.rollback(def.name)).status, UpgradeStatus.rolledBack);
     },
   );
 
@@ -418,7 +594,11 @@ void main() {
       final def = itemsDefinition();
       await upgrader.run(def);
       await upgrader.verify(def);
-      await upgrader.cutover(def.name);
+      await upgrader.cutover(def);
+      final delayed = await upgrader.run(def);
+      expect(delayed.status, UpgradeStatus.verified);
+      expect(delayed.readVersion, 2);
+      expect(delayed.writerEnabled, isTrue);
 
       await db.execute(
         "INSERT INTO b1_revocations(id, revoked_at) VALUES ('grant:a', '2026-12-16T00:00:00.000Z')",
@@ -464,7 +644,7 @@ void main() {
         hasLength(1),
       );
       await expectLater(
-        upgrader.cutover(def.name),
+        upgrader.cutover(def),
         throwsA(isA<UpgradeException>()),
       );
       await expectLater(upgrader.run(def), throwsA(isA<UpgradeException>()));
@@ -489,7 +669,7 @@ void main() {
       final def = itemsDefinition();
       await upgrader.run(def);
       await upgrader.verify(def);
-      await upgrader.cutover(def.name);
+      await upgrader.cutover(def);
       await fresh.execute(
         "INSERT INTO key_store(id, wrapped_dek) VALUES ('new', 'two')",
       );
@@ -603,7 +783,7 @@ void main() {
         0,
       );
       await upgrader2.verify(def);
-      expect((await upgrader2.cutover(def.name)).readVersion, 2);
+      expect((await upgrader2.cutover(def)).readVersion, 2);
     },
   );
 
