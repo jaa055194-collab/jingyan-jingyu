@@ -6,7 +6,7 @@
 
 ## G0-01 构建锁定与许可（部分核对）
 
-[输入清单](inputs.json) 固定 Android DSH Go `ee03be9f5a72750c77372148007f22fa22af1e63`。`v2.0.0` 标签指向 `1d00824abdc13aaec5f3e96c2fbe6e873042e27c`；GitHub compare 显示从该标签到 pin 只改 `docs/changelog.md`（+88 行）。发布产物由前一提交构建，与 pin 的代码/构建输入相同，但上游只发布 arm64 APK（标称 287,809,158 B）。本次下载到 6,150,389 B 后连接中断，未校验、未安装；它也不能代替鲸言私有包或包体增量。
+[输入清单](inputs.json) 固定 Android DSH Go `ee03be9f5a72750c77372148007f22fa22af1e63`。`v2.0.0` 标签指向 `1d00824abdc13aaec5f3e96c2fbe6e873042e27c`；GitHub compare 显示从该标签到 pin 只改 `docs/changelog.md`（+66/−22 行）。发布产物由前一提交构建，与 pin 的代码/构建输入相同，但上游只发布 arm64 APK（标称 287,809,158 B）。本次下载到 6,150,389 B 后连接中断，未校验、未安装；它也不能代替鲸言私有包或包体增量。
 
 - 以固定提交的递归 Git 树（12,800 个条目）核对 20 个关键输入的 blob 引用，再对落地字节计算 SHA-256（`verifiedInputsSha256`）。119 个 Android 补丁文件的 Git blob 引用记录在 `androidPatchesInOrder`，5 个目录的 tree 引用记录在 `treeIds`（私有清单另保留 172 个相关 blob 的引用）；这不表示已下载全部源码或已打补丁。
 - 补丁：`runtime/patches/series` 共 151 项（含 OHOS 条目）；Android 构建按 `pins.json` 的 `targetSets.android` 取 119 项，顺序与集合已核对，逐项存在 `0.3.0-rc.2` 的 before/after pin。其余 32 项不得进入 Android 包。
