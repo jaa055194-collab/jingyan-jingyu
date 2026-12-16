@@ -5,12 +5,15 @@ import 'package:jingyu_host/src/storage/storage_upgrader.dart';
 
 import '../support/b1_upgrade_fixture.dart';
 
-/// Child process used to prove crash safety. It starts the next backfill batch,
-/// writes rows inside the batch transaction, and terminates the process before
-/// the transaction commits. The parent verifies that no partial batch survives.
-Future<void> main(List<String> args) async {
-  final dbPath = args[0];
-  final markerPath = args[1];
+/// Child-side helper used to prove crash safety. It starts the next backfill
+/// batch, writes rows inside the batch transaction, and terminates the process
+/// before the transaction commits. The parent verifies that no partial batch
+/// survives. It must run through the test runner so native SQLite assets are
+/// available on every platform.
+Future<void> runPowerLossChild({
+  required String dbPath,
+  required String markerPath,
+}) async {
   final db = await SqliteDatabase.open(dbPath);
   await ensureUpgradeFixtureSchema(db);
   final upgrader = StorageUpgrader(db);

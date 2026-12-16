@@ -726,16 +726,18 @@ void main() {
       opened.clear();
 
       final marker = '${dir.path}/crash-marker';
-      final packageConfig = File(
-        '.dart_tool/package_config.json',
-      ).absolute.path;
-      final fixture = File(
-        'test/fixtures/b1_power_loss_fixture.dart',
+      final childTest = File(
+        'test/fixtures/b1_power_loss_child_test.dart',
       ).absolute.path;
       final crashed = await Process.run(
         Platform.resolvedExecutable,
-        ['--packages=$packageConfig', fixture, path, marker],
+        ['test', '--reporter', 'compact', childTest],
         workingDirectory: Directory.current.path,
+        environment: {
+          ...Platform.environment,
+          'B1_POWER_LOSS_DB': path,
+          'B1_POWER_LOSS_MARKER': marker,
+        },
         stdoutEncoding: const SystemEncoding(),
         stderrEncoding: const SystemEncoding(),
       ).timeout(const Duration(seconds: 90));

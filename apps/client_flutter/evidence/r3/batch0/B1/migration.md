@@ -4,7 +4,7 @@
 - Baseline: `main@99761415b8f83a34fdbccde5973d69796b61d285`, tree `939af9f622b15e6c3c4ca9519996ad70b0629004`
 - Environment: Windows x64, Dart 3.14.0 stable, SQLite through `sqlite3` 3.9.3.
 - Production change: `upgrade_migrations.dart` (append-only migration 1310) and `storage_upgrader.dart`. No UI change.
-- Test entry: `apps/host/test/b1_upgrade_test.dart` (13 tests) with `test/support/b1_upgrade_fixture.dart` and `test/fixtures/b1_power_loss_fixture.dart`.
+- Test entry: `apps/host/test/b1_upgrade_test.dart` (13 tests) with `test/support/b1_upgrade_fixture.dart`, `test/fixtures/b1_power_loss_fixture.dart` and `test/fixtures/b1_power_loss_child_test.dart`.
 
 ## Recorded scenarios
 
@@ -31,4 +31,4 @@
 - Power loss is simulated by terminating a child process after uncommitted writes, not by cutting power to hardware. SQLite WAL recovery covers the persisted file state; physical device testing remains outside this ticket.
 - Restoring a backup taken **before** B1 cannot carry revocations or receipts written after that backup. The framework marks the restored DB as needing new registrations; preserving later revocation/receipt state across backup restore requires backup rotation/audit reconciliation outside B1.
 - The framework is a reusable storage contract only; M1/A1/A2/T1/T2/W2/W3/D2/G4a/G1/G2/G3b/G4b register their own backfills in their units.
-- Reproduction: from `apps/host`, `dart test -r expanded test/b1_upgrade_test.dart`. The power-loss test launches `dart test/fixtures/b1_power_loss_fixture.dart` using the current package configuration.
+- Reproduction: from `apps/host`, `dart test -r expanded test/b1_upgrade_test.dart`. The power-loss test launches the child-only test `test/fixtures/b1_power_loss_child_test.dart` through `dart test` with `B1_POWER_LOSS_DB`/`B1_POWER_LOSS_MARKER` set, so the child resolves SQLite native assets on both Windows and Linux; normal discovery skips that child test.
