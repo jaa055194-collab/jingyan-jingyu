@@ -1,0 +1,31 @@
+{
+  "unit": "R3/B1",
+  "checkedAt": "2026-12-16",
+  "baseline": {
+    "mainCommit": "99761415b8f83a34fdbccde5973d69796b61d285",
+    "mainTree": "939af9f622b15e6c3c4ca9519996ad70b0629004",
+    "schemaBefore": 1309,
+    "schemaAfter": 1310,
+    "dart": "3.14.0",
+    "platform": "windows-x64",
+    "sqlitePackage": "3.9.3"
+  },
+  "testEntry": "apps/host/test/b1_upgrade_test.dart",
+  "testsPassed": 10,
+  "integration": {
+    "existingStorageAndSyncTestsPassed": 27,
+    "combinedRelevantHostTestsPassedInThisPr": 37
+  },
+  "scenarios": [
+    {"id": "B1-01", "scenario": "empty_db", "status": "verified", "test": "empty database receives append-only upgrade schema", "evidence": "schema 1310, storage_upgrades/storage_upgrade_events present, integrity ok"},
+    {"id": "B1-02", "scenario": "old_db", "status": "verified", "test": "old database backfills bounded batches and cuts read over only after verification", "evidence": "1309 legacy row retained; batches 2/2/1; cursor 2->4->5; read 1 until verified; cutover read 2"},
+    {"id": "B1-03", "scenario": "power_loss", "status": "verified", "test": "power loss inside a batch leaves only the committed prefix, then resumes cleanly", "evidence": "child exited 9 after uncommitted rows; reopen processed 2 cursor 2; next batch absent; resume processed 5 attempts=1"},
+    {"id": "B1-04", "scenario": "repeat_migration", "status": "verified", "test": "empty source registers, verifies and cuts over exactly once", "evidence": "repeat run/verify/cutover idempotent; single cutover event"},
+    {"id": "B1-05", "scenario": "old_version_reads_new", "status": "verified", "test": "new schema remains readable and writable by the previous application version", "evidence": "old <=1309 plan reads/writes legacy key_store; new app sees old write and B1 state"},
+    {"id": "B1-06", "scenario": "rollback", "status": "verified", "test": "rollback stops new writers, restores previous read version, and preserves revocations and receipts", "evidence": "read 2->1; writer_enabled=0; b1_revocations and b1_receipts retained; rollback event once"},
+    {"id": "B1-07", "scenario": "restored_old_db", "status": "verified", "test": "restoring a pre-upgrade backup recovers legacy rows and re-applies additive migrations", "evidence": "pre-upgrade backup restored; migrations reapplied; legacy row retained; upgrades empty; integrity ok", "limitation": "backup taken before B1 cannot contain later revocations/receipts"},
+    {"id": "B1-08", "scenario": "failed_batch", "status": "verified", "test": "failed batch rolls back rows and cursor, counts the error, and retries cleanly", "evidence": "processed 2; cursor 2; error_count 1; last_error_code StateError; retry completes 5 with attempts=1"},
+    {"id": "B1-09", "scenario": "failed_verification", "status": "verified", "test": "verification failure blocks cutover and can be retried after fixing evidence", "evidence": "status failed; verification_failed; cutover refused; corrected evidence verifies and cuts over"},
+    {"id": "B1-10", "scenario": "definition_safety", "status": "verified", "test": "register validates identifiers and versions without SQL injection", "evidence": "invalid identifier and non-increasing version refused; key_store intact"}
+  ]
+}
