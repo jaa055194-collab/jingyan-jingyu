@@ -1,0 +1,21 @@
+# R3/B1 traceability (data upgrade, durable long tasks, interface contracts)
+
+Source: 《鲸言鲸语-R3-实施排单》line 109 (B1) and 《鲸言鲸语-R3-技术路线与排单交接》lines 78–96; baseline main `99761415` / tree `939af9f622`. Status only counts what was actually run on this revision; device/hardware tests are not claimed.
+
+| ID | Requirement | Implementation | Verification | Status |
+|---|---|---|---|---|
+| B1-01 | Append-only migration registration; expand tables/nullable fields first | `upgrade_migrations.dart` (1310), `durable_task_migrations.dart` (1311), `migration_plan.dart` | `b1_upgrade_test.dart` empty/old DB; default assembly migration order tests | Verified (local + CI pending) |
+| B1-02 | Backfill progress/cursor, bounded primary-key batches, data+progress in one transaction, idempotent replay via unique constraints | `StorageUpgrader.run`, `storage_upgrades`; single-column non-null PK and source/key binding validated and persisted | Bounded batches 2/2/1, restart resume, repeated run no reapply, child-process power-loss test, PK/binding rejection test, separate-connection delayed-runner test | Verified |
+| B1-03 | Read/write versions; compare effective/source rows, references, orphans, query plan, sample digest before cutover | `BackfillEvidence`, `StorageUpgrader.verify/cutover` (cutover repeats verification inside its transaction; transitions carry optimistic revision) | Verification failure blocks cutover; source write between verify and cutover blocks cutover; passing evidence switches read version and enables writer | Verified |
+| B1-04 | Rollback stops new writers, restores previous read version, retains revocations/deletions/delivered credentials and reconciliation data | `StorageUpgrader.rollback` + durable task/grant tables | Rollback tests in `b1_upgrade_test.dart` and `b1_durable_task_test.dart` | Verified |
+| B1-05 | Durable long task records: business ID, owner account/AI, target, executor, input digest, grant version, progress, state, receipt | `durable_task_migrations.dart` (1311), `DurableTaskStore` | Durable task persistence/restart test | Verified |
+| B1-06 | Stable IDs: same ID+content returns original receipt; same ID+different digest/body conflicts; retry order checks receipt, state, then redo | `DurableTaskStore.createTask/completeTask`, canonical receipt encoding | Task creation/completion idempotency and conflict tests (including changed receipt body and reordered equivalent keys) | Verified |
+| B1-07 | Server-side identity/authority; account switch cannot read or mutate another account's task; executor must match | `DurableTaskStore` owner/executor checks | Account-switch and wrong-executor tests | Verified |
+| B1-08 | Revocation and late results: revoked/stale results rejected, recorded, and never delivered; reauthorization needs newer version | `execution_grants`, `durable_tasks`, `durable_task_events`, `DurableTaskStore` | Late revoked result test; rollback retention test | Verified |
+| B1-09 | Unknown external result and unable to query -> pending review | `DurableTaskStatus.awaitingReview`, `markNeedsReview` | Parked-for-review test | Verified |
+| B1-10 | Signatures + synthetic samples for 7 ahead interfaces (M1, A1/A2, T1/T2, W2/W3, D2/G4a, G1/G2, G3b/G4b) | `packages/jingyu_core/lib/r3_contracts.dart`, `samples/r3.json` | 21 contract tests incl. implementability and sample round-trips | Verified |
+| B1-11 | Version/error compatibility: legacy unversioned peers accepted, additive fields ignored, unsupported version/method and malformed required fields rejected | `R3Frame`, typed payloads, `R3Error` | Contract boundary tests | Verified |
+| B1-12 | Acceptance scenarios: empty DB, old DB, power loss, repeat migration, old version reads new, account switch, late revoked results, restored old DB | Tests above + evidence | `migration.md` / `tasks-contracts.md` and JSON records | Verified (power loss simulated by process kill; not hardware) |
+| B1-13 | Real device/hardware, Flutter/web/DSH producer wiring, backup rotation after pre-B1 restore | Not in B1 scope | — | Not verified / left to downstream units |
+
+Evidence detail: `migration.md`, `migration.json`, `tasks-contracts.md`, `tasks-contracts.json` in this directory.
