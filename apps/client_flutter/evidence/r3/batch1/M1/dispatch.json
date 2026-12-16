@@ -20,7 +20,7 @@
       "role": "来源分发表接入规则问候/模型主动/独立定时/群 AI/Agent 与默认装配观察者表",
       "branch": "agent/r3-m1-origin/commit-m1-a02a19e70d73",
       "base": "agent/r3-m1-tx/commit-m1-a02a19e70d73",
-      "number": null
+      "number": 427
     }
   ],
   "migration": {

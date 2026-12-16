@@ -3,8 +3,8 @@
 - 基线：`main@a41a171c`（B1 已合并：#422 迁移框架、#423 长任务与七组契约）。
 - 环境：Windows x64，Dart 3.14.0，SQLite（`sqlite3` 包），本地 `apps/host` 测试；无真机/外部模型依赖。
 - 分支/PR：
-  1. `agent/r3-m1-tx/commit-m1-a02a19e70d73` — PR #426（事务登记）。
-  2. `agent/r3-m1-origin/commit-m1-a02a19e70d73` — 基于 #426 的堆叠 PR（来源分发表接入+测试）。
+  1. `agent/r3-m1-tx/commit-m1-a02a19e70d73` — PR #426（事务登记，head commit `d334803a`）。
+  2. `agent/r3-m1-origin/commit-m1-a02a19e70d73` — 基于 #426 的堆叠 PR #427（来源分发表接入+测试）。先合 #426，再合 #427。
 
 ## 交付
 
@@ -70,9 +70,15 @@
 - `dart test test/message_dispatch_transaction_test.dart test/accepted_message_dispatcher_test.dart` → 通过（17 项：新增事务/恢复 8 项 + 旧 dispatch 8 项等）。
 - `dart test test/agent_scheduled_delivery_test.dart` → 通过（含新增 agent 来源登记用例）。
 - 回归批次（Dart 3.14.0 / Windows）：`message_dispatch_transaction_test`、`accepted_message_dispatcher_test`、`accepted_message_observer_test`、`accepted_message_fanout_test`、`messages_append_seam_test`、`message_tx_append_port_test`、`sqlite_message_append_transaction_test`、`sqlite_message_store_test`、`message_revision_sync_test`、`message_edit_test`、`message_recall_test`、`message_search_test`、`message_scheduled_test`、`default_assembly_order_test`、`storage_extra_migrations_test`、`b1_upgrade_test`、`message_read_state_test` → 134 项通过（`default_assembly_order_test` 迁移序号期望已加入 221 并复跑通过）。
-- 默认宿主相关：`group_rules_host_test`（含新增群 AI 来源用例）、`owner_rule_greeting_host_test`（含新增事件目的地用例）、`owner_model_proactive_test`（含新增事件目的地用例）、`owner_memory_notes_host_test`（含新增人类命名观察者目的地用例）、`owner_reply_preferences_host_test`、`group_rules_composition_test`、`owner_s1_dispatch_test`、`sticky_routes_test`、`owner_auto_memory_optout_host_test` → 通过（重型文件 `--timeout 90s/120s/180s` 单独运行）。
+- `dart test test/group_rules_host_test.dart test/owner_rule_greeting_host_test.dart --timeout 180s` → 42 项通过（含新增群 AI 来源用例与规则问候事件目的地用例）。
+- `dart test test/owner_model_proactive_test.dart --timeout 180s` → 29 项通过（含新增模型主动事件目的地用例；夹具主动服务与宿主共享分发注册器）。
+- `dart test test/owner_memory_notes_host_test.dart --timeout 120s` → 10 项通过（含新增人类发送 4 个命名观察者目的地用例）。
+- `dart test test/owner_reply_preferences_host_test.dart --timeout 90s` → 24 项通过。
+- `dart test test/message_scheduled_test.dart test/group_rules_composition_test.dart test/owner_s1_dispatch_test.dart test/accepted_message_dispatcher_test.dart test/message_revision_sync_test.dart --timeout 90s` → 39 项通过。
+- `dart test test/message_dispatch_transaction_test.dart test/agent_scheduled_delivery_test.dart` → 17 项通过。
+- 迁移期望：`default_assembly_order_test` 与 `host_models_assembly_test` 均加入 221（后者由 PR #426 CI linux-host 全量套件发现并修正；该次全量 3661 项中仅此 1 项失败）。
 - `python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new` → `0 new cross-module edges; baseline 106, current 106`。
-- `dart analyze --fatal-infos` → 待最终结果回填（PR 合并前以最终树结果为准）。
+- `dart analyze --fatal-infos` → `No issues found!`（最终 M1 树；并见两 PR 的 CI）。
 
 ## 限制与后续
 

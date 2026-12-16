@@ -12,7 +12,7 @@
 | pending 恢复不回归 | 旧 `accepted_message_jobs` 表与 `prepare/cancel/commit/_recoverPending` 原样保留；新发送不再写旧表 | `test/accepted_message_dispatcher_test.dart`：旧 pending 崩溃恢复、失败 append 取消、旧接口；`group_rules_host_test.dart` 调度重试 | 已验证 |
 | 默认宿主来源接入 | 命名观察者表由 `GroupRulesModule`/`brain_modules` 装配；S1 去内联索引/发布；定时回调让位队列 | `group_rules_host_test.dart`（42 项含新增用例）、`owner_rule_greeting_host_test.dart`、`owner_model_proactive_test.dart`、`owner_memory_notes_host_test.dart`、`owner_reply_preferences_host_test.dart`、`sticky_routes_test.dart`、`owner_auto_memory_optout_host_test.dart` | 已验证（默认宿主测试） |
 | 模块导入边界 | 来源常量放共享内核 `storage/message_append_port.dart`；命名表由 `AcceptedMessageObservers.asLegacyObserver()` 派生 | `tool/architecture/check_imports.py --fail-on-new` → 0 new edges（106 → 106） | 已验证 |
-| 迁移与升级 | 迁移 221 追加到 `messagesMigrations`；`default_assembly_order_test` 预期列表更新；`b1_upgrade_test` 升级/断电/回滚路径回归 | `default_assembly_order_test.dart`、`b1_upgrade_test.dart`、`storage_extra_migrations_test.dart` | 已验证 |
+| 迁移与升级 | 迁移 221 追加到 `messagesMigrations`；`default_assembly_order_test` 与 `host_models_assembly_test` 预期列表更新；`b1_upgrade_test` 升级/断电/回滚路径回归 | `default_assembly_order_test.dart`、`host_models_assembly_test.dart`、`b1_upgrade_test.dart`、`storage_extra_migrations_test.dart` | 已验证（后者由 PR #426 CI linux-host 全量套件发现并修正） |
 | 真实设备/多进程并发/外部模型 | 未涉及（M1 为宿主存储与分发层） | — | 未验证（不在本单元范围） |
 | Agent 普通最终回答写回 | 不在本次（`agent_broker` 直接 append 未改） | — | 缺口：留待 G4b 回写与幂等键接入 |
 | 时间胶囊投递 | 不在 M1 来源表 | — | 缺口：保持原行为，未登记分发 |
