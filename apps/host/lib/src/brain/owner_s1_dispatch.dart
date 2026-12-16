@@ -47,7 +47,7 @@ typedef OwnerS1DispatchDependencies = ({
   S1Resolve resolve,
   S1Budget budget,
   S1CommitPost commitPost,
-  S1IndexMessage indexMessage,
+  S1IndexMessage? indexMessage,
 });
 
 /// Owns the S1 dispatch sequence. Live services enter through narrow callbacks;
@@ -64,7 +64,7 @@ final class OwnerS1Dispatch {
   final S1Resolve resolve;
   final S1Budget budget;
   final S1CommitPost commitPost;
-  final S1IndexMessage indexMessage;
+  final S1IndexMessage? indexMessage;
 
   Future<void> dispatch(
     OwnerDirectSource incoming,
@@ -88,8 +88,13 @@ final class OwnerS1Dispatch {
       body: {'text': reply.text, 'source': 's1', 'activityRefs': <String>[]},
     );
     if (sent == null || !sent.ok || sent.duplicate) return;
+    // R3 M1: default composition registers the index lane inside the S1 post
+    // transaction, so no inline index hook runs. Custom callers may still keep
+    // their own post-commit index callback.
+    final index = indexMessage;
+    if (index == null) return;
     try {
-      await indexMessage(
+      await index(
         messageId: sent.messageId!,
         conversationId: incoming.conversationId,
         body: sent.body!,

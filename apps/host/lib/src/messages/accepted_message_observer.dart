@@ -31,4 +31,31 @@ final class AcceptedMessageObservers {
     }
     return null;
   }
+
+  /// Sequential composition with per-child failure isolation, identical to the
+  /// legacy whole-fanout semantics. Used to derive the single
+  /// [AcceptedMessageObserver] service from the named table without adding a
+  /// cross-module dependency on `accepted_message_fanout.dart`.
+  AcceptedMessageObserver asLegacyObserver() =>
+      _NamedObserverFanout(List<AcceptedMessageObserver>.unmodifiable(
+        entries.map((entry) => entry.observer),
+      ));
+}
+
+final class _NamedObserverFanout implements AcceptedMessageObserver {
+  _NamedObserverFanout(this._observers);
+
+  final List<AcceptedMessageObserver> _observers;
+
+  @override
+  Future<void> onAccepted(StoredMessage message) async {
+    for (final observer in _observers) {
+      try {
+        await observer.onAccepted(message);
+      } catch (_) {
+        // Accepted input is already committed. Isolate each child failure;
+        // exception details may contain private content and must not be logged.
+      }
+    }
+  }
 }

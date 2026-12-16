@@ -31,8 +31,9 @@ import '../brain/owner_reply_liveness.dart';
 import '../brain/owner_s1_dispatch.dart';
 import '../brain/semantic_memory.dart';
 import '../creative/sticky/sticky_observer.dart';
-import '../messages/accepted_message_fanout.dart';
+import '../messages/accepted_message_observer.dart';
 import '../messages/blind_index.dart';
+import '../storage/message_append_port.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/binding_matrix.dart';
 import '../models/budget_gate.dart';
@@ -220,10 +221,11 @@ BrainComposition composeBrain(BrainInputs inputs) {
             budgetDay: (_) => day as BudgetDay,
           );
           final group = ConversationId.parse(conversationId);
-          Map<String, Object?>? committedPayload;
           // P2-09: the gate, the message and the admission slot share one
           // transaction, so a failed append (or a crash before commit) never
-          // spends a group AI posting slot.
+          // spends a group AI posting slot. M1: the same transaction now also
+          // registers the `group_ai` index and event lanes, so the accepted
+          // reply owns its post-commit fan-out with independent receipts.
           final sent = await storage.database.transaction<S1AppendResult?>((
             tx,
           ) async {
@@ -241,6 +243,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
               clientMsgId: clientMsgId,
               kind: MessageKind.text,
               body: body,
+              origin: MessageOrigin.groupAi,
             );
             if (appended.isErr) {
               return (ok: false, duplicate: false, messageId: null, body: null);
@@ -267,7 +270,6 @@ BrainComposition composeBrain(BrainInputs inputs) {
               // committing a message without its slot.
               throw StateError('S1 post admission changed before commit');
             }
-            committedPayload = appended.value.message.toPayload();
             return (
               ok: true,
               duplicate: false,
@@ -275,25 +277,20 @@ BrainComposition composeBrain(BrainInputs inputs) {
               body: appended.value.message.body,
             );
           });
-          if (committedPayload != null) {
-            try {
-              inputs.publisher?.publishMessageEvent(committedPayload!);
-            } catch (_) {
-              // Real-time fan-out is optional; polling remains the fallback.
-            }
-          }
           return sent;
         },
-    indexMessage: inputs.blindIndex.indexMessage,
+    // The durable per-destination queue indexes and publishes group AI replies
+    // after commit; the S1-specific inline index hook stays for custom callers.
+    indexMessage: null,
   ));
   return (
     groupRulesModule: GroupRulesModule(
-      composeObserver: (rules) => AcceptedMessageFanout([
-        rules,
-        ownerReplies,
-        inputs.autoMemory,
-        inputs.stickyObserver,
-      ]),
+      composeObservers: (rules) => [
+        AcceptedMessageObserverEntry('rules', rules),
+        AcceptedMessageObserverEntry('ownerReplies', ownerReplies),
+        AcceptedMessageObserverEntry('autoMemory', inputs.autoMemory),
+        AcceptedMessageObserverEntry('sticky', inputs.stickyObserver),
+      ],
       dispatch: (incoming, target, reply) => s1Dispatch.dispatch(
         (
           messageId: incoming.messageId,

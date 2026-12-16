@@ -1,0 +1,119 @@
+{
+  "unit": "M1",
+  "title": "消息提交与按来源分发",
+  "batch": 1,
+  "baseline": "main@a41a171c",
+  "environment": {
+    "os": "Windows x64",
+    "dart": "3.14.0",
+    "storage": "SQLite via sqlite3"
+  },
+  "prs": [
+    {
+      "order": 1,
+      "role": "事务登记：按目的地持久分发任务与独立回执",
+      "branch": "agent/r3-m1-tx/commit-m1-a02a19e70d73",
+      "number": 426
+    },
+    {
+      "order": 2,
+      "role": "来源分发表接入规则问候/模型主动/独立定时/群 AI/Agent 与默认装配观察者表",
+      "branch": "agent/r3-m1-origin/commit-m1-a02a19e70d73",
+      "base": "agent/r3-m1-tx/commit-m1-a02a19e70d73",
+      "number": 427
+    }
+  ],
+  "migration": {
+    "version": 221,
+    "name": "message dispatch jobs by destination",
+    "table": "message_dispatch_jobs",
+    "primary_key": ["message_id", "operation", "revision", "destination"],
+    "indexes": ["(state, next_attempt_at)", "message_id"],
+    "legacy_table_retained": "accepted_message_jobs (old pending/ready recovery only)"
+  },
+  "origin_destinations": {
+    "human": ["index", "observer:rules", "observer:ownerReplies", "observer:autoMemory", "observer:sticky"],
+    "rule_greeting": ["event"],
+    "model_proactive": ["event"],
+    "scheduled": ["index", "event"],
+    "group_ai": ["index", "event"],
+    "agent": ["index"],
+    "revision.edit": ["index", "event"],
+    "revision.recall": ["index", "event"],
+    "revision.delete": ["index"]
+  },
+  "receipt_states": ["ready", "done"],
+  "failure_codes": [
+    "observer",
+    "index",
+    "event",
+    "storage",
+    "missing_message",
+    "stale_revision",
+    "observer_unavailable",
+    "unknown_destination"
+  ],
+  "checks": {
+    "host_analyze_fatal_infos": "No issues found (final M1 tree)",
+    "import_policy": "0 new cross-module edges (baseline 106, current 106)",
+    "new_transaction_tests": {
+      "file": "apps/host/test/message_dispatch_transaction_test.dart",
+      "count": 9,
+      "result": "pass"
+    },
+    "legacy_dispatcher_tests": {
+      "file": "apps/host/test/accepted_message_dispatcher_test.dart",
+      "count": 8,
+      "result": "pass"
+    },
+    "regression_batch": {
+      "files": [
+        "message_dispatch_transaction_test.dart",
+        "accepted_message_dispatcher_test.dart",
+        "accepted_message_observer_test.dart",
+        "accepted_message_fanout_test.dart",
+        "messages_append_seam_test.dart",
+        "message_tx_append_port_test.dart",
+        "sqlite_message_append_transaction_test.dart",
+        "sqlite_message_store_test.dart",
+        "message_revision_sync_test.dart",
+        "message_edit_test.dart",
+        "message_recall_test.dart",
+        "message_search_test.dart",
+        "message_scheduled_test.dart",
+        "default_assembly_order_test.dart",
+        "storage_extra_migrations_test.dart",
+        "b1_upgrade_test.dart",
+        "message_read_state_test.dart"
+      ],
+      "result": "134 passed"
+    },
+    "default_host_tests": {
+      "group_rules_host_test.dart": "pass (includes group_ai origin case; run with --timeout 180s)",
+      "owner_rule_greeting_host_test.dart": "pass (includes rule_greeting event-lane case; run with --timeout 180s)",
+      "owner_model_proactive_test.dart": "pass (includes model_proactive event-lane case; run with --timeout 180s)",
+      "owner_memory_notes_host_test.dart": "pass (includes human named-observer destinations case; run with --timeout 120s)",
+      "owner_reply_preferences_host_test.dart": "pass (24 tests, --timeout 90s)",
+      "agent_scheduled_delivery_test.dart": "pass (includes agent origin registration case)",
+      "group_rules_composition_test.dart": "pass",
+      "owner_s1_dispatch_test.dart": "pass",
+      "sticky_routes_test.dart": "pass",
+      "owner_auto_memory_optout_host_test.dart": "pass",
+      "message_scheduled_test.dart": "pass"
+    },
+    "note": "Local machine is slow for full default-host files under the default 30s per-test timeout; heavy files were rerun alone with explicit --timeout and passed. CI runs the full suite."
+  },
+  "acceptance": {
+    "failure_recovery_before_and_after_commit": "verified by unit tests (rollback, post-commit restart replay, stale revision)",
+    "partial_destination_failure_recovery": "verified by unit tests (independent receipts; healthy/flaky/broken observers + index)",
+    "single_body_one_observer_effect": "verified by unit tests and default-host test (4 named observers, one row each)",
+    "independent_retryable_receipts": "verified by per-row state/attempts/failure_code assertions",
+    "ordinary_ack_and_legacy_pending_recovery_no_regression": "verified by accepted_message_dispatcher_test + messages_append_seam_test + group_rules_host_test"
+  },
+  "gaps": [
+    "Agent ordinary final answer write-back (agent_broker direct append) not wired; deferred to G4b with its idempotency key.",
+    "Time capsule delivery (M09) not part of the M1 origin table; behavior unchanged (no dispatch registration).",
+    "Message delete operation is supported by table/queue but product message deletion still runs in the account-departure bulk cleanup without per-message delete jobs.",
+    "Human HTTP real-time event remains a synchronous best-effort push before ACK; other origins publish events via the queue and rely on M2 pull for real-time loss."
+  ]
+}

@@ -22,13 +22,24 @@ final class GroupRulesModule extends HostModule
     required GroupRulesDispatch dispatch,
     AcceptedMessageObserver Function(AcceptedMessageObserver rules)?
     composeObserver,
+    List<AcceptedMessageObserverEntry> Function(AcceptedMessageObserver rules)?
+    composeObservers,
   }) : _dispatch = dispatch,
-       _composeObserver = composeObserver;
+       _composeObserver = composeObserver,
+       _composeObservers = composeObservers;
   final GroupRulesDispatch _dispatch;
 
   /// Optional local composition; this module remains the sole observer provider.
   final AcceptedMessageObserver Function(AcceptedMessageObserver rules)?
   _composeObserver;
+
+  /// R3 M1: named observer table used by the per-destination dispatcher. When
+  /// provided, the whole-fanout [AcceptedMessageObserver] is derived from it so
+  /// older callers keep the exact same semantics.
+  final List<AcceptedMessageObserverEntry> Function(
+    AcceptedMessageObserver rules,
+  )?
+  _composeObservers;
   static const _rules = RulesS1Responder();
   @override
   String get name => 'group_rules';
@@ -41,8 +52,14 @@ final class GroupRulesModule extends HostModule
   ];
   @override
   Future<void> configure(HostServices services) async {
+    final named = _composeObservers?.call(this);
+    final table = named == null ? null : AcceptedMessageObservers(named);
+    if (table != null) {
+      services.provide<AcceptedMessageObservers>(table, owner: name);
+    }
     services.provide<AcceptedMessageObserver>(
-      _composeObserver?.call(this) ?? this,
+      _composeObserver?.call(this) ??
+          (table == null ? this : table.asLegacyObserver()),
       owner: name,
     );
   }

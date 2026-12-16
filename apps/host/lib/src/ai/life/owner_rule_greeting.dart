@@ -367,6 +367,9 @@ UPDATE owner_rule_greetings SET nominal_at=?,due_at=?,observed_through=? WHERE o
       clientMsgId: 'rg_$key',
       kind: MessageKind.text,
       body: const {'text': _text, 'source': 'owner_rule_greeting'},
+      // R3 M1: register the rule-greeting event lane inside the same delivery
+      // transaction as the slot, watermark and audit; never enters observers.
+      origin: MessageOrigin.ruleGreeting,
     );
     if (appended.isErr || appended.value.duplicate) {
       throw const _DeliveryRollback();

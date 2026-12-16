@@ -10,6 +10,7 @@ import 'package:jingyu_host/src/messages/blind_index.dart';
 import 'package:jingyu_host/src/messages/message_dispatch.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/messages_module.dart';
+import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/message_append_port.dart';
@@ -101,6 +102,7 @@ final class _Stack {
     required this.observers,
     required this.module,
     required this.pipeline,
+    this.scheduled,
   });
 
   final SqliteDatabase database;
@@ -113,6 +115,7 @@ final class _Stack {
   final List<_Observer> observers;
   final MessagesModule module;
   final Pipeline pipeline;
+  final ScheduledMessageService? scheduled;
 
   Future<HostResponse> send({
     String clientMsgId = 'm1',
@@ -178,6 +181,7 @@ Future<_Stack> _openStack({
   bool withBlindIndex = true,
   int maxAttempts = 5,
   bool startNow = true,
+  bool withScheduled = false,
 }) async {
   final database = await SqliteDatabase.open(
     path,
@@ -220,11 +224,22 @@ Future<_Stack> _openStack({
     database: database,
     messages: store,
   );
+  final scheduled = withScheduled
+      ? ScheduledMessageService(
+          database: database,
+          cipher: cipher,
+          store: store,
+          clock: c,
+          historyAccess:
+              (tx, account, conversation, {required requirePost}) async => 1,
+        )
+      : null;
   final module = MessagesModule(
     store: store,
     appendIncoming: incoming.append,
     blind: blind,
     acceptedDispatch: dispatcher,
+    scheduled: scheduled,
     clock: c,
   );
   await module.configure(services);
@@ -249,6 +264,7 @@ Future<_Stack> _openStack({
     observers: observers,
     module: module,
     pipeline: pipeline,
+    scheduled: scheduled,
   );
 }
 
@@ -676,6 +692,59 @@ void main() {
       });
       expect(unknown.indexAck, isFalse);
       expect(unknown.eventAck, isFalse);
+    },
+  );
+
+  test(
+    'independent scheduled delivery registers its scheduled index and event lanes inside the delivery transaction',
+    () async {
+      final rules = _Observer('rules');
+      final stack = await _openStack(
+        observers: [rules],
+        withScheduled: true,
+      );
+      addTearDown(stack.close);
+      final scheduled = stack.scheduled!;
+
+      final created = await scheduled.schedule(
+        conversationId: 'c1',
+        senderId: 'human',
+        kind: MessageKind.text,
+        body: const {'text': 'scheduled dispatch'},
+        deliverAt: stack.clock.now().add(const Duration(seconds: 2)),
+      );
+      expect(created.isOk, isTrue);
+      final id = created.value['id']! as String;
+      stack.clock.advance(const Duration(seconds: 3));
+      expect(await scheduled.deliverDue(), 1);
+
+      await stack.dispatcher.waitForIdle(timeout: const Duration(seconds: 8));
+      final message = (await stack.database.query(
+        'SELECT message_id FROM messages WHERE client_msg_id = ?',
+        ['scheduled:$id'],
+      )).single;
+      final messageId = message['message_id']! as String;
+      final rows = await stack.jobs(messageId: messageId);
+      expect(rows.map((row) => row['destination']).toSet(), {
+        DispatchDestination.index,
+        DispatchDestination.event,
+      });
+      expect(rows.every((row) => row['origin'] == MessageOrigin.scheduled), isTrue);
+      expect(rows.every((row) => row['operation'] == MessageOperation.append), isTrue);
+      expect(rows.every((row) => row['state'] == 'done'), isTrue);
+      expect(rows.every((row) => row['failure_code'] == null), isTrue);
+      // The queue is the only post-commit path: one real-time event, one index,
+      // no accepted-message observer effect, and the recovery marker is set.
+      expect(stack.events.messages, hasLength(1));
+      expect(stack.events.messages.single['messageId'], messageId);
+      expect(stack.events.revisions, isEmpty);
+      expect((await stack.blind!.candidates('scheduled')).value, [messageId]);
+      expect(rules.seen, isEmpty);
+      final published = (await stack.database.query(
+        'SELECT delivered_published_at FROM scheduled_messages WHERE id = ?',
+        [id],
+      )).single['delivered_published_at'];
+      expect(published, isNotNull);
     },
   );
 

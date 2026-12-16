@@ -6,6 +6,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import 'message_dispatch.dart';
 import 'message_store.dart';
 import 'sqlite_message_store.dart';
 
@@ -459,6 +460,9 @@ FROM scheduled_messages WHERE id=?''',
             clientMsgId: 'scheduled:$id',
             kind: kind,
             body: Map<String, Object?>.unmodifiable(body),
+            // R3 M1: publication and indexing are registered inside the delivery
+            // transaction; scheduled messages stay isolated from observers.
+            origin: MessageOrigin.scheduled,
           );
           if (result.isErr) {
             if (result.failureOrNull!.code == FailureCode.invalidArgument) {

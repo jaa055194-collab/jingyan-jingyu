@@ -10,6 +10,7 @@ import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/storage/database.dart';
 import 'package:jingyu_host/src/brain/group_rules_module.dart';
 import 'package:jingyu_host/src/messages/accepted_message_observer.dart';
+import 'package:jingyu_host/src/messages/message_dispatch.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
@@ -223,6 +224,48 @@ void main() {
         'activityRefs': [],
       });
       expect(await db.query('SELECT * FROM usage_ledger'), isEmpty);
+      expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
+    },
+  );
+  test(
+    'group AI reply registers the group_ai index and event lanes without observer jobs',
+    () async {
+      await send('one');
+      await waitForDispatchIdle(host);
+      final messages = await sync();
+      expect(messages.length, 2);
+      final aiMessageId = messages.last['messageId'] as String;
+      final jobs = await db.query(
+        'SELECT operation,revision,destination,origin,state,failure_code '
+        'FROM message_dispatch_jobs WHERE message_id = ?',
+        [aiMessageId],
+      );
+      expect(jobs, hasLength(2));
+      expect(jobs.map((j) => j['destination']).toSet(), {
+        DispatchDestination.index,
+        DispatchDestination.event,
+      });
+      expect(jobs.every((j) => j['origin'] == MessageOrigin.groupAi), isTrue);
+      expect(jobs.every((j) => j['operation'] == MessageOperation.append), isTrue);
+      expect(jobs.every((j) => j['revision'] == 0), isTrue);
+      expect(jobs.every((j) => j['state'] == 'done'), isTrue);
+      expect(jobs.every((j) => j['failure_code'] == null), isTrue);
+      expect(
+        await db.query(
+          "SELECT * FROM message_dispatch_jobs WHERE message_id = ? AND destination LIKE 'observer%'",
+          [aiMessageId],
+        ),
+        isEmpty,
+        reason: 'a handled group AI reply must not re-enter observers',
+      );
+      expect(
+        await db.query(
+          'SELECT * FROM message_search_tokens WHERE message_id = ?',
+          [aiMessageId],
+        ),
+        isNotEmpty,
+        reason: 'the reply indexes itself through its own index lane',
+      );
       expect((await db.query('SELECT * FROM group_ai_admissions')).length, 1);
     },
   );
