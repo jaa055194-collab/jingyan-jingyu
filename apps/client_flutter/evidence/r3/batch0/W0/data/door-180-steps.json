@@ -1,0 +1,1176 @@
+{
+  "baseline": "main@6268097e6a551c011a4cb4b37730032e11eb8380",
+  "manifest": "web/assets/interior/manifest.json",
+  "manifestVersion": 2,
+  "driver": "unmodified web/src/interior.js",
+  "stepSeconds": 0.016666666666666666,
+  "steps": 180,
+  "openThreshold": 0.5,
+  "hingedCount": 9,
+  "archCount": 4,
+  "zeroAngleButPassable": [
+    "entry",
+    "guestbath",
+    "laundry"
+  ],
+  "doors": [
+    {
+      "id": "entry",
+      "connects": [
+        "foyer",
+        "outside"
+      ],
+      "hinge": {
+        "x": 12.5,
+        "z": -6.5
+      },
+      "dir": {
+        "x": 0,
+        "z": -1
+      },
+      "width": 1,
+      "openDeg": 0,
+      "closedCollision": {
+        "minX": 12.47,
+        "maxX": 12.53,
+        "minZ": -7.5,
+        "maxZ": -6.5
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 0,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": true
+    },
+    {
+      "id": "ldk_corridor",
+      "connects": [
+        "ldk",
+        "corridor"
+      ],
+      "hinge": {
+        "x": 0.04999999999999999,
+        "z": 1
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.9,
+      "openDeg": 75,
+      "closedCollision": {
+        "minX": 0.04999999999999999,
+        "maxX": 0.95,
+        "minZ": 0.97,
+        "maxZ": 1.03
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 75,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 2.083,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 60.417,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 62.5,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 64.583,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 72.917,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 75,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 75,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 75,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 75,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    },
+    {
+      "id": "bed2",
+      "connects": [
+        "bed2",
+        "corridor"
+      ],
+      "hinge": {
+        "x": -10.45,
+        "z": 2.5
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.9,
+      "openDeg": -40,
+      "closedCollision": {
+        "minX": -10.45,
+        "maxX": -9.549999999999999,
+        "minZ": 2.47,
+        "maxZ": 2.53
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": -40,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": -1.111,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": -32.222,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": -33.333,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": -34.444,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": -38.889,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": -40,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": -40,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": -40,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": -40,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    },
+    {
+      "id": "study",
+      "connects": [
+        "study",
+        "corridor"
+      ],
+      "hinge": {
+        "x": -5.7,
+        "z": 2.5
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.9,
+      "openDeg": -60,
+      "closedCollision": {
+        "minX": -5.7,
+        "maxX": -4.8,
+        "minZ": 2.47,
+        "maxZ": 2.53
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": -60,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": -1.667,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": -48.333,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": -50,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": -51.667,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": -58.333,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": -60,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": -60,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": -60,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": -60,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    },
+    {
+      "id": "guestbath",
+      "connects": [
+        "guestbath",
+        "corridor"
+      ],
+      "hinge": {
+        "x": -1.9,
+        "z": 2.5
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.8,
+      "openDeg": 0,
+      "closedCollision": {
+        "minX": -1.9,
+        "maxX": -1.0999999999999999,
+        "minZ": 2.47,
+        "maxZ": 2.53
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 0,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": true
+    },
+    {
+      "id": "laundry",
+      "connects": [
+        "laundry",
+        "corridor"
+      ],
+      "hinge": {
+        "x": 0.85,
+        "z": 2.5
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.8,
+      "openDeg": 0,
+      "closedCollision": {
+        "minX": 0.85,
+        "maxX": 1.65,
+        "minZ": 2.47,
+        "maxZ": 2.53
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 0,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 0,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": true
+    },
+    {
+      "id": "master",
+      "connects": [
+        "master",
+        "gallery"
+      ],
+      "hinge": {
+        "x": 5.3,
+        "z": 1.5
+      },
+      "dir": {
+        "x": 1,
+        "z": 0
+      },
+      "width": 0.9,
+      "openDeg": -70,
+      "closedCollision": {
+        "minX": 5.3,
+        "maxX": 6.2,
+        "minZ": 1.47,
+        "maxZ": 1.53
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": -70,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": -1.944,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": -56.389,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": -58.333,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": -60.278,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": -68.056,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": -70,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": -70,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": -70,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": -70,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    },
+    {
+      "id": "masterbath",
+      "connects": [
+        "master",
+        "masterbath"
+      ],
+      "hinge": {
+        "x": 9,
+        "z": 6.65
+      },
+      "dir": {
+        "x": 0,
+        "z": -1
+      },
+      "width": 0.8,
+      "openDeg": 30,
+      "closedCollision": {
+        "minX": 8.97,
+        "maxX": 9.03,
+        "minZ": 5.8500000000000005,
+        "maxZ": 6.65
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 30,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 0.833,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 24.167,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 25,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 25.833,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 29.167,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 30,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 30,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 30,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 30,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    },
+    {
+      "id": "closet",
+      "connects": [
+        "master",
+        "closet"
+      ],
+      "hinge": {
+        "x": 9,
+        "z": 3.4
+      },
+      "dir": {
+        "x": 0,
+        "z": -1
+      },
+      "width": 0.8,
+      "openDeg": 55,
+      "closedCollision": {
+        "minX": 8.97,
+        "maxX": 9.03,
+        "minZ": 2.5999999999999996,
+        "maxZ": 3.4
+      },
+      "thresholdStep": 18,
+      "thresholdSeconds": 0.3,
+      "opened": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 1,
+        "angleDeg": 55,
+        "isDoorOpen": true,
+        "collision": "removed"
+      },
+      "closedAgain": {
+        "step": 180,
+        "seconds": 3,
+        "openFraction": 0,
+        "angleDeg": 0,
+        "isDoorOpen": false,
+        "collision": "present"
+      },
+      "samples": [
+        {
+          "step": 0,
+          "seconds": 0,
+          "openFraction": 0,
+          "angleDeg": 0,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 1,
+          "seconds": 0.017,
+          "openFraction": 0.028,
+          "angleDeg": 1.528,
+          "isDoorOpen": false,
+          "collision": "present"
+        },
+        {
+          "step": 29,
+          "seconds": 0.483,
+          "openFraction": 0.806,
+          "angleDeg": 44.306,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 30,
+          "seconds": 0.5,
+          "openFraction": 0.833,
+          "angleDeg": 45.833,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 31,
+          "seconds": 0.517,
+          "openFraction": 0.861,
+          "angleDeg": 47.361,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 35,
+          "seconds": 0.583,
+          "openFraction": 0.972,
+          "angleDeg": 53.472,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 36,
+          "seconds": 0.6,
+          "openFraction": 1,
+          "angleDeg": 55,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 60,
+          "seconds": 1,
+          "openFraction": 1,
+          "angleDeg": 55,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 90,
+          "seconds": 1.5,
+          "openFraction": 1,
+          "angleDeg": 55,
+          "isDoorOpen": true,
+          "collision": "removed"
+        },
+        {
+          "step": 180,
+          "seconds": 3,
+          "openFraction": 1,
+          "angleDeg": 55,
+          "isDoorOpen": true,
+          "collision": "removed"
+        }
+      ],
+      "zeroAngleButPassable": false
+    }
+  ],
+  "arches": [
+    {
+      "id": "case_gallery_ldk",
+      "connects": [
+        "gallery",
+        "ldk"
+      ],
+      "width": 2,
+      "isDoorOpen": true,
+      "collision": "removed"
+    },
+    {
+      "id": "case_tea_ldk",
+      "connects": [
+        "tea",
+        "ldk"
+      ],
+      "width": 3,
+      "isDoorOpen": true,
+      "collision": "removed"
+    },
+    {
+      "id": "case_foyer_gallery",
+      "connects": [
+        "foyer",
+        "gallery"
+      ],
+      "width": 2,
+      "isDoorOpen": true,
+      "collision": "removed"
+    },
+    {
+      "id": "case_tea_foyer",
+      "connects": [
+        "tea",
+        "foyer"
+      ],
+      "width": 2,
+      "isDoorOpen": true,
+      "collision": "removed"
+    }
+  ]
+}

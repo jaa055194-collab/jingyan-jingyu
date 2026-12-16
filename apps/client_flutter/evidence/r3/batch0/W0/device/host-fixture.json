@@ -1,0 +1,21 @@
+{
+  "hostBaseForEmulator": "http://10.0.2.2:18790",
+  "upstream": "http://127.0.0.1:18791",
+  "dataDir": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\interior-w0-0823a8a58a26\\scratch\\host\\data",
+  "friends": {
+    "A_owner": "2o6_jj9dTJdLbsqZb0EeNA",
+    "B_guest": "2obf3pY0ADsYiv9kBl3BGg"
+  },
+  "A_layout_rooms": [
+    "living",
+    "study"
+  ],
+  "B_layout_rooms": [
+    "living"
+  ],
+  "friendStateAtoB": {
+    "state": "friends"
+  },
+  "invitationGranted": true,
+  "createdAt": "2026-12-16T11:45:49.869696+00:00"
+}
