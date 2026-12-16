@@ -1,0 +1,50 @@
+{
+  "baseline": "99761415b8f83a34fdbccde5973d69796b61d285",
+  "privateBuild": null,
+  "probe": {
+    "ro.product.cpu.abi": "x86_64",
+    "ro.product.cpu.abilist": "x86_64,arm64-v8a",
+    "ro.dalvik.vm.native.bridge": "libndk_translation.so",
+    "ro.build.version.sdk": "36",
+    "sys.boot_completed": "1",
+    "webView": "Current WebView package (name, version): (com.google.android.webview, 133.0.6943.137)"
+  },
+  "results": [
+    {
+      "abi": "arm64-v8a",
+      "device": "physical",
+      "failureStage": "device-unavailable",
+      "install": null,
+      "officialScreenMs": null,
+      "coldStartMs": null,
+      "peakPssKiB": null,
+      "apkBytes": null,
+      "deltaBytes": null,
+      "cleanupMs": null
+    },
+    {
+      "abi": "x86_64",
+      "device": "AVD",
+      "failureStage": "runtime-build-unavailable",
+      "install": null,
+      "officialScreenMs": null,
+      "coldStartMs": null,
+      "peakPssKiB": null,
+      "apkBytes": null,
+      "deltaBytes": null,
+      "cleanupMs": null
+    },
+    {
+      "abi": "armeabi-v7a",
+      "device": null,
+      "failureStage": "unsupported-runtime",
+      "install": null,
+      "officialScreenMs": null,
+      "coldStartMs": null,
+      "peakPssKiB": null,
+      "apkBytes": null,
+      "deltaBytes": null,
+      "cleanupMs": null
+    }
+  ]
+}
