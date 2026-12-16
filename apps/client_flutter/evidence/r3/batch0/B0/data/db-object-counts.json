@@ -1,0 +1,204 @@
+{
+  "generatedAt": "2026-12-16T07:14:23.278855+00:00",
+  "baselineCommit": "6268097e6a551c011a4cb4b37730032e11eb8380",
+  "downgradeMethod": "Seed DB migrated and populated by baseline host; synthetic pre-upgrade snapshots remove only schema objects and schema_migrations rows added by 1308/1309 (1308: messages.revision, idx_messages_revision, conversation_revisions, message_seq_deletions; 1309: message_account_reads), then the baseline SqliteDatabase/defaultMigrationPlan re-applies them.",
+  "samples": {
+    "empty": {
+      "snapshot": {
+        "path": "evidence\\db\\samples\\empty\\host.sqlite",
+        "sizeBytes": 2547712,
+        "sha256": "3e5e2db6dbe63193579f42bf45bc6b02504db74d8ae7b80ec75150884478257a",
+        "schemaMaxVersion": 1309,
+        "schemaMigrationCount": 137,
+        "objectCounts": {
+          "index": 145,
+          "table": 200,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 137,
+          "account": 0,
+          "device": 0,
+          "invite": 0,
+          "social_conversations": 0,
+          "social_members": 0,
+          "messages": 0,
+          "conversation_revisions": 0,
+          "message_seq_deletions": 0,
+          "message_account_reads": 0,
+          "audit_log": 0,
+          "key_store": 0
+        }
+      }
+    },
+    "upgraded": {
+      "pre": {
+        "path": "evidence\\db\\samples\\upgraded\\pre-upgrade-1307\\host.sqlite",
+        "sizeBytes": 2551808,
+        "sha256": "67aefda4bc5d342d4d89b4b0a5a37f44a5d182ff697997a8dfde01575b815213",
+        "schemaMaxVersion": 1307,
+        "schemaMigrationCount": 135,
+        "objectCounts": {
+          "index": 144,
+          "table": 197,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 135,
+          "account": 4,
+          "device": 5,
+          "invite": 4,
+          "social_conversations": 1,
+          "social_members": 3,
+          "messages": 5,
+          "conversation_revisions": null,
+          "message_seq_deletions": null,
+          "message_account_reads": null,
+          "audit_log": 1,
+          "key_store": 1
+        }
+      },
+      "post": {
+        "path": "evidence\\db\\samples\\upgraded\\after-upgrade-1309\\host.sqlite",
+        "sizeBytes": 2580480,
+        "sha256": "86e3d6c5a4231de7e5136be2bcfb625dbf793082bedbf900bdd99112e943f2b8",
+        "schemaMaxVersion": 1309,
+        "schemaMigrationCount": 137,
+        "objectCounts": {
+          "index": 145,
+          "table": 200,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 137,
+          "account": 4,
+          "device": 5,
+          "invite": 4,
+          "social_conversations": 1,
+          "social_members": 3,
+          "messages": 5,
+          "conversation_revisions": 0,
+          "message_seq_deletions": 0,
+          "message_account_reads": 0,
+          "audit_log": 1,
+          "key_store": 1
+        }
+      }
+    },
+    "partial-migration": {
+      "pre": {
+        "path": "evidence\\db\\samples\\partial-migration\\pre-upgrade-1308\\host.sqlite",
+        "sizeBytes": 2572288,
+        "sha256": "990d1685cb4647d7a4a6b05e92a0ad1cc61ea44fd36aa0bd8002948f73c9e03b",
+        "schemaMaxVersion": 1308,
+        "schemaMigrationCount": 136,
+        "objectCounts": {
+          "index": 145,
+          "table": 199,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 136,
+          "account": 4,
+          "device": 5,
+          "invite": 4,
+          "social_conversations": 1,
+          "social_members": 3,
+          "messages": 5,
+          "conversation_revisions": 0,
+          "message_seq_deletions": 0,
+          "message_account_reads": null,
+          "audit_log": 1,
+          "key_store": 1
+        }
+      },
+      "post": {
+        "path": "evidence\\db\\samples\\partial-migration\\after-upgrade-1309\\host.sqlite",
+        "sizeBytes": 2580480,
+        "sha256": "8d62dc61ecdbfb1bd85ac7ba60eebdd973933a7c120f219a5fc7775d46b54efe",
+        "schemaMaxVersion": 1309,
+        "schemaMigrationCount": 137,
+        "objectCounts": {
+          "index": 145,
+          "table": 200,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 137,
+          "account": 4,
+          "device": 5,
+          "invite": 4,
+          "social_conversations": 1,
+          "social_members": 3,
+          "messages": 5,
+          "conversation_revisions": 0,
+          "message_seq_deletions": 0,
+          "message_account_reads": 0,
+          "audit_log": 1,
+          "key_store": 1
+        }
+      }
+    },
+    "seed-live": {
+      "snapshot": {
+        "path": "evidence\\db\\restore-points\\seed-1309\\host.sqlite",
+        "sizeBytes": 2580480,
+        "sha256": "c73a3c84043000932f5b50883ff350ed1c71b678f7ba4af95e67a2390a4c0357",
+        "schemaMaxVersion": 1309,
+        "schemaMigrationCount": 137,
+        "objectCounts": {
+          "index": 145,
+          "table": 200,
+          "trigger": 75
+        },
+        "integrityCheck": "ok",
+        "foreignKeyViolations": 0,
+        "keyRowCounts": {
+          "schema_migrations": 137,
+          "account": 4,
+          "device": 5,
+          "invite": 4,
+          "social_conversations": 1,
+          "social_members": 3,
+          "messages": 5,
+          "conversation_revisions": 0,
+          "message_seq_deletions": 0,
+          "message_account_reads": 0,
+          "audit_log": 1,
+          "key_store": 1
+        }
+      }
+    }
+  },
+  "restorePoints": {
+    "seed-1309": {
+      "dir": "evidence\\db\\restore-points\\seed-1309",
+      "dbSha256": "c73a3c84043000932f5b50883ff350ed1c71b678f7ba4af95e67a2390a4c0357",
+      "dbSizeBytes": 2580480,
+      "schemaMaxVersion": 1309,
+      "restore": "Stop host, copy host.sqlite + host.sqlite.kek from this dir back to the data dir."
+    },
+    "upgraded-pre-1307": {
+      "dir": "evidence\\db\\samples\\upgraded\\pre-upgrade-1307",
+      "dbSha256": "67aefda4bc5d342d4d89b4b0a5a37f44a5d182ff697997a8dfde01575b815213",
+      "dbSizeBytes": 2551808,
+      "schemaMaxVersion": 1307
+    },
+    "partial-pre-1308": {
+      "dir": "evidence\\db\\samples\\partial-migration\\pre-upgrade-1308",
+      "dbSha256": "990d1685cb4647d7a4a6b05e92a0ad1cc61ea44fd36aa0bd8002948f73c9e03b",
+      "dbSizeBytes": 2572288,
+      "schemaMaxVersion": 1308
+    }
+  }
+}

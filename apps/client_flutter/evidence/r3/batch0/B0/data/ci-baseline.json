@@ -1,0 +1,179 @@
+{
+  "baselineCommit": "6268097e6a551c011a4cb4b37730032e11eb8380",
+  "fullDispatch": {
+    "databaseId": 49733116297,
+    "name": "Dart CI",
+    "event": "workflow_dispatch",
+    "headSha": "6268097e6a551c011a4cb4b37730032e11eb8380",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "createdAt": "2026-12-16T06:14:32Z",
+    "updatedAt": "2026-12-16T06:45:53Z",
+    "url": "https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/49733116297",
+    "jobs": [
+      {
+        "name": "android-jvm",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-test (3)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-plugins (jingyu_street3d_android)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-analyze",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-plugins (jingyu_llama_android)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-test (1)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "host-report",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "linux-host",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-android-web-assets",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "check",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-test (0)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-test (2)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      }
+    ]
+  },
+  "mainPush": {
+    "databaseId": 49513684754,
+    "name": "Dart CI",
+    "event": "push",
+    "headSha": "6268097e6a551c011a4cb4b37730032e11eb8380",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "createdAt": "2026-12-15T10:00:01Z",
+    "updatedAt": "2026-12-15T10:16:56Z",
+    "url": "https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/49513684754",
+    "jobs": [
+      {
+        "name": "linux-host",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-android-web-assets",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-analyze",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-plugins (jingyu_street3d_android)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "client-plugins (jingyu_llama_android)",
+        "status": "completed",
+        "conclusion": "success",
+        "failedSteps": []
+      },
+      {
+        "name": "check",
+        "status": "completed",
+        "conclusion": "skipped",
+        "failedSteps": []
+      },
+      {
+        "name": "host-report",
+        "status": "completed",
+        "conclusion": "skipped",
+        "failedSteps": []
+      },
+      {
+        "name": "client-test",
+        "status": "completed",
+        "conclusion": "skipped",
+        "failedSteps": []
+      },
+      {
+        "name": "android-jvm",
+        "status": "completed",
+        "conclusion": "skipped",
+        "failedSteps": []
+      }
+    ]
+  },
+  "nightlySchedule": {
+    "databaseId": 49556322514,
+    "name": "Android Nightly",
+    "event": "schedule",
+    "headSha": "6268097e6a551c011a4cb4b37730032e11eb8380",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "failure",
+    "createdAt": "2026-12-15T13:54:45Z",
+    "updatedAt": "2026-12-15T14:06:26Z",
+    "url": "https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/49556322514",
+    "jobs": [
+      {
+        "name": "android-integration",
+        "status": "completed",
+        "conclusion": "failure",
+        "failedSteps": [
+          "Run credential-free Android integration tests"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,97 @@
+# Android device baseline evidence - device-info.txt
+Device label: Android emulator, not a physical phone
+Captured: 2026-12-16T14:32:53.9048388+08:00
+Host OS: Microsoft Windows 11 Pro 10.0.26200
+adb: Android Debug Bridge version 1.0.41
+Emulator binary: C:\Users\hu888\AppData\Local\Android\Sdk\emulator\emulator.exe
+Emulator version: Android emulator version 37.2.13.0 (build_id 16740729) (CL:N/A)
+AVD: jy-street3d (google_apis android-36 x86_64, Play Store not enabled, 2GB RAM)
+
+=== adb devices -l ===
+List of devices attached
+emulator-5554          device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 device:emu64xa transport_id:1
+
+=== getprop ===
+ro.product.model=sdk_gphone64_x86_64
+ro.product.manufacturer=Google
+ro.product.brand=google
+ro.product.name=sdk_gphone64_x86_64
+ro.product.device=emu64xa
+ro.build.version.release=16
+ro.build.version.sdk=36
+ro.build.version.security_patch=2025-07-05
+ro.build.version.incremental=13894323
+ro.build.display.id=sdk_gphone64_x86_64-userdebug 16 BE2A.250530.026.F3 13894323 dev-keys
+ro.build.type=userdebug
+ro.build.tags=dev-keys
+ro.build.fingerprint=google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys
+ro.product.cpu.abi=x86_64
+ro.product.cpu.abilist=x86_64,arm64-v8a
+ro.hardware=ranchu
+ro.kernel.qemu=1
+ro.boot.qemu.avd_name=jy-street3d
+ro.boot.qemu=1
+ro.secure=1
+ro.debuggable=1
+
+=== display ===
+Physical size: 1080x2400
+Physical density: 420
+  Display: mDisplayId=0 (organized)
+    init=1080x2400 420dpi mMinSizeOfResizeableTaskDp=220 cur=1080x2400 app=1080x2400 rng=1080x1080-2400x2400
+  mFocusedApp=ActivityRecord{5199446 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t5}
+
+=== dumpsys webviewupdate ===
+Current WebView Update Service state
+  Current WebView package (name, version): (com.google.android.webview, 133.0.6943.137)
+  Minimum targetSdkVersion: 33
+  Minimum WebView version code: 694313738
+  Number of relros started: 1
+  Number of relros finished: 1
+  WebView package dirty: false
+  Any WebView package installed: true
+  Preferred WebView package (name, version): (com.google.android.webview, 133.0.6943.137)
+  WebView packages:
+    Valid package com.google.android.webview (versionName: 133.0.6943.137, versionCode: 694313738, targetSdkVersion: 34) is  installed/enabled for all users
+    com.google.android.webview.beta is NOT installed.
+    com.google.android.webview.dev is NOT installed.
+    com.google.android.webview.canary is NOT installed.
+    com.google.android.webview.debug is NOT installed.
+    com.android.webview is NOT installed.
+
+=== dumpsys package com.google.android.webview (key lines) ===
+Package [com.google.android.webview] (21833d):
+codePath=/data/app/~~5jad3f6O-a1S6KhMXuIBkg==/com.google.android.webview-NXK5cx4_4tC9T5TFKC1zPw==
+primaryCpuAbi=x86_64
+versionCode=694313738 minSdk=29 targetSdk=34
+versionName=133.0.6943.137
+Package [com.google.android.webview] (cab36eb):
+codePath=/product/app/WebViewGoogle-Stub
+primaryCpuAbi=null
+versionCode=694313738 minSdk=26 targetSdk=34
+versionName=133.0.6943.137
+
+=== AVD config.ini ===
+PlayStore.enabled=no
+abi.type=x86_64
+disk.dataPartition.size=10G
+hw.cpu.arch=x86_64
+hw.gpu.enabled=no
+hw.gpu.mode=auto
+hw.lcd.density=420
+hw.lcd.height=2400
+hw.lcd.width=1080
+hw.ramSize=2G
+tag.display=Google APIs
+tag.id=google_apis
+vm.heapSize=228M
+
+=== emulator launch command ===
+emulator.exe -avd jy-street3d -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+
+=== boot completion ===
+sys.boot_completed=1
+dev.bootcomplete=1
+uptime=06:33:23 up 7 min,  0 users,  load average: 28.93, 16.60, 7.07
+
+NOTE: This is a headless Android emulator (AVD jy-street3d), not a physical phone. No physical device was attached. WebView provider is the emulator image built-in Google WebView.

@@ -1,0 +1,137 @@
+{
+  "constants_count": 17,
+  "tools": [
+    {
+      "line": 40,
+      "symbol": "listConversationsTool",
+      "tool": "list_conversations",
+      "capability": "appReadConversations"
+    },
+    {
+      "line": 41,
+      "symbol": "readMessagesTool",
+      "tool": "read_messages",
+      "capability": "appReadMessages"
+    },
+    {
+      "line": 42,
+      "symbol": "listGroupsTool",
+      "tool": "list_groups",
+      "capability": "appReadGroups"
+    },
+    {
+      "line": 43,
+      "symbol": "getOwnProfileTool",
+      "tool": "get_own_profile",
+      "capability": "appReadProfile"
+    },
+    {
+      "line": 44,
+      "symbol": "searchMessagesTool",
+      "tool": "search_messages",
+      "capability": "appReadSearch"
+    },
+    {
+      "line": 45,
+      "symbol": "listFavoritesTool",
+      "tool": "list_favorites",
+      "capability": "appReadFavorites"
+    },
+    {
+      "line": 46,
+      "symbol": "listScheduledMessagesTool",
+      "tool": "list_scheduled_messages",
+      "capability": "appReadSchedule"
+    },
+    {
+      "line": 47,
+      "symbol": "listMomentsTool",
+      "tool": "list_moments",
+      "capability": "appReadMoments"
+    },
+    {
+      "line": 48,
+      "symbol": "readMemoryTool",
+      "tool": "read_memory",
+      "capability": "memoryRead"
+    },
+    {
+      "line": 49,
+      "symbol": "readPersonaTool",
+      "tool": "read_persona",
+      "capability": "appReadPersona"
+    },
+    {
+      "line": 50,
+      "symbol": "sendMessageTool",
+      "tool": "send_message",
+      "capability": "appWriteMessage"
+    },
+    {
+      "line": 51,
+      "symbol": "createScheduledMessageTool",
+      "tool": "create_scheduled_message",
+      "capability": "appWriteSchedule"
+    },
+    {
+      "line": 52,
+      "symbol": "writeMemoryTool",
+      "tool": "write_memory",
+      "capability": "memoryWrite"
+    },
+    {
+      "line": 53,
+      "symbol": "publishMomentTool",
+      "tool": "publish_moment",
+      "capability": "appWriteMoment"
+    },
+    {
+      "line": 54,
+      "symbol": "saveFileTool",
+      "tool": "save_file",
+      "capability": "appWriteOwnerFiles"
+    },
+    {
+      "line": 55,
+      "symbol": "listFilesTool",
+      "tool": "list_files",
+      "capability": "appWriteOwnerFiles"
+    },
+    {
+      "line": 56,
+      "symbol": "readFileTool",
+      "tool": "read_file",
+      "capability": "appWriteOwnerFiles"
+    }
+  ],
+  "group_counts": {
+    "read": 10,
+    "write": 4,
+    "file": 3
+  },
+  "scheduled_read_tier": [
+    "read",
+    "ls",
+    "list_conversations",
+    "read_messages",
+    "list_groups",
+    "get_own_profile",
+    "search_messages",
+    "list_favorites",
+    "list_scheduled_messages",
+    "list_moments",
+    "read_persona",
+    "list_files",
+    "read_file"
+  ],
+  "scheduled_read_tier_count": 13,
+  "scheduled_excluded_app_tools": [
+    "read_memory",
+    "send_message",
+    "create_scheduled_message",
+    "write_memory",
+    "publish_moment",
+    "save_file"
+  ],
+  "create_document_found_in_app_tools": false
+}

@@ -1,0 +1,197 @@
+{
+  "baseline_debug_1_1_0_plus8": {
+    "sizeBytes": 221422586,
+    "sha256": "0948e17b95055ebc1f3f21c52dd8300f9a55867e6240ef1b2868b0132d71c536",
+    "packageLine": "package: name='com.jingyu.client_flutter' versionCode='8' versionName='1.1.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+    "sdkVersion": "sdkVersion:'26'",
+    "targetSdkVersion": "targetSdkVersion:'36'",
+    "nativeCode": "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'",
+    "libAbis": {
+      "arm64-v8a": {
+        "files": 3,
+        "uncompressed_bytes": 64496056,
+        "compressed_bytes": 64496056
+      },
+      "armeabi-v7a": {
+        "files": 1,
+        "uncompressed_bytes": 32657468,
+        "compressed_bytes": 32657468
+      },
+      "x86_64": {
+        "files": 1,
+        "uncompressed_bytes": 38893888,
+        "compressed_bytes": 38893888
+      }
+    },
+    "signerLines": [
+      "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug",
+      "Signer #1 certificate SHA-256 digest: 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9",
+      "Signer #1 certificate SHA-1 digest: 1f31adc05d7a83b302b1fe84c145250237a91e32",
+      "Signer #1 certificate MD5 digest: c6638fb90c6b3043d6ca20029166b8c5",
+      "Signer #1 key algorithm: RSA",
+      "Signer #1 key size (bits): 2048",
+      "Signer #1 public key SHA-256 digest: 19fc1617444d80925c34c12e6ee4096ebeb68b45a6c6cfe21e742029e938671c",
+      "Signer #1 public key SHA-1 digest: 91a2bcec3db621dee6e127adc016fdf39de22f69",
+      "Signer #1 public key MD5 digest: e9f53fb9aa75d863ed852eb06c8ee9d8"
+    ],
+    "signatureSchemes": [
+      "Verified using v1 scheme (JAR signing): false",
+      "Verified using v2 scheme (APK Signature Scheme v2): true",
+      "Verified using v3 scheme (APK Signature Scheme v3): false",
+      "Verified using v3.1 scheme (APK Signature Scheme v3.1): false",
+      "Verified using v4 scheme (APK Signature Scheme v4): false"
+    ]
+  },
+  "branch_release_plus11": {
+    "sizeBytes": 221422546,
+    "sha256": "eb6a5bb0307e99ed177d53a933712ccd5fd2a2c404769281c9c1324f73a125b3",
+    "packageLine": "package: name='com.jingyu.client_flutter' versionCode='11' versionName='1.2.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+    "sdkVersion": "sdkVersion:'26'",
+    "targetSdkVersion": "targetSdkVersion:'36'",
+    "nativeCode": "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'",
+    "libAbis": {
+      "arm64-v8a": {
+        "files": 3,
+        "uncompressed_bytes": 64497016,
+        "compressed_bytes": 64497016
+      },
+      "armeabi-v7a": {
+        "files": 1,
+        "uncompressed_bytes": 32657468,
+        "compressed_bytes": 32657468
+      },
+      "x86_64": {
+        "files": 1,
+        "uncompressed_bytes": 38893888,
+        "compressed_bytes": 38893888
+      }
+    },
+    "signerLines": [
+      "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug",
+      "Signer #1 certificate SHA-256 digest: 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9",
+      "Signer #1 certificate SHA-1 digest: 1f31adc05d7a83b302b1fe84c145250237a91e32",
+      "Signer #1 certificate MD5 digest: c6638fb90c6b3043d6ca20029166b8c5",
+      "Signer #1 key algorithm: RSA",
+      "Signer #1 key size (bits): 2048",
+      "Signer #1 public key SHA-256 digest: 19fc1617444d80925c34c12e6ee4096ebeb68b45a6c6cfe21e742029e938671c",
+      "Signer #1 public key SHA-1 digest: 91a2bcec3db621dee6e127adc016fdf39de22f69",
+      "Signer #1 public key MD5 digest: e9f53fb9aa75d863ed852eb06c8ee9d8"
+    ],
+    "signatureSchemes": [
+      "Verified using v1 scheme (JAR signing): false",
+      "Verified using v2 scheme (APK Signature Scheme v2): true",
+      "Verified using v3 scheme (APK Signature Scheme v3): false",
+      "Verified using v3.1 scheme (APK Signature Scheme v3.1): false",
+      "Verified using v4 scheme (APK Signature Scheme v4): false"
+    ]
+  },
+  "branch_release_plus10": {
+    "sizeBytes": 221333178,
+    "sha256": "800a910786a0cb3db3e19baec30602dc836e842c29e7a8d39499726b474ff4a5",
+    "packageLine": "package: name='com.jingyu.client_flutter' versionCode='10' versionName='1.2.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+    "sdkVersion": "sdkVersion:'26'",
+    "targetSdkVersion": "targetSdkVersion:'36'",
+    "nativeCode": "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'",
+    "libAbis": {
+      "arm64-v8a": {
+        "files": 3,
+        "uncompressed_bytes": 64497016,
+        "compressed_bytes": 64497016
+      },
+      "armeabi-v7a": {
+        "files": 1,
+        "uncompressed_bytes": 32657468,
+        "compressed_bytes": 32657468
+      },
+      "x86_64": {
+        "files": 1,
+        "uncompressed_bytes": 38893888,
+        "compressed_bytes": 38893888
+      }
+    },
+    "signerLines": [
+      "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug",
+      "Signer #1 certificate SHA-256 digest: 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9",
+      "Signer #1 certificate SHA-1 digest: 1f31adc05d7a83b302b1fe84c145250237a91e32",
+      "Signer #1 certificate MD5 digest: c6638fb90c6b3043d6ca20029166b8c5",
+      "Signer #1 key algorithm: RSA",
+      "Signer #1 key size (bits): 2048",
+      "Signer #1 public key SHA-256 digest: 19fc1617444d80925c34c12e6ee4096ebeb68b45a6c6cfe21e742029e938671c",
+      "Signer #1 public key SHA-1 digest: 91a2bcec3db621dee6e127adc016fdf39de22f69",
+      "Signer #1 public key MD5 digest: e9f53fb9aa75d863ed852eb06c8ee9d8"
+    ],
+    "signatureSchemes": [
+      "Verified using v1 scheme (JAR signing): false",
+      "Verified using v2 scheme (APK Signature Scheme v2): true",
+      "Verified using v3 scheme (APK Signature Scheme v3): false",
+      "Verified using v3.1 scheme (APK Signature Scheme v3.1): false",
+      "Verified using v4 scheme (APK Signature Scheme v4): false"
+    ]
+  },
+  "older_installed_base_1_0_2": {
+    "sizeBytes": 88278543,
+    "sha256": "395ac87be8851ab9aa8006d933861c1e12b12985b5358c8f43aecaafd99a1858",
+    "packageLine": "package: name='com.jingyu.client_flutter' versionCode='3' versionName='1.0.2' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+    "sdkVersion": "sdkVersion:'26'",
+    "targetSdkVersion": "targetSdkVersion:'36'",
+    "nativeCode": "native-code: 'arm64-v8a'",
+    "libAbis": {
+      "arm64-v8a": {
+        "files": 2,
+        "uncompressed_bytes": 53759728,
+        "compressed_bytes": 53759728
+      }
+    },
+    "signerLines": [
+      "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug",
+      "Signer #1 certificate SHA-256 digest: 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9",
+      "Signer #1 certificate SHA-1 digest: 1f31adc05d7a83b302b1fe84c145250237a91e32",
+      "Signer #1 certificate MD5 digest: c6638fb90c6b3043d6ca20029166b8c5",
+      "Signer #1 key algorithm: RSA",
+      "Signer #1 key size (bits): 2048",
+      "Signer #1 public key SHA-256 digest: 19fc1617444d80925c34c12e6ee4096ebeb68b45a6c6cfe21e742029e938671c",
+      "Signer #1 public key SHA-1 digest: 91a2bcec3db621dee6e127adc016fdf39de22f69",
+      "Signer #1 public key MD5 digest: e9f53fb9aa75d863ed852eb06c8ee9d8"
+    ],
+    "signatureSchemes": [
+      "Verified using v1 scheme (JAR signing): false",
+      "Verified using v2 scheme (APK Signature Scheme v2): true",
+      "Verified using v3 scheme (APK Signature Scheme v3): false",
+      "Verified using v3.1 scheme (APK Signature Scheme v3.1): false",
+      "Verified using v4 scheme (APK Signature Scheme v4): false"
+    ]
+  },
+  "older_test_1_0_3": {
+    "sizeBytes": 88293987,
+    "sha256": "6d793f8c0139bf6f89afea577408e4bfe0380a5576143875dfe2a033ec913657",
+    "packageLine": "package: name='com.jingyu.client_flutter' versionCode='4' versionName='1.0.3' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'",
+    "sdkVersion": "sdkVersion:'26'",
+    "targetSdkVersion": "targetSdkVersion:'36'",
+    "nativeCode": "native-code: 'arm64-v8a'",
+    "libAbis": {
+      "arm64-v8a": {
+        "files": 2,
+        "uncompressed_bytes": 53759728,
+        "compressed_bytes": 53759728
+      }
+    },
+    "signerLines": [
+      "Signer #1 certificate DN: C=US, O=Android, CN=Android Debug",
+      "Signer #1 certificate SHA-256 digest: 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9",
+      "Signer #1 certificate SHA-1 digest: 1f31adc05d7a83b302b1fe84c145250237a91e32",
+      "Signer #1 certificate MD5 digest: c6638fb90c6b3043d6ca20029166b8c5",
+      "Signer #1 key algorithm: RSA",
+      "Signer #1 key size (bits): 2048",
+      "Signer #1 public key SHA-256 digest: 19fc1617444d80925c34c12e6ee4096ebeb68b45a6c6cfe21e742029e938671c",
+      "Signer #1 public key SHA-1 digest: 91a2bcec3db621dee6e127adc016fdf39de22f69",
+      "Signer #1 public key MD5 digest: e9f53fb9aa75d863ed852eb06c8ee9d8"
+    ],
+    "signatureSchemes": [
+      "Verified using v1 scheme (JAR signing): false",
+      "Verified using v2 scheme (APK Signature Scheme v2): true",
+      "Verified using v3 scheme (APK Signature Scheme v3): false",
+      "Verified using v3.1 scheme (APK Signature Scheme v3.1): false",
+      "Verified using v4 scheme (APK Signature Scheme v4): false"
+    ]
+  }
+}
