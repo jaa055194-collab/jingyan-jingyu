@@ -1,6 +1,7 @@
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../references/content_references.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 
@@ -110,6 +111,7 @@ final class AgentOwnerFileService {
     required Clock clock,
     required this.attachments,
     this.policy = const AgentOwnerFilePolicy(),
+    this.references,
   }) : _database = database,
        _cipher = cipher,
        _clock = clock;
@@ -119,6 +121,11 @@ final class AgentOwnerFileService {
   final Clock _clock;
   final AgentOwnerFileAttachmentPort attachments;
   final AgentOwnerFilePolicy policy;
+
+  /// R3/A1 reference index. When wired, saving an owner file indexes an
+  /// `agent_artifact` reference in the same transaction as the metadata row,
+  /// and listing hides artifacts without a visible reference.
+  final ContentReferenceService? references;
 
   /// Per-run write attempts, including saves that were later deleted within the
   /// same run, so a save/delete loop cannot bypass the per-run budget. The
@@ -225,21 +232,37 @@ final class AgentOwnerFileService {
       }
       attachmentId = completed.value['id']! as String;
       final createdAt = _clock.now().toUtc().toIso8601String();
-      await _database.execute(
-        'INSERT INTO owner_files'
-        '(owner_id,attachment_id,run_id,idempotency_key,name,mime,size,created_at) '
-        'VALUES(?,?,?,?,?,?,?,?)',
-        [
-          ownerId,
-          attachmentId,
-          runId,
-          idempotencyKey,
-          _cipher.encrypt(name, aad: _nameAad(ownerId, attachmentId)),
-          mime,
-          content.length,
-          createdAt,
-        ],
+      final refs = references;
+      final sealedName = _cipher.encrypt(
+        name,
+        aad: _nameAad(ownerId, attachmentId),
       );
+      await _database.transaction((tx) async {
+        await tx.execute(
+          'INSERT INTO owner_files'
+          '(owner_id,attachment_id,run_id,idempotency_key,name,mime,size,created_at) '
+          'VALUES(?,?,?,?,?,?,?,?)',
+          [
+            ownerId,
+            attachmentId,
+            runId,
+            idempotencyKey,
+            sealedName,
+            mime,
+            content.length,
+            createdAt,
+          ],
+        );
+        await refs?.putRefInTransaction(
+          tx,
+          sourceKind: ContentRefKind.agentArtifact,
+          sourceId: attachmentId!,
+          slot: 'content',
+          attachmentId: attachmentId,
+          scopeId: ownerId,
+          createdAt: DateTime.parse(createdAt),
+        );
+      });
       _countWrite(ownerId, runId);
       return Ok(
         OwnerFileItem(
@@ -281,10 +304,24 @@ final class AgentOwnerFileService {
     }
     final rows = await _database.query(
       'SELECT * FROM owner_files WHERE owner_id=? '
-      'ORDER BY created_at DESC,attachment_id DESC LIMIT ?',
-      [ownerId, limit],
+      'ORDER BY created_at DESC,attachment_id DESC',
+      [ownerId],
     );
-    return Ok([for (final row in rows) _item(row)]);
+    final visible = await references?.visibleAttachmentIds(
+      ownerId,
+      ownerAccountId: ownerId,
+      purpose: 'list',
+    );
+    final items = <OwnerFileItem>[];
+    for (final row in rows) {
+      if (items.length >= limit) break;
+      if (visible != null &&
+          !visible.contains(row['attachment_id'] as String)) {
+        continue;
+      }
+      items.add(_item(row));
+    }
+    return Ok(items);
   }
 
   Future<Result<OwnerFileContent>> read({

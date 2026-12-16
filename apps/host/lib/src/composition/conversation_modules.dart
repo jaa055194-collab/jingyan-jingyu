@@ -20,6 +20,7 @@ import '../messages/sqlite_message_store.dart';
 import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
+import '../references/content_references.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
 import '../social/friendship_service.dart';
@@ -75,6 +76,7 @@ typedef ConversationComposition = ({
   ImageGenerationFriendConversationResolver imageFriendConversation,
   GeneratedImageDeliveryHandler imageDelivery,
   GeneratedImageDeliveryService imageDeliveryService,
+  ContentReferenceService references,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -84,12 +86,20 @@ typedef ConversationComposition = ({
 ConversationComposition composeConversation(ConversationInputs inputs) {
   final storage = inputs.storage;
   final clock = inputs.clock;
+  // R3/A1 reference index and unified visibility decision. Membership and
+  // moment policies are composed below and wired into it before the host
+  // serves requests; reference writes never need those policies.
+  final references = ContentReferenceService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+  );
   final attachments = AttachmentService(
     database: storage.database,
     cipher: storage.cipher,
     mediaDir: '${inputs.dataDir}/media',
     clock: clock,
-  );
+  )..references = references;
   final direct = PrivateConversations(db: storage.database, clock: clock);
 
   Future<Result<void>> imageFriendEligibility(
@@ -134,6 +144,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     cipher: storage.cipher,
     clock: clock,
     generatedImageGuard: generatedImageGuard,
+    references: references,
   );
   final ownerIncoming = OwnerAiDirectIncoming(
     database: storage.database,
@@ -165,22 +176,26 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     cipher: storage.cipher,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
+    references: references,
   );
-  // AC-12: a visible moment may expose exactly one generated image. Visibility
-  // is decided by the moment service; bytes are then read from the author's
+  // AC-12: a visible moment may expose exactly one generated image. The R3/A1
+  // unified decision is applied first; bytes are then read from the author's
   // attachment library with the same owner-scoped bounds as message images.
   Future<Result<({String mime, int size, String sha256, List<int> bytes})>>
   momentImageBytes({
     required String viewerAccountId,
     required String momentId,
   }) async {
-    final visible = await moments.attachmentForViewer(
-      viewerAccountId: viewerAccountId,
-      momentId: momentId,
+    final visible = await references.resolveSource(
+      principal: viewerAccountId,
+      sourceKind: ContentRefKind.moment,
+      sourceId: momentId,
+      slot: 'content',
+      purpose: 'preview',
     );
     if (visible.isErr) return Err(visible.failureOrNull!);
     final content = await attachments.readOwnImageContent(
-      ownerAccountId: visible.value.authorAccountId,
+      ownerAccountId: visible.value.ownerAccountId,
       attachmentId: visible.value.attachmentId,
     );
     return content.map(
@@ -217,6 +232,11 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     groupHistoryInTransaction: conversations.firstVisibleSeqInTransaction,
     groupPostingHistoryInTransaction:
         conversations.firstVisibleSeqInTransaction,
+  );
+  references.configure(
+    firstVisibleSeqInTransaction: membership.firstVisibleSeqInTransaction,
+    canRead: membership.canRead,
+    momentVisibleInTransaction: moments.visibleMomentInTransaction,
   );
   final scheduledMessages = ScheduledMessageService(
     database: storage.database,
@@ -313,6 +333,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       audit: storage.auditLog,
       attachments: attachments,
       mediaDir: '${inputs.dataDir}/media',
+      references: references,
     ),
     momentsModule: MomentsModule(
       moments: moments,
@@ -345,5 +366,6 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     imageDelivery: imageDelivery.deliver,
     moments: moments,
     imageDeliveryService: imageDelivery,
+    references: references,
   );
 }

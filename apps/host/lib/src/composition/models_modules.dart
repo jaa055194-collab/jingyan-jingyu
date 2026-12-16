@@ -8,6 +8,7 @@ import '../models/models_module.dart';
 import '../models/openai_chat_adapter.dart';
 import '../models/openai_image_adapter.dart';
 import '../models/stateless_owner_chat.dart';
+import '../references/content_references.dart';
 import '../security/guarded_http.dart';
 import '../security/process_http.dart';
 import '../security/url_guard.dart';
@@ -23,6 +24,7 @@ typedef ModelsInputs = ({
   Clock clock,
   UrlGuard urlGuard,
   ImageAttachmentStore? imageAttachments,
+  ContentReferenceService? references,
 });
 
 typedef ModelsComposition = ({
@@ -96,6 +98,7 @@ ModelsComposition composeModels(
       imageFriendEligibility: imageFriendEligibility,
       imageFriendConversation: imageFriendConversation,
       imageDelivery: imageDelivery,
+      references: inputs.references,
     ),
     imageGenerationForOwner: inputs.imageAttachments == null
         ? null
@@ -108,6 +111,7 @@ ModelsComposition composeModels(
             attachments: inputs.imageAttachments!,
             adapter: imageAdapter,
             writeAudit: SqliteAuditLog.recordInTransaction,
+            references: inputs.references,
           ),
   );
 }

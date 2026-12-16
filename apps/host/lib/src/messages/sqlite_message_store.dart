@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../references/content_references.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/message_append_port.dart';
@@ -34,10 +35,12 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
     String Function()? newId,
     GeneratedImageAppendGuard? generatedImageGuard,
     this.followUps,
+    ContentReferenceService? references,
   }) : _database = database,
        _cipher = cipher,
        _newId = newId ?? _randomId,
-       _generatedImageGuard = generatedImageGuard;
+       _generatedImageGuard = generatedImageGuard,
+       _references = references;
 
   final Database _database;
   final ColumnCipher _cipher;
@@ -50,6 +53,11 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
   /// inside the same transaction. Composition attaches the accepted-message
   /// dispatcher; leaving it null preserves the pre-M1 no-follow-up behavior.
   MessageFollowUps<Tx>? followUps;
+
+  /// R3/A1 reference index. When wired by the composition root, append, edit
+  /// and recall maintain the message's attachment reference in the same
+  /// transaction as the message row itself.
+  final ContentReferenceService? _references;
 
   /// 旧宿主只写 message_acks；首次需要账号合并位点时按 device 表归属回填一次。
   bool _legacyAccountReadsChecked = false;
@@ -248,6 +256,23 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     }
     // Decode the serialized snapshot, so later mutations of nested caller
     // maps cannot change the returned message relative to persistent data.
+    final decodedBody = Map<String, Object?>.unmodifiable(
+      jsonDecode(encoded) as Map<String, dynamic>,
+    );
+    final refs = _references;
+    if (refs != null) {
+      await refs.reindexMessageInTransaction(
+        tx,
+        messageId: id,
+        conversationId: conversationId,
+        seq: seq,
+        senderId: senderId,
+        kindWire: kind.wire,
+        body: decodedBody,
+        revision: 0,
+        sentAt: sentAt,
+      );
+    }
     return Ok(
       AppendResult(
         StoredMessage(
@@ -257,9 +282,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           senderId: senderId,
           clientMsgId: clientMsgId,
           kind: kind,
-          body: Map<String, Object?>.unmodifiable(
-            jsonDecode(encoded) as Map<String, dynamic>,
-          ),
+          body: decodedBody,
           sentAt: sentAt,
         ),
         duplicate: false,
@@ -518,6 +541,21 @@ WHERE conversation_id = ? AND message_id = ?
         operation: MessageOperation.recall,
       );
     }
+    final refs = _references;
+    if (refs != null) {
+      await refs.reindexMessageInTransaction(
+        tx,
+        messageId: messageId,
+        conversationId: conversationId,
+        seq: row['seq'] as int,
+        senderId: senderId,
+        kindWire: row['kind'] as String,
+        body: recalled.value.body,
+        revision: revision,
+        sentAt: sentAt,
+        recalled: true,
+      );
+    }
     return Ok(RecallResult(recalled.value));
   });
 
@@ -584,6 +622,9 @@ VALUES (?, ?, ?, ?, ?, ?)
         messageId,
       ],
     );
+    final updatedBody = Map<String, Object?>.unmodifiable(
+      jsonDecode(encoded) as Map<String, dynamic>,
+    );
     final updated = StoredMessage(
       conversationId: previous.value.conversationId,
       seq: previous.value.seq,
@@ -591,9 +632,7 @@ VALUES (?, ?, ?, ?, ?, ?)
       senderId: previous.value.senderId,
       clientMsgId: previous.value.clientMsgId,
       kind: previous.value.kind,
-      body: Map<String, Object?>.unmodifiable(
-        jsonDecode(encoded) as Map<String, dynamic>,
-      ),
+      body: updatedBody,
       sentAt: previous.value.sentAt,
       revision: revision,
     );
@@ -603,6 +642,20 @@ VALUES (?, ?, ?, ?, ?, ?)
         tx,
         updated,
         operation: MessageOperation.edit,
+      );
+    }
+    final refs = _references;
+    if (refs != null) {
+      await refs.reindexMessageInTransaction(
+        tx,
+        messageId: messageId,
+        conversationId: conversationId,
+        seq: previous.value.seq,
+        senderId: senderId,
+        kindWire: previous.value.kind.wire,
+        body: updatedBody,
+        revision: revision,
+        sentAt: previous.value.sentAt,
       );
     }
     return Ok(EditResult(updated, editId));

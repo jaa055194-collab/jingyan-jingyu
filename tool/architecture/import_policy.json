@@ -6,6 +6,7 @@
     "apps/host/lib/src/audit",
     "apps/host/lib/src/security",
     "apps/host/lib/src/config.dart",
-    "apps/host/lib/src/auth"
+    "apps/host/lib/src/auth",
+    "apps/host/lib/src/references"
   ]
 }

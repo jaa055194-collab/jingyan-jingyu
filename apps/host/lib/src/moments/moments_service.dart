@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../audit/audit_log.dart';
+import '../references/content_references.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 
@@ -27,16 +28,23 @@ class MomentService {
     required this.clock,
     required Future<void> Function(Tx tx, AuditEntry entry) writeAudit,
     String Function()? newId,
+    ContentReferenceService? references,
   }) : _database = database,
        _cipher = cipher,
        _writeAudit = writeAudit,
-       _newId = newId ?? _randomId;
+       _newId = newId ?? _randomId,
+       _references = references;
 
   final Database _database;
   final ColumnCipher _cipher;
   final Clock clock;
   final Future<void> Function(Tx tx, AuditEntry entry) _writeAudit;
   final String Function() _newId;
+
+  /// R3/A1 reference index. When wired, generated moments index their image
+  /// reference in the publish transaction, deletion revokes it, and the feed
+  /// drops image fields whose reference is no longer visible to the viewer.
+  final ContentReferenceService? _references;
 
   /// 单条动态正文上限（与客户端一致）。
   static const int maxTextLength = 2000;
@@ -575,6 +583,19 @@ INSERT INTO moments(
         '生成',
       ],
     );
+    await _references?.putRefInTransaction(
+      tx,
+      sourceKind: ContentRefKind.moment,
+      sourceId: id,
+      slot: 'content',
+      attachmentId: attachmentId,
+      scopeId: aiAccountId,
+      sourceSeq: seq,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        now.millisecondsSinceEpoch,
+        isUtc: true,
+      ),
+    );
     for (var ordinal = 0; ordinal < cleanTopics.length; ordinal++) {
       await tx.execute(
         'INSERT INTO moment_topics(moment_id, ordinal, topic) VALUES (?, ?, ?)',
@@ -614,6 +635,19 @@ INSERT INTO moments(
     );
   }
 
+  /// Public in-transaction visibility check reused by the R3/A1 reference
+  /// resolver so moment references follow exactly the same audience rules as
+  /// the feed, likes and comments.
+  Future<Map<String, Object?>?> visibleMomentInTransaction(
+    Tx tx,
+    String viewerAccountId,
+    String momentId,
+  ) async {
+    if (!_validId(momentId)) return null;
+    if (await _activeAccount(tx, viewerAccountId) == null) return null;
+    return _visibleMoment(tx, viewerAccountId, momentId);
+  }
+
   /// 查看一条可见动态引用的配图归属。可见性完全复用 [MomentService] 既有
   /// 规则；不可见、不存在或没有配图一律 notFound，不区分原因。
   Future<Result<({String attachmentId, String authorAccountId})>>
@@ -649,6 +683,12 @@ INSERT INTO moments(
       return _notFound();
     }
     await tx.execute('DELETE FROM moments WHERE id=?', [momentId]);
+    await _references?.markSourceStateInTransaction(
+      tx,
+      ContentRefKind.moment,
+      momentId,
+      ContentRefState.deleted,
+    );
     await _audit(
       tx,
       action: 'moment.delete',
@@ -738,6 +778,22 @@ LIMIT ?
         );
         if (text.isErr) return _undecodable();
         final counts = await _counts(tx, momentId, viewerAccountId);
+        var attachmentId = row['attachment_id'] as String?;
+        final refs = _references;
+        if (attachmentId != null && refs != null) {
+          // R3/A1: the feed, counts and preview share one decision. A moment
+          // whose image reference is no longer visible keeps its text but
+          // hides the unavailable image fields.
+          final decision = await refs.decideSourceInTransaction(
+            tx,
+            principal: viewerAccountId,
+            sourceKind: ContentRefKind.moment,
+            sourceId: momentId,
+            slot: 'content',
+            purpose: 'list',
+          );
+          if (!decision.visible) attachmentId = null;
+        }
         items.add(
           _momentJson(
             id: momentId,
@@ -751,9 +807,11 @@ LIMIT ?
             likeCount: counts.likes,
             commentCount: counts.comments,
             likedByMe: counts.likedByMe,
-            attachmentId: row['attachment_id'] as String?,
-            generated: row['generated'] == 1,
-            generatedLabel: row['generated_label'] as String?,
+            attachmentId: attachmentId,
+            generated: attachmentId != null && row['generated'] == 1,
+            generatedLabel: attachmentId != null
+                ? row['generated_label'] as String?
+                : null,
           ),
         );
       }

@@ -9,6 +9,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
+import '../references/content_references.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
@@ -29,6 +30,7 @@ void mountImageGenerationRoutes(
   ImageGenerationFriendEligibility? friendEligibility,
   ImageGenerationFriendConversationResolver? friendConversation,
   GeneratedImageDeliveryHandler? delivery,
+  ContentReferenceService? references,
 }) {
   ImageGenerationService service(HostRequest request) =>
       ImageGenerationService.forOwner(
@@ -39,6 +41,7 @@ void mountImageGenerationRoutes(
         clock: clock,
         attachments: attachments,
         adapter: adapter,
+        references: references,
         writeAudit: audit == null
             ? null
             : (tx, entry) => SqliteAuditLog.recordInTransaction(tx, entry),
