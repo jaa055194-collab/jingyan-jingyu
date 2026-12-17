@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/ai/world/ai_world_decision.dart';
 import 'package:jingyu_host/src/ai/world/world_context.dart';
 import 'package:jingyu_host/src/world/indoor_graph.dart';
+import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/snapshot.dart';
@@ -36,6 +37,25 @@ SpaceLayout _layout(int version, List<RoomLayout> rooms) => SpaceLayout(
       updatedAt: DateTime.utc(2026, 12, 11),
     );
 
+SpaceLayout _manifestLayout({bool reversed = false}) {
+  final manifest = InteriorManifest.canonical;
+  final ids = manifest.roomIds;
+  final ordered = reversed ? ids.reversed.toList(growable: false) : ids;
+  return SpaceLayout(
+    spaceId: 'owner_a',
+    version: 3,
+    style: RoomStyle.modern,
+    mainColor: null,
+    rooms: [
+      for (final id in ordered) _room(id, furniture: 1),
+    ],
+    updatedAt: DateTime.utc(2026, 12, 11),
+    format: SpaceLayoutFormat.manifest,
+    manifestVersion: manifest.version,
+    manifestSha256: manifest.sha256Hex,
+  );
+}
+
 PresenceRecord _record(
   String id, {
   String space = 'owner_a',
@@ -55,10 +75,10 @@ void main() {
   group('WorldSnapshot 构建器', () {
     test('房间/家具/在场者/可达为 fact|derived，家具语义缺失进 unknown', () {
       final snapshot = buildWorldSnapshot(WorldSnapshotInput(
-        selfRecord: _record('ai_1', cellId: 'room-1'),
-        layout: _layout(3, [_room('room-1'), _room('room-2')]),
+        selfRecord: _record('ai_1', cellId: 'study'),
+        layout: _manifestLayout(),
         occupants: [
-          _record('ai_1', motion: PresenceMotion.sit, cellId: 'room-1'),
+          _record('ai_1', motion: PresenceMotion.sit, cellId: 'study'),
           _record('owner_a'),
         ],
         visits: const <VisitSession>[],
@@ -68,9 +88,9 @@ void main() {
       ));
       final json = snapshot.toJson();
       expect(json['kind'], 'world_snapshot');
-      expect((json['home']! as Map)['rooms'], hasLength(2));
-      expect(snapshot.reachableRooms, ['room-1', 'room-2']);
-      expect(snapshot.selfRoomId, 'room-1');
+      expect((json['home']! as Map)['rooms'], hasLength(12));
+      expect(snapshot.reachableRooms, hasLength(12));
+      expect(snapshot.selfRoomId, 'study');
       expect(
         snapshot.unknown.any((u) => u['reason'] == 'asset_semantics_missing'),
         isTrue,
@@ -107,32 +127,39 @@ void main() {
     });
   });
 
-  group('室内 entry 星型图', () {
-    test('4 房间生成 9 节点，房间间路径经 entry 中转', () {
-      final result = buildIndoorStarGraph(
-        spaceId: 'owner_a',
-        rooms: [_room('a'), _room('b'), _room('c'), _room('d')],
-      );
-      expect(result.isOk, isTrue);
-      final graph = result.value;
-      expect(graph.nodeCount, 9);
-      final path = graph.pathBetween('a', 'd').unwrap();
-      expect(path.waypointIds.first, graph.roomNode('a'));
-      expect(path.waypointIds.last, graph.roomNode('d'));
-      expect(path.waypointIds, contains('entry'));
+  group('室内 manifest 门洞图', () {
+    test('入口可达 12 区，书房到 LDK 经走廊与两侧门锚点', () {
+      final graph = buildIndoorGraph(spaceId: 'owner_a', layout: _manifestLayout()).value;
+      for (final roomId in graph.roomIds) {
+        expect(graph.pathFromEntry(roomId).isOk, isTrue, reason: roomId);
+      }
+      final path = graph.pathBetween('study', 'ldk').value;
+      expect(path.waypointIds.first, graph.roomNode('study'));
+      expect(path.waypointIds.last, graph.roomNode('ldk'));
+      expect(path.waypointIds, contains('door:study:study'));
+      expect(path.waypointIds, contains('door:study:corridor'));
+      expect(path.waypointIds, contains('room:corridor'));
+      expect(path.waypointIds, contains('door:ldk_corridor:corridor'));
+      expect(path.waypointIds, contains('door:ldk_corridor:ldk'));
+      expect(path.waypointIds, isNot(contains('entry')));
       expect(path.cost, greaterThan(0));
     });
 
-    test('未知房间 notFound；重复 roomId 拒绝', () {
-      final graph =
-          buildIndoorStarGraph(spaceId: 'owner_a', rooms: [_room('a')]).value;
-      expect(graph.pathBetween('a', 'missing').isErr, isTrue);
-      final duplicate = buildIndoorStarGraph(
+    test('布局房间重排/改中文名不改变节点坐标或路径；legacy 不猜路径', () {
+      final graph = buildIndoorGraph(spaceId: 'owner_a', layout: _manifestLayout()).value;
+      final reversed = buildIndoorGraph(spaceId: 'owner_a', layout: _manifestLayout(reversed: true)).value;
+      expect(reversed.positionOf('room:study'), isNotNull);
+      expect(reversed.positionOf('room:study')!.x, graph.positionOf('room:study')!.x);
+      expect(reversed.positionOf('room:study')!.z, graph.positionOf('room:study')!.z);
+      expect(reversed.pathBetween('study', 'ldk').value.waypointIds,
+          graph.pathBetween('study', 'ldk').value.waypointIds);
+      expect(graph.pathBetween('study', 'attic').isErr, isTrue);
+      final legacy = buildIndoorGraph(
         spaceId: 'owner_a',
-        rooms: [_room('a'), _room('a')],
+        layout: _layout(1, [_room('room-1')]),
       );
-      expect(duplicate.isErr, isTrue);
-      expect(duplicate.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(legacy.isErr, isTrue);
+      expect(legacy.failureOrNull?.code, FailureCode.invalidArgument);
     });
   });
 

@@ -85,8 +85,8 @@ final class _JourneyState {
   final List<Waypoint> path;
   final double totalDistance;
 
-  /// roomMove 专用：室内 entry 星型图（节点→房间映射）；其他 kind 为 null。
-  final IndoorStarGraph? indoor;
+  /// roomMove 专用：manifest 门洞图（节点→房间/门映射）；其他 kind 为 null。
+  final IndoorGraph? indoor;
 
   /// roomMove 专用超时（室内距离短）；null 用全局默认 2min。
   final Duration? deadline;
@@ -324,11 +324,14 @@ final class WorldJourneyService implements AiLifeJourneyService {
       preferredRoomId: preferredRoomId,
     );
     if (targetRoom == null) return const Ok(null);
-    final graphResult = buildIndoorStarGraph(
+    final graphResult = buildIndoorGraph(
       spaceId: homeSpaceId,
-      rooms: layout.value.rooms,
+      layout: layout.value,
     );
-    if (graphResult.isErr) return Err(graphResult.failureOrNull!);
+    if (graphResult.isErr) {
+      // legacy/过期 manifest 布局：不按旧房序或中文名猜路径，保持不移动。
+      return const Ok(null);
+    }
     final indoor = graphResult.value;
     final current = await presence.record(residentId);
     if (current.isErr) return Err(current.failureOrNull!);
@@ -338,14 +341,10 @@ final class WorldJourneyService implements AiLifeJourneyService {
     }
     final rawCell = current.value.cellId;
     final originRoom =
-        rawCell != null && indoor.roomNode(rawCell) != null ? rawCell : null;
+        rawCell != null && indoor.manifest.rooms.containsKey(rawCell) ? rawCell : null;
     if (originRoom == targetRoom) return const Ok(null);
-    final fromNode =
-        originRoom != null ? indoor.roomNode(originRoom) : indoor.entryId;
+    final fromNode = originRoom != null ? indoor.roomNode(originRoom) : indoor.entryId;
     final toNode = indoor.roomNode(targetRoom);
-    if (fromNode == null || toNode == null) {
-      return err(FailureCode.notFound, 'indoor node missing');
-    }
     final route = findPath(indoor.graph, from: fromNode, to: toNode);
     if (route.isErr) return Err(route.failureOrNull!);
     final path = _waypoints(indoor.graph, route.value.waypointIds);

@@ -6,6 +6,7 @@ library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/world/avatars.dart';
+import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/world_module.dart';
@@ -104,6 +105,29 @@ Map<String, Object?> _layoutBody(
   ],
 };
 
+Map<String, Object?> _manifestLayoutBody(
+  int expectedVersion, {
+  String? sha256,
+}) {
+  final manifest = InteriorManifest.canonical;
+  return {
+    'expectedVersion': expectedVersion,
+    'style': 'modern',
+    'format': 2,
+    'manifestSha256': ?sha256,
+    'manifestVersion': manifest.version,
+    'rooms': [
+      for (final id in manifest.roomIds.reversed)
+        {
+          'roomId': id,
+          'name': '客户端名_$id',
+          'furniture': const <Object?>[],
+          'bounds': const {'minX': -1, 'maxX': 1, 'minZ': -1, 'maxZ': 1},
+        },
+    ],
+  };
+}
+
 void main() {
   test('未认证请求一律 401', () async {
     final h = _Harness();
@@ -126,6 +150,45 @@ void main() {
       final response = await h.call(method, path);
       expect(response.status, 401, reason: '$method $path');
     }
+  });
+
+  test('PUT format=2：同摘要 12 区成功；错摘要 409；缺 manifest 身份 400', () async {
+    final h = _Harness();
+    final missingIdentity = await h.call(
+      'PUT',
+      _layoutPath('me'),
+      principal: _me,
+      body: _manifestLayoutBody(0)..remove('manifestSha256'),
+    );
+    expect(missingIdentity.status, 400);
+
+    final wrongSha = await h.call(
+      'PUT',
+      _layoutPath('me'),
+      principal: _me,
+      body: _manifestLayoutBody(0, sha256: '0' * 64),
+    );
+    expect(wrongSha.status, 409);
+
+    final manifest = InteriorManifest.canonical;
+    final accepted = await h.call(
+      'PUT',
+      _layoutPath('me'),
+      principal: _me,
+      body: _manifestLayoutBody(0, sha256: manifest.sha256Hex),
+    );
+    expect(accepted.status, 200);
+    final json = accepted.json! as Map<String, Object?>;
+    expect(json['format'], 2);
+    expect(json['manifestVersion'], manifest.version);
+    expect(json['manifestSha256'], manifest.sha256Hex);
+    final rooms = json['rooms']! as List<Object?>;
+    expect(rooms, hasLength(12));
+    final first = rooms.first! as Map<String, Object?>;
+    expect(first['roomId'], manifest.roomIds.first);
+    expect(first['name'], manifest.rooms[manifest.roomIds.first]!.name);
+    expect((first['bounds']! as Map<String, Object?>)['maxX'],
+        manifest.rooms[manifest.roomIds.first]!.maxX);
   });
 
   test('PUT 自己别墅布局：版本 CAS，成功递增 / 过期 conflict', () async {

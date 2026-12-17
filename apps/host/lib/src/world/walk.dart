@@ -10,8 +10,9 @@
 ///   有效拜访（`yard` 或 `indoor`），室内（`location=indoor` 或带 `cellId`）
 ///   还必须持有**有效室内拜访**；被拒写固定原因码的 `walk.denied` 事件。
 /// * 边界取渲染页同一套几何常量（`packages/jingyu_street3d_web/web/src/lots.js`
-///   的 SLOT_COUNT/COLUMN_SPACING/PLOT_HALF/PLOT_OFFSET 与 VILLA_BOX），只做
-///   粗粒度 clamp，不做逐三角碰撞。
+///   的 SLOT_COUNT/COLUMN_SPACING/PLOT_HALF/PLOT_OFFSET），外景只做粗粒度 clamp。
+///   W1 起室内不再有 9×6/9×9 回退盒：必须持有 format=2 的同摘要 manifest 布局，
+///   cellId 与 bounds 全部来自 canonical manifest。
 /// * 宿主离线时 presence 冻结：tick 不累加、不补造位移；恢复后从当前位置续算。
 library;
 
@@ -19,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'interior_manifest.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 
@@ -32,12 +34,6 @@ abstract final class WalkBounds {
 
   /// 自家/好友地块局部坐标（`PLOT_HALF`）。
   static const double plotHalf = 7;
-
-  /// 别墅室内可行走盒（`VILLA_BOX`）。
-  static const double indoorMinX = -4.5;
-  static const double indoorMaxX = 4.5;
-  static const double indoorMinZ = 0.5;
-  static const double indoorMaxZ = 6.5;
 
   static const double defaultSpeed = 2.0;
   static const double maxSpeed = 3.5;
@@ -191,7 +187,7 @@ final class WalkAuthorityService {
     if (existing == null && _walkers.length >= WalkBounds.maxWalkers) {
       _evictOldest();
     }
-    final room = await _roomFor(space, intent.cellId);
+    final room = await _roomFor(space, intent.cellId, intent.location);
     if (room.isErr) return Err(room.failureOrNull!);
     _walkers[resident] = _Walker(
       intent: intent,
@@ -273,16 +269,48 @@ final class WalkAuthorityService {
     }
   }
 
-  Future<Result<RoomBounds?>> _roomFor(String spaceId, String? cellId) async {
-    if (cellId == null) return const Ok(null);
+  Future<Result<RoomBounds?>> _roomFor(
+    String spaceId,
+    String? cellId,
+    VisitLocation? location,
+  ) async {
+    final wantsIndoor = cellId != null || location == VisitLocation.indoor;
+    if (!wantsIndoor) return const Ok(null);
     final store = layouts;
-    if (store == null) return const Ok(null);
+    if (store == null) {
+      return err(FailureCode.unavailable, 'layout store unavailable');
+    }
     final layout = await store.get(spaceId);
     if (layout.isErr) return Err(layout.failureOrNull!);
-    for (final room in layout.value.rooms) {
-      if (room.roomId == cellId) return Ok(room.bounds);
+    final manifest = InteriorManifest.canonical;
+    final invalid = validateManifestBackedLayout(
+      layout.value.rooms,
+      format: layout.value.format,
+      manifestVersion: layout.value.manifestVersion,
+      manifestSha256: layout.value.manifestSha256,
+      manifest: manifest,
+    );
+    if (invalid != null) {
+      // legacy 或过期 manifest：不回退旧 9×6 盒，也不猜房间映射。
+      return err(FailureCode.invalidArgument, 'interior manifest layout required');
     }
-    return err(FailureCode.notFound, 'room not found');
+    if (cellId != null) {
+      final room = manifest.rooms[cellId];
+      if (room == null) return err(FailureCode.notFound, 'room not found');
+      return Ok(RoomBounds(
+        minX: room.minX,
+        maxX: room.maxX,
+        minZ: room.minZ,
+        maxZ: room.maxZ,
+      ));
+    }
+    // 室内但未给 cellId：只允许在 canonical 平面并集内移动（不做跨墙判断）。
+    return Ok(RoomBounds(
+      minX: manifest.rooms.values.map((r) => r.minX).reduce(math.min),
+      maxX: manifest.rooms.values.map((r) => r.maxX).reduce(math.max),
+      minZ: manifest.rooms.values.map((r) => r.minZ).reduce(math.min),
+      maxZ: manifest.rooms.values.map((r) => r.maxZ).reduce(math.max),
+    ));
   }
 
   static VisitLocation? _effectiveLocation(WalkIntent intent) =>
@@ -362,11 +390,10 @@ final class WalkAuthorityService {
         z: z.clamp(bounds.minZ, bounds.maxZ).toDouble(),
       );
     }
-    if (location == VisitLocation.indoor) {
-      return (
-        x: x.clamp(WalkBounds.indoorMinX, WalkBounds.indoorMaxX).toDouble(),
-        z: z.clamp(WalkBounds.indoorMinZ, WalkBounds.indoorMaxZ).toDouble(),
-      );
+    // 室内意图在提交时已强制得到 canonical manifest bounds；没有 bounds 时不再
+    // 落回任何旧室内盒（否则会复活 9×6/9×9 假设）。
+    if (location == VisitLocation.indoor && bounds == null) {
+      throw StateError('indoor walk requires canonical manifest bounds');
     }
     return (
       x: x.clamp(-WalkBounds.plotHalf, WalkBounds.plotHalf).toDouble(),

@@ -6,6 +6,7 @@
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/walk.dart';
@@ -208,13 +209,18 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
     test('室内需室内拜访：yard 拜访提交 indoor 被拒；indoor 拜访可走室内', () async {
       await register('guest', 'villa_guest');
       await register('owner_b', 'villa_b');
+      final manifest = InteriorManifest.canonical;
       final homeLayout = await layouts.save(
         spaceId: 'villa_b',
         expectedVersion: 0,
         style: RoomStyle.modern,
-        rooms: const [
-          RoomLayout(roomId: 'living', name: '客厅', furniture: []),
+        rooms: [
+          for (final id in manifest.roomIds)
+            RoomLayout(roomId: id, name: '上传名_$id', furniture: const []),
         ],
+        format: SpaceLayoutFormat.manifest,
+        manifestVersion: manifest.version,
+        manifestSha256: manifest.sha256Hex,
       );
       expect(homeLayout.isOk, isTrue, reason: homeLayout.failureOrNull?.message);
       policy.befriend('guest', 'owner_b');
@@ -226,7 +232,7 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
       final denied = await walk.submit(
         residentId: 'guest',
         spaceId: 'villa_b',
-        intent: const WalkIntent(dx: 0, dz: 1, cellId: 'living'),
+        intent: const WalkIntent(dx: 0, dz: 1, cellId: 'ldk'),
       );
       expect(denied.isErr, isTrue);
       expect(denied.failureOrNull?.code, FailureCode.forbidden);
@@ -251,7 +257,7 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
         intent: const WalkIntent(
           dx: 1,
           dz: 0,
-          cellId: 'living',
+          cellId: 'ldk',
           location: VisitLocation.indoor,
         ),
       );
@@ -260,9 +266,9 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
       await walk.tick();
       final record = (await presence.record('guest')).value;
       expect(record.location, VisitLocation.indoor);
-      expect(record.cellId, 'living');
+      expect(record.cellId, 'ldk');
       expect(record.position.x, closeTo(0.5, 1e-9));
-      expect(record.position.x, lessThanOrEqualTo(WalkBounds.indoorMaxX));
+      expect(record.position.x, lessThanOrEqualTo(manifest.rooms['ldk']!.maxX));
     });
 
     test('自己家可以直接走（无需拜访）', () async {
@@ -349,37 +355,48 @@ void walkAuthorityContract(String label, WalkFixture Function() create) {
       expect(after.containsKey('cellId'), isFalse);
     });
 
-    test('v1.6 room-change：cellId 必须在布局内，并按房间盒 clamp', () async {
+    test('W1 room-change：cellId 必须属于同摘要 manifest，并按清单房间盒 clamp', () async {
+      final manifest = InteriorManifest.canonical;
       final layout = await layouts.save(
         spaceId: 'villa_me',
         expectedVersion: 0,
         style: RoomStyle.modern,
         rooms: [
-          RoomLayout(
-            roomId: 'living',
-            name: '客厅',
-            furniture: const [],
-            bounds: const RoomBounds(minX: -1, maxX: 1, minZ: 2, maxZ: 3),
-          ),
+          for (final id in manifest.roomIds)
+            RoomLayout(roomId: id, name: '上传名_$id', furniture: const []),
         ],
+        format: SpaceLayoutFormat.manifest,
+        manifestVersion: manifest.version,
+        manifestSha256: manifest.sha256Hex,
       );
       expect(layout.isOk, isTrue, reason: layout.failureOrNull?.message);
       await register('me', 'villa_me');
       final accepted = await walk.submit(
         residentId: 'me',
         spaceId: 'villa_me',
-        intent: const WalkIntent(dx: 1, dz: 0, cellId: 'living', seq: 7),
+        intent: const WalkIntent(dx: 1, dz: 0, cellId: 'ldk', seq: 7),
       );
       expect(accepted.isOk, isTrue, reason: accepted.failureOrNull?.message);
       for (var i = 0; i < 8; i++) {
+        if (i > 0) {
+          clock.advance(WalkBounds.minIntentInterval);
+          final refreshed = await walk.submit(
+            residentId: 'me',
+            spaceId: 'villa_me',
+            intent: WalkIntent(dx: 1, dz: 0, cellId: 'ldk', seq: 7 + i),
+          );
+          expect(refreshed.isOk, isTrue, reason: refreshed.failureOrNull?.message);
+        }
+        clock.advance(WalkBounds.tickInterval);
+        await walk.tick();
         clock.advance(WalkBounds.tickInterval);
         await walk.tick();
       }
       final record = (await presence.record('me')).value;
-      expect(record.cellId, 'living');
+      expect(record.cellId, 'ldk');
       expect(record.location, VisitLocation.indoor);
-      expect(record.position.x, 1);
-      expect(record.position.z, 2);
+      expect(record.position.x, manifest.rooms['ldk']!.maxX);
+      expect(record.position.z, 0);
 
       clock.advance(WalkBounds.minIntentInterval);
       final missing = await walk.submit(

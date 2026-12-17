@@ -1,112 +1,154 @@
-/// v2.1 §9.5/E6 室内 entry 星型图：宿主从持久化布局确定性生成。
+/// R3/W1 室内 manifest 图：宿主从同源清单确定性派生，不再按房间下标造 `index*4`
+/// 的旧房序，也不再使用 9×9/9×6 回退盒。
 ///
-/// 一期不引入真实墙体邻接，采用 entry 星型拓扑（`research/v2-ai-world.md` §4.3）：
-/// `entry`（玄关/门口内侧）↔ 每房间 `idoor-<i>`（房门内侧）↔ `room-<i>`（房间锚点）。
-/// 房间之间移动一律经 entry 中转，边只存在于门洞语义上，**不可能穿墙**。
-/// 节点 id 用索引，避免 roomId ≤64 时拼接超长；roomId↔节点映射由本对象维护。
+/// 节点只来自清单：
+/// * `entry`：入口锚点（入户门内侧起点）；
+/// * `room:<roomId>`：每个房间的安全房间锚点；
+/// * `door:<doorId>:<roomId>`：每个门/洞在每个连接房间一侧的安全锚点。
+/// 边只存在于「房间锚点 ↔ 本房间门侧锚点」和「同一门洞的两侧锚点」；因此路径只能
+/// 经门/洞穿越，且布局 rooms 的顺序、名称或客户端上传坐标都不会改变路径与坐标。
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'interior_manifest.dart';
 import 'layout_store.dart';
 import 'pathfinding.dart';
 
-/// entry 星型室内图。
-final class IndoorStarGraph {
-  IndoorStarGraph._({
+/// 室内门洞图（复用现有 WaypointGraph/A*；不引入物理/连续碰撞）。
+final class IndoorGraph {
+  IndoorGraph._({
     required this.spaceId,
+    required this.manifest,
     required this.graph,
     required this.entryId,
-    required Map<String, String> roomToDoor,
-    required Map<String, String> roomToNode,
-    required Map<String, String> nodeToRoom,
-  })  : _roomToDoor = roomToDoor,
-        _roomToNode = roomToNode,
-        _nodeToRoom = nodeToRoom;
+    required this.nodes,
+    required this.nodeRoom,
+    required this.nodeDoor,
+  });
 
   final String spaceId;
+  final InteriorManifest manifest;
   final WaypointGraph graph;
   final String entryId;
-  final Map<String, String> _roomToDoor;
-  final Map<String, String> _roomToNode;
-  final Map<String, String> _nodeToRoom;
 
-  Iterable<String> get roomIds => _roomToNode.keys;
+  /// 节点 id -> 清单宿主坐标（与 [graph] 节点一一对应）。
+  final Map<String, InteriorPoint> nodes;
+  final Map<String, String> nodeRoom;
+  final Map<String, String> nodeDoor;
 
-  String? roomNode(String roomId) => _roomToNode[roomId];
+  Iterable<String> get roomIds => manifest.rooms.keys;
 
-  String? doorNode(String roomId) => _roomToDoor[roomId];
+  String roomNode(String roomId) => 'room:$roomId';
 
-  String? roomOfNode(String nodeId) => _nodeToRoom[nodeId];
+  String doorSideNode(String doorId, String roomId) => 'door:$doorId:$roomId';
 
-  /// 图规模（entry + 每房间 idoor/room）。
-  int get nodeCount => _roomToNode.length * 2 + 1;
+  String? roomOfNode(String nodeId) => nodeRoom[nodeId];
 
-  /// 房间 → 房间的确定性路径（经 entry 中转）。未知房间返回 notFound。
+  String? doorOfNode(String nodeId) => nodeDoor[nodeId];
+
+  /// 节点坐标（宿主帧，已经是 x/z 地面坐标）。
+  InteriorPoint? positionOf(String nodeId) => nodes[nodeId];
+
+  /// 房间 -> 房间的确定性路径（可能经门洞与中继房间）。
   Result<Path> pathBetween(String fromRoomId, String toRoomId) {
-    final from = _roomToNode[fromRoomId];
-    final to = _roomToNode[toRoomId];
-    if (from == null || to == null) {
+    if (!manifest.rooms.containsKey(fromRoomId) || !manifest.rooms.containsKey(toRoomId)) {
       return err(FailureCode.notFound, 'room not found');
     }
-    return findPath(graph, from: from, to: to);
+    return findPath(graph, from: roomNode(fromRoomId), to: roomNode(toRoomId));
+  }
+
+  /// 从入口到目标房间的路径。
+  Result<Path> pathFromEntry(String toRoomId) {
+    if (!manifest.rooms.containsKey(toRoomId)) {
+      return err(FailureCode.notFound, 'room not found');
+    }
+    return findPath(graph, from: entryId, to: roomNode(toRoomId));
   }
 }
 
-/// 从布局的房间列表确定性生成 entry 星型图。
+/// 从持久化房间布局 + canonical manifest 构建室内图。
 ///
-/// 坐标约定（home-local 临时框架，与 `room_generator.dart` 的 x=roomIndex*4.0 对齐）：
-/// `entry` 在 (0,0,0.5)，第 i 个房间锚点在 (i*4.0,0,3.0)、房门内侧在 (i*4.0,0,0.5)。
-Result<IndoorStarGraph> buildIndoorStarGraph({
+/// 布局必须携带 manifest 格式与同一摘要；房间集合必须恰好覆盖清单 12 区（顺序不敏感，
+/// 名称与 bounds 不参与几何）。不满足返回 `invalidArgument` / `conflict`，不猜测旧布局。
+Result<IndoorGraph> buildIndoorGraph({
   required String spaceId,
-  required List<RoomLayout> rooms,
+  required SpaceLayout layout,
+  InteriorManifest? manifest,
 }) {
   if (spaceId.isEmpty || spaceId.length > 64) {
     return err(FailureCode.invalidArgument, 'bad space id');
   }
-  if (rooms.length > 32) {
-    return err(FailureCode.invalidArgument, 'too many rooms for indoor graph');
+  final canonical = manifest ?? InteriorManifest.canonical;
+  final layoutError = validateManifestBackedLayout(
+    layout.rooms,
+    format: layout.format,
+    manifestVersion: layout.manifestVersion,
+    manifestSha256: layout.manifestSha256,
+    manifest: canonical,
+  );
+  if (layoutError != null) return Err<IndoorGraph>(layoutError);
+
+  final nodes = <String, InteriorPoint>{
+    'entry': canonical.entryAnchor,
+  };
+  final nodeRoom = <String, String>{};
+  final nodeDoor = <String, String>{};
+
+  for (final id in canonical.roomIds) {
+    nodes['room:$id'] = canonical.rooms[id]!.anchor;
+    nodeRoom['room:$id'] = id;
   }
-  const entryId = 'entry';
-  final nodes = <Waypoint>[
-    const Waypoint(id: entryId, spaceId: 'home-local', x: 0, y: 0, z: 0.5),
-  ];
+  for (final door in canonical.doors.values) {
+    for (final roomId in door.connects) {
+      if (roomId == 'outside') continue;
+      final anchor = door.sides[roomId];
+      if (anchor == null) {
+        return err(FailureCode.invalidArgument, 'door ${door.id} missing $roomId anchor');
+      }
+      final id = 'door:${door.id}:$roomId';
+      nodes[id] = anchor;
+      nodeRoom[id] = roomId;
+      nodeDoor[id] = door.id;
+    }
+  }
+
   final edges = <WaypointEdge>[];
-  final roomToDoor = <String, String>{};
-  final roomToNode = <String, String>{};
-  final nodeToRoom = <String, String>{};
-
-  for (var index = 0; index < rooms.length; index++) {
-    final room = rooms[index];
-    if (room.roomId.isEmpty || room.roomId.length > 64) {
-      return err(FailureCode.invalidArgument, 'bad room id');
+  final entryRoom = canonical.anchors.entryRoomId;
+  edges.add(WaypointEdge('entry', 'room:$entryRoom', bidirectional: true));
+  for (final door in canonical.doors.values) {
+    final sides = door.connects.where((c) => c != 'outside').toList(growable: false);
+    for (final roomId in sides) {
+      edges.add(WaypointEdge('room:$roomId', 'door:${door.id}:$roomId', bidirectional: true));
     }
-    if (roomToNode.containsKey(room.roomId)) {
-      return err(FailureCode.invalidArgument, 'duplicate room id');
+    if (sides.length == 2) {
+      edges.add(WaypointEdge(
+        'door:${door.id}:${sides[0]}',
+        'door:${door.id}:${sides[1]}',
+        bidirectional: true,
+      ));
     }
-    final idoor = 'idoor-$index';
-    final node = 'room-$index';
-    final x = index * 4.0;
-    nodes
-      ..add(Waypoint(id: idoor, spaceId: 'home-local', x: x, y: 0, z: 0.5))
-      ..add(Waypoint(id: node, spaceId: 'home-local', x: x, y: 0, z: 3.0));
-    edges
-      ..add(WaypointEdge(entryId, idoor, bidirectional: true))
-      ..add(WaypointEdge(idoor, node, bidirectional: true));
-    roomToDoor[room.roomId] = idoor;
-    roomToNode[room.roomId] = node;
-    nodeToRoom[node] = room.roomId;
-    nodeToRoom[idoor] = room.roomId;
   }
 
-  final built = WaypointGraph.build(nodes: nodes, edges: edges);
-  if (built.isErr) return Err(built.failureOrNull!);
-  return Ok(IndoorStarGraph._(
+  final waypoints = <Waypoint>[
+    for (final entry in nodes.entries)
+      Waypoint(
+        id: entry.key,
+        spaceId: 'home-local',
+        x: entry.value.x,
+        y: entry.value.y,
+        z: entry.value.z,
+      ),
+  ];
+  final built = WaypointGraph.build(nodes: waypoints, edges: edges);
+  if (built.isErr) return Err<IndoorGraph>(built.failureOrNull!);
+  return Ok(IndoorGraph._(
     spaceId: spaceId,
+    manifest: canonical,
     graph: built.value,
-    entryId: entryId,
-    roomToDoor: roomToDoor,
-    roomToNode: roomToNode,
-    nodeToRoom: nodeToRoom,
+    entryId: 'entry',
+    nodes: Map<String, InteriorPoint>.unmodifiable(nodes),
+    nodeRoom: Map<String, String>.unmodifiable(nodeRoom),
+    nodeDoor: Map<String, String>.unmodifiable(nodeDoor),
   ));
 }

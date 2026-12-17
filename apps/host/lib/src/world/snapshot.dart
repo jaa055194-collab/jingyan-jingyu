@@ -8,6 +8,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import '../../world_snapshot_port.dart';
+import 'interior_manifest.dart';
 import 'journey.dart';
 import 'layout_store.dart';
 import 'presence.dart';
@@ -127,12 +128,18 @@ WorldSnapshot buildWorldSnapshot(WorldSnapshotInput input) {
     unknown.add({'field': 'occupants', 'reason': 'truncated_by_limit'});
   }
 
-  final reachable = <String>[
-    for (final room in input.layout.rooms)
-      if (room.roomId.isNotEmpty) room.roomId,
-  ];
-  if (reachable.isEmpty) {
-    unknown.add({'field': 'reachable.rooms', 'reason': 'no_rooms'});
+  final reachable = <String>[];
+  final manifestFailure = validateManifestBackedLayout(
+    input.layout.rooms,
+    format: input.layout.format,
+    manifestVersion: input.layout.manifestVersion,
+    manifestSha256: input.layout.manifestSha256,
+  );
+  if (manifestFailure == null) {
+    reachable.addAll(InteriorManifest.canonical.reachableRooms());
+  } else {
+    // legacy/过期布局：不宣称任何房间可达（不按旧房序或中文名猜路径）。
+    unknown.add({'field': 'reachable.rooms', 'reason': 'legacy_layout'});
   }
 
   return WorldSnapshot(

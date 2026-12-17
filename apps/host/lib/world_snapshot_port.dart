@@ -25,7 +25,8 @@ enum WorldEvidence {
 
 /// 快照数量上限（体积有界由注入段 ≤1024 字符另行保证）。
 abstract final class WorldSnapshotLimits {
-  static const int maxRooms = 8;
+  /// W1 canonical 室内清单固定 12 区；快照必须完整列出，不再把后 4 区截断。
+  static const int maxRooms = 12;
   static const int maxFurniturePerRoom = 8;
   static const int maxOccupants = 8;
   static const int maxUnknownEntries = 8;

@@ -9,6 +9,25 @@ library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'interior_manifest.dart';
+
+/// 布局格式。1=旧客户端房间结构（冻结兼容，不参与 W1 室内寻路）；2=canonical
+/// manifest v3 的 12 区结构（名称与 bounds 由宿主生成，顺序无关）。
+enum SpaceLayoutFormat {
+  legacy(1),
+  manifest(2);
+
+  const SpaceLayoutFormat(this.wire);
+  final int wire;
+
+  static SpaceLayoutFormat? tryParse(Object? raw) {
+    for (final format in values) {
+      if (format.wire == raw) return format;
+    }
+    return null;
+  }
+}
+
 /// 房间风格预设，对应 `docs/plugins/02-assets.md` §2 的五个方向（C-13）。
 enum RoomStyle {
   seaside('seaside'),
@@ -120,6 +139,9 @@ class SpaceLayout {
     required this.mainColor,
     required this.rooms,
     required this.updatedAt,
+    this.format = SpaceLayoutFormat.legacy,
+    this.manifestVersion,
+    this.manifestSha256,
   });
 
   /// 空间标识（别墅主人账号 id）。
@@ -130,9 +152,17 @@ class SpaceLayout {
   final List<RoomLayout> rooms;
   final DateTime updatedAt;
 
+  /// W1 布局格式；旧行默认 legacy。manifest 字段只对 format=2 有意义。
+  final SpaceLayoutFormat format;
+  final int? manifestVersion;
+  final String? manifestSha256;
+
   Map<String, Object?> toJson() => {
     'spaceId': spaceId,
     'version': version,
+    'format': format.wire,
+    if (manifestVersion != null) 'manifestVersion': manifestVersion,
+    if (manifestSha256 != null) 'manifestSha256': manifestSha256,
     'style': style.wire,
     'mainColor': mainColor,
     'rooms': [for (final room in rooms) room.toJson()],
@@ -166,6 +196,9 @@ abstract interface class SpaceLayoutStore {
     required RoomStyle style,
     String? mainColor,
     required List<RoomLayout> rooms,
+    SpaceLayoutFormat format = SpaceLayoutFormat.legacy,
+    int? manifestVersion,
+    String? manifestSha256,
   });
 }
 
@@ -196,11 +229,61 @@ Failure? validateLayoutBounds(List<RoomLayout> rooms) {
   return null;
 }
 
+/// W1 manifest-backed 布局校验：必须是同一清单版本/摘要，且房间集合恰好覆盖 12 区。
+/// 不按旧房序、中文房名或上传 bounds 猜映射；失败时调用方保留 legacy 数据不动。
+Failure? validateManifestBackedLayout(
+  List<RoomLayout> rooms, {
+  required SpaceLayoutFormat format,
+  required int? manifestVersion,
+  required String? manifestSha256,
+  InteriorManifest? manifest,
+}) {
+  final canonical = manifest ?? InteriorManifest.canonical;
+  if (format != SpaceLayoutFormat.manifest) {
+    return const Failure(FailureCode.invalidArgument, 'manifest layout required');
+  }
+  if (manifestVersion != canonical.version) {
+    return const Failure(FailureCode.conflict, 'interior manifest version mismatch');
+  }
+  if (manifestSha256 != canonical.sha256Hex) {
+    return const Failure(FailureCode.conflict, 'interior manifest checksum mismatch');
+  }
+  final ids = rooms.map((room) => room.roomId).toSet();
+  if (rooms.length != canonical.rooms.length || !ids.containsAll(canonical.rooms.keys)) {
+    return const Failure(FailureCode.invalidArgument, 'layout must cover 12 canonical rooms');
+  }
+  return null;
+}
+
+/// 把上传的 manifest 房间规范化为宿主权威名称/bounds（顺序固定为清单顺序）。
+List<RoomLayout> canonicalizeManifestRooms(
+  List<RoomLayout> rooms, {
+  InteriorManifest? manifest,
+}) {
+  final canonical = manifest ?? InteriorManifest.canonical;
+  final byId = <String, RoomLayout>{for (final room in rooms) room.roomId: room};
+  return <RoomLayout>[
+    for (final id in canonical.roomIds)
+      RoomLayout(
+        roomId: id,
+        name: canonical.rooms[id]!.name,
+        furniture: List<FurniturePlacement>.unmodifiable(byId[id]!.furniture),
+        bounds: RoomBounds(
+          minX: canonical.rooms[id]!.minX,
+          maxX: canonical.rooms[id]!.maxX,
+          minZ: canonical.rooms[id]!.minZ,
+          maxZ: canonical.rooms[id]!.maxZ,
+        ),
+      ),
+  ];
+}
+
 /// 内存实现。
 class InMemorySpaceLayoutStore implements SpaceLayoutStore {
-  InMemorySpaceLayoutStore({this.clock = const SystemClock()});
+  InMemorySpaceLayoutStore({this.clock = const SystemClock(), this.manifest});
 
   final Clock clock;
+  final InteriorManifest? manifest;
   final Map<String, SpaceLayout> _byId = <String, SpaceLayout>{};
 
   @override
@@ -223,6 +306,9 @@ class InMemorySpaceLayoutStore implements SpaceLayoutStore {
     required RoomStyle style,
     String? mainColor,
     required List<RoomLayout> rooms,
+    SpaceLayoutFormat format = SpaceLayoutFormat.legacy,
+    int? manifestVersion,
+    String? manifestSha256,
   }) async {
     final String id;
     try {
@@ -281,13 +367,30 @@ class InMemorySpaceLayoutStore implements SpaceLayoutStore {
     if (expectedVersion != currentVersion) {
       return err(FailureCode.conflict, 'layout version mismatch');
     }
+    if (format == SpaceLayoutFormat.legacy &&
+        (manifestVersion != null || manifestSha256 != null)) {
+      return err(FailureCode.invalidArgument, 'legacy layout has no manifest identity');
+    }
+    if (format == SpaceLayoutFormat.manifest) {
+      final manifestFailure = validateManifestBackedLayout(
+        rooms,
+        format: format,
+        manifestVersion: manifestVersion,
+        manifestSha256: manifestSha256,
+        manifest: manifest,
+      );
+      if (manifestFailure != null) return Err(manifestFailure);
+    }
+    final storedRooms = format == SpaceLayoutFormat.manifest
+        ? canonicalizeManifestRooms(rooms, manifest: manifest)
+        : rooms;
     final saved = SpaceLayout(
       spaceId: id,
       version: currentVersion + 1,
       style: style,
       mainColor: color,
       rooms: List<RoomLayout>.unmodifiable([
-        for (final room in rooms)
+        for (final room in storedRooms)
           RoomLayout(
             roomId: room.roomId,
             name: room.name,
@@ -296,6 +399,9 @@ class InMemorySpaceLayoutStore implements SpaceLayoutStore {
           ),
       ]),
       updatedAt: clock.now().toUtc(),
+      format: format,
+      manifestVersion: manifestVersion,
+      manifestSha256: manifestSha256,
     );
     _byId[id] = saved;
     return Ok(saved);

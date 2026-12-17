@@ -39,8 +39,12 @@ class WorldModule extends HostModule {
        _avatars = avatars ?? InMemoryAvatarRegistry(clock: clock),
        _doors = doors ?? DoorRegistry(clock: clock),
        _reception = reception ?? InMemoryReceptionSettingsStore(clock: clock) {
-    _journeys =
-        journeys ?? WorldJourneyService(presence: _presence, clock: clock);
+    _journeys = journeys ??
+        WorldJourneyService(
+          presence: _presence,
+          clock: clock,
+          layouts: _layouts,
+        );
     _walks = walks ?? WalkAuthorityService(
       presence: _presence,
       layouts: _layouts,
@@ -184,10 +188,21 @@ class WorldModule extends HostModule {
     final styleRaw = json['style'];
     final color = json['mainColor'];
     final roomsRaw = json['rooms'];
+    final formatRaw = json['format'];
+    final format = formatRaw == null ? SpaceLayoutFormat.legacy : SpaceLayoutFormat.tryParse(formatRaw);
+    final manifestVersion = json['manifestVersion'];
+    final manifestSha256 = json['manifestSha256'];
     if (expected is! int ||
         styleRaw is! String ||
         (color != null && color is! String) ||
-        roomsRaw is! List<Object?>) {
+        roomsRaw is! List<Object?> ||
+        format == null ||
+        (manifestVersion != null && manifestVersion is! int) ||
+        (manifestSha256 != null && manifestSha256 is! String)) {
+      return _bad();
+    }
+    if (format == SpaceLayoutFormat.manifest &&
+        (manifestVersion == null || manifestSha256 == null)) {
       return _bad();
     }
     final style = RoomStyle.tryParse(styleRaw);
@@ -200,6 +215,9 @@ class WorldModule extends HostModule {
       style: style,
       mainColor: color as String?,
       rooms: rooms,
+      format: format,
+      manifestVersion: manifestVersion as int?,
+      manifestSha256: manifestSha256 as String?,
     );
     return HostResponse.fromResult(result, (layout) => layout.toJson());
   }
@@ -242,7 +260,23 @@ class WorldModule extends HostModule {
           ),
         );
       }
-      rooms.add(RoomLayout(roomId: roomId, name: name, furniture: furniture));
+      final boundsRaw = entry['bounds'];
+      RoomBounds? bounds;
+      if (boundsRaw != null) {
+        if (boundsRaw is! Map<String, Object?>) return null;
+        final minX = boundsRaw['minX'];
+        final maxX = boundsRaw['maxX'];
+        final minZ = boundsRaw['minZ'];
+        final maxZ = boundsRaw['maxZ'];
+        if (minX is! num || maxX is! num || minZ is! num || maxZ is! num) return null;
+        bounds = RoomBounds(
+          minX: minX.toDouble(),
+          maxX: maxX.toDouble(),
+          minZ: minZ.toDouble(),
+          maxZ: maxZ.toDouble(),
+        );
+      }
+      rooms.add(RoomLayout(roomId: roomId, name: name, furniture: furniture, bounds: bounds));
     }
     return rooms;
   }
