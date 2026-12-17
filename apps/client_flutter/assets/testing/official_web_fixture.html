@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>官方 Web 测试样例 · G2</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; font: 15px/1.5 system-ui, sans-serif; background: #f6f8fa; color: #1b2430; }
+  main { max-width: 640px; margin: 0 auto; padding: 96px 20px 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 4px 0; color: #5b6675; }
+  #status { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 1px solid #d8dee6; }
+  #history { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .turn { padding: 10px 12px; border-radius: 12px; background: #e8f1ff; align-self: flex-start; }
+  .turn.assistant { background: #fff; border: 1px solid #d8dee6; align-self: flex-end; }
+  textarea { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px; border-radius: 12px; border: 1px solid #c7d0da; font: inherit; }
+  .modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+  .modal.open { display: flex; }
+  .sheet { background: #fff; border-radius: 14px; padding: 16px 18px; max-width: 280px; }
+  body.dark { background: #10161d; color: #e7edf4; }
+  body.dark #status, body.dark .turn.assistant, body.dark .sheet { background: #1b2430; border-color: #2d3a48; }
+  body.dark .turn { background: #223a57; }
+  body.dark p { color: #93a1b1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>官方 DSH 界面测试样例</h1>
+  <p id="subtitle">仅用于 G2 真实 Android WebView 验证，不是官方 DSH 页面。</p>
+  <div id="status" role="status">正在准备…</div>
+  <div id="history" aria-live="polite"></div>
+  <textarea id="composer" rows="2" placeholder="草稿输入（仅样例；定位过程不得写入此处）"></textarea>
+</main>
+<div class="modal" id="modal"><div class="sheet"><b>示例弹层</b><p>系统返回应先关闭这个弹层。</p></div></div>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  var token = params.get('token');
+  // Scenario via `?scenario=` or the test launch token `scn:<name>`; a target
+  // session id suffix (`-wrong`, `-missing`, `-hang`, `-slow`, `-boundary`)
+  // selects the scenario for that open request too.
+  var scenario = params.get('scenario') || (token && token.indexOf('scn:') === 0 ? token.slice(4) : 'ready');
+  function scenarioFor(id) {
+    var suffixes = ['-wrong', '-missing', '-hang', '-slow', '-boundary', '-flaky', '-slowready'];
+    for (var i = 0; i < suffixes.length; i++) {
+      var s = suffixes[i];
+      if (id && id.length > s.length && id.slice(-s.length) === s) return s.slice(1);
+    }
+    return scenario;
+  }
+  // The page records user input / submits / model calls only to prove that
+  // session positioning never creates any of them.
+  var events = { input: 0, keydown: 0, submit: 0 };
+  var pageLoads = Number(sessionStorage.getItem('fixture.pageLoads') || '0') + 1;
+  sessionStorage.setItem('fixture.pageLoads', String(pageLoads));
+  var state = {
+    actualSessionId: 'session-home',
+    sessionGeneration: 1,
+    workspaceReady: false,
+    historyReady: false,
+    observedBoundary: 0
+  };
+  var opening = false;
+  var lastOpenRequestId = null;
+
+  function pageInfo() {
+    return window.__jingyuPage || {};
+  }
+  function post(payload) {
+    try {
+      if (window.JingyuOfficialWebState) {
+        window.JingyuOfficialWebState.postMessage(JSON.stringify(payload));
+      }
+    } catch (e) {}
+  }
+  function log(event, extra) {
+    // External record for the harness (outside the WebView).
+    try {
+      var q = new URLSearchParams();
+      q.set('event', event);
+      q.set('scenario', scenario);
+      q.set('pageLoads', String(pageLoads));
+      q.set('input', String(events.input));
+      q.set('keydown', String(events.keydown));
+      q.set('submit', String(events.submit));
+      q.set('draft', String(window.__draftMarker || ''));
+      q.set('session', String(state.actualSessionId || ''));
+      // Whether the live location still carries the launch token (the shell
+      // must clean it after authentication without reloading).
+      q.set('tokenNow', String(!!new URLSearchParams(location.search).get('token')));
+      q.set('path', String(location.pathname));
+      if (extra) Object.keys(extra).forEach(function (k) { q.set(k, String(extra[k])); });
+      fetch('/__fixture?' + q.toString(), { cache: 'no-store' }).catch(function () {});
+    } catch (e) {}
+  }
+  function postState(extra) {
+    var info = pageInfo();
+    var payload = {
+      kind: 'state',
+      requestId: info.requestId || null,
+      pageGeneration: info.pageGeneration || 0,
+      actualSessionId: state.actualSessionId,
+      sessionGeneration: state.sessionGeneration,
+      workspaceReady: state.workspaceReady,
+      historyReady: state.historyReady,
+      observedBoundary: state.observedBoundary
+    };
+    if (extra) Object.keys(extra).forEach(function (k) { payload[k] = extra[k]; });
+    post(payload);
+  }
+  function render() {
+    var status = document.getElementById('status');
+    var history = document.getElementById('history');
+    var stateText = state.historyReady
+      ? '会话 ' + state.actualSessionId + ' 已就绪（历史边界 ' + state.observedBoundary + '）'
+      : '正在加载会话 ' + (state.actualSessionId || '—') + '…';
+    status.textContent = stateText;
+    history.innerHTML = '';
+    if (state.historyReady && state.observedBoundary > 0) {
+      for (var i = 1; i <= Math.min(state.observedBoundary, 4); i++) {
+        var user = document.createElement('div');
+        user.className = 'turn';
+        user.textContent = '用户消息 ' + i + '（样例历史）';
+        history.appendChild(user);
+        var ai = document.createElement('div');
+        ai.className = 'turn assistant';
+        ai.textContent = 'AI 回复 ' + i + '（样例历史）';
+        history.appendChild(ai);
+      }
+    }
+    log('render');
+  }
+  function ready(turns) {
+    state.historyReady = true;
+    state.observedBoundary = turns;
+    render();
+    postState();
+    log('ready', { boundary: turns });
+  }
+
+  // Initial: workspace resolves, then the independent/home session's empty
+  // history becomes ready after a visible delay (delayed readiness).
+  setTimeout(function () {
+    state.workspaceReady = true;
+    render();
+    postState();
+  }, 120);
+  setTimeout(function () {
+    if (scenario !== 'gobridge' && !opening && state.actualSessionId === 'session-home') {
+      ready(0);
+    }
+  }, scenario === 'home-hang' ? 100000 : 900);
+
+  if (scenario === 'gobridge') {
+    // No trusted extension: only the Go compatibility bridge exists. It can
+    // select a session (DshAppState) and report an open result (DshAppOpen),
+    // but it provides no history-ready evidence, so the shell must stay masked
+    // and end on the retry page after its timeout.
+    window.__dshAppOpen = function (target) {
+      var id = target && target.session;
+      log('goBridgeOpen', { target: id || '' });
+      state.actualSessionId = id || state.actualSessionId;
+      state.workspaceReady = true;
+      state.historyReady = false;
+      state.observedBoundary = 0;
+      render();
+      try { window.DshAppOpen.postMessage(JSON.stringify({ ok: true, step: null })); } catch (e) {}
+      try { window.DshAppState.postMessage(JSON.stringify({ session: state.actualSessionId })); } catch (e) {}
+      postState();
+    };
+  } else {
+  window.__jingyuOfficialWeb = {
+    version: 1,
+    // Trusted client extension shape: calls ctx.uiWorkspace.openSession(id)
+    // (emulated here). The main view switches immediately; history still loads.
+    openSession: function (id, requestId) {
+      opening = true;
+      lastOpenRequestId = requestId || null;
+      var sc = scenarioFor(id || '');
+      log('openSession', { target: id, requestId: requestId || '', scenario: sc });
+      if (sc === 'flaky') {
+        // First attempt fails (target missing); after the shell reloads and
+        // retries, the same target opens normally (localStorage survives the
+        // reload within one session).
+        var n = 0;
+        try { n = Number(localStorage.getItem('fixture.flaky') || '0') + 1; localStorage.setItem('fixture.flaky', String(n)); } catch (e) { n = 1; }
+        log('flakyAttempt', { attempt: n });
+        if (n === 1) return false;
+        sc = 'ready';
+      }
+      if (sc === 'missing') {
+        state.historyReady = false;
+        state.observedBoundary = 0;
+        render();
+        // Returning false lets the shell's openSession script report the
+        // failure once (openResult ok:false, via openSession).
+        return false;
+      }
+      if (sc === 'wrong') {
+        state.actualSessionId = id + '-stale';
+        state.historyReady = false;
+        state.observedBoundary = 0;
+        render();
+        postState();
+        setTimeout(function () { ready(3); }, 350);
+        return;
+      }
+      if (sc === 'boundary') {
+        state.actualSessionId = id;
+        state.historyReady = false;
+        state.observedBoundary = 0;
+        render();
+        postState();
+        setTimeout(function () { ready(1); }, 350);
+        return;
+      }
+      // Normal: main view switches first, history is still loading.
+      state.actualSessionId = id;
+      state.historyReady = false;
+      state.observedBoundary = 0;
+      render();
+      postState();
+      if (sc === 'hang' || sc === 'slow') {
+        return; // never reports history ready
+      }
+      setTimeout(function () { ready(3); }, sc === 'delay' ? 1400 : (sc === 'slowready' ? 6000 : 520));
+    },
+    state: function () {
+      return Object.assign({}, state);
+    },
+    requestState: function () {
+      postState();
+      log('requestState');
+    },
+    handleBack: function () {
+      var modal = document.getElementById('modal');
+      if (modal && modal.classList.contains('open')) {
+        modal.classList.remove('open');
+        window.__modalOpen = false;
+        log('backClosedModal');
+        return true;
+      }
+      return false;
+    }
+  };
+  }
+
+  // Test-only hooks (used by the integration harness; never by production).
+  window.__fixture = {
+    events: events,
+    state: state,
+    scenario: scenario,
+    tokenSeenInLocation: !!token,
+    openModal: function () {
+      document.getElementById('modal').classList.add('open');
+      window.__modalOpen = true;
+    },
+    cleanTokenFromLocation: function () {
+      try {
+        var u = new URL(location.href);
+        u.searchParams.delete('token');
+        history.replaceState(null, '', u.pathname + u.search + u.hash);
+      } catch (e) {}
+    }
+  };
+
+  // User input is tracked so the harness can prove positioning never typed,
+  // submitted or triggered a model call.
+  document.addEventListener('input', function () { events.input++; }, true);
+  document.addEventListener('keydown', function () { events.keydown++; }, true);
+  document.addEventListener('submit', function (e) { events.submit++; e.preventDefault(); }, true);
+  if (scenario === 'dark') document.body.classList.add('dark');
+
+  // The shell's own capability probe reports what is present; the fixture does
+  // not fabricate capabilities.
+  postState();
+  render();
+  log('loaded', { tokenSeen: !!token });
+})();
+</script>
+</body>
+</html>
