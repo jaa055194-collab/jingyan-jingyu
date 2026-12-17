@@ -1,0 +1,89 @@
+{
+  "unit": "G1",
+  "part": "1/2 runtime coordinator",
+  "ticket": "b065ea8cc710ae51c41b4e3fec7dc070",
+  "baseline": "be32e1a7",
+  "environment": {
+    "os": "Windows x64",
+    "dart": "3.14.0",
+    "flutter": "3.50.0",
+    "java": "21",
+    "gradle": "9.5.0",
+    "offline": true
+  },
+  "production_files": [
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeModels.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeCoordinator.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeAndroid.kt"
+  ],
+  "test_files": [
+    "apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeTestHarness.kt",
+    "apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeCoordinatorTest.kt"
+  ],
+  "commands": [
+    {
+      "command": "./gradlew :app:testDebugUnitTest --no-daemon --offline --tests \"com.jingyu.client_flutter.official.*\"",
+      "working_directory": "apps/client_flutter/android",
+      "tests": 17,
+      "failures": 0,
+      "result": "BUILD SUCCESSFUL"
+    },
+    {
+      "command": "./gradlew :app:testDebugUnitTest --no-daemon --offline",
+      "working_directory": "apps/client_flutter/android",
+      "tests": 59,
+      "failures": 0,
+      "existing_tests": 42,
+      "new_tests": 17,
+      "result": "BUILD SUCCESSFUL"
+    }
+  ],
+  "acceptance": {
+    "cold_start": {
+      "default_off_no_runtime": "coldStartDefaultsOffAndDoesNotTouchRuntime",
+      "enable_install_start_ready": "coldStartEnableInstallsStartsAndRunsAsNewGeneration",
+      "reuse_installed_runtime": "enableReusesInstalledRuntimeVersionWithoutReinstalling"
+    },
+    "switch_intent_and_generation": {
+      "same_generation_idempotent_merge": "duplicateEnableDuringInstallMergesIntoOneRun",
+      "rapid_off_on_running_serialized": "rapidOffOnWhileRunningSerializesNextGenerationAfterRealExit",
+      "rapid_toggle_install_serialized": "rapidToggleDuringInstallSerializesNextGenerationAfterCleanup",
+      "persisted_intent_generation_restart": "persistedIntentAndGenerationSurviveCoordinatorRestart",
+      "disable_when_off_idempotent": "disableWhileAlreadyOffIsIdempotent"
+    },
+    "close_during_install": {
+      "revoke_start_intent_never_start": "closeDuringInstallRevokesStartIntentAndNeverStarts",
+      "failed_install_still_cleans_to_off": "closeDuringInstallWithFailedInstallStillCleansUpToOff"
+    },
+    "close_during_start": {
+      "queued_stop_late_ready_dropped": "closeDuringStartQueuesStopAndIgnoresLateReady"
+    },
+    "account_switch_and_revoke": {
+      "switch_seals_old_generation": "accountSwitchDuringStartingSealsOldGenerationAndStartsNewAccount",
+      "disable_other_account_stays_off": "disableWithDifferentAccountSealsOldRuntimeAndStaysOff",
+      "revoke_isolates_other_accounts": "revokeAccountIsolatesOtherAccountsAndSealsOwner"
+    },
+    "readable_failures_and_retry": {
+      "install_failure_retry": "installFailureKeepsReadableErrorAndRetryUsesNewGeneration",
+      "start_failure_close": "startFailureIsReadableAndCloseAfterFailureSettlesOff",
+      "previous_version_preserved": "previousRuntimeVersionSurvivesStartFailureAndIsReusedOnRetry"
+    }
+  },
+  "persisted_state_after_cases": {
+    "running": {"desiredEnabled": true, "account": "p1", "generation": 1, "installedVersion": "runtime-1"},
+    "closed": {"desiredEnabled": false, "account": "p1", "generation": 1, "installedVersion": "runtime-1"},
+    "install_failed": {"desiredEnabled": true, "account": "p1", "generation": 1, "installedVersion": null, "phase": "failed", "error": "install_failed"},
+    "closed_during_install": {"desiredEnabled": false, "account": "p1", "generation": 1, "installedVersion": "runtime-1", "phase": "off"}
+  },
+  "boundaries": {
+    "driver": "Native DSH runtime driver is supplied by the private integration build (G0 boundary); this PR verifies coordinator semantics against a controllable fake driver and does not ship the rootfs/engine.",
+    "not_in_this_pr": [
+      "stop timeout/retry and per-resource exit evidence tests",
+      "DshService phone-task stop vs engine stop separation",
+      "cold-launch reclaim/force-stop reconciliation",
+      "MethodChannel bridge, foreground service, Dart OfficialService client",
+      "real device integration-package evidence"
+    ],
+    "ui": "none (no Before/After screenshots applicable)"
+  }
+}
