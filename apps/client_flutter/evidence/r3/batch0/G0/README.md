@@ -1,8 +1,9 @@
-# G0 · Android 私有嵌入试验（x86_64 已跑通，app 内置路径与 arm64 未完成）
+# G0 · Android 私有嵌入试验（x86_64 宿主浏览器链路已跑通；应用内置 WebView 与 arm64 未验证）
 
 2026-12-17，基线 `99761415b8f83a34fdbccde5973d69796b61d285`。私有 x86_64 运行时与调试 APK 已构建、安装并启动；官方 DSH Web 界面在宿主浏览器中跑通
-“安装 → 官方首屏 → 两轮历史会话 → 只读工具 → 获批写入 → 返回/重入 → 关闭一次”。应用内置 WebView 路径因模拟器宿主崩溃未验证，
-arm64 真机仍缺，鲸言同 UID 隔离仍只有静态核对。**仍不能放行 G1。** 本次只增证据；回退只需撤销该目录。
+“安装 → 官方首屏 → 两轮历史会话 → 只读工具 → 获批写入 → 返回/重入 → 关闭一次”。应用内置 WebView 路径在本机无法验证
+（见 [尝试记录](data/webview-attempts.md)）；arm64 真机按业主指示跳过，记为明确缺口、不声明 arm64 能力；鲸言同 UID 隔离仍只有静态核对。
+**仍不能放行 G1。** 本次只增证据；回退只需撤销该目录。
 
 ## G0-01 构建来源与许可
 
@@ -25,12 +26,12 @@ arm64 真机仍缺，鲸言同 UID 隔离仍只有静态核对。**仍不能放�
 
 | 目标 | 已知 | 缺口 |
 |---|---|---|
-| arm64-v8a 真机 | 有 arm64 基础环境锁；上游 arm64 APK 已校验 | 无真机：系统版本、WebView、原生加载与模型均待测 |
-| x86_64 模拟器 | API 36 AVD，4 GB 访客内存；私有 x86_64 构建安装、解包、引擎启动与官方界面链路已跑通 | 应用内置 WebView 路径未跑；模拟器宿主在应用请求供应商/模型目录时崩溃 |
+| arm64-v8a 真机 | 有 arm64 基础环境锁；上游 arm64 APK 已校验 | 按业主指示跳过：不声明 arm64 能力，缺口保留 |
+| x86_64 模拟器 | API 36 AVD，4 GB 访客内存；私有 x86_64 构建安装、解包、引擎启动与官方界面链路（宿主浏览器）已跑通 | 应用内置 WebView 路径未跑：本机 5 次尝试均失败，见 `data/webview-attempts.md` |
 | 32 位 ARM | 普通包保持原制品检查 | 没有对应锁定运行时组合，私有能力不声明支持 |
 
 失败阶段：首次启动引擎时模拟器宿主崩溃（qemu 异常 `0xc0000005`），并在应用打开“添加供应商”表单或模型选择器时再崩三次；
-详见 [崩溃记录](data/emulator-crashes.md)。中断的首次启动留下空的 profile 覆盖文件，DSH 以
+详见 [崩溃记录](data/emulator-crashes.md) 与 [WebView 尝试记录](data/webview-attempts.md)。中断的首次启动留下空的 profile 覆盖文件，DSH 以
 `overlay /root/.dsh/profiles/web/cordis.patch.yml must be a top-level YAML array` 拒绝启动，删除 profile 目录后恢复。
 
 ## G0-03 隔离与文件代理
@@ -62,7 +63,7 @@ arm64 真机仍缺，鲸言同 UID 隔离仍只有静态核对。**仍不能放�
 | 获批写文件 | 通过（只读拒绝 → 审批一次 → `g0-out.txt`） | `android/official-web-09-write-request.png`、`android/official-web-10-write-approved.png` |
 | 返回 / 重入 | 通过（离开后重入，四轮历史完整） | `android/official-web-11-reenter-list.png` |
 | 关闭一次 | 通过（进程结束、端口拒绝连接） | `data/device-trial.json` |
-| 应用内置 WebView 内的同一链路 | 未跑 | `data/emulator-crashes.md` |
+| 应用内置 WebView 内的同一链路 | 未跑（本机 5 次尝试失败） | `data/webview-attempts.md`、`data/emulator-crashes.md` |
 | 普通聊天不受影响 | 未验证（本次未改普通版代码） | 基线回归 |
 
 指标：应用冷启动首帧 17,663 ms、就绪 20,350 ms；运行时安装 154 s（校验 6.5 s、解包 147.7 s）；引擎启动 prepare 812 ms、dsh 33.3 s；

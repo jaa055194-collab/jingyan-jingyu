@@ -20,7 +20,7 @@
     {
       "abi": "arm64-v8a",
       "device": "physical",
-      "failureStage": "device-unavailable",
+      "failureStage": "skipped-per-owner-instruction (no arm64 hardware; capability not declared)",
       "install": null,
       "officialScreenMs": null,
       "coldStartMs": null,
@@ -32,7 +32,7 @@
     {
       "abi": "x86_64",
       "device": "AVD",
-      "failureStage": "app-internal-webview-not-run (emulator host crash); host-browser chain passed",
+      "failureStage": "app-internal-webview-not-verified (5 attempts failed on this host); host-browser chain passed",
       "install": "adb install -r, 20.5 s, primaryCpuAbi=x86_64",
       "officialScreenMs": null,
       "coldStartMs": 17663,
