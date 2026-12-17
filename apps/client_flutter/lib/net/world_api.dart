@@ -341,19 +341,58 @@ class WorldDoorState {
 }
 
 /// v1.6 进入室内的宿主响应：布局、可见居民与当前门状态。
+///
+/// R3/W2 追加可选字段 [epoch]/[seq]/[tServer]/[frozen]/[frozenSince]：宿主在
+/// 响应前已登记本设备的首页订阅，并先在流上推送初始全量快照。旧宿主不带这
+/// 些字段时读取为 null/false；字段存在但类型/取值非法时整份响应拒绝。
 class WorldHomeEntry {
   const WorldHomeEntry({
     required this.layout,
     required this.positions,
     required this.doors,
+    this.epoch,
+    this.seq,
+    this.tServer,
+    this.frozen = false,
+    this.frozenSince,
   });
 
   final WorldSpaceLayout layout;
   final List<WorldPresenceRecord> positions;
   final List<WorldDoorState> doors;
 
+  /// R3/W2 可选：宿主进程 epoch（宿主重启即变化，用于事件去重分桶）。
+  final String? epoch;
+
+  /// R3/W2 可选：进入时初始首页快照的 seq。
+  final int? seq;
+
+  /// R3/W2 可选：该快照的宿主 UTC 毫秒时间。
+  final int? tServer;
+
+  /// R3/W2 可选：宿主离线冻结标记（旧宿主缺省 false）。
+  final bool frozen;
+
+  /// R3/W2 可选：冻结起始 UTC 毫秒，仅 [frozen] 为 true 时出现。
+  final int? frozenSince;
+
   factory WorldHomeEntry.fromJson(Object? value) {
     if (value is! Map) throw const FormatException('Invalid home entry');
+    final rawEpoch = value['epoch'];
+    final rawSeq = value['seq'];
+    final rawTServer = value['tServer'];
+    final rawFrozen = value['frozen'];
+    final rawFrozenSince = value['frozenSince'];
+    if ((rawEpoch != null &&
+            (rawEpoch is! String || rawEpoch.isEmpty || rawEpoch.length > 64)) ||
+        (rawSeq != null && (rawSeq is! int || rawSeq < 0)) ||
+        (rawTServer != null && rawTServer is! int) ||
+        (rawFrozen != null && rawFrozen is! bool) ||
+        (rawFrozenSince != null &&
+            (rawFrozenSince is! int || rawFrozenSince < 0)) ||
+        (rawFrozenSince != null && rawFrozen != true)) {
+      throw const FormatException('Invalid home entry');
+    }
     return WorldHomeEntry(
       layout: WorldSpaceLayout.fromJson(value['layout']),
       positions: value['positions'] is! List
@@ -366,6 +405,11 @@ class WorldHomeEntry {
           : List<WorldDoorState>.unmodifiable(
               (value['doors'] as List).map(WorldDoorState.fromJson),
             ),
+      epoch: rawEpoch as String?,
+      seq: rawSeq as int?,
+      tServer: rawTServer as int?,
+      frozen: rawFrozen is bool ? rawFrozen : false,
+      frozenSince: rawFrozenSince as int?,
     );
   }
 }
@@ -581,6 +625,12 @@ class WorldDoor {
 ///
 /// residents 复用 [WorldPresenceRecord] 的严格解析；epoch 变化（宿主重启）
 /// 由消费端整场景重置。doors/visits 为可选收敛字段。
+///
+/// R3/W2 追加可选字段（旧宿主缺省 => false/null；存在但类型/取值非法 => 整帧
+/// 拒绝，与 `packages/jingyu_protocol` 的 world.snapshot 解码口径一致）：
+/// * [home]：室内帧（enterHome/subscribeHome 订阅）；
+/// * [frozen]/[frozenSince]：宿主离线冻结标记与冻结起始 UTC 毫秒（成对出现）；
+/// * [revoked]/[reason]：撤权终止帧与原因码（成对出现，≤64 字符）。
 class WorldSnapshot {
   const WorldSnapshot({
     required this.spaceId,
@@ -590,6 +640,11 @@ class WorldSnapshot {
     required this.residents,
     this.full = true,
     this.doors = const <WorldDoor>[],
+    this.home = false,
+    this.frozen = false,
+    this.frozenSince,
+    this.revoked = false,
+    this.reason,
   });
 
   final String spaceId;
@@ -599,6 +654,21 @@ class WorldSnapshot {
   final bool full;
   final List<WorldPresenceRecord> residents;
   final List<WorldDoor> doors;
+
+  /// R3/W2：室内帧（来自 enterHome/subscribeHome 的订阅）；旧宿主缺省 false。
+  final bool home;
+
+  /// R3/W2：宿主离线、位置冻结；恢复在线后的帧为 false。
+  final bool frozen;
+
+  /// R3/W2：冻结起始 UTC 毫秒，仅 [frozen] 为 true 时出现。
+  final int? frozenSince;
+
+  /// R3/W2：撤权终止帧（内景已清空，该空间订阅随即停止）。
+  final bool revoked;
+
+  /// R3/W2：撤权原因码（固定原因码，≤64 字符），仅 [revoked] 为 true 时出现。
+  final String? reason;
 
   factory WorldSnapshot.fromJson(Object? value) {
     if (value is! Map) throw const FormatException('Invalid world snapshot');
@@ -619,7 +689,19 @@ class WorldSnapshot {
       throw const FormatException('Invalid world snapshot');
     }
     final full = value['full'];
-    if (full != null && full is! bool) {
+    final home = value['home'];
+    final frozen = value['frozen'];
+    final frozenSince = value['frozenSince'];
+    final revoked = value['revoked'];
+    final reason = value['reason'];
+    if ((full != null && full is! bool) ||
+        (home != null && home is! bool) ||
+        (frozen != null && frozen is! bool) ||
+        (revoked != null && revoked is! bool) ||
+        (frozenSince != null &&
+            (frozenSince is! int || frozenSince < 0 || frozen != true)) ||
+        (reason != null &&
+            (reason is! String || reason.length > 64 || revoked != true))) {
       throw const FormatException('Invalid world snapshot');
     }
     final residents = <WorldPresenceRecord>[];
@@ -641,6 +723,143 @@ class WorldSnapshot {
       full: full is bool ? full : true,
       residents: List<WorldPresenceRecord>.unmodifiable(residents),
       doors: List<WorldDoor>.unmodifiable(doors),
+      home: home is bool ? home : false,
+      frozen: frozen is bool ? frozen : false,
+      frozenSince: frozenSince as int?,
+      revoked: revoked is bool ? revoked : false,
+      reason: reason as String?,
+    );
+  }
+}
+
+/// R3/W2 `POST /world/spaces/{spaceId}/home/subscribe` 的订阅回执。
+///
+/// 宿主先登记订阅并在流上推送初始全量首页快照（可能先于本回执到达），随后
+/// 返回该回执：`full` 恒为 true；[reset] 表示客户端提供的 epoch 已失效/宿主
+/// 重置，[replayed] 是 `afterSeq` 之后重放的事件数，[gap] 表示事件日志已截断
+/// （快照为准）；[frozen]/[frozenSince] 描述当前冻结状态。任何字段类型/取值
+/// 非法都整份拒绝。
+class WorldSubscriptionReceipt {
+  const WorldSubscriptionReceipt({
+    required this.spaceId,
+    required this.epoch,
+    required this.seq,
+    required this.tServer,
+    required this.full,
+    required this.reset,
+    required this.replayed,
+    required this.gap,
+    required this.frozen,
+    this.frozenSince,
+  });
+
+  final String spaceId;
+  final String epoch;
+  final int seq;
+  final int tServer;
+  final bool full;
+  final bool reset;
+  final int replayed;
+  final bool gap;
+  final bool frozen;
+  final int? frozenSince;
+
+  factory WorldSubscriptionReceipt.fromJson(Object? value) {
+    if (value is! Map) {
+      throw const FormatException('Invalid home subscription receipt');
+    }
+    final spaceId = value['spaceId'];
+    final epoch = value['epoch'];
+    final seq = value['seq'];
+    final tServer = value['tServer'];
+    final full = value['full'];
+    final reset = value['reset'];
+    final replayed = value['replayed'];
+    final gap = value['gap'];
+    final frozen = value['frozen'];
+    final frozenSince = value['frozenSince'];
+    if (spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64 ||
+        epoch is! String ||
+        epoch.isEmpty ||
+        epoch.length > 64 ||
+        seq is! int ||
+        seq < 0 ||
+        tServer is! int ||
+        full != true ||
+        reset is! bool ||
+        replayed is! int ||
+        replayed < 0 ||
+        gap is! bool ||
+        frozen is! bool ||
+        (frozenSince != null &&
+            (frozenSince is! int || frozenSince < 0 || frozen != true))) {
+      throw const FormatException('Invalid home subscription receipt');
+    }
+    return WorldSubscriptionReceipt(
+      spaceId: spaceId,
+      epoch: epoch,
+      seq: seq,
+      tServer: tServer,
+      full: true,
+      reset: reset,
+      replayed: replayed,
+      gap: gap,
+      frozen: frozen,
+      frozenSince: frozenSince as int?,
+    );
+  }
+}
+
+/// R3/W2 `DELETE /world/spaces/{spaceId}/invitations/{visitorId}` 的回执。
+///
+/// 幂等：主人撤销对某访客的待处理邀请并立即结束其进行中的室内拜访；
+/// [revokedInvitations] 为删除的待处理邀请数，[endedVisitIds] 为被终止的拜访。
+class WorldInvitationRevocation {
+  const WorldInvitationRevocation({
+    required this.spaceId,
+    required this.visitorId,
+    required this.revokedInvitations,
+    required this.endedVisitIds,
+  });
+
+  final String spaceId;
+  final String visitorId;
+  final int revokedInvitations;
+  final List<String> endedVisitIds;
+
+  factory WorldInvitationRevocation.fromJson(Object? value) {
+    if (value is! Map) {
+      throw const FormatException('Invalid invitation revocation');
+    }
+    final spaceId = value['spaceId'];
+    final visitorId = value['visitorId'];
+    final revokedInvitations = value['revokedInvitations'];
+    final endedVisitIds = value['endedVisitIds'];
+    if (spaceId is! String ||
+        spaceId.isEmpty ||
+        spaceId.length > 64 ||
+        visitorId is! String ||
+        visitorId.isEmpty ||
+        visitorId.length > 64 ||
+        revokedInvitations is! int ||
+        revokedInvitations < 0 ||
+        endedVisitIds is! List) {
+      throw const FormatException('Invalid invitation revocation');
+    }
+    final visits = <String>[];
+    for (final raw in endedVisitIds) {
+      if (raw is! String || raw.isEmpty || raw.length > 64) {
+        throw const FormatException('Invalid invitation revocation');
+      }
+      visits.add(raw);
+    }
+    return WorldInvitationRevocation(
+      spaceId: spaceId,
+      visitorId: visitorId,
+      revokedInvitations: revokedInvitations,
+      endedVisitIds: List<String>.unmodifiable(visits),
     );
   }
 }
@@ -741,6 +960,14 @@ class WorldApi {
       return validateId(raw, kind: 'avatar');
     } on FormatException {
       throw const FormatException('形象标识非法');
+    }
+  }
+
+  String _visitorId(String raw) {
+    try {
+      return validateId(raw, kind: 'visitor');
+    } on FormatException {
+      throw const FormatException('访客标识非法');
     }
   }
 
@@ -946,6 +1173,64 @@ class WorldApi {
       return WorldHomeEntry.fromJson(json);
     } on FormatException {
       throw const FormatException('进入室内响应无效');
+    }
+  }
+
+  /// R3/W2 订阅一个空间的室内首页帧（owner 或有效 indoor 访客）。
+  ///
+  /// 宿主登记订阅（替换本设备此前的首页订阅，也即账号切换时旧账号的订阅被
+  /// 丢弃）并先在流上推送初始全量快照，再回执；[afterSeq] 用于续传，
+  /// [epoch] 用于让宿主判断是否需要重置事件重放。订阅会改变服务端状态，
+  /// 认证过期时不重放（避免替换/重复登记）。
+  Future<WorldSubscriptionReceipt> subscribeHome({
+    required String spaceId,
+    int? afterSeq,
+    String? epoch,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (afterSeq != null && afterSeq < 0) {
+      throw const FormatException('订阅起始序号非法');
+    }
+    if (epoch != null && (epoch.isEmpty || epoch.length > 64)) {
+      throw const FormatException('订阅纪元非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldSpaceHomeSubscribe.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {'afterSeq': ?afterSeq, 'epoch': ?epoch},
+        retryAuthentication: false,
+      );
+      return WorldSubscriptionReceipt.fromJson(json);
+    } on FormatException {
+      throw const FormatException('首页订阅响应无效');
+    }
+  }
+
+  /// R3/W2 主人撤销对某访客的待处理邀请，并立即结束其进行中的室内拜访。
+  ///
+  /// 幂等；有副作用（删除邀请、终止拜访并向访客推送终止帧），认证过期时不
+  /// 重放。
+  Future<WorldInvitationRevocation> revokeInvitation({
+    required String spaceId,
+    required String visitorId,
+  }) async {
+    final id = _spaceId(spaceId);
+    final visitor = _visitorId(visitorId);
+    try {
+      final json = await connection.request(
+        'DELETE',
+        Routes.worldSpaceInvitationRevoke
+            .replaceFirst('{spaceId}', Uri.encodeComponent(id))
+            .replaceFirst('{visitorId}', Uri.encodeComponent(visitor)),
+        retryAuthentication: false,
+      );
+      return WorldInvitationRevocation.fromJson(json);
+    } on FormatException {
+      throw const FormatException('撤销邀请响应无效');
     }
   }
 

@@ -143,6 +143,7 @@ class WorldModule extends HostModule {
     router.post(Routes.worldVisitEnd, _endVisit);
     router.post(Routes.worldVisitTimeout, _timeoutVisit);
     router.post(Routes.worldSpaceInvitations, _invite);
+    router.delete(Routes.worldSpaceInvitationRevoke, _revokeInvitation);
     router.get(Routes.worldSpaceReception, _getReception);
     router.put(Routes.worldSpaceReception, _putReception);
     router.get(Routes.worldAvatars, _listAvatars);
@@ -434,12 +435,28 @@ class WorldModule extends HostModule {
       location: VisitLocation.indoor,
     );
     if (moved.isErr) return HostResponse.failure(moved.failureOrNull!);
+    // 防 TOCTOU：搬入后再次确认仍有室内权限；若期间拜访被结束或邀请被撤销，
+    // 立即回滚到自家并清室内标记，避免留下“幽灵室内居民”。
+    final recheck = await _authorizeIndoor(principal.accountId, spaceId);
+    if (recheck != null) {
+      await _rollbackIndoorEntry(principal.accountId, position);
+      return _denyDoor(principal.accountId, spaceId, doorId, recheck);
+    }
     final receipt = await _sync.subscribeHome(
       accountId: principal.accountId,
       deviceId: principal.deviceId,
       spaceId: spaceId,
     );
-    if (receipt.isErr) return HostResponse.failure(receipt.failureOrNull!);
+    if (receipt.isErr) {
+      // 订阅时再校验失败（如构建期间被撤权）：回滚入室移动并返回拒绝。
+      await _rollbackIndoorEntry(principal.accountId, position);
+      return _denyDoor(
+        principal.accountId,
+        spaceId,
+        doorId,
+        receipt.failureOrNull!,
+      );
+    }
     final positions = await _presence.visiblePositions(
       viewerId: principal.accountId,
       spaceId: spaceId,
@@ -458,6 +475,18 @@ class WorldModule extends HostModule {
       if (receipt.value.frozenSince != null)
         'frozenSince': receipt.value.frozenSince,
     });
+  }
+
+  /// 入室回滚：清室内标记并把居民放回自家空间（权限在搬入后丢失时使用）。
+  Future<void> _rollbackIndoorEntry(String accountId, Position position) async {
+    final home = await _presence.homeSpaceOf(accountId) ?? accountId;
+    await _presence.clearIndoor(residentId: accountId);
+    await _presence.move(
+      residentId: accountId,
+      spaceId: home,
+      position: position,
+      motion: PresenceMotion.idle,
+    );
   }
 
   /// R3/W2 室内帧订阅：先登记订阅，再重放初始全量快照与游标之后的事件。
@@ -782,6 +811,9 @@ class WorldModule extends HostModule {
     final denied = await _authorizeVisit(principal.accountId, visitId);
     if (denied != null) return denied;
     final result = await _presence.endVisit(visitId);
+    if (result.isOk) {
+      await _notifyVisitEnded(result.value, WorldRevokeReason.visitEnded);
+    }
     return HostResponse.fromResult(result, (visit) => visit.toJson());
   }
 
@@ -792,7 +824,26 @@ class WorldModule extends HostModule {
     final denied = await _authorizeVisit(principal.accountId, visitId);
     if (denied != null) return denied;
     final result = await _presence.timeoutVisit(visitId);
+    if (result.isOk) {
+      await _notifyVisitEnded(result.value, WorldRevokeReason.visitTimedOut);
+    }
     return HostResponse.fromResult(result, (visit) => visit.toJson());
+  }
+
+  /// R3/W2 撤权即时通知：拜访结束/超时/邀请撤销后立刻停帧清内景（不等 tick）。
+  ///
+  /// 拜访记录已由 presence 迁回访客自家；此处把「访客离开」的 `visit.ended`
+  /// 事件、其余订阅者的最新全量帧与访客的撤权终止帧交给同步服务扇出。
+  Future<void> _notifyVisitEnded(VisitSession visit, String reason) async {
+    final spaceId =
+        await _presence.homeSpaceOf(visit.hostOwnerId) ?? visit.hostOwnerId;
+    await _sync.onVisitEnded(
+      spaceId: spaceId,
+      visitorId: visit.visitorId,
+      visitId: visit.visitId,
+      hostOwnerId: visit.hostOwnerId,
+      reason: reason,
+    );
   }
 
   /// 只有访客本人或主人能操作该拜访；其余按不存在处理（不泄露存在性）。
@@ -825,6 +876,48 @@ class WorldModule extends HostModule {
       visitorId: visitorId,
     );
     return HostResponse.fromResult(result, (token) => {'token': token});
+  }
+
+  /// R3/W2 撤销室内邀请（owner-only；他人 404 不泄露存在性）：删除给 [visitorId]
+  /// 的全部待用邀请，并立即结束其由邀请建立的**室内**拜访（小院拜访不受影响）。
+  ///
+  /// 每个被结束的室内拜访即时撤权：访客收到 `visit.ended` 事件与撤权终止帧
+  ///（停帧清内景），其余订阅者立即收到不含该访客的新全量帧。幂等：无邀请/
+  /// 无室内拜访时返回 0 与空列表。
+  Future<HostResponse> _revokeInvitation(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    if (spaceId != principal.accountId) return _notFound();
+    final visitorId = request.pathParams['visitorId'] ?? '';
+    try {
+      validateId(visitorId, kind: 'visitor');
+    } on FormatException {
+      return _bad();
+    }
+    final revoked = await _presence.revokeInvitations(
+      hostOwnerId: principal.accountId,
+      visitorId: visitorId,
+    );
+    if (revoked.isErr) return HostResponse.failure(revoked.failureOrNull!);
+    final endedVisitIds = <String>[];
+    final active = await _presence.activeVisits(principal.accountId);
+    for (final visit in active) {
+      if (visit.visitorId != visitorId ||
+          visit.location != VisitLocation.indoor) {
+        continue;
+      }
+      final ended = await _presence.endVisit(visit.visitId);
+      if (ended.isErr) continue;
+      endedVisitIds.add(visit.visitId);
+      await _notifyVisitEnded(ended.value, WorldRevokeReason.invitationRevoked);
+    }
+    return HostResponse.ok({
+      'spaceId': spaceId,
+      'visitorId': visitorId,
+      'revokedInvitations': revoked.value,
+      'endedVisitIds': endedVisitIds,
+    });
   }
 
   // ---- reception（FR-37 主人不在时 AI 接待开关，默认开、可关） ------------------

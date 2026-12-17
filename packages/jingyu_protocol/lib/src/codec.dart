@@ -597,6 +597,10 @@ Result<Frame> _decodeWorldSnapshot({
       ? _asBool(payload['frozen'], 'frozen')
       : const Ok<bool>(false);
   if (frozen is Err<bool>) return Err<Frame>(frozen.failure);
+  final revoked = payload.containsKey('revoked')
+      ? _asBool(payload['revoked'], 'revoked')
+      : const Ok<bool>(false);
+  if (revoked is Err<bool>) return Err<Frame>(revoked.failure);
   int? frozenSince;
   final rawFrozenSince = payload['frozenSince'];
   if (rawFrozenSince != null) {
@@ -609,6 +613,34 @@ Result<Frame> _decodeWorldSnapshot({
       return err<Frame>(FailureCode.invalidArgument, 'frozenSince 需要 frozen=true');
     }
     frozenSince = parsed.value;
+  }
+  String? reason;
+  final rawReason = payload['reason'];
+  if (rawReason != null) {
+    final parsed = _asString(rawReason, 'reason');
+    if (parsed is Err<String>) return Err<Frame>(parsed.failure);
+    if (parsed.value.length > maxWorldSnapshotReasonLength) {
+      return err<Frame>(FailureCode.invalidArgument, 'reason 超过长度上限');
+    }
+    if (!revoked.value) {
+      return err<Frame>(FailureCode.invalidArgument, 'reason 需要 revoked=true');
+    }
+    reason = parsed.value;
+  }
+  // R3/W2 形状约束（纵深防御）：室内帧居民 ≤8；撤权终止帧必须 full 且空内景。
+  if (home.value &&
+      residents.value.length > maxWorldHomeResidentsPerSnapshot) {
+    return err<Frame>(FailureCode.invalidArgument, '室内帧 residents 超过同屏上限');
+  }
+  if (revoked.value &&
+      (!full.value ||
+          residents.value.isNotEmpty ||
+          doors.value.isNotEmpty ||
+          visits.value.isNotEmpty)) {
+    return err<Frame>(
+      FailureCode.invalidArgument,
+      'revoked 终止帧必须 full=true 且 residents/doors/visits 为空',
+    );
   }
 
   return Ok<Frame>(WorldSnapshotFrame(
@@ -625,6 +657,8 @@ Result<Frame> _decodeWorldSnapshot({
     home: home.value,
     frozen: frozen.value,
     frozenSince: frozenSince,
+    revoked: revoked.value,
+    reason: reason,
   ));
 }
 
@@ -655,16 +689,21 @@ Result<Frame> _decodeWorldEvent({
   final String? visitId;
   final String? doorId;
   final String? reason;
+  final String? epoch;
   try {
     targetId = optionalString('targetId');
     visitId = optionalString('visitId');
     doorId = optionalString('doorId');
     reason = optionalString('reason');
+    epoch = optionalString('epoch');
   } on FormatException catch (error) {
     return err<Frame>(FailureCode.invalidArgument, error.message);
   }
   if (reason != null && reason.length > maxWorldEventReasonLength) {
     return err<Frame>(FailureCode.invalidArgument, 'reason 超过长度上限');
+  }
+  if (epoch != null && (epoch.isEmpty || epoch.length > 64)) {
+    return err<Frame>(FailureCode.invalidArgument, 'epoch 长度非法');
   }
 
   return Ok<Frame>(WorldEventFrame(
@@ -679,5 +718,6 @@ Result<Frame> _decodeWorldEvent({
     visitId: visitId,
     doorId: doorId,
     reason: reason,
+    epoch: epoch,
   ));
 }

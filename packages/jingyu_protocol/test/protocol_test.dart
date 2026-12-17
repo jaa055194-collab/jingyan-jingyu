@@ -420,7 +420,7 @@ void main() {
       expect(FrameType.tryParse('message.event'), FrameType.messageEvent);
     });
 
-    test('R3/W2 快照可选字段往返：home/frozen/frozenSince', () {
+    test('R3/W2 快照可选字段往返：home/frozen/frozenSince/revoked/reason', () {
       final home = WorldSnapshotFrame(
         id: 'ws-home',
         at: at,
@@ -435,16 +435,40 @@ void main() {
         doors: const <Map<String, Object?>>[],
         visits: const <Map<String, Object?>>[],
       );
-      final payload = home.toEnvelope()['payload']! as Map<String, Object?>;
+      final envelope = home.toEnvelope();
+      final payload = envelope['payload']! as Map<String, Object?>;
       expect(payload['home'], isTrue);
       expect(payload['frozen'], isTrue);
       expect(payload['frozenSince'], 1200);
+      expect(payload.containsKey('revoked'), isFalse);
+      expect(payload.containsKey('reason'), isFalse);
       final backHome =
           decodeFrame(encodeFrame(home)).unwrap() as WorldSnapshotFrame;
       expect(backHome.home, isTrue);
       expect(backHome.frozen, isTrue);
       expect(backHome.frozenSince, 1200);
-      expect(backHome.full, isTrue);
+      expect(backHome.revoked, isFalse);
+      expect(backHome.reason, isNull);
+
+      final revoked = WorldSnapshotFrame(
+        id: 'ws-rev',
+        at: at,
+        spaceId: 'villa',
+        epoch: 'e1',
+        seq: 8,
+        tServer: 1300,
+        home: true,
+        revoked: true,
+        reason: WorldRevokeReason.invitationRevoked,
+        residents: const <Map<String, Object?>>[],
+      );
+      final backRevoked =
+          decodeFrame(encodeFrame(revoked)).unwrap() as WorldSnapshotFrame;
+      expect(backRevoked.revoked, isTrue);
+      expect(backRevoked.reason, 'invitation_revoked');
+      expect(backRevoked.home, isTrue);
+      expect(backRevoked.frozen, isFalse);
+      expect(backRevoked.frozenSince, isNull);
     });
 
     test('R3/W2 旧载荷缺省：可选字段不出现、解码默认 false/null', () {
@@ -465,6 +489,8 @@ void main() {
       expect(decoded.home, isFalse);
       expect(decoded.frozen, isFalse);
       expect(decoded.frozenSince, isNull);
+      expect(decoded.revoked, isFalse);
+      expect(decoded.reason, isNull);
       final legacy = WorldSnapshotFrame(
         id: 'ws-legacy',
         at: at,
@@ -474,7 +500,13 @@ void main() {
         tServer: 1000,
         residents: const <Map<String, Object?>>[],
       ).payload();
-      for (final key in const ['home', 'frozen', 'frozenSince']) {
+      for (final key in const [
+        'home',
+        'frozen',
+        'frozenSince',
+        'revoked',
+        'reason',
+      ]) {
         expect(legacy.containsKey(key), isFalse, reason: '默认值不发键 $key');
       }
     });
@@ -499,10 +531,6 @@ void main() {
         FailureCode.invalidArgument,
       );
       expect(
-        decodeFrameMap(wrap({'frozen': 1})).failureOrNull?.code,
-        FailureCode.invalidArgument,
-      );
-      expect(
         decodeFrameMap(wrap({'frozen': true, 'frozenSince': -1}))
             .failureOrNull
             ?.code,
@@ -513,10 +541,170 @@ void main() {
         FailureCode.invalidArgument,
         reason: 'frozenSince 需要 frozen=true',
       );
+      expect(
+        decodeFrameMap(wrap({'reason': 'visit_ended'})).failureOrNull?.code,
+        FailureCode.invalidArgument,
+        reason: 'reason 需要 revoked=true',
+      );
+      expect(
+        decodeFrameMap(wrap({
+          'revoked': true,
+          'reason': 'x' * (maxWorldSnapshotReasonLength + 1),
+        })).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(wrap({'revoked': 1})).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
     });
 
-    test('R3/W2 常量：室内帧同屏上限 8', () {
+    test('R3/W2 纵深防御：室内帧居民 ≤8；revoked 必须 full 且空内景', () {
+      Map<String, Object?> frame(Map<String, Object?> payload) => {
+            'v': protocolVersion,
+            'id': 'ws',
+            'at': at.toUtc().toIso8601String(),
+            'type': 'world.snapshot',
+            'payload': <String, Object?>{
+              'spaceId': 'villa',
+              'epoch': 'e1',
+              'seq': 1,
+              'tServer': 1000,
+              'residents': <Map<String, Object?>>[],
+              ...payload,
+            },
+          };
+      final eight = [
+        for (var i = 0; i < 8; i++) {'residentId': 'r$i'},
+      ];
+      final nine = [
+        for (var i = 0; i < 9; i++) {'residentId': 'r$i'},
+      ];
+      // 街区帧仍允许最多 32；室内帧（home:true）最多 8。
+      expect(decodeFrameMap(frame({'residents': nine})).isOk, isTrue);
+      expect(
+        decodeFrameMap(frame({'home': true, 'residents': eight})).isOk,
+        isTrue,
+      );
+      expect(
+        decodeFrameMap(frame({'home': true, 'residents': nine}))
+            .failureOrNull
+            ?.code,
+        FailureCode.invalidArgument,
+      );
+      // 合法撤权终止帧。
+      expect(
+        decodeFrameMap(frame({
+          'home': true,
+          'revoked': true,
+          'full': true,
+          'reason': WorldRevokeReason.accessRevoked,
+        })).isOk,
+        isTrue,
+      );
+      // 非 full / 非空内景的 revoked 帧拒绝。
+      expect(
+        decodeFrameMap(frame({'revoked': true, 'full': false}))
+            .failureOrNull
+            ?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(frame({
+          'revoked': true,
+          'residents': nine.take(1).toList(),
+        })).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(frame({
+          'revoked': true,
+          'doors': [
+            {'doorId': 'front', 'state': 'open'},
+          ],
+        })).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(frame({
+          'revoked': true,
+          'visits': [
+            {'visitId': 'v1'},
+          ],
+        })).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+    });
+
+    test('R3/W2 world.event 可选 epoch 往返与校验', () {
+      final frame = WorldEventFrame(
+        id: 'we-e1-1',
+        at: at,
+        spaceId: 'villa',
+        seq: 3,
+        eventId: 'we-e1-1',
+        kind: 'visit.ended',
+        actorId: 'guest',
+        visitId: 'visit_1',
+        reason: WorldRevokeReason.invitationRevoked,
+        epoch: 'e1',
+      );
+      final envelope = frame.toEnvelope();
+      expect((envelope['payload']! as Map<String, Object?>)['epoch'], 'e1');
+      final back = decodeFrame(encodeFrame(frame)).unwrap() as WorldEventFrame;
+      expect(back.epoch, 'e1');
+      expect(back.kind, 'visit.ended');
+      expect(back.visitId, 'visit_1');
+      expect(back.reason, 'invitation_revoked');
+
+      final legacyPayload = <String, Object?>{
+        'spaceId': 'villa',
+        'seq': 1,
+        'eventId': 'we-1',
+        'kind': 'door.changed',
+        'actorId': 'ai',
+      };
+      final legacy = decodeFrameMap({
+        'v': protocolVersion,
+        'id': 'we',
+        'at': at.toUtc().toIso8601String(),
+        'type': 'world.event',
+        'payload': legacyPayload,
+      }).unwrap() as WorldEventFrame;
+      expect(legacy.epoch, isNull);
+      expect(
+        WorldEventFrame(
+          id: 'we',
+          at: at,
+          spaceId: 'villa',
+          seq: 1,
+          eventId: 'we-1',
+          kind: 'door.changed',
+          actorId: 'ai',
+        ).payload().containsKey('epoch'),
+        isFalse,
+      );
+      for (final bad in <Object?>[1, '', 'x' * 65]) {
+        expect(
+          decodeFrameMap({
+            'v': protocolVersion,
+            'id': 'we',
+            'at': at.toUtc().toIso8601String(),
+            'type': 'world.event',
+            'payload': {...legacyPayload, 'epoch': bad},
+          }).failureOrNull?.code,
+          FailureCode.invalidArgument,
+          reason: '非法 epoch=$bad',
+        );
+      }
+    });
+
+    test('R3/W2 常量：同屏上限 8 与原因码固定枚举', () {
       expect(maxWorldHomeResidentsPerSnapshot, 8);
+      expect(WorldRevokeReason.visitEnded, 'visit_ended');
+      expect(WorldRevokeReason.visitTimedOut, 'visit_timed_out');
+      expect(WorldRevokeReason.invitationRevoked, 'invitation_revoked');
+      expect(WorldRevokeReason.accessRevoked, 'access_revoked');
     });
   });
 
