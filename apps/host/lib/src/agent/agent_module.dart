@@ -12,6 +12,7 @@ final class AgentModule extends HostModule {
     required this.policies,
     required this.events,
     this.scheduler,
+    this.executionEnabled = true,
   });
 
   final AgentBroker broker;
@@ -21,6 +22,10 @@ final class AgentModule extends HostModule {
   /// Present when the host assembled the schedule surface. Its periodic scan is
   /// started only once storage is up (see [start]).
   final AgentScheduler? scheduler;
+
+  /// Static deployment switch. Disabled execution keeps routes and history
+  /// available but never recovers a queue or starts the periodic scheduler.
+  final bool executionEnabled;
 
   @override
   String get name => 'agent';
@@ -42,6 +47,7 @@ final class AgentModule extends HostModule {
 
   @override
   Future<void> start() async {
+    if (!executionEnabled) return;
     // The queue is server-side durable state: rebuild it once storage is up
     // and before the first message can arrive, failing any run that had
     // already started closed. configure() must stay IO-free.

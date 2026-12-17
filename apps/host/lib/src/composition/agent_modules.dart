@@ -71,6 +71,7 @@ typedef AgentInputs = ({
   String? workerPath,
   AgentMcpAllowlist mcpAllowlist,
   AgentMcpHttp mcpHttp,
+  bool executionEnabled,
 
   /// 本地 Kurolace 运行时（由组合根共享）；null 表示本机模型不可用，语义通道
   /// 按既有行为保持关闭，仍不接远程 Provider。
@@ -324,6 +325,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     publisher: inputs.publisher,
     schedules: schedules,
     delivery: scheduledDelivery,
+    executionEnabled: inputs.executionEnabled,
   );
   final scheduler = AgentScheduler(
     schedules: schedules,
@@ -348,6 +350,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     policies: policies,
     events: events,
     scheduler: scheduler,
+    executionEnabled: inputs.executionEnabled,
   );
   return (
     module: module,

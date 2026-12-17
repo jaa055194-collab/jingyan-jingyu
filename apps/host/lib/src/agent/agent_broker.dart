@@ -46,6 +46,9 @@ const String agentQueueFullErrorCode = 'queue_full';
 /// run is failed closed and never silently re-executed.
 const String agentHostRestartErrorCode = 'host_restart';
 
+/// Fixed reason used while host Agent execution is explicitly disabled.
+const String agentExecutionDisabledErrorCode = 'host_agent_disabled';
+
 enum AgentApprovalDecision { once, always, deny }
 
 enum AgentApprovalResponse { once, always, deny }
@@ -297,10 +300,12 @@ final class AgentBroker implements AgentRunControl {
     this.publisher,
     this.approvalTtl = const Duration(minutes: 2),
     RequestTimeClock? requestTimeClock,
+    bool executionEnabled = true,
   }) : _database = database,
        _cipher = cipher,
        _clock = clock,
        _requestClock = requestTimeClock ?? RequestTimeClock(clock: clock),
+       _executionEnabled = executionEnabled,
        _policyStore = policyStore,
        _messages = messages,
        _sessionFactory = sessionFactory,
@@ -316,6 +321,10 @@ final class AgentBroker implements AgentRunControl {
   final ColumnCipher _cipher;
   final Clock _clock;
   final RequestTimeClock _requestClock;
+
+  /// Static deployment switch. Disabled execution never recovers, queues or
+  /// starts a run; history and control reads remain owned by the event bus.
+  final bool _executionEnabled;
   final AgentPolicyStore _policyStore;
   final MessageStore _messages;
   final AgentRunSessionFactory _sessionFactory;
@@ -354,7 +363,10 @@ final class AgentBroker implements AgentRunControl {
   /// Runs that had already started are failed closed with [agentHostRestartErrorCode]
   /// and are never re-executed; only runs that were still queued resume, in
   /// their durable arrival order.
-  Future<void> recover() => _serialized(_recoverLocked);
+  Future<void> recover() async {
+    if (!_executionEnabled) return;
+    await _serialized(_recoverLocked);
+  }
 
   Future<void> _recoverLocked() async {
     if (_recovered || _stopped) return;
@@ -489,14 +501,17 @@ final class AgentBroker implements AgentRunControl {
 
   Future<bool> handleAccepted(StoredMessage incoming) async {
     if (_stopped) return false;
-    // The durable queue is rebuilt before any new admission, even when the
-    // host never called start(): a run that had already started is failed
-    // closed first and only queued runs resume.
-    await recover();
     final existing = await _database.query(
       'SELECT id FROM agent_runs WHERE source_message_id=?',
       [incoming.messageId],
     );
+    // A source already claimed by a host run stays owned even while execution
+    // is disabled, so the ordinary chat path cannot answer it a second time.
+    if (!_executionEnabled) return existing.isNotEmpty;
+    // The durable queue is rebuilt before any new admission, even when the
+    // host never called start(): a run that had already started is failed
+    // closed first and only queued runs resume.
+    await recover();
     if (existing.isNotEmpty) return true;
     final source = await _loadSource(incoming);
     if (source == null) return false;
@@ -701,6 +716,11 @@ INSERT INTO agent_runs(
     AgentSchedule schedule,
     AgentScheduledRun run,
   ) async {
+    if (!_executionEnabled) {
+      return const AgentScheduledAdmission.skipped(
+        agentExecutionDisabledErrorCode,
+      );
+    }
     if (_stopped) {
       return const AgentScheduledAdmission(
         AgentScheduledLaunchState.rejected,
