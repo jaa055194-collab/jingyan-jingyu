@@ -32,7 +32,7 @@
     {
       "abi": "x86_64",
       "device": "AVD",
-      "failureStage": "app-internal-webview-not-verified (5 attempts failed on this host); host-browser chain passed",
+      "failureStage": "verified (host GPU + Vulkan off); in-app chain passed with native composer turns and in-app WebView session view",
       "install": "adb install -r, 20.5 s, primaryCpuAbi=x86_64",
       "officialScreenMs": null,
       "coldStartMs": 17663,

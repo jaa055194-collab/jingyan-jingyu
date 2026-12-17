@@ -39,3 +39,9 @@
   应用内置 WebView 内的同一链路未验证，作为缺口保留（见 `data/webview-attempts.md`）。
 - REQ-G0-ABI：arm64 真机按业主指示跳过，不声明 arm64 能力；32 位 ARM 仍为明确不支持。
 - NFR-05/06 的差异记录与待验证项不变，不因本次接受而放宽普通版要求。
+
+## 应用内链路补充（2026-12-17）
+
+- REQ-G0-ACCEPT：应用内链路已跑通（原生输入框完成两轮会话、只读工具与获批写入；应用内置 WebView 渲染官方首屏并核对同一会话、重入与关闭）。
+  限制：应用内置 WebView 的“发送”按钮在自动化触屏下未提交消息，详见 `data/webview-attempts.md`。
+- 宿主崩溃的更正与解决见 `data/emulator-crashes.md`（改用 `-gpu host -feature -Vulkan` 后不再崩溃）。
