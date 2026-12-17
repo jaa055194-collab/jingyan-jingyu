@@ -43,9 +43,9 @@ dart test test/owner_ai_direct_reply_observer_test.dart test/owner_model_proacti
 Recorded results (2026-12-17, local):
 - `dart analyze` (host, core) — **No issues found**; `packages/jingyu_core`
   tests — **52 passed**.
-- T1 batch (the four commands above) — **201 passed, 0 failed**. After the
-  architecture refactor the T1/voice/path subset (34 tests) passes again with a
-  clean analyze.
+- T1 batch (the four commands above) — **201 passed, 0 failed**. Re-verified
+  after the architecture refactor: T1/voice/path subset 34 passed, remaining
+  batch 167 passed (34 + 167 = 201), with a clean analyze.
 - New T1 coverage: `request_time_t1_test.dart` (17 tests) and
   `request_time_paths_test.dart` (5 tests), plus two Agent tests in
   `agent_core_supervisor_test.dart`.

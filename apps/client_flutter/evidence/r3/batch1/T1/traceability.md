@@ -41,8 +41,9 @@
 - Architecture gate — `check_imports.py` with baseline-git-ref be32e1a7
   reports 0 new cross-module edges (baseline 106, current 106);
   `python -m unittest discover -s tool/architecture -p 'test_*.py'` — 10/10 OK.
-- T1 batch — 201 tests passed, 0 failed; after the architecture refactor the
-  T1/voice/path subset (34 tests) passes again with a clean analyze.
+- T1 batch — 201 tests passed, 0 failed; re-verified after the architecture
+  refactor: T1/voice/path subset 34 passed, remaining batch 167 passed
+  (34 + 167 = 201), clean analyze.
 - Broader affected suites passed except the three worker-fixture suites above;
   two long preference tests that exceeded the default 30s per-test timeout when
   run concurrently pass when run individually with a longer timeout (`--timeout
