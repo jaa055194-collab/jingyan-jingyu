@@ -17,6 +17,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../ai/context/request_time_snapshot.dart';
 import '../messages/message_store.dart';
 import '../models/stateless_owner_chat.dart';
 import '../storage/cipher.dart';
@@ -31,7 +32,11 @@ import 'voice_profiles.dart';
 import 'voice_stream.dart';
 
 export 'call_brain.dart'
-    show CallBrain, StatelessCallBrain, defaultCallEngineRules;
+    show
+        CallAuthorizationVersionResolver,
+        CallBrain,
+        StatelessCallBrain,
+        defaultCallEngineRules;
 
 /// 打断截断标记；与 `calls.dart` 的既有语义一致。
 const String callInterruptionMarker = '中途被打断';
@@ -1123,7 +1128,13 @@ CallBrain? buildCallBrain({
   required ColumnCipher cipher,
   required Clock clock,
   required StatelessOwnerChat? chat,
+  CallAuthorizationVersionResolver? authorizationVersionResolver,
 }) {
   if (chat == null) return null;
-  return StatelessCallBrain(database: database, chat: chat);
+  return StatelessCallBrain(
+    database: database,
+    chat: chat,
+    requestTimeClock: RequestTimeClock(clock: clock),
+    authorizationVersionResolver: authorizationVersionResolver,
+  );
 }

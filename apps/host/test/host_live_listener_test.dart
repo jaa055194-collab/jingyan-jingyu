@@ -417,7 +417,11 @@ import 'dart:io';
 Future<void> main(List<String> args) async {
   final input = jsonDecode(await utf8.decoder.bind(stdin).join()) as Map;
   final payload = jsonDecode(utf8.decode(base64Decode(input['body'] as String))) as Map;
-  final messages = payload['messages'] as List;
+  final allMessages = payload['messages'] as List;
+  // R3/T1: one host request-time/authorization evidence turn sits between
+  // history and the current input; remove it before this fixture's assertions.
+  final messages = allMessages.where((turn) =>
+    !((turn['content'] as String).startsWith('【当前时间与授权证据｜入口：'))).toList();
   if (!args.contains('--decode-gzip') || input.length != 6 ||
       input['method'] != 'POST' || input['url'] != 'https://192.0.2.1/v1/chat/completions' ||
       (input['headers'] as Map)['authorization'] != 'Bearer synthetic-listener-key' ||

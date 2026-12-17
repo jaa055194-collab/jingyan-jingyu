@@ -8,6 +8,8 @@ import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/agent/agent_app_tools.dart';
+import 'package:jingyu_host/src/ai/context/request_context_assembler.dart';
+import 'package:jingyu_host/src/ai/context/request_time_snapshot.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_core_supervisor.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
@@ -952,6 +954,62 @@ void main() {
       },
     );
   });
+
+  group('R3/T1 agent request-time evidence', () {
+    test(
+      'agent prompt appends the shared dynamic tail without duplicating time or auth facts',
+      () async {
+        final provider = _ScriptedProvider([_Step.text('done')]);
+        final snapshot = RequestTimeSnapshot.create(
+          fixedAtUtc: clock.now(),
+          inputs: const RequestTimeInputs(
+            scope: 'direct',
+            requestId: 'run-t1',
+            ianaZone: 'Asia/Shanghai',
+            utcOffsetMinutes: 480,
+            historyCutoffSeq: 42,
+            authorizationVersion: 3,
+            authorizationSource: 'agent_policy',
+          ),
+        );
+        final session = await supervisor(provider).create(
+          launch(
+            'run-t1',
+            (_) async => AgentApprovalDecision.once,
+          ).withTimeSnapshot(snapshot),
+        );
+        expect((await session.run()).status, AgentRunStatus.completed);
+        final prompt = provider.contexts.single.systemPrompt!;
+        expect(prompt, contains('Jingyu private-chat complete agent'));
+        expect(prompt, contains('【当前时间与授权证据｜入口：Agent】'));
+        expect(prompt, contains('当前 UTC：2026-12-11T12:00:00.000Z'));
+        expect(prompt, contains('当前本地时间：2026-12-11 20:00（周五）'));
+        expect(prompt, contains('时区：Asia/Shanghai（IANA，UTC+08:00）'));
+        expect(prompt, contains('历史截止：seq < 42'));
+        expect(prompt, contains('授权版本：agent_policy revision=3'));
+        expect(prompt, contains('地点：未知（未提供，不依据时区推断）'));
+        // Same evidence lines as the other four channels, only the header differs.
+        expect(
+          prompt,
+          contains(
+            renderRequestTimeEvidence(snapshot),
+          ),
+        );
+      },
+    );
+
+    test('without a snapshot the agent prompt is unchanged', () async {
+      final provider = _ScriptedProvider([_Step.text('done')]);
+      final session = await supervisor(provider).create(
+        launch('run-plain', (_) async => AgentApprovalDecision.once),
+      );
+      expect((await session.run()).status, AgentRunStatus.completed);
+      expect(
+        provider.contexts.single.systemPrompt,
+        isNot(contains('【当前时间与授权证据')),
+      );
+    });
+  });
 }
 
 const _fixture = '''---
@@ -964,6 +1022,24 @@ body-canary
 String _pin(String text) => sha256.convert(utf8.encode(text)).toString();
 
 String? _noEnvironment(String name) => null;
+
+extension on AgentRunLaunch {
+  AgentRunLaunch withTimeSnapshot(RequestTimeSnapshot snapshot) =>
+      AgentRunLaunch(
+        id: id,
+        ownerId: ownerId,
+        ai: ai,
+        aiAccountId: aiAccountId,
+        conversationId: conversationId,
+        sourceMessageId: sourceMessageId,
+        text: text,
+        policy: policy,
+        startedAt: startedAt,
+        hooks: hooks,
+        scheduled: scheduled,
+        timeSnapshot: snapshot,
+      );
+}
 
 final class _Step {
   _Step.tool(String id, String command)

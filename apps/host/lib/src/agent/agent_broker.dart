@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/request_time_sources.dart';
 import '../audit/audit_log.dart';
 import '../../message_event_publisher.dart';
 import '../messages/message_store.dart';
@@ -100,6 +102,7 @@ final class AgentRunLaunch {
     required this.startedAt,
     required this.hooks,
     this.scheduled,
+    this.timeSnapshot,
   });
 
   final String id;
@@ -117,6 +120,11 @@ final class AgentRunLaunch {
   /// constraint the supervisor registers tools against; null means an ordinary
   /// owner-AI chat run with the full policy surface.
   final AgentScheduledRun? scheduled;
+
+  /// R3/T1 immutable request-time/authorization evidence fixed at run start.
+  /// Null keeps the legacy prompt unchanged (directly constructed launches and
+  /// pre-T1 callers); the broker always captures one for real runs.
+  final RequestTimeSnapshot? timeSnapshot;
 
   bool get isScheduled => scheduled != null;
 }
@@ -288,9 +296,11 @@ final class AgentBroker implements AgentRunControl {
     AgentScheduledAnswerDelivery? delivery,
     this.publisher,
     this.approvalTtl = const Duration(minutes: 2),
+    RequestTimeClock? requestTimeClock,
   }) : _database = database,
        _cipher = cipher,
        _clock = clock,
+       _requestClock = requestTimeClock ?? RequestTimeClock(clock: clock),
        _policyStore = policyStore,
        _messages = messages,
        _sessionFactory = sessionFactory,
@@ -305,6 +315,7 @@ final class AgentBroker implements AgentRunControl {
   final Database _database;
   final ColumnCipher _cipher;
   final Clock _clock;
+  final RequestTimeClock _requestClock;
   final AgentPolicyStore _policyStore;
   final MessageStore _messages;
   final AgentRunSessionFactory _sessionFactory;
@@ -1028,25 +1039,58 @@ INSERT INTO agent_runs(
     );
   }
 
-  AgentRunLaunch _launchFor(_ActiveRun active) => AgentRunLaunch(
-    id: active.id,
-    ownerId: active.source.ownerAccountId,
-    ai: AiId.parse(active.source.aiProfileId),
-    aiAccountId: active.source.aiAccountId,
-    conversationId: active.source.conversationId,
-    sourceMessageId: active.source.sourceMessageId,
-    text: active.source.text,
-    policy: active.policy,
-    startedAt: active.startedAt,
-    hooks: active.hooks,
-    scheduled: active.scheduled,
-  );
+  /// R3/T1: captures the run's immutable time/authorization evidence at the
+  /// run's start instant. The triggering message gives the latest message time
+  /// and exclusive history cutoff; the active policy revision is the
+  /// authorization version; the explicit budget offset is the only local-time
+  /// source. Any missing/legacy evidence stays unknown.
+  Future<RequestTimeSnapshot> _timeSnapshotFor(_ActiveRun active) async {
+    int? offset;
+    try {
+      offset = await readExplicitUtcOffset(
+        _database,
+        ownerId: active.source.ownerAccountId,
+        ai: AiId.parse(active.source.aiProfileId),
+      );
+    } catch (_) {
+      offset = null;
+    }
+    final incoming = active.incoming;
+    return _requestClock.captureAt(
+      active.startedAt,
+      RequestTimeInputs(
+        scope: active.source.conversationId,
+        requestId: active.id,
+        utcOffsetMinutes: offset,
+        historyCutoffSeq: incoming?.seq,
+        lastMessageAtUtc: incoming?.sentAt,
+        authorizationVersion: active.policy.revision,
+        authorizationSource: 'agent_policy',
+      ),
+    );
+  }
+
+  Future<AgentRunLaunch> _launchFor(_ActiveRun active) async =>
+      AgentRunLaunch(
+        id: active.id,
+        ownerId: active.source.ownerAccountId,
+        ai: AiId.parse(active.source.aiProfileId),
+        aiAccountId: active.source.aiAccountId,
+        conversationId: active.source.conversationId,
+        sourceMessageId: active.source.sourceMessageId,
+        text: active.source.text,
+        policy: active.policy,
+        startedAt: active.startedAt,
+        hooks: active.hooks,
+        scheduled: active.scheduled,
+        timeSnapshot: await _timeSnapshotFor(active),
+      );
 
   /// Runs one admitted session to completion and ALWAYS releases the slot, so a
   /// later queued run can start on every terminal path (end, cancel, error).
   Future<void> _runActive(_ActiveRun active) async {
     try {
-      final session = await _sessionFactory(_launchFor(active));
+      final session = await _sessionFactory(await _launchFor(active));
       active.session = session;
       if (active.cancelRequested) session.cancel();
       await _execute(active, session);

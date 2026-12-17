@@ -6,6 +6,8 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
+import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/request_time_sources.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -62,7 +64,12 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.promptAssembler = const PersonaPromptAssembler(),
     this.publisher,
     this.agentBroker,
+    this.requestTimeClock,
   });
+
+  /// R3/T1: optional request-level clock snapshot. Null keeps the legacy
+  /// request byte-identical; production composition injects one shared clock.
+  final RequestTimeClock? requestTimeClock;
 
   final Database database;
   final ColumnCipher cipher;
@@ -331,6 +338,8 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
       HistoryContextUse? historyUse;
       List<OwnerDirectHistoryPair>? historyPairs;
       var historySent = false;
+      RequestTimeSnapshot? timeSnapshot;
+      List<DateTime?>? historyTimes;
       // P1-4b ordinary S2 recall: optional context, fail closed.
       String? recallSegment;
       Set<String>? recallAllowedIds;
@@ -481,6 +490,53 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           }
         } catch (_) {
           // Fail closed: no image segment, reply as usual.
+        }
+      }
+      // R3/T1: capture this request's immutable time/authorization evidence
+      // once, before any model work. The cutoff excludes the current batch;
+      // the interval evidence uses the incoming message and the last durable
+      // history timestamp. Missing offset/history stays explicitly unknown.
+      if (!useS1 && chat != null) {
+        final pairs = historyPairs;
+        if (pairs != null && pairs.isNotEmpty) {
+          historyTimes = <DateTime?>[
+            for (final pair in pairs) ...[
+              pair.userSentAt,
+              pair.assistantSentAt,
+            ],
+          ];
+        }
+        final requestClock = requestTimeClock;
+        if (requestClock != null) {
+          try {
+            final historyCutoff = <int>[
+              incoming.seq,
+              if (batch != null) ...batch.map((message) => message.seq),
+            ].reduce((a, b) => a < b ? a : b);
+            final offset = await readExplicitUtcOffset(
+              database,
+              ownerId: grant.ownerAccountId,
+              ai: AiId.parse(grant.aiProfileId),
+            );
+            timeSnapshot = requestClock.capture(
+              RequestTimeInputs(
+                scope: grant.conversationId,
+                requestId: claim!.requestId,
+                utcOffsetMinutes: offset,
+                historyCutoffSeq: historyCutoff,
+                lastMessageAtUtc: incoming.sentAt,
+                lastDeliveredAtUtc: pairs == null || pairs.isEmpty
+                    ? null
+                    : pairs.last.assistantSentAt,
+                authorizationVersion: grant.revision,
+                authorizationSource: 'owner_ai_direct_grant',
+              ),
+            );
+          } catch (_) {
+            // The snapshot is best-effort evidence: a read failure must not
+            // block an otherwise valid reply; unknown evidence is honest.
+            timeSnapshot = null;
+          }
         }
       }
       // The reply is decided: announce the attempt before any generation work,
@@ -736,6 +792,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
               predictionSlip: slip,
               includeStoredPersona: includePersona,
               dispatchAdmission: needsAdmission ? admission : null,
+              timeSnapshot: timeSnapshot,
+              timeChannel: RequestChannel.direct,
+              historyTimes: withHistory == null ? null : historyTimes,
             );
           }
           return port.streamChat(
@@ -758,6 +817,9 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             predictionSlip: slip,
             includeStoredPersona: includePersona,
             dispatchAdmission: needsAdmission ? admission : null,
+            timeSnapshot: timeSnapshot,
+            timeChannel: RequestChannel.direct,
+            historyTimes: withHistory == null ? null : historyTimes,
             onDelta: previewChunk,
           );
         }

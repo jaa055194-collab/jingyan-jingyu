@@ -3,6 +3,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/model_runtime.dart';
 import '../models/stateless_owner_chat.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../voice/call_media.dart';
 import '../voice/doubao_asr_adapter.dart';
 import '../voice/doubao_tts_adapter.dart';
@@ -109,6 +110,33 @@ VoiceComposition composeVoice(VoiceInputs inputs) {
           cipher: storage.cipher,
           clock: clock,
           chat: inputs.statelessChat,
+          // R3/T1: voice captures the live owner↔AI direct-consent revision as
+          // its authorization evidence. Resolved here in the composition root
+          // so the voice module keeps no dependency on the social module.
+          authorizationVersionResolver:
+              ({
+                required ownerAccountId,
+                required aiProfileId,
+                required conversationId,
+              }) async {
+                try {
+                  final grant = await storage.database.transaction(
+                    (tx) => OwnerAiDirectConsent.resolveInTx(
+                      tx,
+                      ownerAccountId: ownerAccountId,
+                      conversationId: conversationId,
+                    ),
+                  );
+                  if (grant != null &&
+                      grant.aiProfileId == aiProfileId &&
+                      grant.ownerAccountId == ownerAccountId) {
+                    return grant.revision;
+                  }
+                } catch (_) {
+                  // Unknown authorization evidence stays unknown; never guess.
+                }
+                return null;
+              },
         );
   final callMedia = CallMediaService(
     database: storage.database,

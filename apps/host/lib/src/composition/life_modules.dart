@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/request_time_snapshot.dart';
 import '../ai/life/life_module.dart';
 import '../ai/life/life_persona_sync.dart';
 import '../ai/life/life_presence.dart';
@@ -98,6 +99,7 @@ LifeComposition composeLife(LifeInputs inputs) {
               chat: runtime.chat,
               lifeContext: proactiveLife,
               history: proactiveHistory,
+              requestTimeClock: RequestTimeClock(clock: clock),
             ),
     ),
     lifeModule: LifeModule(

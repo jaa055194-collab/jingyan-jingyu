@@ -3,6 +3,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
+import '../ai/context/request_time_snapshot.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/image/image_vision_service.dart';
 import '../ai/memory/kurolace_runtime.dart';
@@ -200,6 +201,9 @@ BrainComposition composeBrain(BrainInputs inputs) {
     chat: inputs.statelessChat,
     publisher: inputs.publisher,
     agentBroker: inputs.agentBroker,
+    // R3/T1: one shared request clock for direct replies. Each request captures
+    // an immutable UTC/IANA/interval/cutoff/authorization snapshot once.
+    requestTimeClock: RequestTimeClock(clock: clock),
   );
   inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
   final s1Dispatch = OwnerS1Dispatch((
