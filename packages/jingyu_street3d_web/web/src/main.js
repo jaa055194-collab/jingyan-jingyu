@@ -1277,7 +1277,7 @@ globalThis.__street3d = {
     mode: interior ? interior.mode : null,
     currentCell,
     doorsOpen: doorStates ? [...doorStates.values()].filter((s) => s.open >= 0.5).map((s) => s.id) : null,
-    doors: interiorManifest ? interiorManifest.doors.map((d) => ({ id: d.id, connects: d.connects, hinge: d.hinge, dir: d.dir, width: d.width })) : null,
+    doors: interiorManifest ? interiorManifest.doors.map((d) => ({ id: d.id, connects: d.connects, hinge: d.hinge, dir: d.dir, width: d.width, openDeg: d.openDeg })) : null,
     player: interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z } : null,
   }),
   camera: () => ({

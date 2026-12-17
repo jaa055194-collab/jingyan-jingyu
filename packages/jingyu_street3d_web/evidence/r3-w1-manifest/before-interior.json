@@ -1,0 +1,1213 @@
+{
+  "page": "http://127.0.0.1:59607/web/index.html?demo=1&home=1&cell=study&assets=1&quality=high&adaptive=0",
+  "pkg": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\space-w1-bdc44e014bf6\\baseline_pkg",
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "ok": false,
+  "steps": [
+    {
+      "step": "entered",
+      "state": {
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "study",
+            "corridor"
+          ],
+          "mode": "glb",
+          "currentCell": "study",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -5.25,
+            "z": 3.3
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": {
+            "children": 207,
+            "box": {
+              "min": [
+                -12.7,
+                -0.25,
+                -8.2
+              ],
+              "max": [
+                12.7,
+                3.3,
+                8.2
+              ],
+              "empty": false
+            }
+          },
+          "leafNodes": 9,
+          "doorLeaves": [
+            {
+              "id": "entry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "angleY": 1.3089967593776906,
+              "bakedY": 1.3089967593776906,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "angleY": -0.6981317763477304,
+              "bakedY": -0.6981317763477304,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "angleY": -1.0471975201093497,
+              "bakedY": -1.0471975201093497,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "angleY": -1.2217309864829164,
+              "bakedY": -1.2217309864829164,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "angleY": 0.5235989019516916,
+              "bakedY": 0.5235989019516916,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "angleY": 0.9599313910923818,
+              "bakedY": 0.9599313910923818,
+              "openDeg": 55
+            }
+          ],
+          "cells": [
+            "study",
+            "corridor"
+          ],
+          "visible": true
+        },
+        "camera": {
+          "mode": "home",
+          "spaceId": "demo-home-1",
+          "target": [
+            -5.25,
+            1,
+            5.25
+          ],
+          "position": [
+            -3.0345244200988466,
+            2.2308197666117517,
+            8.344632556052405
+          ]
+        },
+        "stick": true
+      }
+    },
+    {
+      "step": "door-open",
+      "state": {
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "study",
+            "corridor"
+          ],
+          "mode": "glb",
+          "currentCell": "study",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -5.25,
+            "z": 3.3
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": {
+            "children": 207,
+            "box": {
+              "min": [
+                -12.7,
+                -0.25,
+                -8.2
+              ],
+              "max": [
+                12.7,
+                3.3,
+                8.2
+              ],
+              "empty": false
+            }
+          },
+          "leafNodes": 9,
+          "doorLeaves": [
+            {
+              "id": "entry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "angleY": 1.3089967593776906,
+              "bakedY": 1.3089967593776906,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "angleY": -0.6981317763477304,
+              "bakedY": -0.6981317763477304,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "angleY": -1.2217304453087827,
+              "bakedY": -1.0471975201093497,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "angleY": -1.2217309864829164,
+              "bakedY": -1.2217309864829164,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "angleY": 0.5235989019516916,
+              "bakedY": 0.5235989019516916,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "angleY": 0.9599313910923818,
+              "bakedY": 0.9599313910923818,
+              "openDeg": 55
+            }
+          ],
+          "cells": [
+            "study",
+            "corridor"
+          ],
+          "visible": true
+        },
+        "camera": {
+          "mode": "home",
+          "spaceId": "demo-home-1",
+          "target": [
+            -5.25,
+            1,
+            5.25
+          ],
+          "position": [
+            -3.0345244200988466,
+            2.2308197666117517,
+            8.344632556052405
+          ]
+        },
+        "stick": true
+      },
+      "interacted": true
+    },
+    {
+      "step": "room-change",
+      "state": {
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "corridor",
+            "ldk",
+            "bed2",
+            "study",
+            "guestbath",
+            "laundry"
+          ],
+          "mode": "glb",
+          "currentCell": "corridor",
+          "doorsOpen": [
+            "study",
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -5.249999734134583,
+            "z": 2.420000446838876
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": {
+            "children": 207,
+            "box": {
+              "min": [
+                -12.7,
+                -0.25,
+                -8.2
+              ],
+              "max": [
+                12.7,
+                3.3,
+                8.2
+              ],
+              "empty": false
+            }
+          },
+          "leafNodes": 9,
+          "doorLeaves": [
+            {
+              "id": "entry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "ldk_corridor",
+              "angleY": 1.3089967593776906,
+              "bakedY": 1.3089967593776906,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "angleY": -0.6981317763477304,
+              "bakedY": -0.6981317763477304,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "angleY": -2.0943950713059474,
+              "bakedY": -1.0471975201093497,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "laundry",
+              "angleY": 0,
+              "bakedY": 0,
+              "openDeg": 0
+            },
+            {
+              "id": "master",
+              "angleY": -1.2217309864829164,
+              "bakedY": -1.2217309864829164,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "angleY": 0.5235989019516916,
+              "bakedY": 0.5235989019516916,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "angleY": 0.9599313910923818,
+              "bakedY": 0.9599313910923818,
+              "openDeg": 55
+            }
+          ],
+          "cells": [
+            "corridor",
+            "ldk",
+            "bed2",
+            "study",
+            "guestbath",
+            "laundry"
+          ],
+          "visible": true
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            -3,
+            0.9,
+            8
+          ],
+          "position": [
+            2.211451685397492,
+            7.291386765910357,
+            15.279488068491737
+          ]
+        },
+        "stick": true
+      },
+      "changed": true,
+      "direction": "aim:study",
+      "trace": [
+        {
+          "round": 0,
+          "door": "study",
+          "distance": 0.7999999999999998,
+          "player": {
+            "x": -5.249999933533646,
+            "z": 3.080000111709719
+          },
+          "cell": "study"
+        },
+        {
+          "round": 0,
+          "door": "study",
+          "distance": 0.7999999999999998,
+          "player": {
+            "x": -5.249999867067292,
+            "z": 2.860000223419438
+          },
+          "cell": "study"
+        },
+        {
+          "round": 0,
+          "door": "study",
+          "distance": 0.7999999999999998,
+          "player": {
+            "x": -5.249999800600937,
+            "z": 2.640000335129157
+          },
+          "cell": "study"
+        },
+        {
+          "round": 0,
+          "door": "study",
+          "distance": 0.7999999999999998,
+          "player": {
+            "x": -5.249999734134583,
+            "z": 2.420000446838876
+          },
+          "cell": "corridor"
+        }
+      ]
+    }
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "doorAxis": {
+    "initialClosed": false,
+    "angleMatches": false,
+    "initialLeaves": [
+      {
+        "id": "entry",
+        "angleY": 0,
+        "bakedY": 0,
+        "openDeg": 0
+      },
+      {
+        "id": "ldk_corridor",
+        "angleY": 1.3089967593776906,
+        "bakedY": 1.3089967593776906,
+        "openDeg": 75
+      },
+      {
+        "id": "bed2",
+        "angleY": -0.6981317763477304,
+        "bakedY": -0.6981317763477304,
+        "openDeg": -40
+      },
+      {
+        "id": "study",
+        "angleY": -1.0471975201093497,
+        "bakedY": -1.0471975201093497,
+        "openDeg": -60
+      },
+      {
+        "id": "guestbath",
+        "angleY": 0,
+        "bakedY": 0,
+        "openDeg": 0
+      },
+      {
+        "id": "laundry",
+        "angleY": 0,
+        "bakedY": 0,
+        "openDeg": 0
+      },
+      {
+        "id": "master",
+        "angleY": -1.2217309864829164,
+        "bakedY": -1.2217309864829164,
+        "openDeg": -70
+      },
+      {
+        "id": "masterbath",
+        "angleY": 0.5235989019516916,
+        "bakedY": 0.5235989019516916,
+        "openDeg": 30
+      },
+      {
+        "id": "closet",
+        "angleY": 0.9599313910923818,
+        "bakedY": 0.9599313910923818,
+        "openDeg": 55
+      }
+    ],
+    "openedAxis": [
+      {
+        "id": "ldk_corridor",
+        "angleY": 1.3089967593776906,
+        "bakedY": 1.3089967593776906,
+        "openDeg": 75
+      },
+      {
+        "id": "bed2",
+        "angleY": -0.6981317763477304,
+        "bakedY": -0.6981317763477304,
+        "openDeg": -40
+      },
+      {
+        "id": "study",
+        "angleY": -2.0943950713059474,
+        "bakedY": -1.0471975201093497,
+        "openDeg": -60
+      },
+      {
+        "id": "master",
+        "angleY": -1.2217309864829164,
+        "bakedY": -1.2217309864829164,
+        "openDeg": -70
+      },
+      {
+        "id": "masterbath",
+        "angleY": 0.5235989019516916,
+        "bakedY": 0.5235989019516916,
+        "openDeg": 30
+      },
+      {
+        "id": "closet",
+        "angleY": 0.9599313910923818,
+        "bakedY": 0.9599313910923818,
+        "openDeg": 55
+      }
+    ]
+  },
+  "summary": {
+    "entered": true,
+    "doorOpened": true,
+    "cellChanged": true,
+    "finalCell": "corridor",
+    "doorsOpen": [
+      "study",
+      "case_gallery_ldk",
+      "case_tea_ldk",
+      "case_foyer_gallery",
+      "case_tea_foyer"
+    ],
+    "doorAxis": false,
+    "initialLeaves": 9,
+    "consoleErrors": 0,
+    "exceptions": 0
+  }
+}

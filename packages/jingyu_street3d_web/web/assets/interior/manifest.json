@@ -1,9 +1,66 @@
 {
- "version": 2,
+ "version": 3,
  "units": "meters",
- "source": "blender sample_flat.blend: per-zone GLB cells + procedural fallback",
+ "source": "interior source.json (Blender Z-up layout frame)",
+ "coordinateSystem": {
+  "source": "blender-z-up",
+  "target": "gltf-y-up",
+  "map": "(x,y,z)->(x,z,-y)",
+  "planar": "(x,y)->(x,-y)"
+ },
  "wallHeight": 3,
  "doorHeight": 2.1,
+ "counts": {
+  "rooms": 12,
+  "hingedDoors": 9,
+  "arches": 4,
+  "furniture": 56
+ },
+ "license": {
+  "assetLicense": "CC0-1.0",
+  "source": "Poly Haven",
+  "sourceUrl": "https://polyhaven.com",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attributionRequired": false,
+  "record": "CREDITS.md",
+  "scope": "Interior furniture models and textures in web/assets/interior/cells/*.glb; project-authored flat layout and shell; not the VRM avatar"
+ },
+ "provenance": {
+  "blenderExports": {
+   "anchors": {
+    "path": "source/anchors.json",
+    "sha256": "5cbecc62f5de92f1d5a0d9e15e506d84bf7820b6bb01c2ddd8fbb08930830d0b",
+    "bytes": 4318
+   },
+   "placement": {
+    "path": "source/placement_report.json",
+    "sha256": "de882f5b9da5205c886855d40bd9551db64221e703f3d5f73d2e92cddb2e0bcd",
+    "bytes": 14804
+   }
+  },
+  "licenseRecord": {
+   "path": "source/polyhaven.json",
+   "sha256": "5d73c5082a45e61877a195d0bbca5d2a5204aad722984392fa1ac6a1c8a36266"
+  },
+  "doorAngleOverrides": [
+   {
+    "door": "entry",
+    "from": 0,
+    "to": 75
+   },
+   {
+    "door": "guestbath",
+    "from": 0,
+    "to": -45
+   },
+   {
+    "door": "laundry",
+    "from": 0,
+    "to": -60
+   }
+  ],
+  "anchors": "authored safe room and doorway anchors (not derived from raw exports)"
+ },
  "rooms": [
   {
    "id": "ldk",
@@ -117,6 +174,7 @@
  "doors": [
   {
    "id": "entry",
+   "kind": "door",
    "connects": [
     "foyer",
     "outside"
@@ -130,11 +188,12 @@
     "z": -1
    },
    "width": 1,
-   "openDeg": 0,
+   "openDeg": 75,
    "leafNode": "DoorEntry_leaf"
   },
   {
    "id": "ldk_corridor",
+   "kind": "door",
    "connects": [
     "ldk",
     "corridor"
@@ -153,6 +212,7 @@
   },
   {
    "id": "bed2",
+   "kind": "door",
    "connects": [
     "bed2",
     "corridor"
@@ -171,6 +231,7 @@
   },
   {
    "id": "study",
+   "kind": "door",
    "connects": [
     "study",
     "corridor"
@@ -189,6 +250,7 @@
   },
   {
    "id": "guestbath",
+   "kind": "door",
    "connects": [
     "guestbath",
     "corridor"
@@ -202,11 +264,12 @@
     "z": 0
    },
    "width": 0.8,
-   "openDeg": 0,
+   "openDeg": -45,
    "leafNode": "DoorGuestBath_leaf"
   },
   {
    "id": "laundry",
+   "kind": "door",
    "connects": [
     "laundry",
     "corridor"
@@ -220,11 +283,12 @@
     "z": 0
    },
    "width": 0.8,
-   "openDeg": 0,
+   "openDeg": -60,
    "leafNode": "DoorLaundry_leaf"
   },
   {
    "id": "master",
+   "kind": "door",
    "connects": [
     "master",
     "gallery"
@@ -243,6 +307,7 @@
   },
   {
    "id": "masterbath",
+   "kind": "door",
    "connects": [
     "master",
     "masterbath"
@@ -261,6 +326,7 @@
   },
   {
    "id": "closet",
+   "kind": "door",
    "connects": [
     "master",
     "closet"
@@ -279,6 +345,7 @@
   },
   {
    "id": "case_gallery_ldk",
+   "kind": "arch",
    "connects": [
     "gallery",
     "ldk"
@@ -296,6 +363,7 @@
   },
   {
    "id": "case_tea_ldk",
+   "kind": "arch",
    "connects": [
     "tea",
     "ldk"
@@ -313,6 +381,7 @@
   },
   {
    "id": "case_foyer_gallery",
+   "kind": "arch",
    "connects": [
     "foyer",
     "gallery"
@@ -330,6 +399,7 @@
   },
   {
    "id": "case_tea_foyer",
+   "kind": "arch",
    "connects": [
     "tea",
     "foyer"
@@ -346,6 +416,269 @@
    "openDeg": null
   }
  ],
+ "anchors": {
+  "entry": {
+   "roomId": "foyer",
+   "x": 11.9,
+   "z": -7
+  },
+  "rooms": {
+   "ldk": {
+    "x": -8,
+    "z": -3.5
+   },
+   "corridor": {
+    "x": -11.75,
+    "z": 1.75
+   },
+   "bed2": {
+    "x": -10,
+    "z": 5
+   },
+   "study": {
+    "x": -5.25,
+    "z": 5.75
+   },
+   "guestbath": {
+    "x": -1.5,
+    "z": 4
+   },
+   "laundry": {
+    "x": 1.25,
+    "z": 3.75
+   },
+   "master": {
+    "x": 6.25,
+    "z": 4.25
+   },
+   "masterbath": {
+    "x": 10.75,
+    "z": 6.25
+   },
+   "closet": {
+    "x": 10.5,
+    "z": 3
+   },
+   "gallery": {
+    "x": 8.25,
+    "z": -1.25
+   },
+   "foyer": {
+    "x": 10.5,
+    "z": -6
+   },
+   "tea": {
+    "x": 3.75,
+    "z": -6.5
+   }
+  },
+  "doors": {
+   "entry": {
+    "center": {
+     "x": 12.5,
+     "z": -7
+    },
+    "sides": {
+     "foyer": {
+      "x": 11.9,
+      "z": -7
+     }
+    }
+   },
+   "ldk_corridor": {
+    "center": {
+     "x": 0.5,
+     "z": 1
+    },
+    "sides": {
+     "ldk": {
+      "x": 0.5,
+      "z": 0.4
+     },
+     "corridor": {
+      "x": 0.5,
+      "z": 1.6
+     }
+    }
+   },
+   "bed2": {
+    "center": {
+     "x": -10,
+     "z": 2.5
+    },
+    "sides": {
+     "bed2": {
+      "x": -10,
+      "z": 3.1
+     },
+     "corridor": {
+      "x": -10,
+      "z": 1.9
+     }
+    }
+   },
+   "study": {
+    "center": {
+     "x": -5.25,
+     "z": 2.5
+    },
+    "sides": {
+     "study": {
+      "x": -5.25,
+      "z": 3.1
+     },
+     "corridor": {
+      "x": -5.25,
+      "z": 1.9
+     }
+    }
+   },
+   "guestbath": {
+    "center": {
+     "x": -1.5,
+     "z": 2.5
+    },
+    "sides": {
+     "guestbath": {
+      "x": -1.5,
+      "z": 3.1
+     },
+     "corridor": {
+      "x": -1.5,
+      "z": 1.9
+     }
+    }
+   },
+   "laundry": {
+    "center": {
+     "x": 1.25,
+     "z": 2.5
+    },
+    "sides": {
+     "laundry": {
+      "x": 1.25,
+      "z": 3.1
+     },
+     "corridor": {
+      "x": 1.25,
+      "z": 1.9
+     }
+    }
+   },
+   "master": {
+    "center": {
+     "x": 5.75,
+     "z": 1.5
+    },
+    "sides": {
+     "master": {
+      "x": 5.75,
+      "z": 2.1
+     },
+     "gallery": {
+      "x": 5.75,
+      "z": 0.9
+     }
+    }
+   },
+   "masterbath": {
+    "center": {
+     "x": 9,
+     "z": 6.25
+    },
+    "sides": {
+     "master": {
+      "x": 7.7,
+      "z": 5.65
+     },
+     "masterbath": {
+      "x": 9.6,
+      "z": 6.25
+     }
+    }
+   },
+   "closet": {
+    "center": {
+     "x": 9,
+     "z": 3
+    },
+    "sides": {
+     "master": {
+      "x": 8.4,
+      "z": 3
+     },
+     "closet": {
+      "x": 9.6,
+      "z": 3
+     }
+    }
+   },
+   "case_gallery_ldk": {
+    "center": {
+     "x": 2.5,
+     "z": -1
+    },
+    "sides": {
+     "gallery": {
+      "x": 3.1,
+      "z": -1
+     },
+     "ldk": {
+      "x": 1.9,
+      "z": -0.4
+     }
+    }
+   },
+   "case_tea_ldk": {
+    "center": {
+     "x": 2.5,
+     "z": -6
+    },
+    "sides": {
+     "tea": {
+      "x": 3.1,
+      "z": -6
+     },
+     "ldk": {
+      "x": 1.9,
+      "z": -6
+     }
+    }
+   },
+   "case_foyer_gallery": {
+    "center": {
+     "x": 10.5,
+     "z": -4
+    },
+    "sides": {
+     "foyer": {
+      "x": 10.5,
+      "z": -4.6
+     },
+     "gallery": {
+      "x": 10.5,
+      "z": -3.4
+     }
+    }
+   },
+   "case_tea_foyer": {
+    "center": {
+     "x": 8.5,
+     "z": -6
+    },
+    "sides": {
+     "tea": {
+      "x": 7.9,
+      "z": -6
+     },
+     "foyer": {
+      "x": 9.1,
+      "z": -6
+     }
+    }
+   }
+  }
+ },
  "furniture": [
   {
    "id": "Sideboard",

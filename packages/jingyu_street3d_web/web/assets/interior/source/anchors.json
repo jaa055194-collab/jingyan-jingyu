@@ -1,0 +1,333 @@
+{
+ "units": "meters",
+ "up": "Y (glTF)",
+ "front": "-Z",
+ "rooms": [
+  {
+   "id": "ldk",
+   "bounds_m": {
+    "x": [
+     -12.5,
+     2.5
+    ],
+    "y": [
+     -1,
+     8
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "corridor",
+   "bounds_m": {
+    "x": [
+     -12.5,
+     2.5
+    ],
+    "y": [
+     -2.5,
+     -1
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "bed2",
+   "bounds_m": {
+    "x": [
+     -12.5,
+     -7.5
+    ],
+    "y": [
+     -8,
+     -2.5
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "study",
+   "bounds_m": {
+    "x": [
+     -7.5,
+     -3
+    ],
+    "y": [
+     -8,
+     -2.5
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "guestbath",
+   "bounds_m": {
+    "x": [
+     -3,
+     0
+    ],
+    "y": [
+     -8,
+     -2.5
+    ]
+   },
+   "floor": "tile"
+  },
+  {
+   "id": "laundry",
+   "bounds_m": {
+    "x": [
+     0,
+     2.5
+    ],
+    "y": [
+     -8,
+     -2.5
+    ]
+   },
+   "floor": "tile"
+  },
+  {
+   "id": "master",
+   "bounds_m": {
+    "x": [
+     2.5,
+     9
+    ],
+    "y": [
+     -8,
+     -1.5
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "masterbath",
+   "bounds_m": {
+    "x": [
+     9,
+     12.5
+    ],
+    "y": [
+     -8,
+     -4.5
+    ]
+   },
+   "floor": "tile"
+  },
+  {
+   "id": "closet",
+   "bounds_m": {
+    "x": [
+     9,
+     12.5
+    ],
+    "y": [
+     -4.5,
+     -1.5
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "gallery",
+   "bounds_m": {
+    "x": [
+     2.5,
+     12.5
+    ],
+    "y": [
+     -1.5,
+     4
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "foyer",
+   "bounds_m": {
+    "x": [
+     8.5,
+     12.5
+    ],
+    "y": [
+     4,
+     8
+    ]
+   },
+   "floor": "wood"
+  },
+  {
+   "id": "tea",
+   "bounds_m": {
+    "x": [
+     2.5,
+     8.5
+    ],
+    "y": [
+     4,
+     8
+    ]
+   },
+   "floor": "wood"
+  }
+ ],
+ "doors": [
+  {
+   "id": "entry",
+   "axis": "y",
+   "line": 12.5,
+   "center": 7.0,
+   "width": 1.0,
+   "open_deg": 0,
+   "connects": [
+    "foyer",
+    "outside"
+   ]
+  },
+  {
+   "id": "ldk_corridor",
+   "axis": "x",
+   "line": -1.0,
+   "center": 0.5,
+   "width": 0.9,
+   "open_deg": 75,
+   "connects": [
+    "ldk",
+    "corridor"
+   ]
+  },
+  {
+   "id": "bed2",
+   "axis": "x",
+   "line": -2.5,
+   "center": -10.0,
+   "width": 0.9,
+   "open_deg": -40,
+   "connects": [
+    "bed2",
+    "corridor"
+   ]
+  },
+  {
+   "id": "study",
+   "axis": "x",
+   "line": -2.5,
+   "center": -5.25,
+   "width": 0.9,
+   "open_deg": -60,
+   "connects": [
+    "study",
+    "corridor"
+   ]
+  },
+  {
+   "id": "guestbath",
+   "axis": "x",
+   "line": -2.5,
+   "center": -1.5,
+   "width": 0.8,
+   "open_deg": 0,
+   "connects": [
+    "guestbath",
+    "corridor"
+   ]
+  },
+  {
+   "id": "laundry",
+   "axis": "x",
+   "line": -2.5,
+   "center": 1.25,
+   "width": 0.8,
+   "open_deg": 0,
+   "connects": [
+    "laundry",
+    "corridor"
+   ]
+  },
+  {
+   "id": "master",
+   "axis": "x",
+   "line": -1.5,
+   "center": 5.75,
+   "width": 0.9,
+   "open_deg": -70,
+   "connects": [
+    "master",
+    "gallery"
+   ]
+  },
+  {
+   "id": "masterbath",
+   "axis": "y",
+   "line": 9.0,
+   "center": -6.25,
+   "width": 0.8,
+   "open_deg": 30,
+   "connects": [
+    "master",
+    "masterbath"
+   ]
+  },
+  {
+   "id": "closet",
+   "axis": "y",
+   "line": 9.0,
+   "center": -3.0,
+   "width": 0.8,
+   "open_deg": 55,
+   "connects": [
+    "master",
+    "closet"
+   ]
+  },
+  {
+   "id": "case_gallery_ldk",
+   "axis": "y",
+   "line": 2.5,
+   "center": 1.0,
+   "width": 2.0,
+   "open_deg": null,
+   "connects": [
+    "gallery",
+    "ldk"
+   ]
+  },
+  {
+   "id": "case_tea_ldk",
+   "axis": "y",
+   "line": 2.5,
+   "center": 6.0,
+   "width": 3.0,
+   "open_deg": null,
+   "connects": [
+    "tea",
+    "ldk"
+   ]
+  },
+  {
+   "id": "case_foyer_gallery",
+   "axis": "x",
+   "line": 4.0,
+   "center": 10.5,
+   "width": 2.0,
+   "open_deg": null,
+   "connects": [
+    "foyer",
+    "gallery"
+   ]
+  },
+  {
+   "id": "case_tea_foyer",
+   "axis": "y",
+   "line": 8.5,
+   "center": 6.0,
+   "width": 2.0,
+   "open_deg": null,
+   "connects": [
+    "tea",
+    "foyer"
+   ]
+  }
+ ]
+}

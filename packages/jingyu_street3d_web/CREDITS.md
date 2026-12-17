@@ -71,9 +71,9 @@
 
 ## 室内真实资产（2026-12-11 增补）
 
-- 来源：本仓库的 Blender 母版 `D:\jingyu-blender\blend\sample_flat.blend`（项目自制布局/壳体；家具与贴图来自 [Poly Haven](https://polyhaven.com) 的 CC0 资产，许可清单见 `D:\jingyu-blender\assets\LICENSES.md`：33 models + 9 textures + 1 HDRI，全部 CC0 1.0，可再分发、可商用、无需署名）。
-- 导出：`scripts/build-interior-glb.py`（Blender 4.5.14 headless）按 zone 选择对象，逐网格减面到 ≤1500 三角面、贴图缩到 ≤512，导出 `export_yup=True` 的 GLB（Y-up，米制；Blender 平面 y 映射到 glTF z=-y）。门的 `Door*_leaf` 节点原点即铰链，页面按 `doorId` 旋转该节点实现开合。
-- 页面资产：`web/assets/interior/cells/`（1 个 shell + 12 个房间 cell，共 18,004,360 字节 ≈17.17 MB；单文件最大 `master.glb` 3.19 MB；纹理 ≤512）。`web/assets/interior/manifest.json` 由 `scripts/build-interior-manifest.mjs` 生成（房间/门/家具与 anchors/placement_report 对齐），`scripts/verify-interior-assets.mjs` 校验包围盒/门铰链/预算。
+- 来源：本仓库的 Blender 母版 `sample_flat.blend`（项目自制布局/壳体；家具与贴图来自 [Poly Haven](https://polyhaven.com) 的 CC0 资产）。R3/W1 起，源数据的仓库内记录在 `web/assets/interior/source/`：原始导出 `anchors.json`、`placement_report.json` 与许可底稿 `LICENSES.md` 原样入仓；`polyhaven.json` 是 43 条源素材库的机器可读记录（33 models + 9 textures + 1 HDRI，逐条作者/来源/CC0 1.0，可再分发、可商用、无需署名）。`source.json.provenance` 记录这些文件的 SHA-256。
+- 导出：`scripts/build-interior-glb.py`（Blender 4.5.14 headless）按 zone 选择对象，逐网格减面到 ≤1500 三角面、贴图缩到 ≤512，导出 `export_yup=True` 的 GLB（Y-up，米制；Blender 平面 y 映射到 glTF z=-y）。门的 `Door*_leaf` 节点原点即铰链；W1 起页面按 manifest `openDeg` 设置**绝对**角度（闭合 0°），不叠加 GLB 内烘焙的初始角度。
+- 页面资产：`web/assets/interior/cells/`（1 个 shell + 12 个房间 cell，共 18,004,360 字节 ≈17.17 MB；单文件最大 `master.glb` 3.19 MB；纹理 ≤512）。`web/assets/interior/source.json` 是唯一手写来源，`scripts/build-interior-manifest.mjs` 生成 `manifest.json` v3（12 区 / 9 带轴门 / 4 洞 / 56 足迹 + 锚点），`--check` 校验漂移；`scripts/verify-interior-assets.mjs` 校验包围盒/门铰链/门叶数量/预算。详见 [web/assets/interior/README.md](web/assets/interior/README.md)。
 
 | 文件 | 字节数 | SHA-256 |
 |---|---|---|

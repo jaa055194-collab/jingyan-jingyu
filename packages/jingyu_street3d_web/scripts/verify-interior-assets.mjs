@@ -7,7 +7,8 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const manifestPath = resolve(process.argv[2] ?? new URL('../web/assets/interior/manifest.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
-const assetsRoot = resolve(process.argv[3] ?? dirname(manifestPath));
+// Asset URLs are relative to the package web/ root, not to web/assets/interior/.
+const assetsRoot = resolve(process.argv[3] ?? resolve(dirname(manifestPath), '../..'));
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const BUDGET = { cellMax: 12 * 1024 * 1024, totalMax: 35 * 1024 * 1024, textureMax: 2048 };
 const results = { ok: true, checks: [], errors: [] };
@@ -109,6 +110,23 @@ function maxTexture(glb) {
 }
 
 const assets = manifest.assets ?? {};
+const roomIds = new Set((manifest.rooms ?? []).map((r) => r.id));
+const hinged = (manifest.doors ?? []).filter((d) => d.openDeg !== null && d.openDeg !== undefined);
+const arches = (manifest.doors ?? []).filter((d) => d.openDeg === null);
+if (roomIds.size !== 12) fail(`expected 12 rooms, got ${roomIds.size}`);
+if (hinged.length !== 9) fail(`expected 9 hinged doors, got ${hinged.length}`);
+if (arches.length !== 4) fail(`expected 4 openings, got ${arches.length}`);
+if (manifest.furniture?.length !== 56) fail(`expected 56 furniture footprints, got ${manifest.furniture?.length}`);
+if (Object.keys(assets.cells ?? {}).length !== roomIds.size) fail(`cell count must equal room count (${roomIds.size})`);
+const leafMapping = assets.leafNodes ?? {};
+for (const d of hinged) {
+  if (!Number.isFinite(d.openDeg) || d.openDeg === 0 || Math.abs(d.openDeg) > 90) fail(`door ${d.id} has invalid openDeg=${d.openDeg}`);
+  if (!d.leafNode || leafMapping[d.id] !== d.leafNode) fail(`door ${d.id} leafNode mapping mismatch`);
+}
+for (const d of arches) {
+  if (d.leafNode !== undefined || leafMapping[d.id] !== undefined) fail(`opening ${d.id} must not have a leaf`);
+}
+if (Object.keys(leafMapping).length !== hinged.length) fail(`expected ${hinged.length} leaf mappings, got ${Object.keys(leafMapping).length}`);
 const rooms = new Map(manifest.rooms.map((r) => [r.id, r]));
 const inside = (box, room, tol) => box.min[0] >= room.minX - tol && box.max[0] <= room.maxX + tol
   && box.min[2] >= room.minZ - tol && box.max[2] <= room.maxZ + tol;
@@ -129,7 +147,10 @@ if (shellPath && existsSync(shellPath)) {
     && box.min[2] <= roomUnion.minZ + 0.35 && box.max[2] >= roomUnion.maxZ - 0.35;
   if (!ok) fail(`shell bbox ${JSON.stringify(box)} does not cover the flat`);
   note('shell', { bytes: size, tris, box, coversFlat: ok });
-  // door leaf pivots: the exported node origin must be the manifest hinge (~5 cm tolerance)
+  // door leaf pivots: the exported node origin must be the manifest hinge (~8 cm tolerance;
+  // runtime rotation is absolute: closed=0, open=openDeg, so GLB baked rotation is not added).
+  const exportedLeaves = (glb.json.nodes ?? []).filter((n) => /^Door.*_leaf$/.test(n.name ?? ''));
+  if (exportedLeaves.length !== hinged.length) fail(`expected ${hinged.length} exported door leaves, got ${exportedLeaves.length}`);
   for (const door of manifest.doors) {
     const leafName = door.leafNode ?? assets.leafNodes?.[door.id];
     if (!leafName) continue;
