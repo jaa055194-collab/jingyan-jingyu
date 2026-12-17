@@ -644,7 +644,15 @@ abstract final class Routes {
 
   /// v1.6 进入室内（`POST {}`，可选 doorId）。owner 可直接进，其他账号必须持有
   /// 该空间有效 indoor 拜访；成功返回 layout + 门禁后的 positions + 当前门状态。
+  ///
+  /// R3/W2 起同时登记本设备的室内帧订阅并重放初始全量快照：响应追加
+  /// `epoch/seq/tServer/frozen/frozenSince?` 供客户端对齐。
   static const String worldSpaceEnter = '$prefix/world/spaces/{spaceId}/enter';
+
+  /// R3/W2 室内帧订阅（`POST`，body 严格 `{afterSeq?, epoch?}`）：先登记订阅，
+  /// 再重放初始全量快照，随后 2–5Hz 增量帧与可靠事件；owner 或有效室内访客。
+  static const String worldSpaceHomeSubscribe =
+      '$prefix/world/spaces/{spaceId}/home/subscribe';
 
   /// v1.6 门交互：`POST {open?}`，缺省切换。owner 可开/关自己家门；他人室内门
   /// 同样要求有效 indoor 拜访。返回宿主权威 `door-state`。

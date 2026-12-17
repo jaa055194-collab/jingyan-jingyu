@@ -419,6 +419,105 @@ void main() {
       expect(FrameType.tryParse('world.snapshot'), FrameType.worldSnapshot);
       expect(FrameType.tryParse('message.event'), FrameType.messageEvent);
     });
+
+    test('R3/W2 快照可选字段往返：home/frozen/frozenSince', () {
+      final home = WorldSnapshotFrame(
+        id: 'ws-home',
+        at: at,
+        spaceId: 'villa',
+        epoch: 'e1',
+        seq: 7,
+        tServer: 1234,
+        home: true,
+        frozen: true,
+        frozenSince: 1200,
+        residents: const <Map<String, Object?>>[],
+        doors: const <Map<String, Object?>>[],
+        visits: const <Map<String, Object?>>[],
+      );
+      final payload = home.toEnvelope()['payload']! as Map<String, Object?>;
+      expect(payload['home'], isTrue);
+      expect(payload['frozen'], isTrue);
+      expect(payload['frozenSince'], 1200);
+      final backHome =
+          decodeFrame(encodeFrame(home)).unwrap() as WorldSnapshotFrame;
+      expect(backHome.home, isTrue);
+      expect(backHome.frozen, isTrue);
+      expect(backHome.frozenSince, 1200);
+      expect(backHome.full, isTrue);
+    });
+
+    test('R3/W2 旧载荷缺省：可选字段不出现、解码默认 false/null', () {
+      final payload = <String, Object?>{
+        'spaceId': 'villa',
+        'epoch': 'e1',
+        'seq': 1,
+        'tServer': 1000,
+        'residents': <Map<String, Object?>>[],
+      };
+      final decoded = decodeFrameMap({
+        'v': protocolVersion,
+        'id': 'ws',
+        'at': at.toUtc().toIso8601String(),
+        'type': 'world.snapshot',
+        'payload': payload,
+      }).unwrap() as WorldSnapshotFrame;
+      expect(decoded.home, isFalse);
+      expect(decoded.frozen, isFalse);
+      expect(decoded.frozenSince, isNull);
+      final legacy = WorldSnapshotFrame(
+        id: 'ws-legacy',
+        at: at,
+        spaceId: 'villa',
+        epoch: 'e1',
+        seq: 1,
+        tServer: 1000,
+        residents: const <Map<String, Object?>>[],
+      ).payload();
+      for (final key in const ['home', 'frozen', 'frozenSince']) {
+        expect(legacy.containsKey(key), isFalse, reason: '默认值不发键 $key');
+      }
+    });
+
+    test('R3/W2 快照可选字段非法整帧拒绝', () {
+      Map<String, Object?> wrap(Map<String, Object?> extra) => {
+            'v': protocolVersion,
+            'id': 'ws',
+            'at': at.toUtc().toIso8601String(),
+            'type': 'world.snapshot',
+            'payload': <String, Object?>{
+              'spaceId': 'villa',
+              'epoch': 'e1',
+              'seq': 1,
+              'tServer': 1000,
+              'residents': <Map<String, Object?>>[],
+              ...extra,
+            },
+          };
+      expect(
+        decodeFrameMap(wrap({'home': 'yes'})).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(wrap({'frozen': 1})).failureOrNull?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(wrap({'frozen': true, 'frozenSince': -1}))
+            .failureOrNull
+            ?.code,
+        FailureCode.invalidArgument,
+      );
+      expect(
+        decodeFrameMap(wrap({'frozenSince': 1000})).failureOrNull?.code,
+        FailureCode.invalidArgument,
+        reason: 'frozenSince 需要 frozen=true',
+      );
+    });
+
+    test('R3/W2 常量：室内帧同屏上限 8', () {
+      expect(maxWorldHomeResidentsPerSnapshot, 8);
+    });
   });
 
   group('message.revision（仅追加）', () {

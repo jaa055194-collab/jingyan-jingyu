@@ -23,6 +23,7 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
   final VisitAccessPolicy _policy;
 
   bool _online = true;
+  DateTime? _frozenSince;
   int _seq = 0;
   bool? _hasLifePresenceTable;
 
@@ -30,8 +31,16 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
   Duration get syncInterval => const Duration(milliseconds: 250);
 
   @override
+  bool get isOnline => _online;
+
+  @override
+  DateTime? get frozenSince => _frozenSince;
+
+  @override
   Future<void> setOnline(bool online) async {
+    if (_online == online) return;
     _online = online;
+    _frozenSince = online ? null : clock.now().toUtc();
   }
 
   static VisitLocation _location(Object? raw) =>

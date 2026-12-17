@@ -488,6 +488,9 @@ class AiReplyDeltaFrame extends Frame {
 /// `world.snapshot` 单帧居民数上限（与桥接 presence 的 32 一致）。
 const int maxWorldResidentsPerSnapshot = 32;
 
+/// R3/W2 室内帧（`home: true`）同屏居民上限：NFR-04「同屏 ≤8」。
+const int maxWorldHomeResidentsPerSnapshot = 8;
+
 /// `world.event` 的 `reason` 固定原因码长度上限（UTF-16 码元）。
 const int maxWorldEventReasonLength = 64;
 
@@ -498,7 +501,11 @@ const int maxWorldEventReasonLength = 64;
 /// * `full=true` 为全量快照：不在 `residents` 里的居民从场景移除；
 /// * `residents/doors/visits` 为领域对象数组，由客户端严格解析（与 `sync.chunk`
 ///   的 `messages` 同口径：信封层只校验数组结构，字段语义在消费端校验）；
-/// * `tServer` 为服务端 UTC 毫秒，仅用于对账/日志，插值仍用客户端接收时刻。
+/// * `tServer` 为服务端 UTC 毫秒，仅用于对账/日志，插值仍用客户端接收时刻；
+/// * `home`（R3/W2 新增，可选，缺省 false）为室内帧：来自 enterHome/subscribeHome
+///   的订阅，居民按同屏 ≤8 收敛；
+/// * `frozen`/`frozenSince`（R3/W2 新增，可选）为宿主离线冻结标记：位置不再推进，
+///   `frozenSince` 是冻结起始 UTC 毫秒；恢复在线后的帧 `frozen=false`。
 class WorldSnapshotFrame extends Frame {
   const WorldSnapshotFrame({
     required super.id,
@@ -511,6 +518,9 @@ class WorldSnapshotFrame extends Frame {
     this.full = true,
     this.doors = const <Map<String, Object?>>[],
     this.visits = const <Map<String, Object?>>[],
+    this.home = false,
+    this.frozen = false,
+    this.frozenSince,
   });
 
   final String spaceId;
@@ -521,6 +531,15 @@ class WorldSnapshotFrame extends Frame {
   final List<Map<String, Object?>> residents;
   final List<Map<String, Object?>> doors;
   final List<Map<String, Object?>> visits;
+
+  /// R3/W2：室内帧（enterHome/subscribeHome 订阅）。
+  final bool home;
+
+  /// R3/W2：宿主离线、位置冻结。
+  final bool frozen;
+
+  /// R3/W2：冻结起始 UTC 毫秒；随 [frozen] 携带。
+  final int? frozenSince;
 
   @override
   FrameType get type => FrameType.worldSnapshot;
@@ -535,6 +554,9 @@ class WorldSnapshotFrame extends Frame {
         'residents': residents,
         'doors': doors,
         'visits': visits,
+        if (home) 'home': true,
+        if (frozen) 'frozen': true,
+        if (frozenSince != null) 'frozenSince': frozenSince,
       };
 }
 

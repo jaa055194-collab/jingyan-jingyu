@@ -588,6 +588,29 @@ Result<Frame> _decodeWorldSnapshot({
       : const Ok<List<Map<String, Object?>>>(<Map<String, Object?>>[]);
   if (visits is Err<List<Map<String, Object?>>>) return Err<Frame>(visits.failure);
 
+  // R3/W2 仅追加可选字段：旧发送方缺省 => 默认值；类型/取值非法整帧拒绝。
+  final home = payload.containsKey('home')
+      ? _asBool(payload['home'], 'home')
+      : const Ok<bool>(false);
+  if (home is Err<bool>) return Err<Frame>(home.failure);
+  final frozen = payload.containsKey('frozen')
+      ? _asBool(payload['frozen'], 'frozen')
+      : const Ok<bool>(false);
+  if (frozen is Err<bool>) return Err<Frame>(frozen.failure);
+  int? frozenSince;
+  final rawFrozenSince = payload['frozenSince'];
+  if (rawFrozenSince != null) {
+    final parsed = _asInt(rawFrozenSince, 'frozenSince');
+    if (parsed is Err<int>) return Err<Frame>(parsed.failure);
+    if (parsed.value < 0) {
+      return err<Frame>(FailureCode.invalidArgument, 'frozenSince 必须非负');
+    }
+    if (!frozen.value) {
+      return err<Frame>(FailureCode.invalidArgument, 'frozenSince 需要 frozen=true');
+    }
+    frozenSince = parsed.value;
+  }
+
   return Ok<Frame>(WorldSnapshotFrame(
     id: id,
     at: at,
@@ -599,6 +622,9 @@ Result<Frame> _decodeWorldSnapshot({
     residents: residents.value,
     doors: doors.value,
     visits: visits.value,
+    home: home.value,
+    frozen: frozen.value,
+    frozenSince: frozenSince,
   ));
 }
 

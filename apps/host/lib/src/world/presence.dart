@@ -349,6 +349,12 @@ abstract interface class PresenceService {
   /// 宿主在线/离线开关。离线时位置冻结，恢复后续算。
   Future<void> setOnline(bool online);
 
+  /// R3/W2：宿主当前是否在线；离线时位置冻结，帧携带 `frozen`/`frozenSince`。
+  bool get isOnline;
+
+  /// R3/W2：本次离线冻结的起始时刻（UTC）；在线时为 null。
+  DateTime? get frozenSince;
+
   /// 登记居民与其自家空间（用于超时/结束拜访后回家）。
   Future<Result<void>> registerResident({
     required String residentId,
@@ -480,6 +486,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   final String Function() _newId;
 
   bool _online = true;
+  DateTime? _frozenSince;
   final Map<String, String> _home = <String, String>{};
   final Map<String, PresenceRecord> _records = <String, PresenceRecord>{};
   final Map<String, VisitSession> _visits = <String, VisitSession>{};
@@ -557,8 +564,16 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   Duration get syncInterval => const Duration(milliseconds: 250);
 
   @override
+  bool get isOnline => _online;
+
+  @override
+  DateTime? get frozenSince => _frozenSince;
+
+  @override
   Future<void> setOnline(bool online) async {
+    if (_online == online) return;
     _online = online;
+    _frozenSince = online ? null : clock.now().toUtc();
   }
 
   @override
