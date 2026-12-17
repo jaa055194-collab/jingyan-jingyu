@@ -1,0 +1,897 @@
+import 'dart:async';
+
+import 'package:jingyu_core/jingyu_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/runtime.dart';
+import '../../app/shell_view_model.dart';
+import 'official_runtime_models.dart';
+import 'official_web_controller.dart';
+import 'official_web_screen.dart';
+
+/// Widget keys of the 「本机 Agent」 settings section and its close dialog.
+abstract final class OfficialAgentKeys {
+  static const Key section = Key('official-agent-section');
+  static const Key sectionSwitch = Key('official-agent-switch');
+  static const Key status = Key('official-agent-status');
+  static const Key taskSummary = Key('official-agent-task-summary');
+  static const Key open = Key('official-agent-open');
+  static const Key close = Key('official-agent-close');
+  static const Key retryStop = Key('official-agent-retry-stop');
+  static const Key retry = Key('official-agent-retry');
+  static const Key error = Key('official-agent-error');
+  static const Key stopBanner = Key('official-agent-stop-banner');
+  static const Key closeDialog = Key('official-agent-close-dialog');
+  static const Key closeCancel = Key('official-agent-close-cancel');
+  static const Key closeCancelTasks = Key('official-agent-close-cancel-tasks');
+  static const Key closeConfirm = Key('official-agent-close-confirm');
+  static const Key overlay = Key('official-agent-overlay');
+}
+
+/// Resolves the official runtime port for [model], or null when the model is
+/// not the real client runtime (UI-only doubles never pretend to run).
+OfficialWebRuntime? officialWebRuntimeFor(ShellViewModel model) =>
+    model is ClientRuntime ? OfficialRuntimeAdapter(model.officialRuntime) : null;
+
+/// Input for [OfficialAgentBindingProvider] (the G3a injection point).
+///
+/// Until G3a mints the real identity/authorization binding, the default
+/// provider fills honest placeholders: the signed-in account, the currently
+/// selected own AI, `authGeneration = 0`, the runtime's active generation and
+/// an optional caller-supplied session target. G3a can replace the provider
+/// without touching the entry or the shell.
+class OfficialAgentBindingInput {
+  const OfficialAgentBindingInput({
+    required this.model,
+    required this.accountId,
+    required this.runtimeStatus,
+    required this.sessionId,
+  });
+
+  final ShellViewModel model;
+  final String accountId;
+  final OfficialRuntimeStatus? runtimeStatus;
+  final String? sessionId;
+}
+
+/// Builds the [OfficialUiExpectation] a page open/re-entry should verify.
+typedef OfficialAgentBindingProvider =
+    OfficialUiExpectation? Function(OfficialAgentBindingInput input);
+
+/// Host controller for the 「本机 Agent」 entry, the official web overlay and
+/// the G1 official runtime (R3/G2).
+///
+/// It owns the entry state (switch, running/task status, close confirmation,
+/// stop-timeout retry) and the [OfficialWebController] that owns the page and
+/// its readiness mask. The shell mounts [buildOverlay] as the top layer of its
+/// root stack, keeping the page offstage after "返回鲸言" so the WebView and
+/// its draft survive; the settings page renders its 「本机 Agent」 section from
+/// this controller.
+///
+/// Auto-open runs only for the current user-initiated enable intent and only
+/// after the runtime proves `phase == running`, the current account and the
+/// `activeGeneration` returned by that enable. A repeated running status
+/// event after the user returned to 鲸言 never re-opens the page.
+class OfficialAgentController extends ChangeNotifier {
+  OfficialAgentController({
+    required ShellViewModel model,
+    required OfficialWebRuntime runtime,
+    OfficialWebScheduler? scheduler,
+    this.surfaceBuilder,
+    this.bindingProvider,
+    this.sessionId,
+    OfficialWebController Function(
+      OfficialWebRuntime runtime,
+      OfficialWebScheduler? scheduler,
+    )?
+    controllerFactory,
+  }) : _model = model,
+       _runtime = runtime {
+    _account = model.connectedAccountId;
+    final factory = controllerFactory;
+    _controller = factory != null
+        ? factory(runtime, scheduler)
+        : OfficialWebController(runtime: runtime, scheduler: scheduler);
+    _controller.addListener(_onPageChanged);
+    _model.addListener(_onModelChanged);
+    final seeded = runtime.lastStatus;
+    if (seeded != null) _status = seeded;
+  }
+
+  final ShellViewModel _model;
+  final OfficialWebRuntime _runtime;
+  late final OfficialWebController _controller;
+
+  /// Overrides the page surface widget (tests / evidence); null uses the real
+  /// Android WebView platform view.
+  final OfficialWebSurfaceBuilder? surfaceBuilder;
+
+  /// G3a injection point for the identity/authorization/session expectation.
+  /// Null uses the honest placeholder binding (signed-in account, selected
+  /// own AI, `authGeneration = 0`, runtime's active generation).
+  final OfficialAgentBindingProvider? bindingProvider;
+
+  /// Session target for the next open; null = official home/independent view.
+  /// "在 Agent 中继续此对话" (G3a/G3b) passes a session id here.
+  final String? sessionId;
+
+  StreamSubscription<OfficialRuntimeStatus>? _statusSubscription;
+  OfficialRuntimeStatus? _status;
+  String? _account;
+  bool _initialized = false;
+  bool _disposed = false;
+
+  /// User-initiated enable intent, matching the G1 generation it produced.
+  String? _pendingEnableAccount;
+  int? _pendingEnableGeneration;
+  bool _enableInFlight = false;
+  bool _closeInFlight = false;
+  bool _retryingStop = false;
+  bool _entering = false;
+  String? _actionError;
+
+  /// The expectation the mounted page was opened with (if any).
+  OfficialUiExpectation? _pageExpectation;
+
+  // ------------------------------------------------------------------ public state
+
+  /// The page state machine used by the overlay widget (and shell back).
+  OfficialWebController get controller => _controller;
+
+  /// Last runtime status observed (from `refresh()` or `statuses`).
+  OfficialRuntimeStatus? get runtimeStatus => _status;
+
+  /// True once the first status read has finished (successfully or not).
+  bool get initialized => _initialized;
+
+  /// Whether the runtime concerns the account currently signed in.
+  bool get _forCurrentAccount =>
+      _status != null && _account != null && _status!.account == _account;
+
+  /// The switch value: the persisted/desired switch for the current account.
+  /// While an enable is settling it shows on; a close in flight shows off.
+  bool get enabled {
+    if (_enableInFlight) return true;
+    if (_closeInFlight) return false;
+    final OfficialRuntimeStatus? status = _status;
+    if (status == null || _account == null || status.account != _account) {
+      return false;
+    }
+    return switch (status.phase) {
+      OfficialRuntimePhase.off ||
+      OfficialRuntimePhase.failed ||
+      OfficialRuntimePhase.interrupted => false,
+      _ => status.desiredEnabled,
+    };
+  }
+
+  /// True while an enable/close/stop retry request is in flight.
+  bool get busy => _enableInFlight || _closeInFlight || _retryingStop;
+
+  /// The switch can be toggled once a signed-in account is known.
+  bool get canToggle => _account != null && !busy;
+
+  /// True when the official runtime is running for the signed-in account.
+  bool get running =>
+      _forCurrentAccount && _status!.phase == OfficialRuntimePhase.running;
+
+  /// True while the runtime is stopping (including a timed-out stop).
+  bool get stopping =>
+      _forCurrentAccount && _status!.phase == OfficialRuntimePhase.stopping;
+
+  /// True when the stop was not confirmed within its deadline.
+  bool get stopTimedOut => stopping && _status!.stopTimedOut;
+
+  /// True while the page is mounted in the shell (including offstage after
+  /// returning to 鲸言, so the WebView and draft are kept).
+  bool get overlayPresent {
+    final OfficialWebPhase phase = _controller.state.phase;
+    return phase != OfficialWebPhase.closed &&
+        phase != OfficialWebPhase.closing;
+  }
+
+  /// True while the page overlay is on screen (not returned/offstage).
+  bool get overlayVisible =>
+      overlayPresent && _controller.state.overlayVisible;
+
+  /// True when the page is kept alive offstage after "返回鲸言".
+  bool get pageReturned =>
+      _controller.state.phase == OfficialWebPhase.returned;
+
+  /// Counts of unfinished work reported by the current runtime status.
+  int get runningTasks => _forCurrentAccount ? _status!.runningTasks : 0;
+  int get pendingApprovals => _forCurrentAccount ? _status!.pendingApprovals : 0;
+  int get queuedTasks => _forCurrentAccount ? _status!.queuedTasks : 0;
+  int get unfinishedTasks => runningTasks + pendingApprovals + queuedTasks;
+
+  /// The label of the open/enter action, or null when opening is not offered.
+  String? get openLabel {
+    if (!running) return null;
+    return pageReturned ? '进入官方界面' : '打开官方界面';
+  }
+
+  /// Human-readable runtime state for the settings section.
+  String get statusText {
+    if (!_initialized && _status == null) return '正在读取本机 Agent 状态…';
+    final OfficialRuntimeStatus? status = _status;
+    if (status == null) return '无法读取本机 Agent 状态';
+    if (_account == null) return '登录账号后可使用本机 Agent';
+    if (status.account != _account) return '当前账号未开启本机 Agent';
+    return switch (status.phase) {
+      OfficialRuntimePhase.off => '未开启',
+      OfficialRuntimePhase.installing => '正在准备运行时…',
+      OfficialRuntimePhase.starting => '正在启动…',
+      OfficialRuntimePhase.running => 'Agent 运行中',
+      OfficialRuntimePhase.stopping =>
+        status.stopTimedOut ? '仍在停止' : '正在停止…',
+      OfficialRuntimePhase.interrupted => 'Agent 已中断',
+      OfficialRuntimePhase.failed => 'Agent 启动失败',
+    };
+  }
+
+  /// Task counts shown next to 「Agent 运行中」 (running/stopping only).
+  String? get taskSummary {
+    if (!_forCurrentAccount) return null;
+    final OfficialRuntimeStatus status = _status!;
+    if (status.phase != OfficialRuntimePhase.running &&
+        status.phase != OfficialRuntimePhase.stopping) {
+      return null;
+    }
+    if (runningTasks + pendingApprovals + queuedTasks == 0) {
+      return '暂无进行中的任务';
+    }
+    return '运行中 $runningTasks · 待审批 $pendingApprovals · 排队 $queuedTasks';
+  }
+
+  /// A readable error for the entry, if any. G1 text is redacted (no URL,
+  /// token or credential-like run ever reaches the UI).
+  String? get errorMessage {
+    final String? actionError = _actionError;
+    if (actionError != null) return actionError;
+    if (!_forCurrentAccount) return null;
+    final OfficialRuntimeStatus status = _status!;
+    if (status.phase == OfficialRuntimePhase.failed) {
+      return _statusErrorText(status) ?? '本机 Agent 启动失败';
+    }
+    if (status.phase == OfficialRuntimePhase.interrupted) {
+      return _statusErrorText(status) ?? '本机 Agent 已中断';
+    }
+    return null;
+  }
+
+  String? _statusErrorText(OfficialRuntimeStatus status) {
+    final String? message = status.error?.message;
+    if (message == null) return null;
+    final String safe = sanitizeOfficialErrorText(message);
+    return safe.isEmpty ? null : safe;
+  }
+
+  /// True when the signed-in account's Agent failed or was interrupted with
+  /// the switch off, so 「重试」 can really start a new generation instead of
+  /// only re-reading the status.
+  bool get canRestart {
+    final OfficialRuntimeStatus? status = _status;
+    final String? account = _account;
+    if (status == null || account == null || status.account != account) {
+      return false;
+    }
+    if (status.phase != OfficialRuntimePhase.failed &&
+        status.phase != OfficialRuntimePhase.interrupted) {
+      return false;
+    }
+    return !status.desiredEnabled;
+  }
+
+  /// Whether the error row offers a retry action.
+  bool get canRetry => !busy && !stopTimedOut && errorMessage != null;
+
+  /// Whether the 「重试停止」 action is offered after a stop timed out.
+  bool get canRetryStop => stopTimedOut && !busy;
+
+  /// The expectation the mounted page was opened with (null when none).
+  OfficialUiExpectation? get pageExpectation => _pageExpectation;
+
+  /// The expectation a fresh open would use right now (honest placeholders
+  /// until G3a supplies a binding provider).
+  OfficialUiExpectation? get currentExpectation {
+    final String? account = _account;
+    if (account == null) return null;
+    return _resolveExpectation(account);
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+
+  /// Subscribes to runtime statuses and reads the current status once.
+  ///
+  /// Missing platform channels / temporary failures become a readable error;
+  /// nothing pretends the runtime is running.
+  Future<void> initialize() async {
+    if (_disposed || _initialized) return;
+    _statusSubscription ??= _runtime.statuses.listen(
+      _onStatus,
+      onError: (Object error) {
+        _actionError = _readable(error, '无法读取本机 Agent 状态');
+        _notify();
+      },
+    );
+    await refresh();
+  }
+
+  /// Re-reads the runtime status (and exposes any error readably).
+  Future<void> refresh() async {
+    if (_disposed) return;
+    try {
+      final OfficialRuntimeStatus status = await _runtime.refresh();
+      _applyStatus(status);
+      _actionError = null;
+    } catch (error) {
+      _actionError = _readable(error, '无法读取本机 Agent 状态');
+    }
+    _initialized = true;
+    _evaluateEnableIntent();
+    _notify();
+  }
+
+  /// Retries whatever the entry is currently offering to retry:
+  /// - a stop that timed out → `retryStop()`;
+  /// - a failed / interrupted Agent whose switch is off → really start a new
+  ///   generation with `setEnabled(true, account)`;
+  /// - anything else (for example an unreadable status) → read-only refresh.
+  Future<void> retry() async {
+    if (stopTimedOut) {
+      await retryStop();
+      return;
+    }
+    if (_disposed || busy) return;
+    if (canRestart) {
+      await setEnabled(true);
+      return;
+    }
+    await refresh();
+  }
+
+  /// Retries a stop whose exit was not confirmed (`retryStop()`).
+  Future<void> retryStop() async {
+    if (_disposed || _retryingStop || _account == null) return;
+    _retryingStop = true;
+    _actionError = null;
+    _notify();
+    try {
+      await _runtime.retryStop();
+      final OfficialRuntimeStatus status = await _runtime.refresh();
+      _applyStatus(status);
+    } catch (error) {
+      _actionError = _readable(error, '重试停止失败');
+    }
+    _retryingStop = false;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _model.removeListener(_onModelChanged);
+    _controller.removeListener(_onPageChanged);
+    final StreamSubscription<OfficialRuntimeStatus>? subscription =
+        _statusSubscription;
+    _statusSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    unawaited(_controller.dispose());
+    super.dispose();
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  /// Toggles the local Agent. Turning on persists the switch and auto-opens the
+  /// overlay once the runtime proves the new generation is running; turning
+  /// off performs a close with the default "save progress and stop" mode
+  /// (the settings switch uses [requestClose] to confirm first).
+  Future<void> setEnabled(bool value) async {
+    if (_disposed) return;
+    final String? account = _account;
+    if (account == null) {
+      _actionError = '请先登录账号后再开启本机 Agent。';
+      _notify();
+      return;
+    }
+    if (busy) return;
+    _actionError = null;
+    if (!value) {
+      await close();
+      return;
+    }
+    _enableInFlight = true;
+    _pendingEnableAccount = account;
+    _pendingEnableGeneration = null;
+    _notify();
+    try {
+      final ServiceReceipt receipt = await _runtime.setEnabled(true, account);
+      _enableInFlight = false;
+      if (!receipt.enabled) {
+        _clearEnableIntent();
+        try {
+          final OfficialRuntimeStatus status = await _runtime.refresh();
+          _applyStatus(status);
+        } catch (error) {
+          _actionError = _readable(error, '本机 Agent 启动失败');
+        }
+        // A status carrying its own readable failure drives the error row;
+        // only fall back to a generic message when it carries none.
+        if (_actionError == null && errorMessage == null) {
+          _actionError = '本机 Agent 未能启动，请稍后重试。';
+        }
+        _notify();
+        return;
+      }
+      // The receipt only proves this enable produced [receipt.generation];
+      // auto-open still requires a live running status for that generation.
+      _pendingEnableGeneration = receipt.generation;
+      try {
+        final OfficialRuntimeStatus status = await _runtime.refresh();
+        _applyStatus(status);
+      } catch (error) {
+        _actionError = _readable(error, '无法读取本机 Agent 状态');
+      }
+      _evaluateEnableIntent();
+      if (_pendingEnableAccount != null) {
+        // The enable settled without a matching running status (stopping,
+        // wrong account or generation, failure): never open; explain honestly.
+        final bool wasStopping = stopping;
+        _clearEnableIntent();
+        if (_actionError == null && errorMessage == null) {
+          _actionError = wasStopping
+              ? 'Agent 仍在停止，请等待退出后重新开启。'
+              : '本机 Agent 尚未进入运行状态，请稍后重试。';
+        }
+      }
+    } catch (error) {
+      _enableInFlight = false;
+      _clearEnableIntent();
+      _actionError = _readable(error, '本机 Agent 启动失败');
+    }
+    _notify();
+  }
+
+  /// Opens or re-enters the official page. Re-entry keeps the mounted page
+  /// (and its draft) for the same identity; a changed identity/session opens
+  /// a fresh expectation instead.
+  Future<void> enterOfficialUi() async {
+    if (_disposed || _entering || busy) return;
+    final String? account = _account;
+    if (account == null) {
+      _actionError = '请先登录账号后再进入官方界面。';
+      _notify();
+      return;
+    }
+    if (!running) {
+      _actionError = '本机 Agent 尚未运行，请先开启。';
+      _notify();
+      return;
+    }
+    final OfficialUiExpectation? expectation = _resolveExpectation(account);
+    if (expectation == null) {
+      _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
+      _notify();
+      return;
+    }
+    _actionError = null;
+    _entering = true;
+    _notify();
+    try {
+      final OfficialUiExpectation? previous = _pageExpectation;
+      final OfficialWebPhase phase = _controller.state.phase;
+      final bool samePage =
+          previous != null &&
+          previous.sameIdentity(expectation) &&
+          previous.sameTarget(expectation);
+      if (phase == OfficialWebPhase.returned && samePage) {
+        // Re-enter the kept page: no reload, draft and scroll position stay.
+        await _controller.reenter();
+      } else {
+        _pageExpectation = expectation;
+        await _controller.open(expectation);
+      }
+    } catch (error) {
+      _actionError = _readable(error, '打开官方界面失败');
+    } finally {
+      _entering = false;
+      _notify();
+    }
+  }
+
+  /// Confirms and closes the local Agent. With unfinished tasks the dialog
+  /// shows the running / pending-approval / queued counts and offers either
+  /// "save progress and stop" (default) or "cancel tasks and stop".
+  Future<void> requestClose(BuildContext context) async {
+    if (_disposed || busy) return;
+    if (!running && !stopping) {
+      // Nothing is running; cleanup needs no confirmation.
+      await close();
+      return;
+    }
+    final int runningCount = runningTasks;
+    final int pendingCount = pendingApprovals;
+    final int queuedCount = queuedTasks;
+    final int total = runningCount + pendingCount + queuedCount;
+    final OfficialCloseMode? mode = await showDialog<OfficialCloseMode>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        key: OfficialAgentKeys.closeDialog,
+        title: const Text('关闭本机 Agent？'),
+        content: Text(
+          total > 0
+              ? '当前有 $total 项未完成任务：运行中 $runningCount、待审批 $pendingCount、排队 $queuedCount。\n\n'
+                    '保存进度并停止：先保存当前进度，再停止本机 Agent。\n'
+                    '取消任务并停止：取消未完成的任务后立即停止本机 Agent。'
+              : '关闭后官方界面会被移除，本机 Agent 将停止运行。',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: OfficialAgentKeys.closeCancel,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          if (total > 0)
+            OutlinedButton(
+              key: OfficialAgentKeys.closeCancelTasks,
+              onPressed: () => Navigator.of(
+                dialogContext,
+              ).pop(OfficialCloseMode.cancelTasks),
+              child: const Text('取消任务并停止'),
+            ),
+          FilledButton(
+            key: OfficialAgentKeys.closeConfirm,
+            onPressed: () => Navigator.of(
+              dialogContext,
+            ).pop(OfficialCloseMode.saveProgress),
+            child: Text(total > 0 ? '保存进度并停止' : '关闭 Agent'),
+          ),
+        ],
+      ),
+    );
+    if (mode == null || _disposed) return;
+    await close(mode: mode);
+  }
+
+  /// Closes the local Agent: hides and releases the page (the controller
+  /// disposes the surface), requests the stop with [mode] and waits for the
+  /// runtime status. A stop that times out stays visibly "仍在停止" with
+  /// [retryStop] available; it is never reported as stopped.
+  Future<void> close({
+    OfficialCloseMode mode = OfficialCloseMode.saveProgress,
+  }) async {
+    if (_disposed || _closeInFlight || _enableInFlight) return;
+    _closeInFlight = true;
+    _actionError = null;
+    _clearEnableIntent();
+    _pageExpectation = null;
+    _notify();
+    // The controller hides the page, disposes the surface and awaits the
+    // runtime stop (`setEnabled(false, account, closeMode: mode)`). A stopped
+    // engine resolves the receipt; a stop that times out leaves the runtime
+    // `stopping` with `stopTimedOut`, which the entry shows honestly.
+    OfficialRuntimeStatus? status;
+    try {
+      await _controller.close(mode: mode);
+      status = await _runtime.refresh();
+    } catch (error) {
+      _actionError = _readable(error, '关闭本机 Agent 失败');
+    }
+    if (status != null) _applyStatus(status);
+    _closeInFlight = false;
+    _notify();
+  }
+
+  /// Builds the overlay layer for the shell's root stack, or null when no
+  /// page should be mounted. After "返回鲸言" the screen stays mounted offstage
+  /// so the WebView and draft survive re-entry; closing removes it.
+  Widget? buildOverlay(BuildContext context) {
+    if (!overlayPresent) return null;
+    final bool visible = overlayVisible;
+    return Offstage(
+      key: OfficialAgentKeys.overlay,
+      offstage: !visible,
+      child: TickerMode(
+        enabled: visible,
+        child: OfficialWebScreen(
+          key: const ValueKey<String>('official-web-overlay'),
+          controller: _controller,
+          surfaceBuilder: surfaceBuilder,
+          onCloseAgent: () => unawaited(requestClose(context)),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ internals
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _applyStatus(OfficialRuntimeStatus status) {
+    _status = status;
+  }
+
+  void _onStatus(OfficialRuntimeStatus status) {
+    if (_disposed) return;
+    _applyStatus(status);
+    _evaluateEnableIntent();
+    _notify();
+  }
+
+  void _onPageChanged() {
+    if (_disposed) return;
+    final OfficialWebPhase phase = _controller.state.phase;
+    if (phase == OfficialWebPhase.closed &&
+        _pageExpectation != null &&
+        _closeInFlight == false) {
+      // The page closed itself (for example the runtime stopped or the
+      // identity changed): forget the old expectation so the next entry
+      // opens a fresh page instead of "re-entering" nothing.
+      _pageExpectation = null;
+    }
+    _notify();
+  }
+
+  void _onModelChanged() {
+    if (_disposed) return;
+    final String? next = _model.connectedAccountId;
+    if (next != _account) {
+      _account = next;
+      _clearEnableIntent();
+      _actionError = null;
+      if (_pageExpectation != null || overlayPresent) {
+        // Account switched: drop the old page and its storage so no old
+        // session can reappear under the new account.
+        _pageExpectation = null;
+        _controller.clearSurfaceForIdentityChange();
+      }
+      unawaited(_refreshQuietly());
+      _notify();
+      return;
+    }
+    final String? account = _account;
+    if (account == null) {
+      _notify();
+      return;
+    }
+    final OfficialUiExpectation? nextExpectation = _resolveExpectation(
+      account,
+    );
+    final OfficialUiExpectation? previous = _pageExpectation;
+    if (previous != null &&
+        nextExpectation != null &&
+        !previous.sameIdentity(nextExpectation)) {
+      // The bound AI changed while a page was open/kept: clear the old view
+      // so the next entry opens the newly selected AI, with no stale page.
+      _pageExpectation = null;
+      _controller.clearSurfaceForIdentityChange();
+    }
+    _notify();
+  }
+
+  Future<void> _refreshQuietly() async {
+    try {
+      final OfficialRuntimeStatus status = await _runtime.refresh();
+      if (_disposed) return;
+      _applyStatus(status);
+      _evaluateEnableIntent();
+      _notify();
+    } catch (_) {
+      // Keep the last known state; the error path in refresh()/retry() shows
+      // a readable message when the user asks again.
+    }
+  }
+
+  void _clearEnableIntent() {
+    _pendingEnableAccount = null;
+    _pendingEnableGeneration = null;
+  }
+
+  /// Opens the page only when this exact enable intent is proven running.
+  void _evaluateEnableIntent() {
+    final String? account = _pendingEnableAccount;
+    final int? generation = _pendingEnableGeneration;
+    if (account == null) return;
+    final OfficialRuntimeStatus? status = _status;
+    if (status == null) return;
+    if (status.account != account) {
+      _clearEnableIntent();
+      return;
+    }
+    if (status.phase == OfficialRuntimePhase.stopping ||
+        status.phase == OfficialRuntimePhase.off ||
+        status.phase == OfficialRuntimePhase.failed ||
+        status.phase == OfficialRuntimePhase.interrupted) {
+      // A stopping runtime is never auto-opened, and a dead attempt cannot
+      // later claim the enable intent.
+      _clearEnableIntent();
+      return;
+    }
+    if (generation == null) {
+      // The enable receipt has not arrived yet: never open before we can
+      // compare the intent's generation with the live activeGeneration.
+      return;
+    }
+    if (status.activeGeneration != generation) {
+      if (status.activeGeneration != null) _clearEnableIntent();
+      return;
+    }
+    if (status.phase != OfficialRuntimePhase.running ||
+        !status.desiredEnabled) {
+      return;
+    }
+    _clearEnableIntent();
+    unawaited(_openForIntent(account, generation));
+  }
+
+  Future<void> _openForIntent(String account, int generation) async {
+    if (_disposed || _entering) return;
+    final OfficialUiExpectation? expectation = _resolveExpectation(
+      account,
+      runtimeGeneration: generation,
+    );
+    if (expectation == null) {
+      _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
+      _notify();
+      return;
+    }
+    _entering = true;
+    _actionError = null;
+    _pageExpectation = expectation;
+    _notify();
+    try {
+      await _controller.open(expectation);
+    } catch (error) {
+      _actionError = _readable(error, '打开官方界面失败');
+    } finally {
+      _entering = false;
+      _notify();
+    }
+  }
+
+  OfficialUiExpectation? _resolveExpectation(
+    String account, {
+    int? runtimeGeneration,
+  }) {
+    final OfficialRuntimeStatus? status = _status;
+    final int? generation =
+        runtimeGeneration ??
+        (status != null && status.account == account
+            ? status.activeGeneration
+            : null);
+    final OfficialAgentBindingProvider? provider = bindingProvider;
+    if (provider != null) {
+      return provider(
+        OfficialAgentBindingInput(
+          model: _model,
+          accountId: account,
+          runtimeStatus: status,
+          sessionId: sessionId,
+        ),
+      );
+    }
+    final _OwnAiChoice? ai = _selectOwnAi(_model);
+    if (ai == null) return null;
+    return OfficialUiExpectation(
+      accountId: account,
+      aiId: ai.aiId,
+      aiName: ai.aiName,
+      authGeneration: 0,
+      runtimeGeneration: generation,
+      sessionId: sessionId,
+      expectedBoundary: 0,
+    );
+  }
+}
+
+String _readable(Object error, String fallback) {
+  if (error is OfficialRuntimeException) {
+    final String message = sanitizeOfficialErrorText(error.message);
+    if (message.isNotEmpty) return message;
+  }
+  return fallback;
+}
+
+/// Redacts anything that could carry a URL, a token or a credential out of a
+/// G1 error text before it is shown.
+///
+/// Removed: `http(s)://…` URLs, `token=`/`authorization=`/`bearer …` values,
+/// long hexadecimal runs and long Base64-like runs. A text that is left
+/// without a usable sentence returns `''`, and the caller falls back to fixed
+/// copy.
+String sanitizeOfficialErrorText(String raw) {
+  String text = raw.replaceAll(
+    RegExp(r'https?://\S+', caseSensitive: false),
+    '',
+  );
+  text = text.replaceAll(
+    RegExp(
+      r'\b(?:token|authorization|launch[_-]?grant|secret)\s*[=:]\s*\S+',
+      caseSensitive: false,
+    ),
+    '',
+  );
+  text = text.replaceAll(RegExp(r'\bbearer\s+\S+', caseSensitive: false), '');
+  // Long hex or Base64-like runs are treated as credentials.
+  text = text.replaceAll(RegExp(r'\b[0-9a-fA-F]{16,}\b'), '');
+  text = text.replaceAll(RegExp(r'\b[A-Za-z0-9+/_-]{24,}={0,2}\b'), '');
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  text = text
+      .replaceAll(RegExp(r'[（(]\s*[）)]'), '')
+      .replaceAll(RegExp(r'[\s·,，;；:：]+$'), '')
+      .trim();
+  if (text.length < 2) return '';
+  return text;
+}
+
+class _OwnAiChoice {
+  const _OwnAiChoice({required this.aiId, required this.aiName});
+
+  final String aiId;
+  final String aiName;
+}
+
+/// Placeholder binding until G3a: the currently selected own AI, preferring
+/// one with a direct chat and enabled; the first enabled own AI otherwise.
+_OwnAiChoice? _selectOwnAi(ShellViewModel model) {
+  final List<ShellOwnedAi> ais = model.ownAiAccounts;
+  if (ais.isEmpty) return null;
+
+  _OwnAiChoice? choiceFor(ShellOwnedAi ai) {
+    final ShellOwnAiDirectState direct = model.ownAiDirectState(ai.accountId);
+    final String? profileId = direct.profileId;
+    final String id = profileId != null && profileId.isNotEmpty
+        ? profileId
+        : ai.accountId;
+    final String name = ai.displayName.trim().isEmpty
+        ? ai.accountId
+        : ai.displayName.trim();
+    return _OwnAiChoice(aiId: id, aiName: name);
+  }
+
+  bool hasConversation(ShellOwnedAi ai) {
+    final String? id = model.ownAiDirectState(ai.accountId).conversationId;
+    return id != null && id.isNotEmpty;
+  }
+
+  // 1) The own AI whose direct chat is currently selected.
+  final String? selected = model.selectedConversationId;
+  if (selected != null && selected.isNotEmpty) {
+    final String? sticky = model.stickyAiForConversation(selected);
+    if (sticky != null) {
+      for (final ShellOwnedAi ai in ais) {
+        if (!ai.disabled && ai.accountId == sticky) return choiceFor(ai);
+      }
+    }
+    for (final ShellOwnedAi ai in ais) {
+      if (!ai.disabled &&
+          model.ownAiDirectState(ai.accountId).conversationId == selected) {
+        return choiceFor(ai);
+      }
+    }
+  }
+
+  // 2) An enabled own AI with a direct chat (a ready, enabled direct state
+  //    first, then any direct chat).
+  for (final ShellOwnedAi ai in ais) {
+    if (ai.disabled) continue;
+    final ShellOwnAiDirectState direct = model.ownAiDirectState(ai.accountId);
+    if (hasConversation(ai) &&
+        direct.phase == ShellOwnAiDirectPhase.ready &&
+        direct.enabled == true) {
+      return choiceFor(ai);
+    }
+  }
+  for (final ShellOwnedAi ai in ais) {
+    if (!ai.disabled && hasConversation(ai)) return choiceFor(ai);
+  }
+
+  // 3) The first enabled own AI.
+  for (final ShellOwnedAi ai in ais) {
+    if (!ai.disabled) return choiceFor(ai);
+  }
+  return null;
+}

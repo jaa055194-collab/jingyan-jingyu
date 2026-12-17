@@ -34,6 +34,7 @@ import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
 import '../agent/agent_api_client.dart';
 import '../agent/agent_switch_center_screen.dart';
+import '../official_agent/official_web_entry.dart';
 import '../profile/profile_avatar.dart';
 import '../voice/voice_workbench_launcher.dart';
 import 'ai_config_route.dart';
@@ -52,6 +53,7 @@ class SettingsScreen extends StatelessWidget {
     this.checkingOwnAiAccount,
     this.onOpenProfile,
     this.plugins,
+    this.officialAgent,
   });
   final ShellViewModel model;
   final VoidCallback onBack;
@@ -69,6 +71,10 @@ class SettingsScreen extends StatelessWidget {
 
   /// 插件中心控制器；为空时入口仍显示，插件中心显示诚实不可用状态。
   final PluginController? plugins;
+
+  /// 本机 Agent（官方 DSH 界面）入口宿主；为空时（非真实运行时/旧调用方）
+  /// 只显示诚实的不可用开关。它与插件「Agent 能力」分区互相独立。
+  final OfficialAgentController? officialAgent;
 
   /// Builds the existing lifecycle screen for the current account session.
   static BackupQuotaScreen lifecycleScreenFor(ShellViewModel model) {
@@ -672,6 +678,12 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            // R3/G2 「本机 Agent」分区：只在接入了入口宿主时出现，所以旧的
+            // 只读页面（无宿主）布局与基线完全一致。
+            if (officialAgent != null) ...<Widget>[
+              const JySectionHeader(title: '本机 Agent'),
+              _OfficialAgentSection(controller: officialAgent!),
+            ],
             const JySectionHeader(title: '外观'),
             _appearance(context),
             const JySectionHeader(title: '通知'),
@@ -1039,6 +1051,246 @@ class SettingsScreen extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// 独立「本机 Agent」分区（R3/G2）：官方 DSH 界面开关、运行状态与任务计数、
+/// 打开/进入、关闭（需要时先确认）与停止超时重试。它只读
+/// [OfficialAgentController] 的状态，不触碰既有「Agent 能力」插件开关。
+class _OfficialAgentSection extends StatelessWidget {
+  const _OfficialAgentSection({required this.controller});
+
+  final OfficialAgentController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final JyPalette palette = JyPalette.of(context);
+    final TextTheme text = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, Widget? _) {
+        final String? error = controller.errorMessage;
+        final String? taskSummary = controller.taskSummary;
+        final String? openLabel = controller.openLabel;
+        final bool stopping = controller.stopping;
+        final bool stopTimedOut = controller.stopTimedOut;
+        final Color dotColor = switch (controller.statusText) {
+          'Agent 运行中' => palette.success,
+          '正在启动…' || '正在准备运行时…' || '正在停止…' || '仍在停止' =>
+            palette.warning,
+          'Agent 启动失败' || 'Agent 已中断' => palette.danger,
+          _ => palette.outline,
+        };
+        final bool hasActions =
+            openLabel != null || controller.running || stopTimedOut;
+        return Padding(
+          key: OfficialAgentKeys.section,
+          padding: const EdgeInsets.only(bottom: JySpace.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              JyGroup(
+                children: <Widget>[
+                  SwitchListTile(
+                    key: OfficialAgentKeys.sectionSwitch,
+                    title: const Text('本机 Agent'),
+                    subtitle: const Text('官方 DSH 界面'),
+                    value: controller.enabled,
+                    onChanged: controller.canToggle
+                        ? (bool value) {
+                            if (value) {
+                              unawaited(controller.setEnabled(true));
+                            } else {
+                              unawaited(controller.requestClose(context));
+                            }
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  JySpace.lg,
+                  JySpace.sm,
+                  JySpace.lg,
+                  0,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: JySpace.sm),
+                    Expanded(
+                      child: Text(
+                        controller.statusText,
+                        key: OfficialAgentKeys.status,
+                        style: text.bodySmall?.copyWith(color: palette.text2),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (taskSummary != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    JySpace.lg,
+                    JySpace.xs,
+                    JySpace.lg,
+                    0,
+                  ),
+                  child: Text(
+                    taskSummary,
+                    key: OfficialAgentKeys.taskSummary,
+                    style: text.bodySmall?.copyWith(color: palette.text3),
+                  ),
+                ),
+              if (stopping)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    JySpace.lg,
+                    JySpace.sm,
+                    JySpace.lg,
+                    0,
+                  ),
+                  child: Row(
+                    key: OfficialAgentKeys.stopBanner,
+                    children: <Widget>[
+                      Icon(
+                        Icons.hourglass_top_rounded,
+                        size: 18,
+                        color: stopTimedOut
+                            ? palette.warning
+                            : palette.text3,
+                      ),
+                      const SizedBox(width: JySpace.sm),
+                      Expanded(
+                        child: Text(
+                          stopTimedOut
+                              ? 'Agent 仍在停止，尚未确认退出；可重试停止。'
+                              : '正在停止本机 Agent，等待实际退出…',
+                          style: text.bodySmall?.copyWith(
+                            color: stopTimedOut
+                                ? palette.warning
+                                : palette.text2,
+                          ),
+                        ),
+                      ),
+                      if (controller.canRetryStop) ...<Widget>[
+                        const SizedBox(width: JySpace.sm),
+                        TextButton(
+                          key: OfficialAgentKeys.retryStop,
+                          onPressed: () => unawaited(controller.retryStop()),
+                          child: const Text('重试停止'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    JySpace.lg,
+                    JySpace.sm,
+                    JySpace.lg,
+                    0,
+                  ),
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: palette.dangerSoft,
+                      shape: JyShapes.rounded(JyRadius.md),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        JySpace.md,
+                        JySpace.sm,
+                        JySpace.xs,
+                        JySpace.sm,
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 18,
+                            color: palette.onDangerSoft,
+                          ),
+                          const SizedBox(width: JySpace.sm),
+                          Expanded(
+                            child: Text(
+                              error,
+                              key: OfficialAgentKeys.error,
+                              style: text.bodySmall?.copyWith(
+                                color: palette.onDangerSoft,
+                              ),
+                            ),
+                          ),
+                          if (controller.canRetry)
+                            TextButton(
+                              key: OfficialAgentKeys.retry,
+                              onPressed: () => unawaited(controller.retry()),
+                              child: const Text('重试'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasActions)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    JySpace.lg,
+                    JySpace.sm,
+                    JySpace.lg,
+                    0,
+                  ),
+                  child: Wrap(
+                    spacing: JySpace.sm,
+                    runSpacing: JySpace.sm,
+                    children: <Widget>[
+                      if (openLabel != null)
+                        FilledButton.icon(
+                          key: OfficialAgentKeys.open,
+                          onPressed: controller.busy
+                              ? null
+                              : () => unawaited(controller.enterOfficialUi()),
+                          icon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 18,
+                          ),
+                          label: Text(openLabel),
+                        ),
+                      if (controller.running)
+                        OutlinedButton.icon(
+                          key: OfficialAgentKeys.close,
+                          onPressed: controller.busy
+                              ? null
+                              : () => unawaited(controller.requestClose(context)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: palette.danger,
+                          ),
+                          icon: const Icon(
+                            Icons.power_settings_new_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('关闭 Agent'),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// v3 外观预览：直接显示当前真实 palette、主题模式和字号，不用假截图或装饰图。

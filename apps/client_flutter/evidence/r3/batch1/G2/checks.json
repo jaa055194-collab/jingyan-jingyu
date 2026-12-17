@@ -1,0 +1,80 @@
+{
+  "ticket": "web-g2-8ef03d5460e4",
+  "unit": "R3/G2 官方 Web 全屏、定位与返回",
+  "baseline": "main@5ae86114f091283497fe11dd637b5966e790523c",
+  "environment": "Windows x64; Dart 3.14.0 / Flutter 3.50.0; JDK 21, Gradle 9.5.0 (--offline --no-daemon); Android emulator AVD jy-street3d (API 36, x86_64), debug APK",
+  "checks": [
+    {
+      "command": "flutter test --no-pub test/official_web_models_test.dart test/official_web_scripts_test.dart test/official_web_controller_test.dart test/official_web_screen_test.dart test/official_web_entry_test.dart",
+      "result": "180 tests, all passed (models 26 + scripts 32 + controller 94 + screen 11 + entry 17)"
+    },
+    {
+      "command": "flutter test --no-pub integration_test/official_web_webview_test.dart -d <emulator>",
+      "result": "4 tests, all passed (real Android WebView platform view + local test fixture: open→mask→openSession→delayed history→reveal, one-tap return, re-entry keeps page and draft, layered back, close; live location carries no launch token after locate; wrong/missing/boundary/hang → retry page; retry recovers; Go bridge without history evidence stays masked to timeout)"
+    },
+    {
+      "command": "flutter test --no-pub integration_test/official_web_evidence_test.dart -d <emulator>",
+      "result": "1 walk-through passed; frames captured with adb exec-out screencap into evidence/r3/batch1/G2/emulator"
+    },
+    {
+      "command": "./gradlew :app:testDebugUnitTest --no-daemon --offline",
+      "result": "BUILD SUCCESSFUL; 8 classes, 110 tests, 0 failures, 0 errors, 1 skipped (pre-existing Live2DViewerRoutesTest symlink assumption); OfficialWebRulesTest 22 new"
+    },
+    {
+      "command": "flutter analyze --no-pub",
+      "result": "No issues found!"
+    },
+    {
+      "command": "dart analyze integration_test/official_web_webview_test.dart integration_test/official_web_evidence_test.dart",
+      "result": "No issues found!"
+    },
+    {
+      "command": "node --check on every generated OfficialWebScripts builder output (ad-hoc, not part of the suite)",
+      "result": "all 8 scripts parse; the same shape is now guarded in test/official_web_scripts_test.dart (brace/paren balance, catch pairing) and OfficialWebRulesTest (native clear script)"
+    },
+    {
+      "command": "flutter test --no-pub --timeout 180s test/settings_*_test.dart test/shell_*_test.dart test/agent_capability_settings_test.dart test/android_own_ai_settings_test.dart test/companion_settings_offline_test.dart test/group_settings_screen_test.dart test/local_model_settings_screen_test.dart",
+      "result": "existing settings/shell regression: see regression_note"
+    }
+  ],
+  "regression_note": "The existing settings/shell regression suite was run repeatedly on this tree: 197 passed / 197 on the first pass; on two later passes (machine under parallel load) shell_agent_approval_test.dart ('narrow shell lets the owner submit once for an already-pending run') failed inside the batch and passed on its own (4/4) with no code change between the runs — a timing-sensitive existing test that this change does not touch (shell_app.dart diff only adds the overlay layer and the optional officialAgent injection). No existing assertion was weakened; the first head's CI full client-test suite passed 12/12.",
+  "review": {
+    "rounds": [
+      "read-only independent review #1 (full diff): 2 blockers (running badge while engine not running; stale state re-tagged with current request ids), 4 majors (activeGeneration fallback, process-global storage wipe, subframe bridge trust, cached runtime status at reveal), 3 minors, evidence/claim corrections",
+      "read-only independent review #2 (controller + platform view): 2 blockers (old session visible during async teardown; close overtaken by pending teardown), 3 majors (Go callbacks not bound to attempt, fallback bridge subframes, API<33 storage after renderer loss), 1 minor",
+      "emulator finding after the fixes: a missing brace in the native clear script surfaced as an in-page SyntaxError (clear silently skipped) and WebStorage.deleteOrigin on a live document killed its renderer; both fixed (script balanced + guarded by tests; deleteOrigin only when no same-origin document is live, in-page clear decides otherwise)"
+    ],
+    "disposition": "all findings fixed in this PR with unit tests; residual limitations documented in README.md section 5 (fallback bridge, API<33 storage, non-root-path cookies, IndexedDB, app-level HTTP cache clear)"
+  },
+  "evidence": {
+    "before_after_flutter": [
+      "before/settings-390x844-light.png (baseline files restored per settings_before_capture_test.dart header, rendered, then restored and verified)",
+      "after/settings-390x844-light.png",
+      "after/settings-returned-390x844-light.png",
+      "after/overlay-mask-390x844-light.png",
+      "after/overlay-ready-390x844-light.png",
+      "after/overlay-ready-844x390-light.png",
+      "after/overlay-retry-390x844-light.png",
+      "after/overlay-failed-390x844-light.png"
+    ],
+    "device_emulator": [
+      "emulator/01-open-mask.png",
+      "emulator/02-ready-revealed.png",
+      "emulator/03-returned-to-jingyan.png",
+      "emulator/04-reenter-ready.png",
+      "emulator/05-inpage-modal.png",
+      "emulator/06-returned-by-system-back.png",
+      "emulator/07-retry-page.png",
+      "emulator/08-closed.png",
+      "emulator/walkthrough.log"
+    ],
+    "notes": "Shell screenshots render the real widgets; the page area is an injected stand-in labelled on screen. Emulator frames show the real Android WebView loading the local test fixture (labelled on screen), not the official DSH page. Layered back on device is exercised through the platform view's handleSystemBack(), not an Android back key or real soft keyboard. On the emulator Chromium logs 'Renderer process crash detected (code -1)' whenever the shell destroys a live official WebView (close / identity rebuild); no page event reaches the shell and the state machine stays consistent."
+  },
+  "pending": [
+    "Real private DSH runtime/driver, official DSH page and trusted client extension (private integration)",
+    "Real session locating, history boundary and identity/authorization binding (G3a/G3b)",
+    "Real send/receive, approvals, arm64 physical device, real soft-keyboard/IME layering on a device",
+    "API<33 end-to-end on a device (two-phase storage clear), renderer-kill recovery on a device",
+    "Full GitHub Actions suite (CI) on the final PR head"
+  ]
+}

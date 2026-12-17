@@ -18,6 +18,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import com.jingyu.client_flutter.official.OfficialRuntimeChannel
+import com.jingyu.client_flutter.official.OfficialWebViewPlugin
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -114,6 +115,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
         flutterEngine.plugins.add(Live2DViewPlugin())
         flutterEngine.plugins.add(VrmViewPlugin())
         flutterEngine.plugins.add(PluginWebViewPlugin())
+        flutterEngine.plugins.add(OfficialWebViewPlugin())
         flutterEngine.plugins.add(SplashVideoPlugin())
         pinStore = PinStore(this)
         pendingShare = readShare(intent)

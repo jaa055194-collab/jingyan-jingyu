@@ -80,6 +80,9 @@ flutter:
   assets:
     - assets/licenses/
     - assets/splash/
+    # R3/G2: only for the real Android WebView integration test; the page is a
+    # clearly-labelled local fixture, never the official DSH UI.
+    - assets/testing/official_web_fixture.html
 
   # To add assets to your application, add an assets section, like this:
   # assets:

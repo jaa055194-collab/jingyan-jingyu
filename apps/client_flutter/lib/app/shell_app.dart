@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/jy_motion.dart';
@@ -22,6 +24,7 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
+import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
 import '../features/profile/profile_avatar.dart';
@@ -48,8 +51,14 @@ class WhaleChatApp extends StatefulWidget {
     required this.model,
     this.showSplashFilm = false,
     this.splashBuilder,
+    this.officialAgent,
   });
   final ShellViewModel model;
+
+  /// Test/evidence injection point for the R3/G2 「本机 Agent」 host. The app
+  /// creates its own from [ClientRuntime] when this is null; an injected
+  /// controller stays owned (and disposed) by the caller.
+  final OfficialAgentController? officialAgent;
 
   /// The first-launch film is an app-entry feature: only the real entry point
   /// (main.dart) turns it on, so every test that pumps the shell with a real
@@ -122,7 +131,11 @@ class _WhaleChatAppState extends State<WhaleChatApp>
         initialStep: model.authenticated ? 1 : 0,
       );
     }
-    return _ShellHome(model: model, navigation: _navigation);
+    return _ShellHome(
+      model: model,
+      navigation: _navigation,
+      officialAgent: widget.officialAgent,
+    );
   }
 
   @override
@@ -222,9 +235,14 @@ class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
 }
 
 class _ShellHome extends StatefulWidget {
-  const _ShellHome({required this.model, required this.navigation});
+  const _ShellHome({
+    required this.model,
+    required this.navigation,
+    this.officialAgent,
+  });
   final ShellViewModel model;
   final _NavigationIntentObserver navigation;
+  final OfficialAgentController? officialAgent;
   @override
   State<_ShellHome> createState() => _ShellHomeState();
 }
@@ -235,6 +253,52 @@ class _ShellHomeState extends State<_ShellHome> {
   bool mobileChat = false;
   int _chatOpenRevision = 0;
   int _avatarRevision = 0;
+
+  /// Host of the R3/G2 「本机 Agent」 entry and the official web overlay. It
+  /// exists only for the real client runtime; UI-only doubles keep the shell
+  /// exactly as before with an honest "unsupported" settings row.
+  OfficialAgentController? _officialAgent;
+
+  /// Whether this state created (and therefore must dispose) [_officialAgent].
+  /// An injected controller is owned by its caller.
+  bool _ownsOfficialAgent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final ShellViewModel model = widget.model;
+    OfficialAgentController? agent = widget.officialAgent;
+    if (agent == null &&
+        model is ClientRuntime &&
+        model.pluginControllerReady) {
+      final runtime = officialWebRuntimeFor(model);
+      if (runtime != null) {
+        agent = OfficialAgentController(model: model, runtime: runtime);
+        _ownsOfficialAgent = true;
+      }
+    }
+    if (agent != null) {
+      _officialAgent = agent;
+      agent.addListener(_onOfficialAgentChanged);
+      unawaited(agent.initialize());
+    }
+  }
+
+  void _onOfficialAgentChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    final OfficialAgentController? agent = _officialAgent;
+    _officialAgent = null;
+    if (agent != null) {
+      agent.removeListener(_onOfficialAgentChanged);
+      if (_ownsOfficialAgent) agent.dispose();
+    }
+    super.dispose();
+  }
+
   // Destinations: chat, the AI page, contacts, moments, inbox, world. The AI
   // page owns its own labels when a plugin replaces the shell navigation.
   static const labels = ['聊天', 'AI', '联系人', '动态', '收件箱', '世界'];
@@ -951,6 +1015,7 @@ class _ShellHomeState extends State<_ShellHome> {
           ? SettingsScreen(
               model: model,
               plugins: plugins,
+              officialAgent: _officialAgent,
               onBack: () => setState(() {
                 widget.navigation.advance();
                 settings = false;
@@ -988,12 +1053,24 @@ class _ShellHomeState extends State<_ShellHome> {
       );
       // System back steps out of the shell's own levels before leaving the
       // app: settings, then an open narrow-screen chat, then a non-home tab.
+      // While the official web overlay is on screen, system back is handed to
+      // its controller first (IME, in-page modal, then return to 鲸言); the
+      // shell's own back never runs on that press.
       final backToChat = showChat && !wide;
-      final canLeave = !settings && !backToChat && destination == 0;
-      return PopScope(
+      final OfficialAgentController? officialAgent = _officialAgent;
+      final bool officialOverlayVisible =
+          officialAgent != null && officialAgent.overlayVisible;
+      final bool canLeave =
+          !officialOverlayVisible && !settings && !backToChat && destination == 0;
+      final Widget shell = PopScope(
         canPop: canLeave,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop || !mounted) return;
+          final OfficialAgentController? agent = _officialAgent;
+          if (agent != null && agent.overlayVisible) {
+            unawaited(agent.controller.handleSystemBack());
+            return;
+          }
           setState(() {
             widget.navigation.advance();
             if (settings) {
@@ -1091,6 +1168,18 @@ class _ShellHomeState extends State<_ShellHome> {
                   ],
                 ),
         ),
+      );
+      final Widget? officialOverlay = officialAgent?.buildOverlay(context);
+      if (officialOverlay == null) return shell;
+      // The official page overlay is the top layer of the shell root stack,
+      // not a route: returning to 鲸言 keeps it offstage in place (WebView and
+      // draft survive), re-entering shows it again, closing removes it.
+      return Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          shell,
+          Positioned.fill(child: officialOverlay),
+        ],
       );
     },
   );
