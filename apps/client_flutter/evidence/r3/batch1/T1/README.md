@@ -1,7 +1,7 @@
 # R3/T1 · Unified request time and authorization evidence
 
 - Ticket: `27b2233c908af96cb9ca799497af4288` (R3 batch-1 unit **T1**).
-- Baseline: `origin/main` at A1 merge (`be32e1a7`), branch `agent/r3-t1-27b2233c908a`.
+- Baseline: `origin/main` at A1 merge (`be32e1a7`), branch `agent/r3-t1/time-t1-27b2233c908a`.
 - Environment: Windows x64, Dart 3.14.0 stable, SQLite through `sqlite3` 3.9.3.
 - Scope: one PR — request clock snapshot + unified context assembler, with the
   direct-chat, voice, proactive and Agent production paths wired and all five
@@ -40,9 +40,29 @@ dart test test/stateless_owner_chat_test.dart test/call_brain_test.dart test/con
 dart test test/owner_ai_direct_reply_observer_test.dart test/owner_model_proactive_test.dart test/owner_model_proactive_v2_test.dart test/agent_broker_test.dart
 ```
 
-Results are recorded after running (see `traceability.md`). New T1 coverage:
-`request_time_t1_test.dart` (17 tests) and `request_time_paths_test.dart`
-(5 tests), plus two Agent tests in `agent_core_supervisor_test.dart`.
+Recorded results (2026-12-17, local):
+- `dart analyze` (host, core) — **No issues found**; `packages/jingyu_core`
+  tests — **52 passed**.
+- T1 batch (the four commands above) — **201 passed, 0 failed**. After the
+  architecture refactor the T1/voice/path subset (34 tests) passes again with a
+  clean analyze.
+- New T1 coverage: `request_time_t1_test.dart` (17 tests) and
+  `request_time_paths_test.dart` (5 tests), plus two Agent tests in
+  `agent_core_supervisor_test.dart`.
+- Broader affected suites: direct host/model-flow/history/recall/liveness,
+  agent queue/scheduled/recovery/planning, composition/default-assembly/host,
+  proactive E2E, worker E2E, life routes/scheduler, rule greeting, SSE, memory
+  notes, reply attempts — all pass after the worker-fixture updates:
+  `owner_memory_notes_host_test` 10/10,
+  `owner_memory_notes_host_test` + `owner_reply_preferences_host_test` +
+  `host_live_listener_test` 35 passed / 1 skipped. Two long preference tests
+  that exceeded the default 30s per-test timeout when run concurrently pass
+  when run individually (`CAS, explicit revoke and clearing survive restart`
+  18s; `only the exact current choices …` 45s with `--timeout 120s`).
+- Architecture gate: `check_imports.py` with baseline-git-ref be32e1a7 — **0
+  new cross-module edges; baseline 106, current 106**;
+  `python -m unittest discover -s tool/architecture -p 'test_*.py'` — **10/10 OK**.
+- PR CI is tracked separately; merge is left to dsh.
 
 ## Architecture boundary (A-01 import gate)
 
@@ -67,18 +87,18 @@ Results are recorded after running (see `traceability.md`). New T1 coverage:
 
 ## Existing-test fixture adjustments
 
-Two existing default-host suites (`owner_memory_notes_host_test.dart`,
-`owner_reply_preferences_host_test.dart`) run a synthetic worker subprocess
-that validates the exact turn shape (`[system] [plain context]* [labeled
-segments]* [history pairs]* [current input]`). The T1 dynamic tail is one plain
-user turn between history and the current input, so those two fixture workers
-now ignore a user turn starting with `【当前时间与授权证据｜入口：` before their
-existing shape checks. One assertion in `owner_memory_notes_host_test.dart`
-("history switch off carries no history turns") now excludes that same
-evidence turn before checking that every remaining middle turn is a labeled
-JSON segment (the T1 tail is neither history nor a labeled segment). No
-assertion about notes/style/history content or order was relaxed. Other
-existing tests needed no changes.
+Three existing default-host suites (`owner_memory_notes_host_test.dart`,
+`owner_reply_preferences_host_test.dart`, `host_live_listener_test.dart`) run
+synthetic worker subprocesses that validate the exact turn shape (`[system]
+[plain context]* [labeled segments]* [history pairs]* [current input]`). The T1
+dynamic tail is one plain user turn between history and the current input, so
+those fixture workers now ignore/exclude a user turn starting with `【当前时间与授权证据｜入口：`
+before their existing shape checks. One assertion in
+`owner_memory_notes_host_test.dart` ("history switch off carries no history
+turns") now excludes that same evidence turn before checking that every
+remaining middle turn is a labeled JSON segment (the T1 tail is neither history
+nor a labeled segment). No assertion about notes/style/history content or order
+was relaxed. Other existing tests needed no changes.
 
 ## Limits and next units
 
