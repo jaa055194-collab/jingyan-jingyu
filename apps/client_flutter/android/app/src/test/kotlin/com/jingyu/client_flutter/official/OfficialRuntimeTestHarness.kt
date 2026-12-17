@@ -77,9 +77,13 @@ class InMemoryOfficialRuntimeStore(
         private set
     val writes = mutableListOf<OfficialRuntimeRecord>()
 
+    /** Simulates a durable-write failure; `read()` still returns the old record. */
+    var failWrites = false
+
     override fun read(): OfficialRuntimeRecord? = record
 
     override fun write(record: OfficialRuntimeRecord) {
+        if (failWrites) throw IllegalStateException("simulated durable-write failure")
         this.record = record
         writes.add(record)
         log?.add("persist:${record.desiredEnabled}:${record.account}:${record.generation}:${record.installedVersion}")
@@ -139,6 +143,7 @@ class FakeOfficialRuntimeDriver(
     private val installCallbacks = mutableMapOf<Int, (OfficialInstallOutcome) -> Unit>()
     private val readyCallbacks = mutableMapOf<Int, (OfficialReadyInfo) -> Unit>()
     private val failedCallbacks = mutableMapOf<Int, (OfficialRuntimeError) -> Unit>()
+    private val recordedReadyCallbacks = mutableMapOf<Int, (OfficialReadyInfo) -> Unit>()
 
     var inspectCalls = 0
         private set
@@ -201,6 +206,7 @@ class FakeOfficialRuntimeDriver(
         authenticated = false
         readyCallbacks[generation] = onReady
         failedCallbacks[generation] = onFailed
+        recordedReadyCallbacks[generation] = onReady
     }
 
     override fun blockAdmission(generation: Int) {
@@ -289,6 +295,24 @@ class FakeOfficialRuntimeDriver(
         )
     }
 
+    /** Replays a previously captured onReady for a stale generation without mutating the fake state. */
+    fun replayReady(
+        generation: Int,
+        baseUrl: String = "http://127.0.0.1:4517/",
+        launchToken: String = "launch-$generation",
+    ) {
+        val callback = recordedReadyCallbacks[generation] ?: return
+        callback(
+            OfficialReadyInfo(
+                generation = generation,
+                baseUrl = baseUrl,
+                launchToken = launchToken,
+                serviceAvailable = true,
+                authenticated = true,
+            ),
+        )
+    }
+
     fun completeStartFailure(generation: Int, error: OfficialRuntimeError) {
         val callback = failedCallbacks.remove(generation) ?: return
         callback(error)
@@ -317,6 +341,12 @@ class FakeOfficialRuntimeDriver(
         this.baseUrl = baseUrl
         this.launchToken = launchToken
         this.pageAttached = pageAttached
+    }
+
+    /** Releases one held exit resource and re-applies the exit, leaving the rest held. */
+    fun releaseHeld(key: String) {
+        holdOnExit.remove(key)
+        applyExit()
     }
 
     fun forceExit() {
@@ -356,6 +386,7 @@ class CoordinatorRig(
     val config: OfficialRuntimeConfig = OfficialRuntimeConfig(
         stopTimeoutMs = 100L,
         stopPollIntervalMs = 10L,
+        stopTimeoutPollIntervalMs = 50L,
     ),
 ) {
     val log = mutableListOf<String>()

@@ -19,6 +19,8 @@ class OfficialRuntimeCoordinator(
     private val config: OfficialRuntimeConfig = OfficialRuntimeConfig(),
     private val onStatus: (OfficialRuntimeStatus) -> Unit = {},
 ) {
+    private val exitVerifier = OfficialExitVerifier()
+
     private data class Waiter(
         val seq: Long,
         val desired: Boolean,
@@ -70,6 +72,9 @@ class OfficialRuntimeCoordinator(
     // Timers and waiters.
     private var stopDeadlineTimer: OfficialCancellable? = null
     private var stopPollTimer: OfficialCancellable? = null
+    private var stopDeadlineEpoch = 0L
+    private var pendingFailure: OfficialRuntimeError? = null
+    private var boundaryInstallGeneration: Int? = null
     private val waiters = mutableListOf<Waiter>()
     private var nextWaiterSeq = 1L
 
@@ -96,6 +101,21 @@ class OfficialRuntimeCoordinator(
         queuedTasks = 0,
         updatedAtMs = 0L,
     )
+
+    init {
+        // Best-effort synchronous projection of the durable record so status() is
+        // truthful to callers (foreground service, channel) even before the actor
+        // has processed start().
+        val persisted = runCatching { store.read() }.getOrNull()
+        if (persisted != null) {
+            latestStatus = latestStatus.copy(
+                desiredEnabled = persisted.desiredEnabled,
+                account = persisted.account?.trim()?.takeIf { it.isNotEmpty() },
+                generation = persisted.generation.coerceAtLeast(0),
+                installedVersion = persisted.installedVersion?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
 
     // ------------------------------------------------------------------ public API
 
@@ -167,18 +187,43 @@ class OfficialRuntimeCoordinator(
     /** Native may call this when its observable state changed (exit completed, task counts). */
     fun onNativeStateChanged() = post {
         if (!loaded) return@post
-        val snap = safeInspectLocked()
+        var snap = safeInspectLocked()
         lastSnapshot = snap
         if (phase == OfficialPhase.STOPPING) {
             val gen = stoppingGeneration
-            val evidence = OfficialExitEvidence.from(snap)
-            if (gen != null && stopRequestedFor == gen && evidence.complete) {
+            if (gen != null && handleInstallBoundaryLocked(gen, snap)) return@post
+            snap = lastSnapshot
+            val evidence = exitVerifier.evaluate(snap)
+            if (gen != null && stopRequestedFor == gen && stopCompleteLocked(snap, evidence)) {
+                exitEvidence = evidence
                 finishOffAfterStopLocked(gen)
                 return@post
             }
             exitEvidence = evidence
         }
         emitLocked()
+    }
+
+    /**
+     * Re-evaluates the real native state after a runtime driver is injected or
+     * replaced (`OfficialRuntimeHost.installDriver`). A live instance matching
+     * the persisted intent/generation is adopted; residue under a closed intent
+     * is cleaned; a live stale generation is sealed. Never auto-starts a run.
+     */
+    fun reconcileFromNative() = post {
+        ensureLoadedLocked()
+        lastSnapshot = safeInspectLocked()
+        when (phase) {
+            OfficialPhase.OFF, OfficialPhase.INTERRUPTED -> {
+                if (activeGeneration == null) launchReconcileLocked()
+            }
+            OfficialPhase.STOPPING -> {
+                val gen = stoppingGeneration
+                if (gen != null) handleInstallBoundaryLocked(gen, lastSnapshot)
+                emitLocked()
+            }
+            else -> emitLocked()
+        }
     }
 
     /** Last emitted status; safe to read from any thread. */
@@ -274,6 +319,26 @@ class OfficialRuntimeCoordinator(
         waiters.removeAll { it.done }
     }
 
+    /**
+     * Cancels pending enable waiters that can no longer run: every pending
+     * enable when the user disables/revokes, or those for other accounts when
+     * the enable intent moves to a new account. Each gets `enabled=false` with
+     * its assigned generation (or the current one when none was allocated yet).
+     */
+    private fun fulfillPendingEnableWaitersLocked(
+        generationForUnassigned: Int? = null,
+        exceptAccount: String? = null,
+    ) {
+        val fallback = generationForUnassigned ?: activeGeneration ?: generation
+        for (waiter in waiters) {
+            if (!waiter.done && waiter.desired && (exceptAccount == null || waiter.account != exceptAccount)) {
+                waiter.done = true
+                invokeCallback(waiter.callback, ServiceReceipt(waiter.generation ?: fallback, false))
+            }
+        }
+        waiters.removeAll { it.done }
+    }
+
     private fun fulfillOffWaitersLocked(gen: Int) {
         for (waiter in waiters) {
             if (!waiter.done && !waiter.desired) {
@@ -328,13 +393,16 @@ class OfficialRuntimeCoordinator(
     )
 
     private fun emitLocked() {
-        val next = buildStatusLocked()
-        if (next == latestStatus) return
-        latestStatus = next
-        runCatching { onStatus(next) }
+        val fresh = buildStatusLocked()
+        val previous = latestStatus
+        // updatedAtMs alone is not a state change: polling/status refreshes stay quiet.
+        if (fresh.copy(updatedAtMs = previous.updatedAtMs) == previous) return
+        latestStatus = fresh
+        runCatching { onStatus(fresh) }
     }
 
     private fun cancelStopTimersLocked() {
+        stopDeadlineEpoch++
         stopDeadlineTimer?.cancel()
         stopDeadlineTimer = null
         stopPollTimer?.cancel()
@@ -343,18 +411,21 @@ class OfficialRuntimeCoordinator(
 
     private fun armStopDeadlineLocked(gen: Int) {
         stopDeadlineTimer?.cancel()
+        // Epoch guards against a deadline runnable that fired just before a retry:
+        // its posted block must not mark the freshly retried stop as timed out.
+        val epoch = ++stopDeadlineEpoch
         stopDeadlineTimer = scheduler.schedule(config.stopTimeoutMs) {
-            post { handleStopTimeoutLocked(gen) }
+            post { handleStopTimeoutLocked(gen, epoch) }
         }
     }
 
-    private fun startPollingLocked(gen: Int) {
+    private fun startPollingLocked(gen: Int, intervalMs: Long = config.stopPollIntervalMs) {
         stopPollTimer?.cancel()
-        schedulePollLocked(gen)
+        schedulePollLocked(gen, intervalMs)
     }
 
-    private fun schedulePollLocked(gen: Int) {
-        stopPollTimer = scheduler.schedule(config.stopPollIntervalMs) {
+    private fun schedulePollLocked(gen: Int, intervalMs: Long = config.stopPollIntervalMs) {
+        stopPollTimer = scheduler.schedule(intervalMs) {
             post { handleStopPollLocked(gen) }
         }
     }
@@ -415,10 +486,18 @@ class OfficialRuntimeCoordinator(
                 onDone(currentReceiptLocked())
                 return
             }
+            // Never downgrade an escalated stop (cancelTasks) with a later close mode.
+            if (mode == OfficialCloseMode.CANCEL_TASKS || phase != OfficialPhase.STOPPING) {
+                closeMode = mode
+            }
             desiredEnabled = false
             desiredAccount = account
-            closeMode = mode
+            // A close supersedes every pending enable (including ones waiting for
+            // a previous stop): their intent can no longer run.
+            fulfillPendingEnableWaitersLocked()
             addWaiterLocked(false, account, mode, onDone)
+            // Intent changes during an in-flight stop must be visible immediately.
+            emitLocked()
             if (alreadyTimedOut) {
                 retryStopEngineLocked()
             } else {
@@ -441,6 +520,8 @@ class OfficialRuntimeCoordinator(
             clearSessionLocked()
             phase = OfficialPhase.OFF
         }
+        // Enables that were queued for another account are superseded by this switch.
+        fulfillPendingEnableWaitersLocked(exceptAccount = account)
         val waiter = addWaiterLocked(true, account, mode, onDone)
         val gen = activeGeneration
         if (sameIntent && gen != null && activeAccount == account &&
@@ -448,10 +529,16 @@ class OfficialRuntimeCoordinator(
         ) {
             waiter.generation = gen
         }
-        if (phase == OfficialPhase.STOPPING && stopTimedOut) {
-            // Rapid on after a timed-out stop: re-arm the stop so the new intent
-            // can start a new generation once the previous one actually exited.
-            retryStopEngineLocked()
+        if (phase == OfficialPhase.STOPPING) {
+            emitLocked()
+            if (stopTimedOut) {
+                // Rapid on after a timed-out stop: re-arm the stop so the new intent
+                // can start a new generation once the previous one actually exited.
+                retryStopEngineLocked()
+            } else {
+                // Re-evaluate the stop intent (e.g. switching account escalates it).
+                reconcileLocked(allowAllocate = true)
+            }
             return
         }
         reconcileLocked(allowAllocate = true)
@@ -465,9 +552,9 @@ class OfficialRuntimeCoordinator(
         val gen = stoppingGeneration ?: generation
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
+        val evidence = exitVerifier.evaluate(snap)
         exitEvidence = evidence
-        if (stopRequestedFor == gen && evidence.complete) {
+        if (stopRequestedFor == gen && stopCompleteLocked(snap, evidence)) {
             finishOffAfterStopLocked(gen)
             onDone(currentReceiptLocked())
             return
@@ -482,7 +569,8 @@ class OfficialRuntimeCoordinator(
             onDone(currentReceiptLocked())
             return
         }
-        val ownsRuntime = activeAccount == target || (desiredAccount == target && isRuntimeActiveLocked())
+        val ownsRuntime = activeAccount == target ||
+            (desiredAccount == target && (isRuntimeActiveLocked() || desiredEnabled))
         if (!ownsRuntime) {
             onDone(currentReceiptLocked())
             return
@@ -495,7 +583,9 @@ class OfficialRuntimeCoordinator(
         desiredAccount = target
         closeMode = OfficialCloseMode.CANCEL_TASKS
         sealRequestedFor = target
+        fulfillPendingEnableWaitersLocked()
         addWaiterLocked(false, target, OfficialCloseMode.CANCEL_TASKS, onDone)
+        emitLocked()
         if (phase == OfficialPhase.STOPPING && stopTimedOut) {
             retryStopEngineLocked()
         } else {
@@ -508,7 +598,12 @@ class OfficialRuntimeCoordinator(
     private fun reconcileLocked(allowAllocate: Boolean) {
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        if (phase == OfficialPhase.STOPPING) return
+        if (phase == OfficialPhase.STOPPING) {
+            // A newer intent can escalate an in-flight stop (e.g. revoke/switch),
+            // without ever downgrading an already escalated cancelTasks/reason.
+            syncStopIntentLocked(issue = true)
+            return
+        }
 
         val gen = activeGeneration
         if (gen == null) {
@@ -672,7 +767,30 @@ class OfficialRuntimeCoordinator(
     // ------------------------------------------------------------------ driver events
 
     private fun handleInstallDoneLocked(gen: Int, outcome: OfficialInstallOutcome) {
-        if (installingGeneration != gen) return
+        if (installingGeneration != gen) {
+            // The safe boundary may already have been observed by polling. If the
+            // callback carries a verified version the snapshot did not, adopt it
+            // now; never start the engine and never change the user's intent.
+            if (boundaryInstallGeneration == gen) {
+                boundaryInstallGeneration = null
+                if (outcome.ok && !outcome.runtimeVersion.isNullOrBlank()) {
+                    val version = outcome.runtimeVersion.trim()
+                    if (version != installedVersion &&
+                        persistRecordLocked(
+                            desired = desiredEnabled,
+                            account = desiredAccount,
+                            generation = generation,
+                            installed = version,
+                        )
+                    ) {
+                        installedVersion = version
+                        emitLocked()
+                    }
+                }
+            }
+            return
+        }
+        boundaryInstallGeneration = null
         installingGeneration = null
         val revoked = revokedGeneration == gen ||
             phase == OfficialPhase.STOPPING ||
@@ -691,7 +809,7 @@ class OfficialRuntimeCoordinator(
                 if (revoked) {
                     beginCleanupAfterInstallCancelLocked(gen)
                 } else {
-                    failSessionLocked(gen, OfficialRuntimeError("persist_failed", "运行环境版本保存失败"))
+                    failAndCleanupSessionLocked(gen, OfficialRuntimeError("persist_failed", "运行环境版本保存失败"))
                 }
                 return
             }
@@ -721,7 +839,7 @@ class OfficialRuntimeCoordinator(
             // Install failed while closing/switching: settle cleanly, no start.
             beginCleanupAfterInstallCancelLocked(gen)
         } else {
-            failSessionLocked(gen, failure)
+            failAndCleanupSessionLocked(gen, failure)
         }
     }
 
@@ -759,7 +877,72 @@ class OfficialRuntimeCoordinator(
             // The close/switch path owns cleanup for this generation.
             return
         }
-        failSessionLocked(gen, failure)
+        failAndCleanupSessionLocked(gen, failure)
+    }
+
+    /**
+     * A failed install/start must never leave a half-started instance accepting
+     * tasks: block admission and revoke the pending start first, then stop and
+     * verify any remaining native resources before reporting FAILED.
+     */
+    private fun failAndCleanupSessionLocked(gen: Int, failure: OfficialRuntimeError) {
+        revokedGeneration = gen
+        fulfillRevokedWaitersLocked(gen)
+        if (admissionBlockedFor != gen) {
+            admissionBlockedFor = gen
+            runCatching { driver.blockAdmission(gen) }
+        }
+        runCatching { driver.cancelPendingStart(gen) }
+        runCatching { driver.releasePage(gen) }
+        val snap = safeInspectLocked()
+        lastSnapshot = snap
+        val evidence = exitVerifier.evaluate(snap)
+        if (stopCompleteLocked(snap, evidence)) {
+            failSessionLocked(gen, failure)
+            return
+        }
+        // Half-started native resources remain: stop and verify actual exit first.
+        beginFailureCleanupLocked(gen, failure, evidence)
+    }
+
+    private fun beginFailureCleanupLocked(gen: Int, failure: OfficialRuntimeError, evidence: OfficialExitEvidence) {
+        phase = OfficialPhase.STOPPING
+        stoppingGeneration = gen
+        stopRequestedFor = gen
+        pendingStopReason = OfficialStopReason.FAILURE
+        closeMode = OfficialCloseMode.CANCEL_TASKS
+        stopTimedOut = false
+        error = failure
+        exitEvidence = evidence
+        installingGeneration = null
+        startingGeneration = null
+        baseUrl = null
+        launchToken = null
+        pageOpen = false
+        pageTarget = null
+        pageGeneration = null
+        revokedGeneration = gen
+        pendingFailure = failure
+        runCatching {
+            driver.requestStop(
+                OfficialStopRequest(
+                    generation = gen,
+                    cancelTasks = true,
+                    reason = OfficialStopReason.FAILURE,
+                ),
+            )
+        }
+        val snap = safeInspectLocked()
+        lastSnapshot = snap
+        val next = exitVerifier.evaluate(snap)
+        exitEvidence = next
+        if (stopCompleteLocked(snap, next)) {
+            finishOffAfterStopLocked(gen)
+            return
+        }
+        armStopDeadlineLocked(gen)
+        startPollingLocked(gen)
+        emitLocked()
     }
 
     private fun failSessionLocked(gen: Int, failure: OfficialRuntimeError) {
@@ -786,6 +969,7 @@ class OfficialRuntimeCoordinator(
         pageTarget = null
         pageGeneration = null
         exitEvidence = null
+        pendingFailure = null
         stopTimedOut = false
         pendingStopReason = null
         sealRequestedFor = null
@@ -794,21 +978,77 @@ class OfficialRuntimeCoordinator(
 
     // ------------------------------------------------------------------ stop / exit verification
 
-    private fun effectiveCloseModeLocked(): OfficialCloseMode {
-        val account = activeAccount
-        val sealed = sealRequestedFor != null && sealRequestedFor == account
-        val sameAccount = account != null && desiredAccount == account
-        return if (!desiredEnabled && sameAccount && !sealed) closeMode else OfficialCloseMode.CANCEL_TASKS
+    private fun intentCancelTasksLocked(): Boolean =
+        closeMode == OfficialCloseMode.CANCEL_TASKS ||
+            (activeAccount != null && sealRequestedFor == activeAccount) ||
+            (activeAccount != null && desiredAccount != null && desiredAccount != activeAccount)
+
+    private fun effectiveCloseModeLocked(): OfficialCloseMode =
+        if (intentCancelTasksLocked()) OfficialCloseMode.CANCEL_TASKS else closeMode
+
+    private fun intentStopReasonLocked(): OfficialStopReason = when {
+        activeAccount != null && sealRequestedFor == activeAccount -> OfficialStopReason.REVOKE
+        activeAccount != null && desiredAccount != null && desiredAccount != activeAccount -> OfficialStopReason.SWITCH_ACCOUNT
+        !desiredEnabled -> OfficialStopReason.CLOSE
+        else -> pendingStopReason ?: OfficialStopReason.CLOSE
     }
 
-    private fun effectiveStopReasonLocked(): OfficialStopReason {
-        val account = activeAccount
-        return when {
-            sealRequestedFor != null && sealRequestedFor == account -> OfficialStopReason.REVOKE
-            account != null && desiredAccount != account -> OfficialStopReason.SWITCH_ACCOUNT
-            !desiredEnabled -> OfficialStopReason.CLOSE
-            else -> OfficialStopReason.SWITCH_ACCOUNT
+    private fun effectiveStopReasonLocked(): OfficialStopReason = intentStopReasonLocked()
+
+    /** Settled only when the install boundary is behind us and every exit resource is released. */
+    private fun stopCompleteLocked(snap: OfficialRuntimeSnapshot, evidence: OfficialExitEvidence): Boolean =
+        !snap.installing && evidence.complete
+
+    private fun currentStopRequestLocked(gen: Int): OfficialStopRequest = OfficialStopRequest(
+        generation = gen,
+        cancelTasks = closeMode == OfficialCloseMode.CANCEL_TASKS,
+        reason = pendingStopReason ?: OfficialStopReason.CLOSE,
+    )
+
+    /**
+     * A newer intent can escalate a stop that is already in flight: an account
+     * switch or revocation upgrades save-progress to cancelTasks and/or raises
+     * the reason. It never downgrades. While the install boundary is pending it
+     * only updates the flags used when the cleanup stop is issued.
+     */
+    private fun syncStopIntentLocked(issue: Boolean) {
+        val gen = stoppingGeneration ?: return
+        val wasCancel = closeMode == OfficialCloseMode.CANCEL_TASKS
+        val wasReason = pendingStopReason
+        if (intentCancelTasksLocked()) closeMode = OfficialCloseMode.CANCEL_TASKS
+        pendingStopReason = higherStopReason(pendingStopReason, intentStopReasonLocked())
+        val escalated = (!wasCancel && closeMode == OfficialCloseMode.CANCEL_TASKS) ||
+            (wasReason != pendingStopReason)
+        if (issue && escalated && stopRequestedFor == gen) {
+            runCatching { driver.requestStop(currentStopRequestLocked(gen)) }
         }
+    }
+
+    /**
+     * A driver may finish/abort the install without invoking the onDone callback.
+     * Poll/notify/retry observes installing=false: the safe boundary is reached,
+     * adopt any verified runtime version, then issue the cleanup stop (never start).
+     */
+    private fun handleInstallBoundaryLocked(gen: Int, snap: OfficialRuntimeSnapshot): Boolean {
+        if (stopRequestedFor == gen) return false
+        if (snap.installing) return false
+        installingGeneration = null
+        boundaryInstallGeneration = gen
+        val version = snap.runtimeVersion?.trim()?.takeIf { it.isNotEmpty() }
+        if (version != null && version != installedVersion &&
+            persistRecordLocked(
+                desired = desiredEnabled,
+                account = desiredAccount,
+                generation = generation,
+                installed = version,
+            )
+        ) {
+            installedVersion = version
+        }
+        installProgress = null
+        revokedGeneration = gen
+        beginCleanupAfterInstallCancelLocked(gen)
+        return true
     }
 
     /** Close/switch while the runtime is installing: revoke the start intent now, stop at the safe boundary. */
@@ -823,6 +1063,7 @@ class OfficialRuntimeCoordinator(
         closeMode = mode
         stopTimedOut = false
         error = null
+        pendingFailure = null
         exitEvidence = null
         installingGeneration = gen
         baseUrl = null
@@ -839,6 +1080,9 @@ class OfficialRuntimeCoordinator(
         runCatching { driver.releasePage(gen) }
         fulfillRevokedWaitersLocked(gen)
         armStopDeadlineLocked(gen)
+        // The safe boundary is observable even without an install onDone callback:
+        // poll inspect() until the driver reports installing=false.
+        startPollingLocked(gen)
         emitLocked()
     }
 
@@ -859,6 +1103,7 @@ class OfficialRuntimeCoordinator(
             pageTarget = null
             pageGeneration = null
         }
+        installingGeneration = null
         runCatching { driver.cancelPendingStart(gen) }
         runCatching { driver.releasePage(gen) }
         if (stopRequestedFor != gen) {
@@ -876,13 +1121,17 @@ class OfficialRuntimeCoordinator(
         }
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
+        val evidence = exitVerifier.evaluate(snap)
         exitEvidence = evidence
-        if (evidence.complete) {
+        if (stopCompleteLocked(snap, evidence)) {
             finishOffAfterStopLocked(gen)
             return
         }
-        if (!stopTimedOut) armStopDeadlineLocked(gen)
+        // The cleanup stop is only now issued: give it a fresh, honest deadline
+        // even if the earlier install wait already timed out.
+        stopTimedOut = false
+        error = pendingFailure
+        armStopDeadlineLocked(gen)
         startPollingLocked(gen)
         emitLocked()
     }
@@ -899,6 +1148,7 @@ class OfficialRuntimeCoordinator(
         closeMode = mode
         stopTimedOut = false
         error = null
+        pendingFailure = null
         exitEvidence = null
         installingGeneration = null
         startingGeneration = null
@@ -926,9 +1176,9 @@ class OfficialRuntimeCoordinator(
         fulfillRevokedWaitersLocked(gen)
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
+        val evidence = exitVerifier.evaluate(snap)
         exitEvidence = evidence
-        if (evidence.complete) {
+        if (stopCompleteLocked(snap, evidence)) {
             finishOffAfterStopLocked(gen)
             return
         }
@@ -939,23 +1189,28 @@ class OfficialRuntimeCoordinator(
 
     /** Re-arms and re-issues a pending/timed-out stop; no-op while install boundary is pending. */
     private fun retryStopEngineLocked() {
+        syncStopIntentLocked(issue = false)
         val gen = stoppingGeneration ?: return
-        val snap = safeInspectLocked()
+        var snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
-        exitEvidence = evidence
-        if (stopRequestedFor == gen && evidence.complete) {
-            finishOffAfterStopLocked(gen)
-            return
-        }
-        stopTimedOut = false
-        error = null
         if (stopRequestedFor != gen) {
-            // Still installing: re-arm the deadline and wait for the safe boundary.
+            // Still installing: settle silently completed installs at the safe boundary,
+            // otherwise just re-arm the deadline and keep polling for it.
+            if (handleInstallBoundaryLocked(gen, snap)) return
+            stopTimedOut = false
+            error = null
             armStopDeadlineLocked(gen)
             emitLocked()
             return
         }
+        var evidence = exitVerifier.evaluate(snap)
+        exitEvidence = evidence
+        if (stopCompleteLocked(snap, evidence)) {
+            finishOffAfterStopLocked(gen)
+            return
+        }
+        stopTimedOut = false
+        error = pendingFailure
         if (admissionBlockedFor != gen) {
             admissionBlockedFor = gen
             runCatching { driver.blockAdmission(gen) }
@@ -971,11 +1226,11 @@ class OfficialRuntimeCoordinator(
                 ),
             )
         }
-        val next = safeInspectLocked()
-        lastSnapshot = next
-        val nextEvidence = OfficialExitEvidence.from(next)
-        exitEvidence = nextEvidence
-        if (nextEvidence.complete) {
+        snap = safeInspectLocked()
+        lastSnapshot = snap
+        evidence = exitVerifier.evaluate(snap)
+        exitEvidence = evidence
+        if (stopCompleteLocked(snap, evidence)) {
             finishOffAfterStopLocked(gen)
             return
         }
@@ -984,44 +1239,56 @@ class OfficialRuntimeCoordinator(
         emitLocked()
     }
 
-    private fun handleStopTimeoutLocked(gen: Int) {
+    private fun handleStopTimeoutLocked(gen: Int, epoch: Long) {
+        if (epoch != stopDeadlineEpoch) return
         if (phase != OfficialPhase.STOPPING || stoppingGeneration != gen || stopTimedOut) return
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
+        val evidence = exitVerifier.evaluate(snap)
         exitEvidence = evidence
-        if (stopRequestedFor == gen && evidence.complete) {
+        if (stopRequestedFor == gen && stopCompleteLocked(snap, evidence)) {
             finishOffAfterStopLocked(gen)
             return
         }
         stopTimedOut = true
         error = OfficialRuntimeError("stop_timeout", "仍在停止：运行资源尚未全部释放，可重试")
         fulfillTimedOutWaitersLocked(gen)
+        // Keep tracking actual exit in the background, at a slow rate instead of
+        // emitting busy polls; retry/native notification can settle immediately.
+        stopPollTimer?.cancel()
+        schedulePollLocked(gen, config.stopTimeoutPollIntervalMs)
         emitLocked()
     }
 
     private fun handleStopPollLocked(gen: Int) {
         stopPollTimer = null
         if (phase != OfficialPhase.STOPPING || stoppingGeneration != gen) return
-        val snap = safeInspectLocked()
+        var snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
-        if (stopRequestedFor == gen && evidence.complete) {
+        if (handleInstallBoundaryLocked(gen, snap)) return
+        snap = lastSnapshot
+        val evidence = exitVerifier.evaluate(snap)
+        if (stopRequestedFor == gen && stopCompleteLocked(snap, evidence)) {
             exitEvidence = evidence
             finishOffAfterStopLocked(gen)
             return
         }
         exitEvidence = evidence
         emitLocked()
-        schedulePollLocked(gen)
+        schedulePollLocked(
+            gen,
+            if (stopTimedOut) config.stopTimeoutPollIntervalMs else config.stopPollIntervalMs,
+        )
     }
 
     /** Actual exit is verified (all resources released): settle off, then honor newer intent. */
     private fun finishOffAfterStopLocked(gen: Int) {
+        val failure = pendingFailure
+        pendingFailure = null
         cancelStopTimersLocked()
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        val evidence = OfficialExitEvidence.from(snap)
+        val evidence = exitVerifier.evaluate(snap)
         phase = OfficialPhase.OFF
         activeGeneration = null
         activeAccount = null
@@ -1047,8 +1314,9 @@ class OfficialRuntimeCoordinator(
             if (hasPendingEnableWaiterLocked()) {
                 reconcileLocked(allowAllocate = true)
             } else {
-                phase = OfficialPhase.INTERRUPTED
-                error = interruptedError()
+                // Failure cleanup keeps the readable failure; reclaim/interrupt is separate.
+                phase = if (failure != null) OfficialPhase.FAILED else OfficialPhase.INTERRUPTED
+                error = failure ?: interruptedError()
                 emitLocked()
             }
         } else {
@@ -1061,12 +1329,15 @@ class OfficialRuntimeCoordinator(
         val gen = snap.activeGeneration ?: generation
         phase = OfficialPhase.STOPPING
         stoppingGeneration = gen
-        stopRequestedFor = gen
+        // An orphan install cannot be stopped mid-flight: reach the safe boundary
+        // first (poll/notify), then issue the cleanup stop, exactly like close-during-install.
+        stopRequestedFor = if (snap.installing) null else gen
         pendingStopReason = OfficialStopReason.RECONCILE
         closeMode = OfficialCloseMode.CANCEL_TASKS
         stopTimedOut = false
         error = null
-        exitEvidence = OfficialExitEvidence.from(snap)
+        pendingFailure = null
+        exitEvidence = exitVerifier.evaluate(snap)
         baseUrl = null
         launchToken = null
         pageOpen = false
@@ -1077,20 +1348,22 @@ class OfficialRuntimeCoordinator(
         runCatching { driver.blockAdmission(gen) }
         runCatching { driver.cancelPendingStart(gen) }
         runCatching { driver.releasePage(gen) }
-        runCatching {
-            driver.requestStop(
-                OfficialStopRequest(
-                    generation = gen,
-                    cancelTasks = true,
-                    reason = OfficialStopReason.RECONCILE,
-                ),
-            )
+        if (!snap.installing) {
+            runCatching {
+                driver.requestStop(
+                    OfficialStopRequest(
+                        generation = gen,
+                        cancelTasks = true,
+                        reason = OfficialStopReason.RECONCILE,
+                    ),
+                )
+            }
         }
         val next = safeInspectLocked()
         lastSnapshot = next
-        val evidence = OfficialExitEvidence.from(next)
+        val evidence = exitVerifier.evaluate(next)
         exitEvidence = evidence
-        if (evidence.complete) {
+        if (stopRequestedFor == gen && stopCompleteLocked(next, evidence)) {
             finishOffAfterStopLocked(gen)
             return
         }
@@ -1112,6 +1385,7 @@ class OfficialRuntimeCoordinator(
         revokedGeneration = null
         pendingStopReason = null
         sealRequestedFor = null
+        pendingFailure = null
         stopTimedOut = false
         error = null
         baseUrl = null
@@ -1122,7 +1396,7 @@ class OfficialRuntimeCoordinator(
         installProgress = null
         val snap = safeInspectLocked()
         lastSnapshot = snap
-        exitEvidence = OfficialExitEvidence.from(snap)
+        exitEvidence = exitVerifier.evaluate(snap)
         fulfillOffWaitersLocked(generation)
         emitLocked()
     }
@@ -1166,12 +1440,14 @@ class OfficialRuntimeCoordinator(
     }
 
     private fun refreshSnapshotAndEmitLocked() {
-        val snap = safeInspectLocked()
+        var snap = safeInspectLocked()
         lastSnapshot = snap
         if (phase == OfficialPhase.STOPPING) {
             val gen = stoppingGeneration
-            val evidence = OfficialExitEvidence.from(snap)
-            if (gen != null && stopRequestedFor == gen && evidence.complete) {
+            if (gen != null && handleInstallBoundaryLocked(gen, snap)) return
+            snap = lastSnapshot
+            val evidence = exitVerifier.evaluate(snap)
+            if (gen != null && stopRequestedFor == gen && stopCompleteLocked(snap, evidence)) {
                 finishOffAfterStopLocked(gen)
                 return
             }

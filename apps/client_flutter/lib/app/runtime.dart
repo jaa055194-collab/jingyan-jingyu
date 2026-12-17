@@ -27,6 +27,7 @@ import '../features/agent/agent_chat_run_controller.dart';
 import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
+import '../features/official_agent/official_runtime_client.dart';
 import '../features/onboarding/room_presets.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -321,6 +322,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     controller.start();
     return controller;
   }
+
+  OfficialRuntimeClient? _officialRuntime;
+
+  /// 官方 DSH 运行时开关/生命周期客户端（惰性创建；原生协调器是进程内单例）。
+  ///
+  /// G1 只提供契约客户端与状态流：关闭后不唤醒、快速开关按运行代次串行、
+  /// 返回只离开页面；开关入口与官方页面壳由 G2/U1 接入。
+  OfficialRuntimeClient get officialRuntime =>
+      _officialRuntime ??= OfficialRuntimeClient();
 
   /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
   /// 避免在真实 runtime 的早期测试/首帧读到 late 字段。

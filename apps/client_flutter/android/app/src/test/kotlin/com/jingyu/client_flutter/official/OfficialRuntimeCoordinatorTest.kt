@@ -348,8 +348,8 @@ class OfficialRuntimeCoordinatorTest {
         assertEquals(listOf(1), rig.driver.cancelledStarts)
         assertNull(switched)
 
-        // A late ready callback from the sealed generation must be ignored.
-        rig.driver.completeReady(1)
+        // A stale onReady callback replayed for the sealed generation is ignored.
+        rig.driver.replayReady(1)
         assertTrue(rig.statuses.none { it.phase == OfficialPhase.RUNNING })
 
         rig.scheduler.advanceBy(20L)
@@ -437,9 +437,12 @@ class OfficialRuntimeCoordinatorTest {
         assertFalse(rig.coordinator.status().desiredEnabled)
         assertEquals(1, rig.driver.startCalls.size)
 
-        // Old-generation callbacks stay dead after revocation.
-        rig.driver.completeReady(1)
-        assertTrue(rig.statuses.none { it.phase == OfficialPhase.RUNNING && it.activeGeneration != 1 })
+        // A replayed stale onReady after revocation must not resurrect the engine.
+        rig.driver.replayReady(1)
+        assertEquals(OfficialPhase.OFF, rig.coordinator.status().phase)
+        assertEquals(OfficialPhase.OFF, rig.statuses.last().phase)
+        assertFalse(rig.coordinator.status().desiredEnabled)
+        assertEquals(1, rig.driver.startCalls.size)
     }
 
     @Test
