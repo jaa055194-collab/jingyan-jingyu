@@ -1,0 +1,375 @@
+package com.jingyu.client_flutter.official
+
+/**
+ * Deterministic test doubles for the G1 runtime coordinator.
+ *
+ * [ManualScheduler] is a reentrant-safe serial actor queue plus manual timers:
+ * `execute` drains when not already draining, so driver callbacks posted from a
+ * test run synchronously, while timers fire only inside [advanceBy]. This lets
+ * tests drive slow exits, deadline timeouts, reclaim and force-stop without
+ * sleeping or depending on wall-clock time.
+ */
+class ManualScheduler(startMs: Long = 1_000L) : OfficialRuntimeScheduler {
+    var now: Long = startMs
+        private set
+
+    private val tasks = ArrayDeque<() -> Unit>()
+    private var draining = false
+
+    private class Timer(val at: Long, val seq: Long, val block: () -> Unit) {
+        var cancelled = false
+    }
+
+    private val timers = mutableListOf<Timer>()
+    private var timerSeq = 0L
+
+    override fun execute(block: () -> Unit) {
+        tasks.addLast(block)
+        drain()
+    }
+
+    private fun drain() {
+        if (draining) return
+        draining = true
+        try {
+            while (tasks.isNotEmpty()) {
+                tasks.removeFirst().invoke()
+            }
+        } finally {
+            draining = false
+        }
+    }
+
+    override fun schedule(delayMs: Long, block: () -> Unit): OfficialCancellable {
+        val timer = Timer(now + delayMs.coerceAtLeast(0L), timerSeq++, block)
+        timers.add(timer)
+        return OfficialCancellable { timer.cancelled = true }
+    }
+
+    override fun nowMs(): Long = now
+
+    /** Fires every remaining timer due up to now + [ms], in (time, schedule order). */
+    fun advanceBy(ms: Long) {
+        val target = now + ms
+        while (true) {
+            drain()
+            val next = timers
+                .filter { !it.cancelled && it.at <= target }
+                .minWithOrNull(compareBy<Timer>({ it.at }, { it.seq }))
+                ?: break
+            timers.remove(next)
+            now = next.at
+            next.block()
+            drain()
+        }
+        now = target
+        drain()
+    }
+
+    fun pendingTimers(): Int = timers.count { !it.cancelled }
+}
+
+class InMemoryOfficialRuntimeStore(
+    initial: OfficialRuntimeRecord? = null,
+    private val log: MutableList<String>? = null,
+) : OfficialRuntimeStore {
+    var record: OfficialRuntimeRecord? = initial
+        private set
+    val writes = mutableListOf<OfficialRuntimeRecord>()
+
+    override fun read(): OfficialRuntimeRecord? = record
+
+    override fun write(record: OfficialRuntimeRecord) {
+        this.record = record
+        writes.add(record)
+        log?.add("persist:${record.desiredEnabled}:${record.account}:${record.generation}:${record.installedVersion}")
+    }
+}
+
+/**
+ * Controllable native runtime. Nothing happens until the test calls the
+ * `complete*`, `fail*` or `forceExit` helpers; `stopExitDelayMs` schedules the
+ * partial exit itself through [ManualScheduler].
+ */
+class FakeOfficialRuntimeDriver(
+    private val scheduler: ManualScheduler,
+    val log: MutableList<String> = mutableListOf(),
+) : OfficialRuntimeDriver {
+    var installing = false
+    var serviceRunning = false
+    var processAlive = false
+    var listenerOpen = false
+    var launchGrantValid = false
+    var notificationVisible = false
+    var pageAttached = false
+    var ready = false
+    var authenticated = false
+    var activeGeneration: Int? = null
+    var activeAccount: String? = null
+    var runtimeVersion: String? = null
+    var baseUrl: String? = null
+    var launchToken: String? = null
+    var runningTasks = 0
+    var pendingApprovals = 0
+    var queuedTasks = 0
+    var installProgress: Double? = null
+    var lastError: OfficialRuntimeError? = null
+
+    val phoneTasks = mutableSetOf<Long>()
+    var childSubtasks = 0
+
+    /** `null` means the engine never releases resources until [forceExit]; `0` exits inside requestStop. */
+    var stopExitDelayMs: Long? = 0L
+
+    /**
+     * Exit resources deliberately held back on stop, for partial-evidence tests.
+     * Keys: service, notification, process, subtasks, port, grant, page.
+     */
+    val holdOnExit = mutableSetOf<String>()
+
+    val installCalls = mutableListOf<Int>()
+    val startCalls = mutableListOf<Triple<Int, String, String>>()
+    val stopCalls = mutableListOf<OfficialStopRequest>()
+    val blockedAdmission = mutableListOf<Int>()
+    val cancelledStarts = mutableListOf<Int>()
+    val releasedPages = mutableListOf<Int>()
+    val attachedPages = mutableListOf<Int>()
+    val stoppedPhoneTasks = mutableListOf<Long>()
+
+    private val installCallbacks = mutableMapOf<Int, (OfficialInstallOutcome) -> Unit>()
+    private val readyCallbacks = mutableMapOf<Int, (OfficialReadyInfo) -> Unit>()
+    private val failedCallbacks = mutableMapOf<Int, (OfficialRuntimeError) -> Unit>()
+
+    var inspectCalls = 0
+        private set
+
+    override fun inspect(): OfficialRuntimeSnapshot {
+        inspectCalls++
+        return OfficialRuntimeSnapshot(
+            installing = installing,
+            serviceRunning = serviceRunning,
+            processAlive = processAlive,
+            listenerOpen = listenerOpen,
+            launchGrantValid = launchGrantValid,
+            notificationVisible = notificationVisible,
+            pageAttached = pageAttached,
+            runningSubtasks = phoneTasks.size + childSubtasks,
+            ready = ready,
+            authenticated = authenticated,
+            activeGeneration = activeGeneration,
+            activeAccount = activeAccount,
+            runtimeVersion = runtimeVersion,
+            baseUrl = baseUrl,
+            launchToken = launchToken,
+            runningTasks = runningTasks,
+            pendingApprovals = pendingApprovals,
+            queuedTasks = queuedTasks,
+            installProgress = installProgress,
+            lastError = lastError,
+        )
+    }
+
+    override fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit) {
+        log.add("install:$generation")
+        installCalls.add(generation)
+        installing = true
+        activeGeneration = generation
+        activeAccount = null
+        installCallbacks[generation] = onDone
+    }
+
+    override fun start(
+        generation: Int,
+        account: String,
+        runtimeVersion: String,
+        onReady: (OfficialReadyInfo) -> Unit,
+        onFailed: (OfficialRuntimeError) -> Unit,
+    ) {
+        log.add("start:$generation:$account:$runtimeVersion")
+        startCalls.add(Triple(generation, account, runtimeVersion))
+        activeGeneration = generation
+        activeAccount = account
+        this.runtimeVersion = runtimeVersion
+        installing = false
+        // A launch attempt already owns the foreground service, process, grant
+        // and notification; it is not "exited" until those are released.
+        serviceRunning = true
+        processAlive = true
+        notificationVisible = true
+        launchGrantValid = true
+        ready = false
+        authenticated = false
+        readyCallbacks[generation] = onReady
+        failedCallbacks[generation] = onFailed
+    }
+
+    override fun blockAdmission(generation: Int) {
+        log.add("blockAdmission:$generation")
+        blockedAdmission.add(generation)
+    }
+
+    override fun cancelPendingStart(generation: Int) {
+        log.add("cancelPendingStart:$generation")
+        cancelledStarts.add(generation)
+    }
+
+    override fun requestStop(request: OfficialStopRequest) {
+        log.add("requestStop:${request.generation}:${request.cancelTasks}:${request.reason}")
+        stopCalls.add(request)
+        when (val delay = stopExitDelayMs) {
+            null -> Unit
+            0L -> applyExit()
+            else -> scheduler.schedule(delay) { applyExit() }
+        }
+    }
+
+    override fun releasePage(generation: Int) {
+        log.add("releasePage:$generation")
+        releasedPages.add(generation)
+        if ("page" !in holdOnExit) pageAttached = false
+    }
+
+    override fun attachPage(generation: Int) {
+        log.add("attachPage:$generation")
+        attachedPages.add(generation)
+        pageAttached = true
+    }
+
+    override fun stopPhoneTask(taskId: Long): Boolean {
+        log.add("stopPhoneTask:$taskId")
+        stoppedPhoneTasks.add(taskId)
+        return phoneTasks.remove(taskId)
+    }
+
+    // ---------------------------------------------------------------- test controls
+
+    fun completeInstall(
+        generation: Int,
+        ok: Boolean = true,
+        runtimeVersion: String? = null,
+        error: OfficialRuntimeError? = null,
+    ) {
+        installing = false
+        if (ok && runtimeVersion != null) this.runtimeVersion = runtimeVersion
+        if (!ok && error != null) lastError = error
+        val callback = installCallbacks.remove(generation) ?: return
+        callback(OfficialInstallOutcome(ok = ok, runtimeVersion = runtimeVersion, error = error))
+    }
+
+    fun completeReady(
+        generation: Int,
+        serviceAvailable: Boolean = true,
+        authenticated: Boolean = true,
+        baseUrl: String = "http://127.0.0.1:4517/",
+        launchToken: String = "launch-$generation",
+    ) {
+        if (serviceAvailable) {
+            serviceRunning = true
+            processAlive = true
+            listenerOpen = true
+            launchGrantValid = true
+            notificationVisible = true
+        }
+        if (authenticated) {
+            this.authenticated = true
+            ready = serviceAvailable && authenticated
+        }
+        this.baseUrl = baseUrl
+        this.launchToken = launchToken
+        activeGeneration = generation
+        val callback = readyCallbacks.remove(generation) ?: return
+        callback(
+            OfficialReadyInfo(
+                generation = generation,
+                baseUrl = baseUrl,
+                launchToken = launchToken,
+                serviceAvailable = serviceAvailable,
+                authenticated = authenticated,
+            ),
+        )
+    }
+
+    fun completeStartFailure(generation: Int, error: OfficialRuntimeError) {
+        val callback = failedCallbacks.remove(generation) ?: return
+        callback(error)
+    }
+
+    /** Simulates a service instance that survived an app-process reclaim. */
+    fun goLive(
+        generation: Int,
+        account: String,
+        runtimeVersion: String = "runtime-1",
+        baseUrl: String = "http://127.0.0.1:4517/",
+        launchToken: String = "launch-$generation",
+        pageAttached: Boolean = false,
+    ) {
+        installing = false
+        serviceRunning = true
+        processAlive = true
+        listenerOpen = true
+        launchGrantValid = true
+        notificationVisible = true
+        ready = true
+        authenticated = true
+        activeGeneration = generation
+        activeAccount = account
+        this.runtimeVersion = runtimeVersion
+        this.baseUrl = baseUrl
+        this.launchToken = launchToken
+        this.pageAttached = pageAttached
+    }
+
+    fun forceExit() {
+        holdOnExit.clear()
+        applyExit()
+    }
+
+    private fun applyExit() {
+        if ("service" !in holdOnExit) serviceRunning = false
+        if ("notification" !in holdOnExit) notificationVisible = false
+        if ("process" !in holdOnExit) processAlive = false
+        if ("subtasks" !in holdOnExit) {
+            phoneTasks.clear()
+            childSubtasks = 0
+            runningTasks = 0
+            pendingApprovals = 0
+            queuedTasks = 0
+        }
+        if ("port" !in holdOnExit) listenerOpen = false
+        if ("grant" !in holdOnExit) launchGrantValid = false
+        if ("page" !in holdOnExit) pageAttached = false
+        if (holdOnExit.isEmpty()) {
+            ready = false
+            authenticated = false
+            activeGeneration = null
+            activeAccount = null
+            baseUrl = null
+            launchToken = null
+            installing = false
+        }
+    }
+}
+
+/** Shared rig bundling the scheduler, store, fake driver and coordinator. */
+class CoordinatorRig(
+    initialRecord: OfficialRuntimeRecord? = null,
+    val config: OfficialRuntimeConfig = OfficialRuntimeConfig(
+        stopTimeoutMs = 100L,
+        stopPollIntervalMs = 10L,
+    ),
+) {
+    val log = mutableListOf<String>()
+    val scheduler = ManualScheduler()
+    val store = InMemoryOfficialRuntimeStore(initialRecord, log)
+    val driver = FakeOfficialRuntimeDriver(scheduler, log)
+    val statuses = mutableListOf<OfficialRuntimeStatus>()
+    val coordinator = OfficialRuntimeCoordinator(
+        driver = driver,
+        store = store,
+        scheduler = scheduler,
+        config = config,
+        onStatus = { statuses.add(it) },
+    )
+
+    fun start() = coordinator.start()
+}
