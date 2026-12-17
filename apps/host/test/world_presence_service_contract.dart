@@ -149,6 +149,33 @@ void presenceServiceContract(String label, PresenceFixture Function() create) {
       expect(resumed.position.x, 2);
     });
 
+    test('R3/W2 离线冻结标记：记录首次离线时刻，重复离线不重置，恢复清除', () async {
+      expect(service.isOnline, isTrue);
+      expect(service.frozenSince, isNull);
+
+      clock.advance(const Duration(seconds: 2));
+      final firstOfflineAt = clock.now().toUtc();
+      await service.setOnline(false);
+      expect(service.isOnline, isFalse);
+      expect(service.frozenSince, firstOfflineAt);
+
+      // 重复离线保持首次冻结时刻（不随每次调用漂移）。
+      clock.advance(const Duration(seconds: 3));
+      await service.setOnline(false);
+      expect(service.frozenSince, firstOfflineAt);
+
+      await service.setOnline(true);
+      expect(service.isOnline, isTrue);
+      expect(service.frozenSince, isNull);
+
+      // 再次离线重新计时。
+      clock.advance(const Duration(seconds: 1));
+      final secondOfflineAt = clock.now().toUtc();
+      await service.setOnline(false);
+      expect(service.frozenSince, secondOfflineAt);
+      await service.setOnline(true);
+    });
+
     test('好友可进小院并产生拜访会话', () async {
       policy.befriend('ai_a', 'owner_b');
       await register('ai_a', 'villa_a');

@@ -132,6 +132,7 @@ class WorldModule extends HostModule {
     router.get(Routes.worldSpacesPresence, _batchPresence);
     router.post(Routes.worldPresenceSelf, _walkIntent);
     router.post(Routes.worldSpaceEnter, _enterHome);
+    router.post(Routes.worldSpaceHomeSubscribe, _subscribeHome);
     router.get(Routes.worldSpaceDoors, _listDoors);
     router.post(Routes.worldSpaceDoor, _interactDoor);
     router.post(Routes.worldActions, _action);
@@ -382,6 +383,10 @@ class WorldModule extends HostModule {
   }
 
   /// v1.6 进入室内：owner 或有效 indoor 访客；成功返回 layout、positions 与门状态。
+  ///
+  /// R3/W2：进入同时登记本设备的室内帧订阅并重放初始全量快照（先订阅后快照），
+  /// 响应追加 `epoch/seq/tServer/frozen/frozenSince?` 供客户端与流帧对齐；原
+  /// `layout/positions/doors` 字段与拒绝口径不变。
   Future<HostResponse> _enterHome(HostRequest request) async {
     final principal = request.principal;
     if (principal == null) return _unauth();
@@ -429,6 +434,12 @@ class WorldModule extends HostModule {
       location: VisitLocation.indoor,
     );
     if (moved.isErr) return HostResponse.failure(moved.failureOrNull!);
+    final receipt = await _sync.subscribeHome(
+      accountId: principal.accountId,
+      deviceId: principal.deviceId,
+      spaceId: spaceId,
+    );
+    if (receipt.isErr) return HostResponse.failure(receipt.failureOrNull!);
     final positions = await _presence.visiblePositions(
       viewerId: principal.accountId,
       spaceId: spaceId,
@@ -440,7 +451,50 @@ class WorldModule extends HostModule {
       'layout': layout.value.toJson(),
       'positions': [for (final record in positions.value) record.toJson()],
       'doors': [for (final door in _doors.list(spaceId)) door.toJson()],
+      'epoch': receipt.value.epoch,
+      'seq': receipt.value.seq,
+      'tServer': receipt.value.tServer,
+      'frozen': receipt.value.frozen,
+      if (receipt.value.frozenSince != null)
+        'frozenSince': receipt.value.frozenSince,
     });
+  }
+
+  /// R3/W2 室内帧订阅：先登记订阅，再重放初始全量快照与游标之后的事件。
+  ///
+  /// body 严格 `{afterSeq?, epoch?}`；owner 或有效 indoor 访客可订阅，其余
+  /// 403（fail-closed，不泄露空间存在性）。
+  Future<HostResponse> _subscribeHome(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final spaceId = request.pathParams['spaceId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.keys.toSet().difference(const {'afterSeq', 'epoch'}).isNotEmpty) {
+      return _bad();
+    }
+    final afterSeq = json['afterSeq'];
+    final epoch = json['epoch'];
+    if ((afterSeq != null && (afterSeq is! int || afterSeq < 0)) ||
+        (epoch != null &&
+            (epoch is! String || epoch.isEmpty || epoch.length > 64))) {
+      return _bad();
+    }
+    final denied = await _authorizeIndoor(principal.accountId, spaceId);
+    if (denied != null) {
+      return HostResponse.failure(denied);
+    }
+    final result = await _sync.subscribeHome(
+      accountId: principal.accountId,
+      deviceId: principal.deviceId,
+      spaceId: spaceId,
+      afterSeq: afterSeq as int?,
+      epoch: epoch as String?,
+    );
+    return HostResponse.fromResult(result, (receipt) => receipt.toJson());
   }
 
   Future<HostResponse> _listDoors(HostRequest request) async {
