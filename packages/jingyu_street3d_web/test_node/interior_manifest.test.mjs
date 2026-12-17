@@ -3,6 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as I from '../web/src/interior.js';
 import {
@@ -120,6 +121,14 @@ describe('interior manifest: single Blender-frame source', () => {
     assert.equal(bundled.license.attributionRequired, false);
     assert.equal(bundled.provenance.doorAngleOverrides.length, 3);
     assert.equal(source.coordinateSystem.map, '(x,y,z)->(x,z,-y)');
+  });
+
+  test('host Dart snapshot is byte-identical to the generated manifest', () => {
+    const check = spawnSync(process.execPath, [
+      new URL('../scripts/emit-host-interior-manifest.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
+      '--check',
+    ], { encoding: 'utf8' });
+    assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
   });
 
   test('source validation rejects duplicates, unknown rooms and malformed doors', () => {

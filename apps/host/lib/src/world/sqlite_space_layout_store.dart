@@ -6,16 +6,19 @@ library;
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
+import 'interior_manifest.dart';
 import 'layout_store.dart';
 
 class SqliteSpaceLayoutStore implements SpaceLayoutStore {
   SqliteSpaceLayoutStore({
     required this.database,
     this.clock = const SystemClock(),
+    this.manifest,
   });
 
   final Database database;
   final Clock clock;
+  final InteriorManifest? manifest;
 
   @override
   Future<Result<SpaceLayout>> get(String spaceId) async {
@@ -26,7 +29,8 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       return err(FailureCode.invalidArgument, 'bad space id');
     }
     final rows = await database.query(
-      'SELECT version, style, main_color, updated_at FROM world_space_layouts WHERE space_id = ?',
+      'SELECT version, style, main_color, updated_at, layout_format, '
+      'manifest_version, manifest_sha256 FROM world_space_layouts WHERE space_id = ?',
       [id],
     );
     if (rows.isEmpty) return err(FailureCode.notFound, 'layout not found');
@@ -35,8 +39,15 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
     final styleRaw = row['style'];
     final updatedRaw = row['updated_at'];
     final mainColor = row['main_color'];
-    if (version is! int || styleRaw is! String || updatedRaw is! String) {
+    final format = SpaceLayoutFormat.tryParse(row['layout_format']);
+    final manifestVersion = row['manifest_version'];
+    final manifestSha256 = row['manifest_sha256'];
+    if (version is! int || styleRaw is! String || updatedRaw is! String || format == null) {
       return err(FailureCode.internal, 'corrupt layout row');
+    }
+    if ((manifestVersion != null && manifestVersion is! int) ||
+        (manifestSha256 != null && manifestSha256 is! String)) {
+      return err(FailureCode.internal, 'corrupt layout manifest identity');
     }
     final style = RoomStyle.tryParse(styleRaw);
     final updated = DateTime.tryParse(updatedRaw);
@@ -127,6 +138,9 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
         mainColor: mainColor as String?,
         rooms: List<RoomLayout>.unmodifiable(rooms),
         updatedAt: updated,
+        format: format,
+        manifestVersion: manifestVersion as int?,
+        manifestSha256: manifestSha256 as String?,
       ),
     );
   }
@@ -205,6 +219,9 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
     required RoomStyle style,
     String? mainColor,
     required List<RoomLayout> rooms,
+    SpaceLayoutFormat format = SpaceLayoutFormat.legacy,
+    int? manifestVersion,
+    String? manifestSha256,
   }) async {
     final String id;
     try {
@@ -214,6 +231,23 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
     }
     final invalid = _validate(expectedVersion, mainColor, rooms);
     if (invalid != null) return Err<SpaceLayout>(invalid);
+    if (format == SpaceLayoutFormat.legacy &&
+        (manifestVersion != null || manifestSha256 != null)) {
+      return err(FailureCode.invalidArgument, 'legacy layout has no manifest identity');
+    }
+    if (format == SpaceLayoutFormat.manifest) {
+      final manifestFailure = validateManifestBackedLayout(
+        rooms,
+        format: format,
+        manifestVersion: manifestVersion,
+        manifestSha256: manifestSha256,
+        manifest: manifest,
+      );
+      if (manifestFailure != null) return Err<SpaceLayout>(manifestFailure);
+    }
+    final storedRooms = format == SpaceLayoutFormat.manifest
+        ? canonicalizeManifestRooms(rooms, manifest: manifest)
+        : rooms;
     final now = clock.now().toUtc();
     return database.transaction((tx) async {
       final head = await tx.query(
@@ -226,12 +260,25 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       }
       final nextVersion = currentVersion + 1;
       await tx.execute(
-        'INSERT INTO world_space_layouts(space_id, version, style, main_color, updated_at) '
-        'VALUES(?,?,?,?,?) '
+        'INSERT INTO world_space_layouts(space_id, version, style, main_color, updated_at, '
+        'layout_format, manifest_version, manifest_sha256) '
+        'VALUES(?,?,?,?,?,?,?,?) '
         'ON CONFLICT(space_id) DO UPDATE SET '
         'version=excluded.version, style=excluded.style, '
-        'main_color=excluded.main_color, updated_at=excluded.updated_at',
-        [id, nextVersion, style.wire, mainColor, now.toIso8601String()],
+        'main_color=excluded.main_color, updated_at=excluded.updated_at, '
+        'layout_format=excluded.layout_format, '
+        'manifest_version=excluded.manifest_version, '
+        'manifest_sha256=excluded.manifest_sha256',
+        [
+          id,
+          nextVersion,
+          style.wire,
+          mainColor,
+          now.toIso8601String(),
+          format.wire,
+          manifestVersion,
+          manifestSha256,
+        ],
       );
       await tx.execute('DELETE FROM world_space_rooms WHERE space_id = ?', [
         id,
@@ -239,8 +286,8 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
       await tx.execute('DELETE FROM world_room_furniture WHERE space_id = ?', [
         id,
       ]);
-      for (var i = 0; i < rooms.length; i++) {
-        final room = rooms[i];
+      for (var i = 0; i < storedRooms.length; i++) {
+        final room = storedRooms[i];
         await tx.execute(
           'INSERT INTO world_space_rooms('
           'space_id, room_id, name, sort_order, min_x, max_x, min_z, max_z'
@@ -281,7 +328,7 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
           style: style,
           mainColor: mainColor,
           rooms: List<RoomLayout>.unmodifiable([
-            for (final room in rooms)
+            for (final room in storedRooms)
               RoomLayout(
                 roomId: room.roomId,
                 name: room.name,
@@ -292,6 +339,9 @@ class SqliteSpaceLayoutStore implements SpaceLayoutStore {
               ),
           ]),
           updatedAt: now,
+          format: format,
+          manifestVersion: manifestVersion,
+          manifestSha256: manifestSha256,
         ),
       );
     });

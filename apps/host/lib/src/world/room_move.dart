@@ -1,51 +1,49 @@
-/// v2.1 §9.5/E6 自家房间移动的目标解析（world 模块；不 import ai 模块，避免新跨模块边）。
+/// R3/W1 自家房间移动的目标解析（world 模块；不 import ai 模块）。
 ///
-/// 一期亲和依据**持久化布局的房间名**（家具 assetId 不透明、语义缺失，见快照
-/// `asset_semantics_missing`），不猜物品、不编造房间。匹配不到返回 null（不移动）。
+/// W1 删除旧「中文房名关键字 contains」猜测：活动只映射到 canonical manifest 的稳定
+/// roomId；显式 preferredRoomId 必须真实存在于当前布局与 canonical 房间集合。未知活动、
+/// 旧布局房间或未知房间一律返回 null（不移动、不编造、不回退旧房序）。
 library;
 
+import 'interior_manifest.dart';
 import 'layout_store.dart';
 
-/// 活动名（`LifeActivity.name` 字符串）→ 房间名关键字候选（按序取首个命中）。
-/// 仅中文房间名关键字的确定性映射；不是 LLM 判断。
-const Map<String, List<String>> roomActivityAffinity = <String, List<String>>{
-  'sleeping': <String>['主卧', '次卧', '卧室', '休息舱'],
-  'waking': <String>['主卧', '次卧', '卧室', '休息舱'],
-  'washing': <String>['客卫', '浴室', '卫生间'],
-  'bathing': <String>['浴室', '卫生间', '客卫'],
-  'cooking': <String>['厨房'],
-  'eating': <String>['厨房', '餐厅', '客厅'],
-  'reading': <String>['书房', '工作间', '卧室'],
-  'writing': <String>['书房', '工作间', '卧室'],
-  'writingDiary': <String>['书房', '卧室'],
-  'wateringPlants': <String>['庭院', '门廊', '阳台', '花园', '小院'],
-  'tidying': <String>['客厅', '卧室', '正房'],
-  'daydreaming': <String>['客厅', '正房', '休息舱'],
-  'lookingOutside': <String>['客厅', '卧室', '门廊'],
-  'listeningToMusic': <String>['客厅', '卧室', '正房'],
-  'waitingForYou': <String>['玄关', '客厅', '正房'],
+/// `LifeActivity.name` -> canonical 房间 id（显式、稳定的数据表；不是房名判断）。
+const Map<String, String> roomActivityDestinations = <String, String>{
+  'sleeping': 'master',
+  'waking': 'master',
+  'washing': 'guestbath',
+  'bathing': 'masterbath',
+  'cooking': 'ldk',
+  'eating': 'ldk',
+  'reading': 'study',
+  'writing': 'study',
+  'writingDiary': 'study',
+  'tidying': 'ldk',
+  'daydreaming': 'gallery',
+  'lookingOutside': 'foyer',
+  'listeningToMusic': 'ldk',
+  'waitingForYou': 'foyer',
 };
 
-/// 解析活动的目标房间：优先 [preferredRoomId]（必须真实存在于布局），否则按
-/// [activity] 的亲和关键字取首个匹配房间；都没有返回 null（不移动、不编造）。
-///
-/// 纯确定性、无 IO、无模型。房间名匹配用 contains（如「主卧套间」命中「主卧」）。
+/// 解析活动的目标房间。纯确定性、无 IO、无模型。
 String? resolveRoomForActivity(
   String activity,
   List<RoomLayout> rooms, {
   String? preferredRoomId,
+  InteriorManifest? manifest,
 }) {
+  final canonical = manifest ?? InteriorManifest.canonical;
+  final ids = <String>{for (final room in rooms) room.roomId};
   if (preferredRoomId != null && preferredRoomId.isNotEmpty) {
-    for (final room in rooms) {
-      if (room.roomId == preferredRoomId) return preferredRoomId;
+    if (!ids.contains(preferredRoomId) || !canonical.rooms.containsKey(preferredRoomId)) {
+      return null; // 显式房间不存在：不移动，不落到任何猜测。
     }
-    return null; // 显式指定了不存在的房间：不移动，不落到亲和猜测。
+    return preferredRoomId;
   }
-  final keywords = roomActivityAffinity[activity] ?? const <String>[];
-  for (final keyword in keywords) {
-    for (final room in rooms) {
-      if (room.name.contains(keyword)) return room.roomId;
-    }
+  final destination = roomActivityDestinations[activity];
+  if (destination == null || !ids.contains(destination) || !canonical.rooms.containsKey(destination)) {
+    return null;
   }
-  return null;
+  return destination;
 }

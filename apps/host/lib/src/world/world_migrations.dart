@@ -175,4 +175,11 @@ CREATE TABLE vrm_assets (
 );
 CREATE INDEX idx_vrm_assets_owner ON vrm_assets(owner_id);
 '''),
+  // R3/W1：布局格式与 canonical manifest 身份。旧行默认 1（legacy）并原样保留，
+  // 迁移不重写房间/名称/版本，也不按旧房序或中文名猜映射；format=2 由宿主校验后写入。
+  Migration(911, 'world layout manifest format', '''
+ALTER TABLE world_space_layouts ADD COLUMN layout_format INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE world_space_layouts ADD COLUMN manifest_version INTEGER;
+ALTER TABLE world_space_layouts ADD COLUMN manifest_sha256 TEXT;
+'''),
 ];

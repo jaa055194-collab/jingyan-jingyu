@@ -8,6 +8,7 @@
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
@@ -33,18 +34,24 @@ void roomMoveContract(String label, RoomMoveFixture Function() create) {
     });
 
     Future<void> seedLayout() async {
+      final manifest = InteriorManifest.canonical;
       final saved = await fixture.layouts.save(
         spaceId: 'owner',
         expectedVersion: 0,
         style: RoomStyle.modern,
-        rooms: const [
-          RoomLayout(roomId: 'room-1', name: '客厅', furniture: []),
-          RoomLayout(roomId: 'room-2', name: '卧室', furniture: []),
-          RoomLayout(roomId: 'room-3', name: '厨房', furniture: []),
-          RoomLayout(roomId: 'room-4', name: '书房', furniture: []),
+        rooms: [
+          for (final id in manifest.roomIds.reversed)
+            RoomLayout(roomId: id, name: '任意中文_$id', furniture: const []),
         ],
+        format: SpaceLayoutFormat.manifest,
+        manifestVersion: manifest.version,
+        manifestSha256: manifest.sha256Hex,
       );
       expect(saved.isOk, isTrue, reason: saved.failureOrNull?.message);
+      // 上传的房间顺序/中文名都不参与几何；宿主规范化为清单顺序、名称与 bounds。
+      expect(saved.value.rooms.map((room) => room.roomId), manifest.roomIds);
+      expect(saved.value.rooms.first.name, manifest.rooms[manifest.roomIds.first]!.name);
+      expect(saved.value.rooms.first.bounds, isNotNull);
     }
 
     Future<void> register(String id, String home) async {
@@ -65,7 +72,7 @@ void roomMoveContract(String label, RoomMoveFixture Function() create) {
     Future<List<String>> actions() async =>
         (await fixture.presence.events()).map((event) => event.action).toList();
 
-    test('按活动亲和移动：到达后 cellId=卧室 + location=indoor + completed', () async {
+    test('按 canonical roomId 移动：到达后 cellId=master + location=indoor + completed', () async {
       await seedLayout();
       await register('ai', 'owner');
       final started = await fixture.journeys.startRoomMove(
@@ -82,9 +89,9 @@ void roomMoveContract(String label, RoomMoveFixture Function() create) {
       await ticks(40);
       final journey = fixture.journeys.current('ai')!;
       expect(journey.status, JourneyStatus.completed);
-      expect(journey.destinationRoomId, 'room-2');
+      expect(journey.destinationRoomId, 'master');
       record = (await fixture.presence.record('ai')).value;
-      expect(record.cellId, 'room-2');
+      expect(record.cellId, 'master');
       expect(record.location, VisitLocation.indoor);
       expect(record.motion, PresenceMotion.idle);
     });
@@ -260,7 +267,7 @@ void roomMoveContract(String label, RoomMoveFixture Function() create) {
       );
       expect(inFlight.isOk, isTrue);
       expect(inFlight.value.journeyStatus, JourneyStatus.enRoute.wire);
-      expect(inFlight.value.journeyDestinationRoomId, 'room-3');
+      expect(inFlight.value.journeyDestinationRoomId, 'ldk');
       expect(inFlight.value.intent, isNotNull);
 
       await ticks(40);
@@ -270,11 +277,11 @@ void roomMoveContract(String label, RoomMoveFixture Function() create) {
         activity: 'cooking',
       );
       expect(arrived.value.journeyStatus, JourneyStatus.completed.wire);
-      expect(arrived.value.journeyDestinationRoomId, 'room-3');
-      expect(arrived.value.selfRoomId, 'room-3');
+      expect(arrived.value.journeyDestinationRoomId, 'ldk');
+      expect(arrived.value.selfRoomId, 'ldk');
       expect(
         arrived.value.rooms.map((room) => room.name),
-        contains('厨房'),
+        contains('ldk'),
       );
     });
   });
