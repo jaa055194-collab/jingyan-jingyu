@@ -26,8 +26,17 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import '../../models/openai_chat_adapter.dart';
 import 'request_time_snapshot.dart';
+
+/// One role-tagged context turn produced by the assembler (user/assistant for
+/// history, user for the dynamic tail). The host adapters map it onto their
+/// own chat-turn type so this shared kernel stays free of a models import.
+final class RequestContextTurn {
+  const RequestContextTurn({required this.role, required this.content});
+
+  final String role;
+  final String content;
+}
 
 /// One history turn paired with its known UTC timestamp. `atUtc == null` means
 /// the legacy row has no trustworthy timestamp and renders as `[时间未知]`.
@@ -154,11 +163,11 @@ final class RequestContextAssembly {
     required this.stablePrefix,
     required this.stablePrefixDigest,
     required this.stablePrefixBytes,
-    required List<ChatTurn> history,
+    required List<RequestContextTurn> history,
     required this.dynamicTail,
     required this.cache,
     required Map<String, Object?> evidence,
-  }) : history = List<ChatTurn>.unmodifiable(history),
+  }) : history = List<RequestContextTurn>.unmodifiable(history),
        evidence = Map<String, Object?>.unmodifiable(evidence);
 
   final RequestTimeSnapshot snapshot;
@@ -168,7 +177,7 @@ final class RequestContextAssembly {
   final int stablePrefixBytes;
 
   /// History turns with compact time labels, oldest-first.
-  final List<ChatTurn> history;
+  final List<RequestContextTurn> history;
 
   /// The dynamic tail block (header + time/authorization evidence).
   final String dynamicTail;
@@ -178,7 +187,8 @@ final class RequestContextAssembly {
 
   /// The dynamic tail as an untrusted host-evidence user turn placed after
   /// history and immediately before the live user input.
-  ChatTurn get tailTurn => ChatTurn(role: 'user', content: dynamicTail);
+  RequestContextTurn get tailTurn =>
+      RequestContextTurn(role: 'user', content: dynamicTail);
 }
 
 /// Pure, synchronous assembler shared by all five request paths.
@@ -208,9 +218,9 @@ final class RequestContextAssembler {
       digest: digest,
       bytes: prefixBytes.length,
     );
-    final history = <ChatTurn>[
+    final history = <RequestContextTurn>[
       for (final turn in input.history)
-        ChatTurn(
+        RequestContextTurn(
           role: turn.role,
           content:
               '${compactHistoryTime(turn.atUtc, snapshot)} ${turn.content}',

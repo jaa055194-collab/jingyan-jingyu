@@ -15,8 +15,18 @@ import '../ai/context/request_time_sources.dart';
 import '../models/binding_matrix.dart';
 import '../models/provider_registry.dart';
 import '../models/stateless_owner_chat.dart';
-import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
+
+/// Resolves the live authorization version for a voice turn (owner↔AI direct
+/// consent revision when the conversation is such a pair). The composition
+/// root injects this narrow port so the voice module does not import the
+/// social module's consent implementation.
+typedef CallAuthorizationVersionResolver =
+    Future<int?> Function({
+      required String ownerAccountId,
+      required String aiProfileId,
+      required String conversationId,
+    });
 
 /// 通话回复所需的文本大脑；生产实现用本人 AI 的人格/绑定，测试注入 Fake。
 abstract interface class CallBrain {
@@ -55,6 +65,7 @@ final class StatelessCallBrain implements CallBrain {
     this.maxUserChars = 800,
     this.maxVisionChars = 500,
     this.requestTimeClock,
+    this.authorizationVersionResolver,
   }) : _database = database,
        _chat = chat;
 
@@ -64,6 +75,10 @@ final class StatelessCallBrain implements CallBrain {
   /// R3/T1: optional request-level clock snapshot. Null keeps the legacy
   /// request byte-identical; production composition injects one shared clock.
   final RequestTimeClock? requestTimeClock;
+
+  /// Optional live authorization-version reader supplied by the composition
+  /// root. Null keeps the snapshot's authorization version unknown.
+  final CallAuthorizationVersionResolver? authorizationVersionResolver;
 
   /// 引擎规则；人格卡由 [StatelessOwnerChat] 自动前置，不在这里重复。
   final String system;
@@ -130,19 +145,14 @@ final class StatelessCallBrain implements CallBrain {
           ownerId: ownerAccountId,
           ai: ai,
         );
-        int? grantRevision;
-        final grant = await _database.transaction(
-          (tx) => OwnerAiDirectConsent.resolveInTx(
-            tx,
-            ownerAccountId: ownerAccountId,
-            conversationId: conversationId,
-          ),
-        );
-        if (grant != null &&
-            grant.aiProfileId == ai.value &&
-            grant.ownerAccountId == ownerAccountId) {
-          grantRevision = grant.revision;
-        }
+        final resolver = authorizationVersionResolver;
+        final grantRevision = resolver == null
+            ? null
+            : await resolver(
+                ownerAccountId: ownerAccountId,
+                aiProfileId: ai.value,
+                conversationId: conversationId,
+              );
         timeSnapshot = requestClock.capture(
           RequestTimeInputs(
             scope: conversationId,

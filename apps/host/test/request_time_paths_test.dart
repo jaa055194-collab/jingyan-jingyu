@@ -22,6 +22,7 @@ import 'package:jingyu_host/src/models/stateless_owner_chat.dart';
 import 'package:jingyu_host/src/models/usage_meter.dart';
 import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/social/friendship_migrations.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_consent.dart';
 import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
@@ -369,6 +370,26 @@ void main() {
         database: fixture.db,
         chat: chat,
         requestTimeClock: RequestTimeClock(clock: fixture.clock),
+        authorizationVersionResolver:
+            ({
+              required ownerAccountId,
+              required aiProfileId,
+              required conversationId,
+            }) async {
+              final grant = await fixture.db.transaction(
+                (tx) => OwnerAiDirectConsent.resolveInTx(
+                  tx,
+                  ownerAccountId: ownerAccountId,
+                  conversationId: conversationId,
+                ),
+              );
+              if (grant != null &&
+                  grant.aiProfileId == aiProfileId &&
+                  grant.ownerAccountId == ownerAccountId) {
+                return grant.revision;
+              }
+              return null;
+            },
       );
       final reply = await brain.reply(
         ownerAccountId: _owner,

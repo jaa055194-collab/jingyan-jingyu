@@ -28,3 +28,23 @@
   tail, proactive `composeTurns` tail.
 - Modified: `apps/host/test/agent_core_supervisor_test.dart` — 2 Agent tests
   (tail appended; snapshot-less prompt unchanged).
+- Modified: `apps/host/test/owner_memory_notes_host_test.dart`,
+  `owner_reply_preferences_host_test.dart`, `host_live_listener_test.dart` —
+  synthetic worker fixtures ignore/exclude the single T1 evidence user turn so
+  their original assertions still hold (see README "Existing-test fixture
+  adjustments").
+
+## Verification notes (local, 2026-12-17)
+
+- `dart analyze` (host, core) — No issues found; `packages/jingyu_core` — 52
+  tests passed.
+- Architecture gate — `check_imports.py` with baseline-git-ref be32e1a7
+  reports 0 new cross-module edges (baseline 106, current 106);
+  `python -m unittest discover -s tool/architecture -p 'test_*.py'` — 10/10 OK.
+- T1 batch — 201 tests passed, 0 failed; after the architecture refactor the
+  T1/voice/path subset (34 tests) passes again with a clean analyze.
+- Broader affected suites passed except the three worker-fixture suites above;
+  two long preference tests that exceeded the default 30s per-test timeout when
+  run concurrently pass when run individually with a longer timeout (`--timeout
+  120s`). Three affected suites were re-run after the fixture updates; results
+  are in the ticket logs `broad-fail2.log` and `rerun-notes.log`.

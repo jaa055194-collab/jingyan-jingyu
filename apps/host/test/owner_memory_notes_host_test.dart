@@ -285,8 +285,16 @@ void main() {
       await f.send(conversation, 'second-turn', question: '为什么？请解释。');
       final turns = f.workerSeen!;
       // Old guarantee: no history turn. Every context segment in production is
-      // a labeled JSON segment, so a plain middle turn would be history.
-      final middle = turns.sublist(1, turns.length - 1);
+      // a labeled JSON segment, so a plain middle turn would be history. The
+      // single R3/T1 host time/authorization evidence turn is not history.
+      final middle = turns
+          .sublist(1, turns.length - 1)
+          .where(
+            (turn) => !(turn['content'] as String).startsWith(
+              '【当前时间与授权证据｜入口：',
+            ),
+          )
+          .toList();
       expect(
         middle.every((turn) => (turn['content'] as String).contains('"kind"')),
         isTrue,
@@ -706,9 +714,10 @@ Future<void> main(List<String> args) async {
   }
   var text = 'ordinary';
   // Shape: [system] [plain user context]* [labeled segments]* [history pairs]*
-  // [current input]. Labeled untrusted segments appear at most once per kind,
-  // no turn except the first is a system role, and history is a complete
-  // user/assistant pair sequence that never smuggles a labeled segment.
+  // [time/auth evidence] [current input]. Labeled untrusted segments appear at
+  // most once per kind, no turn except the first is a system role, and history
+  // is a complete user/assistant pair sequence that never smuggles a labeled
+  // segment. The single T1 time/auth evidence turn is ignored.
   final middle = turns.sublist(1, turns.length - 1);
   final labeledIndex = <int>[];
   final plainIndex = <int>[];
@@ -717,6 +726,12 @@ Future<void> main(List<String> args) async {
     final turn = middle[i];
     final role = turn['role'];
     final content = turn['content'] as String;
+    // R3/T1: one plain user turn with the host request-time/authorization
+    // evidence sits between history and the current input. It is neither
+    // history nor a labeled untrusted segment, so ignore it in this fixture.
+    if (role == 'user' && content.startsWith('【当前时间与授权证据｜入口：')) {
+      continue;
+    }
     if (role == 'system') {
       stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
     }

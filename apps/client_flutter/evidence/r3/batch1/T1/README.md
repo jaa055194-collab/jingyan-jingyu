@@ -15,7 +15,7 @@
 | Immutable request snapshot | `apps/host/lib/src/ai/context/request_time_snapshot.dart` | One `RequestTimeSnapshot` per `(scope, requestId)` captured once from the injected `Clock` (or from a claim/run start instant). Fields: `fixedAtMs`/UTC, validated IANA zone (or unknown), explicit UTC offset, derived local date/time/weekday (or unknown), history cutoff `seq`, last message time, last delivery time, authorization version/source. `snapshotId` is a sha256 content digest; JSON round-trip verifies it and rejects tampering. `RequestTimeClock` is idempotent per request (retries never drift) and exposes the B1 `ScheduledDelivery.snapshotForRequest` receipt shape. |
 | Unified assembler | `apps/host/lib/src/ai/context/request_context_assembler.dart` | Stable persona prefix (digest + byte length) → compact-time history → dynamic tail. The tail carries fixed UTC, local time, zone evidence, intervals, cutoff, authorization version and location (unknown unless explicitly given; never inferred from a zone). Unknown legacy fields are rendered as 未知. `PromptPrefixCacheTracker` measures hits/misses/reused bytes per `(scope, model)`. |
 | Direct path | `models/stateless_owner_chat.dart`, `brain/owner_ai_direct_reply_observer.dart`, `brain/owner_direct_history.dart`, `composition/brain_modules.dart` | Owner direct replies capture the snapshot before any model work (grant revision = auth version, exclusive batch cutoff, incoming message time, latest durable history delivery, explicit `usage_budget` offset). `StatelessOwnerChat` (buffered and streaming) emits compact-time history, the dynamic tail and prefix-cache counters. `OwnerDirectHistoryPair` now carries real row timestamps (unparseable legacy values stay null). |
-| Voice path | `voice/call_brain.dart`, `voice/call_media.dart` | `StatelessCallBrain` captures the same snapshot shape for a voice turn: direct-consent grant revision when the conversation is an owner↔AI direct pair, explicit offset, no history. `buildCallBrain` injects the shared clock. |
+| Voice path | `voice/call_brain.dart`, `voice/call_media.dart`, `composition/voice_modules.dart` | `StatelessCallBrain` captures the same snapshot shape for a voice turn: explicit offset and no history; the live owner↔AI direct-consent revision arrives through an injected `CallAuthorizationVersionResolver` from the composition root (so the voice module keeps no dependency on the social module). `buildCallBrain` injects the shared clock. |
 | Proactive path | `ai/life/owner_model_proactive.dart`, `composition/life_modules.dart` | The proactive attempt fixes its clock at the observed slot instant, using the rechecked grant revision, explicit settings offset, newest conversation message and delivery watermark; `composeTurns` appends the same tail for the `主动` channel. |
 | Agent path | `agent/agent_broker.dart`, `agent/agent_core_supervisor.dart` | `AgentRunLaunch` carries the snapshot fixed at run start (policy revision = auth version, triggering message time/cutoff, explicit offset). The supervisor appends the identical evidence body to the agent system prompt with the `Agent` channel header. |
 
@@ -43,6 +43,42 @@ dart test test/owner_ai_direct_reply_observer_test.dart test/owner_model_proacti
 Results are recorded after running (see `traceability.md`). New T1 coverage:
 `request_time_t1_test.dart` (17 tests) and `request_time_paths_test.dart`
 (5 tests), plus two Agent tests in `agent_core_supervisor_test.dart`.
+
+## Architecture boundary (A-01 import gate)
+
+- `tool/architecture/import_policy.json` adds `apps/host/lib/src/ai/context` to
+  `sharedPaths`. This is the same mechanism A1 used for `references`: the
+  unified request-time/context kernel is consumed by direct chat
+  (`brain`, `models`), voice, proactive and Agent, so it is a shared kernel,
+  not a private module. With this whitelist and the two decouplings below,
+  `python tool/architecture/check_imports.py ... --baseline-git-ref be32e1a7
+  --fail-on-new` reports **0 new cross-module edges; baseline 106, current
+  106**.
+- `RequestContextAssembler` returns `RequestContextTurn` values instead of
+  importing `models/openai_chat_adapter.dart`; `StatelessOwnerChat` maps them to
+  `ChatTurn`. This keeps the context kernel free of model-layer imports (the
+  old `ai/context -> models` edge stays only in the pre-existing
+  `context_assembler.dart` baseline entry).
+- Voice authorization evidence comes from a composition-root-injected
+  `CallAuthorizationVersionResolver`; `voice/call_brain.dart` no longer imports
+  `social/owner_ai_direct_consent.dart`.
+- No `import_baseline.json` change: the gate compares against the base commit's
+  baseline and PR-side baseline edits cannot hide new edges.
+
+## Existing-test fixture adjustments
+
+Two existing default-host suites (`owner_memory_notes_host_test.dart`,
+`owner_reply_preferences_host_test.dart`) run a synthetic worker subprocess
+that validates the exact turn shape (`[system] [plain context]* [labeled
+segments]* [history pairs]* [current input]`). The T1 dynamic tail is one plain
+user turn between history and the current input, so those two fixture workers
+now ignore a user turn starting with `【当前时间与授权证据｜入口：` before their
+existing shape checks. One assertion in `owner_memory_notes_host_test.dart`
+("history switch off carries no history turns") now excludes that same
+evidence turn before checking that every remaining middle turn is a labeled
+JSON segment (the T1 tail is neither history nor a labeled segment). No
+assertion about notes/style/history content or order was relaxed. Other
+existing tests needed no changes.
 
 ## Limits and next units
 

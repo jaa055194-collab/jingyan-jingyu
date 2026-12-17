@@ -539,7 +539,9 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       // their own roles, after every per-turn context segment and immediately
       // before the live owner input. With a snapshot they carry compact time.
       if (timeContext == null) ...?history,
-      if (timeContext != null) ...timeContext.history,
+      if (timeContext != null)
+        for (final turn in timeContext.history)
+          ChatTurn(role: turn.role, content: turn.content),
       // Verified recall evidence is an independent untrusted user segment with
       // its own handles: after the recent turns and immediately before the live
       // owner input. Null keeps the request byte-identical.
@@ -552,7 +554,8 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         ChatTurn(role: 'user', content: imageEvidence),
       // R3/T1 dynamic tail: fixed clock + authorization evidence. It changes
       // per request and therefore sits after the stable prefix and history.
-      if (timeContext != null) timeContext.tailTurn,
+      if (timeContext != null)
+        ChatTurn(role: 'user', content: timeContext.dynamicTail),
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(
