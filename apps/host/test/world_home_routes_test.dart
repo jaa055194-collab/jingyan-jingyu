@@ -135,6 +135,76 @@ void main() {
     expect(unauth.status, 401);
   });
 
+  test('撤销邀请路由：未认证 401、非主人 404、非法访客 400、空闲/幂等 200', () async {
+    final h = _Harness();
+    final register = await h.presence.registerResident(
+      residentId: 'owner_b',
+      homeSpaceId: 'owner_b',
+    );
+    expect(register.isOk, isTrue);
+    String path(String space, String visitor) =>
+        Routes.worldSpaceInvitationRevoke
+            .replaceFirst('{spaceId}', space)
+            .replaceFirst('{visitorId}', visitor);
+
+    final unauth = await h.call('DELETE', path('owner_b', 'guest1'));
+    expect(unauth.status, 401);
+
+    // 非主人（访客/陌生人）一律 404，不泄露是否存在。
+    for (final principal in [_guest, _stranger]) {
+      final denied = await h.call(
+        'DELETE',
+        path('owner_b', 'guest1'),
+        principal: principal,
+      );
+      expect(denied.status, 404, reason: 'principal=${principal.accountId}');
+    }
+    final bad = await h.call(
+      'DELETE',
+      path('owner_b', 'bad id!'),
+      principal: _owner,
+    );
+    expect(bad.status, 400);
+
+    final idle = await h.call(
+      'DELETE',
+      path('owner_b', 'guest1'),
+      principal: _owner,
+    );
+    expect(idle.status, 200);
+    final idleJson = idle.json! as Map<String, Object?>;
+    expect(idleJson['revokedInvitations'], 0);
+    expect(idleJson['endedVisitIds'], isEmpty);
+
+    // 发一条邀请再撤销：计数 1，幂等重试为 0。
+    final invite = await h.call(
+      'POST',
+      Routes.worldSpaceInvitations.replaceFirst('{spaceId}', 'owner_b'),
+      principal: _owner,
+      body: {'visitorId': 'guest1'},
+    );
+    expect(invite.status, 200);
+    final revoked = await h.call(
+      'DELETE',
+      path('owner_b', 'guest1'),
+      principal: _owner,
+    );
+    expect(revoked.status, 200);
+    expect(
+      (revoked.json! as Map<String, Object?>)['revokedInvitations'],
+      1,
+    );
+    final again = await h.call(
+      'DELETE',
+      path('owner_b', 'guest1'),
+      principal: _owner,
+    );
+    expect(
+      (again.json! as Map<String, Object?>)['revokedInvitations'],
+      0,
+    );
+  });
+
   test('enterHome 响应追加 epoch/seq/tServer/frozen，原字段保持', () async {
     final h = _Harness();
     final register = await h.presence.registerResident(

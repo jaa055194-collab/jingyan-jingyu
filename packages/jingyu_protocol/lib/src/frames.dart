@@ -494,6 +494,24 @@ const int maxWorldHomeResidentsPerSnapshot = 8;
 /// `world.event` 的 `reason` 固定原因码长度上限（UTF-16 码元）。
 const int maxWorldEventReasonLength = 64;
 
+/// `world.snapshot.reason` 的固定原因码长度上限（与事件原因码一致）。
+const int maxWorldSnapshotReasonLength = 64;
+
+/// R3/W2 撤权/终止原因码（固定枚举，绝不带正文/路径/token）。
+abstract final class WorldRevokeReason {
+  /// 拜访正常结束（访客/主人请出）。
+  static const String visitEnded = 'visit_ended';
+
+  /// 拜访寻路/停留超时回自家。
+  static const String visitTimedOut = 'visit_timed_out';
+
+  /// 主人撤销室内邀请，由该邀请建立的室内拜访立即失效。
+  static const String invitationRevoked = 'invitation_revoked';
+
+  /// 宿主兜底发现订阅已无权（例如访问策略变化）；fail-closed 停止扇出。
+  static const String accessRevoked = 'access_revoked';
+}
+
 /// 世界状态快照（宿主 → 客户端，v2.1 §5.6 多人实时动作同步）。
 ///
 /// 语义：
@@ -505,7 +523,10 @@ const int maxWorldEventReasonLength = 64;
 /// * `home`（R3/W2 新增，可选，缺省 false）为室内帧：来自 enterHome/subscribeHome
 ///   的订阅，居民按同屏 ≤8 收敛；
 /// * `frozen`/`frozenSince`（R3/W2 新增，可选）为宿主离线冻结标记：位置不再推进，
-///   `frozenSince` 是冻结起始 UTC 毫秒；恢复在线后的帧 `frozen=false`。
+///   `frozenSince` 是冻结起始 UTC 毫秒；恢复在线后的帧 `frozen=false`；
+/// * `revoked`/`reason`（R3/W2 新增，可选）为撤权终止帧：`full=true` 且
+///   residents/doors/visits 为空，客户端据此立即清内景并停止该空间帧；此后不再
+///   有该订阅的帧。`reason` 取 [WorldRevokeReason] 的固定原因码（≤64）。
 class WorldSnapshotFrame extends Frame {
   const WorldSnapshotFrame({
     required super.id,
@@ -521,6 +542,8 @@ class WorldSnapshotFrame extends Frame {
     this.home = false,
     this.frozen = false,
     this.frozenSince,
+    this.revoked = false,
+    this.reason,
   });
 
   final String spaceId;
@@ -541,6 +564,12 @@ class WorldSnapshotFrame extends Frame {
   /// R3/W2：冻结起始 UTC 毫秒；随 [frozen] 携带。
   final int? frozenSince;
 
+  /// R3/W2：撤权终止帧（空内景，订阅随即停止）。
+  final bool revoked;
+
+  /// R3/W2：撤权原因码（[WorldRevokeReason]），仅随 [revoked] 携带。
+  final String? reason;
+
   @override
   FrameType get type => FrameType.worldSnapshot;
 
@@ -557,6 +586,8 @@ class WorldSnapshotFrame extends Frame {
         if (home) 'home': true,
         if (frozen) 'frozen': true,
         if (frozenSince != null) 'frozenSince': frozenSince,
+        if (revoked) 'revoked': true,
+        if (reason != null) 'reason': reason,
       };
 }
 
@@ -564,6 +595,8 @@ class WorldSnapshotFrame extends Frame {
 ///
 /// `kind` 取固定枚举（`visit.*`/`door.*`/`action`）；`eventId` 全局唯一供去重；
 /// `reason` 只放固定原因码，绝不带正文/路径/token。事件是表现提示，状态以快照收敛。
+/// `epoch`（R3/W2 新增，可选）是宿主进程标识：`eventId` 含 epoch，客户端据
+/// epoch 变化重置去重表（宿主重启后不复用旧事件身份）。
 class WorldEventFrame extends Frame {
   const WorldEventFrame({
     required super.id,
@@ -577,6 +610,7 @@ class WorldEventFrame extends Frame {
     this.visitId,
     this.doorId,
     this.reason,
+    this.epoch,
   });
 
   final String spaceId;
@@ -588,6 +622,9 @@ class WorldEventFrame extends Frame {
   final String? visitId;
   final String? doorId;
   final String? reason;
+
+  /// R3/W2：宿主 epoch；旧宿主/旧实现缺省为 null。
+  final String? epoch;
 
   @override
   FrameType get type => FrameType.worldEvent;
@@ -603,6 +640,7 @@ class WorldEventFrame extends Frame {
         if (visitId != null) 'visitId': visitId,
         if (doorId != null) 'doorId': doorId,
         if (reason != null) 'reason': reason,
+        if (epoch != null) 'epoch': epoch,
       };
 }
 

@@ -69,6 +69,10 @@ abstract final class WorldSyncLimits {
   static const int maxDedupEntries = 256;
   static const int maxResidentsPerSnapshot = maxWorldResidentsPerSnapshot;
 
+  /// R3/W2 可靠事件重放：每空间保留最近事件条数、最多保留日志的空间数。
+  static const int maxEventLogEntries = 64;
+  static const int maxEventLogSpaces = 128;
+
   /// 动作速率闸：相邻两次受理 ≥250ms（≤4Hz），超限 rateLimited。
   static const Duration minActionInterval = Duration(milliseconds: 250);
 }
@@ -146,6 +150,13 @@ final class WorldSyncService implements WorldSyncPort {
   final Map<String, _HomeSub> _home = <String, _HomeSub>{};
   final Map<String, int> _seq = <String, int>{};
   final Map<String, String> _lastSig = <String, String>{};
+
+  /// R3/W2 可靠事件有界日志（LRU 空间序；每空间按 seq 升序）。
+  final LinkedHashMap<String, ListQueue<({int seq, String encoded})>> _eventLog =
+      LinkedHashMap<String, ListQueue<({int seq, String encoded})>>();
+
+  /// 每空间已被有界日志淘汰的最早事件 seq（`gap` 判定用；0 表示未淘汰）。
+  final Map<String, int> _evictedSeq = <String, int>{};
   final Map<String, DateTime> _lastAction = <String, DateTime>{};
   final LinkedHashMap<String, WorldActionResult> _dedup =
       LinkedHashMap<String, WorldActionResult>();
@@ -225,6 +236,17 @@ final class WorldSyncService implements WorldSyncPort {
   /// 由 WorldModule 的 250ms tick 调用（单飞守卫在调用方）。
   Future<void> tick() async {
     if (_sink == null || (_watch.isEmpty && _home.isEmpty)) return;
+    final revokedBySpace =
+        <String, List<({bool home, String accountId, String deviceId})>>{};
+    void revoke(String space, bool home, String account, String device) {
+      revokedBySpace
+          .putIfAbsent(
+            space,
+            () => <({bool home, String accountId, String deviceId})>[],
+          )
+          .add((home: home, accountId: account, deviceId: device));
+    }
+
     // 拜访失效剪订阅：非街区/非自己家的空间必须仍持有效拜访。
     for (final watch in _watch.values.toList(growable: false)) {
       for (final space in watch.spaceIds.toList(growable: false)) {
@@ -238,16 +260,48 @@ final class WorldSyncService implements WorldSyncPort {
           continue;
         }
         watch.spaceIds.remove(space);
+        revoke(space, false, watch.accountId, watch.deviceId);
       }
       if (watch.spaceIds.isEmpty) {
         _watch.remove(_key(watch.accountId, watch.deviceId));
       }
     }
-    // 室内订阅安全网：失去主人/有效 indoor 拜访即剪掉（fail-closed，不再扇出）。
+    // 室内订阅安全网：失去主人/有效 indoor 拜访即剪掉并通知终止（显式撤权的
+    // 即时通知由 onVisitEnded 负责；这里兜底停帧清内景，不向无权连接继续扇出）。
+    final homeRevoked = <String>{};
     for (final entry in _home.entries.toList(growable: false)) {
       final sub = entry.value;
       if (await _canAccessHome(sub.accountId, sub.spaceId)) continue;
       _home.remove(entry.key);
+      homeRevoked.add('${sub.spaceId}/${sub.accountId}/${sub.deviceId}');
+      revoke(sub.spaceId, true, sub.accountId, sub.deviceId);
+    }
+    if (revokedBySpace.isNotEmpty) {
+      final now = clock.now().toUtc();
+      for (final entry in revokedBySpace.entries) {
+        final seq = _nextSeq(entry.key);
+        for (final sub in entry.value) {
+          if (!sub.home &&
+              homeRevoked.contains(
+                '${entry.key}/${sub.accountId}/${sub.deviceId}',
+              )) {
+            continue;
+          }
+          _sink?.deliverWorldFrame(
+            accountId: sub.accountId,
+            deviceId: sub.deviceId,
+            encoded: encodeFrame(
+              _revokedFrame(
+                spaceId: entry.key,
+                seq: seq,
+                now: now,
+                home: sub.home,
+                reason: WorldRevokeReason.accessRevoked,
+              ),
+            ),
+          );
+        }
+      }
     }
     final spaces = <String>{};
     for (final watch in _watch.values) {
@@ -303,7 +357,8 @@ final class WorldSyncService implements WorldSyncPort {
         );
     // 先订阅：此后该空间的任何变化都会进入本设备的扇出集合（不会漏掉
     // 快照重放与后续增量帧之间的事件）。
-    _home[key] = _HomeSub(account, device, space);
+    final sub = _HomeSub(account, device, space);
+    _home[key] = sub;
     final now = clock.now().toUtc();
     final seq = _nextSeq(space);
     final online = presence.isOnline;
@@ -317,6 +372,17 @@ final class WorldSyncService implements WorldSyncPort {
       for (final entry in doorsMap.entries)
         {'doorId': entry.key, 'state': entry.value},
     ];
+    // 构建前后各取一次原始状态签名：仅当快照构建期间状态未变（且没有其它
+    // seq 被分配）时，才把本快照记为「已发布」，避免并发变化被签名缓存吞掉。
+    final rawBefore = await presence.positions(space);
+    final sigBefore = rawBefore.isOk
+        ? _signature(
+            rawBefore.value,
+            doorsMap,
+            frozen: !online,
+            frozenSince: frozenSince,
+          )
+        : null;
     final frame = await _buildFrame(
       viewerId: account,
       spaceId: space,
@@ -331,20 +397,10 @@ final class WorldSyncService implements WorldSyncPort {
       _home.remove(key);
       return err(FailureCode.internal, 'home snapshot unavailable');
     }
-    // 本次快照已反映当前状态：若此前无人等待脏帧（或旧签名即为当前状态），
-    // 记为已发布，避免下一 tick 无变化重复发帧；否则保留脏标记让其它订阅者
-    // 仍能在下一 tick 收到更新。
-    final raw = await presence.positions(space);
-    if (raw.isOk) {
-      final sig = _signature(
-        raw.value,
-        doorsMap,
-        frozen: !online,
-        frozenSince: frozenSince,
-      );
-      if (!othersListening || _lastSig[space] == sig) {
-        _lastSig[space] = sig;
-      }
+    // 构建期间可能已被撤权（结束拜访/撤销邀请/切号）：订阅身份不再当前则
+    // 丢弃在途快照、不重放、不再发帧（避免撤权后仍收到内景快照的竞态）。
+    if (!identical(_home[key], sub)) {
+      return err(FailureCode.forbidden, 'indoor_requires_invitation');
     }
     // 订阅已登记 → 重放初始全量快照（内部状态已含此前所有变化）。
     _sink?.deliverWorldFrame(
@@ -352,17 +408,181 @@ final class WorldSyncService implements WorldSyncPort {
       deviceId: device,
       encoded: encodeFrame(frame),
     );
+    // 本次快照已反映当前状态，且构建期间状态未变、无其它 seq 插入、此前无人
+    // 等待脏帧（或旧签名即为当前状态）：记为已发布，避免下一 tick 无变化重复
+    // 发帧；否则保留脏标记让其它订阅者/本订阅者在下一 tick 收到更新。
+    final rawAfter = await presence.positions(space);
+    if (!identical(_home[key], sub)) {
+      return err(FailureCode.forbidden, 'indoor_requires_invitation');
+    }
+    if (sigBefore != null && rawAfter.isOk && (_seq[space] ?? 0) == seq) {
+      final sigAfter = _signature(
+        rawAfter.value,
+        doorsMap,
+        frozen: !online,
+        frozenSince: frozenSince,
+      );
+      if (sigBefore == sigAfter &&
+          (!othersListening || _lastSig[space] == sigAfter)) {
+        _lastSig[space] = sigAfter;
+      }
+    }
+    // 先订阅后快照重放完成：全量快照(S) 已先于增量事件下发；此处按游标补发
+    // `afterSeq < seq <= S` 的可靠事件（按 seq 升序，与实时帧不重复）。
     final mismatchEpoch = epoch != null && epoch != this.epoch;
     final ahead = afterSeq != null && afterSeq > seq;
+    final reset = mismatchEpoch || ahead;
+    var replayed = 0;
+    var gap = false;
+    if (!reset && afterSeq != null) {
+      final evictedThrough = _evictedSeq[space] ?? 0;
+      if (afterSeq < evictedThrough) gap = true;
+      final log = _eventLog[space];
+      final sink = _sink;
+      if (log != null && sink != null) {
+        for (final entry in log) {
+          if (entry.seq <= afterSeq || entry.seq > seq) continue;
+          sink.deliverWorldFrame(
+            accountId: account,
+            deviceId: device,
+            encoded: entry.encoded,
+          );
+          replayed += 1;
+        }
+      }
+    }
     return Ok(HomeSubscriptionReceipt(
       spaceId: space,
       epoch: this.epoch,
       seq: seq,
       tServer: now.millisecondsSinceEpoch,
-      reset: mismatchEpoch || ahead,
+      reset: reset,
+      replayed: replayed,
+      gap: gap,
       frozen: !online,
       frozenSince: frozenSince,
     ));
+  }
+
+  /// R3/W2 撤权即时生效：拜访结束/超时/邀请撤销后由 `WorldModule` 调用。
+  ///
+  /// 同一空间单调 seq 上的顺序：
+  /// 1. `visit.ended` 事件（含 epoch/visitId/原因码）→ 当前全部订阅者（含被撤访客）；
+  /// 2. 立即移出被撤访客的室内订阅与该空间的 watch 关注（此后不再有帧）；
+  /// 3. 立即向其余订阅者发布最新全量快照（主人马上看到访客离开，不等 tick）；
+  /// 4. 向被撤访客投递终止帧（`full=true`、空内景、`revoked=true`、原因码）。
+  ///
+  /// 即使非法调用（空/超长 reason）也不静默放行：直接拒绝（不产生任何帧）。
+  Future<void> onVisitEnded({
+    required String spaceId,
+    required String visitorId,
+    required String visitId,
+    String? hostOwnerId,
+    required String reason,
+  }) async {
+    if (reason.isEmpty || reason.length > maxWorldSnapshotReasonLength) return;
+    final now = clock.now().toUtc();
+    // 1) 事件：仍投递给被撤访客（收尾提示）；随后终止帧清内景。
+    _emitEvent(
+      spaceId: spaceId,
+      kind: WorldEventKind.visitEnded,
+      actorId: visitorId,
+      targetId: hostOwnerId,
+      visitId: visitId,
+      reason: reason,
+    );
+    // 2) 移出被撤访客的订阅（室内 + watch 该空间）。
+    final revoked = <({bool home, String accountId, String deviceId})>[];
+    final homeKeys = <String>{};
+    for (final entry in _home.entries.toList(growable: false)) {
+      final sub = entry.value;
+      if (sub.accountId != visitorId || sub.spaceId != spaceId) continue;
+      _home.remove(entry.key);
+      homeKeys.add('${sub.accountId}/${sub.deviceId}');
+      revoked.add(
+        (home: true, accountId: sub.accountId, deviceId: sub.deviceId),
+      );
+    }
+    for (final entry in _watch.entries.toList(growable: false)) {
+      final watch = entry.value;
+      if (watch.accountId != visitorId || !watch.spaceIds.contains(spaceId)) {
+        continue;
+      }
+      watch.spaceIds.remove(spaceId);
+      if (watch.spaceIds.isEmpty) _watch.remove(entry.key);
+      if (homeKeys.contains('${watch.accountId}/${watch.deviceId}')) continue;
+      revoked.add(
+        (home: false, accountId: watch.accountId, deviceId: watch.deviceId),
+      );
+    }
+    // 3) 其余订阅者立即拿到最新全量（访客已由 presence 移出该空间；不等 tick）。
+    await _fanoutSpaces(<String>{spaceId}, force: true);
+    // 4) 被撤访客：终止帧后停止该空间帧。
+    if (revoked.isNotEmpty) {
+      final seq = _nextSeq(spaceId);
+      for (final sub in revoked) {
+        _sink?.deliverWorldFrame(
+          accountId: sub.accountId,
+          deviceId: sub.deviceId,
+          encoded: encodeFrame(
+            _revokedFrame(
+              spaceId: spaceId,
+              seq: seq,
+              now: now,
+              home: sub.home,
+              reason: reason,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  /// 撤权终止帧：全量、空内景、`revoked=true` + 固定原因码；其 seq 大于此前的
+  /// 更新帧，客户端据此清内景并停止该空间帧。
+  WorldSnapshotFrame _revokedFrame({
+    required String spaceId,
+    required int seq,
+    required DateTime now,
+    required bool home,
+    required String reason,
+  }) =>
+      WorldSnapshotFrame(
+        id: 'ws-$spaceId-$seq',
+        at: now,
+        spaceId: spaceId,
+        epoch: epoch,
+        seq: seq,
+        tServer: now.millisecondsSinceEpoch,
+        full: true,
+        residents: const <Map<String, Object?>>[],
+        doors: const <Map<String, Object?>>[],
+        visits: const <Map<String, Object?>>[],
+        home: home,
+        revoked: true,
+        reason: reason,
+      );
+
+  /// 可靠事件有界日志：每空间保留最近 [WorldSyncLimits.maxEventLogEntries] 条，
+  /// 空间数上限 [WorldSyncLimits.maxEventLogSpaces]（LRU）。被淘汰的最早 seq
+  /// 记入 `_evictedSeq`，供游标续传判定 `gap`（快照仍权威，事件只是表现提示）。
+  void _appendEventLog(String spaceId, int seq, String encoded) {
+    var log = _eventLog.remove(spaceId);
+    if (log == null) {
+      log = ListQueue<({int seq, String encoded})>();
+      if (_eventLog.length >= WorldSyncLimits.maxEventLogSpaces) {
+        final oldestKey = _eventLog.keys.first;
+        final oldest = _eventLog.remove(oldestKey);
+        if (oldest != null && oldest.isNotEmpty) {
+          _evictedSeq[oldestKey] = oldest.last.seq;
+        }
+      }
+    }
+    log.addLast((seq: seq, encoded: encoded));
+    while (log.length > WorldSyncLimits.maxEventLogEntries) {
+      _evictedSeq[spaceId] = log.removeFirst().seq;
+    }
+    _eventLog[spaceId] = log;
   }
 
   Future<void> _fanoutSpaces(Set<String> spaces, {required bool force}) async {
@@ -414,6 +634,9 @@ final class WorldSyncService implements WorldSyncPort {
           frozenSince: frozenSince,
         );
         if (frame == null) continue;
+        // 构建期间订阅可能已被撤权/替换（onVisitEnded 会先发终止帧）：不再向
+        // 已失效的订阅投递内景快照。
+        if (!identical(_home[entry.key], sub)) continue;
         sink.deliverWorldFrame(
           accountId: sub.accountId,
           deviceId: sub.deviceId,
@@ -436,6 +659,11 @@ final class WorldSyncService implements WorldSyncPort {
           frozenSince: frozenSince,
         );
         if (frame == null) continue;
+        // 构建期间 watch 订阅可能已被撤权/替换：失效订阅不再投递。
+        if (!identical(_watch[entry.key], watch) ||
+            !watch.spaceIds.contains(space)) {
+          continue;
+        }
         sink.deliverWorldFrame(
           accountId: watch.accountId,
           deviceId: watch.deviceId,
@@ -797,8 +1025,10 @@ final class WorldSyncService implements WorldSyncPort {
     }
   }
 
-  /// 记录并扇出一条离散事件：投递给当前关注该空间的 watch 与室内订阅者。
-  void _emitEvent({
+  /// 记录并扇出一条离散事件：先追加有界事件日志（供游标续传重放），再投递给
+  /// 当前关注该空间的 watch 与室内订阅者。`eventId` 含宿主 epoch，重启后不与
+  /// 旧事件冲突；无连接（sink 缺席）时仍记账，后接的订阅者可按游标重放。
+  int _emitEvent({
     required String spaceId,
     required String kind,
     required String actorId,
@@ -807,10 +1037,8 @@ final class WorldSyncService implements WorldSyncPort {
     String? doorId,
     String? reason,
   }) {
-    final sink = _sink;
-    if (sink == null) return;
     final seq = _nextSeq(spaceId);
-    final eventId = 'we-${++_eventSequence}';
+    final eventId = 'we-$epoch-${++_eventSequence}';
     final frame = WorldEventFrame(
       id: eventId,
       at: clock.now().toUtc(),
@@ -823,25 +1051,44 @@ final class WorldSyncService implements WorldSyncPort {
       visitId: visitId,
       doorId: doorId,
       reason: reason,
+      epoch: epoch,
     );
     final encoded = encodeFrame(frame);
+    _appendEventLog(spaceId, seq, encoded);
+    final sink = _sink;
+    if (sink == null) return seq;
+    // 同一设备只投一帧（watch 与室内订阅重叠时按 key 去重）。
+    final targets = <String, ({String accountId, String deviceId})>{};
     for (final watch in _watch.values) {
       if (!watch.spaceIds.contains(spaceId)) continue;
-      sink.deliverWorldFrame(
+      targets['${watch.accountId}/${watch.deviceId}'] = (
         accountId: watch.accountId,
         deviceId: watch.deviceId,
-        encoded: encoded,
       );
     }
+    final indoorKeys = <String>{};
     for (final entry in _home.entries.toList(growable: false)) {
       final sub = entry.value;
       if (sub.spaceId != spaceId) continue;
+      indoorKeys.add(entry.key);
+      targets[entry.key] = (accountId: sub.accountId, deviceId: sub.deviceId);
+    }
+    if (kind == WorldEventKind.visitEnded) {
+      // 室内拜访元数据（visitorId/visitId/原因码）只给室内订阅者与本次被撤
+      // 访客本人（含其 watch 关注）；仅小院 watch 的旁观者收不到。
+      targets.removeWhere(
+        (key, target) =>
+            !indoorKeys.contains(key) && target.accountId != actorId,
+      );
+    }
+    for (final target in targets.values) {
       sink.deliverWorldFrame(
-        accountId: sub.accountId,
-        deviceId: sub.deviceId,
+        accountId: target.accountId,
+        deviceId: target.deviceId,
         encoded: encoded,
       );
     }
+    return seq;
   }
 
   String _signature(

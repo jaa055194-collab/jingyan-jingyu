@@ -500,6 +500,38 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
+  Future<Result<int>> revokeInvitations({
+    required String hostOwnerId,
+    required String visitorId,
+  }) async {
+    try {
+      validateId(hostOwnerId, kind: 'owner');
+      validateId(visitorId, kind: 'visitor');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'bad id');
+    }
+    final rows = await database.query(
+      'SELECT COUNT(*) AS c FROM world_invitations '
+      'WHERE host_owner_id = ? AND visitor_id = ?',
+      [hostOwnerId, visitorId],
+    );
+    final removed = rows.single['c'] as int;
+    if (removed == 0) return const Ok<int>(0);
+    await database.execute(
+      'DELETE FROM world_invitations WHERE host_owner_id = ? AND visitor_id = ?',
+      [hostOwnerId, visitorId],
+    );
+    await _log(
+      PresenceEventAction.invitationRevoked,
+      visitorId,
+      hostOwnerId,
+      null,
+      details: <String, Object?>{'count': removed},
+    );
+    return Ok(removed);
+  }
+
+  @override
   Future<Result<VisitSession>> requestVisit({
     required String visitorId,
     required String hostOwnerId,

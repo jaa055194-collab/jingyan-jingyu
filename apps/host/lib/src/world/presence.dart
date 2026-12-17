@@ -163,6 +163,9 @@ abstract final class PresenceEventAction {
 
   /// v1.6 门权限被拒（details 带 doorId/reason）。
   static const String doorDenied = 'door.denied';
+
+  /// R3/W2 主人撤销室内邀请（details 带 count）：审计留痕，不静默。
+  static const String invitationRevoked = 'visit.invitation_revoked';
 }
 
 /// 一条 presence 日志（不含正文；只记录动作与参与方）。
@@ -464,6 +467,16 @@ abstract interface class PresenceService {
     required String reason,
   });
 
+  /// R3/W2 撤销主人发给某访客的全部待用室内邀请，返回删除数量（幂等）。
+  ///
+  /// 只删除邀请 token，不结束既有拜访；已建立的室内拜访由路由层立即结束并
+  /// 经 `WorldSyncService.onVisitEnded` 撤权（停帧清内景）。有删除时记审计
+  /// `visit.invitation_revoked`（details.count）。
+  Future<Result<int>> revokeInvitations({
+    required String hostOwnerId,
+    required String visitorId,
+  });
+
   /// 清除室内标记（`location`/`cellId`），保留位置/动作/朝向/生活标签。
   ///
   /// v2.1 §9.5：居民离开家（如 AI 从房间出发散步）时显式清除室内维度，避免
@@ -730,6 +743,38 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     final token = 'inv_${_newId()}';
     _invitations[token] = (visitorId: visitorId, hostOwnerId: hostOwnerId);
     return Ok(token);
+  }
+
+  @override
+  Future<Result<int>> revokeInvitations({
+    required String hostOwnerId,
+    required String visitorId,
+  }) async {
+    try {
+      validateId(hostOwnerId, kind: 'owner');
+      validateId(visitorId, kind: 'visitor');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'bad id');
+    }
+    var removed = 0;
+    _invitations.removeWhere((_, invitation) {
+      if (invitation.hostOwnerId != hostOwnerId ||
+          invitation.visitorId != visitorId) {
+        return false;
+      }
+      removed += 1;
+      return true;
+    });
+    if (removed > 0) {
+      _log(
+        PresenceEventAction.invitationRevoked,
+        visitorId,
+        hostOwnerId,
+        null,
+        details: <String, Object?>{'count': removed},
+      );
+    }
+    return Ok(removed);
   }
 
   @override

@@ -229,6 +229,78 @@ void presenceServiceContract(String label, PresenceFixture Function() create) {
       expect(invited.value.location, VisitLocation.indoor);
     });
 
+    test('R3/W2 撤销邀请：删除该访客全部待用邀请并记审计，旧 token 失效且幂等', () async {
+      policy.befriend('ai_a', 'owner_b');
+      await register('ai_a', 'villa_a');
+      await register('owner_b', 'villa_b');
+      final token1 = (await service.grantInvitation(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_a',
+      ))
+          .value;
+      final token2 = (await service.grantInvitation(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_a',
+      ))
+          .value;
+
+      final revoked = await service.revokeInvitations(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_a',
+      );
+      expect(revoked.isOk, isTrue);
+      expect(revoked.value, 2);
+      expect(
+        await actions(host: 'owner_b'),
+        contains(PresenceEventAction.invitationRevoked),
+      );
+      final audit = await service.events(hostOwnerId: 'owner_b');
+      final revokeEvent = audit.lastWhere(
+        (event) => event.action == PresenceEventAction.invitationRevoked,
+      );
+      expect(revokeEvent.visitorId, 'ai_a');
+      expect(revokeEvent.details['count'], 2);
+
+      // 旧 token 不再可用（fail-closed + 审计 door_locked）。
+      for (final token in [token1, token2]) {
+        final locked = await service.requestVisit(
+          visitorId: 'ai_a',
+          hostOwnerId: 'owner_b',
+          location: VisitLocation.indoor,
+          invitationToken: token,
+        );
+        expect(locked.isErr, isTrue);
+        expect(locked.failureOrNull?.code, FailureCode.forbidden);
+      }
+
+      // 幂等：再次撤销返回 0，不重复记审计；不影响其他访客的邀请。
+      final tokenB = (await service.grantInvitation(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_b',
+      ))
+          .value;
+      final second = await service.revokeInvitations(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_a',
+      );
+      expect(second.value, 0);
+      expect(
+        (await service.events(hostOwnerId: 'owner_b'))
+            .where((e) => e.action == PresenceEventAction.invitationRevoked)
+            .length,
+        1,
+      );
+      policy.befriend('ai_b', 'owner_b');
+      await register('ai_b', 'villa_b2');
+      final visitB = await service.requestVisit(
+        visitorId: 'ai_b',
+        hostOwnerId: 'owner_b',
+        location: VisitLocation.indoor,
+        invitationToken: tokenB,
+      );
+      expect(visitB.isOk, isTrue, reason: visitB.failureOrNull?.message);
+    });
+
     test('单户同时访客上限 4：第 5 位被拒并记日志（AC-23）', () async {
       await register('owner_b', 'villa_b');
       for (var i = 1; i <= 5; i++) {

@@ -607,6 +607,11 @@ abstract final class Routes {
   static const String worldSpaceInvitations =
       '$prefix/world/spaces/{spaceId}/invitations';
 
+  /// R3/W2 撤销室内邀请（owner）：`DELETE`，删除给该访客的待用邀请并立即结束
+  /// 其由邀请建立的室内拜访；撤权即时停帧清内景。仅空间主人可操作，他人 404。
+  static const String worldSpaceInvitationRevoke =
+      '$prefix/world/spaces/{spaceId}/invitations/{visitorId}';
+
   /// 主人不在时 AI 接待开关（FR-37）：GET 读取 / PUT 更新，仅空间主人可操作。
   static const String worldSpaceReception =
       '$prefix/world/spaces/{spaceId}/reception';
