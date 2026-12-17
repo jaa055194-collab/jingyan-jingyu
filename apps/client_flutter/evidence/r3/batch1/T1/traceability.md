@@ -18,7 +18,7 @@
 
 ## Test inventory
 
-- New: `apps/host/test/request_time_t1_test.dart` — 17 tests (snapshot fields,
+- New: `apps/host/test/request_time_t1_test.dart` — 19 tests (snapshot fields,
   zone evidence, auth/cutoff/timestamps, JSON digest, clock idempotency and
   retention, B1 receipt, interval labels, prefix cache, compact history, dynamic
   tail, unknown/legacy handling, five-channel comparison, invalid input).
