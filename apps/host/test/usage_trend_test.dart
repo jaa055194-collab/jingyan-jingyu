@@ -292,6 +292,37 @@ void main() {
   );
 
   test(
+    'agent-layer rows stay in the separate agent ledger without breaking normal trend',
+    () async {
+      await configure();
+      await row('chat', '2026-11-15');
+      await row(
+        'agent-settled',
+        '2026-11-15',
+        layer: 'agent',
+        total: '7',
+        input: '4',
+        output: '3',
+      );
+      await row('agent-pending', '2026-11-15', layer: 'agent', pending: true);
+
+      final result = json(await read());
+      final today = days(result).last;
+
+      expect(today['recordedTokens'], '5');
+      expect(today['sourceUsageUnknown'], false);
+      expect(today['byLayer'], {
+        'b0Life': '0',
+        'b1FastBrain': '0',
+        'b2DeepChat': '5',
+        'b3Proactive': '0',
+        'b4Maintenance': '0',
+      });
+      expect(result['sourceUsageUnknown'], false);
+    },
+  );
+
+  test(
     'all layers and totals beyond int64 remain exact decimal strings',
     () async {
       await configure();

@@ -247,6 +247,33 @@ void main() {
     },
   );
   test(
+    'global summary retains agent-layer rows as their own recorded category',
+    () async {
+      await row(
+        'agent-settled',
+        layer: 'agent',
+        input: '4',
+        output: '3',
+        total: '7',
+      );
+      await row('agent-pending', layer: 'agent', unknown: true);
+
+      final result = json(await read());
+
+      expect(result['recordedTokens'], '7');
+      expect(result['sourceUsageUnknown'], true);
+      expect(result['byLayer'], {
+        'b0Life': '0',
+        'b1FastBrain': '0',
+        'b2DeepChat': '0',
+        'b3Proactive': '0',
+        'b4Maintenance': '0',
+        'agent': '7',
+      });
+      expect((result['byCapability'] as Map)['chat'], '7');
+    },
+  );
+  test(
     'every category and counters beyond int64 remain exact decimal strings',
     () async {
       for (final layer in BudgetLayer.values) {

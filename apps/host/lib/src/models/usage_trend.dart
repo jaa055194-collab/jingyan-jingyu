@@ -1,6 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
+import '../storage/usage_reservation.dart';
 import 'provider_registry.dart';
 import 'usage_meter.dart';
 
@@ -77,6 +78,10 @@ WHERE owner_id=? AND ai_id=?
       for (final row in rows) {
         final layer = row['layer'];
         final capability = row['capability'];
+        // Agent runs have their own policy budget and `/agent-usage` read
+        // surface. Keep their rows durable without letting that separate layer
+        // break the ordinary BudgetLayer projection or leak its pending state.
+        if (layer == agentUsageLayer) continue;
         if (!BudgetLayer.values.any((v) => v.name == layer) ||
             !ProviderCapability.values.any((v) => v.name == capability)) {
           throw const FormatException('Invalid recorded category');
