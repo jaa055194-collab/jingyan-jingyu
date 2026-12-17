@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/request_context_assembler.dart';
+import '../ai/context/request_time_snapshot.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/persona/persona_service.dart';
 import '../storage/cipher.dart';
@@ -96,7 +98,14 @@ final class StatelessOwnerChat {
   final Clock _clock;
   final StatelessChatPort _chat;
   final StatelessStreamChatPort? _streamChatPort;
+  final RequestContextAssembler _contextAssembler = RequestContextAssembler();
   int _portCalls = 0;
+
+  /// Measurable stable-prefix cache counters for this chat instance
+  /// (T1 "前缀缓存命中可测"). Only requests that carry a request-time snapshot
+  /// participate; snapshot-less callers keep the legacy byte-identical request
+  /// and are not counted.
+  PromptPrefixCacheTracker get prefixCache => _contextAssembler.prefixCache;
 
   /// Number of prepared dispatches that reached a model port. A caller can
   /// compare it before and after a failed attempt to prove that no provider
@@ -127,6 +136,9 @@ final class StatelessOwnerChat {
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
+    RequestTimeSnapshot? timeSnapshot,
+    RequestChannel timeChannel = RequestChannel.direct,
+    List<DateTime?>? historyTimes,
   }) async {
     final prepared = await _prepare(
       ownerId: ownerId,
@@ -148,6 +160,9 @@ final class StatelessOwnerChat {
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
+      timeSnapshot: timeSnapshot,
+      timeChannel: timeChannel,
+      historyTimes: historyTimes,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
@@ -195,6 +210,9 @@ final class StatelessOwnerChat {
     String? predictionSlip,
     bool includeStoredPersona = true,
     ChatDispatchAdmission? dispatchAdmission,
+    RequestTimeSnapshot? timeSnapshot,
+    RequestChannel timeChannel = RequestChannel.direct,
+    List<DateTime?>? historyTimes,
   }) async {
     final prepared = await _prepare(
       ownerId: ownerId,
@@ -216,6 +234,9 @@ final class StatelessOwnerChat {
       predictionSlip: predictionSlip,
       includeStoredPersona: includeStoredPersona,
       dispatchAdmission: dispatchAdmission,
+      timeSnapshot: timeSnapshot,
+      timeChannel: timeChannel,
+      historyTimes: historyTimes,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
@@ -288,6 +309,9 @@ final class StatelessOwnerChat {
     required String? predictionSlip,
     required bool includeStoredPersona,
     required ChatDispatchAdmission? dispatchAdmission,
+    required RequestTimeSnapshot? timeSnapshot,
+    required RequestChannel timeChannel,
+    required List<DateTime?>? historyTimes,
   }) async {
     Result<_PreparedChat> invalid() => err(
       FailureCode.invalidArgument,
@@ -469,6 +493,40 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         return invalid();
       }
     }
+    // R3/T1: when the trusted caller supplies a request-time snapshot, the
+    // stable prefix (`combined`) is measured for prefix-cache reuse, history
+    // turns get compact time labels and one dynamic time/authorization tail is
+    // placed after history/evidence and immediately before the live input.
+    // Without a snapshot the request stays byte-identical to the legacy shape.
+    RequestContextAssembly? timeContext;
+    if (timeSnapshot != null) {
+      if (timeSnapshot.scope != conversationId) return invalid();
+      final historyTurns = history ?? const <ChatTurn>[];
+      if (historyTimes != null && historyTimes.length != historyTurns.length) {
+        return invalid();
+      }
+      final timedHistory = <TimedHistoryTurn>[
+        for (var i = 0; i < historyTurns.length; i++)
+          TimedHistoryTurn(
+            role: historyTurns[i].role,
+            content: historyTurns[i].content,
+            atUtc: historyTimes?[i],
+          ),
+      ];
+      try {
+        timeContext = _contextAssembler.assemble(
+          RequestContextInput(
+            snapshot: timeSnapshot,
+            channel: timeChannel,
+            stablePrefix: combined,
+            history: timedHistory,
+            modelKey: '$expectedProviderId/$expectedModel',
+          ),
+        );
+      } catch (_) {
+        return invalid();
+      }
+    }
     final turns = List<ChatTurn>.unmodifiable([
       ChatTurn(role: 'system', content: combined),
       if (style != null) ChatTurn(role: 'user', content: style),
@@ -479,8 +537,9 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         ChatTurn(role: 'user', content: predictionSlip),
       // Recent complete turns are real user/assistant turns: untrusted data, in
       // their own roles, after every per-turn context segment and immediately
-      // before the live owner input.
-      ...?history,
+      // before the live owner input. With a snapshot they carry compact time.
+      if (timeContext == null) ...?history,
+      if (timeContext != null) ...timeContext.history,
       // Verified recall evidence is an independent untrusted user segment with
       // its own handles: after the recent turns and immediately before the live
       // owner input. Null keeps the request byte-identical.
@@ -491,6 +550,9 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
       // before the live owner input. Null keeps the request byte-identical.
       if (imageEvidence != null)
         ChatTurn(role: 'user', content: imageEvidence),
+      // R3/T1 dynamic tail: fixed clock + authorization evidence. It changes
+      // per request and therefore sits after the stable prefix and history.
+      if (timeContext != null) timeContext.tailTurn,
       ChatTurn(role: 'user', content: input),
     ]);
     final totalBytes = turns.fold<int>(

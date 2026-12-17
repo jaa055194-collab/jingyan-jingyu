@@ -10,9 +10,12 @@ library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/request_time_sources.dart';
 import '../models/binding_matrix.dart';
 import '../models/provider_registry.dart';
 import '../models/stateless_owner_chat.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
 
 /// 通话回复所需的文本大脑；生产实现用本人 AI 的人格/绑定，测试注入 Fake。
@@ -51,11 +54,16 @@ final class StatelessCallBrain implements CallBrain {
     this.maxReplyChars = 500,
     this.maxUserChars = 800,
     this.maxVisionChars = 500,
+    this.requestTimeClock,
   }) : _database = database,
        _chat = chat;
 
   final Database _database;
   final StatelessOwnerChat _chat;
+
+  /// R3/T1: optional request-level clock snapshot. Null keeps the legacy
+  /// request byte-identical; production composition injects one shared clock.
+  final RequestTimeClock? requestTimeClock;
 
   /// 引擎规则；人格卡由 [StatelessOwnerChat] 自动前置，不在这里重复。
   final String system;
@@ -108,6 +116,48 @@ final class StatelessCallBrain implements CallBrain {
             ? boundedUser
             : '$visionSummaryPrefix：${_truncate(vision, maxVisionChars)}\n\n'
                   '用户说：$boundedUser';
+    // R3/T1: the voice path uses the same immutable request snapshot and
+    // dynamic time/authorization tail as direct chat. Calls have no history, so
+    // cutoff/message/delivery evidence stays unknown; the direct-consent grant
+    // revision (when this is an owner↔AI direct conversation) is the auth
+    // version, and the explicit budget offset is the only local-time source.
+    RequestTimeSnapshot? timeSnapshot;
+    final requestClock = requestTimeClock;
+    if (requestClock != null) {
+      try {
+        final offset = await readExplicitUtcOffset(
+          _database,
+          ownerId: ownerAccountId,
+          ai: ai,
+        );
+        int? grantRevision;
+        final grant = await _database.transaction(
+          (tx) => OwnerAiDirectConsent.resolveInTx(
+            tx,
+            ownerAccountId: ownerAccountId,
+            conversationId: conversationId,
+          ),
+        );
+        if (grant != null &&
+            grant.aiProfileId == ai.value &&
+            grant.ownerAccountId == ownerAccountId) {
+          grantRevision = grant.revision;
+        }
+        timeSnapshot = requestClock.capture(
+          RequestTimeInputs(
+            scope: conversationId,
+            requestId: requestId,
+            utcOffsetMinutes: offset,
+            authorizationVersion: grantRevision,
+            authorizationSource: grantRevision == null
+                ? null
+                : 'owner_ai_direct_grant',
+          ),
+        );
+      } catch (_) {
+        timeSnapshot = null;
+      }
+    }
     final completion = await _chat.chat(
       ownerId: ownerAccountId,
       ai: ai,
@@ -118,6 +168,8 @@ final class StatelessCallBrain implements CallBrain {
       expectedProviderId: resolved.providerId,
       expectedModel: resolved.model,
       maxTokens: maxTokens,
+      timeSnapshot: timeSnapshot,
+      timeChannel: RequestChannel.voice,
     );
     if (completion.isErr) return Err<String>(completion.failureOrNull!);
     final text = _truncate(completion.value.text.trim(), maxReplyChars);

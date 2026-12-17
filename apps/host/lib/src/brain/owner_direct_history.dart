@@ -14,6 +14,8 @@ final class OwnerDirectHistoryPair {
     required this.assistantSeq,
     required this.user,
     required this.assistant,
+    this.userSentAt,
+    this.assistantSentAt,
   });
 
   final String userMessageId;
@@ -22,6 +24,11 @@ final class OwnerDirectHistoryPair {
   final int assistantSeq;
   final String user;
   final String assistant;
+
+  /// Known UTC timestamps from the stored rows; null when a legacy row has no
+  /// parseable `sent_at` (T1 renders those as time-unknown, never guessed).
+  final DateTime? userSentAt;
+  final DateTime? assistantSentAt;
 
   int get bytes => utf8.encode(user).length + utf8.encode(assistant).length;
 }
@@ -166,6 +173,8 @@ LIMIT ?''',
           assistantSeq: assistant.seq,
           user: userText,
           assistant: assistantText,
+          userSentAt: user.sentAt,
+          assistantSentAt: assistant.sentAt,
         ),
       );
     }
@@ -238,7 +247,7 @@ LIMIT ?''',
   }) async {
     final rows = await tx.query(
       '''
-SELECT message_id, seq, sender_id, kind, body, client_msg_id, recalled_at
+SELECT message_id, seq, sender_id, kind, body, client_msg_id, recalled_at, sent_at
 FROM messages WHERE message_id=? AND conversation_id=?''',
       [messageId, conversationId],
     );
@@ -262,7 +271,11 @@ FROM messages WHERE message_id=? AND conversation_id=?''',
     if (edited.isNotEmpty) return null;
     final body = row['body'];
     if (body is! String) return null;
-    return _Side(messageId, seq, body);
+    final rawSentAt = row['sent_at'];
+    final sentAt = rawSentAt is String
+        ? DateTime.tryParse(rawSentAt)?.toUtc()
+        : null;
+    return _Side(messageId, seq, body, sentAt);
   }
 
   String? _text(String sealed, String messageId) {
@@ -281,11 +294,12 @@ FROM messages WHERE message_id=? AND conversation_id=?''',
 }
 
 final class _Side {
-  const _Side(this.messageId, this.seq, this.body);
+  const _Side(this.messageId, this.seq, this.body, this.sentAt);
   final String messageId;
   final int seq;
   final String body;
+  final DateTime? sentAt;
 }
 
 /// Sentinel: the paired message row does not exist at all.
-const _Side _missing = _Side('', -1, '');
+const _Side _missing = _Side('', -1, '', null);

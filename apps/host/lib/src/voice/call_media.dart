@@ -17,6 +17,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../ai/context/request_time_snapshot.dart';
 import '../messages/message_store.dart';
 import '../models/stateless_owner_chat.dart';
 import '../storage/cipher.dart';
@@ -1125,5 +1126,9 @@ CallBrain? buildCallBrain({
   required StatelessOwnerChat? chat,
 }) {
   if (chat == null) return null;
-  return StatelessCallBrain(database: database, chat: chat);
+  return StatelessCallBrain(
+    database: database,
+    chat: chat,
+    requestTimeClock: RequestTimeClock(clock: clock),
+  );
 }

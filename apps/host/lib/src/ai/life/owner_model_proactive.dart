@@ -5,6 +5,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../creative/creative_time.dart';
+import '../context/request_context_assembler.dart';
+import '../context/request_time_snapshot.dart';
 import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../models/usage_meter.dart';
@@ -62,6 +64,8 @@ typedef _Dispatch = ({
   int intervalMinutes,
   int quietStart,
   int quietEnd,
+  DateTime? lastDeliveredAt,
+  DateTime? lastMessageAt,
 });
 
 /// Model-driven proactive contact to the owner's own private chat.
@@ -78,7 +82,12 @@ final class OwnerModelProactive {
     this.maxTokens = 64,
     this.lifeContext,
     this.history,
+    this.requestTimeClock,
   });
+
+  /// R3/T1: optional request-level clock snapshot. Null keeps the legacy turns
+  /// byte-identical; production composition injects one shared clock.
+  final RequestTimeClock? requestTimeClock;
 
   /// Isolated hosts without a configured model worker still get the settings
   /// routes and the global stop, but every due slot stays silent: no model call,
@@ -855,23 +864,36 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
     required String ownerId,
     required AiId ai,
     required DateTime now,
+    RequestTimeSnapshot? snapshot,
   }) async {
+    List<ChatTurn> withTime(List<ChatTurn> base) => snapshot == null
+        ? base
+        : <ChatTurn>[
+            ...base,
+            ChatTurn(
+              role: 'user',
+              content: renderRequestTimeTail(
+                snapshot,
+                channel: RequestChannel.proactive,
+              ),
+            ),
+          ];
     final life = lifeContext;
     if (life == null) {
       return (
-        turns: const [ChatTurn(role: 'system', content: _prompt)],
+        turns: withTime(const [ChatTurn(role: 'system', content: _prompt)]),
         followupId: null,
       );
     }
     final context = await life.contextFor(ownerId: ownerId, ai: ai, now: now);
     if (context != null && !context.isEmpty) {
       return (
-        turns: [ChatTurn(role: 'system', content: _lifePrompt(context))],
+        turns: withTime([ChatTurn(role: 'system', content: _lifePrompt(context))]),
         followupId: context.followupId,
       );
     }
     return (
-      turns: const [ChatTurn(role: 'system', content: _prompt)],
+      turns: withTime(const [ChatTurn(role: 'system', content: _prompt)]),
       followupId: null,
     );
   }
@@ -885,10 +907,33 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
     );
     if (dispatch == null) return null;
     final life = lifeContext;
+    final requestId = life == null
+        ? 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}'
+        : 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}/${consumed.slot.nominal.millisecondsSinceEpoch}';
+    // R3/T1: fix the request time at the observed slot instant and reuse the
+    // rechecked grant/offset/delivery evidence. The snapshot is captured before
+    // generation so a slow model cannot drift its local date or interval.
+    RequestTimeSnapshot? snapshot;
+    final requestClock = requestTimeClock;
+    if (requestClock != null) {
+      snapshot = requestClock.captureAt(
+        observed,
+        RequestTimeInputs(
+          scope: dispatch.grant.conversationId,
+          requestId: requestId,
+          utcOffsetMinutes: dispatch.zone.offset.inMinutes,
+          lastMessageAtUtc: dispatch.lastMessageAt,
+          lastDeliveredAtUtc: dispatch.lastDeliveredAt,
+          authorizationVersion: dispatch.grant.revision,
+          authorizationSource: 'owner_ai_direct_grant',
+        ),
+      );
+    }
     final selected = await composeTurns(
       ownerId: consumed.owner,
       ai: consumed.ai,
       now: observed,
+      snapshot: snapshot,
     );
     final turns = selected.turns;
     final followupId = selected.followupId;
@@ -896,9 +941,7 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
       ownerId: consumed.owner,
       ai: consumed.ai,
       turns: turns,
-      requestId: life == null
-          ? 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}'
-          : 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}/${consumed.slot.nominal.millisecondsSinceEpoch}',
+      requestId: requestId,
       layer: BudgetLayer.b3Proactive,
       context: TrustedChatContext(
         initiator: AccountId.parse(consumed.owner),
@@ -981,6 +1024,20 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
     final intervalMinutes = row['interval_minutes']! as int;
     final delivery = await _delivery(tx, owner, account!);
     final lastAt = _at(delivery?['last_at']);
+    DateTime? lastMessageAt;
+    try {
+      final latest = await tx.query(
+        'SELECT sent_at FROM messages WHERE conversation_id=? '
+        'ORDER BY seq DESC LIMIT 1',
+        [row['conversation_id'] as String? ?? grant!.conversationId],
+      );
+      if (latest.length == 1) {
+        final raw = latest.single['sent_at'];
+        if (raw is String) lastMessageAt = DateTime.tryParse(raw)?.toUtc();
+      }
+    } catch (_) {
+      lastMessageAt = null;
+    }
     if (lastAt != null &&
         now.difference(lastAt) < Duration(minutes: intervalMinutes)) {
       return null;
@@ -1005,6 +1062,8 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
       intervalMinutes: intervalMinutes,
       quietStart: quietStart,
       quietEnd: quietEnd,
+      lastDeliveredAt: lastAt,
+      lastMessageAt: lastMessageAt,
     );
   }
 
