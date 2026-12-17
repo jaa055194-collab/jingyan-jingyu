@@ -166,6 +166,12 @@
 - **@pixiv/three-vrm** `3.4.3`：MIT，Copyright (c) 2019-2025 pixiv Inc.；来源 <https://github.com/pixiv/three-vrm/tree/v3.4.3>。仓库内置 `packages/jingyu_live2d_web/web/vrm/vendor/three-vrm.module.js`。MIT 全文见同目录 `LICENSE-three-vrm.txt`。
 - **默认 VRM 资产（Seed-san）**：`packages/jingyu_live2d_web/web/vrm/default.glb` 与 `packages/jingyu_street3d_web/web/assets/vrm/default.glb` 为同一份逐字节副本（**10,917,800 字节**，SHA-256 `624d0d554bc205bbdc33e22a68a2c3c20edebb3e573011ead8878a65e5329b23`）。模型 **Seed-san** by **VirtualCast, Inc.**，来源 <https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san/vrm/Seed-san.vrm>，许可 [VRM Public License 1.0](https://vrm.dev/en/licenses/1.0/index)。文件内 `VRMC_vrm.meta`：`allowRedistribution=true`、`avatarPermission=everyone`、`modification=allowModificationRedistribution`、`creditNotation=required`、`licenseUrl=https://vrm.dev/licenses/1.0/`。**再分发须署名 "Seed-san model by VirtualCast, Inc."**。未使用 Cubism SDK/Core 资产；无外部 URI。
 
+## 室内家具与贴图（Poly Haven，CC0 1.0）
+
+- **来源**：[Poly Haven](https://polyhaven.com)，许可 **CC0 1.0 Universal**（<https://creativecommons.org/publicdomain/zero/1.0/>），可再分发、可商用、无需署名。
+- **范围**：`packages/jingyu_street3d_web/web/assets/interior/cells/*.glb` 内嵌的室内家具模型与贴图（33 个源模型、9 张贴图、1 个 HDRI 的素材库中，导出使用其子集；房屋平面与壳体为本项目自制）。随包 VRM 形象不是 CC0，见下一节。
+- **仓库内记录**：`packages/jingyu_street3d_web/web/assets/interior/source/LICENSES.md`（逐项作者/来源表）与 `source/polyhaven.json`（43 条机器可读记录）；随包 GLB 的字节数与 SHA-256 见 `packages/jingyu_street3d_web/CREDITS.md`。后续新增或替换室内素材须同步更新这两份记录。
+
 ## Live2D RAR 解包（设备本机）
 
 - **junrar** `8.1.2`：UnRAR License（Alexander Roshal 及其许可条款，README 另注明“不得用于开发与 RAR/WinRAR 兼容的压缩器”）；来源 <https://github.com/junrar/junrar/tree/8.1.2>，Maven Central `com.github.junrar:junrar:8.1.2`（JAR 247,983 字节）。

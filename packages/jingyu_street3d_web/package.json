@@ -7,6 +7,9 @@
   "scripts": {
     "serve": "node scripts/serve.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "manifest:build": "node scripts/build-interior-manifest.mjs",
+    "manifest:check": "node scripts/build-interior-manifest.mjs --check",
+    "assets:verify": "node scripts/verify-interior-assets.mjs",
     "test": "node --test test_node/"
   }
 }

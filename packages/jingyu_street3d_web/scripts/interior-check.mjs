@@ -163,13 +163,24 @@ try {
   // always open and must not satisfy the check).
   const initial = new Set(report.steps[0].state?.interior?.doorsOpen ?? []);
   const doorOpened = report.steps.slice(1).some((st) => (st.state?.interior?.doorsOpen ?? []).some((id) => !initial.has(id)));
-  report.ok = !!report.steps[0].state?.interior?.manifest && doorOpened && changed;
+  // W1 absolute door-axis evidence: every real GLB leaf starts at 0°, and an opened leaf
+  // reaches its manifest openDeg exactly (never bakedY + openDeg). Pure logic tests cannot
+  // see the baked GLB rotation, so this browser check is part of the runtime contract.
+  const initialLeaves = report.steps[0].state?.graph?.doorLeaves ?? [];
+  const initialClosed = initialLeaves.length === 9 && initialLeaves.every((l) => Math.abs(l.angleY) < 1e-4);
+  const openedAxis = (report.steps.at(-1)?.state?.graph?.doorLeaves ?? []).filter((l) => Math.abs(l.angleY) > 1e-4);
+  const angleMatches = openedAxis.length > 0 && openedAxis.every((l) => Math.abs(l.angleY - (l.openDeg * Math.PI / 180)) < 1e-3);
+  const doorAxis = initialClosed && angleMatches;
+  report.doorAxis = { initialClosed, angleMatches, initialLeaves, openedAxis };
+  report.ok = !!report.steps[0].state?.interior?.manifest && doorOpened && changed && doorAxis;
   report.summary = {
     entered: report.steps[0].state?.scene === 'home' && !!report.steps[0].state?.interior?.manifest,
     doorOpened,
     cellChanged: changed,
     finalCell: s?.interior?.currentCell ?? null,
     doorsOpen: s?.interior?.doorsOpen ?? null,
+    doorAxis,
+    initialLeaves: initialLeaves.length,
     consoleErrors: report.consoleErrors.length,
     exceptions: report.exceptions.length,
   };

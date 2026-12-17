@@ -122,7 +122,10 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
   function applyDoorAngles() {
     for (const [id, leaf] of leafNodes) {
       const s = states.get(id);
-      leaf.node.rotation.y = leaf.baseY + (s ? doorAngleRad(s) : 0);
+      // W1 door-axis contract: manifest openDeg is the absolute angle around the hinge;
+      // GLB leaf nodes may carry an already-baked opening angle (the W0 export did).
+      // Never add leaf.baseY: closed must be 0°, and full open must equal openDeg exactly.
+      leaf.node.rotation.y = s ? doorAngleRad(s) : 0;
     }
     for (const [id, node] of doorNodes) {
       const s = states.get(id);
@@ -168,7 +171,7 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
       group.add(shellScene);
       for (const [doorId, nodeName] of Object.entries(assets.leafNodes ?? {})) {
         const node = shellScene.getObjectByName(nodeName);
-        if (node) leafNodes.set(doorId, { node, baseY: node.rotation.y });
+        if (node) leafNodes.set(doorId, { node, bakedY: node.rotation.y });
       }
       applyDoorAngles();
       try { onAssets({ mode: 'glb', doors: leafNodes.size }); } catch { /* ignore */ }
@@ -237,6 +240,12 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
         mode: interior.mode,
         shell: shellScene ? { children: shellScene.children.length, box: boxOf(shellScene) } : null,
         leafNodes: leafNodes.size,
+        doorLeaves: [...leafNodes.entries()].map(([id, leaf]) => ({
+          id,
+          angleY: leaf.node.rotation.y,
+          bakedY: leaf.bakedY,
+          openDeg: states.get(id)?.openDeg ?? null,
+        })),
         cells: [...cellGroups.entries()].map(([id, g]) => ({ id, children: g.children.length, box: boxOf(g) })),
       };
     },
