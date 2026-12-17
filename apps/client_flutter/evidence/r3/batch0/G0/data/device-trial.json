@@ -1,0 +1,142 @@
+{
+  "device": {
+    "avd": "jy-street3d",
+    "abi": "x86_64",
+    "abilist": "x86_64,arm64-v8a",
+    "sdk": 36,
+    "nativeBridge": "libndk_translation.so",
+    "webView": "com.google.android.webview 133.0.6943.137",
+    "guestRamMiB": 4096,
+    "cores": 4,
+    "accelerator": "WHPX",
+    "note": "emulator, not a physical phone"
+  },
+  "install": {
+    "command": "adb install -r (streamed)",
+    "seconds": 20.5,
+    "primaryCpuAbi": "x86_64"
+  },
+  "appColdStart": {
+    "firstLaunch": {
+      "amStartWaitMs": 12455,
+      "firstFrameMs": 17663,
+      "readyMs": 20350
+    },
+    "relaunch": {
+      "amStartWaitMs": 10145,
+      "firstFrameMs": 23301,
+      "readyMs": 24417
+    },
+    "note": "am start -W times out while the onboarding animation keeps running; first-frame/ready come from the app runtime log"
+  },
+  "runtimeInstall": {
+    "verifyMs": 6455,
+    "extractMs": 147666,
+    "syncMs": 463,
+    "activateMs": 498,
+    "readySeconds": 154
+  },
+  "engineStart": {
+    "method": "proot",
+    "appDriven": {
+      "prepareMs": 812,
+      "dshMs": 33266
+    },
+    "earlierRun": {
+      "prepareMs": 311,
+      "dshMs": 39819
+    },
+    "listening": "http://127.0.0.1:3080 (app) / 3081 (host-driven run)"
+  },
+  "memory": {
+    "appPssKiB": [
+      599509,
+      623602
+    ],
+    "engineNodeRssKiB": [
+      312052,
+      315508
+    ],
+    "prootRssKiB": 3868,
+    "guestMemTotalKiB": 4013812,
+    "guestMemAvailableKiB": 2062200
+  },
+  "packageSize": {
+    "apkBytes": 399729794,
+    "rootfsBytes": 222332804,
+    "rootfsUnpackedMiB": 911.6,
+    "installedRuntimeOnDevice": "1.1G (files/runtime)"
+  },
+  "chain": [
+    {
+      "step": "install",
+      "result": "pass",
+      "detail": "private x86_64 debug APK installed, primaryCpuAbi=x86_64"
+    },
+    {
+      "step": "official-first-screen",
+      "result": "pass",
+      "detail": "official DSH Web UI rendered by the private runtime (host Edge headless via adb forward); workspace picker, preview notice and composer present"
+    },
+    {
+      "step": "session-two-turns",
+      "result": "pass",
+      "detail": "turn 1 reply 收到一 (25 s, 12.3K tok), turn 2 reply 收到二 (4 s); session shows 2 turns"
+    },
+    {
+      "step": "read-only-tool",
+      "result": "pass",
+      "detail": "read /root/workspace/note.txt limit 1 -> 1: g0-note-line-1; assistant replied g0-note-line-1 (9 s)"
+    },
+    {
+      "step": "approved-write",
+      "result": "pass",
+      "detail": "read-only preset denied the first write; retry with sandbox_permissions=workspace-write raised approval/asked -> approval/decided allowed-once; g0-out.txt created with g0-approved-write"
+    },
+    {
+      "step": "return-reenter",
+      "result": "pass",
+      "detail": "left to about:blank and re-entered the official UI; all four turns restored"
+    },
+    {
+      "step": "close-once",
+      "result": "pass",
+      "detail": "engine processes killed; device port 3081 refuses connections; no node/proot process left"
+    },
+    {
+      "step": "app-internal-webview",
+      "result": "not-run",
+      "detail": "the app own WebView path was not exercised: the emulator host process crashed whenever the app asked the running engine for the provider/model catalog"
+    },
+    {
+      "step": "arm64-device",
+      "result": "not-run",
+      "detail": "no arm64 hardware available"
+    }
+  ],
+  "model": {
+    "route": "magpie",
+    "api": "openai-completions",
+    "baseURL": "http://127.0.0.1:3425/v1 (adb reverse to a local OpenAI-compatible gateway)",
+    "model": "deepseek/deepseek-flash",
+    "apiKeyEnv": "MAGPIE_API_KEY resolved from guest $DSH_HOME/.env"
+  },
+  "failureStages": [
+    {
+      "stage": "first engine start",
+      "detail": "emulator host crashed (qemu AV) while the app started the engine; host free memory was about 1.3 GB with two Gradle daemons running"
+    },
+    {
+      "stage": "provider form / model picker",
+      "detail": "emulator host crashed three more times while the app requested the provider or model catalog from the running engine (01:36:45, 01:43:46, 01:52:07, 02:12:xx)"
+    },
+    {
+      "stage": "corrupted profile after a crash",
+      "detail": "an interrupted first start left empty profile overlay files; DSH refused to start with \"overlay /root/.dsh/profiles/web/cordis.patch.yml must be a top-level YAML array\"; removing the profile directory fixed it"
+    },
+    {
+      "stage": "provider base URL",
+      "detail": "http://10.0.2.2:3425/v1 timed out from the guest (connect timeout); switching to 127.0.0.1 via adb reverse worked"
+    }
+  ]
+}

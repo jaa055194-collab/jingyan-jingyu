@@ -1,0 +1,57 @@
+{
+  "baseline": "99761415b8f83a34fdbccde5973d69796b61d285",
+  "privateBuild": {
+    "apkBytes": 399729794,
+    "apkSha256": "f92577fddf12767e846eb0ffbd8bba90be1bf670d3ba856b46e860c83eb65b44",
+    "rootfsBytes": 222332804,
+    "rootfsSha256": "fb84b4b14e2ecb775f6ec57f656549f93adb87c99426ecfcd7185ac24831e0a7",
+    "runtimeVersion": "r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a",
+    "abi": "x86_64"
+  },
+  "probe": {
+    "ro.product.cpu.abi": "x86_64",
+    "ro.product.cpu.abilist": "x86_64,arm64-v8a",
+    "ro.dalvik.vm.native.bridge": "libndk_translation.so",
+    "ro.build.version.sdk": "36",
+    "sys.boot_completed": "1",
+    "webView": "Current WebView package (name, version): (com.google.android.webview, 133.0.6943.137)"
+  },
+  "results": [
+    {
+      "abi": "arm64-v8a",
+      "device": "physical",
+      "failureStage": "skipped-per-owner-instruction (no arm64 hardware; capability not declared)",
+      "install": null,
+      "officialScreenMs": null,
+      "coldStartMs": null,
+      "peakPssKiB": null,
+      "apkBytes": null,
+      "deltaBytes": null,
+      "cleanupMs": null
+    },
+    {
+      "abi": "x86_64",
+      "device": "AVD",
+      "failureStage": "verified (host GPU + Vulkan off); in-app chain passed with native composer turns and in-app WebView session view",
+      "install": "adb install -r, 20.5 s, primaryCpuAbi=x86_64",
+      "officialScreenMs": null,
+      "coldStartMs": 17663,
+      "peakPssKiB": 623602,
+      "apkBytes": 399729794,
+      "deltaBytes": null,
+      "cleanupMs": null
+    },
+    {
+      "abi": "armeabi-v7a",
+      "device": null,
+      "failureStage": "unsupported-runtime",
+      "install": null,
+      "officialScreenMs": null,
+      "coldStartMs": null,
+      "peakPssKiB": null,
+      "apkBytes": null,
+      "deltaBytes": null,
+      "cleanupMs": null
+    }
+  ]
+}

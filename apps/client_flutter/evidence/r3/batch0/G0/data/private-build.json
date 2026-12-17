@@ -1,0 +1,82 @@
+{
+  "upstream": {
+    "repository": "ccch1mneyyy/dsh-Go",
+    "revision": "ee03be9f5a72750c77372148007f22fa22af1e63"
+  },
+  "host": {
+    "os": "Windows 11, no WSL, no Docker, no admin",
+    "shell": "Git Bash (MINGW64) + winshim python3",
+    "flutter": "3.50.0",
+    "dart": "3.14.0",
+    "jdk": "21.0.13",
+    "node": "22.19.0 (host npm)",
+    "python": "3.12.10",
+    "gradleWrapper": "9.5.0 (pinned wrapper 9.3.1 fails settings.gradle.kts compilation on this host)",
+    "flutterFlag": "--android-skip-build-dependency-validation (pinned AGP 9.1.0 < Flutter minimum 9.1.1)"
+  },
+  "windowsPortNotes": [
+    "mirrors switched to reachable ones (Ubuntu aliyun, termux USTC, node/python npmmirror)",
+    "host_npm uses the Windows npm for the linux lock install",
+    "CR trimming for manifests and hashes, jni path normalisation, zstd stream decompression, symlink copy fallback",
+    "install_dsh reuses an installed pinned prefix; assemble wrapped for tracing"
+  ],
+  "runtime": {
+    "abi": "x86_64",
+    "runtimeVersion": "r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a",
+    "rootfs": {
+      "file": "rootfs-x86_64.tar.xz",
+      "bytes": 222332804,
+      "sha256": "fb84b4b14e2ecb775f6ec57f656549f93adb87c99426ecfcd7185ac24831e0a7",
+      "unpackedMiB": 911.6,
+      "entries": {
+        "dir": 6729,
+        "file": 31464,
+        "symlink": 1655
+      },
+      "elfObjects": 836,
+      "wrongArch": 0,
+      "warnings": 0
+    },
+    "dshVersion": "0.3.0-rc.2",
+    "nodeVersion": "24.22.3",
+    "pnpmVersion": "11.28.5",
+    "ubuntuVersion": "24.04.5",
+    "launchMethod": "proot (no tawcroot in the private build)"
+  },
+  "apk": {
+    "file": "app-x64-debug.apk",
+    "bytes": 399729794,
+    "sha256": "f92577fddf12767e846eb0ffbd8bba90be1bf670d3ba856b46e860c83eb65b44",
+    "package": "io.github.ccch1mneyyy.dsh_app",
+    "versionCode": 12170017,
+    "versionName": "2.0.0",
+    "minSdk": 26,
+    "targetSdk": 28,
+    "compileSdk": 36,
+    "nativeCode": "x86_64",
+    "build": "debug, flavor x64",
+    "gradleTask": "assembleX64Debug (718 s)"
+  },
+  "patches": {
+    "target": "android",
+    "dshVersion": "0.3.0-rc.2",
+    "selectedCount": 119,
+    "excludedCount": 32,
+    "inputSha256": "2bad50d07e577228b245d7ccfff587743bc6bb576bb68bb88926ee71adc60e81",
+    "reportSha256": "d55eff364fc70097077259499ace6c7e7692ab2308f5d212c77e2e1eea3e2413"
+  },
+  "locks": {
+    "dshLockEntries": 732,
+    "pnpm": "11.28.5",
+    "ubuntuExtraDebs": {
+      "count": 27,
+      "note": "re-resolved once on this host with UPDATE_DEB_LOCK=1; same 27 package names, newer versions from noble-updates; pinned lock kept in the private cache"
+    }
+  },
+  "license": {
+    "root": "AGPL-3.0",
+    "dshPackages": "MIT 0.3.0-rc.2 (7 upstream packages)",
+    "bridge": "MIT 0.4.0"
+  },
+  "privateArtifacts": "rootfs, APK, source tree and build reports stay in the private workspace; the public repository only carries metadata"
+}

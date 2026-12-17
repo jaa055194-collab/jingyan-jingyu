@@ -1,0 +1,548 @@
+{
+  "repository": "ccch1mneyyy/dsh-Go",
+  "revision": "ee03be9f5a72750c77372148007f22fa22af1e63",
+  "androidPatchesInOrder": [
+    {
+      "file": "cordis.diff",
+      "gitBlob": "19f6c97b8124bbec2a13cfba0df1d9d3ed4c64f6"
+    },
+    {
+      "file": "dsh-cordis-host-runner.diff",
+      "gitBlob": "a348a16b764bf93be111a4973c002b136ca02a66"
+    },
+    {
+      "file": "dsh-credentials-local.diff",
+      "gitBlob": "9f74c40ae8f6e066e09c4ca4a0abd1c0d1412a9e"
+    },
+    {
+      "file": "dsh-fs-local.diff",
+      "gitBlob": "89c2531b38b1c946d3ce82fea725840da22601af"
+    },
+    {
+      "file": "dsh-plugin-manager.diff",
+      "gitBlob": "a3b0a92fea0b66e37cd2a7687fe9ac253b0d92c3"
+    },
+    {
+      "file": "pi-ai.diff",
+      "gitBlob": "ddd02ff05ec12c9641f2d3053b3607bb06fb6fa0"
+    },
+    {
+      "file": "dsh-agent-preset.diff",
+      "gitBlob": "ef5c092e3e86930a9e8c188140251bae522eb08a"
+    },
+    {
+      "file": "dsh-host-webserver.diff",
+      "gitBlob": "91a2ae342086a11aac611606fdd741cec0fb040f"
+    },
+    {
+      "file": "dsh-client-hmr.diff",
+      "gitBlob": "7091f6ade67c74eb42945863a54a941c55617917"
+    },
+    {
+      "file": "dsh-client-modules.diff",
+      "gitBlob": "de11e5d044d9e3e02312538d307e8ccdfd15ef1e"
+    },
+    {
+      "file": "schemastery.diff",
+      "gitBlob": "989908487697521ec711ed6e2fb6d257eeb0ea4f"
+    },
+    {
+      "file": "dsh-session-title.diff",
+      "gitBlob": "fc87d0c7ddecb2d564ac86b86226dc698b8ff6d7"
+    },
+    {
+      "file": "dsh-tool-str-replace-editor.diff",
+      "gitBlob": "7b33cf5dcd8f606a14708565a9d7d8eed2adb0f3"
+    },
+    {
+      "file": "dsh-client-ui-conversation.diff",
+      "gitBlob": "749915c0ae10a6d522c6b0c0f077e1a9f6d3b80e"
+    },
+    {
+      "file": "dsh-api-session-controller.diff",
+      "gitBlob": "db12997e6d2a3017287c18d9ab96a81469d8a04f"
+    },
+    {
+      "file": "dsh-app-boot.diff",
+      "gitBlob": "886f5374d0b8ecec407b947fe6a7801f51b21703"
+    },
+    {
+      "file": "dsh-home-paths.diff",
+      "gitBlob": "c92bc3f54673c41ae146625bdc99250bd135521a"
+    },
+    {
+      "file": "dsh-skill-filesystem.diff",
+      "gitBlob": "1252b097d0715ea4361a9e8e55bc414bb78b4469"
+    },
+    {
+      "file": "dsh-subprocess-local.diff",
+      "gitBlob": "0011a8a7b65e51c0418b4e41cbf49a13e39dd9cb"
+    },
+    {
+      "file": "dsh-config-editor.diff",
+      "gitBlob": "dfd7ec644aa0536649dc99c4edea08b7e752ad8e"
+    },
+    {
+      "file": "dsh-session-projection-cache.diff",
+      "gitBlob": "bc5bdf76b7c5202739e743905e3468d5c00b27a2"
+    },
+    {
+      "file": "dsh-storage-domain.diff",
+      "gitBlob": "a81b6c9fb14a6ab32066e0a3d7314fa29b9d96db"
+    },
+    {
+      "file": "dsh-storage-json.diff",
+      "gitBlob": "24ad3895ca743494cb653093dda450b36d642080"
+    },
+    {
+      "file": "dsh-agent-loop.diff",
+      "gitBlob": "08f39258db939c7360fae6ade8e6c0bc12567605"
+    },
+    {
+      "file": "dsh-schedule.diff",
+      "gitBlob": "5515728e6bcc613a0fd6bac90fb4c97793454a06"
+    },
+    {
+      "file": "dsh-session-auto-resume.diff",
+      "gitBlob": "2d523c9e68550d3cd6c6f6a51578fb92fd90898e"
+    },
+    {
+      "file": "dsh-session-persistence-jsonl.diff",
+      "gitBlob": "55f8a9d6efc6209f40912a7348e152185185b609"
+    },
+    {
+      "file": "dsh-session-query-sqlite.diff",
+      "gitBlob": "2d15ec7a81902d7b3b255bac53e14c859a9897df"
+    },
+    {
+      "file": "dsh-session-query.diff",
+      "gitBlob": "2de3b1bf2eaf38bca959cc387a09f748a66792e0"
+    },
+    {
+      "file": "dsh-session.diff",
+      "gitBlob": "357e3863f5dcb34cfa6a9d6bc11895fa151a27bf"
+    },
+    {
+      "file": "dsh-workspace.diff",
+      "gitBlob": "5e6ed3654ecb50465372b62c0da999908baab314"
+    },
+    {
+      "file": "dsh-atomic-write.diff",
+      "gitBlob": "c4f1676647f92755769cdc40706d7ce7a31bc27c"
+    },
+    {
+      "file": "dsh-file-reference-local.diff",
+      "gitBlob": "e875e8f84417bfc7a1c68bc0db3a3b2f33075d33"
+    },
+    {
+      "file": "dsh-tool-fs-search.diff",
+      "gitBlob": "0a836a8e11b7bb4e413aa9cd45b9c06b9ed799a5"
+    },
+    {
+      "file": "dsh-api-job-controller.diff",
+      "gitBlob": "102617b035b904656f93c4d4420d4134f3654378"
+    },
+    {
+      "file": "dsh-jobs-local.diff",
+      "gitBlob": "78f6ae742fdbb171af126f175bbcbea41e0c01d3"
+    },
+    {
+      "file": "dsh-mcp-resources.diff",
+      "gitBlob": "2b600063e690043f3813dd760e5f9761f6af8ad1"
+    },
+    {
+      "file": "dsh-llm-pi-ai.diff",
+      "gitBlob": "ac0105b4d0f3c7bee7b7adb985579229ad2c8e27"
+    },
+    {
+      "file": "dsh-agent-preset-registry.diff",
+      "gitBlob": "e983a695cfb6f78baeead4e5b8c9b9db20686b3a"
+    },
+    {
+      "file": "dsh-system-prompt.diff",
+      "gitBlob": "05235696bee2872d697c454480a6574034b628be"
+    },
+    {
+      "file": "dsh-session-reference.diff",
+      "gitBlob": "46c1920a9b2a4b1a1bbdb8a2b92379d727a4e7cc"
+    },
+    {
+      "file": "dsh-otel.diff",
+      "gitBlob": "31c1243014d487f0ad424e577648bc0c6695fb18"
+    },
+    {
+      "file": "core.diff",
+      "gitBlob": "7798b382701c80689346f6c654889f6e7a0e20bc"
+    },
+    {
+      "file": "resources.diff",
+      "gitBlob": "945ff6fa40428ef5109869944d40bb9836c78900"
+    },
+    {
+      "file": "sdk-logs.diff",
+      "gitBlob": "237ef00f764c934cd2d333fa4f0816bc3e2222ff"
+    },
+    {
+      "file": "semantic-conventions.diff",
+      "gitBlob": "c8438b58772aaf030002fc89f4aa9f5165ed7a92"
+    },
+    {
+      "file": "dsh-output-retention.diff",
+      "gitBlob": "79087b7f3ccf1435ade4cee6e45e5439d0032e38"
+    },
+    {
+      "file": "dsh-settings.diff",
+      "gitBlob": "83b7e84e1adbac93b6f66181104ee30638329d8d"
+    },
+    {
+      "file": "dsh-spill-local.diff",
+      "gitBlob": "76a66106de101f63bdc869f8ea8ef958558173a3"
+    },
+    {
+      "file": "dsh-tool-terminal.diff",
+      "gitBlob": "0ec3be75daff744f772a085e1c666182f727fe3b"
+    },
+    {
+      "file": "dsh-time-context.diff",
+      "gitBlob": "1facc5cc2c73b98ebfc620f5a493369b9951862c"
+    },
+    {
+      "file": "dsh-web-fetch-http.diff",
+      "gitBlob": "6476347f16830cbb72271863bc9a9c58d306e967"
+    },
+    {
+      "file": "dsh-api-workspace-files.diff",
+      "gitBlob": "03dc5349594ec0140762528a761f4ba64d510e3d"
+    },
+    {
+      "file": "dsh-agent-default-model.diff",
+      "gitBlob": "709838ef16f1c9805b654e44dc3967d830877972"
+    },
+    {
+      "file": "dsh-tool-schedule.diff",
+      "gitBlob": "735c59bb39c2fb80c9e0c85611388f6f55dca3e8"
+    },
+    {
+      "file": "dsh-tool-jobs.diff",
+      "gitBlob": "ce1d1e6300433dc5eb7f54e300200d14e2b024ba"
+    },
+    {
+      "file": "dsh-plugin-detail.diff",
+      "gitBlob": "195bf12e8cb796b411029f2a1b1a5859b921cea5"
+    },
+    {
+      "file": "dsh-session-stats.diff",
+      "gitBlob": "9b8098c075be28b2c087f5e734cb60ea91510813"
+    },
+    {
+      "file": "dsh-terminal-bash.diff",
+      "gitBlob": "67c11852ea9d13e1e20ce17f70b16785f2081498"
+    },
+    {
+      "file": "dsh-session-log-export.diff",
+      "gitBlob": "d22b3ac06693d9840981c2192f0a1b966e7a9a11"
+    },
+    {
+      "file": "dsh-plan-mode.diff",
+      "gitBlob": "4e7ddecbea8a8ac1f022065a2ac91986d815ccda"
+    },
+    {
+      "file": "dsh-tool-fs.diff",
+      "gitBlob": "9aedff460246701029b81554704aea3f3096f281"
+    },
+    {
+      "file": "dsh-tool-workflow.diff",
+      "gitBlob": "9a24020dd6dbdd8b9c708ba18545ba344f94121f"
+    },
+    {
+      "file": "dsh-tool-web.diff",
+      "gitBlob": "88f8c636a59b43cb7fef41300e7e49fa054fdb79"
+    },
+    {
+      "file": "dsh-tool-skill.diff",
+      "gitBlob": "57248545898019d00104634aad26613b63a66716"
+    },
+    {
+      "file": "dsh-session-turn-outline.diff",
+      "gitBlob": "73cf728a76708f5a4a81264b076883a90c3c1c3c"
+    },
+    {
+      "file": "dsh-llm.diff",
+      "gitBlob": "1e80e5b91289ea9bd5e638e630e434eb6b4f8721"
+    },
+    {
+      "file": "dsh-attachment-local.diff",
+      "gitBlob": "18a8e2397b2f6ee656aa450197bc01530e690e6f"
+    },
+    {
+      "file": "dsh-tool-ralph.diff",
+      "gitBlob": "4a651d7ad387b2c0dc6c7d656357422056297a5a"
+    },
+    {
+      "file": "dsh-repeat-tool-reminder.diff",
+      "gitBlob": "6bb810660a9727640d6f818c159cd8a06a3855c2"
+    },
+    {
+      "file": "dsh-util-values.diff",
+      "gitBlob": "2ab982d097f6dc1ef26fc551ea640f83616e3139"
+    },
+    {
+      "file": "dsh-compaction-tool-result-pruner.diff",
+      "gitBlob": "ab0008009db2e43288c07d1fec84efe8a2a632f4"
+    },
+    {
+      "file": "dsh-workspace-changes.diff",
+      "gitBlob": "ea2b3f5f6b10c8f4e996e08ba3589a3f538c0dd1"
+    },
+    {
+      "file": "dsh-fs-patch.diff",
+      "gitBlob": "7b812587cd17eda870c5288dfa5bbe6fe3502d6b"
+    },
+    {
+      "file": "dsh-agent-instructions.diff",
+      "gitBlob": "981a13e58f799548c0182d541729991586bb0c5c"
+    },
+    {
+      "file": "cordis-plugin-loader.diff",
+      "gitBlob": "a20658384f4b74d51be7025f689978d1bb7b45b6"
+    },
+    {
+      "file": "dsh-tools.diff",
+      "gitBlob": "6cd887aad74929b3a6d4e8c462ad7155d908864a"
+    },
+    {
+      "file": "dsh-mcp-client.diff",
+      "gitBlob": "4a6069eb674cb2baf92059cda44d583721f399ce"
+    },
+    {
+      "file": "dsh-api-remotes.diff",
+      "gitBlob": "532687ba783521d51b8f813cda9d43b266598ccb"
+    },
+    {
+      "file": "dsh-api-settings-controller.diff",
+      "gitBlob": "aa79a1e098d48a51d647cbcc081cff32090b22bb"
+    },
+    {
+      "file": "rrule.diff",
+      "gitBlob": "90f9d43d7972e1c204b7ddc3f3791d3c6f28c866"
+    },
+    {
+      "file": "dsh-client-ui-input-trigger.diff",
+      "gitBlob": "d81c6ff485431494803c6b4d2b89bf7f8f5a721a"
+    },
+    {
+      "file": "dsh-client-ui-agent-preset.diff",
+      "gitBlob": "076160ff83f27adb5b8915789528295a16b643ec"
+    },
+    {
+      "file": "dsh-client-ui-settings-web-search.diff",
+      "gitBlob": "8da7bf328d43adc3a47ce1093a81cefc512d2f6d"
+    },
+    {
+      "file": "dsh-llm-deepseek.diff",
+      "gitBlob": "1723acbf2ab3efc15c67eea7e1ce4fb2dab3405b"
+    },
+    {
+      "file": "dsh-client-ui-chat.diff",
+      "gitBlob": "f89133c3501f39d4c9e81fa4dbcb77301819fa42"
+    },
+    {
+      "file": "genai.diff",
+      "gitBlob": "0c738cede183062a3ade17c00c636c1c0a7c1a2e"
+    },
+    {
+      "file": "dsh-api-gateway.diff",
+      "gitBlob": "166af088d6bb2f27864d1b8c9ff40818fe884664"
+    },
+    {
+      "file": "libreoffice-kit.diff",
+      "gitBlob": "e4ece6afaac666778f44032b3e509a2581b168fe"
+    },
+    {
+      "file": "brotli.diff",
+      "gitBlob": "5f89fc503b08dd30bbbc9c19d57f4d39c637e87f"
+    },
+    {
+      "file": "dsh-session-log-deepseek.diff",
+      "gitBlob": "3f7c7c7117ef2d565404d34c997851567033c486"
+    },
+    {
+      "file": "dsh-agent.diff",
+      "gitBlob": "6b6ec1b853cf50e6bcf3d05628f175c0d47759e0"
+    },
+    {
+      "file": "dsh-exec-host.diff",
+      "gitBlob": "93e9b0a9adebec4e44872362238af8a426f13e4a"
+    },
+    {
+      "file": "dsh-fs-exec-host.diff",
+      "gitBlob": "deb2294a7c3a835f164f3d591ac1570575e089e4"
+    },
+    {
+      "file": "dsh-session-store.diff",
+      "gitBlob": "d01b955a0823519f540d9a8967754264dd6a1847"
+    },
+    {
+      "file": "dsh-tool-registry-ptc.diff",
+      "gitBlob": "5b168d9aac18d9f8e1f4f9e5b2a91c8a375f7c2e"
+    },
+    {
+      "file": "dsh-util-file-operations.diff",
+      "gitBlob": "d485ef0b1af7868d253a4c59253425f6c734d695"
+    },
+    {
+      "file": "dsh-client-ui-settings-general.diff",
+      "gitBlob": "130fe4e67f4f7d05cb0bd07ba20d50b6075fec18"
+    },
+    {
+      "file": "dsh-client-ui-sidebar-documentpreview.diff",
+      "gitBlob": "3a74172c85b928f635aba72bfecffad1c6f5d745"
+    },
+    {
+      "file": "companion/dsh-fs-local.diff",
+      "gitBlob": "a4101df3be65e720faf9354645f128a3f9b1f649"
+    },
+    {
+      "file": "companion/dsh-fs-sandbox.diff",
+      "gitBlob": "22e72005bd2543ad6ecd97af9a899c6cd8a1052a"
+    },
+    {
+      "file": "companion/dsh-llm.diff",
+      "gitBlob": "b5fa75f59dfb3b27b04edaf435a11bffe4028f77"
+    },
+    {
+      "file": "companion/dsh-session.diff",
+      "gitBlob": "76fda295f2009b5fed9fb42804c9d499cce78420"
+    },
+    {
+      "file": "companion/dsh-session-store.diff",
+      "gitBlob": "1b0ef5e390af80bd8905a11642b545305ce09f1d"
+    },
+    {
+      "file": "companion/dsh-session-data-persisted.diff",
+      "gitBlob": "c05b3ffa37da38f7ec948b335d892ece21cb2c2e"
+    },
+    {
+      "file": "companion/dsh-subagent.diff",
+      "gitBlob": "06f0b99ebb78128fd6fd4f9e69f1ba43a9ca480b"
+    },
+    {
+      "file": "companion/dsh-tools.diff",
+      "gitBlob": "8d6ebe9f3ffe7a2d1f80a250e3f5f5f05b14e53d"
+    },
+    {
+      "file": "companion/dsh-tool-bash.diff",
+      "gitBlob": "b772886516f240da1bd48eed1db024564e2439ea"
+    },
+    {
+      "file": "companion/dsh-compaction-basic.diff",
+      "gitBlob": "147e64bc736f0abd7a475f42b041603794d3ae13"
+    },
+    {
+      "file": "companion/dsh-session-title-llm.diff",
+      "gitBlob": "2ba950aa6df34113a42484e0f8347f0cb664218a"
+    },
+    {
+      "file": "companion/dsh-llm-deepseek.diff",
+      "gitBlob": "05d73080171ecd3dd914c0f1caf11f3afcc63a49"
+    },
+    {
+      "file": "companion/dsh-agent-loop.diff",
+      "gitBlob": "6b492f616d5956545b4d19fe4276a00fc27cf2f8"
+    },
+    {
+      "file": "companion/dsh-user-approval.diff",
+      "gitBlob": "3873d0d88318ef0a5a9fd713a0dded30a0c77013"
+    },
+    {
+      "file": "companion/dsh-api-gateway.diff",
+      "gitBlob": "012b93456b45ef5cb3a55b60f358f40f40812d3b"
+    },
+    {
+      "file": "companion/dsh-api-session-controller.diff",
+      "gitBlob": "a557509d6198c4c762064baf25cf1b5738445f6d"
+    },
+    {
+      "file": "companion/dsh-storage-domain.diff",
+      "gitBlob": "a9376803060eb64674477a4f141f7bf25ca68fb6"
+    },
+    {
+      "file": "companion/dsh-storage-json.diff",
+      "gitBlob": "9a964c75b459f9a6fb8ee0713d8e2343901589a4"
+    },
+    {
+      "file": "companion/dsh-web-deepseek-api.diff",
+      "gitBlob": "4e39a84e812b19aa89d72194fa6d0ccd31f5eac0"
+    },
+    {
+      "file": "companion/dsh-llm-pi-ai.diff",
+      "gitBlob": "475f121b20d9e0848279f39b93ceb843462351df"
+    }
+  ],
+  "treeIds": {
+    "app/android": "65410d289c0e243e3373e225f3de7af64e197d5e",
+    "packages/dsh_client": "64dbaae2886fb158331125c9a4ea53bd373174b7",
+    "runtime/bridge/dsh-go-bridge": "512aa1765c4eee36859dde08c6e4d4e8075114e7",
+    "runtime/locks": "910ac47fbebef697796789b8f178f3f871de76bf",
+    "runtime/patches": "35e53bc9585b4c419be16863f197bd30067dcdd2"
+  },
+  "verifiedInputsSha256": {
+    "LICENSE": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "THIRD_PARTY_NOTICES.md": "245cb9db8c7d64acc3914d464461a3bbc48d1ee56f0d5278bec7063e3827a1d8",
+    "app/pubspec.lock": "771721711c633f031329dd179660b856327e171b1367d028e475db51a55ed47a",
+    "packages/dsh_client/pubspec.yaml": "6e6282476d89abb656470002f772cce25796b2397601dde00b756d0886d13b47",
+    "runtime/bridge/dsh-go-bridge/package.json": "710fe69c29a4eeac7f5c1236d32d613a2ef8054bb2bde861e0dc14fe2c90cd24",
+    "runtime/build-runtime.sh": "8183cbf5444be1862ba5c2aee3439be627f15fea3e4d9ee8c367c4b1bd35e959",
+    "runtime/locks/dsh-0.2.1-rc.4/package-lock.json": "9b61c5b60c82a3b64fb252af5c142d40d0c86aff30a17cdd5e1ca9d73df9a25c",
+    "runtime/locks/dsh-0.2.1-rc.4/package.json": "0c9a02c2e4b7722e03eb8ead50bc4e5386ab0e3fc2c4b47e303bbc9ecb758c93",
+    "runtime/locks/dsh-0.2.2-rc.1/package-lock.json": "9809a7a64fd5d40df441a30fb4407c037802162d75e8a8e39dc0ef2569bec2ab",
+    "runtime/locks/dsh-0.2.2-rc.1/package.json": "ff39278b4a4eb3b92cb77f4b281be810bfebe24b4c9ce50b67e25959ea9c067f",
+    "runtime/locks/dsh-0.3.0-rc.1/package-lock.json": "c2e3919ab79cf71e9c032e6768d737646ff03bd742776ae81f72446649ca8756",
+    "runtime/locks/dsh-0.3.0-rc.1/package.json": "d7ad59c4c89ddf6dcaffbda392c54dca885fa48eb1b8eda3bbb2548985ecb0bb",
+    "runtime/locks/dsh-0.3.0-rc.2/package-lock.json": "7512ededed05b0266274d0272fe4f8f1129d29f5197aa4ee58c9a2dbd9f1d545",
+    "runtime/locks/dsh-0.3.0-rc.2/package.json": "b5328c8383efae66b2b10c81a9e25bd9ac0ed3fa7125c855645ef6e8f35bd397",
+    "runtime/locks/pnpm-11.28.5/package-lock.json": "633a66498008c9477994d1a5ce645d41ab41f1bc7e434dfb519cf2e34998e3da",
+    "runtime/locks/pnpm-11.28.5/package.json": "649b6fb6fb2b4888b40a7317279963f35ffe17f3f5086dc5e10e36aa99375910",
+    "runtime/locks/ubuntu-noble-amd64.json": "1bc6594d3bd013cf5e19232514371fcf799d30f994f8ea86f540e446fdf9b822",
+    "runtime/locks/ubuntu-noble-arm64.json": "c8d14481a67fdb8d505b10c72db61c66a18fcad433c428de6f0ea5588cb0902d",
+    "runtime/patches/pins.json": "6af0a7276ff2ee394608b374e93a89b0052ff8b357df0c753027f72d3cf121c8",
+    "runtime/patches/series": "c4c114d3a129a9888101b7624ec784caae621c0cb4365840c9c2f52c6a784f9e"
+  },
+  "upstreamLockEntries": {
+    "dsh": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-BJ0uIr5IzKTt3ngON6wwzl1SNTTmU4PMFmPO3lpaxOGgfk7Mrk765Xie+Wptmm7lK9wWVs004+iVaTmuPkAM/A=="
+    },
+    "dsh-agent-loop": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-nTn+oms6BebW0OODktJayDDmoQnmeQouWijKLiyuv2sZ9Zd4HCsW5LRfkonx+XwSy0lIAVZXFtEDwM3Cg36luQ=="
+    },
+    "dsh-llm": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-rWoLS3/xaEi11F5Qle+VV1rrtJJermTiMxgOP0gBTFBMg1mFkqx+IZa3TI2VsxalaeiV5kk90T6/EXB0rpeCXw=="
+    },
+    "dsh-llm-pi-ai": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-P1qIcQRtfmipAKmXER+i/C99W51u2KpLBfsCCfjzNYVbBf9oygm5XF/jHfmQSxidca5QbbeOEMBCyV6sJ6mwFg=="
+    },
+    "dsh-web-app": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-zaxDiYLsO4UkNp8DwhlY7FEsXpNxmvfRsc8PjXZp7DQrFFO88cBK1R/CrOi3fPV06c/LDmv87a4RYW3eFk9HYA=="
+    },
+    "dsh-api-session-controller": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-tWAjPkmq4PPu0Ix7YZ5SAdX4zgh1OU4etdVaFQ2uQCEenoRckGvJ6s3mbq2nlLZXoxbJMSwManO6Ewyd327yOw=="
+    },
+    "dsh-tool-skill": {
+      "version": "0.3.0-rc.2",
+      "license": "MIT",
+      "integrity": "sha512-BhIVhwWPDckzzYzi7KRiHAm3coFn4O8oI7PokPGytAZ001nBNBIY4GX+MYlL9K1fctJi1HmjN8zKdOBkHBd0Kg=="
+    }
+  }
+}
