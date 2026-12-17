@@ -1,0 +1,136 @@
+{
+  "unit": "G1",
+  "part": "2/2 stop and exit verification",
+  "ticket": "b065ea8cc710ae51c41b4e3fec7dc070",
+  "branch_base": "agent/r3-g1-runtime/switch-g1-b065ea8cc710",
+  "environment": {
+    "os": "Windows x64",
+    "dart": "3.14.0",
+    "flutter": "3.50.0",
+    "java": "21",
+    "gradle": "9.5.0",
+    "offline": true
+  },
+  "production_files_added": [
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeExitVerification.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeActions.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeHost.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeChannel.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeService.kt",
+    "apps/client_flutter/lib/features/official_agent/official_runtime_models.dart",
+    "apps/client_flutter/lib/features/official_agent/official_runtime_client.dart"
+  ],
+  "production_files_changed": [
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeCoordinator.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeModels.kt",
+    "apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/MainActivity.kt",
+    "apps/client_flutter/android/app/src/main/AndroidManifest.xml",
+    "apps/client_flutter/lib/app/runtime.dart"
+  ],
+  "coordinator_changes_in_2_2": [
+    "OfficialExitVerifier now evaluates exit evidence; models delegate to it.",
+    "Pending enable waiters are resolved when a newer close/revoke or a different-account intent supersedes them, including after stop timeout or while a stop is in flight; no caller is left hanging.",
+    "Newer intents escalate an in-flight stop (cancelTasks and/or higher-priority reason) with an explicit never-downgrade rule; close/revoke/switch while stopping reissues requestStop only when escalated.",
+    "Install safe boundary is observed by polling inspect(), so close-during-install and reclaim settle even if the driver never invokes install onDone; retry also observes the boundary, and a fresh deadline starts only when the cleanup stop is actually issued.",
+    "Deadline epoch token prevents a stale timeout block from marking a freshly retried stop as timed out.",
+    "Start failure blocks admission and revokes pending start immediately, then stops and verifies half-started resources before reporting FAILED with its readable error (OfficialStopReason.FAILURE).",
+    "revokeAccount persists off even after FAILED/INTERRUPTED with no live instance; desired intent changes during an in-flight stop are emitted immediately.",
+    "OfficialRuntimeHost.installDriver now re-reconciles (reconcileFromNative): adopt a matching live instance, seal a stale one, clean residue when closed; never auto-start.",
+    "Poll dedupe ignores updatedAtMs, and after a timeout polling backs off to stopTimeoutPollIntervalMs instead of emitting every fast poll.",
+    "A late install success callback arriving after the safe boundary was observed adopts its verified runtime version when the snapshot lacked it (never starts). Install failures use the same admission-block + stop/verify cleanup as start failures (shared failAndCleanupSessionLocked)."
+  ],
+  "test_files": [
+    "apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeTestHarness.kt",
+    "apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeStopExitTest.kt",
+    "apps/client_flutter/test/official_runtime_client_test.dart"
+  ],
+  "commands": [
+    {
+      "command": "./gradlew :app:testDebugUnitTest --no-daemon --offline",
+      "working_directory": "apps/client_flutter/android",
+      "tests": 88,
+      "failures": 0,
+      "existing_tests": 42,
+      "official_coordinator_tests": 17,
+      "official_stop_exit_tests": 29,
+      "result": "BUILD SUCCESSFUL"
+    },
+    {
+      "command": "flutter test --no-pub test/official_runtime_client_test.dart",
+      "working_directory": "apps/client_flutter",
+      "tests": 8,
+      "failures": 0,
+      "result": "All tests passed!"
+    },
+    {
+      "command": "flutter analyze --no-pub",
+      "working_directory": "apps/client_flutter",
+      "result": "No issues found! (ran in 293.3s)"
+    }
+  ],
+  "acceptance": {
+    "exit_checklist": {
+      "tests": ["exitVerifierReportsEachMissingResource", "closeWaitsForEveryExitResourceBeforeReportingOff"],
+      "resources": ["service", "notification", "process", "subtasks", "port", "launch_grant", "page"],
+      "observed": "each resource alone blocks complete; pending shrinks one at a time; close waiter resolves (gen,false) only after all seven are released"
+    },
+    "slow_exit_and_install_boundary": {
+      "tests": ["closeDuringStartQueuesStopAndIgnoresLateReady", "closeDuringInstallWithoutCallbackStillSettlesAtSafeBoundary", "lateInstallCallbackAfterSafeBoundaryAdoptsRuntimeVersion", "reclaimDuringInstallWaitsForInstallBoundaryBeforeOff", "installCancelTimeoutThenInstallCompletesSettlesOff"],
+      "observed": "stop submitted with delay; status stays stopping; late ready ignored; silent install completion or reclaim during install only settles at installing=false + verified exit; a late install callback after the boundary only adopts its verified runtime version (never starts); a timed-out install wait does not block cleanup at the safe boundary"
+    },
+    "timeout_and_retry": {
+      "tests": ["stopTimeoutReportsStillStoppingAndLateExitSettlesOff", "retryStopReissuesStopAndSettlesAfterVerifiedExit", "timeoutThenEnableThenDisableResolvesAllWaiters", "retryAfterTimeoutWithRevokedAccountUsesRevokeReasonAndCancel"],
+      "observed": "at deadline status.stopTimedOut=true, error=stop_timeout, close waiter resolves (gen,true); retry re-issues stop with current escalated flags and re-arms deadline (epoch token guards stale timeout blocks); verified exit resolves (gen,false) and clears timeout; slow poll backs off after timeout"
+    },
+    "waiter_resolution_and_stop_escalation": {
+      "tests": ["enableWhileStoppingCancelledByNewerDisableResolvesBothWaiters", "newAccountIntentWhileStoppingCancelsOldAccountEnableWaiter", "revokeWhileStoppingEscalatesStopWithCancelAndRevokeReason", "disableWhileStoppingDoesNotDowngradeCancelTasks"],
+      "observed": "superseded enable waiters resolve (gen,false) immediately; in-flight stops escalate to cancelTasks + REVOKE/SWITCH_ACCOUNT; a later save-progress disable never downgrades or duplicates an escalated stop"
+    },
+    "start_failure_cleanup": {
+      "tests": ["startFailureBlocksAdmissionAndVerifiesExitBeforeFailure"],
+      "observed": "enable resolves (gen,false) immediately, but admission and pending start are sealed first; remaining process resources are stopped and verified, then phase FAILED with the readable start error"
+    },
+    "save_progress_vs_cancel_tasks": {
+      "test": "saveProgressAndCancelTasksArePassedToTheStopRequest",
+      "observed": "default close sends cancelTasks=false; explicit CANCEL_TASKS sends cancelTasks=true; both reason CLOSE"
+    },
+    "dsh_service_task_vs_engine": {
+      "tests": ["phoneTaskStopOnlyStopsThatTaskAndKeepsEngineRunning", "notificationActionsSeparateStopPhoneTaskFromStopEngine"],
+      "observed": "stopPhoneTask removes only that phone task; engine stays RUNNING with same generation/desired; unknown task false; engine close is the separate path; STOP_PHONE_TASK intent requires taskId and never maps to StopEngine"
+    },
+    "reclaim": {
+      "tests": ["reclaimWithLiveMatchingServiceAdoptsRunningInstance", "reclaimWithStaleGenerationCleansItAndWaitsForExplicitReenable", "reconcileFromNativeAdoptsMatchingLiveInstance", "reconcileFromNativeCleansResidueWhenClosed"],
+      "observed": "matching live instance is adopted with current-instance baseUrl/token and page; stale generation sealed with cancelTasks + RECONCILE then INTERRUPTED without auto-start; driver injection re-reconciles: adopt when matching, clean residue when closed, never auto-start"
+    },
+    "force_stop": {
+      "tests": ["forceStopWhileClosedCleansResidualInstanceAndNeverStarts", "forceStopWhileRunningWithDeadServiceDoesNotAutoRevive", "revokeAccountWhileInterruptedPersistsOff", "revokeAccountWhileStartFailedPersistsOff"],
+      "observed": "closed intent cleans residual instance and never starts; desired-on with dead service becomes INTERRUPTED, no auto-start, old generation kept, re-enable uses gen 3; revoke after interrupt and after start failure persists off and clears the error"
+    },
+    "page_routing_separate": {
+      "tests": ["coldStartPageRoutingIsSeparatedFromEngine"],
+      "observed": "open refused while off; open/leave while running never stops engine; held page resource blocks exit and times out honestly until released"
+    },
+    "persistence_failure": {
+      "tests": ["enablePersistFailureDoesNotInstallOrChangeIntent", "closePersistFailureLeavesRunningIntentAndRuntimeUntouched"],
+      "observed": "enable persist failure returns (gen,false) with persist_failed, no install and no intent change; close persist failure returns current active receipt, does not stop the engine or pretend closed; next successful close works"
+    },
+    "dart_official_service_contract": {
+      "tests": [
+        "setEnabled posts desired, account and close mode and returns receipt",
+        "implements OfficialService and separates page routing from engine control",
+        "states emits only when the settled receipt changes",
+        "refresh decodes full status and ignores additive fields",
+        "refresh rejects malformed or missing fields",
+        "platform and missing-channel errors surface as typed exceptions",
+        "retryStop, revokeAccount and stopPhoneTask route to native",
+        "timeout status keeps honest stopping evidence and pending resources"
+      ],
+      "observed": "client implements B1 OfficialService; onStatus events decode strictly; states only emit on generation/enabled change; stopping stays active until exit; malformed payloads throw FormatException; PlatformException maps to OfficialRuntimeException"
+    }
+  },
+  "boundaries": {
+    "driver": "The real DSH runtime driver is supplied by the private integration build via OfficialRuntimeHost.installDriver; the public adapter defaults to UnavailableOfficialRuntimeDriver (readable runtime_unavailable, never claims running).",
+    "device": "No real device/emulator run of the embedded DSH engine in this PR; coordinator, exit verification, service action mapping and channel client are verified by JVM + Flutter tests. G0 remains the private-build cold-start evidence; integration-package device evidence is still required by R3.",
+    "ui": "No UI change; no Before/After screenshots applicable. Switch entry and official page shell are G2/U1."
+  }
+}

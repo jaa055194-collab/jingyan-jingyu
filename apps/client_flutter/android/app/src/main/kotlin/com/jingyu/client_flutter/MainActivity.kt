@@ -17,6 +17,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.jingyu.client_flutter.official.OfficialRuntimeChannel
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -71,6 +72,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
 
     private lateinit var channel: MethodChannel
     private lateinit var voiceCallChannel: MethodChannel
+    private var officialRuntimeChannel: OfficialRuntimeChannel? = null
     private var pendingRecordPermissionResult: MethodChannel.Result? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
     private val voiceCallMedia by lazy {
@@ -116,6 +118,11 @@ private const val REQUEST_RECORD_AUDIO = 1203
         pinStore = PinStore(this)
         pendingShare = readShare(intent)
         pendingNotificationConversationId = readNotificationConversation(intent)
+        officialRuntimeChannel?.detach()
+        officialRuntimeChannel = OfficialRuntimeChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            applicationContext,
+        ).also { it.attach() }
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/platform")
         channel.setMethodCallHandler { call, result ->
             try {
@@ -678,6 +685,8 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         voiceActivityResumed = false
         voicePlayback.setForeground(false)
         voiceCallMedia.release()
+        officialRuntimeChannel?.detach()
+        officialRuntimeChannel = null
         if (::channel.isInitialized) channel.setMethodCallHandler(null)
         if (::voiceCallChannel.isInitialized) voiceCallChannel.setMethodCallHandler(null)
         super.cleanUpFlutterEngine(flutterEngine)

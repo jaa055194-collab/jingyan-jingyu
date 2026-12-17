@@ -39,7 +39,35 @@ enum class OfficialCloseMode {
     CANCEL_TASKS,
 }
 
-enum class OfficialStopReason { CLOSE, SWITCH_ACCOUNT, REVOKE, RECONCILE }
+enum class OfficialStopReason {
+    CLOSE,
+    SWITCH_ACCOUNT,
+    REVOKE,
+    RECONCILE,
+
+    /**
+     * Starting failed with a half-started instance: admission is blocked and the
+     * remaining resources are stopped/verified before the failure is final.
+     */
+    FAILURE,
+}
+
+/** Priority used when a newer intent escalates a stop already in flight (never downgrades). */
+internal fun stopReasonPriority(reason: OfficialStopReason): Int = when (reason) {
+    OfficialStopReason.REVOKE -> 3
+    OfficialStopReason.SWITCH_ACCOUNT -> 2
+    OfficialStopReason.CLOSE -> 1
+    OfficialStopReason.RECONCILE -> 0
+    OfficialStopReason.FAILURE -> 0
+}
+
+internal fun higherStopReason(
+    current: OfficialStopReason?,
+    candidate: OfficialStopReason,
+): OfficialStopReason {
+    if (current == null) return candidate
+    return if (stopReasonPriority(candidate) > stopReasonPriority(current)) candidate else current
+}
 
 /** Machine-readable error. [message] must be safe to show and never contains secrets. */
 data class OfficialRuntimeError(val code: String, val message: String)
@@ -139,15 +167,10 @@ data class OfficialExitEvidence(
     )
 
     companion object {
-        fun from(snapshot: OfficialRuntimeSnapshot): OfficialExitEvidence = OfficialExitEvidence(
-            serviceStopped = !snapshot.serviceRunning,
-            notificationRemoved = !snapshot.notificationVisible,
-            processExited = !snapshot.processAlive,
-            subtasksDrained = snapshot.runningSubtasks <= 0,
-            portClosed = !snapshot.listenerOpen,
-            launchGrantRevoked = !snapshot.launchGrantValid,
-            pageReleased = !snapshot.pageAttached,
-        )
+        private val verifier = OfficialExitVerifier()
+
+        /** Delegates to [OfficialExitVerifier]; kept for callers holding a snapshot only. */
+        fun from(snapshot: OfficialRuntimeSnapshot): OfficialExitEvidence = verifier.evaluate(snapshot)
     }
 }
 
@@ -295,9 +318,12 @@ interface OfficialRuntimeScheduler {
 data class OfficialRuntimeConfig(
     val stopTimeoutMs: Long = 10_000L,
     val stopPollIntervalMs: Long = 100L,
+    /** Slower poll while a timed-out stop is still tracked in the background. */
+    val stopTimeoutPollIntervalMs: Long = 1_000L,
 ) {
     init {
         require(stopTimeoutMs > 0) { "stopTimeoutMs must be positive" }
         require(stopPollIntervalMs > 0) { "stopPollIntervalMs must be positive" }
+        require(stopTimeoutPollIntervalMs > 0) { "stopTimeoutPollIntervalMs must be positive" }
     }
 }
