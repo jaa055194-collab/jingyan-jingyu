@@ -990,8 +990,9 @@ class ContentReferenceService {
     Map<String, Object?> attachment,
   ) async {
     final visible = _momentVisible;
-    if (visible == null)
+    if (visible == null) {
       return const RefDecision.denied('moment_policy_absent');
+    }
     final moment = await visible(tx, principal, ref.sourceId);
     if (moment == null) return const RefDecision.denied('not_visible');
     final authorId = moment['author_account_id'] as String;
