@@ -1,0 +1,96 @@
+{
+  "ticket": "persona-g3a-fefe422eb298",
+  "unit": "R3/G3a 本机建档、人格与时间注入",
+  "source_trigger": "ee003ab4bee404a48849b49f14fd2d28",
+  "baseline": "main@be2fa326cef384111616a2313e60c306699350c5",
+  "environment": "Windows x64; Dart 3.14.0 / Flutter 3.50.0; JDK 21, Gradle 9.5.0 (--no-daemon --offline)",
+  "pull_requests": [
+    {
+      "piece": "1/2",
+      "number": 441,
+      "title": "R3/G3a (1/2): 本机资料提供器、离线建档与绑定代次",
+      "branch": "agent/r3-g3a-local-material/persona-g3a-fefe422eb298",
+      "base": "main"
+    },
+    {
+      "piece": "2/2",
+      "title": "R3/G3a (2/2): jingyu-persona 预设绑定锁定、最终请求核验与运行层下发",
+      "branch": "agent/r3-g3a-persona-preset/persona-g3a-fefe422eb298",
+      "base": "agent/r3-g3a-local-material/persona-g3a-fefe422eb298 (stacked on PR 1/2)"
+    }
+  ],
+  "checks": [
+    {
+      "command": "cd packages/jingyu_core && dart pub get && dart analyze --fatal-infos && dart test",
+      "result": "No issues found; 157/157 passed (existing 52 + G3a 105: agent_preset_test 25 + official_final_request_test 80)"
+    },
+    {
+      "command": "cd apps/host && dart pub get && dart analyze --fatal-infos && dart test test/request_time_t1_test.dart test/request_time_paths_test.dart test/agent_core_supervisor_test.dart",
+      "result": "No issues found; 53/53 passed (T1 time kernel moved to jingyu_core, host shim keeps T1 behaviour unchanged)"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter pub get --enforce-lockfile && flutter analyze --no-pub",
+      "result": "No issues found!"
+    },
+    {
+      "command": "flutter test --no-pub test/official_web_models_test.dart test/official_web_scripts_test.dart test/official_web_controller_test.dart test/official_web_screen_test.dart test/official_web_entry_test.dart test/official_runtime_client_test.dart test/official_local_material_test.dart test/official_local_provider_test.dart test/official_agent_binding_channel_test.dart test/official_agent_material_sync_test.dart",
+      "result": "272/272 passed (official_local_material 22, official_local_provider 16, official_agent_binding_channel 17, official_agent_material_sync 16, official_web_entry 27 = existing 17 + G3a 10, official_web_models 32, official_web_scripts 32, controller+screen 102, runtime_client 8)"
+    },
+    {
+      "command": "flutter test --no-pub test/chat_favorites_route_test.dart test/favorites_crud_test.dart",
+      "result": "13/13 passed (shell regression; official_web_controller_test + these = 101/101 during G2/PR1 verification)"
+    },
+    {
+      "command": "flutter build apk --debug --config-only && cd android && ./gradlew :app:testDebugUnitTest --no-daemon --offline",
+      "result": "BUILD SUCCESSFUL; 9 test classes, 140 tests, 0 failures, 0 errors, 1 skipped (pre-existing Live2D skip); new OfficialAgentBindingTest 30/30; existing G1/G2 tests 110 passed"
+    },
+    {
+      "command": "python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new",
+      "result": "0 new cross-module edges; baseline 106, current 106"
+    },
+    {
+      "command": "python -m unittest discover -s tool/architecture -p 'test_*.py'",
+      "result": "10 tests OK"
+    },
+    {
+      "command": "cd packages/jingyu_core && dart run tool/g3a_evidence.dart > ../../apps/client_flutter/evidence/r3/batch1/G3a/data/final-request-checks.json",
+      "result": "20971 bytes, 9 scenarios; 9/9 history probes rejected/detected; split-constraint probe rejected/detected; content-free scan (persona text, brace fragments, memory text, DSH default text, user input, probe text) 0 hits"
+    }
+  ],
+  "ci_notes": [
+    "PR 441 first check run: existing host test agent_recovery_test.dart 'an expired pending approval denies the tool even when answered once' timed out at 30s under parallel CI load (focus run locally: 7/7 passed in 9s; not touched by this change). Failed job rerun; all 12 checks passed.",
+    "PR 442 first check run (head 75ab5b3, before review fixes): existing host test agent_write_tools_test.dart 'save_file accepts a Word-compatible RTF text document' timed out at 30s under parallel CI load (focus run locally: 40/40 passed in 1m07s; not touched by this change). Review fixes were pushed afterwards and CI reran on the new head."
+  ],
+  "evidence": {
+    "final_request_checks": "data/final-request-checks.json",
+    "sample": "packages/jingyu_core/samples/g3a_final_request.json",
+    "generator": "packages/jingyu_core/tool/g3a_evidence.dart",
+    "scenarios": [
+      "brace-card (ok; braces preserved literally; same-body-different-id history kept once each; memory source ownerRecallAuthorized revision=3; one T1 time tail)",
+      "dual-ai (A/B both ok; distinct binding/persona digests; A request fails against B binding; foreign-AI history rejected with foreignAi)",
+      "compaction (ok; compaction=true; previous/new snapshot distinct; constraints + memory source kept; each segment once)",
+      "reconnect (ok; replayed=true; same snapshotId; same segment count; no duplicate injection)",
+      "revoke-and-persona-change (project rejected revoked/retired; verifier bindingCurrent=false with revoked=true; canContinue=false)",
+      "dsh-default-negative (9 default-marker probes injected as non-persona system segments all ok=false and detected; historyProbes 9/9 projectorRejected defaultMarker + verifier verdictOk=false and detected; splitConstraintProbe across two systemConstraints projectorRejected defaultMarker + verifier fails only noDefaultDSHSegments with markerIds=[harnessIdentity]; DSH harness identity replacing persona fails personaOnce + noDefaultDSHSegments)",
+      "persona-quotes-dsh-and-history-clock (persona prose quoting DSH/companion/clock text still ok, markerIds=[]; injected history clock frame rejected as defaultMarker)",
+      "unknown-time (local time / zone / location unknown; no guessed zone or offset)",
+      "legacy-unknown-history-time (legacy history labelled [时间未知])"
+    ]
+  },
+  "review": {
+    "rounds": [
+      "independent read-only review (review-report.md, not a GitHub automated reviewer): 1 blocker (driver revoke failure reported accepted=true), 4 major (multi-AI published-record loss / stale accepted material not withdrawn; history default-segment scan gap; prompt/canonical digest/time validation gap in Dart+Kotlin; in-flight driver ordering not reconciled), 3 minor (cross-segment marker split; persona frame footer ambiguity; shell_app in-memory fallback), 1 nit (README wording)"
+    ],
+    "disposition": "all findings fixed in the final PR 2/2 head with tests: B1 revoke failure -> accepted=false + pending retry; M1 per-account serial driver lane + revoke-before-replay/cleanup; M2 per-(owner,AI) published map + diff revoke + pending retry + accepted+changed withdrawal; M3 full history scan (9 neg cases); M4 prompt SHA-256, canonical bindingDigest recompute, T1 snapshotId/scope/auth validation, receipt digest match (Dart+Kotlin, real Dart vectors); m1 joined non-persona scan + split test; m2 greedy last-footer + digest contract documented/tested; m3 disclosed as limitation (README 5.10); nit fixed. Core tests 145 -> 157, client official tests 265 -> 272, JVM 134 -> 140.",
+    "round2_verification": "focused read-only re-review of the fixed worktree: no residual blocker/major; re-ran core 157/157, client sync+channel+entry 60/60, JVM OfficialAgentBindingTest BUILD SUCCESSFUL. Two non-blocking notes recorded: (1) README wording for same-generation refresh clarified; (2) pending revoke retry happens on the next revokeIfChanged/revoke call (entry calls it on every model/binding change), not on a timer - disclosed as README limitation 5.10a."
+  },
+  "limitations": [
+    "Private DSH 0.3.0-rc.2 runtime, @deepseek-ai/dsh-agent-preset declaration/provider plugin and real model-request capture are not executed in the public repository; the public layer verifies the reference preset/binding/projector/verifier contract, local material provider and runtime delivery contract. Real device/private-bundle evidence remains pending.",
+    "History seed import is G3b; memory recall execution is not implemented in G3a (source label + authorization evidence only).",
+    "Runtime coordinator binding ledger is in-process memory; restart durability is left to the private driver/persistent layer.",
+    "Default-marker scan covers non-persona system segments, history, memory, timeTail and joined non-persona text; persona prose is the only exempt surface (digest/version locked). History quoting DSH default-marker text is conservatively rejected.",
+    "shell_app falls back to an in-memory local archive if account-scoped encrypted persistence cannot be constructed; bindings then do not survive restart (degraded mode, no UI notice).",
+    "No UI changes; no Before/After screenshots.",
+    "No device/emulator end-to-end run for G3a."
+  ]
+}

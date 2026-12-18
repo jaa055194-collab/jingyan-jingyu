@@ -390,6 +390,12 @@ final class OfficialLocalAgentService extends ChangeNotifier {
     String aiAccountId,
   ) => _store?.bindingsFor(ownerAccountId, aiAccountId) ?? const [];
 
+  /// Read-only: every currently active local binding of [ownerAccountId]
+  /// (one per AI; a retired/revoked binding is never included). Used by the
+  /// PR2 binding sync to diff published runtime material against the ledger.
+  List<LocalAgentBinding> activeBindingsFor(String ownerAccountId) =>
+      _store?.activeBindingsForOwner(ownerAccountId) ?? const [];
+
   LocalAgentBinding? bindingForGeneration(int authGeneration) =>
       _store?.bindingForGeneration(authGeneration);
 

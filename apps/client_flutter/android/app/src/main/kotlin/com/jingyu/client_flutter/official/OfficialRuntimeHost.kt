@@ -34,6 +34,24 @@ class UnavailableOfficialRuntimeDriver : OfficialRuntimeDriver {
     override fun requestStop(request: OfficialStopRequest) {
         // Nothing is running; exit evidence is already clean.
     }
+
+    override fun bindAgentMaterial(
+        material: OfficialAgentMaterial,
+        onDone: (OfficialAgentBindingOutcome) -> Unit,
+    ) {
+        // No private runtime means no place to deliver persona material: fail
+        // honestly and never echo the material in the reason.
+        onDone(
+            OfficialAgentBindingOutcome(
+                accepted = false,
+                reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+            ),
+        )
+    }
+
+    override fun revokeAgentBinding(account: String, aiId: String?) {
+        // Nothing was ever delivered, so there is nothing to withdraw.
+    }
 }
 
 private class SwitchableOfficialRuntimeDriver : OfficialRuntimeDriver {
@@ -64,6 +82,14 @@ private class SwitchableOfficialRuntimeDriver : OfficialRuntimeDriver {
     override fun attachPage(generation: Int) = delegate.attachPage(generation)
 
     override fun stopPhoneTask(taskId: Long): Boolean = delegate.stopPhoneTask(taskId)
+
+    override fun bindAgentMaterial(
+        material: OfficialAgentMaterial,
+        onDone: (OfficialAgentBindingOutcome) -> Unit,
+    ) = delegate.bindAgentMaterial(material, onDone)
+
+    override fun revokeAgentBinding(account: String, aiId: String?) =
+        delegate.revokeAgentBinding(account, aiId)
 }
 
 /**

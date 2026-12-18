@@ -13,8 +13,18 @@ import io.flutter.plugin.common.MethodChannel
  * Request/response payloads mirror the B1 `OfficialService` contract
  * (`setEnabled` -> `{generation, enabled}`, `openOfficialUi`/`leaveOfficialUi`
  * -> `{open}`) plus the G1-only operations (`retryStop`, `revokeAccount`,
- * `stopPhoneTask`, `status`, `notifyNativeChanged`). Every status transition
- * is pushed as an `onStatus` map carrying the run generation.
+ * `stopPhoneTask`, `status`, `notifyNativeChanged`) and the R3/G3a binding
+ * delivery operations (`bindAgentMaterial`, `revokeAgentBinding`). Every status
+ * transition is pushed as an `onStatus` map carrying the run generation.
+ *
+ * Binding delivery: `bindAgentMaterial` takes `{material: "<JSON string>"}`
+ * (the DESIGN.md payload; persona text only inside that string) and
+ * `revokeAgentBinding` takes `{account, aiId?}`. Both answer with a receipt
+ * `{accepted, account, generation, bindingDigest?, reason?}`. Structurally
+ * broken arguments answer with the existing `bad_args` error; semantic and
+ * state rejections answer with `accepted=false` + a stable reason code. Neither
+ * error messages nor receipts ever echo material, tokens, paths or driver
+ * exception text.
  */
 class OfficialRuntimeChannel(
     messenger: BinaryMessenger,
@@ -102,6 +112,33 @@ class OfficialRuntimeChannel(
             "notifyNativeChanged" -> {
                 host.coordinator.onNativeStateChanged()
                 reply(result, null)
+            }
+            OfficialAgentBindingContract.BIND_METHOD -> {
+                val material = try {
+                    OfficialAgentBindingArgs.decodeBind(call.arguments)
+                } catch (_: OfficialAgentMaterialFormatException) {
+                    // Never echo the payload or field values back to the client.
+                    result.error("bad_args", "material is required and must be a well-formed binding payload", null)
+                    return
+                }
+                host.coordinator.bindAgentMaterial(material) { receipt ->
+                    reply(result, receipt.toMap())
+                }
+            }
+            OfficialAgentBindingContract.REVOKE_METHOD -> {
+                val request = try {
+                    OfficialAgentBindingArgs.decodeRevoke(call.arguments)
+                } catch (_: OfficialAgentMaterialFormatException) {
+                    result.error(
+                        "bad_args",
+                        "account is required and aiId must be a non-empty string when present",
+                        null,
+                    )
+                    return
+                }
+                host.coordinator.revokeAgentBinding(request.account, request.aiId) { receipt ->
+                    reply(result, receipt.toMap())
+                }
             }
             else -> result.notImplemented()
         }

@@ -122,6 +122,38 @@ class FakeOfficialRuntimeDriver(
     val phoneTasks = mutableSetOf<Long>()
     var childSubtasks = 0
 
+    // R3/G3a agent binding hooks (additive; G1 tests never call these).
+    /** Explicit verdict; `null` mirrors the interface default (`runtime_unavailable`). */
+    var agentBindingHandler: ((OfficialAgentMaterial) -> OfficialAgentBindingOutcome)? = null
+
+    /** When true, bind callbacks wait for [completeAgentBinding] instead of running inline. */
+    var deferAgentBinding = false
+    val agentBindingCalls = mutableListOf<OfficialAgentMaterial>()
+    val agentRevokeCalls = mutableListOf<Pair<String, String?>>()
+
+    /** When set, [revokeAgentBinding] throws it after recording the call. */
+    var revokeAgentBindingError: Throwable? = null
+    private val pendingAgentBindingCallbacks =
+        mutableListOf<Pair<OfficialAgentMaterial, (OfficialAgentBindingOutcome) -> Unit>>()
+
+    /**
+     * The material the fake driver currently "holds" (applied). A deferred bind
+     * applies at call time and reports later; a throwing revoke leaves the
+     * held material untouched, so tests can assert the driver's FINAL state
+     * (latest accepted generation or revoked), not just receipts.
+     */
+    var appliedAgentGeneration: Int? = null
+        private set
+    var appliedAgentDigest: String? = null
+        private set
+    var appliedAgentAccount: String? = null
+        private set
+    var appliedAgentAiProfileId: String? = null
+        private set
+    var appliedAgentAiAccountId: String? = null
+        private set
+    val appliedAgentHistory = mutableListOf<Int?>()
+
     /** `null` means the engine never releases resources until [forceExit]; `0` exits inside requestStop. */
     var stopExitDelayMs: Long? = 0L
 
@@ -247,7 +279,75 @@ class FakeOfficialRuntimeDriver(
         return phoneTasks.remove(taskId)
     }
 
+    override fun bindAgentMaterial(
+        material: OfficialAgentMaterial,
+        onDone: (OfficialAgentBindingOutcome) -> Unit,
+    ) {
+        log.add("bindAgentMaterial:${material.binding.authGeneration}:${material.binding.aiProfileId}")
+        agentBindingCalls.add(material)
+        if (deferAgentBinding) {
+            // Deferred driver: applies now, reports only when the test completes it.
+            applyAgentMaterial(material)
+            pendingAgentBindingCallbacks.add(material to onDone)
+            return
+        }
+        val outcome = agentBindingHandler?.invoke(material)
+            ?: OfficialAgentBindingOutcome(
+                accepted = false,
+                reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+            )
+        if (outcome.accepted) applyAgentMaterial(material)
+        onDone(outcome)
+    }
+
+    override fun revokeAgentBinding(account: String, aiId: String?) {
+        log.add("revokeAgentBinding:$account:${aiId ?: "*"}")
+        agentRevokeCalls.add(account to aiId)
+        // A throwing driver fails to clear what it holds, so tests can tell an
+        // honest failure from a silent one.
+        revokeAgentBindingError?.let { throw it }
+        if (appliedAgentAccount == account &&
+            (aiId == null || appliedAgentAiProfileId == aiId || appliedAgentAiAccountId == aiId)
+        ) {
+            clearAppliedAgent()
+        }
+    }
+
+    private fun applyAgentMaterial(material: OfficialAgentMaterial) {
+        appliedAgentGeneration = material.binding.authGeneration
+        appliedAgentDigest = material.binding.bindingDigest
+        appliedAgentAccount = material.account
+        appliedAgentAiProfileId = material.binding.aiProfileId
+        appliedAgentAiAccountId = material.binding.aiAccountId
+        appliedAgentHistory.add(material.binding.authGeneration)
+    }
+
+    private fun clearAppliedAgent() {
+        appliedAgentGeneration = null
+        appliedAgentDigest = null
+        appliedAgentAccount = null
+        appliedAgentAiProfileId = null
+        appliedAgentAiAccountId = null
+    }
+
     // ---------------------------------------------------------------- test controls
+
+    /** Completes the oldest deferred bind callback (FIFO) with [outcome]. */
+    fun completeAgentBinding(outcome: OfficialAgentBindingOutcome = OfficialAgentBindingOutcome(accepted = true)) {
+        val (material, callback) = pendingAgentBindingCallbacks.removeAt(0)
+        if (!outcome.accepted) {
+            // A rejecting verdict means the driver did not keep the provisionally
+            // applied material.
+            if (appliedAgentDigest == material.binding.bindingDigest &&
+                appliedAgentGeneration == material.binding.authGeneration
+            ) {
+                clearAppliedAgent()
+            }
+        }
+        callback(outcome)
+    }
+
+    fun pendingAgentBindingCount(): Int = pendingAgentBindingCallbacks.size
 
     fun completeInstall(
         generation: Int,
