@@ -21,6 +21,7 @@ import '../messages/sqlite_message_store.dart';
 import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
+import '../references/content_download.dart';
 import '../references/content_ref_backfill.dart';
 import '../references/content_references.dart';
 import '../social/combined_membership.dart';
@@ -105,6 +106,10 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     mediaDir: '${inputs.dataDir}/media',
     clock: clock,
   )..references = references;
+  final downloads = ContentDownloadService(
+    references: references,
+    mediaDir: '${inputs.dataDir}/media',
+  );
   final direct = PrivateConversations(db: storage.database, clock: clock);
 
   Future<Result<void>> imageFriendEligibility(
@@ -354,6 +359,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     attachmentsModule: AttachmentsModule(
       attachments: attachments,
       references: references,
+      downloads: downloads,
     ),
     socialModule: SocialModule(
       direct: direct,

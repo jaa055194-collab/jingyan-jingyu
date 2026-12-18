@@ -103,7 +103,7 @@ final class OwnerDirectHistoryArtifact {
     'attachmentId': attachmentId,
     'artifactId': attachmentId,
     'refId': refId,
-    'version': ResolvedContentRef.contentVersion,
+    'version': ResolvedContentRef.attachmentContentVersion,
     'kind': kind,
     'mime': mime,
     if (size != null) 'size': size,
@@ -242,13 +242,7 @@ WHERE owner_account_id=? AND ai_profile_id=? AND ai_account_id=?
   AND conversation_id=? AND status='completed' AND reply_id IS NOT NULL
 ORDER BY rowid DESC
 LIMIT ?''',
-      [
-        ownerAccountId,
-        aiProfileId,
-        aiAccountId,
-        conversationId,
-        maxCandidates,
-      ],
+      [ownerAccountId, aiProfileId, aiAccountId, conversationId, maxCandidates],
     );
     var skippedUnpaired = 0;
     var skippedInvisible = 0;
