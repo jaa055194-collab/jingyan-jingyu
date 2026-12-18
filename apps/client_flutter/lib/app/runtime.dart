@@ -79,6 +79,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void setChatVisible(bool visible) {
     if (_chatVisible == visible) return;
     _chatVisible = visible;
+    // M2：已读只在实际可见时推进。聊天从被覆盖/隐藏变为可见时，用户此刻
+    // 才真的看到已缓存的消息；在该转换上推进本机已读并合并回执，而不是在
+    // 选中或后台接收时推进。
+    if (visible) unawaited(_advanceVisibleRead(_selected));
   }
 
   final native = NativePlatform();
@@ -266,7 +270,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (controller != null) {
       // The old chat panel can still be mounted until this rebuild finishes.
       // Dispose after the frame so its listener detaches from a live notifier.
-      SchedulerBinding.instance.addPostFrameCallback((_) => controller.dispose());
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => controller.dispose(),
+      );
     }
   }
 
@@ -3992,6 +3998,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final voiceStopped = !_voiceFlutterResumed && _discardVoice();
     if (_voiceFlutterResumed) {
       _startEventStream();
+      // M2：回到前台且聊天确实可见时，用户此刻才看到后台期间同步进来的
+      // 消息；在这里推进本机已读并合并回执。后台期间不会产生已读。
+      unawaited(_advanceVisibleRead(_selected));
     } else {
       // A backgrounded socket is suspended by the platform; the foreground read
       // and the periodic refresh own delivery until the app is resumed.
@@ -4107,7 +4116,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     int generation,
     int epoch,
   ) async {
-    var floor = 1;
     void checkActive() {
       if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
     }
@@ -4115,57 +4123,45 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       await transport.sync(
         frame,
-        (
-          messages, {
-          int? nextAfterSeq,
-          List<int> deletedSeqs = const <int>[],
-        }) async {
+        (page) async {
+          // M2 双游标原子入快照：整页只交接一次，行、删除/扫描游标、已应用与
+          // pending 修订、修订游标（以及历史下界、账号合并已读上界）在同一个
+          // 快照检查点内提交，分页中断或重启不会只观察到其中一个游标。
           final applied = await sessionShell.applySyncPage(
             frame.conversationId,
-            messages,
-            nextAfterSeq: nextAfterSeq,
+            page.messages,
+            nextAfterSeq: page.nextAfterSeq,
             // P1-01：账号离开后保留群留下真实删除空洞：按宿主删除记录在
             // 同一检查点内越过，不能先单独推进游标再落消息行。
-            deletedSeqs: deletedSeqs,
+            deletedSeqs: page.deletedSeqs,
+            // P1-03/M2：本页修订与 pending 修订、修订游标在同一检查点提交。
+            revisions: page.revisions,
+            revision: page.revisionCursor,
+            firstVisibleSeq: page.firstVisibleSeq,
+            // P2-01：差集随页下发账号+会话合并已读上界；仅推进未读上界，
+            // 不代表本机用户已读，也不产生回执。
+            accountReadSeq: page.accountReadSeq,
             checkActive: checkActive,
           );
           for (final message in applied) {
             // A row that arrived by any read replaces the local echo of the
             // send it belongs to, so the two can never both be on screen.
             _reconcileOptimisticSends(message.conversationId, sessionShell);
-            _recordSyncNotificationCandidate(message);
+            // 通知只看最终有效行：pending/本页修订可能已经把它变成撤回墓碑，
+            // 撤回的消息绝不以旧正文进入通知预览。
+            if (message.body['recalled'] != true) {
+              _recordSyncNotificationCandidate(message);
+            }
           }
         },
-        applyHistoryFloor: (firstVisibleSeq) {
-          if (firstVisibleSeq > floor) floor = firstVisibleSeq;
-          return sessionShell.applySyncHistoryFloor(
-            frame.conversationId,
-            firstVisibleSeq,
-            checkActive: checkActive,
-          );
-        },
-        // P2-01：差集随页下发账号+会话合并已读上界；仅推进未读上界，
-        // 不代表本机用户已读，也不产生回执。
-        applyAccountRead: (accountReadSeq) => sessionShell.applyAccountRead(
-          frame.conversationId,
-          accountReadSeq,
-          checkActive: checkActive,
-        ),
-        // P1-03：编辑/撤回保留 seq，按会话修订号增量合并到已同步的设备。
-        applyRevisions: (rows) => sessionShell.applyMessageRevisions(
-          frame.conversationId,
-          rows,
-          revision: rows.fold<int>(
-            0,
-            (highest, row) => row.revision > highest ? row.revision : highest,
-          ),
-          checkActive: checkActive,
-        ),
         revisionAfter: sessionShell.revisionFor(frame.conversationId),
         checkActive: checkActive,
       );
       checkActive();
       await _flushSyncNotificationCandidates();
+      // M2：同步接收本身不产生已读；只有该会话确实在屏幕上（前台+解锁+
+      // 选中+聊天可见）时，用户能看到的新消息才推进本机已读并合并回执。
+      await _advanceVisibleRead(frame.conversationId);
       return true;
     } on _SyncInterrupted {
       return false;
@@ -4590,6 +4586,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final sessionShell = shell;
     final before = sessionShell.lastSeqFor(conversationId);
     final beforeAccountRead = sessionShell.accountReadSeqFor(conversationId);
+    // M2：只合并到修订（编辑/撤回）或可见已读推进时也必须刷新界面，否则
+    // 打开中的聊天不会显示对端刚做的编辑/撤回。
+    final beforeRevision = sessionShell.revisionFor(conversationId);
+    final beforeRead = sessionShell.readSeqFor(conversationId);
     final work = _syncConversation(
       transport,
       sessionShell,
@@ -4612,7 +4612,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           identical(shell, sessionShell) &&
           (sessionShell.lastSeqFor(conversationId) > before ||
               sessionShell.accountReadSeqFor(conversationId) >
-                  beforeAccountRead)) {
+                  beforeAccountRead ||
+              sessionShell.revisionFor(conversationId) > beforeRevision ||
+              sessionShell.readSeqFor(conversationId) > beforeRead)) {
         notifyListeners();
       }
     } catch (_) {
@@ -5673,6 +5675,31 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return conversation.id;
   }
 
+  /// M2「已读只在实际可见时推进」：只有这条会话的聊天表面真正在屏幕上时，
+  /// 本机用户的阅读才成立。判据：应用前台/resumed、未锁定、已认证且会话未失效、
+  /// 未在切换账号、该会话被选中、聊天表面可见（被其它 tab/设置/覆盖路由遮住时
+  /// shell 会把 [_chatVisible] 置为 false）。离线但可见的阅读仍然成立（本地读
+  /// 位点 + 待补送回执）；后台、被覆盖、锁定或仅选中但未显示都不算阅读。
+  bool _chatOnScreen(String conversationId) =>
+      !_disposed &&
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_switching &&
+      !_sessionRejected &&
+      _voiceFlutterResumed &&
+      _chatVisible &&
+      _selected == conversationId;
+
+  /// Advances the local read position (and merges its pending receipt) only
+  /// while [conversationId] is actually on screen. Background, hidden, covered,
+  /// locked or unselected conversations never advance this device's read here.
+  Future<void> _advanceVisibleRead(String? conversationId) async {
+    if (conversationId == null || conversationId.isEmpty) return;
+    if (!_chatOnScreen(conversationId)) return;
+    await _markConversationRead(conversationId);
+  }
+
   @override
   Future<void> selectConversation(String id) async {
     if (_selected != id) {
@@ -5689,42 +5716,36 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     unawaited(_cancelMessageNotification(id));
     // Selection stays synchronous: the durable mark and its receipt run off the
     // shell serial queue (a flush can hold it across network IO) and are guarded
-    // so a stale result never publishes. Re-selecting re-checks the head so a
-    // message that arrived while the chat was open can still clear the badge.
-    unawaited(_markConversationRead(id));
+    // so a stale result never publishes. M2：选中本身不是阅读——只有聊天表面
+    // 真正可见时才推进本机已读；隐藏/后台/锁定时选中不产生读位点或回执。
+    // 重新选中会重新检查头部，因此可见打开期间到达的消息仍能清掉角标。
+    unawaited(_advanceVisibleRead(id));
   }
 
   /// Persists the local read position for [id] and queues its receipt in the
   /// same checkpoint. Reading is local-first: an offline open still commits the
   /// local position and keeps the receipt pending, and a reconnect/reselect
   /// retries it even when the local position is already at the head (P2-01).
+  ///
+  /// M2：入口与每个检查点都要求 [_chatOnScreen]，因此后台、被覆盖、锁定或
+  /// 未真正显示的选中不会推进本机读位点，也不会登记回执；可见打开期间到达
+  /// 的新消息由同步/流式路径在本函数中推进，并按最大值合并回执。
   Future<void> _markConversationRead(String id) async {
     final generation = _generation;
     final sessionShell = shell;
     final sessionConnection = connection;
     final epoch = _historySyncEpoch;
-    if (sessionConnection == null ||
-        !_controllersReady ||
-        !authenticated ||
-        locked ||
-        _switching ||
-        _sessionRejected ||
-        !identical(shell, sessionShell)) {
-      return;
-    }
-    final head = sessionShell.lastSeqFor(id);
-    if (head < 1 && sessionShell.pendingReadReceiptFor(id) < 1) return;
     bool current() =>
         _current(generation) &&
         epoch == _historySyncEpoch &&
-        _selected == id &&
+        _chatOnScreen(id) &&
         identical(shell, sessionShell) &&
-        identical(connection, sessionConnection) &&
-        authenticated &&
-        !locked &&
-        !_switching &&
-        !_sessionRejected;
-    if (head >= 1 && sessionShell.readSeqFor(id) < head) {
+        identical(connection, sessionConnection);
+    if (sessionConnection == null || !current()) return;
+    final head = sessionShell.lastSeqFor(id);
+    if (head < 1 && sessionShell.pendingReadReceiptFor(id) < 1) return;
+    final beforeRead = sessionShell.readSeqFor(id);
+    if (head >= 1 && beforeRead < head) {
       try {
         await sessionShell.markRead(
           id,
@@ -5737,6 +5758,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       } catch (_) {
         // The local checkpoint was superseded or failed; any older pending
         // receipt stays durable and is retried by a later refresh.
+      }
+      if (current() && sessionShell.readSeqFor(id) > beforeRead) {
+        notifyListeners();
       }
     }
     if (_online) {
@@ -6055,6 +6079,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         // The send stays accepted; the next sync reads the row back.
       }
       _reconcileOptimisticSends(row.conversationId);
+      // M2：本机发送的规范行进入缓存后，若该聊天确实可见，读位点随用户可见
+      // 的头部推进（自己的消息不计未读，但读位点仍需覆盖它）。
+      await _advanceVisibleRead(row.conversationId);
     }
   }
 
@@ -6316,8 +6343,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     final sessionShell = shell;
+    final MergeOutcome outcome;
     try {
-      await sessionShell.acceptMessage(
+      outcome = await sessionShell.acceptMessage(
         message,
         checkActive: () {
           if (!_canSync(generation, _historySyncEpoch)) {
@@ -6331,8 +6359,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!_current(generation)) return;
     _reconcileOptimisticSends(conversationId);
     _clearAiDraftsForRow(message);
+    // M2：只有真正可见的打开聊天才推进已读；后台/隐藏接收不产生读位点。
+    await _advanceVisibleRead(conversationId);
     notifyListeners();
-    unawaited(_maybeNotifyMessage(message));
+    if (outcome != MergeOutcome.applied) return;
+    // M2「撤回早于原文」：通知必须读取 pending 修订合并后的有效行，而不是
+    // 事件里的旧载荷；撤回的消息绝不以旧正文进入通知预览。缺口行由随后的
+    // 差集页负责通知，这里不重复发送。
+    final stored = sessionShell
+        .messagesFor(conversationId)
+        .where((row) => row.seq == message.seq)
+        .firstOrNull;
+    if (stored != null && stored.body['recalled'] != true) {
+      unawaited(_maybeNotifyMessage(stored));
+    }
   }
 
   /// Merges one pushed edit/recall row (P1-03).
@@ -6458,12 +6498,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _syncNotificationCandidates,
     );
     _syncNotificationCandidates.clear();
+    final sessionShell = shell;
     for (final message in pending.values) {
-      await _maybeNotifyMessage(message);
+      // M2：整轮同步结束前，后续页的修订/撤回可能已经改了这条消息；通知
+      // 只能使用最终缓存里的有效行。被撤回或已不在缓存的行绝不预览旧正文。
+      final stored = sessionShell
+          .messagesFor(message.conversationId)
+          .where((row) => row.seq == message.seq)
+          .firstOrNull;
+      if (stored == null || stored.body['recalled'] == true) continue;
+      await _maybeNotifyMessage(stored);
     }
   }
 
   Future<void> _maybeNotifyMessage(MessageEventFrame message) async {
+    // 撤回是终态，且撤回后的行不是用户可见的新消息：通知无论来自哪条路径
+    // 都不得预览旧正文。
+    if (message.body['recalled'] == true) return;
     final candidate = _messageNotificationGate.consider(
       conversationId: message.conversationId,
       seq: message.seq,
@@ -7467,6 +7518,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // still-published session before the post-unlock refresh.
     _rebuildOfflineSessions();
     await _applyPendingNotificationConversation();
+    // M2：解锁后聊天重新可见时，用户此刻才看到锁屏期间同步/缓存的消息；
+    // 锁屏期间不推进已读，解锁且聊天可见才推进并合并回执。
+    unawaited(_advanceVisibleRead(_selected));
     if (connection == null) return;
     final generation = _generation;
     final previous = _refreshWork;

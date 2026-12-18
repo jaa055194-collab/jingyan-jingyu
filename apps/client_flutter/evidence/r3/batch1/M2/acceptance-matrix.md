@@ -1,0 +1,48 @@
+# R3/M2 验收矩阵（独立复核）
+
+验收来源：R3 排单 L112–116（新增／修订双游标、已读推进、旧缺号与删除补标；隐藏页、
+分页中断、撤回乱序可恢复）、M2 工单验收（P0-01 场景、撤回早于原文、双端已读/引用一致）、
+GPT 只读审核 P0-01、P1-01、P1-02、P1-03、P2-01、P2-05。
+
+实现提交：Client `27dad1a7`；Host 见本目录提交后补充。验证者：`verify-m2`。
+「独立」= verify-m2 编写、使用真实实现（SQLite / HTTP / WebSocket / ClientRuntime）而非
+实现方断言；「既有」= 复用既有套件。
+
+| ID | 验收项 | 实现位置（修复后） | 验证与命令 | 结果 |
+| --- | --- | --- | --- | --- |
+| A1 | P0-01 基准：游标 1，隐藏闪照 2，保留 3、4，扫描上界 4 → 3、4 都入快照，游标 4 | host `messages_module.dart:1792-1841,1926-1929`；client `shell_controller.dart:512-710`；`host_connection.dart:605-776` | host `m2_gap_mix_test.dart`「P0-01：游标 1…」（独立）；client `runtime_sync_page_atomicity_test.dart`（既有）；`runtime_revision_before_row_test.dart`（实现方） | 通过 |
+| A2 | 首行即缺号（页首不是游标+1 也能收敛） | 同上；`SyncCursor.accept(scannedThroughSeq)` | host `m2_gap_mix_test.dart`「首行即缺号 + 多条缺口」；kit `m2_sync_checkpoint_test.dart` | 通过 |
+| A3 | 多条缺口，每条可见消息只出现一次 | `applySyncPage` 去重：`bySeq` + `row.seq <= start` 跳过（`shell_controller.dart:590-601`） | host `m2_gap_mix_test.dart`（seqs=[4,6]、[1,5]）；client `runtime_sync_page_atomicity_test.dart`「a page with several gaps…」 | 通过 |
+| A4 | 整页隐藏也提交扫描上界 | host 扫描循环 `messages_module.dart:1802-1842`；client `applySyncPage` `pageCursor = nextAfterSeq ?? previous` | host `m2_gap_mix_test.dart`「整页隐藏」；`flash_photo_test.dart:531,573`（既有）；client `runtime_sync_page_atomicity_test.dart`「a fully hidden page…」 | 通过 |
+| 跨页/扫描上限 | host `_maxFlashSyncPages`、`hasMore` 不撒谎 | `messages_module.dart:1835-1841` | host `flash_photo_test.dart:573`；client `runtime_sync_page_atomicity_test.dart`「a scan cap…」 | 通过 |
+| A5 | 分页中断 / 写失败 / 重启：已提交页不回退，未提交页不出现，重启补齐且无重复 | `applySyncPage` 单次 `_persist`；`host_connection.sync` 逐页提交 | client `m2_gap_mix_runtime_test.dart`「分页中途失败…」（503 中断 → 重启 [1,2,3]）；kit `m2_sync_checkpoint_test.dart`「写失败…」（`store.read()` 保持 before，行/游标/修订游标/待合并不变） | 通过 |
+| A6 | 旧 pre-fix 快照跳过行可回补（含修订已越过的情况） | `pendingGapRepair` / `uncachedSeqRanges` / `mergeBackfilledRows`（`shell_controller.dart:712-810`）；runtime `_backfillSkippedRows`（`runtime.dart:4165`） | client `runtime_sync_page_atomicity_test.dart`「a pre-fix snapshot…」（既有）；client `m2_gap_mix_runtime_test.dart`「旧快照：游标已覆盖但行被跳过，且修订游标已越过该行的撤回」（独立，回补行为撤回终态） | 通过 |
+| A7 | 隐藏闪照被过滤且绝不泄露到客户端快照 | host `flash_photos.dart:194-239`；`nextAfterSeq` 只报扫描上界不发隐藏行 | host `m2_gap_mix_test.dart`（`messages` 只含可见 seq）；client `m2_gap_mix_runtime_test.dart`、`m2_stream_recall_and_read_test.dart`（快照不含 `secret plaintext`） | 通过 |
+| A8 | 隐藏缺号与已证明删除缺号混页：`deletedSeqs` 不含闪照序号；混合页游标正确 | host `messages_module.dart:1846-1895`；client `applySyncPage(deletedSeqs, nextAfterSeq)` | host `m2_gap_mix_test.dart`「隐藏闪照与离开删除同页」；client `m2_gap_mix_runtime_test.dart`「同页隐藏闪照与已证明删除」（[1,5]、cursor 5、deletedSeqs=[3]） | 通过 |
+| A9 | 没有删除记录的缺号（含尾部缺号）仍然失败，绝不静默通过 | `messages_module.dart:1850-1861`（页内）、`1862-1882`（尾部）；`message_seq_deletions.dart:90-126` | host `m2_gap_mix_test.dart`「没有删除记录的尾部缺号…」、「没有删除记录的缺号即使混有隐藏闪照也失败」；`message_seq_deletions_test.dart:229`（既有） | 通过 |
+| B1 | 撤回早于原文 — stream：先 `message.revision(recall)` 后 `message.event`（旧正文） | 待合并修订 `pendingRevisions`（`shell_controller.dart:58-63,934-1030,1041-1175`）；`acceptMessage` 同检查点合并（`830-880`）；通知读有效行（`runtime.dart:6354-6363`） | kit `m2_revision_before_row_test.dart`「stream recall before the original row…」（修复前失败）；client `m2_stream_recall_and_read_test.dart`（真实 WebSocket） | 通过 |
+| B2 | 撤回/编辑早于原文 — 同步页修订超出本页扫描上界 | 页内 `revisions` 未知 seq → 待合并而非丢弃（`shell_controller.dart:635-647`）；`revisionCursor` 由页返回推进（`host_connection.dart:758-770`） | kit `m2_revision_before_row_test.dart`「sync revision for a row beyond the page bound…」；client `m2_stream_recall_and_read_test.dart`「同步页修订超出本页扫描上界…」 | 通过 |
+| B3 | 撤回是终态；旧修订/旧正文绝不复活 | `_applyRevisionToCached`（`shell_controller.dart:1086-1108`）、`_applyPendingToRow`（1069-1084）、`_tombstone` | kit `m2_sync_checkpoint_test.dart`「已缓存行上的旧修订与乱序撤回」、「edit revision before the original row…」；既有 `message_edit_recall_revision_test.dart:67,189` | 通过 |
+| B4 | 重启 / 重连后收敛：待合并修订落盘并在行到达时清除 | 快照 `pendingRevisions` 键；`initialize()` 恢复（`shell_controller.dart:158-160`） | kit `m2_revision_before_row_test.dart`「recall before the original row survives a restart」；kit `m2_sync_checkpoint_test.dart`「待合并修订跨重启保留…」；client `m2_stream_recall_and_read_test.dart`（重启后仍为撤回） | 通过 |
+| B5 | 双端编辑/撤回增量收敛（P1-03，不依赖实时事件） | host `changesSince`（`messages_module.dart:1896-1912`，`sqlite_message_store.dart` 修订号）；client 同步页修订 | host `message_revision_sync_test.dart:122,150,197,228`（既有）；client `runtime_revision_before_row_test.dart`、`message_edit_recall_revision_test.dart` | 通过 |
+| B6 | 修订下界之外不可见，且不可见修订不会挤占配额饿死可见修订 | host `changesSince(minSeq: firstVisibleSeq ?? 1)`（`messages_module.dart:1898-1905`） | host `message_revision_sync_test.dart:228`（既有） + host-m2 新增用例；代码复核（此前 afterRevision 1000 条上限 + 后置下界过滤会饿死） | 通过 |
+| C1 | 双游标原子入快照：行 + 删除序号 + seq 游标 + 修订 + 修订游标 + 下界 + 账号已读一次检查点 | `SyncPage`（`host_connection.dart:22-40`）、`applySyncPage(...revisions, revision, firstVisibleSeq, accountReadSeq)` 单次 `_persist`（`shell_controller.dart:512-710`） | kit `m2_sync_checkpoint_test.dart`「一页的行、修订与双游标只写一次快照」断言 `writeAttempts == init+1` | 通过 |
+| C2 | 崩溃发生在“页已提交、修订未提交”之间不可能丢撤回或单独推进修订游标 | 同一检查点；失败时游标、行、修订游标、待合并都不变 | kit `m2_sync_checkpoint_test.dart`「写失败…」；client `m2_gap_mix_runtime_test.dart`（中断后重启一致） | 通过 |
+| C3 | P2-05：页级写入而非逐条全量快照 | `_persist` 整页一次 | kit `m2_sync_checkpoint_test.dart`（单页一次写）；既有 `shell_controller_test.dart`（写次数断言） | 通过（未做性能基准，见限制） |
+| D1 | 已读只在实际可见时推进：后台（未 resumed）选中不推进、不回执 | `_chatOnScreen`（`runtime.dart:5666-5680`）+ `_advanceVisibleRead`（5685-5689）；`selectConversation` 不再直接标记（5692-5711） | client `m2_stream_recall_and_read_test.dart`「应用未恢复时打开会话不推进本机已读、不发回执」（修复前失败） | 通过 |
+| D2 | 聊天界面不可见（被覆盖/未显示）选中不推进、不回执 | 同上 + `setChatVisible`（`runtime.dart:78-85`）、路由可见性 `shell_app.dart`/`_NavigationIntentObserver` | client `m2_stream_recall_and_read_test.dart`「聊天界面不可见时打开会话…」；`chat_route_visibility_test.dart`（实现方） | 通过 |
+| D3 | 可见打开期间收到新消息推进已读并补送回执 | stream（`runtime.dart:6351`）、同步页（`runtime.dart:4152`）、ACK（`runtime.dart:6072`）、可见/恢复/解锁钩子 | client `m2_stream_recall_and_read_test.dart`「可见打开时收到新消息…」（修复前失败） | 通过 |
+| D4 | 后台同步到达不推进；恢复前台可见后推进并补送 | `didChangeAppLifecycleState`（`runtime.dart:3983-3991`） | client `m2_stream_recall_and_read_test.dart`「后台同步收到新消息不推进已读；恢复前台可见后推进并补送」 | 通过 |
+| D5 | 未打开会话仅同步仍显示未读；自己的消息不计未读 | `_unreadFor`（`runtime.dart:1395-1405`） | client `m2_stream_recall_and_read_test.dart`「未打开的会话仅同步仍显示未读」；`runtime_unread_test.dart`（既有） | 通过 |
+| D6 | 账号合并已读上界只抬未读上界，不写本机读位点、不产生回执 | `applyAccountRead`（`shell_controller.dart:419-435`）；host `accountReadSeq`（`messages_module.dart:1913-1925`） | kit `shell_read_state_test.dart:138`（既有）；kit `m2_sync_checkpoint_test.dart`（`readSeqFor==0`、`pendingReadReceiptFor==0`） | 通过 |
+| D7 | 双端/多设备已读收敛：设备 ACK 取最大、撤销不倒退、离线回执最大值补送 | host `message_account_reads` + `sqlite_message_store.dart`；client `pendingReadReceipts`、`confirmReadReceipt` | host `message_read_state_test.dart:272,320,340,374,406`（既有）；client `runtime_read_state_test.dart:238-376`（既有）；kit `shell_read_state_test.dart:72,111,167` | 通过 |
+| E1 | 旧库缺号盘点/删除补标：pre-1308 离开缺号在升级后可证明补标，差集/导出恢复 | `legacy_seq_gap_backfill.dart:1-39,87-219`；`message_seq_gap_migrations.dart:10`（1313）；`SqliteMessageDeletionLog.recordInTx` | host `m2_legacy_gap_test.dart`「旧离开缺号…」（真实 pre-1308 建库 + 真实 purge → 1309 → 当前；补标 {2,4,5}；同步 200 [1,3]、deletedSeqs=[2]；导出 [1,3,6]；重复盘点幂等）；「保留群全部消息都属于离开者…」（补标 {1,2,3}、同步 200 空页、导出成功且无保留行） | 通过 |
+| E2 | 损坏/证据不足的缺号绝不补标，坏页仍失败 | 守恒规则与反证（墓碑仍存在、水位缺失/重复、陈旧标记） | host `m2_legacy_gap_test.dart`「无离开证据…」（markers 空、500、导出失败）、「离开缺号与损坏缺号混合…」（corrupt seq 3 不补标，仍 500）；`message_legacy_gap_backfill_test.dart:256,294` | 通过 |
+| E3 | 幂等、有界批次中断续跑、回滚安全（不复活消息、保留证据） | B1 `StorageUpgrader` 生命周期（批次事务 + 游标） | host `m2_legacy_gap_test.dart`（再次 `runAndCutover` 标记不变；`reconcile` 输出）；`message_legacy_gap_backfill_test.dart:327,366,385,409` | 通过 |
+| E4 | 离开流程的 AI 处置清扫删除保留群消息同样留删除标记 | `sqlite_departure_store.dart:682`（清扫同事务补标）、`433-450` | host `m2_legacy_gap_test.dart`「离开流程的 AI 清扫删除…」（markers {2,4}；同步 200、导出成功） | 通过 |
+| E5 | 宿主启动自动盘点（已升级到 1309 的库同样覆盖） | `MessageSeqGapUpgradeModule`（`legacy_seq_gap_backfill.dart:627-703`）；`migration_plan.dart`、`conversation_modules.dart` | host `message_legacy_gap_backfill_test.dart`「启动模块冷启动：自动盘点补标并写一次审计，重启幂等」（升级后的旧库文件 → 自动补标 {2,4,5}、inventory proven、审计 1 条、二次 start 幂等）+ `default_assembly_order_test.dart`（装配顺序） | 通过（模块级冷启动 + 装配） |
+| F1 | 独立副本重排：首序号 3 的可见后缀导入 → 连续 seq 1..N、floor=1、客户端可读、再导出 | `sqlite_import_sink.dart:400-491`（保留行连续重编号，`first_visible_seq=1`） | host `m2_independent_copy_test.dart` 测试 1（真实导出 [3,4,5] → 导入 [1,2,3] → 重启同步 200 [1,2,3]、无缺口字段 → 新消息 4 → 再导出 [1,2,3,4]） | 通过 |
+| F2 | 中间合法删除空洞的导出导入后不再有空洞 | 同上（`retained` 排序 + `seq += 1`） | host `m2_independent_copy_test.dart` 测试 2（[1,3,4,5] → [1,2,3,4]；同步无需删除标记）；既有 `sqlite_import_sink_test.dart:338` | 通过 |
+| F3 | 导入回执按实际写入计数、空会话、ID 冲突、墓碑跳过 | `putConversation` 返回 `written/skipped` | 既有 `sqlite_import_sink_test.dart:313-420` | 通过 |
+| G1 | 搜索 / 引用 / 收藏 / AI 上下文在编辑、撤回收敛（双端引用一致） | host `accepted_message_dispatcher.dart:568-625`（修订驱动索引、过期不生效）、`messages_module._afterRevision`；A1 `content_references`、`ContentRefBackfillService` | host `message_search_test.dart`、`content_references_test.dart`、`content_ref_backfill_test.dart`、`content_visibility_http_test.dart`、`favorites_test.dart`、`message_edit_test.dart`、`message_recall_test.dart`（本次全绿）；client `local_search_index_test.dart`、`runtime_message_favorite_test.dart` | 通过 |
+| G2 | M1 修订分发不回归：修订独立事件、过期 append 不发布、一次观察效果 | `accepted_message_dispatcher.dart:568-625`；`message_store` 事务内登记 | host `accepted_message_dispatcher_test.dart`、`stream_hub_test.dart`、`message_revision_sync_test.dart`（本次全绿） | 通过 |

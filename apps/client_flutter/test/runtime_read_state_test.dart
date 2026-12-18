@@ -277,6 +277,7 @@ void main() {
     host.online = false;
     await runtime.refreshConversations();
     expect(runtime.online, isFalse);
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(
       () => runtime.shell.readSeqFor(_read) == 2,
@@ -293,6 +294,7 @@ void main() {
     expect(host.acks.single.$2, {'seq': 2});
 
     await runtime.refreshConversations();
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await settle();
     expect(host.ackAttempts, hasLength(1), reason: '成功确认后不重复补送');
@@ -304,6 +306,7 @@ void main() {
     });
     final runtime = await host.open();
     host.failAck = true;
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.ackAttempts.length == 1, reason: '首次回执尝试');
     await waitFor(() => runtime.shell.readSeqFor(_read) == 2);
@@ -317,6 +320,7 @@ void main() {
     expect(host.acks.single.$2, {'seq': 2});
     expect(runtime.shell.readSeqFor(_read), 2);
 
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await runtime.refreshConversations();
     await settle();
@@ -329,11 +333,15 @@ void main() {
     });
     final runtime = await host.open();
     host.failAck = true;
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.ackAttempts.length == 1);
     await waitFor(() => runtime.shell.readSeqFor(_read) == 2);
 
-    // 新消息到达并被同步；同步接收不推进本机阅读位点。
+    // 新消息在聊天不可见时到达并被同步；后台/隐藏接收不推进本机阅读位点。
+    // M2：可见打开的聊天在消息到达时会推进已读，所以这里先隐藏聊天，保留
+    // 本用例"离线回执按最大值合并补送"的原意图。
+    runtime.setChatVisible(false);
     host.pages[_read]!.add(_message(_read, 3));
     await runtime.refreshConversations();
     await waitFor(() => runtime.shell.lastSeqFor(_read) == 3);
@@ -341,6 +349,7 @@ void main() {
     expect(unreadOf(runtime, _read), 1);
 
     // 再次打开读到 3：待送回执合并为最大值 3。
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => runtime.shell.readSeqFor(_read) == 3);
     host.failAck = false;
@@ -379,6 +388,7 @@ void main() {
     }, sendAccountReadState: false);
     final runtime = await host.open();
     expect(unreadOf(runtime, _read), 2);
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.acks.length == 1);
     expect(unreadOf(runtime, _read), 0);

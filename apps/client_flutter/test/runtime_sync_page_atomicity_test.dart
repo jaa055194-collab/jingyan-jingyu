@@ -110,6 +110,50 @@ void main() {
     },
   );
 
+  test(
+    'a pagination interruption resumes from the committed page on restart',
+    () async {
+      var failTail = true;
+      final host = await _Host.start((cursor) {
+        if (failTail && cursor == 4) {
+          return {'error': 'unavailable'};
+        }
+        return switch (cursor) {
+          0 => _page([_message(1)], hasMore: true),
+          1 => _page([_message(3), _message(4)], scanned: 4, hasMore: true),
+          4 => _page([_message(5)], scanned: 5),
+          5 => _page(const [], scanned: 5),
+          _ => throw StateError('Unexpected cursor $cursor'),
+        };
+      });
+      final first = await host.open();
+      // The tail page failed: only the finished pages are committed, with every
+      // visible row exactly once and no hidden row invented.
+      expect(first.online, isFalse);
+      expect(first.shell.messagesFor(_conversation).map((m) => m.seq), [
+        1,
+        3,
+        4,
+      ]);
+      expect(first.shell.lastSeqFor(_conversation), 4);
+      first.dispose();
+
+      failTail = false;
+      final restored = await host.open();
+      expect(restored.shell.messagesFor(_conversation).map((m) => m.seq), [
+        1,
+        3,
+        4,
+        5,
+      ]);
+      expect(restored.shell.lastSeqFor(_conversation), 5);
+      // First run resumed 0 → 1 → 4 and failed on the tail; the restart resumes
+      // exactly at the committed cursor 4 and finishes in one page.
+      expect(host.requests, [0, 1, 4, 4]);
+      expect(host.posts, 0);
+    },
+  );
+
   test('a pre-fix snapshot backfills the row an older build skipped', () async {
     final host = await _Host.start(
       (cursor) => switch (cursor) {
