@@ -363,6 +363,9 @@ void main() {
     final tools = toolsFor(launch()).tools();
     expect(tools.map((tool) => tool.name).toSet(), _toolArguments.keys.toSet());
     for (final tool in tools) {
+      final definition = jingyuToolDefinition(tool.name)!;
+      expect(tool.description, definition.description, reason: tool.name);
+      expect(tool.parameters, equals(definition.inputSchema), reason: tool.name);
       expect(tool.tier, ApprovalTier.write, reason: tool.name);
       expect(toolAvailabilityIdOf(tool.name), isNull, reason: tool.name);
       final properties = (tool.parameters['properties'] as Map).keys.toSet();

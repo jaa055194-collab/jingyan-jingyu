@@ -606,12 +606,18 @@ void main() {
     final tools = toolsFor(launch()).tools();
     expect(tools.map((tool) => tool.name).toSet(), _toolArguments.keys.toSet());
     for (final tool in tools) {
+      final definition = jingyuToolDefinition(tool.name)!;
       final properties = (tool.parameters['properties'] as Map).keys.toSet();
+      expect(tool.description, definition.description, reason: tool.name);
+      expect(tool.parameters, equals(definition.inputSchema), reason: tool.name);
       expect(
         tool.tier,
-        tool.name == 'list_files' || tool.name == 'read_file'
-            ? ApprovalTier.read
-            : ApprovalTier.exec,
+        switch (definition.tier) {
+          JingyuToolTier.read => ApprovalTier.read,
+          JingyuToolTier.write => ApprovalTier.write,
+          JingyuToolTier.exec => ApprovalTier.exec,
+        },
+        reason: tool.name,
       );
       expect(properties, _toolArguments[tool.name], reason: tool.name);
     }

@@ -7,7 +7,6 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_app_tools.dart';
 import 'package:jingyu_host/src/ai/context/request_context_assembler.dart';
 import 'package:jingyu_host/src/ai/context/request_time_snapshot.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
