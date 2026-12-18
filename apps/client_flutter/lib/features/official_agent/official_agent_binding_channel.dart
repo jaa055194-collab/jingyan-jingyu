@@ -21,6 +21,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:jingyu_core/agent_preset.dart';
 import 'package:jingyu_core/request_time.dart';
 
 /// Fixed identifiers of the R3/G3a binding delivery contract.
@@ -334,27 +336,31 @@ class OfficialAgentBinding {
 
   Map<String, Object?> toJson() {
     _validate();
-    return <String, Object?>{
-      'schemaVersion': schemaVersion,
-      'presetId': presetId,
-      'sessionId': ?sessionId,
-      'runtimeGeneration': runtimeGeneration,
-      'ownerAccountId': ownerAccountId,
-      'aiProfileId': aiProfileId,
-      'aiAccountId': aiAccountId,
-      'aiDisplayName': aiDisplayName,
-      'conversationId': ?conversationId,
-      'personaVersion': personaVersion,
-      'personaDigest': personaDigest,
-      'authGeneration': authGeneration,
-      'bindingDigest': bindingDigest,
-      'modelScope': modelScope.toJson(),
-      'state': state.wire,
-      'createdAtMs': createdAtMs,
-      'updatedAtMs': updatedAtMs,
-      'retiredReason': ?retiredReason,
-    };
+    return _wireJson();
   }
+
+  /// The wire map without validation; [toJson] and the canonical digest check
+  /// share it so the digest is always computed over exactly what is sent.
+  Map<String, Object?> _wireJson() => <String, Object?>{
+    'schemaVersion': schemaVersion,
+    'presetId': presetId,
+    'sessionId': ?sessionId,
+    'runtimeGeneration': runtimeGeneration,
+    'ownerAccountId': ownerAccountId,
+    'aiProfileId': aiProfileId,
+    'aiAccountId': aiAccountId,
+    'aiDisplayName': aiDisplayName,
+    'conversationId': ?conversationId,
+    'personaVersion': personaVersion,
+    'personaDigest': personaDigest,
+    'authGeneration': authGeneration,
+    'bindingDigest': bindingDigest,
+    'modelScope': modelScope.toJson(),
+    'state': state.wire,
+    'createdAtMs': createdAtMs,
+    'updatedAtMs': updatedAtMs,
+    'retiredReason': ?retiredReason,
+  };
 
   void _validate() {
     if (schemaVersion != OfficialAgentBindingContract.schemaVersion) {
@@ -393,6 +399,20 @@ class OfficialAgentBinding {
     if (updatedAtMs < 0) _invalid('binding.updatedAtMs');
     if (retiredReason != null && !_nonEmptyText(retiredReason!)) {
       _invalid('binding.retiredReason');
+    }
+    // Canonical bindingDigest: recompute through core's AgentPresetBinding over
+    // exactly the wire fields (the shape checks above only prove 64 hex chars).
+    // A stale/tampered bindingDigest or any field changed without its digest is
+    // rejected; core's message names only a field, never a payload value.
+    try {
+      AgentPresetBinding.fromJson(_wireJson());
+    } on FormatException catch (error) {
+      if (error.message.contains('bindingDigest')) {
+        _invalid('binding.bindingDigest');
+      }
+      _invalid('binding');
+    } catch (_) {
+      _invalid('binding');
     }
   }
 
@@ -583,6 +603,10 @@ class OfficialAgentMaterial {
     }
     if (preset.interpolate) _invalid('preset.interpolate');
     if (!preset.complete) _invalid('preset.complete');
+    // Validates every binding field AND the canonical bindingDigest through
+    // core's AgentPresetBinding, so a field changed without recomputing its
+    // digest (or a forged bindingDigest) is rejected even on the encode path.
+    binding._validate();
     if (binding.state != OfficialAgentBindingState.active &&
         binding.state != OfficialAgentBindingState.pending) {
       _invalid('binding.state');
@@ -592,6 +616,13 @@ class OfficialAgentMaterial {
       _invalid('persona.version');
     }
     if (binding.personaDigest != persona.digest) {
+      _invalid('persona.digest');
+    }
+    // Integrity of the persona material: the digest must be the SHA-256 of the
+    // exact UTF-8 prompt. This closes the same-generation prompt-swap hole
+    // (per-version/digest checks alone never look at the prompt bytes).
+    if (sha256.convert(utf8.encode(persona.prompt)).toString() !=
+        persona.digest) {
       _invalid('persona.digest');
     }
   }
@@ -747,10 +778,19 @@ class OfficialAgentBindingChannel {
         'invalid material field: receipt.account does not match the request',
       );
     }
-    if (receipt.accepted && receipt.bindingDigest == null) {
-      throw const FormatException(
-        'invalid material field: accepted bind receipt must carry bindingDigest',
-      );
+    if (receipt.accepted) {
+      if (receipt.bindingDigest == null) {
+        throw const FormatException(
+          'invalid material field: accepted bind receipt must carry bindingDigest',
+        );
+      }
+      // The runtime's acceptance must echo the exact canonical digest of the
+      // material we sent; a mismatched acceptance is never a success.
+      if (receipt.bindingDigest != material.binding.bindingDigest) {
+        throw const FormatException(
+          'invalid material field: receipt.bindingDigest does not match the request',
+        );
+      }
     }
     return receipt;
   }

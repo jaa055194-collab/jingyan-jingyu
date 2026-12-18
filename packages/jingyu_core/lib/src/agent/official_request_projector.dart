@@ -23,14 +23,31 @@
 /// contains counts, digests and short marker ids — never persona text, system
 /// segments, history/user text or memory text.
 ///
-/// Boundary of the default-segment scan (lead contract): default suppression
-/// markers are rejected in every non-persona `system` segment, the `memory`
-/// segment and the `timeTail` segment. Persona prose is never scanned (it may
-/// legitimately quote DSH text) and is instead pinned by exact digest/version.
-/// History and live user input are user content and are not scanned for
-/// general markers; the DSH injected clock/frame markers (`<system-reminder>`
-/// and the time-context text) are additionally rejected anywhere outside the
-/// persona content and live input, so a second clock can never be replayed.
+/// Default-segment scan boundary (review M3/m1):
+///
+/// * Default suppression markers are rejected in every non-persona `system`
+///   segment, every `history` turn, the `memory` segment and the `timeTail`
+///   segment — i.e. every model-visible surface except persona prose and the
+///   live user input. History turns are user content, but an injected DSH /
+///   companion default segment replayed as a history turn is still rejected by
+///   the marker scan (`noDefaultDSHSegments=false`, projector throws
+///   `defaultMarker`), not merely by the clock check.
+/// * Persona prose is never scanned for default markers (it may legitimately
+///   quote DSH text) and is instead pinned by exact version + sha256 digest.
+///   Frame tokens (`⟦鲸言人格｜…` / `⟦/鲸言人格⟧`) are legal inside persona
+///   prose: the only legal frame parse is the greedy one in
+///   [JingyuPersonaPreset.extractPersonaBlock] (the closing footer is the last
+///   line of the persona segment and the digest pins the body). Downstream
+///   consumers MUST use that parser or [OfficialFinalRequestVerifier], never
+///   first-index / first-footer line splitting.
+/// * A marker can be split across adjacent non-persona segments (e.g. two
+///   `systemConstraints`). The projector scans the joined constraint text and
+///   the verifier re-scans the joined non-persona `system` + `memory` +
+///   `timeTail` surfaces; literals match whitespace-insensitively so such a
+///   split is still rejected.
+/// * The DSH injected clock/frame markers (`<system-reminder>` and the
+///   time-context text) are additionally rejected wherever they appear outside
+///   persona prose and the live input, so a second clock can never be replayed.
 library;
 
 import 'dart:collection';
@@ -511,8 +528,9 @@ final class OfficialRequestProjector {
   /// Projects one request. Throws [OfficialRequestRejected] for a revoked /
   /// retired / stale / pending binding, a persona mismatch, a snapshot from
   /// another conversation/AI, foreign-AI history or memory, unauthorized
-  /// memory claims, default DSH markers in constraints/memory/history clock,
-  /// or a reused request id with different inputs.
+  /// memory claims, default DSH markers in constraints/memory/history turns
+  /// (including a marker split across two constraint segments), or a reused
+  /// request id with different inputs.
   OfficialFinalRequest project({
     JingyuPersonaPreset preset = const JingyuPersonaPreset(),
     required AgentPresetBinding binding,
@@ -860,6 +878,21 @@ final class OfficialRequestProjector {
       }
       constraints.add(constraint);
     }
+    // A default marker may be split across two constraint segments (each one
+    // alone matches nothing). Scan the joined constraint text — the same
+    // `\n\n` join the stable prefix uses — with whitespace-insensitive literal
+    // matching. Persona prose is not part of this join.
+    final combinedConstraintHits = preset.matchSuppressionMarkersAcrossSegments(
+      constraints,
+    );
+    if (combinedConstraintHits.isNotEmpty) {
+      throw OfficialRequestRejected(
+        OfficialRequestRejectReason.defaultMarker,
+        detail:
+            'system constraints combined markers='
+            '${combinedConstraintHits.join(',')}',
+      );
+    }
     final dedupedHistory = _validateAndDedupHistory(preset, binding, history);
     final memoryProblem = _memorySourceProblem(memory, binding);
     if (memoryProblem != null) {
@@ -935,14 +968,15 @@ final class OfficialRequestProjector {
           detail: 'history contains a reserved persona frame token',
         );
       }
-      final clockHits = preset.matchSuppressionMarkers(
-        turn.content,
-        timeClockOnly: true,
-      );
-      if (clockHits.isNotEmpty) {
+      // Full default-marker scan of the raw history turn (before dedup and
+      // before the compact-time prefix is added): a DSH / companion default
+      // segment replayed as a history turn must not slip through just because
+      // history is "user content". Persona prose is the only exempt surface.
+      final historyMarkerHits = preset.matchSuppressionMarkers(turn.content);
+      if (historyMarkerHits.isNotEmpty) {
         throw OfficialRequestRejected(
           OfficialRequestRejectReason.defaultMarker,
-          detail: 'history clock markers=${clockHits.join(',')}',
+          detail: 'history markers=${historyMarkerHits.join(',')}',
         );
       }
       if (!seen.add(turn.sourceId)) continue; // same source id: first wins
@@ -1284,10 +1318,39 @@ final class OfficialFinalRequestVerifier {
           scan(segment.content, 'memory');
         case OfficialSegmentKind.timeTail:
           scan(segment.content, 'timeTail');
-        case OfficialSegmentKind.system:
+        // History turns are user content, but an injected DSH / companion
+        // default segment replayed as a history turn is a default injection
+        // too. Scan the raw segment content (compact-time prefix included; the
+        // prefix itself contains no marker) before any prefix-based checks.
         case OfficialSegmentKind.history:
+          scan(segment.content, 'history');
+        case OfficialSegmentKind.system:
         case OfficialSegmentKind.userInput:
           break;
+      }
+    }
+    // A default marker may be split across adjacent non-persona segments (two
+    // constraints, or a constraint + the next injection surface). Re-scan the
+    // joined non-persona `system` + `memory` + `timeTail` text with
+    // whitespace-insensitive literal matching. Persona prose and history are
+    // not part of this join (history is already scanned per turn above).
+    final joinedInjectionParts = <String>[];
+    for (var i = 0; i < segments.length; i++) {
+      if (personaBlock != null && personaBlock.$1 == i) continue;
+      final segment = segments[i];
+      if (segment.kind == OfficialSegmentKind.system ||
+          segment.kind == OfficialSegmentKind.memory ||
+          segment.kind == OfficialSegmentKind.timeTail) {
+        joinedInjectionParts.add(segment.content);
+      }
+    }
+    if (joinedInjectionParts.length > 1) {
+      final joinedHits = preset.matchSuppressionMarkersAcrossSegments(
+        joinedInjectionParts,
+      );
+      if (joinedHits.isNotEmpty) {
+        markerHits.addAll(joinedHits);
+        markerSurfaces.add('joined');
       }
     }
     // A second clock / injected `<system-reminder>` frame is rejected anywhere
@@ -1298,7 +1361,8 @@ final class OfficialFinalRequestVerifier {
       if (segment.kind == OfficialSegmentKind.userInput) continue;
       if (personaBlock != null && personaBlock.$1 == i) continue;
       if (segment.kind == OfficialSegmentKind.history) {
-        // History is user content: only an injected clock/frame is rejected.
+        // History is scanned for all default markers above; for the time check
+        // only the injected clock / `<system-reminder>` frame is relevant.
         clockMarkerIds.addAll(
           preset.matchSuppressionMarkers(segment.content, timeClockOnly: true),
         );
@@ -1687,7 +1751,8 @@ final class OfficialFinalRequestVerifier {
       id: 'noDefaultDSHSegments',
       ok: markerHits.isEmpty,
       detail: markerHits.isEmpty
-          ? 'markers=none; scanned=system,memory,timeTail'
+          ? 'markers=none; '
+                'scanned=system,history,memory,timeTail,joined'
           : 'markers=${markerList.join(',')}; '
                 'surfaces=${surfaceList.join(',')}',
     );

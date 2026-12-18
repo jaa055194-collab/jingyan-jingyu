@@ -208,29 +208,64 @@ String _reasonForCode(String? code) =>
     ? code
     : OfficialAgentBindingReason.runtimeUnavailable;
 
-/// Last binding this sync delivered successfully for one owner, used by
-/// [OfficialAgentBindingSync.revokeIfChanged] to withdraw obsolete material.
+/// Last binding this sync delivered successfully for one `(owner, aiProfileId)`
+/// pair, used by [OfficialAgentBindingSync.revokeIfChanged] to withdraw
+/// obsolete material. One owner may hold several published AIs at once
+/// (the PR1 ledger and the native coordinator both support that); records are
+/// never collapsed to a single per-owner entry.
 class _PublishedBinding {
   const _PublishedBinding({
+    required this.ownerAccountId,
     required this.aiProfileId,
     required this.aiAccountId,
     required this.authGeneration,
     required this.personaVersion,
+    required this.bindingDigest,
+    this.pendingRevoke = false,
   });
 
+  final String ownerAccountId;
   final String aiProfileId;
   final String aiAccountId;
   final int authGeneration;
   final int personaVersion;
 
+  /// Local ledger evidence digest of the captured binding (not the canonical
+  /// runtime binding digest). Together with [authGeneration]/[personaVersion]
+  /// it identifies the exact local evidence that was published.
+  final String bindingDigest;
+
+  /// True when a runtime withdrawal for this record was rejected/failed and
+  /// must be retried by the next [OfficialAgentBindingSync.revokeIfChanged]
+  /// even if no other change happened.
+  final bool pendingRevoke;
+
+  String get key => '$ownerAccountId\u0000$aiProfileId';
+
+  _PublishedBinding withPendingRevoke(bool pending) => _PublishedBinding(
+    ownerAccountId: ownerAccountId,
+    aiProfileId: aiProfileId,
+    aiAccountId: aiAccountId,
+    authGeneration: authGeneration,
+    personaVersion: personaVersion,
+    bindingDigest: bindingDigest,
+    pendingRevoke: pending,
+  );
+
+  bool namesExpectation(OfficialUiExpectation expectation) =>
+      expectation.accountId == ownerAccountId &&
+      (expectation.aiId == aiProfileId || expectation.aiId == aiAccountId);
+
   /// Whether [expectation] still names this published binding identity. A
   /// runtime restart (new runtimeGeneration) does not make it obsolete; a
   /// persona/authorization change bumps authGeneration and does.
   bool matchesExpectation(OfficialUiExpectation expectation) =>
-      expectation.aiId == aiProfileId &&
+      namesExpectation(expectation) &&
       expectation.authGeneration == authGeneration &&
       (expectation.personaVersion == null ||
-          expectation.personaVersion == personaVersion);
+          expectation.personaVersion == personaVersion) &&
+      (expectation.bindingDigest == null ||
+          expectation.bindingDigest == bindingDigest);
 }
 
 /// Publishes local agent material to the private runtime driver and withdraws
@@ -271,8 +306,80 @@ class OfficialAgentBindingSync {
   final OfficialAgentBindingChannel? _channel;
   final int Function() _nowMs;
 
-  /// Last accepted publish per owner (in-memory hint for [revokeIfChanged]).
+  /// Accepted publishes, keyed by `ownerAccountId\u0000aiProfileId`. Multiple
+  /// AIs per owner can be held at once; a rejected/failed withdrawal keeps its
+  /// record (marked pending) so the next reconciliation retries it.
   final Map<String, _PublishedBinding> _published = <String, _PublishedBinding>{};
+
+  Iterable<_PublishedBinding> _recordsMatching(String account, String? aiId) {
+    final target = account.trim();
+    final ai = aiId?.trim();
+    return _published.values
+        .where((record) {
+          if (record.ownerAccountId != target) return false;
+          if (aiId == null) return true;
+          return record.aiProfileId == ai || record.aiAccountId == ai;
+        })
+        .toList(growable: false);
+  }
+
+  void _markPendingRevoke(Iterable<_PublishedBinding> records) {
+    for (final record in records) {
+      final current = _published[record.key];
+      if (current == null || !identical(current, record)) continue;
+      if (!current.pendingRevoke) {
+        _published[record.key] = current.withPendingRevoke(true);
+      }
+    }
+  }
+
+  void _removePublished(Iterable<_PublishedBinding> records) {
+    for (final record in records) {
+      if (identical(_published[record.key], record)) {
+        _published.remove(record.key);
+      }
+    }
+  }
+
+  /// True when [record] still has a matching active binding in the local PR1
+  /// ledger (same owner/AI/evidence/generation). A retired, revoked or
+  /// replaced binding (persona/grant/recall/policy/identity change) is never
+  /// current.
+  bool _recordIsActive(_PublishedBinding record) {
+    final active = service.activeBindingFor(
+      record.ownerAccountId,
+      record.aiAccountId,
+    );
+    return active != null &&
+        active.isActive &&
+        active.ownerAccountId == record.ownerAccountId &&
+        active.aiAccountId == record.aiAccountId &&
+        active.aiProfileId == record.aiProfileId &&
+        active.authGeneration == record.authGeneration &&
+        active.personaVersion == record.personaVersion &&
+        active.bindingDigest == record.bindingDigest;
+  }
+
+  /// Diff decision for one published record: keep it only while it is still a
+  /// current active local binding, it is not awaiting a failed revoke, and
+  /// (when [expectation] is provided) it belongs to that owner and — if that
+  /// expectation names this AI — still matches its generation/persona/digest.
+  /// An expectation naming another AI does not by itself make this AI obsolete:
+  /// the ledger and the runtime may hold several AIs at once.
+  bool _shouldKeep(
+    _PublishedBinding record,
+    OfficialUiExpectation? expectation,
+  ) {
+    if (record.pendingRevoke) return false;
+    if (expectation != null) {
+      if (expectation.accountId != record.ownerAccountId) return false;
+      if (record.namesExpectation(expectation) &&
+          !record.matchesExpectation(expectation)) {
+        return false;
+      }
+    }
+    return _recordIsActive(record);
+  }
 
   Future<OfficialAgentBindingReceipt> _bind(OfficialAgentMaterial material) {
     final client = runtime;
@@ -412,14 +519,46 @@ class OfficialAgentBindingSync {
         sessionId: expectation.sessionId,
         nowMs: captured.createdAtMs ?? _nowMs(),
       );
-      final receipt = await _bind(material);
+      final OfficialAgentBindingReceipt receipt;
+      try {
+        receipt = await _bind(material);
+      } on OfficialRuntimeException catch (error) {
+        return _rejectedReceipt(
+          account: owner,
+          generation: runtimeGeneration,
+          code: error.code,
+        );
+      } on FormatException {
+        // The native reply could not be verified (malformed receipt or a
+        // mismatched bindingDigest). Never report it as success or record it
+        // as published; no persona/native text is echoed.
+        return _rejectedReceipt(
+          account: owner,
+          generation: runtimeGeneration,
+          code: OfficialAgentBindingReason.invalidMaterial,
+        );
+      }
       if (receipt.accepted) {
-        _published[owner] = _PublishedBinding(
+        // Defensive: the channel/client already enforces this, but a custom
+        // invoker path must never turn a mismatched acceptance into success.
+        if (receipt.bindingDigest != material.binding.bindingDigest) {
+          return _rejectedReceipt(
+            account: owner,
+            generation: runtimeGeneration,
+            code: OfficialAgentBindingReason.invalidMaterial,
+          );
+        }
+        final record = _PublishedBinding(
+          ownerAccountId: owner,
           aiProfileId: captured.aiProfileId,
           aiAccountId: captured.aiAccountId,
           authGeneration: generation,
           personaVersion: captured.personaVersion,
+          bindingDigest: captured.bindingDigest,
         );
+        // Replaces any earlier record for the same (owner, AI) — the new
+        // accepted material is the one now in effect for that AI.
+        _published[record.key] = record;
       }
       return receipt;
     } on OfficialRuntimeException catch (error) {
@@ -444,66 +583,72 @@ class OfficialAgentBindingSync {
   /// clears derived credentials. This only talks to the runtime; retiring the
   /// local ledger stays with PR1 (`setLocalGrant` / `revokeLocalAccount`).
   ///
-  /// Returns `null` only for an unexpected non-runtime error; a missing
-  /// channel/native `OfficialRuntimeException` is reported as a rejected
-  /// receipt (`accepted=false`, reason from the exception code or
-  /// `runtime_unavailable`). Never throws.
+  /// B1: a publish record is removed only when the runtime receipt is
+  /// `accepted == true`. A rejected receipt (`accepted == false`), a missing
+  /// channel/native [OfficialRuntimeException] (reported as a rejected receipt
+  /// with a stable reason) or a transport error keeps the matching records
+  /// marked pending, so the next [revokeIfChanged] / [revoke] retries them
+  /// instead of pretending revocation succeeded. Never throws.
   Future<OfficialAgentBindingReceipt?> revoke({
     required String account,
     String? aiId,
   }) async {
     final target = account.trim();
+    final matching = _recordsMatching(account, aiId);
     try {
       final receipt = await _revokeRuntime(account: account, aiId: aiId);
       if (receipt.accepted) {
-        final published = _published[target];
-        if (published != null &&
-            (aiId == null ||
-                aiId.trim() == published.aiProfileId ||
-                aiId.trim() == published.aiAccountId)) {
-          _published.remove(target);
-        }
+        _removePublished(matching);
+      } else {
+        _markPendingRevoke(matching);
       }
       return receipt;
     } on OfficialRuntimeException catch (error) {
+      _markPendingRevoke(matching);
       return _rejectedReceipt(
         account: target,
         generation: 0,
         code: error.code,
       );
     } catch (_) {
+      _markPendingRevoke(matching);
       return null;
     }
   }
 
-  /// Withdraws the runtime binding this sync published when [expectation] no
-  /// longer matches it, or when the expectation is `null` / belongs to another
-  /// account (logout, account switch, page closed). A matching expectation is
-  /// a no-op. Safe to call on every expectation change; never throws.
+  /// Reconciles the runtime material this sync published against the current
+  /// local active bindings for the owner named by [expectation].
   ///
-  /// Note: a changed persona/authorization bumps `authGeneration` in the PR1
-  /// ledger, so the old expectation no longer matches and its runtime binding
-  /// is withdrawn here; a plain runtime restart (new `runtimeGeneration`, same
-  /// auth identity) is not treated as a change — the next publish re-delivers
-  /// the material.
+  /// Diff-based and safe to call on every model/binding change (no-op when
+  /// nothing became obsolete) and with the same expectation repeatedly:
+  ///  - every published record that no longer matches a current active local
+  ///    `(owner, ai)` binding (retired/revoked/replaced generation, persona or
+  ///    auth change), or that belongs to another owner, or that is pending a
+  ///    failed revoke, is withdrawn with one
+  ///    `revokeAgentBinding(account, aiId: record.aiProfileId)` per AI;
+  ///  - records of another AI that is still active are kept — an owner may
+  ///    hold several AIs at once; a changed `nextExpectation` does not by
+  ///    itself retire a still-active AI;
+  ///  - when [expectation] names a record's AI, that record must also match
+  ///    the expectation's generation/persona/digest;
+  ///  - a rejected/failed withdrawal stays in the pending set and is retried
+  ///    by the next call even without any new change; only an
+  ///    `accepted == true` receipt removes a record.
+  ///
+  /// A plain runtime restart (new `runtimeGeneration`, same auth identity) is
+  /// not treated as a change — the next publish re-delivers the material.
+  /// Never throws.
   Future<void> revokeIfChanged(OfficialUiExpectation? expectation) async {
     try {
-      final account = expectation?.accountId.trim() ?? '';
-      // Owners that are no longer the expectation's owner (account switch/logout).
-      for (final owner in _published.keys.toList()) {
-        if (owner == account) continue;
-        await revoke(account: owner);
+      final snapshot = _published.values.toList(growable: false);
+      for (final record in snapshot) {
+        if (!identical(_published[record.key], record)) continue;
+        if (_shouldKeep(record, expectation)) continue;
+        await revoke(
+          account: record.ownerAccountId,
+          aiId: record.aiProfileId,
+        );
       }
-      if (expectation == null || account.isEmpty) {
-        for (final owner in _published.keys.toList()) {
-          await revoke(account: owner);
-        }
-        return;
-      }
-      final published = _published[account];
-      if (published == null) return;
-      if (published.matchesExpectation(expectation)) return;
-      await revoke(account: account, aiId: published.aiProfileId);
     } catch (_) {
       // Never throw to the UI; revocation is idempotent and can be retried.
     }

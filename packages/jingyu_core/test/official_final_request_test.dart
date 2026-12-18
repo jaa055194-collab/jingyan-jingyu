@@ -51,6 +51,24 @@ const String _companionMemory =
 const String _companionContext =
     '<companion_context>{"events":[{"type":"message","text":"晚安"}]}</companion_context>';
 
+/// One probe per short suppression-marker id, for the "injected as a history
+/// turn" negative matrix (review M3). The clock probe is deliberately unframed
+/// and the frame probe carries no clock text, so each marker is exercised on
+/// its own.
+final Map<String, String> _historyProbes = <String, String>{
+  'harnessIdentity': _harnessIdentity,
+  'codingPrefix': _codingPrefix,
+  'harnessDevContext': _devContext,
+  'workspaceInstructions': _workspaceInstructions,
+  'dshTimeContext':
+      'Time sampled while preparing turn 1, step 1: 2026-12-18T08:12:38+08:00[Asia/Shanghai]\n'
+      'Browser time zone for this request: Asia/Shanghai.',
+  'systemReminder': '<system-reminder>\nclock\n</system-reminder>',
+  'companionPersona': _companionPersona,
+  'companionRecall': _companionMemory,
+  'companionRemember': _companionRemember,
+};
+
 AgentPresetBinding _binding({
   String? sessionId = 'sess-1',
   String aiProfileId = 'ai-1',
@@ -274,6 +292,31 @@ OfficialFinalRequest _insertBefore(
 ) {
   final segments = <OfficialRequestSegment>[...request.segments];
   final index = segments.indexWhere((item) => item.kind == before);
+  segments.insert(index < 0 ? segments.length : index, segment);
+  return _rebuild(request, segments: segments);
+}
+
+OfficialFinalRequest _injectHistory(
+  OfficialFinalRequest request,
+  String content, {
+  String sourceId = 'h-injected-1',
+  DateTime? atUtc,
+}) {
+  final at = atUtc ?? _h1At;
+  final segment = OfficialRequestSegment(
+    kind: OfficialSegmentKind.history,
+    role: 'user',
+    content: '${compactHistoryTime(at, request.snapshot)} $content',
+    label: OfficialSegmentLabel.history,
+    sourceId: sourceId,
+    aiProfileId: request.binding.aiProfileId,
+    aiAccountId: request.binding.aiAccountId,
+    atUtcMs: at.millisecondsSinceEpoch,
+  );
+  final segments = <OfficialRequestSegment>[...request.segments];
+  final index = segments.indexWhere(
+    (item) => item.kind == OfficialSegmentKind.memory,
+  );
   segments.insert(index < 0 ? segments.length : index, segment);
   return _rebuild(request, segments: segments);
 }
@@ -664,6 +707,86 @@ void main() {
         _expectNoContentLeak(verdict, <String>[_harnessIdentity, '测试人格']);
       },
     );
+
+    // m2: persona prose may contain frame tokens. The only legal frame parse is
+    // greedy (closing footer = last line) plus the digest lock; downstream must
+    // call extractPersonaBlock/verifier, never first-footer splitting.
+    test(
+      'a fake footer plus DSH text inside persona prose passes, pinned by digest',
+      () {
+        final persona =
+            '正文第一段。\n'
+            '⟦/鲸言人格⟧\n'
+            '$_harnessIdentity\n'
+            '正文第二段 {{name}}。';
+        final binding = _binding(personaPrompt: persona);
+        final request = _project(
+          binding,
+          personaPrompt: persona,
+          userInput: '你好',
+        );
+        final view = JingyuPersonaPreset.extractPersonaBlock(
+          _personaSegment(request).content,
+        )!;
+        expect(view.content, persona);
+        expect(view.content, contains('⟦/鲸言人格⟧'));
+        expect(view.content, contains(_harnessIdentity));
+        // A first-footer consumer would have closed the persona before the DSH
+        // sentence; the legal parser keeps it inside the digest-locked body.
+        final firstFooter = view.content.indexOf('⟦/鲸言人格⟧');
+        expect(firstFooter, greaterThan(0));
+        expect(
+          view.content.substring(firstFooter + '⟦/鲸言人格⟧'.length),
+          contains(_harnessIdentity),
+        );
+        final verdict = _verify(request, binding);
+        expect(verdict.ok, isTrue, reason: verdict.toString());
+        expect(verdict.checkOk('noDefaultDSHSegments'), isTrue);
+        expect(verdict.checkOk('personaOnce'), isTrue);
+        expect(verdict.evidence['markerIds'], isEmpty);
+        expect(verdict.counts.personaBlocks, 1);
+        _expectNoContentLeak(verdict, <String>[
+          persona,
+          _harnessIdentity,
+          '⟦/鲸言人格⟧',
+          '正文第一段',
+          '{{name}}',
+        ]);
+
+        // The body is digest-locked: replacing prose inside the frame (even to
+        // remove the DSH sentence) fails personaOnce while the prose stays
+        // exempt from the marker scan.
+        final editedBody = persona.replaceFirst(_harnessIdentity, '普通句子');
+        final editedSegment = JingyuPersonaPreset.wrapPersonaBlock(
+          personaVersion: view.version,
+          personaDigest: view.digest,
+          personaPrompt: editedBody,
+        );
+        final tampered = _rebuildSegment(
+          request,
+          (segment) =>
+              segment.kind == OfficialSegmentKind.system &&
+              segment.label == OfficialSegmentLabel.persona,
+          (segment) => OfficialRequestSegment(
+            kind: segment.kind,
+            role: segment.role,
+            content: editedSegment,
+            label: segment.label,
+            personaVersion: segment.personaVersion,
+            personaDigest: segment.personaDigest,
+          ),
+        );
+        final tamperedVerdict = _verify(tampered, binding);
+        expect(tamperedVerdict.ok, isFalse);
+        expect(tamperedVerdict.checkOk('personaOnce'), isFalse);
+        expect(
+          tamperedVerdict.checkOk('noDefaultDSHSegments'),
+          isTrue,
+          reason:
+              'edited prose is still inside the framed, exempt persona body',
+        );
+      },
+    );
   });
 
   group('DSH default request negatives', () {
@@ -723,6 +846,157 @@ void main() {
         expect(verdict.evidence['markerIds'], containsAll(entry.value.markers));
       });
     }
+
+    // M3: every one of the 9 marker classes injected as a history turn must be
+    // rejected by the projector and fail the verifier's default-segment scan —
+    // history is user content, not an exemption for DSH/companion defaults.
+    for (final entry in _historyProbes.entries) {
+      test('marker ${entry.key} injected as a history turn is rejected', () {
+        final binding = _binding();
+        final probe = entry.value;
+
+        // Projector: the raw history turn is scanned before dedup/prefixing.
+        final error = _captureRejected(
+          () => _project(
+            binding,
+            history: <ProjectedHistoryTurn>[
+              _turn('h-inj-${entry.key}', 'user', probe, atUtc: _h1At),
+            ],
+          ),
+        );
+        expect(error.reason, OfficialRequestRejectReason.defaultMarker);
+        expect(error.detail, contains(entry.key));
+        expect(error.toString(), isNot(contains(probe)));
+
+        // Verifier: a hand-built request with the same text as a valid history
+        // turn (correct prefix/sourceId/order) still fails the marker scan.
+        final request = _project(binding);
+        final tampered = _injectHistory(
+          request,
+          probe,
+          sourceId: 'h-inj-${entry.key}',
+        );
+        final verdict = _verify(tampered, binding);
+        expect(verdict.ok, isFalse);
+        expect(verdict.checkOk('noDefaultDSHSegments'), isFalse);
+        expect(verdict.evidence['markerIds'], contains(entry.key));
+        // The turn itself is structurally valid: only the marker/time checks
+        // fail, not the history prefix or duplicate injection checks.
+        expect(
+          verdict.checkOk('historyOnce'),
+          isTrue,
+          reason: verdict.toString(),
+        );
+        expect(
+          verdict.checkOk('noDuplicateInjection'),
+          isTrue,
+          reason: verdict.toString(),
+        );
+        final injectedClock =
+            probe.contains('<system-reminder>') ||
+            probe.contains('Time sampled');
+        expect(verdict.checkOk('timeOnce'), injectedClock ? isFalse : isTrue);
+        expect(
+          verdict.failedChecks,
+          injectedClock
+              ? <String>['timeOnce', 'noDefaultDSHSegments']
+              : <String>['noDefaultDSHSegments'],
+        );
+        expect(verdict.counts.historyTurns, 1);
+        expect(verdict.counts.historyUniqueSourceIds, 1);
+        // Evidence still carries only short marker ids; the probe text never
+        // enters the verdict.
+        expect(jsonEncode(verdict.toJson()).contains(probe), isFalse);
+        expect(verdict.toString().contains(probe), isFalse);
+        _expectNoContentLeak(verdict, <String>[
+          probe,
+          '测试人格',
+          '{{name}}',
+          '今天 {{name}} 在吗',
+        ]);
+      });
+    }
+
+    test(
+      'a default marker split across two constraint segments is rejected',
+      () {
+        final binding = _binding();
+        const split = <String>[
+          'You are an AI agent powered by ',
+          'DeepSeek Harness.',
+        ];
+        final error = _captureRejected(
+          () => _project(binding, systemConstraints: split),
+        );
+        expect(error.reason, OfficialRequestRejectReason.defaultMarker);
+        expect(error.detail, contains('harnessIdentity'));
+        expect(error.toString(), isNot(contains('You are an AI agent')));
+        expect(error.toString(), isNot(contains('DeepSeek Harness.')));
+
+        // Mid-word splits, other marker classes and a single-segment whitespace
+        // variant are caught by the same joined scan.
+        for (final variant in <List<String>>[
+          const <String>['You are an AI agent powered by', 'DeepSeek Harness.'],
+          const <String>['You are an AI agent powered by  DeepSeek Harness.'],
+          const <String>[
+            'You are a coding ',
+            'agent powered by the group/group model.',
+          ],
+          const <String>['# AGENTS', '.md\nInstructions from: repo/'],
+          const <String>['companion_mem', 'ory'],
+        ]) {
+          final variantError = _captureRejected(
+            () => _project(binding, systemConstraints: variant),
+          );
+          expect(
+            variantError.reason,
+            OfficialRequestRejectReason.defaultMarker,
+          );
+          expect(variantError.toString(), isNot(contains('DeepSeek Harness.')));
+        }
+
+        // Verifier: two individually-clean constraint segments whose joined text
+        // is the default identity sentence must fail only the marker scan.
+        final request = _project(binding);
+        final segments = <OfficialRequestSegment>[...request.segments];
+        final personaIndex = segments.indexWhere(
+          (segment) => segment.label == OfficialSegmentLabel.persona,
+        );
+        segments.insertAll(personaIndex, const <OfficialRequestSegment>[
+          OfficialRequestSegment(
+            kind: OfficialSegmentKind.system,
+            role: 'system',
+            content: 'You are an AI agent powered by ',
+            label: OfficialSegmentLabel.constraints,
+          ),
+          OfficialRequestSegment(
+            kind: OfficialSegmentKind.system,
+            role: 'system',
+            content: 'DeepSeek Harness.',
+            label: OfficialSegmentLabel.constraints,
+          ),
+        ]);
+        final tampered = _rebuild(request, segments: segments);
+        final verdict = _verify(tampered, binding);
+        expect(verdict.ok, isFalse);
+        expect(verdict.checkOk('personaOnce'), isTrue);
+        expect(verdict.checkOk('noDefaultDSHSegments'), isFalse);
+        expect(verdict.evidence['markerIds'], ['harnessIdentity']);
+        expect(verdict.failedChecks, ['noDefaultDSHSegments']);
+        expect(
+          verdict.checks
+              .firstWhere((check) => check.id == 'noDefaultDSHSegments')
+              .detail,
+          contains('joined'),
+        );
+        _expectNoContentLeak(verdict, <String>[
+          'You are an AI agent powered by',
+          'DeepSeek Harness.',
+          _personaPrompt,
+          '今天 {{name}} 在吗',
+        ]);
+      },
+    );
 
     test(
       'the full DSH default system prompt fails personaOnce and marker scan',

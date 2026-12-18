@@ -170,11 +170,14 @@ final class JingyuPersonaPreset {
     'complete': complete,
   };
 
-  /// Short ids of every suppression marker found in [text].
+  /// Short ids of every suppression marker found in [text]. The scan is
+  /// literal/regex based on the exact marker facts and is used for the
+  /// non-persona system surfaces, memory, time tail and (in full) history
+  /// turns.
   ///
   /// With [timeClockOnly] only the DSH time-context clock text and the
-  /// injected `<system-reminder>` frame are considered (used for history
-  /// turns, which are user content except for a second injected clock/frame).
+  /// injected `<system-reminder>` frame are considered (used by the time check
+  /// on history turns; the default-segment check still scans history in full).
   /// The result contains marker ids only, never the matched text.
   List<String> matchSuppressionMarkers(
     String text, {
@@ -197,6 +200,52 @@ final class JingyuPersonaPreset {
     for (final marker in _suppressionMarkers)
       if (marker.timeClock && marker.matches(text)) marker.id,
   ];
+
+  /// Short ids of default markers that appear when [segments] are read as one
+  /// joined surface (joined with `\n\n`, the same separator the stable prefix
+  /// uses).
+  ///
+  /// A DSH default segment can be split across adjacent non-persona segments:
+  /// two `systemConstraints` (e.g. `"You are an AI agent powered by "` and
+  /// `"DeepSeek Harness."`), or consecutive injection surfaces. No single
+  /// segment carries the full marker, so the per-segment scan misses it while
+  /// the model still reads one default sentence. This joined scan therefore
+  /// removes all whitespace for literal comparison and collapses whitespace
+  /// for regex comparison. Persona prose must NEVER be passed here (it is
+  /// exempt and pinned by digest); callers pass only non-persona system
+  /// segments / memory / time tail.
+  List<String> matchSuppressionMarkersAcrossSegments(
+    Iterable<String> segments,
+  ) {
+    final parts = segments
+        .where((segment) => segment.trim().isNotEmpty)
+        .toList(growable: false);
+    if (parts.isEmpty) return const <String>[];
+    final joined = parts.join('\n\n');
+    final squeezed = _squeezeWhitespace(joined);
+    final collapsed = _collapseWhitespace(joined);
+    final hits = <String>[];
+    for (final marker in _suppressionMarkers) {
+      var hit = false;
+      for (final literal in marker.literals) {
+        if (literal.isEmpty) continue;
+        if (squeezed.contains(_squeezeWhitespace(literal))) {
+          hit = true;
+          break;
+        }
+      }
+      if (!hit) {
+        for (final pattern in marker.patterns) {
+          if (pattern.hasMatch(collapsed)) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) hits.add(marker.id);
+    }
+    return hits;
+  }
 
   // ---------------------------------------------------------------------------
   // Persona block frame
@@ -228,7 +277,8 @@ final class JingyuPersonaPreset {
       sha256.convert(utf8.encode(personaPrompt)).toString();
 
   /// Wraps [personaPrompt] in the unambiguous persona frame. The prompt is
-  /// inserted literally; nothing in it is interpolated or escaped.
+  /// inserted literally; nothing in it is interpolated or escaped. Frame tokens
+  /// inside [personaPrompt] are legal (see [extractPersonaBlock]).
   static String wrapPersonaBlock({
     required int personaVersion,
     required String personaDigest,
@@ -246,6 +296,17 @@ final class JingyuPersonaPreset {
   /// final footer line is returned verbatim; a persona prompt that itself
   /// contains frame-like lines is still parsed because the closing footer is
   /// matched at the very end of the segment.
+  ///
+  /// **This is the only legal frame parser.** Persona prose may legally
+  /// contain `⟦鲸言人格｜` / `⟦/鲸言人格⟧` tokens (for example a persona card
+  /// quoting a fake footer followed by DSH text). The frame therefore closes at
+  /// the LAST footer line (the final line of the persona segment, greedy
+  /// match), and the body is pinned by the sha256 `personaDigest` in the header
+  /// and the binding. Downstream consumers (private runtime/driver, bridges or
+  /// adapters) MUST call this function or the `OfficialFinalRequestVerifier`;
+  /// they must NEVER locate the frame with a first-index / first-footer search
+  /// or split the segment into lines themselves — doing so would turn persona
+  /// prose after a fake footer into "outside the persona" system text.
   static PersonaBlockView? extractPersonaBlock(String text) {
     final match = _personaBlockPattern.firstMatch(text);
     if (match == null) return null;
@@ -274,6 +335,15 @@ final RegExp _personaBlockPattern = RegExp(
   r'^⟦鲸言人格｜preset=jingyu-persona｜version=(\d+)｜digest=([0-9a-f]{64})⟧\n'
   r'([\s\S]*)\n⟦/鲸言人格⟧$',
 );
+
+final RegExp _whitespaceRun = RegExp(r'\s+');
+
+/// Removes every whitespace character (cross-segment literal comparison).
+String _squeezeWhitespace(String text) => text.replaceAll(_whitespaceRun, '');
+
+/// Collapses every whitespace run to one space (cross-segment regex compare).
+String _collapseWhitespace(String text) =>
+    text.trim().replaceAll(_whitespaceRun, ' ');
 
 /// Suppression markers grounded in DSH 0.3.0-rc.2 and the private companion
 /// preset. Literals are the stable facts, not whole default segments.

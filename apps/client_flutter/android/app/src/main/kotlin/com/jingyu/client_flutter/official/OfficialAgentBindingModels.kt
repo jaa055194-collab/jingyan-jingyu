@@ -1,5 +1,7 @@
 package com.jingyu.client_flutter.official
 
+import java.security.MessageDigest
+
 /**
  * Pure-JVM wire contract for the R3/G3a runtime-layer agent binding delivery
  * (`jingyu/official_runtime`: `bindAgentMaterial` / `revokeAgentBinding`).
@@ -213,11 +215,15 @@ data class OfficialAgentRevokeRequest(val account: String, val aiId: String?)
 /**
  * Driver verdict for one delivery. `accepted=false` must carry a reason from
  * [OfficialAgentBindingReason.ALL]; the coordinator normalizes unknown or
- * blank values to `runtime_unavailable`.
+ * blank values to `runtime_unavailable`. When an accepting driver echoes
+ * [bindingDigest], it must equal the delivered binding's canonical digest;
+ * the coordinator rejects the delivery (and clears the driver) otherwise, and
+ * the accepted receipt always echoes the request's `bindingDigest`.
  */
 data class OfficialAgentBindingOutcome(
     val accepted: Boolean,
     val reason: String? = null,
+    val bindingDigest: String? = null,
 )
 
 /**
@@ -291,6 +297,12 @@ fun agentMaterialRejection(material: OfficialAgentMaterial, account: String): St
     ) {
         return invalid
     }
+    // The prompt text is bound to the persona digest: sha256(UTF-8(prompt)) must
+    // equal persona.digest (and binding.personaDigest). This is what prevents a
+    // same-generation prompt swap with unchanged version/digest fields.
+    if (officialAgentPromptDigest(material.persona.prompt) != material.persona.digest) {
+        return invalid
+    }
     if (binding.aiProfileId.isBlank() ||
         binding.aiAccountId.isBlank() ||
         binding.aiDisplayName.isBlank()
@@ -315,7 +327,14 @@ fun agentMaterialRejection(material: OfficialAgentMaterial, account: String): St
         return invalid
     }
     if (!binding.modelScope.restricted) return invalid
+    // Recompute the core canonical binding digest (fixed key order, compact
+    // JSON, null optional keys omitted, UTF-8 literal, Dart jsonEncode escaping)
+    // so a changed binding field with a stale digest is rejected.
+    if (officialAgentBindingDigest(binding) != binding.bindingDigest) return invalid
     if (material.time.v != 1) return invalid
+    // Verify the T1 time snapshot: canonical snapshotId, authorization source /
+    // version, scope and zone/offset evidence consistency.
+    if (officialAgentTimeRejection(material.time, binding) != null) return invalid
     if (material.memorySource.revision < 0) return invalid
     if (material.memorySource.kind == OfficialAgentMemoryKind.NONE && material.memorySource.revision != 0) {
         return invalid
@@ -718,4 +737,216 @@ internal object OfficialAgentJson {
             return token.toDoubleOrNull()?.takeIf { it.isFinite() } ?: throw MalformedJsonException()
         }
     }
+}
+
+// ---------------------------------------------------------------- integrity (M4)
+
+private const val LOCAL_AGENT_AUTHORIZATION_SOURCE = "local_agent_binding"
+private val IANA_ZONE = Regex("^[A-Za-z][A-Za-z0-9_+\\-]*(?:/[A-Za-z0-9_+\\-]+)+$")
+private val CONTROL_CHARS = Regex("[\\x00-\\x1f\\x7f]")
+private const val HEX_LOWER = "0123456789abcdef"
+
+/** SHA-256 (UTF-8, lowercase hex) of the persona prompt; core binds prompt to digest. */
+internal fun officialAgentPromptDigest(prompt: String): String = sha256Hex(prompt)
+
+/**
+ * Core canonical binding digest: compact JSON in the fixed core key order
+ * (schemaVersion, presetId, [sessionId], runtimeGeneration, ownerAccountId,
+ * aiProfileId, aiAccountId, aiDisplayName, [conversationId], personaVersion,
+ * personaDigest, authGeneration, modelScope{providers,models,restricted}),
+ * null optional keys omitted, non-ASCII kept literal, Dart `jsonEncode`
+ * escaping. state/timestamps/retiredReason/bindingDigest are excluded.
+ */
+internal fun officialAgentBindingDigest(binding: OfficialAgentBinding): String =
+    sha256Hex(canonicalOfficialAgentBindingJson(binding))
+
+/**
+ * T1 canonical snapshot id (`rt_` + first 32 hex of the SHA-256 over the
+ * compact canonical JSON with explicit nulls and fixed key order).
+ */
+internal fun officialAgentTimeSnapshotId(time: OfficialAgentTimeSnapshot): String =
+    "rt_" + sha256Hex(canonicalOfficialAgentTimeJson(time)).substring(0, 32)
+
+private fun canonicalOfficialAgentBindingJson(binding: OfficialAgentBinding): String {
+    val sb = StringBuilder(384)
+    sb.append("{\"schemaVersion\":1,\"presetId\":")
+    appendJsonString(sb, binding.presetId)
+    if (binding.sessionId != null) {
+        sb.append(",\"sessionId\":")
+        appendJsonString(sb, binding.sessionId)
+    }
+    sb.append(",\"runtimeGeneration\":").append(binding.runtimeGeneration)
+    sb.append(",\"ownerAccountId\":")
+    appendJsonString(sb, binding.ownerAccountId)
+    sb.append(",\"aiProfileId\":")
+    appendJsonString(sb, binding.aiProfileId)
+    sb.append(",\"aiAccountId\":")
+    appendJsonString(sb, binding.aiAccountId)
+    sb.append(",\"aiDisplayName\":")
+    appendJsonString(sb, binding.aiDisplayName)
+    if (binding.conversationId != null) {
+        sb.append(",\"conversationId\":")
+        appendJsonString(sb, binding.conversationId)
+    }
+    sb.append(",\"personaVersion\":").append(binding.personaVersion)
+    sb.append(",\"personaDigest\":")
+    appendJsonString(sb, binding.personaDigest)
+    sb.append(",\"authGeneration\":").append(binding.authGeneration)
+    sb.append(",\"modelScope\":{\"providers\":")
+    appendJsonStringArray(sb, binding.modelScope.providers)
+    sb.append(",\"models\":")
+    appendJsonStringArray(sb, binding.modelScope.models)
+    sb.append(",\"restricted\":").append(binding.modelScope.restricted)
+    sb.append("}}")
+    return sb.toString()
+}
+
+private fun canonicalOfficialAgentTimeJson(time: OfficialAgentTimeSnapshot): String {
+    val sb = StringBuilder(256)
+    sb.append("{\"v\":1,\"scope\":")
+    appendJsonString(sb, time.scope)
+    sb.append(",\"requestId\":")
+    appendJsonString(sb, time.requestId)
+    sb.append(",\"fixedAtMs\":").append(time.fixedAtMs)
+    sb.append(",\"ianaZone\":")
+    if (time.ianaZone == null) sb.append("null") else appendJsonString(sb, time.ianaZone)
+    sb.append(",\"utcOffsetMinutes\":")
+    if (time.utcOffsetMinutes == null) sb.append("null") else sb.append(time.utcOffsetMinutes)
+    sb.append(",\"historyCutoffSeq\":")
+    if (time.historyCutoffSeq == null) sb.append("null") else sb.append(time.historyCutoffSeq)
+    sb.append(",\"lastMessageAtMs\":")
+    if (time.lastMessageAtMs == null) sb.append("null") else sb.append(time.lastMessageAtMs)
+    sb.append(",\"lastDeliveredAtMs\":")
+    if (time.lastDeliveredAtMs == null) sb.append("null") else sb.append(time.lastDeliveredAtMs)
+    sb.append(",\"authorizationVersion\":")
+    if (time.authorizationVersion == null) sb.append("null") else sb.append(time.authorizationVersion)
+    sb.append(",\"authorizationSource\":")
+    if (time.authorizationSource == null) sb.append("null") else appendJsonString(sb, time.authorizationSource)
+    sb.append('}')
+    return sb.toString()
+}
+
+/**
+ * T1 time snapshot validation (mirrors the T1 request-time snapshot rules):
+ * canonical snapshotId, authorization source/version, scope (`conversationId`
+ * or `dsh:<aiProfileId>`), IANA zone shape, offset range/effective value and
+ * timeZoneEvidence derived from zone+offset, plus non-negative history cutoff
+ * and valid authorization version/source pairs.
+ */
+private fun officialAgentTimeRejection(
+    time: OfficialAgentTimeSnapshot,
+    binding: OfficialAgentBinding,
+): String? {
+    val invalid = OfficialAgentBindingReason.INVALID_MATERIAL
+    val expectedScope = binding.conversationId?.takeIf { it.isNotEmpty() }
+        ?: "dsh:${binding.aiProfileId}"
+    if (!isValidSnapshotToken(time.scope) || time.scope != expectedScope) return invalid
+    if (!isValidSnapshotToken(time.requestId)) return invalid
+    val zone = time.ianaZone
+    if (zone != null) {
+        if (zone.isEmpty() || zone.length > 64 || zone.trim() != zone) return invalid
+        if (zone != "UTC" && !IANA_ZONE.matches(zone)) return invalid
+    }
+    val offset = time.utcOffsetMinutes
+    if (offset != null && (offset < -720 || offset > 840)) return invalid
+    // T1: an explicit offset wins; zone "UTC" derives offset 0; otherwise unknown.
+    val effectiveOffset = offset ?: if (zone == "UTC") 0 else null
+    if (time.utcOffsetMinutes != effectiveOffset) return invalid
+    val derivedEvidence = when {
+        effectiveOffset != null && zone != null -> "explicitIana"
+        effectiveOffset != null -> "legacyOffsetOnly"
+        zone != null -> "ianaOnly"
+        else -> "unknown"
+    }
+    if (time.timeZoneEvidence != derivedEvidence) return invalid
+    if (time.historyCutoffSeq != null && time.historyCutoffSeq < 0) return invalid
+    val authVersion = time.authorizationVersion
+    val source = time.authorizationSource
+    if (authVersion != null && authVersion < 0) return invalid
+    if (authVersion == null && source != null) return invalid
+    if (source != null) {
+        if (source.isEmpty() || source.trim() != source || CONTROL_CHARS.containsMatchIn(source)) {
+            return invalid
+        }
+    }
+    if (source == LOCAL_AGENT_AUTHORIZATION_SOURCE && authVersion != binding.authGeneration) {
+        return invalid
+    }
+    if (time.snapshotId != officialAgentTimeSnapshotId(time)) return invalid
+    return null
+}
+
+private fun isValidSnapshotToken(value: String): Boolean {
+    if (value.isEmpty() || value.length > 256) return false
+    if (value.trim() != value) return false
+    if (CONTROL_CHARS.containsMatchIn(value)) return false
+    return isWellFormed(value)
+}
+
+/** Rejects unpaired UTF-16 surrogates (T1 requires well-formed strings). */
+private fun isWellFormed(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val unit = text[i]
+        if (unit.isHighSurrogate()) {
+            i++
+            if (i >= text.length || !text[i].isLowSurrogate()) return false
+        } else if (unit.isLowSurrogate()) {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+/**
+ * Appends [value] as a JSON string exactly like Dart's `jsonEncode`: escape
+ * `"` `\` and control chars (`\b \f \n \r \t`, other < 0x20 as `\u00xx`),
+ * keep `/`, 0x7f and all non-ASCII characters literal.
+ */
+private fun appendJsonString(sb: StringBuilder, value: String) {
+    sb.append('"')
+    for (c in value) {
+        when (c) {
+            '"' -> sb.append("\\\"")
+            '\\' -> sb.append("\\\\")
+            '\b' -> sb.append("\\b")
+            '\u000C' -> sb.append("\\f")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> {
+                if (c < ' ') {
+                    sb.append("\\u00")
+                    sb.append(HEX_LOWER[(c.code shr 4) and 0xf])
+                    sb.append(HEX_LOWER[c.code and 0xf])
+                } else {
+                    sb.append(c)
+                }
+            }
+        }
+    }
+    sb.append('"')
+}
+
+private fun appendJsonStringArray(sb: StringBuilder, values: List<String>) {
+    sb.append('[')
+    values.forEachIndexed { index, value ->
+        if (index > 0) sb.append(',')
+        appendJsonString(sb, value)
+    }
+    sb.append(']')
+}
+
+private fun sha256Hex(text: String): String = sha256Hex(text.toByteArray(Charsets.UTF_8))
+
+private fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val out = CharArray(digest.size * 2)
+    for (i in digest.indices) {
+        val v = digest[i].toInt() and 0xff
+        out[i * 2] = HEX_LOWER[v ushr 4]
+        out[i * 2 + 1] = HEX_LOWER[v and 0x0f]
+    }
+    return String(out)
 }

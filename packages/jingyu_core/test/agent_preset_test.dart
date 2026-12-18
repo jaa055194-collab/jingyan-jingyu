@@ -267,6 +267,72 @@ void main() {
       expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(digest), isTrue);
       expect(digest, sha256.convert(utf8.encode('人格 {{name}}')).toString());
     });
+
+    test('joined scan catches default markers split across segments', () {
+      const preset = JingyuPersonaPreset.instance;
+      // m1: two individually-clean constraints whose join is the harness
+      // identity sentence.
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          'You are an AI agent powered by ',
+          'DeepSeek Harness.',
+        ]),
+        ['harnessIdentity'],
+      );
+      // A mid-word split and a whitespace variant are caught as well.
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          'You are an AI agent powered by',
+          'DeepSeek Harness.',
+        ]),
+        ['harnessIdentity'],
+      );
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          'You are an AI agent powered by  DeepSeek Harness.',
+        ]),
+        ['harnessIdentity'],
+      );
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          'You are a coding ',
+          'agent powered by the group/group model.',
+        ]),
+        ['codingPrefix'],
+      );
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          '# AGENTS',
+          '.md\nInstructions from: repo/',
+        ]),
+        ['workspaceInstructions'],
+      );
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          'companion_mem',
+          'ory',
+        ]),
+        ['companionRecall'],
+      );
+      // Benign adjacent segments and the empty input do not match.
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(<String>[
+          '规则一。',
+          '规则二 {}',
+        ]),
+        isEmpty,
+      );
+      expect(
+        preset.matchSuppressionMarkersAcrossSegments(const <String>[]),
+        isEmpty,
+      );
+      // The per-segment scan alone would miss the split pair.
+      expect(
+        preset.matchSuppressionMarkers('You are an AI agent powered by '),
+        isEmpty,
+      );
+      expect(preset.matchSuppressionMarkers('DeepSeek Harness.'), isEmpty);
+    });
   });
 
   group('AgentPresetBinding JSON contract', () {

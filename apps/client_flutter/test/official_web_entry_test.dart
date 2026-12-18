@@ -1634,7 +1634,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('identity changes and binding invalidation revoke runtime material; unchanged notifications do not', (
+    testWidgets('identity changes and binding invalidation clear the page; the revoker is called on every model change (diff no-op is the sync)', (
       tester,
     ) async {
       usePhoneViewport(tester);
@@ -1672,10 +1672,15 @@ void main() {
       expect(rig.entry.pageExpectation!.authGeneration, 1);
       expect(revoked, isEmpty);
 
-      // Unchanged identity: a model notification neither clears the page nor revokes.
+      // M2/entry contract: every model change calls the revoker with the
+      // current expectation, even when the identity/page did not change. The
+      // diff-based revoker (OfficialAgentBindingSync.revokeIfChanged) is the
+      // no-op; the page stays open.
       rig.model.selectConversationForTest('conv-other');
       await pumpFrames(tester, count: 6);
-      expect(revoked, isEmpty);
+      expect(revoked, hasLength(1));
+      expect(revoked.last!.authGeneration, 1);
+      expect(revoked.last!.aiId, 'profile-a');
       expect(rig.entry.overlayPresent, isTrue);
 
       // Same AI, new authorization/persona generation: old page cleared, revoker
@@ -1684,9 +1689,9 @@ void main() {
       rig.model.selectConversationForTest('conv-other-2');
       await pumpFrames(tester, count: 8);
       expect(rig.entry.overlayPresent, isFalse);
-      expect(revoked, hasLength(1));
-      expect(revoked.single!.authGeneration, 2);
-      expect(revoked.single!.aiId, 'profile-a');
+      expect(revoked, hasLength(2));
+      expect(revoked.last!.authGeneration, 2);
+      expect(revoked.last!.aiId, 'profile-a');
 
       // Re-open binds the new generation.
       await tester.tap(find.byKey(OfficialAgentKeys.open));
@@ -1700,7 +1705,7 @@ void main() {
       rig.model.selectConversationForTest('conv-other-3');
       await pumpFrames(tester, count: 8);
       expect(rig.entry.overlayPresent, isFalse);
-      expect(revoked, hasLength(2));
+      expect(revoked, hasLength(3));
       expect(revoked.last, isNull);
 
       // Re-provide and open; switching account withdraws via revoker(null).
@@ -1710,11 +1715,11 @@ void main() {
       await pumpFrames(tester, count: 4);
       await waitOverlayReady(tester, rig);
       expect(rig.entry.overlayVisible, isTrue);
-      expect(revoked, hasLength(2));
+      expect(revoked, hasLength(3));
       rig.model.switchAccount('owner-2');
       await pumpFrames(tester, count: 8);
       expect(rig.entry.overlayPresent, isFalse);
-      expect(revoked, hasLength(3));
+      expect(revoked, hasLength(4));
       expect(revoked.last, isNull);
       expect(tester.takeException(), isNull);
     });
@@ -1922,9 +1927,362 @@ void main() {
       expect(revokesAfter, hasLength(2));
       expect(
         (revokesAfter.last.arguments as Map).cast<String, Object?>(),
-        <String, Object?>{'account': 'owner-1'},
+        <String, Object?>{'account': 'owner-1', 'aiId': 'profile-a'},
       );
       expect(tester.takeException(), isNull);
+    });
+
+    test('M2: A published -> close -> B published; revoking A while the expectation still names B withdraws only A', () async {
+      final EntryModel model = EntryModel()
+        ..aiAccounts = const <ShellOwnedAi>[_aiA, _aiB];
+      final service = OfficialLocalAgentService(
+        model: model,
+        persistence: InMemoryLocalAgentMaterialPersistence(),
+        clock: FakeClock(DateTime.utc(2026, 12, 18, 0, 30)),
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+      await service.settle();
+      final profileA = (await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        aiDisplayName: '小鲸',
+        persona: LocalPersonaSnapshot.fromText(
+          version: 1,
+          text: 'P0 A：{{name}} 原样',
+        ),
+      ))!;
+      final profileB = (await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-b',
+        aiDisplayName: '小汐',
+        persona: LocalPersonaSnapshot.fromText(
+          version: 1,
+          text: 'P0 B：{{name}} 原样',
+        ),
+      ))!;
+
+      final calls = <Map<String, Object?>>[];
+      Future<Object?> invoke(String method, Map<String, Object?>? args) async {
+        final mapped = <String, Object?>{'method': method, 'args': <String, Object?>{...?args}};
+        calls.add(mapped);
+        if (method == 'bindAgentMaterial') {
+          final material = OfficialAgentMaterial.decode(
+            args!['material']! as String,
+          );
+          return <String, Object?>{
+            'accepted': true,
+            'account': material.account,
+            'generation': 9,
+            'bindingDigest': material.binding.bindingDigest,
+          };
+        }
+        if (method == 'revokeAgentBinding') {
+          return <String, Object?>{
+            'accepted': true,
+            'account': args!['account'],
+            'generation': 9,
+          };
+        }
+        return null;
+      }
+
+      final sync = OfficialAgentBindingSync.withInvoker(
+        service: service,
+        invoke: invoke,
+      );
+      final runtime = FakeOfficialRuntime()
+        ..emit(
+          fakeRuntimeStatus(phase: 'running', account: 'owner-1', generation: 9),
+        );
+      final entry = OfficialAgentController(
+        model: model,
+        runtime: runtime,
+        scheduler: ManualScheduler(),
+        bindingProvider: service.resolve,
+        bindingListenable: service,
+        bindingPublisher: (expectation, sessionId) async {
+          final receipt = await sync.publishForExpectation(expectation);
+          return receipt?.accepted ?? false;
+        },
+        bindingRevoker: (next) => sync.revokeIfChanged(next),
+      );
+      addTearDown(() async {
+        entry.dispose();
+        await runtime.close();
+      });
+      await entry.initialize();
+
+      int bindCount() =>
+          calls.where((call) => call['method'] == 'bindAgentMaterial').length;
+      List<Map<String, Object?>> revokes() => calls
+          .where((call) => call['method'] == 'revokeAgentBinding')
+          .toList(growable: false);
+
+      // Open A: publishes A's material.
+      model
+        ..stickyConversation = 'conv-a'
+        ..stickyAiAccount = 'ai-account-a';
+      model.selectConversationForTest('conv-a');
+      await entry.enterOfficialUi();
+      expect(entry.pageExpectation!.aiId, profileA.aiProfileId);
+      expect(bindCount(), 1);
+      expect(revokes(), isEmpty);
+
+      // Close the page (runtime keeps running), select and open B.
+      entry.controller.clearSurfaceForIdentityChange();
+      await Future<void>.delayed(Duration.zero);
+      expect(entry.pageExpectation, isNull);
+      model
+        ..stickyConversation = 'conv-b'
+        ..stickyAiAccount = 'ai-account-b';
+      model.selectConversationForTest('conv-b');
+      await Future<void>.delayed(Duration.zero);
+      // Switching selection does not retire the still-active A.
+      expect(revokes(), isEmpty);
+      await entry.enterOfficialUi();
+      expect(entry.pageExpectation!.aiId, profileB.aiProfileId);
+      expect(bindCount(), 2);
+      expect(revokes(), isEmpty);
+
+      // A's grant is revoked while the entry's expectation still names B.
+      await service.setLocalGrant(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        enabled: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(entry.pageExpectation!.aiId, profileB.aiProfileId,
+          reason: 'B is still valid; its page stays open');
+      final revoked = revokes();
+      expect(revoked, hasLength(1));
+      expect(revoked.single['args'], <String, Object?>{
+        'account': 'owner-1',
+        'aiId': profileA.aiProfileId,
+      });
+      // B was never withdrawn and a repeated reconcile changes nothing.
+      await sync.revokeIfChanged(entry.pageExpectation);
+      expect(revokes(), hasLength(1));
+    });
+
+    test('accepted-but-changed publish withdraws the just-published obsolete generation and never opens the old page', () async {
+      final EntryModel model = EntryModel()
+        ..aiAccounts = const <ShellOwnedAi>[_aiA];
+      final service = OfficialLocalAgentService(
+        model: model,
+        persistence: InMemoryLocalAgentMaterialPersistence(),
+        clock: FakeClock(DateTime.utc(2026, 12, 18, 0, 30)),
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+      await service.settle();
+      final profileA = (await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        aiDisplayName: '小鲸',
+        persona: LocalPersonaSnapshot.fromText(version: 1, text: 'P0 v1'),
+      ))!;
+
+      final calls = <Map<String, Object?>>[];
+      Future<Object?> invoke(String method, Map<String, Object?>? args) async {
+        calls.add(<String, Object?>{'method': method, 'args': <String, Object?>{...?args}});
+        if (method == 'bindAgentMaterial') {
+          final material = OfficialAgentMaterial.decode(
+            args!['material']! as String,
+          );
+          return <String, Object?>{
+            'accepted': true,
+            'account': material.account,
+            'generation': 9,
+            'bindingDigest': material.binding.bindingDigest,
+          };
+        }
+        return <String, Object?>{
+          'accepted': true,
+          'account': args!['account'],
+          'generation': 9,
+        };
+      }
+
+      final sync = OfficialAgentBindingSync.withInvoker(
+        service: service,
+        invoke: invoke,
+      );
+      final runtime = FakeOfficialRuntime()
+        ..emit(
+          fakeRuntimeStatus(phase: 'running', account: 'owner-1', generation: 9),
+        );
+      var injectedChange = false;
+      final entry = OfficialAgentController(
+        model: model,
+        runtime: runtime,
+        scheduler: ManualScheduler(),
+        bindingProvider: service.resolve,
+        bindingListenable: service,
+        bindingPublisher: (expectation, sessionId) async {
+          final receipt = await sync.publishForExpectation(expectation);
+          if (!injectedChange) {
+            injectedChange = true;
+            // The live consent turns invalid while the accepted delivery is in
+            // flight; no model notification, so only the post-publish
+            // revalidation sees it.
+            model.directStates['ai-account-a'] = const ShellOwnAiDirectState(
+              phase: ShellOwnAiDirectPhase.ready,
+              profileId: 'profile-a',
+              revision: 2,
+              enabled: false,
+              conversationId: 'conv-a',
+            );
+          }
+          return receipt?.accepted ?? false;
+        },
+        bindingRevoker: (next) => sync.revokeIfChanged(next),
+      );
+      addTearDown(() async {
+        entry.dispose();
+        await runtime.close();
+      });
+      await entry.initialize();
+
+      await entry.enterOfficialUi();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      // The old page never opened; a readable "changed" error is shown.
+      expect(entry.pageExpectation, isNull);
+      expect(entry.overlayPresent, isFalse);
+      expect(entry.errorMessage, '本机资料已变化，请重试。');
+      // The accepted old-generation material was withdrawn for that AI.
+      final revokes = calls
+          .where((call) => call['method'] == 'revokeAgentBinding')
+          .toList(growable: false);
+      expect(revokes, hasLength(1));
+      expect(revokes.single['args'], <String, Object?>{
+        'account': 'owner-1',
+        'aiId': profileA.aiProfileId,
+      });
+      expect(
+        calls.where((call) => call['method'] == 'bindAgentMaterial').length,
+        1,
+      );
+    });
+
+    test('a still-current AI is not withdrawn when an accepted publish is rejected only because another AI became current', () async {
+      final EntryModel model = EntryModel()
+        ..aiAccounts = const <ShellOwnedAi>[_aiA, _aiB];
+      final service = OfficialLocalAgentService(
+        model: model,
+        persistence: InMemoryLocalAgentMaterialPersistence(),
+        clock: FakeClock(DateTime.utc(2026, 12, 18, 0, 30)),
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+      await service.settle();
+      final profileA = (await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        aiDisplayName: '小鲸',
+        persona: LocalPersonaSnapshot.fromText(version: 1, text: 'P0 A'),
+      ))!;
+      final profileB = (await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-b',
+        aiDisplayName: '小汐',
+        persona: LocalPersonaSnapshot.fromText(version: 1, text: 'P0 B'),
+      ))!;
+      expect(profileA.aiProfileId, isNot(profileB.aiProfileId));
+
+      final calls = <Map<String, Object?>>[];
+      Future<Object?> invoke(String method, Map<String, Object?>? args) async {
+        calls.add(<String, Object?>{'method': method, 'args': <String, Object?>{...?args}});
+        if (method == 'bindAgentMaterial') {
+          final material = OfficialAgentMaterial.decode(
+            args!['material']! as String,
+          );
+          return <String, Object?>{
+            'accepted': true,
+            'account': material.account,
+            'generation': 9,
+            'bindingDigest': material.binding.bindingDigest,
+          };
+        }
+        return <String, Object?>{
+          'accepted': true,
+          'account': args!['account'],
+          'generation': 9,
+        };
+      }
+
+      final sync = OfficialAgentBindingSync.withInvoker(
+        service: service,
+        invoke: invoke,
+      );
+      final runtime = FakeOfficialRuntime()
+        ..emit(
+          fakeRuntimeStatus(phase: 'running', account: 'owner-1', generation: 9),
+        );
+      var switchedDuringPublish = false;
+      final entry = OfficialAgentController(
+        model: model,
+        runtime: runtime,
+        scheduler: ManualScheduler(),
+        bindingProvider: service.resolve,
+        bindingListenable: service,
+        bindingPublisher: (expectation, sessionId) async {
+          final receipt = await sync.publishForExpectation(expectation);
+          if (!switchedDuringPublish) {
+            switchedDuringPublish = true;
+            // The selection switches to B while A's delivery is in flight; no
+            // model notification, so the post-publish revalidation sees B.
+            model
+              ..stickyConversation = 'conv-b'
+              ..stickyAiAccount = 'ai-account-b'
+              ..selectedConversationId = 'conv-b';
+          }
+          return receipt?.accepted ?? false;
+        },
+        bindingRevoker: (next) => sync.revokeIfChanged(next),
+      );
+      addTearDown(() async {
+        entry.dispose();
+        await runtime.close();
+      });
+      await entry.initialize();
+
+      model
+        ..stickyConversation = 'conv-a'
+        ..stickyAiAccount = 'ai-account-a';
+      model.selectConversationForTest('conv-a');
+      await entry.enterOfficialUi();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(entry.pageExpectation, isNull);
+      expect(entry.overlayPresent, isFalse);
+      expect(entry.errorMessage, '本机资料已变化，请重试。');
+      // A is still a current active local binding: the diff keeps it and does
+      // not wrongly withdraw the valid AI.
+      expect(
+        calls.where((call) => call['method'] == 'revokeAgentBinding'),
+        isEmpty,
+      );
+
+      // The next open publishes B; both A and B remain valid runtime materials.
+      await entry.enterOfficialUi();
+      expect(entry.pageExpectation!.aiId, profileB.aiProfileId);
+      expect(entry.overlayPresent, isTrue);
+      expect(
+        calls.where((call) => call['method'] == 'bindAgentMaterial').length,
+        2,
+      );
+      expect(
+        calls.where((call) => call['method'] == 'revokeAgentBinding'),
+        isEmpty,
+      );
+      await sync.revokeIfChanged(entry.pageExpectation);
+      expect(
+        calls.where((call) => call['method'] == 'revokeAgentBinding'),
+        isEmpty,
+      );
     });
   });
 

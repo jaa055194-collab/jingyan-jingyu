@@ -756,10 +756,13 @@ class OfficialAgentController extends ChangeNotifier {
       // opens the current binding, with no stale page.
       _pageExpectation = null;
       _controller.clearSurfaceForIdentityChange();
-      // The bound identity/persona/generation changed or became invalid:
-      // withdraw the runtime material of the old binding (best effort).
-      unawaited(_revokeBinding(nextExpectation));
     }
+    // G3a/M2: reconcile runtime material on every model/binding change, not
+    // only when the page identity changed. revokeIfChanged is diff-based: it
+    // withdraws every published AI that is no longer a current active local
+    // binding (for example A's grant revoked while the expectation still names
+    // B), retries pending failures, and is a no-op when nothing is obsolete.
+    unawaited(_revokeBinding(nextExpectation));
     _notify();
   }
 
@@ -878,34 +881,51 @@ class OfficialAgentController extends ChangeNotifier {
       // Persona/transport text never reaches the UI.
       accepted = false;
     }
-    if (_disposed) return _BindingPublishOutcome.stale;
-    if (!accepted) return _BindingPublishOutcome.rejected;
-    // The user may have closed/stopped the Agent, switched accounts/logged out
-    // or changed the selected AI/session while the delivery was in flight:
-    // never open a page for that stale expectation.
-    if (_account != account) return _BindingPublishOutcome.stale;
-    if (_closeInFlight || !running) return _BindingPublishOutcome.stale;
-    if (runtimeGeneration != null &&
-        _status?.activeGeneration != runtimeGeneration) {
+    if (_disposed) {
+      // No page will open; still reconcile the just-accepted material with the
+      // (now absent) expectation so nothing stays published under a dead entry.
+      await _revokeBinding(null);
       return _BindingPublishOutcome.stale;
     }
-    bool currentMatches;
-    try {
-      final OfficialUiExpectation? current = _resolveExpectation(
-        account,
-        runtimeGeneration: runtimeGeneration,
-      );
-      currentMatches =
-          current != null &&
-          current.runtimeGeneration == expectation.runtimeGeneration &&
-          current.sameIdentity(expectation) &&
-          current.sameTarget(expectation);
-    } catch (_) {
-      currentMatches = false;
+    if (!accepted) return _BindingPublishOutcome.rejected;
+    // The material was accepted by the runtime, but the page/identity may have
+    // changed while publishing. Re-resolve the current expectation so the
+    // diff-based revoker can withdraw exactly what became obsolete and keep
+    // whatever is still the valid current binding.
+    OfficialUiExpectation? current;
+    if (_account == account) {
+      try {
+        current = _resolveExpectation(
+          account,
+          runtimeGeneration: runtimeGeneration,
+        );
+      } catch (_) {
+        current = null;
+      }
     }
-    return currentMatches
-        ? _BindingPublishOutcome.accepted
-        : _BindingPublishOutcome.changed;
+    final bool stale =
+        _account != account ||
+        _closeInFlight ||
+        !running ||
+        (runtimeGeneration != null &&
+            _status?.activeGeneration != runtimeGeneration);
+    if (stale) {
+      // Close, stop, account switch or runtime generation change: never open a
+      // page for the stale expectation; reconcile the accepted material.
+      await _revokeBinding(current);
+      return _BindingPublishOutcome.stale;
+    }
+    final bool currentMatches =
+        current != null &&
+        current.runtimeGeneration == expectation.runtimeGeneration &&
+        current.sameIdentity(expectation) &&
+        current.sameTarget(expectation);
+    if (currentMatches) return _BindingPublishOutcome.accepted;
+    // Accepted but the expected binding/session changed while publishing:
+    // withdraw the just-published obsolete material (the diff keeps a still
+    // valid current AI untouched) and never open the old page.
+    await _revokeBinding(current);
+    return _BindingPublishOutcome.changed;
   }
 
   void _applyPublishFailure(_BindingPublishOutcome outcome) {

@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:client_flutter/features/official_agent/official_agent_binding_channel.dart';
 import 'package:client_flutter/features/official_agent/official_runtime_client.dart';
 import 'package:client_flutter/features/official_agent/official_runtime_models.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/agent_preset.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_core/request_time.dart';
 
@@ -19,6 +21,38 @@ const String _prompt = '你是鲸言的伙伴。{{name}} 与 {json} 必须原样
 const String _secretMarker = 'PERSONA-SECRET-MARKER-{{name}}';
 
 String _hex(String seed) => List<String>.filled(64, seed).join();
+
+/// Real SHA-256 (UTF-8) of the synthetic persona prompt.
+final String _personaDigest = sha256.convert(utf8.encode(_prompt)).toString();
+
+/// Real canonical core `AgentPresetBinding.bindingDigest` for the fixture
+/// binding fields. Fake repeated-character digests would only exercise the
+/// 64-hex shape check, not the recomputation.
+String _canonicalBindingDigest({
+  String owner = _owner,
+  String aiProfileId = _profileA,
+  String aiAccountId = _aiAccountA,
+  String aiDisplayName = '小鲸',
+  String? sessionId,
+  String? conversationId,
+  int runtimeGeneration = 1,
+  int personaVersion = 7,
+  String? personaDigest,
+  int authGeneration = 1,
+}) => AgentPresetBinding.computeDigest(
+  presetId: 'jingyu-persona',
+  sessionId: sessionId,
+  runtimeGeneration: runtimeGeneration,
+  ownerAccountId: owner,
+  aiProfileId: aiProfileId,
+  aiAccountId: aiAccountId,
+  aiDisplayName: aiDisplayName,
+  conversationId: conversationId,
+  personaVersion: personaVersion,
+  personaDigest: personaDigest ?? _personaDigest,
+  authGeneration: authGeneration,
+  modelScope: const AgentModelScope(),
+);
 
 RequestTimeSnapshot _timeSnapshot() => RequestTimeSnapshot.create(
   fixedAtUtc: DateTime.utc(2026, 12, 18, 0, 0, 0),
@@ -60,9 +94,22 @@ OfficialAgentBinding _binding({
   aiDisplayName: aiDisplayName,
   conversationId: conversationId,
   personaVersion: personaVersion,
-  personaDigest: personaDigest ?? _hex('b'),
+  personaDigest: personaDigest ?? _personaDigest,
   authGeneration: authGeneration,
-  bindingDigest: bindingDigest ?? _hex('a'),
+  bindingDigest:
+      bindingDigest ??
+      _canonicalBindingDigest(
+        owner: owner,
+        aiProfileId: aiProfileId,
+        aiAccountId: aiAccountId,
+        aiDisplayName: aiDisplayName,
+        sessionId: sessionId,
+        conversationId: conversationId,
+        runtimeGeneration: runtimeGeneration,
+        personaVersion: personaVersion,
+        personaDigest: personaDigest ?? _personaDigest,
+        authGeneration: authGeneration,
+      ),
   modelScope: const OfficialAgentModelScope(
     providers: <String>[],
     models: <String>[],
@@ -160,9 +207,8 @@ void main() {
   // ------------------------------------------------------------------ wire codec
 
   test('material encodes the DESIGN wire shape and round-trips', () {
-    final material = _material(
-      binding: _binding(sessionId: 'sess-1', conversationId: 'conv-1'),
-    );
+    final fixtureBinding = _binding(sessionId: 'sess-1', conversationId: 'conv-1');
+    final material = _material(binding: fixtureBinding);
     final map = material.toJson();
 
     // Exact top-level shape: nothing beyond the DESIGN payload (no token, no
@@ -207,8 +253,15 @@ void main() {
     expect(binding['runtimeGeneration'], 1);
     expect(binding['authGeneration'], 1);
     expect(binding['state'], 'active');
-    expect(binding['personaDigest'], _hex('b'));
-    expect(binding['bindingDigest'], _hex('a'));
+    expect(binding['personaDigest'], _personaDigest);
+    expect(binding['bindingDigest'], fixtureBinding.bindingDigest);
+    expect(
+      binding['bindingDigest'],
+      _canonicalBindingDigest(
+        sessionId: 'sess-1',
+        conversationId: 'conv-1',
+      ),
+    );
     final scope = _mapAt(binding, 'modelScope');
     expect(scope.keys.toSet(), <String>{'providers', 'models', 'restricted'});
     expect(scope, <String, Object?>{
@@ -225,7 +278,7 @@ void main() {
     final persona = _mapAt(map, 'persona');
     expect(persona.keys.toSet(), <String>{'version', 'digest', 'prompt'});
     expect(persona['version'], 7);
-    expect(persona['digest'], _hex('b'));
+    expect(persona['digest'], _personaDigest);
     expect(persona['prompt'], _prompt);
     expect((map['memorySource'] as Map).cast<String, Object?>(), <String, Object?>{
       'kind': 'none',
@@ -372,6 +425,35 @@ void main() {
     _expectMaterialInvalid((root) {
       _mapAt(root, 'binding')['conversationId'] = 7;
     }, 'binding.conversationId');
+  });
+
+  test('material rejects prompt swap, forged binding fields and stale canonical digest', () {
+    // Same version/digest fields, prompt bytes replaced: only the prompt hash
+    // can catch this.
+    _expectMaterialInvalid((root) {
+      _mapAt(root, 'persona')['prompt'] = '$_prompt改';
+    }, 'persona.digest');
+
+    // Prompt + both persona digests swapped consistently, but the canonical
+    // runtime bindingDigest was not recomputed.
+    final swappedPrompt = '$_prompt改';
+    final swappedDigest = sha256.convert(utf8.encode(swappedPrompt)).toString();
+    _expectMaterialInvalid((root) {
+      _mapAt(root, 'persona')['prompt'] = swappedPrompt;
+      _mapAt(root, 'persona')['digest'] = swappedDigest;
+      _mapAt(root, 'binding')['personaDigest'] = swappedDigest;
+    }, 'binding.bindingDigest');
+
+    // One binding field changed while the old canonical digest is kept.
+    _expectMaterialInvalid((root) {
+      _mapAt(root, 'binding')['aiDisplayName'] = '改名';
+    }, 'binding.bindingDigest');
+    _expectMaterialInvalid((root) {
+      _mapAt(root, 'binding')['authGeneration'] = 2;
+    }, 'binding.bindingDigest');
+    _expectMaterialInvalid((root) {
+      _mapAt(root, 'binding')['runtimeGeneration'] = 2;
+    }, 'binding.bindingDigest');
   });
 
   test('material decode rejects missing or wrong-typed fields', () {
@@ -538,12 +620,21 @@ void main() {
   });
 
   test('material accepts unknown fields inside time and escaped persona text', () {
-    final map = _validMap();
+    const prompt = '你好 {{name}} "q" \\ {}';
+    final personaDigest = sha256.convert(utf8.encode(prompt)).toString();
+    final material = _material(
+      binding: _binding(personaDigest: personaDigest),
+      persona: OfficialAgentPersonaMaterial(
+        version: 7,
+        digest: personaDigest,
+        prompt: prompt,
+      ),
+    );
+    final map = material.toJson();
     _mapAt(map, 'time')['futureField'] = 1;
-    _mapAt(map, 'persona')['prompt'] = 'PLACEHOLDER';
     // Write the prompt as raw JSON escapes: \u4f60\u597d -> 你好, braces literal.
     final raw = jsonEncode(map).replaceFirst(
-      '"PLACEHOLDER"',
+      jsonEncode(prompt),
       r'"\u4f60\u597d {{name}} \"q\" \\ {}"',
     );
     final decoded = OfficialAgentMaterial.decode(raw);
@@ -626,6 +717,10 @@ void main() {
   // ------------------------------------------------------------------ wrapper + client
 
   test('binding channel wraps material and revoke arguments', () async {
+    final material = _material(
+      binding: _binding(sessionId: 'sess-1', conversationId: 'conv-1'),
+    );
+    final materialDigest = material.binding.bindingDigest;
     final calls = <MethodCall>[];
     final channel = OfficialAgentBindingChannel(
       invoke: (method, args) async {
@@ -635,7 +730,7 @@ void main() {
             'accepted': true,
             'account': _owner,
             'generation': 3,
-            'bindingDigest': _hex('a'),
+            'bindingDigest': materialDigest,
           };
         }
         return <String, Object?>{
@@ -645,14 +740,11 @@ void main() {
         };
       },
     );
-    final material = _material(
-      binding: _binding(sessionId: 'sess-1', conversationId: 'conv-1'),
-    );
 
     final receipt = await channel.bindAgentMaterial(material);
     expect(receipt.accepted, isTrue);
     expect(receipt.generation, 3);
-    expect(receipt.bindingDigest, _hex('a'));
+    expect(receipt.bindingDigest, materialDigest);
     expect(calls.single.method, 'bindAgentMaterial');
     final args = (calls.single.arguments as Map).cast<String, Object?>();
     expect(args.keys.toList(), <String>['material']);
@@ -706,9 +798,19 @@ void main() {
     await expectLater(
       withReceipt(<String, Object?>{
         'accepted': true,
-        'account': 'p2',
+        'account': _owner,
         'generation': 1,
         'bindingDigest': _hex('a'),
+      }).bindAgentMaterial(material),
+      _formatException(),
+      reason: 'accepted bind with a mismatched bindingDigest',
+    );
+    await expectLater(
+      withReceipt(<String, Object?>{
+        'accepted': true,
+        'account': 'p2',
+        'generation': 1,
+        'bindingDigest': material.binding.bindingDigest,
       }).bindAgentMaterial(material),
       _formatException(),
       reason: 'wrong account echo',
@@ -760,6 +862,8 @@ void main() {
   });
 
   test('OfficialRuntimeClient routes bind and revoke over jingyu/official_runtime', () async {
+    final material = _material(binding: _binding(sessionId: 'sess-1'));
+    final materialDigest = material.binding.bindingDigest;
     final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
@@ -768,7 +872,7 @@ void main() {
           'accepted': true,
           'account': _owner,
           'generation': 4,
-          'bindingDigest': _hex('a'),
+          'bindingDigest': materialDigest,
           'futureField': 'ignored',
         };
       }
@@ -789,12 +893,11 @@ void main() {
     client.statuses.listen(statuses.add);
     client.states.listen(states.add);
 
-    final material = _material(binding: _binding(sessionId: 'sess-1'));
     final receipt = await client.bindAgentMaterial(material);
     expect(receipt.accepted, isTrue);
     expect(receipt.account, _owner);
     expect(receipt.generation, 4);
-    expect(receipt.bindingDigest, _hex('a'));
+    expect(receipt.bindingDigest, materialDigest);
     expect(calls.single.method, 'bindAgentMaterial');
     final args = (calls.single.arguments as Map).cast<String, Object?>();
     expect(args.keys.toList(), <String>['material']);
@@ -803,7 +906,7 @@ void main() {
     expect((wire['persona'] as Map<String, dynamic>)['prompt'], _prompt);
     expect(
       (wire['binding'] as Map<String, dynamic>)['bindingDigest'],
-      _hex('a'),
+      materialDigest,
     );
     expect((wire['binding'] as Map<String, dynamic>)['sessionId'], 'sess-1');
 
@@ -907,6 +1010,13 @@ void main() {
       'account': _owner,
       'generation': 1,
     });
+    // A valid-shaped digest that does not match the material is rejected too.
+    await bindWith(<String, Object?>{
+      'accepted': true,
+      'account': _owner,
+      'generation': 1,
+      'bindingDigest': _hex('a'),
+    });
     await bindWith(<String, Object?>{
       'accepted': true,
       'account': 'p2',
@@ -973,10 +1083,12 @@ void main() {
   // ------------------------------------------------------------------ security
 
   test('persona text and failures never leak through toString, errors or receipts', () async {
+    final secretDigest = sha256.convert(utf8.encode(_secretMarker)).toString();
     final material = _material(
+      binding: _binding(personaDigest: secretDigest),
       persona: OfficialAgentPersonaMaterial(
         version: 7,
-        digest: _hex('b'),
+        digest: secretDigest,
         prompt: _secretMarker,
       ),
     );
@@ -992,9 +1104,10 @@ void main() {
         interpolate: false,
         complete: true,
       ),
+      binding: _binding(personaDigest: secretDigest),
       persona: OfficialAgentPersonaMaterial(
         version: 7,
-        digest: _hex('b'),
+        digest: secretDigest,
         prompt: _secretMarker,
       ),
     );

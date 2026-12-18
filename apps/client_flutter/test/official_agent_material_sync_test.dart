@@ -1068,7 +1068,8 @@ void main() {
       expect(badArgs.toString(), isNot(contains('material is malformed')));
 
       // A malformed native "accepted" reply (missing digest) is not accepted:
-      // the client rejects it and the sync reports no deliverable result.
+      // the receipt cannot be verified, so it is reported as a rejection and
+      // nothing is recorded as published.
       rig.bindError = null;
       rig.rawBindReply = <String, Object?>{
         'accepted': true,
@@ -1076,7 +1077,24 @@ void main() {
         'generation': 9,
       };
       final malformed = await rig.sync!.publishForExpectation(expectation);
-      expect(malformed, isNull);
+      expect(malformed, isNotNull);
+      expect(malformed!.accepted, isFalse);
+      expect(malformed.reason, 'invalid_material');
+      expect(malformed.bindingDigest, isNull);
+      rig.rawBindReply = null;
+
+      // A valid-shaped but mismatched bindingDigest in an "accepted" reply is
+      // rejected the same way (never success, never recorded).
+      rig.rawBindReply = <String, Object?>{
+        'accepted': true,
+        'account': _owner,
+        'generation': 9,
+        'bindingDigest': List<String>.filled(64, 'a').join(),
+      };
+      final wrongDigest = await rig.sync!.publishForExpectation(expectation);
+      expect(wrongDigest, isNotNull);
+      expect(wrongDigest!.accepted, isFalse);
+      expect(wrongDigest.reason, 'invalid_material');
       rig.rawBindReply = null;
 
       // Missing channel: OfficialRuntimeException -> rejected receipt.
@@ -1258,7 +1276,7 @@ void main() {
       expect(_revokeCount(rig), 2);
       expect(
         (rig.calls.last.arguments as Map).cast<String, Object?>(),
-        <String, Object?>{'account': _owner},
+        <String, Object?>{'account': _owner, 'aiId': changed.aiId},
       );
       final afterLogout = await rig.sync!.publishForExpectation(changed);
       expect(afterLogout, isNull);
@@ -1305,8 +1323,168 @@ void main() {
       expect(_revokeCount(other), 1);
       expect(
         (other.calls.last.arguments as Map).cast<String, Object?>(),
-        <String, Object?>{'account': 'owner-2'},
+        <String, Object?>{
+          'account': 'owner-2',
+          'aiId': newOwnerExpectation.aiId,
+        },
       );
+    });
+
+    test('multi-AI published bindings: switching does not retire the other; revoking A while the expectation still names B withdraws only A', () async {
+      final rig = _SyncHarness();
+      addTearDown(rig.dispose);
+      await rig.start();
+      await _upsertProfile(rig, aiAccountId: _aiA);
+      await _upsertProfile(rig, aiAccountId: _aiB, displayName: '小汐');
+
+      // A published, then the user closes the page and opens B.
+      rig.model.selectStickyAi(_aiA, conversation: 'conv-a');
+      final expA = _resolveExpectation(rig);
+      expect((await rig.sync!.publishForExpectation(expA))?.accepted, isTrue);
+      rig.model.selectStickyAi(_aiB, conversation: 'conv-b');
+      final expB = _resolveExpectation(rig);
+      expect((await rig.sync!.publishForExpectation(expB))?.accepted, isTrue);
+      expect(_bindCount(rig), 2);
+      expect(expB.aiId, isNot(expA.aiId));
+
+      // Both A and B are current active local bindings: reconciling against
+      // B's expectation keeps A (an owner may hold several AIs at once).
+      await rig.sync!.revokeIfChanged(expB);
+      expect(_revokeCount(rig), 0);
+
+      // A's grant is revoked while the expectation still names B (entry's
+      // expectation does not change). The diff must withdraw A's old runtime
+      // binding and must not touch B.
+      await rig.service.setLocalGrant(
+        ownerAccountId: _owner,
+        aiAccountId: _aiA,
+        enabled: false,
+      );
+      expect(rig.service.activeBindingFor(_owner, _aiA), isNull);
+      await rig.sync!.revokeIfChanged(expB);
+      expect(_revokeCount(rig), 1);
+      expect(
+        (rig.calls.last.arguments as Map).cast<String, Object?>(),
+        <String, Object?>{'account': _owner, 'aiId': expA.aiId},
+      );
+      // B is still active and matching: repeated reconcile is a no-op.
+      await rig.sync!.revokeIfChanged(expB);
+      expect(_revokeCount(rig), 1);
+
+      // Now revoke B: only B is withdrawn, and A is never re-revoked.
+      await rig.service.setLocalGrant(
+        ownerAccountId: _owner,
+        aiAccountId: _aiB,
+        enabled: false,
+      );
+      await rig.sync!.revokeIfChanged(expB);
+      expect(_revokeCount(rig), 2);
+      expect(
+        (rig.calls.last.arguments as Map).cast<String, Object?>(),
+        <String, Object?>{'account': _owner, 'aiId': expB.aiId},
+      );
+    });
+
+    test('a rejected or throwing revoke keeps the record pending; the next revokeIfChanged/revoke retries without any new change', () async {
+      final rig = _SyncHarness();
+      addTearDown(rig.dispose);
+      await rig.start();
+      await _upsertProfile(rig, aiAccountId: _aiA);
+      final expOld = _resolveExpectation(rig);
+      expect((await rig.sync!.publishForExpectation(expOld))?.accepted, isTrue);
+
+      // Change persona -> old generation obsolete, new expectation.
+      await rig.service.upsertLocalProfile(
+        ownerAccountId: _owner,
+        aiAccountId: _aiA,
+        aiDisplayName: '小鲸',
+        persona: _persona(version: 2, text: 'P0 v2 $_sentinel {{name}}'),
+      );
+      final expNew = _resolveExpectation(rig);
+      expect(expNew.authGeneration, greaterThan(expOld.authGeneration));
+
+      // Driver rejects the revoke (accepted=false): record stays pending.
+      rig.revokeResponder = (account, aiId) => OfficialAgentBindingReceipt(
+        accepted: false,
+        account: account,
+        generation: 9,
+        reason: OfficialAgentBindingReason.runtimeUnavailable,
+      );
+      await rig.sync!.revokeIfChanged(expNew);
+      expect(_revokeCount(rig), 1);
+      expect(
+        (rig.calls.last.arguments as Map).cast<String, Object?>(),
+        <String, Object?>{'account': _owner, 'aiId': expOld.aiId},
+      );
+
+      // Same (unchanged) expectation again: retried, still rejected.
+      await rig.sync!.revokeIfChanged(expNew);
+      expect(_revokeCount(rig), 2);
+
+      // Driver throws a platform error: mapped to a rejected receipt, kept pending.
+      rig.revokeResponder = null;
+      rig.revokeError = PlatformException(
+        code: 'runtime_unavailable',
+        message: 'driver lost',
+      );
+      await rig.sync!.revokeIfChanged(expNew);
+      expect(_revokeCount(rig), 3);
+      final failedReceipt = await rig.sync!.revoke(
+        account: _owner,
+        aiId: expOld.aiId,
+      );
+      expect(failedReceipt, isNotNull);
+      expect(failedReceipt!.accepted, isFalse);
+      expect(failedReceipt.reason, 'runtime_unavailable');
+      expect(failedReceipt.toString(), isNot(contains('driver lost')));
+      expect(_revokeCount(rig), 4);
+
+      // Driver accepts again: only now is the record removed; further
+      // reconciles are no-ops.
+      rig.revokeError = null;
+      rig.revokeResponder = null;
+      await rig.sync!.revokeIfChanged(expNew);
+      expect(_revokeCount(rig), 5);
+      await rig.sync!.revokeIfChanged(expNew);
+      expect(_revokeCount(rig), 5);
+
+      // New generation still publishes and is not mistaken for the pending old one.
+      final fresh = await rig.sync!.publishForExpectation(expNew);
+      expect(fresh?.accepted, isTrue);
+    });
+
+    test('an explicit revoke that fails stays pending and is retried by revokeIfChanged even when the expectation still matches', () async {
+      final rig = _SyncHarness();
+      addTearDown(rig.dispose);
+      await rig.start();
+      await _upsertProfile(rig, aiAccountId: _aiA);
+      final exp = _resolveExpectation(rig);
+      expect((await rig.sync!.publishForExpectation(exp))?.accepted, isTrue);
+
+      rig.revokeResponder = (account, aiId) => OfficialAgentBindingReceipt(
+        accepted: false,
+        account: account,
+        generation: 9,
+        reason: OfficialAgentBindingReason.runtimeUnavailable,
+      );
+      final failed = await rig.sync!.revoke(account: _owner, aiId: exp.aiId);
+      expect(failed?.accepted, isFalse);
+      expect(_revokeCount(rig), 1);
+
+      // The expectation still matches the local binding, but the failed
+      // explicit withdrawal is pending, so it is retried (and succeeds).
+      rig.revokeResponder = null;
+      await rig.sync!.revokeIfChanged(exp);
+      expect(_revokeCount(rig), 2);
+      expect(rig.calls.last.method, 'revokeAgentBinding');
+      // Accepted revoke removed the record; next reconcile is a no-op.
+      await rig.sync!.revokeIfChanged(exp);
+      expect(_revokeCount(rig), 2);
+
+      // And republishing the still-active binding works again.
+      final again = await rig.sync!.publishForExpectation(exp);
+      expect(again?.accepted, isTrue);
+      expect(_bindCount(rig), 2);
     });
   });
 }

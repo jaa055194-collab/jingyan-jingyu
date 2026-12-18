@@ -58,16 +58,41 @@ class OfficialRuntimeCoordinator(
                 this.aiAccountId == aiAccountId
     }
 
-    /** An in-flight driver delivery; a revoke may cancel it before it settles. */
+    /** An in-flight or queued driver delivery; a revoke may cancel it before it settles. */
     private data class PendingAgentBinding(
         val seq: Long,
         val material: OfficialAgentMaterial,
         val account: String,
+        val aiProfileId: String,
+        val aiAccountId: String,
         val runtimeGeneration: Int,
         val onDone: (OfficialAgentBindingReceipt) -> Unit,
         var settled: Boolean = false,
         var cancelled: Boolean = false,
-    )
+    ) {
+        fun matchesAi(aiId: String?): Boolean =
+            aiId == null || aiProfileId == aiId || aiAccountId == aiId
+    }
+
+    /**
+     * Serial driver lane per account (covers every AI of that owner). Driver
+     * bind/revoke calls are executed strictly in queue order and at most one
+     * bind is awaiting its driver callback at a time.
+     */
+    private class AgentDriverLane(val account: String) {
+        val queue = ArrayDeque<AgentLaneOp>()
+        var inFlight: PendingAgentBinding? = null
+    }
+
+    private sealed interface AgentLaneOp
+
+    private class AgentBindOp(val attempt: PendingAgentBinding) : AgentLaneOp
+
+    private class AgentRevokeOp(
+        val account: String,
+        val aiId: String?,
+        val onDone: (OfficialAgentBindingReceipt) -> Unit,
+    ) : AgentLaneOp
 
     private var loaded = false
     private var launched = false
@@ -121,6 +146,7 @@ class OfficialRuntimeCoordinator(
     private val agentBindings = mutableListOf<AgentBindingRecord>()
     private var agentGenerationHighWater: Int? = null
     private val pendingAgentBindings = mutableListOf<PendingAgentBinding>()
+    private val agentDriverLanes = mutableMapOf<String, AgentDriverLane>()
     private var nextAgentBindingSeq = 1L
     private var agentBindingDriverFailures = 0
 
@@ -271,10 +297,17 @@ class OfficialRuntimeCoordinator(
     /**
      * R3/G3a: withdraws agent bindings for [account] (only [aiId]'s when not
      * null; [aiId] matches `aiProfileId` or `aiAccountId`) and clears the
-     * derived credentials through the driver. It is idempotent and safe while
-     * the runtime is not running; a revoke whose target matches nothing is
-     * still accepted. The in-memory ledger is cleared even when the driver is
-     * unavailable or throws, and a revoked generation can never be bound again.
+     * derived credentials through the driver.
+     *
+     * The in-memory ledger, the high-water fence and pending deliveries are
+     * ALWAYS cleared immediately, so a revoked generation can never be bound
+     * again, and the driver call is serialized after any in-flight delivery for
+     * the same account. The receipt is `accepted=true` only when the driver was
+     * reached and did not throw (the default `UnavailableOfficialRuntimeDriver`
+     * holds no material, so its no-op succeeds). If the driver throws, the
+     * receipt is `accepted=false, reason=runtime_unavailable` so the caller can
+     * retry; the failure is counted internally. A revoke whose target matches
+     * nothing is still sent to the driver and settles the same way.
      */
     fun revokeAgentBinding(
         account: String,
@@ -283,11 +316,12 @@ class OfficialRuntimeCoordinator(
     ) = post {
         ensureLoadedLocked()
         val target = account.trim()
-        if (target.isNotEmpty()) {
-            val ai = aiId?.trim()?.takeIf { it.isNotEmpty() }
-            clearAgentBindingsForAccountLocked(target, ai, notifyDriver = true)
+        if (target.isEmpty()) {
+            onDone(agentBindingReceipt(accepted = true, account = target))
+            return@post
         }
-        onDone(agentBindingReceipt(accepted = true, account = target))
+        val ai = aiId?.trim()?.takeIf { it.isNotEmpty() }
+        withdrawAgentBindingsLocked(target, ai, onDone)
     }
 
     /** Native may call this when its observable state changed (exit completed, task counts). */
@@ -621,8 +655,9 @@ class OfficialRuntimeCoordinator(
         val wasDead = phase == OfficialPhase.FAILED || phase == OfficialPhase.INTERRUPTED
         val sameIntent = desiredEnabled && desiredAccount == account && !wasDead
         // R3/G3a: switching to another account retires the previous account's
-        // agent bindings (and clears them from the driver). Re-enabling the same
-        // account keeps its ledger so an idempotent rebind still works.
+        // agent bindings and queues a serialized driver revoke so no in-flight
+        // delivery can land after it. Re-enabling the same account keeps its
+        // ledger so an idempotent/context-refresh rebind still works.
         val retiredAccounts = buildSet {
             desiredAccount?.let { if (it != account) add(it) }
             activeAccount?.let { if (it != account) add(it) }
@@ -634,7 +669,7 @@ class OfficialRuntimeCoordinator(
         desiredEnabled = true
         desiredAccount = account
         for (previous in retiredAccounts) {
-            clearAgentBindingsForAccountLocked(previous, aiId = null, notifyDriver = true)
+            withdrawAgentBindingsLocked(previous, aiId = null)
         }
         if (wasDead) {
             clearSessionLocked()
@@ -692,8 +727,11 @@ class OfficialRuntimeCoordinator(
         // R3/G3a: revoking an account always clears its agent bindings and asks
         // the driver to drop the derived credentials, even when this account
         // does not own the current runtime and even when the driver is
-        // unavailable. This runs before any ownership/persist early return.
-        clearAgentBindingsForAccountLocked(target, aiId = null, notifyDriver = true)
+        // unavailable. This runs before any ownership/persist early return. The
+        // ledger/high-water fence is cleared regardless of the driver result; a
+        // driver failure is counted internally (`agentBindingDriverFailureCount`)
+        // and never changes the G1 service receipt.
+        withdrawAgentBindingsLocked(target, aiId = null)
         val ownsRuntime = activeAccount == target ||
             (desiredAccount == target && (isRuntimeActiveLocked() || desiredEnabled))
         if (!ownsRuntime) {
@@ -750,12 +788,17 @@ class OfficialRuntimeCoordinator(
     )
 
     /**
-     * Generation fence shared by the pre-delivery check and the late verdict.
+     * Generation fence shared by the arrival check, the pre-delivery check and
+     * the late verdict.
+     *
      * The client ledger's authGeneration is globally monotonic and never reused,
      * while core's canonical bindingDigest also covers runtime context
      * (runtimeGeneration, sessionId, conversationId, ...) that may legitimately
      * change without minting a new authGeneration (runtime restart, reconnect
      * with a real session id). Hence:
+     *  - pending attempts (queued or in-flight) for the same AI also fence
+     *    generations: only an exact duplicate of a pending attempt is allowed;
+     *    an older generation is a replay; a newer one must still be fresh;
      *  - an active binding for the same AI (account + aiProfileId + aiAccountId)
      *    with the SAME authGeneration is deliverable when its digest matches
      *    (idempotent repeat) or when the authorization-relevant identity matches
@@ -775,7 +818,28 @@ class OfficialRuntimeCoordinator(
         bindingDigest: String,
         personaVersion: Int,
         personaDigest: String,
+        exclude: PendingAgentBinding? = null,
     ): Boolean {
+        val sameAiPending = pendingAgentBindings.filter {
+            it !== exclude &&
+                !it.settled &&
+                !it.cancelled &&
+                it.account == account &&
+                it.aiProfileId == aiProfileId &&
+                it.aiAccountId == aiAccountId
+        }
+        val pendingSameGen = sameAiPending.firstOrNull {
+            it.material.binding.authGeneration == authGeneration
+        }
+        if (pendingSameGen != null) {
+            val pendingBinding = pendingSameGen.material.binding
+            return pendingBinding.bindingDigest == bindingDigest &&
+                pendingBinding.personaVersion == personaVersion &&
+                pendingBinding.personaDigest == personaDigest
+        }
+        if (sameAiPending.any { it.material.binding.authGeneration > authGeneration }) {
+            return false
+        }
         val active = agentBindings.firstOrNull {
             it.sameBinding(account, aiProfileId, aiAccountId)
         }
@@ -825,7 +889,8 @@ class OfficialRuntimeCoordinator(
             reject(OfficialAgentBindingReason.ACCOUNT_MISMATCH)
             return
         }
-        // 3) Contract checks: schema/preset, owner, state, persona, ranges, memory.
+        // 3) Contract checks: schema/preset, owner, state, persona/prompt hash,
+        //    canonical binding digest, time snapshot, ranges, memory.
         val rejection = agentMaterialRejection(material, account)
         if (rejection != null) {
             reject(rejection)
@@ -847,39 +912,39 @@ class OfficialRuntimeCoordinator(
             reject(OfficialAgentBindingReason.STALE_GENERATION)
             return
         }
-        // 5) Hand the material to the private driver; the verdict settles on the actor.
+        // 5) Queue the delivery on the account's serial driver lane. The lane
+        //    keeps the driver's final state equal to the latest accepted binding
+        //    or "revoked": a newer bind waits for the in-flight one, and a
+        //    superseding/cancelled in-flight delivery is cleaned up before the
+        //    next op runs.
         val attempt = PendingAgentBinding(
             seq = nextAgentBindingSeq++,
             material = material,
             account = account,
+            aiProfileId = aiProfileId,
+            aiAccountId = aiAccountId,
             runtimeGeneration = liveGeneration,
             onDone = onDone,
         )
         pendingAgentBindings.add(attempt)
-        val delivered = runCatching {
-            driver.bindAgentMaterial(material) { outcome ->
-                post { finishAgentBindingLocked(attempt, outcome) }
-            }
-        }
-        if (delivered.isFailure && !attempt.settled) {
-            // A throwing driver must not leak its message (it may carry paths or
-            // credentials) and must not leave the attempt pending.
-            attempt.settled = true
-            pendingAgentBindings.remove(attempt)
-            agentBindingDriverFailures++
-            reject(OfficialAgentBindingReason.RUNTIME_UNAVAILABLE)
-        }
+        val lane = agentLaneLocked(account)
+        lane.queue.addLast(AgentBindOp(attempt))
+        drainAgentLaneLocked(lane)
     }
 
     private fun finishAgentBindingLocked(
+        lane: AgentDriverLane,
         attempt: PendingAgentBinding,
         outcome: OfficialAgentBindingOutcome,
     ) {
         if (attempt.settled) return
         attempt.settled = true
         pendingAgentBindings.remove(attempt)
+        if (lane.inFlight === attempt) lane.inFlight = null
         val binding = attempt.material.binding
         val account = attempt.account
+        val aiProfileId = attempt.aiProfileId
+        val aiAccountId = attempt.aiAccountId
         fun reject(reason: String) {
             invokeAgentBindingCallback(
                 attempt.onDone,
@@ -887,30 +952,57 @@ class OfficialRuntimeCoordinator(
             )
         }
 
-        if (attempt.cancelled) {
-            // A revoke (or account switch/revoke) happened while the driver was
-            // settling: the late acceptance must not resurrect the binding.
-            reject(OfficialAgentBindingReason.STALE_GENERATION)
-            return
+        // A revoke op queued behind this delivery clears the driver after this
+        // finish returns; a superseded/stopped delivery without a queued revoke
+        // must be cleaned up directly so the driver never keeps old material.
+        val pendingRevoke = lane.queue.any { op ->
+            op is AgentRevokeOp && op.matches(account, aiProfileId, aiAccountId)
         }
         val liveGeneration = activeGeneration
-        if (phase != OfficialPhase.RUNNING || liveGeneration == null) {
-            reject(OfficialAgentBindingReason.ENGINE_NOT_RUNNING)
-            return
-        }
-        if (liveGeneration != attempt.runtimeGeneration) {
-            // The runtime restarted while the delivery was in flight; the
-            // driver's verdict belongs to a dead generation.
-            reject(OfficialAgentBindingReason.STALE_GENERATION)
-            return
-        }
-        if (account != activeAccount) {
-            reject(OfficialAgentBindingReason.ACCOUNT_MISMATCH)
-            return
-        }
-        val aiProfileId = binding.aiProfileId.trim()
-        val aiAccountId = binding.aiAccountId.trim()
-        if (!isDeliverableGenerationLocked(
+        val accepted = outcome.accepted
+        var driverNeedsCleanup = false
+        var reason: String? = null
+        var commit = false
+        when {
+            attempt.cancelled -> {
+                // A revoke/account cascade happened while the driver was settling:
+                // the late acceptance must not resurrect the binding.
+                reason = OfficialAgentBindingReason.STALE_GENERATION
+                driverNeedsCleanup = accepted && !pendingRevoke
+            }
+            phase != OfficialPhase.RUNNING || liveGeneration == null -> {
+                reason = OfficialAgentBindingReason.ENGINE_NOT_RUNNING
+                driverNeedsCleanup = accepted
+            }
+            liveGeneration != attempt.runtimeGeneration -> {
+                // The runtime restarted while the delivery was in flight; the
+                // driver may just have applied material for a dead run.
+                reason = OfficialAgentBindingReason.STALE_GENERATION
+                driverNeedsCleanup = accepted
+            }
+            account != activeAccount -> {
+                reason = OfficialAgentBindingReason.ACCOUNT_MISMATCH
+                driverNeedsCleanup = accepted
+            }
+            hasNewerQueuedBindLocked(lane, attempt) -> {
+                // A newer generation was queued while this one was in flight:
+                // clear what the driver just applied, then let the lane deliver
+                // the newer binding (its final state).
+                reason = OfficialAgentBindingReason.STALE_GENERATION
+                driverNeedsCleanup = accepted
+            }
+            accepted &&
+                outcome.bindingDigest != null &&
+                outcome.bindingDigest != binding.bindingDigest -> {
+                // A driver acknowledgement echoing a different digest is not
+                // trusted: treat it as a driver failure and clear its material.
+                reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE
+                driverNeedsCleanup = true
+            }
+            !accepted -> {
+                reason = outcome.reason ?: OfficialAgentBindingReason.RUNTIME_UNAVAILABLE
+            }
+            !isDeliverableGenerationLocked(
                 account,
                 aiProfileId,
                 aiAccountId,
@@ -918,54 +1010,98 @@ class OfficialRuntimeCoordinator(
                 binding.bindingDigest,
                 binding.personaVersion,
                 binding.personaDigest,
+                exclude = attempt,
+            ) -> {
+                reason = OfficialAgentBindingReason.STALE_GENERATION
+                driverNeedsCleanup = accepted
+            }
+            else -> commit = true
+        }
+
+        if (driverNeedsCleanup) {
+            // Best effort: the receipt below is already a rejection; a failed
+            // cleanup is counted and never echoes the driver's exception text.
+            val failed = runCatching { driver.revokeAgentBinding(account, aiProfileId) }.isFailure
+            if (failed) agentBindingDriverFailures++
+        }
+        if (commit) {
+            // Accepted: supersede every other active binding for the same AI (a
+            // changed profile id, a newer generation or a runtime-context
+            // refresh replaces the old record).
+            agentBindings.removeAll {
+                it.account == account &&
+                    (it.aiAccountId == aiAccountId || it.aiProfileId == aiProfileId)
+            }
+            agentBindings.add(
+                AgentBindingRecord(
+                    account = account,
+                    aiProfileId = aiProfileId,
+                    aiAccountId = aiAccountId,
+                    authGeneration = binding.authGeneration,
+                    bindingDigest = binding.bindingDigest,
+                    personaVersion = binding.personaVersion,
+                    personaDigest = binding.personaDigest,
+                    runtimeGeneration = liveGeneration ?: attempt.runtimeGeneration,
+                ),
             )
-        ) {
-            reject(OfficialAgentBindingReason.STALE_GENERATION)
-            return
+            bumpAgentGenerationHighWaterLocked(binding.authGeneration)
+            invokeAgentBindingCallback(
+                attempt.onDone,
+                agentBindingReceipt(true, account, bindingDigest = binding.bindingDigest),
+            )
+        } else {
+            reject(reason ?: OfficialAgentBindingReason.RUNTIME_UNAVAILABLE)
         }
-        if (!outcome.accepted) {
-            reject(outcome.reason ?: OfficialAgentBindingReason.RUNTIME_UNAVAILABLE)
-            return
+        drainAgentLaneLocked(lane)
+    }
+
+    private fun agentLaneLocked(account: String): AgentDriverLane =
+        agentDriverLanes.getOrPut(account) { AgentDriverLane(account) }
+
+    private fun AgentRevokeOp.matches(account: String, aiProfileId: String, aiAccountId: String): Boolean =
+        this.account == account &&
+            (aiId == null || aiId == aiProfileId || aiId == aiAccountId)
+
+    /** Any still-queued bind for the same AI with a newer authGeneration? */
+    private fun hasNewerQueuedBindLocked(lane: AgentDriverLane, attempt: PendingAgentBinding): Boolean =
+        lane.queue.any { op ->
+            op is AgentBindOp &&
+                op.attempt !== attempt &&
+                !op.attempt.cancelled &&
+                op.attempt.account == attempt.account &&
+                op.attempt.aiProfileId == attempt.aiProfileId &&
+                op.attempt.aiAccountId == attempt.aiAccountId &&
+                op.attempt.material.binding.authGeneration > attempt.material.binding.authGeneration
         }
-        // Accepted: supersede every other active binding for the same AI (a
-        // changed profile id, a newer generation or a runtime-context refresh
-        // replaces the old record).
-        agentBindings.removeAll {
-            it.account == account &&
-                (it.aiAccountId == aiAccountId || it.aiProfileId == aiProfileId)
-        }
-        agentBindings.add(
-            AgentBindingRecord(
-                account = account,
-                aiProfileId = aiProfileId,
-                aiAccountId = aiAccountId,
-                authGeneration = binding.authGeneration,
-                bindingDigest = binding.bindingDigest,
-                personaVersion = binding.personaVersion,
-                personaDigest = binding.personaDigest,
-                runtimeGeneration = liveGeneration,
-            ),
-        )
-        bumpAgentGenerationHighWaterLocked(binding.authGeneration)
-        invokeAgentBindingCallback(
-            attempt.onDone,
-            agentBindingReceipt(true, account, bindingDigest = binding.bindingDigest),
-        )
+
+    /**
+     * Withdraws agent material for [account] (only [aiId]'s when not null):
+     * clears the in-memory ledger, the high-water fence and pending deliveries
+     * immediately, then queues the driver revoke on the account's serial lane
+     * so it can never be overtaken by an older in-flight bind. The receipt
+     * follows the driver result: `accepted=true` only when the driver was
+     * reached without throwing, otherwise `accepted=false, runtime_unavailable`
+     * (the default no-op `UnavailableOfficialRuntimeDriver` counts as success).
+     */
+    private fun withdrawAgentBindingsLocked(
+        account: String,
+        aiId: String?,
+        onDone: (OfficialAgentBindingReceipt) -> Unit = {},
+    ) {
+        clearAgentBindingsForAccountLocked(account, aiId)
+        val lane = agentLaneLocked(account)
+        lane.queue.addLast(AgentRevokeOp(account = account, aiId = aiId, onDone = onDone))
+        drainAgentLaneLocked(lane)
     }
 
     /**
      * Clears the in-memory ledger for [account] (only [aiId]'s bindings when
-     * not null) and, when [notifyDriver] is set, asks the driver to drop its
-     * material/credentials. Cleared generations can never be bound again: they
-     * stay below the high-water mark (in-flight deliveries are cancelled and
-     * their generations also enter the fence). Driver failures are swallowed
-     * and counted internally; they never change the settlement or leak text.
+     * not null) and cancels matching pending deliveries. Cleared generations can
+     * never be bound again: they stay below the high-water mark. The driver
+     * call is NOT made here; [withdrawAgentBindingsLocked] queues it on the
+     * serial lane so an in-flight bind can never be applied after the revoke.
      */
-    private fun clearAgentBindingsForAccountLocked(
-        account: String,
-        aiId: String?,
-        notifyDriver: Boolean,
-    ) {
+    private fun clearAgentBindingsForAccountLocked(account: String, aiId: String?) {
         val removed = agentBindings.filter { it.account == account && it.matchesAi(aiId) }
         if (removed.isNotEmpty()) {
             agentBindings.removeAll(removed)
@@ -973,19 +1109,127 @@ class OfficialRuntimeCoordinator(
         }
         for (pending in pendingAgentBindings) {
             if (pending.settled || pending.cancelled) continue
-            val binding = pending.material.binding
-            if (pending.account == account &&
-                (aiId == null ||
-                    binding.aiProfileId.trim() == aiId ||
-                    binding.aiAccountId.trim() == aiId)
-            ) {
+            if (pending.account == account && pending.matchesAi(aiId)) {
                 pending.cancelled = true
-                bumpAgentGenerationHighWaterLocked(binding.authGeneration)
+                bumpAgentGenerationHighWaterLocked(pending.material.binding.authGeneration)
             }
         }
-        if (notifyDriver) {
-            val failed = runCatching { driver.revokeAgentBinding(account, aiId) }.isFailure
-            if (failed) agentBindingDriverFailures++
+    }
+
+    /**
+     * Serial driver lane pump. Runs ops in FIFO order; at most one bind is
+     * awaiting its driver callback at a time. Bind ops that were cancelled,
+     * superseded before delivery, or no longer valid never reach the driver.
+     * Revoke ops call the driver synchronously and settle accepted=false with
+     * `runtime_unavailable` when the driver throws.
+     */
+    private fun drainAgentLaneLocked(lane: AgentDriverLane) {
+        while (true) {
+            if (lane.inFlight != null) return
+            val op = lane.queue.firstOrNull() ?: return
+            when (op) {
+                is AgentBindOp -> {
+                    val attempt = op.attempt
+                    val account = attempt.account
+                    val binding = attempt.material.binding
+                    val aiProfileId = attempt.aiProfileId
+                    val aiAccountId = attempt.aiAccountId
+                    fun reject(reason: String) {
+                        lane.queue.removeFirst()
+                        attempt.settled = true
+                        pendingAgentBindings.remove(attempt)
+                        invokeAgentBindingCallback(
+                            attempt.onDone,
+                            agentBindingReceipt(false, account, reason = reason),
+                        )
+                    }
+                    if (attempt.cancelled) {
+                        reject(OfficialAgentBindingReason.STALE_GENERATION)
+                        continue
+                    }
+                    if (attempt.settled) {
+                        lane.queue.removeFirst()
+                        continue
+                    }
+                    if (hasNewerQueuedBindLocked(lane, attempt)) {
+                        // Superseded before the driver ever saw it: never deliver.
+                        reject(OfficialAgentBindingReason.STALE_GENERATION)
+                        continue
+                    }
+                    val liveGeneration = activeGeneration
+                    if (phase != OfficialPhase.RUNNING || liveGeneration == null) {
+                        reject(OfficialAgentBindingReason.ENGINE_NOT_RUNNING)
+                        continue
+                    }
+                    if (attempt.runtimeGeneration != liveGeneration) {
+                        reject(OfficialAgentBindingReason.STALE_GENERATION)
+                        continue
+                    }
+                    if (account != activeAccount) {
+                        reject(OfficialAgentBindingReason.ACCOUNT_MISMATCH)
+                        continue
+                    }
+                    if (!isDeliverableGenerationLocked(
+                            account,
+                            aiProfileId,
+                            aiAccountId,
+                            binding.authGeneration,
+                            binding.bindingDigest,
+                            binding.personaVersion,
+                            binding.personaDigest,
+                            exclude = attempt,
+                        )
+                    ) {
+                        reject(OfficialAgentBindingReason.STALE_GENERATION)
+                        continue
+                    }
+                    lane.queue.removeFirst()
+                    lane.inFlight = attempt
+                    val delivered = runCatching {
+                        driver.bindAgentMaterial(attempt.material) { outcome ->
+                            post { finishAgentBindingLocked(lane, attempt, outcome) }
+                        }
+                    }
+                    if (delivered.isFailure) {
+                        // A throwing driver must not leak its message and must not
+                        // leave the attempt pending or the lane blocked.
+                        if (!attempt.settled) {
+                            attempt.settled = true
+                            pendingAgentBindings.remove(attempt)
+                            lane.inFlight = null
+                            agentBindingDriverFailures++
+                            invokeAgentBindingCallback(
+                                attempt.onDone,
+                                agentBindingReceipt(
+                                    false,
+                                    account,
+                                    reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+                                ),
+                            )
+                        }
+                        continue
+                    }
+                    return
+                }
+                is AgentRevokeOp -> {
+                    lane.queue.removeFirst()
+                    val failed = runCatching { driver.revokeAgentBinding(op.account, op.aiId) }.isFailure
+                    if (failed) agentBindingDriverFailures++
+                    invokeAgentBindingCallback(
+                        op.onDone,
+                        if (failed) {
+                            agentBindingReceipt(
+                                false,
+                                op.account,
+                                reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+                            )
+                        } else {
+                            agentBindingReceipt(true, op.account)
+                        },
+                    )
+                    continue
+                }
+            }
         }
     }
 
