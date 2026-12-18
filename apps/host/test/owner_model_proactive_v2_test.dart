@@ -229,7 +229,7 @@ VALUES(?,?,1,540,0,1380,480,1440,?,1,?,?,?,3,?,?)''',
     expect(otherCaller.failureOrNull?.code, FailureCode.unauthenticated);
   });
 
-  test('主动消息分寸：上条未回当天不再发，连着两天没回就等主人先开口', () async {
+  test('T2 取消未回停发：未回不再阻断，courtesyGate 只看授权/开关/等级', () async {
     final caller = (owner: _owner, device: 'owner-device', bearer: token);
     Future<void> send({
       required int seq,
@@ -251,50 +251,43 @@ VALUES(?,?,?,?,?,?,?,?)''',
       ],
     );
 
-    // No send yet: she may write.
     expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
-    // One unanswered proactive message today blocks further sends today.
-    await send(seq: 1, at: DateTime.utc(2026, 1, 2, 9));
+    // Two silent days and an unanswered message today no longer block.
+    await send(seq: 1, at: DateTime.utc(2025, 12, 31, 9));
+    await send(seq: 2, at: DateTime.utc(2026, 1, 1, 9));
+    await send(seq: 3, at: DateTime.utc(2026, 1, 2, 9));
+    expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
+    // The owner reply does not change admission either.
+    await send(seq: 4, at: DateTime.utc(2026, 1, 2, 9, 5), sender: _owner);
+    expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
+
+    // Only the real permit gates still close it: global stop revokes the plan.
+    final blocked = await proactive.stopSettings(
+      caller,
+      update: (expectedRevision: 0, blocked: true),
+    );
+    expect(blocked.isOk, isTrue);
     expect((await proactive.courtesyGate(caller, ai)).value, isFalse);
-    // Owner replies, so she may speak again today.
-    await send(seq: 2, at: DateTime.utc(2026, 1, 2, 9, 5), sender: _owner);
-    expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
-    // Daily cap: two sends today with a reply still hit daily_limit=1.
-    await send(seq: 3, at: DateTime.utc(2026, 1, 2, 9, 30));
-    await send(seq: 4, at: DateTime.utc(2026, 1, 2, 9, 35), sender: _owner);
+    await proactive.stopSettings(
+      caller,
+      update: (expectedRevision: 1, blocked: false),
+    );
+    // Lifting the stop revives nothing; a fresh reviewed plan is required.
+    expect((await proactive.courtesyGate(caller, ai)).value, isFalse);
     await db.execute(
-      'UPDATE owner_model_proactive SET daily_limit=1 WHERE owner_id=? AND ai_profile_id=?',
+      "UPDATE owner_model_proactive SET conversation_id=?,chat_revision=1,nominal_at=0,due_at=0,offset_minutes=0 WHERE owner_id=? AND ai_profile_id=?",
+      [_conversation, _owner, _profile],
+    );
+    expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
+    // Disabling the plan also closes it without touching history.
+    await db.execute(
+      'UPDATE owner_model_proactive SET conversation_id=NULL,chat_revision=NULL,nominal_at=NULL,due_at=NULL WHERE owner_id=? AND ai_profile_id=?',
       [_owner, _profile],
     );
     expect((await proactive.courtesyGate(caller, ai)).value, isFalse);
   });
 
-  test('连着两天没回：第三天她不再主动开口，等主人先说话', () async {
-    final caller = (owner: _owner, device: 'owner-device', bearer: token);
-    Future<void> send(int seq, DateTime at, {String? sender}) => db.execute(
-      '''INSERT INTO messages
-(message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
-VALUES(?,?,?,?,?,?,?,?)''',
-      [
-        'm$seq',
-        _conversation,
-        seq,
-        sender ?? _ai,
-        sender == null ? 'mp_$seq' : 'owner_$seq',
-        'text',
-        'encrypted-body',
-        at.toIso8601String(),
-      ],
-    );
-    // Yesterday and the day before were both unanswered.
-    await send(1, DateTime.utc(2025, 12, 31, 9));
-    await send(2, DateTime.utc(2026, 1, 1, 9));
-    expect((await proactive.courtesyGate(caller, ai)).value, isFalse);
-    // The owner finally speaks: the streak resets and she may speak again.
-    await send(3, DateTime.utc(2026, 1, 2, 8, 50), sender: _owner);
-    expect((await proactive.courtesyGate(caller, ai)).value, isTrue);
-  });
-  test('自动自调 A：连两天没回降到每天 1 条，poll 发送前触发且幂等', () async {
+  test('T2 取消自动降频：poll 不再写自改历史也不再改日限', () async {
     Future<void> send(int seq, DateTime at) => db.execute(
       '''INSERT INTO messages
 (message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
@@ -310,92 +303,33 @@ VALUES(?,?,?,?,?,?,?,?)''',
         at.toIso8601String(),
       ],
     );
-    // Local days are UTC+8 (offsetMinutes=480): both are before today.
-    await send(1, DateTime.utc(2025, 12, 31, 2));
-    await send(2, DateTime.utc(2026, 1, 1, 2));
+    // Two unanswered local days (offset 0) and an enabled plan whose scan
+    // window includes today's 09:00 point.
+    await send(1, DateTime.utc(2025, 12, 31, 9));
+    await send(2, DateTime.utc(2026, 1, 1, 9));
+    await db.execute(
+      'UPDATE owner_model_proactive SET observed_through=? WHERE owner_id=? AND ai_profile_id=?',
+      [DateTime.utc(2026, 1, 1, 9).millisecondsSinceEpoch, _owner, _profile],
+    );
     proactive.beginObservation();
-    clock.set(clock.now().add(const Duration(seconds: 5)));
+    clock.set(DateTime.utc(2026, 1, 2, 9, 0, 5));
     await proactive.poll();
-    expect(
-      (await db.query(
-        'SELECT daily_limit FROM owner_model_proactive',
-      )).single['daily_limit'],
-      1,
-    );
-    var items = (await history.history(_owner, ai)).value;
-    expect(items.length, 1);
-    expect(items.single.actor, 'self');
-    expect(items.single.reason, '主人两天没回，先少打扰一点');
-    expect(items.single.after.dailyLimit, 1);
-    // Same condition again writes nothing.
-    final again = await proactive.autoAdjustNow(owner: _owner, ai: ai);
-    expect(again.value['changed'], false);
-    items = (await history.history(_owner, ai)).value;
-    expect(items.length, 1);
-    expect(
-      (await db.query(
-        'SELECT revision,daily_limit FROM owner_model_proactive',
-      )).single['revision'],
-      2,
-    );
-  });
-
-  test('自动自调 B：主人最近有回应时逐步回到每天 3 条、间隔降到 60', () async {
-    await db.execute(
-      '''UPDATE owner_model_proactive SET daily_limit=1,interval_minutes=180
-WHERE owner_id=? AND ai_profile_id=?''',
-      [_owner, _profile],
-    );
-    await db.execute(
-      '''INSERT INTO messages
-(message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
-VALUES('owner-1',?,1,?,'owner_1','text','encrypted-body',?)''',
-      [_conversation, _owner, DateTime.utc(2026, 1, 2, 8).toIso8601String()],
-    );
-    final first = await proactive.autoAdjustNow(owner: _owner, ai: ai);
-    expect(first.isOk, isTrue);
-    expect(first.value['changed'], true);
-    expect(first.value['dailyLimit'], 2);
-    expect(first.value['intervalMinutes'], 120);
-    expect(first.value['actor'], 'self');
-    expect(first.value['reason'], '主人最近有回应，可以偶尔说说话');
-    final second = await proactive.autoAdjustNow(owner: _owner, ai: ai);
-    expect(second.value['dailyLimit'], 3);
-    expect(second.value['intervalMinutes'], 60);
-    final third = await proactive.autoAdjustNow(owner: _owner, ai: ai);
-    expect(third.value['changed'], false);
-    final items = (await history.history(_owner, ai)).value;
-    expect(items.length, 2);
-    expect(items.every((item) => item.actor == 'self'), isTrue);
-    expect(items.every((item) => item.reason == '主人最近有回应，可以偶尔说说话'), isTrue);
-    expect(
-      (await db.query(
-        'SELECT daily_limit,interval_minutes FROM owner_model_proactive',
-      )).single,
-      {'daily_limit': 3, 'interval_minutes': 60},
-    );
-  });
-
-  test('自动自调复用 selfAdjust 护栏：静默窗不足 6h 时不写历史不越权', () async {
-    await db.execute(
-      '''UPDATE owner_model_proactive SET daily_limit=1,interval_minutes=180,
-quiet_start=600,quiet_end=660 WHERE owner_id=? AND ai_profile_id=?''',
-      [_owner, _profile],
-    );
-    await db.execute(
-      '''INSERT INTO messages
-(message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
-VALUES('owner-1',?,1,?,'owner_1','text','encrypted-body',?)''',
-      [_conversation, _owner, DateTime.utc(2026, 1, 2, 8).toIso8601String()],
-    );
-    final result = await proactive.autoAdjustNow(owner: _owner, ai: ai);
-    expect(result.failureOrNull?.code, FailureCode.invalidArgument);
-    expect((await history.history(_owner, ai)).value, isEmpty);
     final row = (await db.query(
-      'SELECT revision,daily_limit FROM owner_model_proactive',
+      'SELECT revision,daily_limit,changed_by FROM owner_model_proactive',
     )).single;
     expect(row['revision'], 1);
-    expect(row['daily_limit'], 1);
+    expect(row['daily_limit'], 3);
+    expect(row['changed_by'], 'owner');
+    expect((await history.history(_owner, ai)).value, isEmpty);
+    // No grant/level exists in this fixture, so the reached slot ends as a
+    // revoked terminal receipt and never produces a message.
+    expect(await db.query('SELECT * FROM messages WHERE seq > 2'), isEmpty);
+    expect(
+      (await db.query(
+        "SELECT state FROM proactive_receipts WHERE channel='model_proactive'",
+      )).single['state'],
+      'revoked',
+    );
   });
 
   test('lifeContext 注入但当天无计划/无跟进时回退基础提示，不阻断发送', () async {

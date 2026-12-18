@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -8,6 +9,8 @@ import 'package:jingyu_host/jingyu_host.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive_migration.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive_module.dart';
+import 'package:jingyu_host/src/ai/life/owner_rule_greeting.dart';
+import 'package:jingyu_host/src/ai/life/proactive_slots.dart';
 import 'package:jingyu_host/src/messages/accepted_message_dispatcher.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/model_gateway.dart';
@@ -26,12 +29,27 @@ const _other = 'proactive-other';
 const _ai = 'proactive-ai';
 const _profile = 'proactive-profile';
 const _settings = '/api/v1/ai-profiles/$_profile/owner-model-proactive';
+const _ruleSettings = '/api/v1/ai-profiles/$_profile/owner-rule-greeting';
 const _global = '/api/v1/accounts/me/owner-model-proactive';
 const _baseConsent = '/api/v1/ai-profiles/$_profile/direct-conversation';
 const _level = '/api/v1/ai-profiles/$_profile/social-level';
 const _budget = '/api/v1/ai-profiles/$_profile/budget';
 const _prompt = '给主人发一句简短主动问候，不要编造事实，不要提记忆或历史';
-const _dayKey = 'mp_$_owner/$_profile/2026-01-01';
+
+/// R3/T2 stable ids for the 2026-01-01 09:00 local plan point (offset 0).
+final _slotId = proactiveSlotId(
+  ownerId: _owner,
+  aiProfileId: _profile,
+  channel: ProactiveChannel.modelProactive,
+  planId: 'owner_ai',
+  localDay: '2026-01-01',
+  planSlot: 540,
+);
+final _clientKey = proactiveClientMsgId(
+  ProactiveChannel.modelProactive,
+  _slotId,
+);
+final _requestKey = 'mp_${_slotId.substring(3)}_1';
 
 void main() {
   late _Fixture f;
@@ -339,7 +357,7 @@ void main() {
       expect(await f.pollAt(_utc(1, 9, 0, 3)), 0);
       expect(f.modelCalls, hasLength(1));
       expect(f.modelCalls.single.layer, BudgetLayer.b3Proactive);
-      expect(f.modelCalls.single.requestId, _dayKey);
+      expect(f.modelCalls.single.requestId, _requestKey);
       expect(f.modelCalls.single.turns.single.role, 'system');
       expect(f.modelCalls.single.turns.single.content, _prompt);
       final rows = await f.sync(conversation);
@@ -357,7 +375,7 @@ void main() {
           'SELECT sender_id,client_msg_id FROM messages WHERE message_id=?',
           [rows.single['messageId']],
         )).single,
-        {'sender_id': _ai, 'client_msg_id': _dayKey},
+        {'sender_id': _ai, 'client_msg_id': _clientKey},
       );
       expect(
         (await f.ok('GET', _settings))['lastSentAt'],
@@ -407,9 +425,10 @@ void main() {
   );
 
   for (final mode in ['enable', 'boot', 'late']) {
-    test('$mode during or after a due minute does not catch up', () async {
+    test('$mode: only the newest valid window is backfilled, never twice', () async {
       final conversation = await f.prerequisites();
       if (mode == 'enable') {
+        // First enable starts from the next valid plan point, never the past.
         await f.pollAt(_utc(1, 9, 0, 3));
       }
       await f.ok('PUT', _settings, body: _schedule());
@@ -417,10 +436,19 @@ void main() {
         f.clock.set(_utc(1, 9, 0, 3));
         await f.restart();
       }
-      expect(await f.pollAt(_utc(1, 9, 0, mode == 'late' ? 15 : 10)), 0);
-      expect(await f.sync(conversation), isEmpty);
+      if (mode == 'enable') {
+        expect(await f.pollAt(_utc(1, 9, 0, 10)), 0);
+        expect(await f.sync(conversation), isEmpty);
+      } else {
+        expect(await f.pollAt(_utc(1, 9, 0, 10)), 1);
+        expect(await f.sync(conversation), hasLength(1));
+      }
+      expect(await f.pollAt(_utc(1, 9, 1)), 0);
+      expect(await f.pollAt(_utc(1, 9, 0, 5)), 0, reason: 'clock rollback');
+      expect(await f.pollAt(_utc(1, 12, 0)), 0);
       expect(await f.pollAt(_utc(2, 8, 59, 50)), 0);
-      expect(await f.pollAt(_utc(2, 9, 0)), 1);
+      expect(await f.pollAt(_utc(2, 9, 0, 10)), 1);
+      expect(await f.sync(conversation), hasLength(mode == 'enable' ? 1 : 2));
     });
   }
 
@@ -443,7 +471,7 @@ void main() {
 
   for (final reboot in [false, true]) {
     test(
-      'cross-midnight quiet deferral requires uninterrupted observation; reboot=$reboot',
+      'cross-midnight quiet deferral survives restart and sends once; reboot=$reboot',
       () async {
         await f.pollAt(_utc(1, 23, 58, 50));
         final conversation = await f.prerequisites();
@@ -460,8 +488,12 @@ void main() {
           expect(await f.pollAt(next), 0);
           next = next.add(const Duration(seconds: 10));
         }
-        expect(await f.pollAt(_utc(2, 0, 1)), reboot ? 0 : 1);
-        expect(await f.sync(conversation), hasLength(reboot ? 0 : 1));
+        // The durable slot survives a restart and sends at the first legal
+        // instant after the quiet window, exactly once.
+        expect(await f.pollAt(_utc(2, 0, 1)), 1);
+        expect(await f.sync(conversation), hasLength(1));
+        expect(await f.pollAt(_utc(2, 0, 10)), 0);
+        expect(f.modelCalls, hasLength(1));
       },
     );
   }
@@ -615,7 +647,7 @@ VALUES(?,?,?,?,?,?,?,1)''',
     },
   );
 
-  test('model failure stays silent with no send and no replay', () async {
+  test('model failure stays silent and records a model_unavailable receipt', () async {
     final conversation = await f.prerequisites();
     await f.ok('PUT', _settings, body: _schedule());
     await f.pollAt(_utc(1, 8, 59, 50));
@@ -623,7 +655,7 @@ VALUES(?,?,?,?,?,?,?,1)''',
     expect(await f.pollAt(_utc(1, 9, 0)), 0);
     expect(f.modelCalls, hasLength(1));
     expect(f.modelCalls.single.layer, BudgetLayer.b3Proactive);
-    expect(f.modelCalls.single.requestId, _dayKey);
+    expect(f.modelCalls.single.requestId, _requestKey);
     expect(await f.sync(conversation), isEmpty);
     // Silent means silent: no fixed rule greeting fallback, no watermark.
     expect(await f.db.query('SELECT * FROM messages'), isEmpty);
@@ -631,13 +663,19 @@ VALUES(?,?,?,?,?,?,?,1)''',
       await f.db.query('SELECT * FROM owner_model_proactive_delivery'),
       isEmpty,
     );
+    final receipt = (await f.db.query(
+      "SELECT state,reason FROM proactive_receipts WHERE channel='model_proactive'",
+    )).single;
+    expect(receipt['state'], 'model_unavailable');
+    expect(receipt['reason'], 'model_unavailable');
+    // A definite model-unavailable failure is terminal, not retried forever.
     expect(await f.pollAt(_utc(1, 9, 0, 3)), 0);
     expect(f.modelCalls, hasLength(1));
     expect(await f.sync(conversation), isEmpty);
   });
 
   test(
-    'unusable model output stays silent instead of sending truncated text',
+    'unusable model output stays silent and ends as a failed terminal',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
@@ -651,11 +689,17 @@ VALUES(?,?,?,?,?,?,?,1)''',
         await f.db.query('SELECT * FROM owner_model_proactive_delivery'),
         isEmpty,
       );
+      final receipt = (await f.db.query(
+        "SELECT state,reason FROM proactive_receipts WHERE channel='model_proactive'",
+      )).single;
+      expect(receipt['state'], 'failed');
+      expect(await f.pollAt(_utc(1, 9, 0, 5)), 0);
+      expect(f.modelCalls, hasLength(1));
     },
   );
 
   test(
-    'failed delivery is not replayed after clock rollback and restart',
+    'failed commit is retried after lease expiry and binds one message',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
@@ -666,17 +710,37 @@ WHEN NEW.action='owner_model_proactive.sent' BEGIN SELECT RAISE(ABORT,'test'); E
       );
       expect(await f.pollAt(_utc(1, 9, 0)), 0);
       expect(await f.sync(conversation), isEmpty);
+      expect(f.modelCalls, hasLength(1));
       await f.db.execute('DROP TRIGGER proactive_audit_fail_before_restart');
+      // Roll back the clock and restart: the rollback changes nothing and the
+      // failed commit left the slot claimed under its lease.
       f.clock.set(_utc(1, 8, 59, 45));
       await f.restart();
       expect(await f.pollAt(_utc(1, 8, 59, 55)), 0);
-      expect(await f.pollAt(_utc(1, 9, 0)), 0);
+      expect(await f.pollAt(_utc(1, 9, 0, 30)), 0);
       expect(await f.sync(conversation), isEmpty);
+      // After the lease expires the same logical slot is reclaimed and the
+      // sealed generated body is reused instead of calling the model again.
+      expect(await f.pollAt(_utc(1, 9, 5, 5)), 1);
+      expect(await f.sync(conversation), hasLength(1));
+      expect(f.modelCalls, hasLength(1));
+      expect(await f.pollAt(_utc(1, 9, 5, 15)), 0);
+      expect(await f.sync(conversation), hasLength(1));
+      final slot = (await f.db.query(
+        "SELECT state,lease_generation FROM proactive_slots WHERE channel='model_proactive'",
+      )).single;
+      expect(slot['state'], 'committed');
+      expect(slot['lease_generation'], 2);
+      final attempts = await f.db.query(
+        'SELECT attempt_no,outcome,usage_state,call_issued FROM proactive_attempts ORDER BY attempt_no',
+      );
+      expect(attempts, hasLength(1));
+      expect(attempts.single['outcome'], 'committed');
     },
   );
 
   test(
-    'uncommittable audit rolls back text, sequence, and watermark without replay',
+    'uncommittable audit rolls back text, sequence and watermark; retry stays one message',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
@@ -691,52 +755,269 @@ WHEN NEW.action='owner_model_proactive.sent' BEGIN SELECT RAISE(ABORT,'test'); E
         await f.db.query('SELECT * FROM owner_model_proactive_delivery'),
         isEmpty,
       );
+      expect(await f.db.query('SELECT * FROM proactive_receipts'), isEmpty);
+      expect(
+        (await f.db.query('SELECT state FROM proactive_slots')).single['state'],
+        'claimed',
+      );
       await f.db.execute('DROP TRIGGER proactive_audit_fail');
       expect(await f.pollAt(_utc(1, 9, 0, 8)), 0);
       expect(await f.sync(conversation), isEmpty);
-      await f.pollAt(_utc(2, 8, 59, 50));
-      expect(await f.pollAt(_utc(2, 9, 0)), 1);
+      // The lease is still alive at 09:04, so nothing is retried yet.
+      expect(await f.pollAt(_utc(1, 9, 4, 0)), 0);
+      expect(await f.sync(conversation), isEmpty);
+      // After the lease expires the Jan 1 slot stays valid until the next plan
+      // point (Jan 2 09:00); takeover at 08:59:50 commits exactly one message.
+      expect(await f.pollAt(_utc(2, 8, 59, 50)), 1);
       expect((await f.sync(conversation)).single['seq'], 1);
+      expect(await f.pollAt(_utc(2, 9, 0, 5)), 0);
+      expect(await f.sync(conversation), hasLength(1));
     },
   );
 
   test(
-    'clientMsgId dedup rolls back text, watermark and audit atomically',
+    'a competing append with the stable slot key is adopted, not duplicated',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
       await f.pollAt(_utc(1, 8, 59, 50));
-      // Simulate a competing append that already owns the day identity. The
-      // service must not write a second body, a watermark or an audit row.
+      // A competing append already owns the stable slot identity. Completion
+      // must bind that visible message instead of writing a second body.
       final seeded = await f.messages.append(
         conversationId: conversation,
         senderId: _ai,
-        clientMsgId: _dayKey,
+        clientMsgId: _clientKey,
         kind: MessageKind.text,
         body: const {'text': 'sentinel', 'source': 'fixture'},
       );
       expect(seeded.isOk, true);
       expect(seeded.value.duplicate, false);
-      expect(await f.pollAt(_utc(1, 9, 0)), 0);
-      expect(f.modelCalls, hasLength(1));
+      expect(await f.pollAt(_utc(1, 9, 0)), 1);
       final rows = await f.sync(conversation);
       expect(rows, hasLength(1));
       expect(rows.single['body'], {'text': 'sentinel', 'source': 'fixture'});
-      expect(
-        await f.db.query('SELECT * FROM owner_model_proactive_delivery'),
-        isEmpty,
-      );
-      expect(
-        await f.db.query(
-          "SELECT * FROM audit_log WHERE action='owner_model_proactive.sent'",
-        ),
-        isEmpty,
-      );
-      // The consumed slot is never replayed after the dedup rollback.
+      final receipt = (await f.db.query(
+        "SELECT state,message_id FROM proactive_receipts WHERE channel='model_proactive'",
+      )).single;
+      expect(receipt['state'], 'sent');
+      expect(receipt['message_id'], seeded.value.message.messageId);
       expect(await f.pollAt(_utc(1, 9, 0, 8)), 0);
       expect(await f.sync(conversation), hasLength(1));
     },
   );
+
+  test(
+    'slow model across quiet: deferred, sealed body reused, one visible message',
+    () async {
+      final conversation = await f.prerequisites();
+      await f.ok(
+        'PUT',
+        _settings,
+        body: _schedule(localMinute: 1378),
+      );
+      await f.pollAt(_utc(1, 22, 57, 50));
+      final gate = Completer<void>();
+      f.modelGate = gate.future;
+      f.clock.set(_utc(1, 22, 58));
+      final pending = f.proactive.poll();
+      while (f.modelCalls.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      // The model is still running when the quiet window (23:00) starts.
+      f.clock.set(_utc(1, 23, 1));
+      gate.complete();
+      expect(await pending, 0);
+      expect(await f.sync(conversation), isEmpty);
+      expect(f.modelCalls, hasLength(1));
+      // The generated body is sealed and retained; the slot is postponed.
+      final slot = (await f.db.query(
+        "SELECT slot_id,state,due_at FROM proactive_slots WHERE channel='model_proactive'",
+      )).single;
+      expect(slot['state'], 'scheduled');
+      expect(
+        DateTime.fromMillisecondsSinceEpoch(
+          slot['due_at']! as int,
+          isUtc: true,
+        ),
+        _utc(2, 8, 0),
+      );
+      final attempt = (await f.db.query(
+        'SELECT outcome,sealed_body FROM proactive_attempts',
+      )).single;
+      expect(attempt['outcome'], 'deferred');
+      expect(attempt['sealed_body'] as String, startsWith('v1:'));
+      expect(attempt['sealed_body'] as String, isNot(contains(f.modelText)));
+      expect(await f.db.query('SELECT * FROM proactive_receipts'), isEmpty);
+      final quota = (await f.db.query(
+        "SELECT reserved_count FROM proactive_quotas WHERE scope='ai'",
+      )).single;
+      expect(quota['reserved_count'], 0);
+
+      // Quiet ends at 08:00: the same slot sends the retained body and does
+      // not call the model a second time.
+      expect(await f.pollAt(_utc(2, 8, 0, 5)), 1);
+      expect(f.modelCalls, hasLength(1));
+      final rows = await f.sync(conversation);
+      expect(rows, hasLength(1));
+      expect(rows.single['body'], {
+        'text': f.modelText,
+        'source': 'owner_model_proactive',
+      });
+      expect(await f.pollAt(_utc(2, 8, 0, 15)), 0);
+      expect(await f.sync(conversation), hasLength(1));
+      final attempts = await f.db.query('SELECT * FROM proactive_attempts');
+      expect(attempts, hasLength(1), reason: 'body reuse issues no new attempt');
+      final receipt = (await f.db.query(
+        "SELECT state,message_id,client_msg_id FROM proactive_receipts",
+      )).single;
+      expect(receipt['state'], 'sent');
+      expect(receipt['message_id'], rows.single['messageId']);
+      expect(
+        receipt['client_msg_id'],
+        proactiveClientMsgId(
+          ProactiveChannel.modelProactive,
+          proactiveSlotId(
+            ownerId: _owner,
+            aiProfileId: _profile,
+            channel: ProactiveChannel.modelProactive,
+            planId: 'owner_ai',
+            localDay: '2026-01-01',
+            planSlot: 1378,
+          ),
+        ),
+      );
+      await waitForDispatchIdle(f.host);
+      final jobs = await f.db.query(
+        'SELECT destination,origin,state FROM message_dispatch_jobs',
+      );
+      expect(jobs.single, {
+        'destination': 'event',
+        'origin': 'model_proactive',
+        'state': 'done',
+      });
+    },
+  );
+
+  test('level dropped to L0 while the model runs: no message, attempt and quota settled', () async {
+    final conversation = await f.prerequisites();
+    await f.ok('PUT', _settings, body: _schedule());
+    await f.pollAt(_utc(1, 8, 59, 50));
+    final gate = Completer<void>();
+    f.modelGate = gate.future;
+    f.clock.set(_utc(1, 9, 0));
+    final pending = f.proactive.poll();
+    while (f.modelCalls.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    // The owner lowers the AI to L0 while the provider call is in flight; the
+    // trigger revokes the plan and bumps its revision.
+    await f.ok('PUT', _level, body: {'level': 'L0'});
+    gate.complete();
+    expect(await pending, 0);
+    expect(await f.sync(conversation), isEmpty);
+    expect(await f.db.query('SELECT * FROM messages'), isEmpty);
+    expect(await f.db.query('SELECT * FROM owner_model_proactive_delivery'), isEmpty);
+    final slot = (await f.db.query(
+      "SELECT state FROM proactive_slots WHERE channel='model_proactive'",
+    )).single;
+    expect(slot['state'], 'terminal');
+    final receipt = (await f.db.query(
+      'SELECT state,reason,message_id FROM proactive_receipts',
+    )).single;
+    expect(receipt['state'], 'revoked');
+    expect(receipt['message_id'], isNull);
+    final attempt = (await f.db.query(
+      'SELECT call_issued,outcome,usage_state,request_id FROM proactive_attempts',
+    )).single;
+    expect(attempt['call_issued'], 1);
+    expect(attempt['outcome'], 'revoked');
+    expect(attempt['usage_state'], 'settled');
+    expect(attempt['request_id'], _requestKey);
+    final quota = await f.db.query(
+      'SELECT scope,reserved_count,sent_count FROM proactive_quotas',
+    );
+    for (final row in quota) {
+      expect(row['reserved_count'], 0);
+      expect(row['sent_count'], 0);
+    }
+    expect(await f.pollAt(_utc(1, 9, 0, 10)), 0);
+    expect(f.modelCalls, hasLength(1));
+  });
+
+  test('rule greeting and model proactive share admission: one visible message per plan slot', () async {
+    final conversation = await f.prerequisites();
+    final rule = f.host.registry.services.get<OwnerRuleGreeting>();
+    await f.ok(
+      'PUT',
+      _ruleSettings,
+      body: {
+        'expectedRevision': 0,
+        'enabled': true,
+        'localMinute': 540,
+        'offsetMinutes': 0,
+        'quietStartMinute': 1380,
+        'quietEndMinute': 480,
+        'expectedChatRevision': 1,
+        'expectedGlobalRevision': 0,
+      },
+    );
+    await f.ok('PUT', _settings, body: _schedule());
+    await f.pollAt(_utc(1, 8, 59, 50));
+    // Day 1: the rule greeting polls first and wins the shared plan slot.
+    f.clock.set(_utc(1, 9, 0));
+    expect(await rule.poll(), 1);
+    expect(await f.proactive.poll(), 0);
+    expect(f.modelCalls, isEmpty);
+    var slots = await f.db.query(
+      "SELECT channel,state FROM proactive_slots ORDER BY channel",
+    );
+    expect(
+      {for (final s in slots) s['channel']: s['state']},
+      {'model_proactive': 'terminal', 'rule_greeting': 'committed'},
+    );
+    var receipts = await f.db.query(
+      'SELECT channel,state,reason,message_id FROM proactive_receipts',
+    );
+    final byChannel = {for (final r in receipts) r['channel']: r};
+    expect(byChannel['rule_greeting']!['state'], 'sent');
+    expect(byChannel['rule_greeting']!['message_id'], isNotNull);
+    expect(byChannel['model_proactive']!['state'], 'superseded');
+    expect(byChannel['model_proactive']!['message_id'], isNull);
+    expect(await f.sync(conversation), hasLength(1));
+
+    // Day 2: the model proactive polls first and wins; the rule is superseded.
+    expect(await f.pollAt(_utc(2, 8, 59, 50)), 0);
+    f.clock.set(_utc(2, 9, 0));
+    expect(await f.proactive.poll(), 1);
+    expect(await rule.poll(), 0);
+    expect(f.modelCalls, hasLength(1));
+    final rows = await f.sync(conversation);
+    expect(rows, hasLength(2));
+    expect((rows.last['body']! as Map)['source'], 'owner_model_proactive');
+    expect((rows.first['body']! as Map)['source'], 'owner_rule_greeting');
+    slots = await f.db.query(
+      "SELECT channel,local_day,state FROM proactive_slots WHERE local_day='2026-01-02' ORDER BY channel",
+    );
+    expect(
+      {for (final s in slots) s['channel']: s['state']},
+      {'model_proactive': 'committed', 'rule_greeting': 'terminal'},
+    );
+    receipts = await f.db.query(
+      "SELECT channel,state FROM proactive_receipts WHERE local_day='2026-01-02'",
+    );
+    expect(
+      {for (final r in receipts) r['channel']: r['state']},
+      {'model_proactive': 'sent', 'rule_greeting': 'superseded'},
+    );
+    expect(
+      await f.db.query(
+        "SELECT COUNT(*) AS n FROM proactive_receipts WHERE state='sent'",
+      ),
+      [
+        {'n': 2},
+      ],
+    );
+  });
 
   test('provider and binding changes revoke an enabled grant', () async {
     await f.prerequisites();
@@ -917,6 +1198,10 @@ final class _Fixture {
       >[];
   String modelText = '早安，主人，愿你今天顺利。';
   bool modelFail = false;
+
+  /// When set, the deterministic model port waits for this gate: used to hold
+  /// a generation in flight while the clock or permissions change.
+  Future<void>? modelGate;
   late Host host;
   late SqliteMessageStore messages;
 
@@ -946,6 +1231,8 @@ final class _Fixture {
     if (modelFail) {
       return err(FailureCode.modelUnavailable, 'Provider chat unavailable');
     }
+    final gate = modelGate;
+    if (gate != null) await gate;
     return Ok(
       ChatCompletion(
         text: modelText,
@@ -988,6 +1275,7 @@ final class _Fixture {
       messages: messages,
       clock: clock,
       chat: _chat,
+      cipher: storage.cipher,
     );
     host = await buildHost(
       config: config,

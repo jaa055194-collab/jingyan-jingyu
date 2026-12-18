@@ -9,6 +9,7 @@ import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
 import '../../storage/message_append_port.dart';
+import 'proactive_slots.dart';
 
 /// Trusted route context; the caller's bearer, account and device are checked
 /// together against current storage inside each settings transaction.
@@ -26,42 +27,56 @@ typedef GreetingUpdate = ({
 });
 
 typedef _Slot = ({DateTime nominal, DateTime due});
-typedef _ConsumedSlot = ({
-  String owner,
-  AiId ai,
-  int revision,
-  _Slot slot,
-  int observedThrough,
-  int nextDueAt,
-});
 
 /// Fixed, local, owner-only greeting. It receives no inbound events, reads no
 /// conversational context and performs no model work. Only the live module
 /// controls polling; no settings route dispatches a message.
+///
+/// R3/T2: the greeting is now registered as a durable plan point, claimed with
+/// a lease generation, and committed together with its M1 dispatch intent,
+/// send watermark, quota settlement and audit. The old "observed then consumed"
+/// cursor semantics are gone: a missed point is still sent when the host
+/// rescans inside its validity window, while older points expire as terminal
+/// receipts and can never be replayed.
 final class OwnerRuleGreeting {
   OwnerRuleGreeting({
     required this.database,
     required this.messages,
     required this.clock,
+    this.accountQuota,
+    this.executor = 'host',
   });
 
   final Database database;
   final MessageTxAppender messages;
   final Clock clock;
+
+  /// Optional account-level cap across every AI of the owner. Null keeps the
+  /// historical behavior (no account-wide product limit); the AI and channel
+  /// limits below are always intersected with it when present.
+  final ProactiveQuotaRule? accountQuota;
+  final String executor;
+
   static const pollInterval = Duration(seconds: 10);
-  static const _maxObservationGap = Duration(seconds: 30);
   static const _day = Duration(days: 1);
   static const _text = '【规则问候】你好，愿你今天顺利。';
 
-  DateTime? _lastPoll;
-  DateTime? _observationStart;
+  late final ProactiveSlotEngine _engine = ProactiveSlotEngine(
+    database: database,
+    clock: clock,
+    executor: executor,
+    adapters: {ProactiveChannel.ruleGreeting: _RuleGreetingAdapter(this)},
+    claimChannels: const {ProactiveChannel.ruleGreeting},
+  );
+
   DateTime? _highWater;
   Future<int>? _running;
 
-  /// Do not inherit an earlier host's pending delivery window on restart.
+  /// Start a fresh observation horizon for this process. The durable scan
+  /// watermark lives in `owner_rule_greetings.observed_through`, so a restart
+  /// rescans the valid range instead of silently skipping missed points.
   void beginObservation() {
-    final boot = clock.now().toUtc();
-    _lastPoll = _observationStart = _highWater = boot;
+    _highWater = clock.now().toUtc();
   }
 
   Future<Result<Map<String, Object?>>> settings(
@@ -107,6 +122,14 @@ final class OwnerRuleGreeting {
               quietEnd: update.quietEndMinute,
             )
           : null;
+      // A plan change voids every outstanding slot and lease of this plan.
+      await _engine.revokePlanInTx(
+        tx,
+        ownerId: owner,
+        aiProfileId: ai.value,
+        channel: ProactiveChannel.ruleGreeting,
+        reason: 'plan_changed',
+      );
       await tx.execute(
         '''
 INSERT INTO owner_rule_greetings
@@ -184,6 +207,12 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
         '$_revoke WHERE owner_id=? AND chat_revision IS NOT NULL',
         [owner],
       );
+      await _engine.revokePlanInTx(
+        tx,
+        ownerId: owner,
+        channel: ProactiveChannel.ruleGreeting,
+        reason: 'revoked',
+      );
     }
     await _audit(
       tx,
@@ -197,8 +226,11 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
     return Ok({'revision': revision, 'blocked': update.blocked});
   });
 
-  /// Coalesce timer overlap. A missed deadline is skipped, not retried or
-  /// backfilled. Each due row owns its own bounded write transaction.
+  /// Coalesce timer overlap. Each poll recovers expired leases, registers the
+  /// plan points reached since the durable scan watermark (same transaction),
+  /// claims due slots with a lease generation and commits them. A point missed
+  /// while the host slept is still delivered when it is inside its validity
+  /// window; older points expire and are never replayed.
   Future<int> poll() {
     final running = _running;
     if (running != null) return running;
@@ -209,199 +241,72 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
 
   Future<int> _poll() async {
     final now = clock.now().toUtc();
-    final previous = _lastPoll;
-    final priorHigh = _highWater ?? now;
-    final high = _later(now, priorHigh);
+    final high = _later(now, _highWater ?? now);
     _highWater = high;
-    _lastPoll = now;
-    final forward =
-        previous != null &&
-        now.isAfter(previous) &&
-        now.difference(previous) <= _maxObservationGap &&
-        !now.isBefore(priorHigh);
-    if (!forward && (previous == null || now != previous)) {
-      _observationStart = high;
+    try {
+      await _engine.recover();
+      await _scanAndRegister(high);
+    } catch (_) {
+      // Registration is best effort per poll; the durable watermark only
+      // advances inside the registration transaction, so nothing is skipped.
     }
-    final since = _observationStart ?? high;
-    final all = await database.query(
-      '''
-SELECT owner_id,ai_profile_id,revision,due_at FROM owner_rule_greetings
-WHERE due_at<=? ORDER BY due_at,owner_id,ai_profile_id LIMIT 32''',
-      [high.millisecondsSinceEpoch],
-    );
+    final claims = await _engine.claimDueSlots(now, 8);
     var sent = 0;
-    for (final candidate in all) {
+    for (final claim in claims) {
       try {
-        final consumed = await database.transaction(
-          (tx) => _consume(tx, candidate, high),
-        );
-        if (consumed != null &&
-            forward &&
-            consumed.slot.due.isAfter(previous) &&
-            !consumed.slot.due.isAfter(now) &&
-            consumed.slot.nominal.isAfter(since) &&
-            await database.transaction((tx) => _deliver(tx, consumed, now))) {
-          sent++;
-        }
+        final receipt = await _engine.commitDelivery(claim.lease, '');
+        if (receipt.messageId != null) sent++;
       } catch (_) {
-        // Transaction rolls back append, receipt and audit together. No source
-        // or SQL diagnostics are emitted, and the next poll cannot replay this
-        // already observed slot. Other due rows can still proceed.
+        // The commit transaction rolled back every side effect; the slot's
+        // lease expires and a later poll can retry the same business key.
       }
     }
     return sent;
   }
 
-  /// Advance the cursor durably before attempting delivery. This survives a
-  /// failed delivery/audit plus a wall-clock rewind and a process restart.
-  Future<_ConsumedSlot?> _consume(
-    Tx tx,
-    Map<String, Object?> candidate,
-    DateTime high,
-  ) async {
-    final owner = candidate['owner_id']! as String;
-    final ai = AiId.parse(candidate['ai_profile_id']! as String);
-    final row = await _settingsRow(tx, owner, ai);
-    if (row == null ||
-        row['revision'] != candidate['revision'] ||
-        row['due_at'] != candidate['due_at']) {
-      return null;
-    }
-    final now = clock.now().toUtc();
-    final offset = row['offset_minutes']! as int;
-    final slot = (nominal: _at(row['nominal_at'])!, due: _at(row['due_at'])!);
-    final priorCutoff = _at(row['observed_through'])!;
-    final cutoff = _later(_later(now, high), priorCutoff);
-    final next = _nextAfter(
-      cutoff,
-      localMinute: row['local_minute']! as int,
-      offset: offset,
-      quietStart: row['quiet_start']! as int,
-      quietEnd: row['quiet_end']! as int,
+  Future<void> _scanAndRegister(DateTime high) async {
+    final rows = await database.query(
+      '''SELECT * FROM owner_rule_greetings
+WHERE conversation_id IS NOT NULL AND offset_minutes IS NOT NULL
+ORDER BY owner_id,ai_profile_id''',
     );
-    final nextDueAt = next.due.millisecondsSinceEpoch;
-    final observedThrough = cutoff.millisecondsSinceEpoch;
-    await tx.execute(
-      '''
-UPDATE owner_rule_greetings SET nominal_at=?,due_at=?,observed_through=? WHERE owner_id=? AND ai_profile_id=?''',
-      [
-        next.nominal.millisecondsSinceEpoch,
-        nextDueAt,
-        observedThrough,
-        owner,
-        ai.value,
-      ],
-    );
-    if (!slot.nominal.isAfter(priorCutoff) || now.isBefore(high)) return null;
-    return (
-      owner: owner,
-      ai: ai,
-      revision: row['revision']! as int,
-      slot: slot,
-      observedThrough: observedThrough,
-      nextDueAt: nextDueAt,
-    );
-  }
-
-  Future<bool> _deliver(
-    Tx tx,
-    _ConsumedSlot consumed,
-    DateTime observed,
-  ) async {
-    final (:owner, :ai, :revision, :slot, :observedThrough, :nextDueAt) =
-        consumed;
-    final row = await _settingsRow(tx, owner, ai);
-    if (row == null ||
-        row['revision'] != revision ||
-        row['due_at'] != nextDueAt ||
-        row['observed_through'] != observedThrough) {
-      return false;
+    for (final row in rows) {
+      try {
+        final owner = row['owner_id']! as String;
+        final ai = row['ai_profile_id']! as String;
+        final revision = row['revision']! as int;
+        final offset = row['offset_minutes']! as int;
+        final localMinute = row['local_minute']! as int;
+        final quietStart = row['quiet_start']! as int;
+        final quietEnd = row['quiet_end']! as int;
+        final watermark = _at(row['observed_through']) ?? high;
+        if (!high.isAfter(watermark)) continue;
+        final points = _planPoints(
+          owner: owner,
+          ai: ai,
+          revision: revision,
+          offset: offset,
+          localMinute: localMinute,
+          quietStart: quietStart,
+          quietEnd: quietEnd,
+          from: watermark,
+          through: high,
+        );
+        if (points.isEmpty) continue;
+        await _engine.register(
+          points,
+          inSameTx: (tx) async {
+            await tx.execute(
+              '''UPDATE owner_rule_greetings SET observed_through=?
+WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
+              [high.millisecondsSinceEpoch, owner, ai, revision, high.millisecondsSinceEpoch],
+            );
+          },
+        );
+      } catch (_) {
+        // One malformed row never blocks other owners.
+      }
     }
-    final account = await _ownedAi(tx, owner, ai);
-    final grant = account == null ? null : await _pair(tx, owner, ai, account);
-    final global = await _stop(tx, owner);
-    if (global.blocked ||
-        !_eligible(await _level(tx, owner, ai)) ||
-        !_matches(row, grant)) {
-      return false;
-    }
-    final now = clock.now().toUtc();
-    final quiet = _quiet(row['quiet_start']! as int, row['quiet_end']! as int);
-    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
-    final day = dayKey(zone.toLocalWall(now));
-    if (now.isBefore(observed) ||
-        now.isBefore(_at(observedThrough)!) ||
-        now.difference(slot.due) > _maxObservationGap ||
-        quiet.containsWall(zone.toLocalWall(now))) {
-      return false;
-    }
-    final delivery = await _delivery(tx, owner, account!);
-    final lastAt = _at(delivery?['last_sent_at']);
-    final lastDay = delivery?['last_day'] as String?;
-    if ((lastAt != null && now.difference(lastAt) < _day) ||
-        (lastDay != null && day.compareTo(lastDay) <= 0)) {
-      return false;
-    }
-    final budgetDay = await _budget(tx, owner, ai, now);
-    if (budgetDay == null) return false;
-    // A queued/slow gate check cannot push the actual append outside the
-    // observed finite slot or into a different civil (or budget) day.
-    final publishing = clock.now().toUtc();
-    final wall = zone.toLocalWall(publishing);
-    if (publishing.isBefore(now) ||
-        publishing.difference(slot.due) > _maxObservationGap ||
-        dayKey(wall) != day ||
-        quiet.containsWall(wall) ||
-        dayKey(publishing.add(Duration(minutes: budgetDay.offsetMinutes))) !=
-            budgetDay.date) {
-      return false;
-    }
-    final key = sha256
-        .convert(utf8.encode(jsonEncode([owner, account, day])))
-        .toString()
-        .substring(0, 48);
-    final appended = await messages.appendInTransaction(
-      tx,
-      conversationId: grant!.conversationId,
-      senderId: account,
-      clientMsgId: 'rg_$key',
-      kind: MessageKind.text,
-      body: const {'text': _text, 'source': 'owner_rule_greeting'},
-      // R3 M1: register the rule-greeting event lane inside the same delivery
-      // transaction as the slot, watermark and audit; never enters observers.
-      origin: MessageOrigin.ruleGreeting,
-    );
-    if (appended.isErr || appended.value.duplicate) {
-      throw const _DeliveryRollback();
-    }
-    final message = appended.value.message;
-    final sentAt = message.sentAt;
-    final sentWall = zone.toLocalWall(sentAt);
-    if (sentAt.isBefore(publishing) ||
-        sentAt.difference(slot.due) > _maxObservationGap ||
-        dayKey(sentWall) != day ||
-        quiet.containsWall(sentWall) ||
-        dayKey(sentAt.add(Duration(minutes: budgetDay.offsetMinutes))) !=
-            budgetDay.date) {
-      throw const _DeliveryRollback();
-    }
-    await tx.execute(
-      '''
-INSERT INTO owner_rule_greeting_delivery(owner_id,ai_account_id,last_day,last_sent_at)
-VALUES(?,?,?,?) ON CONFLICT(owner_id,ai_account_id) DO UPDATE SET
-last_day=excluded.last_day,last_sent_at=excluded.last_sent_at''',
-      [owner, account, day, sentAt.millisecondsSinceEpoch],
-    );
-    await _audit(
-      tx,
-      sentAt,
-      account,
-      'owner_rule_greeting.sent',
-      'ai_profile',
-      ai.value,
-      {'messageId': message.messageId, 'day': day},
-    );
-    return true;
   }
 
   bool _eligible(String? level) => level == 'L3' || level == 'L4';
@@ -534,6 +439,177 @@ WHERE d.id=? AND d.account_id=? AND d.access_hash=? AND d.access_expires>?''',
   }
 }
 
+/// Channel adapter: eligibility recheck and transactional append for the fixed
+/// rule greeting. Every read and write below uses the commit transaction.
+final class _RuleGreetingAdapter implements ProactiveChannelAdapter {
+  _RuleGreetingAdapter(this.service);
+  final OwnerRuleGreeting service;
+
+  @override
+  Future<ProactiveGateDecision> gateInTx(
+    Tx tx,
+    ProactiveSlot slot, {
+    required bool commit,
+  }) async {
+    final owner = slot.ownerId;
+    final ai = AiId.parse(slot.aiProfileId);
+    final row = await service._settingsRow(tx, owner, ai);
+    if (row == null || row['revision'] != slot.planRevision) {
+      return const ProactiveGateTerminal('revoked');
+    }
+    final account = await service._ownedAi(tx, owner, ai);
+    final grant = account == null
+        ? null
+        : await service._pair(tx, owner, ai, account);
+    final global = await service._stop(tx, owner);
+    if (global.blocked ||
+        !service._eligible(await service._level(tx, owner, ai)) ||
+        !service._matches(row, grant)) {
+      return const ProactiveGateTerminal('revoked');
+    }
+    final now = service.clock.now().toUtc();
+    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final quiet = _quiet(row['quiet_start']! as int, row['quiet_end']! as int);
+    final wall = zone.toLocalWall(now);
+    if (quiet.containsWall(wall)) {
+      return ProactiveGateDefer(zone.toInstant(quiet.deferToEnd(wall)), 'quiet');
+    }
+    final budgetDay = await service._budget(tx, owner, ai, now);
+    if (budgetDay == null) {
+      return const ProactiveGateTerminal('budget');
+    }
+    return ProactiveGateAllow(
+      quotas: [
+        if (service.accountQuota != null) service.accountQuota!,
+        ProactiveQuotaRule(
+          scope: ProactiveQuotaScope.ai,
+          scopeKey: ai.value,
+          limit: 1,
+          cooldown: const Duration(hours: 24),
+        ),
+        const ProactiveQuotaRule(
+          scope: ProactiveQuotaScope.channel,
+          scopeKey: ProactiveChannel.ruleGreeting,
+          limit: 1,
+          cooldown: Duration(hours: 24),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<ProactiveAppendResult> appendInTx(
+    Tx tx,
+    ProactiveSlot slot, {
+    required String? body,
+    required int attemptNo,
+  }) async {
+    final owner = slot.ownerId;
+    final ai = AiId.parse(slot.aiProfileId);
+    final account = await service._ownedAi(tx, owner, ai);
+    final grant = account == null
+        ? null
+        : await service._pair(tx, owner, ai, account);
+    final row = await service._settingsRow(tx, owner, ai);
+    if (account == null || grant == null || row == null) {
+      throw StateError('Rule greeting plan changed before append');
+    }
+    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final appended = await service.messages.appendInTransaction(
+      tx,
+      conversationId: grant.conversationId,
+      senderId: account,
+      clientMsgId: proactiveClientMsgId(
+        ProactiveChannel.ruleGreeting,
+        slot.slotId,
+      ),
+      kind: MessageKind.text,
+      body: const {'text': OwnerRuleGreeting._text, 'source': 'owner_rule_greeting'},
+      // R3 M1: register the visible event lane inside the same transaction as
+      // the slot, receipt, watermark, quota and audit; never enters observers.
+      origin: MessageOrigin.ruleGreeting,
+    );
+    if (appended.isErr) {
+      throw StateError('Rule greeting append failed');
+    }
+    final message = appended.value.message;
+    final sentAt = message.sentAt;
+    final sentWall = zone.toLocalWall(sentAt);
+    final day = dayKey(sentWall);
+    await tx.execute(
+      '''
+INSERT INTO owner_rule_greeting_delivery(owner_id,ai_account_id,last_day,last_sent_at)
+VALUES(?,?,?,?) ON CONFLICT(owner_id,ai_account_id) DO UPDATE SET
+last_day=excluded.last_day,last_sent_at=excluded.last_sent_at''',
+      [owner, account, day, sentAt.millisecondsSinceEpoch],
+    );
+    await service._audit(
+      tx,
+      sentAt,
+      account,
+      'owner_rule_greeting.sent',
+      'ai_profile',
+      ai.value,
+      {'messageId': message.messageId, 'day': day},
+    );
+    return ProactiveAppendResult(
+      messageId: message.messageId,
+      duplicate: appended.value.duplicate,
+    );
+  }
+
+  @override
+  String? requestIdFor(ProactiveSlot slot, int attemptNo) => null;
+}
+
+/// Plan points reached in `(from, through]` for a daily local-minute plan.
+/// `validUntil` is the next point's due instant: a cross-day rescan therefore
+/// expires older points and keeps only the newest still valid slot.
+List<ProactivePlanPoint> _planPoints({
+  required String owner,
+  required String ai,
+  required int revision,
+  required int offset,
+  required int localMinute,
+  required int quietStart,
+  required int quietEnd,
+  required DateTime from,
+  required DateTime through,
+}) {
+  final zone = UserTimeZone(Duration(minutes: offset));
+  final quiet = _quiet(quietStart, quietEnd);
+  final fromDay = zone.toLocalWall(from);
+  final throughDay = zone.toLocalWall(through);
+  final points = <ProactivePlanPoint>[];
+  var day = DateTime.utc(fromDay.year, fromDay.month, fromDay.day);
+  final last = DateTime.utc(throughDay.year, throughDay.month, throughDay.day);
+  var guard = 0;
+  while (!day.isAfter(last) && guard++ < 400) {
+    final nominalWall = day.add(Duration(minutes: localMinute));
+    final nominal = zone.toInstant(nominalWall);
+    if (nominal.isAfter(from) && !nominal.isAfter(through)) {
+      final due = zone.toInstant(quiet.deferToEnd(nominalWall));
+      final nextDue = zone.toInstant(quiet.deferToEnd(day.add(const Duration(days: 1)).add(Duration(minutes: localMinute))));
+      points.add(
+        ProactivePlanPoint(
+          ownerId: owner,
+          aiProfileId: ai,
+          channel: ProactiveChannel.ruleGreeting,
+          planId: 'owner_ai',
+          localDay: dayKey(nominalWall),
+          planSlot: localMinute,
+          nominalAt: nominal,
+          dueAt: due,
+          validUntil: nextDue,
+          planRevision: revision,
+        ),
+      );
+    }
+    day = day.add(const Duration(days: 1));
+  }
+  return points;
+}
+
 bool _valid(GreetingUpdate update) {
   bool minute(int value) => value >= 0 && value < 1440;
   final offset = update.offsetMinutes;
@@ -586,7 +662,3 @@ Result<Map<String, Object?>> _changed() =>
     err(FailureCode.conflict, 'Rule greeting consent or eligibility changed');
 Result<Map<String, Object?>> _invalid() =>
     err(FailureCode.invalidArgument, 'Invalid rule greeting settings');
-
-final class _DeliveryRollback implements Exception {
-  const _DeliveryRollback();
-}

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -11,10 +12,12 @@ import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
+import '../../storage/cipher.dart';
 import '../../storage/message_append_port.dart';
 import '../../storage/database.dart';
 import 'proactive_history.dart';
 import 'proactive_life_context.dart';
+import 'proactive_slots.dart';
 
 /// Trusted route context; the caller's bearer, account and device are checked
 /// together against current storage inside each settings transaction.
@@ -48,25 +51,43 @@ typedef ProactiveChatPort =
     });
 
 typedef _Slot = ({DateTime nominal, DateTime due});
-typedef _ConsumedSlot = ({
-  String owner,
-  AiId ai,
-  int revision,
-  _Slot slot,
-  int observedThrough,
-  int nextDueAt,
-});
-typedef _Dispatch = ({
-  OwnerAiDirectGrant grant,
-  BudgetDay budgetDay,
-  UserTimeZone zone,
-  String day,
-  int intervalMinutes,
-  int quietStart,
-  int quietEnd,
-  DateTime? lastDeliveredAt,
-  DateTime? lastMessageAt,
-});
+
+/// Everything generation needs, captured in one read transaction after the
+/// claim: live grant, offset zone, observed instant and T1 request snapshot.
+final class _GenerationPlan {
+  const _GenerationPlan({
+    required this.owner,
+    required this.ai,
+    required this.grant,
+    required this.zone,
+    required this.observed,
+    required this.snapshot,
+  });
+  final String owner;
+  final AiId ai;
+  final OwnerAiDirectGrant grant;
+  final UserTimeZone zone;
+  final DateTime observed;
+  final RequestTimeSnapshot? snapshot;
+}
+
+final class _Defer {
+  const _Defer(this.dueAt, this.reason);
+  final DateTime dueAt;
+  final String reason;
+}
+
+final class _Prepared {
+  const _Prepared.plan(this.plan) : terminal = null, defer = null;
+  const _Prepared.terminal(this.terminal) : plan = null, defer = null;
+  _Prepared.defer(DateTime dueAt, String reason)
+    : plan = null,
+      terminal = null,
+      defer = _Defer(dueAt, reason);
+  final _GenerationPlan? plan;
+  final String? terminal;
+  final _Defer? defer;
+}
 
 /// Model-driven proactive contact to the owner's own private chat.
 ///
@@ -83,11 +104,45 @@ final class OwnerModelProactive {
     this.lifeContext,
     this.history,
     this.requestTimeClock,
+    this.cipher,
+    this.accountQuota,
+    this.executor = 'host',
   });
 
   /// R3/T1: optional request-level clock snapshot. Null keeps the legacy turns
   /// byte-identical; production composition injects one shared clock.
   final RequestTimeClock? requestTimeClock;
+
+  /// R3/T2: column cipher used to retain a generated body sealed across a
+  /// quiet deferral. Without it, a body is not retained and a deferral simply
+  /// regenerates on the next claim.
+  final ColumnCipher? cipher;
+
+  /// Optional account-level cap across every AI of the owner. Null keeps the
+  /// historical behavior (no account-wide product limit); AI and channel
+  /// limits are always intersected with it when present.
+  final ProactiveQuotaRule? accountQuota;
+  final String executor;
+
+  /// Hard bound on real generation attempts per slot. Transient provider
+  /// failures retry within the validity window up to this many attempts; every
+  /// attempt is metered separately from the single visible message.
+  static const _maxGenerationAttempts = 3;
+
+  /// R3/T2 lease for one model generation. A slow provider call renews it while
+  /// in flight (see [_runClaim]); five minutes bounds a crashed executor.
+  static const _leaseDuration = Duration(minutes: 5);
+
+  late final ProactiveSlotEngine _engine = ProactiveSlotEngine(
+    database: database,
+    clock: clock,
+    executor: executor,
+    adapters: {ProactiveChannel.modelProactive: _ModelProactiveAdapter(this)},
+    claimChannels: const {ProactiveChannel.modelProactive},
+    cipher: cipher,
+    requestClock: requestTimeClock,
+    leaseDuration: _leaseDuration,
+  );
 
   /// Isolated hosts without a configured model worker still get the settings
   /// routes and the global stop, but every due slot stays silent: no model call,
@@ -133,7 +188,6 @@ final class OwnerModelProactive {
   final ProactiveHistoryStore? history;
 
   static const pollInterval = Duration(seconds: 10);
-  static const _maxObservationGap = Duration(seconds: 30);
   static const _day = Duration(days: 1);
   static const _maxBodyBytes = 512;
   static const _prompt = '给主人发一句简短主动问候，不要编造事实，不要提记忆或历史';
@@ -142,16 +196,15 @@ final class OwnerModelProactive {
   static const _defaultQuietEnd = 480;
   static const _defaultIntervalMinutes = 1440;
 
-  DateTime? _lastPoll;
-  DateTime? _observationStart;
   DateTime? _highWater;
   Future<int>? _running;
   bool? _modernSchema;
 
-  /// Do not inherit an earlier host's pending delivery window on restart.
+  /// Start a fresh observation horizon for this process. The durable scan
+  /// watermark lives in `owner_model_proactive.observed_through`, so a restart
+  /// rescans the valid range instead of silently skipping missed points.
   void beginObservation() {
-    final boot = clock.now().toUtc();
-    _lastPoll = _observationStart = _highWater = boot;
+    _highWater = clock.now().toUtc();
   }
 
   Future<Result<Map<String, Object?>>> settings(
@@ -239,6 +292,13 @@ due_at=excluded.due_at,observed_through=excluded.observed_through''',
           if (modern) now.toIso8601String(),
           if (modern) 'owner',
         ],
+      );
+      await _engine.revokePlanInTx(
+        tx,
+        ownerId: owner,
+        aiProfileId: ai.value,
+        channel: ProactiveChannel.modelProactive,
+        reason: 'plan_changed',
       );
       if (history != null && modern) {
         await history!.recordInTx(
@@ -380,6 +440,13 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
         revision,
       ],
     );
+    await _engine.revokePlanInTx(
+      tx,
+      ownerId: owner,
+      aiProfileId: ai.value,
+      channel: ProactiveChannel.modelProactive,
+      reason: 'plan_changed',
+    );
     await history.recordInTx(
       tx,
       owner: owner,
@@ -440,145 +507,31 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
     });
   });
 
-  /// Read-only courtesy probe for operations and tests: whether one more
-  /// proactive message may be sent right now under the v2 politeness rules.
+  /// Read-only courtesy probe for operations and tests: whether the proactive
+  /// plan is switched on and not globally stopped. R3/T2 removed the unreplied
+  /// stop and auto-throttle rules, so unanswered messages no longer close this
+  /// probe; the live grant, level, quiet window, B3 budget and quotas are
+  /// rechecked by the slot gate at claim and commit time.
   Future<Result<bool>> courtesyGate(ProactiveCaller caller, AiId ai) =>
       database.transaction((tx) async {
         final denied = await _callerFailure(tx, caller);
         if (denied != null) return Err(denied);
         final owner = caller.owner;
-        if (await _ownedAi(tx, owner, ai) == null) {
-          return err(FailureCode.notFound, 'AI not found');
-        }
-        final row = await _settingsRow(tx, owner, ai);
-        final conversationId = row?['conversation_id'] as String?;
-        if (conversationId == null) return Ok(false);
         final account = await _ownedAi(tx, owner, ai);
         if (account == null) {
           return err(FailureCode.notFound, 'AI not found');
         }
-        final zone = UserTimeZone(
-          Duration(minutes: row?['offset_minutes'] as int? ?? 0),
-        );
+        final row = await _settingsRow(tx, owner, ai);
+        final global = await _stop(tx, owner);
         return Ok(
-          await _lifeAllows(
-            tx,
-            conversationId: conversationId,
-            aiAccountId: account,
-            zone: zone,
-            now: clock.now().toUtc(),
-            dailyLimit: row?['daily_limit'] as int? ?? 3,
-          ),
+          row?['conversation_id'] != null && !global.blocked,
         );
       });
 
-  /// Deterministic, bounded autonomous adjustment evaluated before each due
-  /// proactive slot (11-30 决定 2：她可自主更换，客户端可见).
-  ///
-  /// Two mutually exclusive rules only:
-  /// A) two consecutive local days without an owner reply and dailyLimit > 1 →
-  ///    dailyLimit = 1, reason "主人两天没回，先少打扰一点";
-  /// B) the owner replied today or yesterday, dailyLimit < 3 and
-  ///    intervalMinutes >= 120 → dailyLimit + 1 (cap 3) and intervalMinutes - 60
-  ///    (floor 60), reason "主人最近有回应，可以偶尔说说话".
-  ///
-  /// Every write goes through [selfAdjust]'s guardrails (1–3 messages/day,
-  /// 60–1440 minute interval, quiet window >= 6h, 0–1439 minute fields) and is
-  /// recorded as `actor=self`. When no value would actually change, nothing is
-  /// written and `{'changed': false}` is returned, so repeated calls are
-  /// idempotent. A concurrent revision change also yields no extra history.
-  Future<Result<Map<String, Object?>>> autoAdjustNow({
-    required String owner,
-    required AiId ai,
-  }) async {
-    if (history == null) return _hidden();
-    final prepared = await database.transaction((tx) async {
-      final account = await _ownedAi(tx, owner, ai);
-      if (account == null) return (found: false, plan: null);
-      final row = await _settingsRow(tx, owner, ai);
-      final conversationId = row?['conversation_id'] as String?;
-      if (row == null || conversationId == null) {
-        return (found: true, plan: null);
-      }
-      final zone = UserTimeZone(
-        Duration(minutes: row['offset_minutes'] as int? ?? 0),
-      );
-      final summary = await _summarize(
-        tx,
-        conversationId: conversationId,
-        aiAccountId: account,
-        zone: zone,
-        now: clock.now().toUtc(),
-      );
-      final revision = row['revision'] as int;
-      final dailyLimit = row['daily_limit'] as int? ?? 3;
-      final interval = row['interval_minutes'] as int;
-      if (summary.trailingUnansweredDays >= 2 && dailyLimit > 1) {
-        return (
-          found: true,
-          plan: _AutoAdjustPlan(
-            revision: revision,
-            dailyLimit: 1,
-            intervalMinutes: null,
-            reason: '主人两天没回，先少打扰一点',
-          ),
-        );
-      }
-      if (summary.ownerRepliedRecently && dailyLimit < 3 && interval >= 120) {
-        return (
-          found: true,
-          plan: _AutoAdjustPlan(
-            revision: revision,
-            dailyLimit: (dailyLimit + 1).clamp(1, 3).toInt(),
-            intervalMinutes: (interval - 60).clamp(60, 1440).toInt(),
-            reason: '主人最近有回应，可以偶尔说说话',
-          ),
-        );
-      }
-      return (found: true, plan: null);
-    });
-    if (!prepared.found) return _hidden();
-    final plan = prepared.plan;
-    if (plan == null) return Ok({'changed': false});
-    final updated = await selfAdjust(
-      owner: owner,
-      ai: ai,
-      expectedRevision: plan.revision,
-      reason: plan.reason,
-      dailyLimit: plan.dailyLimit,
-      intervalMinutes: plan.intervalMinutes,
-      preserveCursor: true,
-    );
-    if (updated.isErr) {
-      // A concurrent owner edit or a guardrail failure is not retried; the next
-      // due slot re-evaluates from the fresh row.
-      return updated;
-    }
-    return Ok({...updated.value, 'changed': true});
-  }
-
-  /// Evaluate [autoAdjustNow] once for every owner/AI pair whose proactive slot
-  /// is due, before the poll consumes and sends it. Best effort: a failure for
-  /// one pair never blocks delivery or other pairs.
-  Future<void> _autoAdjustDue(DateTime high) async {
-    if (history == null) return;
-    final rows = await database.query(
-      '''SELECT owner_id,ai_profile_id FROM owner_model_proactive
-WHERE conversation_id IS NOT NULL AND due_at IS NOT NULL AND due_at<=?
-ORDER BY due_at,owner_id,ai_profile_id LIMIT 32''',
-      [high.millisecondsSinceEpoch],
-    );
-    for (final row in rows) {
-      try {
-        await autoAdjustNow(
-          owner: row['owner_id'] as String,
-          ai: AiId.parse(row['ai_profile_id'] as String),
-        );
-      } catch (_) {
-        // Never break the proactive poll for an autonomous cosmetics update.
-      }
-    }
-  }
+  /// R3/T2 removed the old unreplied auto-throttle: two silent days no longer
+  /// lower the daily limit and a recent reply no longer raises it. The bounded
+  /// owner-visible [selfAdjust] API itself stays (guardrails, history, revert);
+  /// only the automatic pre-poll invocation is gone.
 
   /// Owner revert to an exact historical revision; writes another history row.
   Future<Result<Map<String, Object?>>> revert(
@@ -633,6 +586,13 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
         ai.value,
         revision,
       ],
+    );
+    await _engine.revokePlanInTx(
+      tx,
+      ownerId: owner,
+      aiProfileId: ai.value,
+      channel: ProactiveChannel.modelProactive,
+      reason: 'plan_changed',
     );
     await history!.recordInTx(
       tx,
@@ -705,6 +665,12 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
         '$_revoke WHERE owner_id=? AND chat_revision IS NOT NULL',
         [owner],
       );
+      await _engine.revokePlanInTx(
+        tx,
+        ownerId: owner,
+        channel: ProactiveChannel.modelProactive,
+        reason: 'revoked',
+      );
     }
     await _audit(
       tx,
@@ -718,9 +684,11 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
     return Ok({'revision': revision, 'blocked': update.blocked});
   });
 
-  /// Coalesce timer overlap. A missed deadline is skipped, not retried or
-  /// backfilled. Each due row owns its own bounded write transaction; the model
-  /// call happens only after the cursor is durably advanced.
+  /// Coalesce timer overlap. R3/T2: every poll recovers expired leases,
+  /// registers the plan points reached since the durable scan watermark in the
+  /// same transaction, claims due slots with a lease generation, generates
+  /// outside the transaction and commits the visible message together with its
+  /// receipt, quota settlement, watermark, audit and M1 dispatch intent.
   Future<int> poll() {
     final running = _running;
     if (running != null) return running;
@@ -731,121 +699,312 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
 
   Future<int> _poll() async {
     final now = clock.now().toUtc();
-    final previous = _lastPoll;
-    final priorHigh = _highWater ?? now;
-    final high = _later(now, priorHigh);
+    final high = _later(now, _highWater ?? now);
     _highWater = high;
-    _lastPoll = now;
-    final forward =
-        previous != null &&
-        now.isAfter(previous) &&
-        now.difference(previous) <= _maxObservationGap &&
-        !now.isBefore(priorHigh);
-    if (!forward && (previous == null || now != previous)) {
-      _observationStart = high;
-    }
-    final since = _observationStart ?? high;
-    // 11-30 决定 2：before consuming a due slot, she may autonomously and
-    // deterministically tune her own cadence (bounded, actor=self, idempotent).
     try {
-      await _autoAdjustDue(high);
+      await _engine.recover();
+      await _scanAndRegister(high);
     } catch (_) {
-      // Cadence cosmetics never block or replay a proactive delivery.
+      // Registration is best effort per poll; the durable watermark only
+      // advances inside the registration transaction, so nothing is skipped.
     }
-    final all = await database.query(
-      '''
-SELECT owner_id,ai_profile_id,revision,due_at FROM owner_model_proactive
-WHERE due_at<=? ORDER BY due_at,owner_id,ai_profile_id LIMIT 32''',
-      [high.millisecondsSinceEpoch],
-    );
+    final claims = await _engine.claimDueSlots(now, 8);
     var sent = 0;
-    for (final candidate in all) {
+    for (final claim in claims) {
       try {
-        final consumed = await database.transaction(
-          (tx) => _consume(tx, candidate, high),
-        );
-        if (consumed != null &&
-            forward &&
-            consumed.slot.due.isAfter(previous) &&
-            !consumed.slot.due.isAfter(now) &&
-            consumed.slot.nominal.isAfter(since)) {
-          final composed = await _compose(consumed, observed: now);
-          if (composed != null &&
-              await database.transaction(
-                (tx) => _deliver(tx, consumed, composed.text, observed: now),
-              )) {
-            sent++;
-            if (composed.followupId != null && lifeContext != null) {
-              try {
-                await lifeContext!.markFollowupAsked(
-                  ownerId: consumed.owner,
-                  ai: consumed.ai,
-                  followupId: composed.followupId!,
-                );
-              } catch (_) {
-                // A follow-up marker failure never replays or undelivers the
-                // already-sent message; the next poll moves on.
-              }
-            }
-          }
-        }
+        sent += await _runClaim(claim);
       } catch (_) {
-        // Transaction rolls back append, watermark and audit together. No model
-        // output or SQL diagnostics are emitted, and the next poll cannot replay
-        // this already observed slot. Other due rows can still proceed.
+        // The commit transaction rolled back every side effect; the slot's
+        // lease expires and a later poll can retry the same business key.
       }
     }
     return sent;
   }
 
-  /// Advance the cursor durably before attempting delivery. This survives a
-  /// failed model call/append/audit plus a wall-clock rewind and a restart.
-  Future<_ConsumedSlot?> _consume(
-    Tx tx,
-    Map<String, Object?> candidate,
-    DateTime high,
-  ) async {
-    final owner = candidate['owner_id']! as String;
-    final ai = AiId.parse(candidate['ai_profile_id']! as String);
+  Future<void> _scanAndRegister(DateTime high) async {
+    final rows = await database.query(
+      '''SELECT * FROM owner_model_proactive
+WHERE conversation_id IS NOT NULL AND offset_minutes IS NOT NULL
+ORDER BY owner_id,ai_profile_id''',
+    );
+    for (final row in rows) {
+      try {
+        final owner = row['owner_id']! as String;
+        final ai = row['ai_profile_id']! as String;
+        final revision = row['revision']! as int;
+        final offset = row['offset_minutes']! as int;
+        final localMinute = row['local_minute']! as int;
+        final quietStart = row['quiet_start']! as int;
+        final quietEnd = row['quiet_end']! as int;
+        final watermark = _at(row['observed_through']) ?? high;
+        if (!high.isAfter(watermark)) continue;
+        final points = _planPoints(
+          owner: owner,
+          ai: ai,
+          revision: revision,
+          offset: offset,
+          localMinute: localMinute,
+          quietStart: quietStart,
+          quietEnd: quietEnd,
+          from: watermark,
+          through: high,
+        );
+        if (points.isEmpty) continue;
+        await _engine.register(
+          points,
+          inSameTx: (tx) async {
+            await tx.execute(
+              '''UPDATE owner_model_proactive SET observed_through=?
+WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
+              [high.millisecondsSinceEpoch, owner, ai, revision, high.millisecondsSinceEpoch],
+            );
+          },
+        );
+      } catch (_) {
+        // One malformed row never blocks other owners.
+      }
+    }
+  }
+
+  /// Runs one claimed slot: reuse a sealed body if a quiet deferral kept one,
+  /// otherwise open a new attempt, generate outside any transaction, record the
+  /// attempt and outcome, then commit under a renewed lease.
+  Future<int> _runClaim(ProactiveClaim claim) async {
+    final engine = _engine;
+    final slot = claim.slot;
+    var body = await engine.reusableBody(claim.lease);
+    String? followupRef;
+    if (body == null) {
+      final prepared = await database.transaction(
+        (tx) => _prepareGeneration(tx, slot),
+      );
+      if (prepared.terminal != null) {
+        final attempt = await engine.beginAttempt(claim.lease);
+        await engine.finishAttempt(
+          claim.lease,
+          attempt.attemptNo,
+          _attemptOutcomeForTerminal(prepared.terminal!),
+          failureCode: prepared.terminal,
+        );
+        await engine.commitDelivery(claim.lease, 'terminal:${prepared.terminal}');
+        return 0;
+      }
+      if (prepared.defer != null) {
+        final attempt = await engine.beginAttempt(claim.lease);
+        await engine.finishAttempt(
+          claim.lease,
+          attempt.attemptNo,
+          ProactiveAttemptOutcome.deferred,
+          failureCode: prepared.defer!.reason,
+        );
+        await engine.retryLater(
+          claim.lease,
+          prepared.defer!.dueAt,
+          prepared.defer!.reason,
+          outcome: ProactiveAttemptOutcome.deferred,
+        );
+        return 0;
+      }
+      final plan = prepared.plan!;
+      final attempt = await engine.beginAttempt(claim.lease);
+      await engine.markCallIssued(claim.lease, attempt.attemptNo);
+      final requestId =
+          attempt.requestId ?? 'mp_${slot.slotId.substring(3)}_${attempt.attemptNo}';
+      final selected = await composeTurns(
+        ownerId: plan.owner,
+        ai: plan.ai,
+        now: plan.observed,
+        snapshot: plan.snapshot,
+      );
+      final result = await () async {
+        // A slow provider call keeps its lease alive while in flight; renewal
+        // fails harmlessly once the lease is gone and the commit recheck then
+        // refuses to send.
+        final keepAlive = Timer.periodic(const Duration(seconds: 60), (_) {
+          unawaited(engine.renewLease(claim.lease));
+        });
+        try {
+          return await chat(
+            ownerId: plan.owner,
+            ai: plan.ai,
+            turns: selected.turns,
+            requestId: requestId,
+            layer: BudgetLayer.b3Proactive,
+            context: TrustedChatContext(
+              initiator: AccountId.parse(plan.owner),
+              conversationKind: ChatConversationKind.private,
+              scopeKey: plan.grant.conversationId,
+            ),
+            maxTokens: maxTokens,
+          );
+        } finally {
+          keepAlive.cancel();
+        }
+      }();
+      if (result.isErr) {
+        final code = result.failureOrNull!.code;
+        if (code == FailureCode.modelUnavailable ||
+            code == FailureCode.budgetExhausted) {
+          final reason = code == FailureCode.budgetExhausted
+              ? 'budget'
+              : 'model_unavailable';
+          await engine.finishAttempt(
+            claim.lease,
+            attempt.attemptNo,
+            _attemptOutcomeForTerminal(reason),
+            failureCode: code.name,
+            usageState: ProactiveUsageState.unknown,
+          );
+          await engine.commitDelivery(claim.lease, 'terminal:$reason');
+          return 0;
+        }
+        // A transient provider failure is retried a bounded number of times
+        // inside the slot's validity window; each real call is its own attempt.
+        await engine.finishAttempt(
+          claim.lease,
+          attempt.attemptNo,
+          ProactiveAttemptOutcome.failed,
+          failureCode: code.name,
+          usageState: ProactiveUsageState.unknown,
+        );
+        if (attempt.attemptNo >= _maxGenerationAttempts) {
+          await engine.commitDelivery(claim.lease, 'terminal:failed');
+          return 0;
+        }
+        final now = clock.now().toUtc();
+        final retryAt = now.add(Duration(minutes: 2 * attempt.attemptNo));
+        await engine.retryLater(
+          claim.lease,
+          retryAt,
+          'model_failed',
+          outcome: ProactiveAttemptOutcome.failed,
+        );
+        return 0;
+      }
+      final text = result.value.text;
+      if (text.trim().isEmpty ||
+          !_wellFormed(text) ||
+          utf8.encode(text).length > _maxBodyBytes) {
+        await engine.finishAttempt(
+          claim.lease,
+          attempt.attemptNo,
+          ProactiveAttemptOutcome.invalid,
+          failureCode: 'invalid_output',
+          usageState: ProactiveUsageState.settled,
+        );
+        await engine.commitDelivery(claim.lease, 'terminal:failed');
+        return 0;
+      }
+      await engine.finishAttempt(
+        claim.lease,
+        attempt.attemptNo,
+        ProactiveAttemptOutcome.generated,
+        generatedBody: text,
+        followupRef: selected.followupId,
+        usageState: ProactiveUsageState.settled,
+      );
+      body = text;
+      followupRef = selected.followupId;
+    } else {
+      followupRef = (await engine.reusableAttempt(claim.lease))?.followupRef;
+    }
+    // Renew before the commit so a slow model that crossed its original lease
+    // can still commit; a lost lease may only leave the recorded usage.
+    final renewed = await engine.renewLease(claim.lease);
+    if (!renewed) return 0;
+    final receipt = await engine.commitDelivery(claim.lease, body);
+    if (receipt.messageId == null) return 0;
+    if (followupRef != null && lifeContext != null) {
+      try {
+        await lifeContext!.markFollowupAsked(
+          ownerId: slot.ownerId,
+          ai: AiId.parse(slot.aiProfileId),
+          followupId: followupRef,
+        );
+      } catch (_) {
+        // A follow-up marker failure never replays or undelivers the
+        // already-computed message.
+      }
+    }
+    return 1;
+  }
+
+  /// Read-only preparation before generation: rechecks every current permit
+  /// and captures the T1 request-time snapshot at the observed instant.
+  Future<_Prepared> _prepareGeneration(Tx tx, ProactiveSlot slot) async {
+    final owner = slot.ownerId;
+    final ai = AiId.parse(slot.aiProfileId);
     final row = await _settingsRow(tx, owner, ai);
+    final account = await _ownedAi(tx, owner, ai);
+    final grant = account == null ? null : await _pair(tx, owner, ai, account);
+    final global = await _stop(tx, owner);
     if (row == null ||
-        row['revision'] != candidate['revision'] ||
-        row['due_at'] != candidate['due_at']) {
-      return null;
+        row['revision'] != slot.planRevision ||
+        global.blocked ||
+        !_eligible(await _level(tx, owner, ai)) ||
+        !_matches(row, grant)) {
+      return const _Prepared.terminal('revoked');
     }
     final now = clock.now().toUtc();
-    final offset = row['offset_minutes']! as int;
-    final slot = (nominal: _at(row['nominal_at'])!, due: _at(row['due_at'])!);
-    final priorCutoff = _at(row['observed_through'])!;
-    final cutoff = _later(_later(now, high), priorCutoff);
-    final next = _nextAfter(
-      cutoff,
-      localMinute: row['local_minute']! as int,
-      offset: offset,
-      quietStart: row['quiet_start']! as int,
-      quietEnd: row['quiet_end']! as int,
-    );
-    final nextDueAt = next.due.millisecondsSinceEpoch;
-    final observedThrough = cutoff.millisecondsSinceEpoch;
-    await tx.execute(
-      '''
-UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE owner_id=? AND ai_profile_id=?''',
-      [
-        next.nominal.millisecondsSinceEpoch,
-        nextDueAt,
-        observedThrough,
-        owner,
-        ai.value,
-      ],
-    );
-    if (!slot.nominal.isAfter(priorCutoff) || now.isBefore(high)) return null;
-    return (
-      owner: owner,
-      ai: ai,
-      revision: row['revision']! as int,
-      slot: slot,
-      observedThrough: observedThrough,
-      nextDueAt: nextDueAt,
+    final quiet = _quiet(row['quiet_start']! as int, row['quiet_end']! as int);
+    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final wall = zone.toLocalWall(now);
+    if (quiet.containsWall(wall)) {
+      return _Prepared.defer(
+        zone.toInstant(quiet.deferToEnd(wall)),
+        'quiet',
+      );
+    }
+    final budgetDay = await _budget(tx, owner, ai, now);
+    if (budgetDay == null) {
+      final reason = await _budgetBlockReason(tx, owner, ai);
+      return _Prepared.terminal('budget:$reason');
+    }
+    final liveGrant = grant!;
+    final delivery = await _delivery(tx, owner, account!);
+    final lastAt = _at(delivery?['last_at']);
+    DateTime? lastMessageAt;
+    try {
+      final latest = await tx.query(
+        'SELECT sent_at FROM messages WHERE conversation_id=? '
+        'ORDER BY seq DESC LIMIT 1',
+        [liveGrant.conversationId],
+      );
+      if (latest.length == 1) {
+        final raw = latest.single['sent_at'];
+        if (raw is String) lastMessageAt = DateTime.tryParse(raw)?.toUtc();
+      }
+    } catch (_) {
+      lastMessageAt = null;
+    }
+    final requestId =
+        _engine.previewRequestId(slot, slot.attemptCount + 1) ??
+        'mp_${slot.slotId.substring(3)}_${slot.attemptCount + 1}';
+    RequestTimeSnapshot? snapshot;
+    final requestClock = requestTimeClock;
+    if (requestClock != null) {
+      snapshot = requestClock.captureAt(
+        now,
+        RequestTimeInputs(
+          scope: liveGrant.conversationId,
+          requestId: requestId,
+          utcOffsetMinutes: zone.offset.inMinutes,
+          lastMessageAtUtc: lastMessageAt,
+          lastDeliveredAtUtc: lastAt,
+          authorizationVersion: liveGrant.revision,
+          authorizationSource: 'owner_ai_direct_grant',
+        ),
+      );
+    }
+    return _Prepared.plan(
+      _GenerationPlan(
+        owner: owner,
+        ai: ai,
+        grant: liveGrant,
+        zone: zone,
+        observed: now,
+        snapshot: snapshot,
+      ),
     );
   }
 
@@ -898,68 +1057,6 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
     );
   }
 
-  Future<({String text, String? followupId})?> _compose(
-    _ConsumedSlot consumed, {
-    required DateTime observed,
-  }) async {
-    final dispatch = await database.transaction(
-      (tx) => _recheck(tx, consumed, observed),
-    );
-    if (dispatch == null) return null;
-    final life = lifeContext;
-    final requestId = life == null
-        ? 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}'
-        : 'mp_${consumed.owner}/${consumed.ai.value}/${dispatch.day}/${consumed.slot.nominal.millisecondsSinceEpoch}';
-    // R3/T1: fix the request time at the observed slot instant and reuse the
-    // rechecked grant/offset/delivery evidence. The snapshot is captured before
-    // generation so a slow model cannot drift its local date or interval.
-    RequestTimeSnapshot? snapshot;
-    final requestClock = requestTimeClock;
-    if (requestClock != null) {
-      snapshot = requestClock.captureAt(
-        observed,
-        RequestTimeInputs(
-          scope: dispatch.grant.conversationId,
-          requestId: requestId,
-          utcOffsetMinutes: dispatch.zone.offset.inMinutes,
-          lastMessageAtUtc: dispatch.lastMessageAt,
-          lastDeliveredAtUtc: dispatch.lastDeliveredAt,
-          authorizationVersion: dispatch.grant.revision,
-          authorizationSource: 'owner_ai_direct_grant',
-        ),
-      );
-    }
-    final selected = await composeTurns(
-      ownerId: consumed.owner,
-      ai: consumed.ai,
-      now: observed,
-      snapshot: snapshot,
-    );
-    final turns = selected.turns;
-    final followupId = selected.followupId;
-    final result = await chat(
-      ownerId: consumed.owner,
-      ai: consumed.ai,
-      turns: turns,
-      requestId: requestId,
-      layer: BudgetLayer.b3Proactive,
-      context: TrustedChatContext(
-        initiator: AccountId.parse(consumed.owner),
-        conversationKind: ChatConversationKind.private,
-        scopeKey: dispatch.grant.conversationId,
-      ),
-      maxTokens: maxTokens,
-    );
-    if (result.isErr) return null;
-    final text = result.value.text;
-    if (text.trim().isEmpty ||
-        !_wellFormed(text) ||
-        utf8.encode(text).length > _maxBodyBytes) {
-      return null;
-    }
-    return (text: text, followupId: followupId);
-  }
-
   String _lifePrompt(ProactiveMessageContext context) {
     final buffer = StringBuffer()
       ..writeln('你在给主人发一条主动消息。不要发固定问候，要从她今天正在做的事，或者一条跟主人有关的待跟进里，自然地说一句。')
@@ -981,171 +1078,6 @@ UPDATE owner_model_proactive SET nominal_at=?,due_at=?,observed_through=? WHERE 
       buffer.writeln('优先问她待跟进的事；如果不合适就说今天的事。');
     }
     return buffer.toString();
-  }
-
-  /// Recheck the live grant, level, global stop, quiet window, B3 budget day and
-  /// interval watermark. Returns null when the slot must be skipped silently.
-  Future<_Dispatch?> _recheck(
-    Tx tx,
-    _ConsumedSlot consumed,
-    DateTime observed,
-  ) async {
-    final (:owner, :ai, :revision, :slot, :observedThrough, :nextDueAt) =
-        consumed;
-    final row = await _settingsRow(tx, owner, ai);
-    if (row == null ||
-        row['revision'] != revision ||
-        row['due_at'] != nextDueAt ||
-        row['observed_through'] != observedThrough) {
-      return null;
-    }
-    final account = await _ownedAi(tx, owner, ai);
-    final grant = account == null ? null : await _pair(tx, owner, ai, account);
-    final global = await _stop(tx, owner);
-    if (global.blocked ||
-        !_eligible(await _level(tx, owner, ai)) ||
-        !_matches(row, grant)) {
-      return null;
-    }
-    final now = clock.now().toUtc();
-    final quietStart = row['quiet_start']! as int;
-    final quietEnd = row['quiet_end']! as int;
-    final quiet = _quiet(quietStart, quietEnd);
-    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
-    final day = dayKey(zone.toLocalWall(now));
-    if (now.isBefore(observed) ||
-        now.isBefore(_at(observedThrough)!) ||
-        now.difference(slot.due) > _maxObservationGap ||
-        quiet.containsWall(zone.toLocalWall(now))) {
-      return null;
-    }
-    final budgetDay = await _budget(tx, owner, ai, now);
-    if (budgetDay == null) return null;
-    final intervalMinutes = row['interval_minutes']! as int;
-    final delivery = await _delivery(tx, owner, account!);
-    final lastAt = _at(delivery?['last_at']);
-    DateTime? lastMessageAt;
-    try {
-      final latest = await tx.query(
-        'SELECT sent_at FROM messages WHERE conversation_id=? '
-        'ORDER BY seq DESC LIMIT 1',
-        [row['conversation_id'] as String? ?? grant!.conversationId],
-      );
-      if (latest.length == 1) {
-        final raw = latest.single['sent_at'];
-        if (raw is String) lastMessageAt = DateTime.tryParse(raw)?.toUtc();
-      }
-    } catch (_) {
-      lastMessageAt = null;
-    }
-    if (lastAt != null &&
-        now.difference(lastAt) < Duration(minutes: intervalMinutes)) {
-      return null;
-    }
-    if (lifeContext != null &&
-        !await _lifeAllows(
-          tx,
-          conversationId:
-              row['conversation_id'] as String? ?? grant!.conversationId,
-          aiAccountId: grant!.aiAccountId,
-          zone: zone,
-          now: now,
-          dailyLimit: row['daily_limit'] as int? ?? 3,
-        )) {
-      return null;
-    }
-    return (
-      grant: grant!,
-      budgetDay: budgetDay,
-      zone: zone,
-      day: day,
-      intervalMinutes: intervalMinutes,
-      quietStart: quietStart,
-      quietEnd: quietEnd,
-      lastDeliveredAt: lastAt,
-      lastMessageAt: lastMessageAt,
-    );
-  }
-
-  Future<bool> _deliver(
-    Tx tx,
-    _ConsumedSlot consumed,
-    String text, {
-    required DateTime observed,
-  }) async {
-    final dispatch = await _recheck(tx, consumed, observed);
-    if (dispatch == null) return false;
-    final owner = consumed.owner;
-    final ai = consumed.ai;
-    final grant = dispatch.grant;
-    final budgetDay = dispatch.budgetDay;
-    final zone = dispatch.zone;
-    final day = dispatch.day;
-    final quietStart = dispatch.quietStart;
-    final quietEnd = dispatch.quietEnd;
-    final now = clock.now().toUtc();
-    final quiet = _quiet(quietStart, quietEnd);
-    // A slow model call or a queued gate check cannot push the actual append
-    // outside the observed finite slot or into another civil (or budget) day.
-    final publishing = clock.now().toUtc();
-    final wall = zone.toLocalWall(publishing);
-    if (publishing.isBefore(now) ||
-        publishing.difference(consumed.slot.due) > _maxObservationGap ||
-        dayKey(wall) != day ||
-        quiet.containsWall(wall) ||
-        dayKey(publishing.add(Duration(minutes: budgetDay.offsetMinutes))) !=
-            budgetDay.date) {
-      return false;
-    }
-    final appended = await messages.appendInTransaction(
-      tx,
-      conversationId: grant.conversationId,
-      senderId: grant.aiAccountId,
-      clientMsgId: lifeContext == null
-          ? 'mp_$owner/${ai.value}/$day'
-          : 'mp_$owner/${ai.value}/$day/${consumed.slot.nominal.millisecondsSinceEpoch}',
-      kind: MessageKind.text,
-      body: {'text': text, 'source': 'owner_model_proactive'},
-      // R3 M1: proactive delivery registers its visible event lane in the same
-      // transaction as the slot/watermark/audit and never re-enters observers.
-      origin: MessageOrigin.modelProactive,
-    );
-    if (appended.isErr || appended.value.duplicate) {
-      throw const _DeliveryRollback();
-    }
-    final message = appended.value.message;
-    final sentAt = message.sentAt;
-    final sentWall = zone.toLocalWall(sentAt);
-    if (sentAt.isBefore(publishing) ||
-        sentAt.difference(consumed.slot.due) > _maxObservationGap ||
-        dayKey(sentWall) != day ||
-        quiet.containsWall(sentWall) ||
-        dayKey(sentAt.add(Duration(minutes: budgetDay.offsetMinutes))) !=
-            budgetDay.date) {
-      throw const _DeliveryRollback();
-    }
-    await tx.execute(
-      '''
-INSERT INTO owner_model_proactive_delivery(owner_id,ai_account_id,last_at)
-VALUES(?,?,?) ON CONFLICT(owner_id,ai_account_id) DO UPDATE SET
-last_at=excluded.last_at''',
-      [owner, grant.aiAccountId, sentAt.millisecondsSinceEpoch],
-    );
-    // No-body audit: only action/id/revision/time, never the generated text.
-    await _audit(
-      tx,
-      sentAt,
-      grant.aiAccountId,
-      'owner_model_proactive.sent',
-      'ai_profile',
-      ai.value,
-      {
-        'messageId': message.messageId,
-        'day': day,
-        'revision': consumed.revision,
-      },
-    );
-    return true;
   }
 
   bool _eligible(String? level) => level == 'L3' || level == 'L4';
@@ -1242,84 +1174,6 @@ SELECT conversation_id FROM owner_ai_direct_grants g WHERE owner_account_id=? AN
     [owner, ai.value],
   )).singleOrNull;
 
-  /// v2 courtesy rules, evaluated from actual conversation rows:
-  /// - at most [dailyLimit] proactive messages per local day;
-  /// - an unanswered proactive message blocks any further send that same day;
-  /// - two consecutive local days with an unanswered message → wait for the
-  ///   owner to speak first.
-  Future<bool> _lifeAllows(
-    Tx tx, {
-    required String conversationId,
-    required String aiAccountId,
-    required UserTimeZone zone,
-    required DateTime now,
-    required int dailyLimit,
-  }) async {
-    final summary = await _summarize(
-      tx,
-      conversationId: conversationId,
-      aiAccountId: aiAccountId,
-      zone: zone,
-      now: now,
-    );
-    if (summary.todaySends >= dailyLimit) return false;
-    if (summary.todaySends > 0 && !summary.todayLastAnswered) return false;
-    if (summary.trailingUnansweredDays >= 2) return false;
-    return true;
-  }
-
-  /// Single read of the conversation for both courtesy and auto-adjust rules.
-  /// Only machine-readable columns are read; no message body is decrypted.
-  Future<_ConversationSummary> _summarize(
-    Tx tx, {
-    required String conversationId,
-    required String aiAccountId,
-    required UserTimeZone zone,
-    required DateTime now,
-  }) async {
-    final rows = await tx.query(
-      '''SELECT seq,sender_id,sent_at,client_msg_id FROM messages
-WHERE conversation_id=? ORDER BY seq''',
-      [conversationId],
-    );
-    final today = dayKey(zone.toLocalWall(now));
-    final yesterday = dayKey(
-      zone.toLocalWall(now).subtract(const Duration(days: 1)),
-    );
-    var ownerRepliedRecently = false;
-    final sendsByDay = <String, List<int>>{};
-    for (final row in rows) {
-      final sender = row['sender_id'];
-      final sentAt = DateTime.tryParse(row['sent_at'] as String? ?? '');
-      if (sentAt == null) continue;
-      final day = dayKey(zone.toLocalWall(sentAt.toUtc()));
-      if (sender != aiAccountId && (day == today || day == yesterday)) {
-        ownerRepliedRecently = true;
-      }
-      if (sender != aiAccountId) continue;
-      final clientId = row['client_msg_id'];
-      if (clientId is! String || !clientId.startsWith('mp_')) continue;
-      sendsByDay.putIfAbsent(day, () => <int>[]).add(row['seq'] as int);
-    }
-    bool answeredAfter(int seq) => rows.any(
-      (row) => (row['seq'] as int) > seq && row['sender_id'] != aiAccountId,
-    );
-    final todaySends = sendsByDay[today] ?? const <int>[];
-    final days = sendsByDay.keys.toList()..sort();
-    var trailing = 0;
-    for (final day in days.reversed) {
-      final sends = sendsByDay[day]!;
-      if (answeredAfter(sends.last)) break;
-      trailing++;
-    }
-    return _ConversationSummary(
-      todaySends: todaySends.length,
-      todayLastAnswered: todaySends.isEmpty || answeredAfter(todaySends.last),
-      trailingUnansweredDays: trailing,
-      ownerRepliedRecently: ownerRepliedRecently,
-    );
-  }
-
   Future<Map<String, Object?>?> _delivery(
     Tx tx,
     String owner,
@@ -1367,6 +1221,208 @@ WHERE d.id=? AND d.account_id=? AND d.access_hash=? AND d.access_expires>?''',
       [now.toIso8601String(), actor, action, kind, id, jsonEncode(meta)],
     );
   }
+}
+
+
+final class _ModelProactiveAdapter implements ProactiveChannelAdapter {
+  _ModelProactiveAdapter(this.service);
+  final OwnerModelProactive service;
+
+  @override
+  Future<ProactiveGateDecision> gateInTx(
+    Tx tx,
+    ProactiveSlot slot, {
+    required bool commit,
+  }) async {
+    final owner = slot.ownerId;
+    final ai = AiId.parse(slot.aiProfileId);
+    final row = await service._settingsRow(tx, owner, ai);
+    if (row == null || row['revision'] != slot.planRevision) {
+      return const ProactiveGateTerminal('revoked');
+    }
+    final account = await service._ownedAi(tx, owner, ai);
+    final grant = account == null
+        ? null
+        : await service._pair(tx, owner, ai, account);
+    final global = await service._stop(tx, owner);
+    if (global.blocked ||
+        !service._eligible(await service._level(tx, owner, ai)) ||
+        !service._matches(row, grant)) {
+      return const ProactiveGateTerminal('revoked');
+    }
+    final now = service.clock.now().toUtc();
+    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final quiet = _quiet(row['quiet_start']! as int, row['quiet_end']! as int);
+    final wall = zone.toLocalWall(now);
+    if (quiet.containsWall(wall)) {
+      return ProactiveGateDefer(zone.toInstant(quiet.deferToEnd(wall)), 'quiet');
+    }
+    final budgetDay = await service._budget(tx, owner, ai, now);
+    if (budgetDay == null) {
+      final reason = await service._budgetBlockReason(tx, owner, ai);
+      return ProactiveGateTerminal('budget:$reason');
+    }
+    final dailyLimit = row['daily_limit'] as int? ?? 3;
+    final interval = row['interval_minutes']! as int;
+    return ProactiveGateAllow(
+      quotas: [
+        if (service.accountQuota != null) service.accountQuota!,
+        // Shared admission for the AI across both proactive channels: at most
+        // one visible proactive message per AI per 24h, so enabling both a rule
+        // greeting and the model proactive can never double-send the same day.
+        ProactiveQuotaRule(
+          scope: ProactiveQuotaScope.ai,
+          scopeKey: ai.value,
+          limit: 1,
+          cooldown: const Duration(hours: 24),
+        ),
+        ProactiveQuotaRule(
+          scope: ProactiveQuotaScope.channel,
+          scopeKey: ProactiveChannel.modelProactive,
+          limit: dailyLimit,
+          cooldown: Duration(minutes: interval),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<ProactiveAppendResult> appendInTx(
+    Tx tx,
+    ProactiveSlot slot, {
+    required String? body,
+    required int attemptNo,
+  }) async {
+    final owner = slot.ownerId;
+    final ai = AiId.parse(slot.aiProfileId);
+    final account = await service._ownedAi(tx, owner, ai);
+    final grant = account == null
+        ? null
+        : await service._pair(tx, owner, ai, account);
+    final row = await service._settingsRow(tx, owner, ai);
+    if (account == null || grant == null || row == null || body == null) {
+      throw StateError('Model proactive plan changed before append');
+    }
+    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final appended = await service.messages.appendInTransaction(
+      tx,
+      conversationId: grant.conversationId,
+      senderId: account,
+      clientMsgId: proactiveClientMsgId(
+        ProactiveChannel.modelProactive,
+        slot.slotId,
+      ),
+      kind: MessageKind.text,
+      body: {'text': body, 'source': 'owner_model_proactive'},
+      // R3 M1: register the visible event lane inside the same transaction as
+      // the slot, receipt, watermark, quota and audit; never enters observers.
+      origin: MessageOrigin.modelProactive,
+    );
+    if (appended.isErr) {
+      throw StateError('Model proactive append failed');
+    }
+    final message = appended.value.message;
+    final sentAt = message.sentAt;
+    final day = dayKey(zone.toLocalWall(sentAt));
+    await tx.execute(
+      '''
+INSERT INTO owner_model_proactive_delivery(owner_id,ai_account_id,last_at)
+VALUES(?,?,?) ON CONFLICT(owner_id,ai_account_id) DO UPDATE SET
+last_at=excluded.last_at''',
+      [owner, grant.aiAccountId, sentAt.millisecondsSinceEpoch],
+    );
+    // No-body audit: only action/id/revision/time, never the generated text.
+    await service._audit(
+      tx,
+      sentAt,
+      grant.aiAccountId,
+      'owner_model_proactive.sent',
+      'ai_profile',
+      ai.value,
+      {
+        'messageId': message.messageId,
+        'day': day,
+        'revision': slot.planRevision,
+      },
+    );
+    return ProactiveAppendResult(
+      messageId: message.messageId,
+      duplicate: appended.value.duplicate,
+    );
+  }
+
+  @override
+  String? requestIdFor(ProactiveSlot slot, int attemptNo) =>
+      'mp_${slot.slotId.substring(3)}_$attemptNo';
+}
+
+/// Plan points reached in `(from, through]` for a daily local-minute plan.
+/// `validUntil` is the next point's due instant: a cross-day rescan therefore
+/// expires older points and keeps only the newest still valid slot.
+List<ProactivePlanPoint> _planPoints({
+  required String owner,
+  required String ai,
+  required int revision,
+  required int offset,
+  required int localMinute,
+  required int quietStart,
+  required int quietEnd,
+  required DateTime from,
+  required DateTime through,
+}) {
+  final zone = UserTimeZone(Duration(minutes: offset));
+  final quiet = _quiet(quietStart, quietEnd);
+  final fromDay = zone.toLocalWall(from);
+  final throughDay = zone.toLocalWall(through);
+  final points = <ProactivePlanPoint>[];
+  var day = DateTime.utc(fromDay.year, fromDay.month, fromDay.day);
+  final last = DateTime.utc(throughDay.year, throughDay.month, throughDay.day);
+  var guard = 0;
+  while (!day.isAfter(last) && guard++ < 400) {
+    final nominalWall = day.add(Duration(minutes: localMinute));
+    final nominal = zone.toInstant(nominalWall);
+    if (nominal.isAfter(from) && !nominal.isAfter(through)) {
+      final due = zone.toInstant(quiet.deferToEnd(nominalWall));
+      final nextDue = zone.toInstant(
+        quiet.deferToEnd(
+          day.add(const Duration(days: 1)).add(Duration(minutes: localMinute)),
+        ),
+      );
+      points.add(
+        ProactivePlanPoint(
+          ownerId: owner,
+          aiProfileId: ai,
+          channel: ProactiveChannel.modelProactive,
+          planId: 'owner_ai',
+          localDay: dayKey(nominalWall),
+          planSlot: localMinute,
+          nominalAt: nominal,
+          dueAt: due,
+          validUntil: nextDue,
+          planRevision: revision,
+        ),
+      );
+    }
+    day = day.add(const Duration(days: 1));
+  }
+  return points;
+}
+
+String _attemptOutcomeForTerminal(String reason) {
+  if (reason.startsWith('budget')) return ProactiveAttemptOutcome.budget;
+  if (reason.startsWith('model_unavailable')) {
+    return ProactiveAttemptOutcome.modelUnavailable;
+  }
+  if (reason.startsWith('quota')) return ProactiveAttemptOutcome.quota;
+  if (reason.startsWith('expired') || reason.endsWith('beyond_validity')) {
+    return ProactiveAttemptOutcome.expired;
+  }
+  if (reason.startsWith('superseded')) return ProactiveAttemptOutcome.superseded;
+  if (reason.startsWith('cancelled')) return ProactiveAttemptOutcome.cancelled;
+  if (reason.startsWith('revoked') || reason.startsWith('plan_changed')) {
+    return ProactiveAttemptOutcome.revoked;
+  }
+  return ProactiveAttemptOutcome.failed;
 }
 
 bool _valid(ProactiveUpdate update) {
@@ -1454,36 +1510,3 @@ Result<Map<String, Object?>> _changed() =>
 Result<Map<String, Object?>> _invalid() =>
     err(FailureCode.invalidArgument, 'Invalid model proactive settings');
 
-final class _DeliveryRollback implements Exception {
-  const _DeliveryRollback();
-}
-
-/// Aggregate conversation facts used by courtesy and auto-adjust rules.
-final class _ConversationSummary {
-  const _ConversationSummary({
-    required this.todaySends,
-    required this.todayLastAnswered,
-    required this.trailingUnansweredDays,
-    required this.ownerRepliedRecently,
-  });
-
-  final int todaySends;
-  final bool todayLastAnswered;
-  final int trailingUnansweredDays;
-  final bool ownerRepliedRecently;
-}
-
-/// One bounded autonomous adjustment planned from the conversation state.
-final class _AutoAdjustPlan {
-  const _AutoAdjustPlan({
-    required this.revision,
-    required this.dailyLimit,
-    required this.intervalMinutes,
-    required this.reason,
-  });
-
-  final int revision;
-  final int dailyLimit;
-  final int? intervalMinutes;
-  final String reason;
-}
