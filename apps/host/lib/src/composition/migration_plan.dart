@@ -14,6 +14,7 @@ import '../ai/life/life_small_things_migration.dart';
 import '../ai/life/owner_model_proactive_history_migration.dart';
 import '../ai/life/owner_model_proactive_migration.dart';
 import '../ai/life/owner_rule_greeting_migration.dart';
+import '../ai/life/proactive_slot_migrations.dart';
 import '../ai/memory/memory_migrations.dart';
 import '../ai/memory/memory_recall_migrations.dart';
 import '../ai/memory/owner_auto_memory_migration.dart';
@@ -151,4 +152,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...referenceMigrations,
   ...messageSeqGapMigrations,
   agentWritebackMigration,
+  proactiveSlotMigration,
 ];
