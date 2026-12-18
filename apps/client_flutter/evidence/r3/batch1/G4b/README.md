@@ -29,6 +29,8 @@
 
 `fixtures/manifest.json` 记录名称、MIME（`application/rtf`）、大小与摘要；v2 第 2 页实际改为 RTF 表格（`\trowd\cellx...\intbl ... \cell ... \row`），两份文件内容与摘要不同。客户端周报场景测试直接读取这两个文件与 `manifest.json` 校验摘要/大小/分页/表格控制字；host 真 SQLite/HTTP 测试使用等价的两页 RTF 常量验证 v1→v2 保留旧版本与文件可读回。真实 DOCX/XLSX 生成与按产物 ID 二次修改由 D1/D2 提供，G6 补官方 DSH 与飞行模式完整联调。
 
+**场景前后计数对照**：`scenario.json` 记录 host 真 SQLite/HTTP 与 client 周报场景各步骤前后的消息/分发/配对/产物版本/回执/来源记录/模型与工具调用计数（全部取自测试实跑断言），包括 v1→v2、重放、ACK 丢失读回、并发重复 POST、失败回滚与独立会话/审批围栏。
+
 ## 3. 验收对照
 
 | 验收项（排单/GPT大人） | 公开测试/证据 | 结果 |
