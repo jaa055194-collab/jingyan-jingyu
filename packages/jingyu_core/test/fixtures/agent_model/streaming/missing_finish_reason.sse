@@ -1,0 +1,5 @@
+data: {"id":"chatcmpl-stream-missing-finish","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"fixture-note-01"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-missing-finish","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":" 是一份合成样例笔记。"},"finish_reason":null}]}
+
+data: [DONE]

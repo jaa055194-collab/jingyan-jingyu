@@ -1,0 +1,35 @@
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言鲸语的官方助手小鲸，只能调用已声明的工具。"
+    },
+    {
+      "role": "user",
+      "content": "读取 fixture-note-01 并总结。"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "call_fixture_001",
+          "name": "read_file",
+          "argumentsJson": "{\"fileId\":\"fixture-note-01\"}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_001",
+      "name": "read_file",
+      "content": "{\"fileId\":\"fixture-note-01\",\"title\":\"合成样例笔记\",\"executionKind\":\"synthetic\"}"
+    }
+  ],
+  "tools": ["read_file"],
+  "toolChoice": "auto",
+  "maxOutputTokens": 512,
+  "stream": false,
+  "temperature": 0.0
+}

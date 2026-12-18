@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-fixture-arguments-not-object",
+  "object": "chat.completion",
+  "created": 1790000000,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_fixture_not_object_001",
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "[\"fixture-note-01\"]"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

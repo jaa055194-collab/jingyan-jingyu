@@ -1,0 +1,962 @@
+{
+  "schemaVersion": 1,
+  "protocol": "openai-chat-completions",
+  "toolsFile": "tools.json",
+  "fixtures": [
+    {
+      "id": "request_plain_text",
+      "kind": "request",
+      "scenario": "Plain text request with no tools: tools/tool_choice must be omitted, max_tokens/temperature carried.",
+      "file": "requests/plain_text.request.json",
+      "wire": "requests/plain_text.wire.json",
+      "expected": {
+        "outcome": "ok"
+      }
+    },
+    {
+      "id": "request_tools_tool_choice",
+      "kind": "request",
+      "scenario": "Tools + JSON Schema + tool_choice=required, non-zero temperature and custom max_tokens.",
+      "file": "requests/tools_tool_choice.request.json",
+      "wire": "requests/tools_tool_choice.wire.json",
+      "expected": {
+        "outcome": "ok"
+      }
+    },
+    {
+      "id": "request_tool_result_backfill",
+      "kind": "request",
+      "scenario": "Assistant tool_calls followed by a role=tool result paired by tool_call_id (next-round back-fill).",
+      "file": "requests/tool_result_backfill.request.json",
+      "wire": "requests/tool_result_backfill.wire.json",
+      "expected": {
+        "outcome": "ok"
+      }
+    },
+    {
+      "id": "request_stream_tools",
+      "kind": "request",
+      "scenario": "Streaming request with tools: stream=true on the wire.",
+      "file": "requests/stream_tools.request.json",
+      "wire": "requests/stream_tools.wire.json",
+      "expected": {
+        "outcome": "ok"
+      }
+    },
+    {
+      "id": "response_text",
+      "kind": "response",
+      "scenario": "Plain text answer with finish_reason=stop and usage; extra provider fields are tolerated.",
+      "file": "responses/text.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "text": "fixture-note-01 是一份合成样例笔记，用于验证只读工具闭环。",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "promptTokens": 42,
+          "completionTokens": 18,
+          "totalTokens": 60
+        }
+      }
+    },
+    {
+      "id": "response_single_tool",
+      "kind": "response",
+      "scenario": "Single registered tool call with content=null; finish_reason=tool_calls.",
+      "file": "responses/single_tool.response.json",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "ok",
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_fixture_read_001",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\"}"
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "promptTokens": 55,
+          "completionTokens": 21,
+          "totalTokens": 76
+        }
+      }
+    },
+    {
+      "id": "response_multiple_tools",
+      "kind": "response",
+      "scenario": "Two registered tool calls in one response, including arrays and optional fields.",
+      "file": "responses/multiple_tools.response.json",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "ok",
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_fixture_read_001",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\",\"maxBytes\":4096}"
+          },
+          {
+            "id": "call_fixture_list_002",
+            "name": "list_files",
+            "argumentsJson": "{\"directory\":\"notes\",\"recursive\":true,\"tags\":[\"fixture\",\"note\"]}"
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "promptTokens": 61,
+          "completionTokens": 34,
+          "totalTokens": 95
+        }
+      }
+    },
+    {
+      "id": "response_text_and_tool",
+      "kind": "response",
+      "scenario": "Text and a tool call coexist for finish_reason=tool_calls.",
+      "file": "responses/text_and_tool.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "text": "我先读取 fixture-note-01，再给出摘要。",
+        "toolCalls": [
+          {
+            "id": "call_fixture_read_003",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\"}"
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "promptTokens": 58,
+          "completionTokens": 25,
+          "totalTokens": 83
+        }
+      }
+    },
+    {
+      "id": "response_nested_tool_arguments",
+      "kind": "response",
+      "scenario": "Nested object arguments accepted against a nested JSON Schema.",
+      "file": "responses/nested_tool_arguments.response.json",
+      "tools": ["read_file", "list_files", "search_notes"],
+      "expected": {
+        "outcome": "ok",
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_fixture_search_004",
+            "name": "search_notes",
+            "argumentsJson": "{\"query\":\"鲸言\",\"limit\":5,\"filters\":{\"kind\":\"note\",\"pinned\":true}}"
+          }
+        ],
+        "finishReason": "tool_calls"
+      }
+    },
+    {
+      "id": "response_length_with_tool_call",
+      "kind": "response",
+      "scenario": "finish_reason=length with truncated tool arguments: text is kept, tool calls are dropped and never fail/execute.",
+      "file": "responses/length_with_tool_call.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "text": "fixture-note-01 的开头是",
+        "toolCalls": [],
+        "finishReason": "length",
+        "usage": {
+          "promptTokens": 60,
+          "completionTokens": 256,
+          "totalTokens": 316
+        }
+      }
+    },
+    {
+      "id": "response_content_filter_with_tool_call",
+      "kind": "response",
+      "scenario": "finish_reason=content_filter drops tool calls regardless of their shape.",
+      "file": "responses/content_filter_with_tool_call.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "text": "",
+        "toolCalls": [],
+        "finishReason": "content_filter"
+      }
+    },
+    {
+      "id": "response_refusal",
+      "kind": "response",
+      "scenario": "finish_reason=refusal maps to contentFilter; optional refusal text is preserved as text.",
+      "file": "responses/refusal.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "text": "抱歉，这个请求我不能协助。",
+        "toolCalls": [],
+        "finishReason": "content_filter",
+        "usage": {
+          "promptTokens": 40,
+          "completionTokens": 12,
+          "totalTokens": 52
+        }
+      }
+    },
+    {
+      "id": "response_empty_text",
+      "kind": "response",
+      "scenario": "finish_reason=stop with content=null is not a valid final answer.",
+      "file": "responses/empty_text.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_whitespace_text_stop",
+      "kind": "response",
+      "scenario": "finish_reason=stop with whitespace-only content is not a valid final answer.",
+      "file": "responses/whitespace_text_stop.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_tool_calls_without_calls",
+      "kind": "response",
+      "scenario": "finish_reason=tool_calls without any tool call is invalid.",
+      "file": "responses/tool_calls_without_calls.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_unregistered_tool",
+      "kind": "response",
+      "scenario": "Call to a tool that is not registered for this turn.",
+      "file": "responses/unregistered_tool.response.json",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolUnregistered"
+      }
+    },
+    {
+      "id": "response_malformed_arguments",
+      "kind": "response",
+      "scenario": "Truncated tool arguments JSON.",
+      "file": "responses/malformed_arguments.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid"
+      }
+    },
+    {
+      "id": "response_schema_mismatch",
+      "kind": "response",
+      "scenario": "Tool arguments have the wrong type for a schema property (integer where string is required).",
+      "file": "responses/schema_mismatch.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid"
+      }
+    },
+    {
+      "id": "response_schema_extra_field",
+      "kind": "response",
+      "scenario": "Tool arguments contain an unknown field rejected by additionalProperties=false.",
+      "file": "responses/schema_extra_field.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid"
+      }
+    },
+    {
+      "id": "response_duplicate_tool_call_ids",
+      "kind": "response",
+      "scenario": "Two tool calls share the same id.",
+      "file": "responses/duplicate_tool_call_ids.response.json",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_legacy_function_call",
+      "kind": "response",
+      "scenario": "Legacy message.function_call is rejected.",
+      "file": "responses/legacy_function_call.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_unknown_finish_reason",
+      "kind": "response",
+      "scenario": "Unknown finish_reason value.",
+      "file": "responses/unknown_finish_reason.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_missing_finish_reason",
+      "kind": "response",
+      "scenario": "finish_reason=null on a non-stream response.",
+      "file": "responses/missing_finish_reason.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_stop_with_tool_calls",
+      "kind": "response",
+      "scenario": "finish_reason=stop must not carry tool calls.",
+      "file": "responses/stop_with_tool_calls.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_secret_echo",
+      "kind": "response",
+      "scenario": "Response text echoes the protected API key.",
+      "file": "responses/secret_echo.response.json",
+      "tools": [],
+      "protectedSecret": "fixture-secret-key-9f3a",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_secret_in_tool_arguments",
+      "kind": "response",
+      "scenario": "Tool arguments echo the protected API key.",
+      "file": "responses/secret_in_tool_arguments.response.json",
+      "tools": ["read_file"],
+      "protectedSecret": "fixture-secret-key-9f3a",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_empty_choices",
+      "kind": "response",
+      "scenario": "Non-stream response with an empty choices list.",
+      "file": "responses/empty_choices.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_empty_tool_calls_list",
+      "kind": "response",
+      "scenario": "tool_calls=[] is not a valid tool_calls value (null or 1..16 only).",
+      "file": "responses/empty_tool_calls_list.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_bad_role",
+      "kind": "response",
+      "scenario": "message.role is neither assistant nor absent.",
+      "file": "responses/bad_role.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_arguments_not_object",
+      "kind": "response",
+      "scenario": "Tool arguments decode to a JSON array instead of an object.",
+      "file": "responses/arguments_not_object.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid"
+      }
+    },
+    {
+      "id": "response_wrong_tool_type",
+      "kind": "response",
+      "scenario": "Tool call type is not function.",
+      "file": "responses/wrong_tool_type.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_missing_tool_call_id",
+      "kind": "response",
+      "scenario": "Tool call without an id.",
+      "file": "responses/missing_tool_call_id.response.json",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_invalid_usage",
+      "kind": "response",
+      "scenario": "usage.prompt_tokens has the wrong type.",
+      "file": "responses/invalid_usage.response.json",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "response_malformed_body",
+      "kind": "response",
+      "scenario": "Response body is not valid JSON (decodeAgentModelTurn on raw bytes).",
+      "file": "responses/malformed_body.response.txt",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse"
+      }
+    },
+    {
+      "id": "stream_text",
+      "kind": "stream",
+      "scenario": "Plain text stream; empty content chunks emit no event; finish_reason=stop then [DONE].",
+      "file": "streaming/text.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "fixture-note-01 "
+          },
+          {
+            "type": "text",
+            "delta": "是一份合成样例笔记。"
+          }
+        ],
+        "text": "fixture-note-01 是一份合成样例笔记。",
+        "toolCalls": [],
+        "finishReason": "stop"
+      }
+    },
+    {
+      "id": "stream_text_with_usage",
+      "kind": "stream",
+      "scenario": "Text stream followed by a choices=[] usage-only frame after finish_reason.",
+      "file": "streaming/text_with_usage.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "你好，"
+          },
+          {
+            "type": "text",
+            "delta": "我是小鲸。"
+          },
+          {
+            "type": "usage",
+            "usage": {
+              "promptTokens": 31,
+              "completionTokens": 9,
+              "totalTokens": 40
+            }
+          }
+        ],
+        "text": "你好，我是小鲸。",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "promptTokens": 31,
+          "completionTokens": 9,
+          "totalTokens": 40
+        }
+      }
+    },
+    {
+      "id": "stream_empty_choices_without_usage",
+      "kind": "stream",
+      "scenario": "A choices=[] frame without usage yields no events and does not end the turn.",
+      "file": "streaming/empty_choices_without_usage.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "fixture-note-01"
+          }
+        ],
+        "text": "fixture-note-01",
+        "toolCalls": [],
+        "finishReason": "stop"
+      }
+    },
+    {
+      "id": "stream_tool_calls_fragments",
+      "kind": "stream",
+      "scenario": "One tool call split across frames: id/name/arguments fragments and a repeated index.",
+      "file": "streaming/tool_calls_fragments.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "toolCall",
+            "index": 0,
+            "id": "call_fixture_read_101",
+            "name": "read_",
+            "argumentsDelta": ""
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "name": "file",
+            "argumentsDelta": "{\"file"
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "argumentsDelta": "Id\":\"fixture-note-01\"}"
+          }
+        ],
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_fixture_read_101",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\"}",
+            "index": 0
+          }
+        ],
+        "finishReason": "tool_calls"
+      }
+    },
+    {
+      "id": "stream_interleaved_tool_calls",
+      "kind": "stream",
+      "scenario": "Two interleaved tool calls by index; ids arrive in a later fragment and calls are sorted by index on finish.",
+      "file": "streaming/interleaved_tool_calls.sse",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "toolCall",
+            "index": 0,
+            "name": "read_file",
+            "argumentsDelta": ""
+          },
+          {
+            "type": "toolCall",
+            "index": 1,
+            "id": "call_fixture_list_202",
+            "name": "list_files",
+            "argumentsDelta": ""
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "id": "call_fixture_read_201",
+            "argumentsDelta": "{\"fileId\":"
+          },
+          {
+            "type": "toolCall",
+            "index": 1,
+            "argumentsDelta": "{\"directory\":\"notes\","
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "argumentsDelta": "\"fixture-note-01\"}"
+          },
+          {
+            "type": "toolCall",
+            "index": 1,
+            "argumentsDelta": "\"recursive\":true}"
+          }
+        ],
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_fixture_read_201",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\"}",
+            "index": 0
+          },
+          {
+            "id": "call_fixture_list_202",
+            "name": "list_files",
+            "argumentsJson": "{\"directory\":\"notes\",\"recursive\":true}",
+            "index": 1
+          }
+        ],
+        "finishReason": "tool_calls"
+      }
+    },
+    {
+      "id": "stream_text_and_tool_calls",
+      "kind": "stream",
+      "scenario": "Text deltas and tool call fragments coexist for finish_reason=tool_calls.",
+      "file": "streaming/text_and_tool_calls.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "我先读取"
+          },
+          {
+            "type": "text",
+            "delta": " fixture-note-01，再给摘要。"
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "id": "call_fixture_text_tool_401",
+            "name": "read_file",
+            "argumentsDelta": "{\"fileId\":"
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "argumentsDelta": "\"fixture-note-01\"}"
+          }
+        ],
+        "text": "我先读取 fixture-note-01，再给摘要。",
+        "toolCalls": [
+          {
+            "id": "call_fixture_text_tool_401",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"fixture-note-01\"}",
+            "index": 0
+          }
+        ],
+        "finishReason": "tool_calls"
+      }
+    },
+    {
+      "id": "stream_utf8_multibyte",
+      "kind": "stream",
+      "scenario": "Multi-byte UTF-8 content (CJK and emoji) split across frames is concatenated without corruption.",
+      "file": "streaming/utf8_multibyte.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "鲸"
+          },
+          {
+            "type": "text",
+            "delta": "言"
+          },
+          {
+            "type": "text",
+            "delta": "鲸语 "
+          },
+          {
+            "type": "text",
+            "delta": "🐋"
+          },
+          {
+            "type": "text",
+            "delta": "，跨帧中文。"
+          }
+        ],
+        "text": "鲸言鲸语 🐋，跨帧中文。",
+        "toolCalls": [],
+        "finishReason": "stop"
+      }
+    },
+    {
+      "id": "stream_length",
+      "kind": "stream",
+      "scenario": "finish_reason=length with a truncated tool call: calls are dropped, text and usage are returned.",
+      "file": "streaming/length.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "fixture-note-01 的完整内容需要更多 token，我先读取"
+          },
+          {
+            "type": "toolCall",
+            "index": 0,
+            "id": "call_fixture_length_101",
+            "name": "read_file",
+            "argumentsDelta": "{\"fileId\":\"fixture-note-01\""
+          },
+          {
+            "type": "usage",
+            "usage": {
+              "promptTokens": 48,
+              "completionTokens": 128,
+              "totalTokens": 176
+            }
+          }
+        ],
+        "text": "fixture-note-01 的完整内容需要更多 token，我先读取",
+        "toolCalls": [],
+        "finishReason": "length",
+        "usage": {
+          "promptTokens": 48,
+          "completionTokens": 128,
+          "totalTokens": 176
+        }
+      }
+    },
+    {
+      "id": "stream_truncated_arguments",
+      "kind": "stream",
+      "scenario": "finish_reason=tool_calls but the accumulated arguments are incomplete JSON.",
+      "file": "streaming/truncated_arguments.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "stage": "finish"
+      }
+    },
+    {
+      "id": "stream_unregistered_tool",
+      "kind": "stream",
+      "scenario": "finish_reason=tool_calls naming a tool that is not registered.",
+      "file": "streaming/unregistered_tool.sse",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "error",
+        "failure": "toolUnregistered",
+        "stage": "finish"
+      }
+    },
+    {
+      "id": "stream_duplicate_ids",
+      "kind": "stream",
+      "scenario": "Two tool call indexes reuse the same id: rejected as soon as the second id is seen.",
+      "file": "streaming/duplicate_ids.sse",
+      "tools": ["read_file", "list_files"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_missing_finish_reason",
+      "kind": "stream",
+      "scenario": "Stream ends with [DONE] but no finish_reason was observed: truncated, never a text success.",
+      "file": "streaming/missing_finish_reason.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "truncated",
+        "stage": "finish"
+      }
+    },
+    {
+      "id": "stream_missing_done",
+      "kind": "stream",
+      "scenario": "Transport closes after a finish_reason without [DONE]: still a complete turn because the finish reason is the semantic end.",
+      "file": "streaming/missing_done.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "fixture-note-01 是一份合成样例笔记。"
+          }
+        ],
+        "text": "fixture-note-01 是一份合成样例笔记。",
+        "toolCalls": [],
+        "finishReason": "stop"
+      }
+    },
+    {
+      "id": "stream_missing_both",
+      "kind": "stream",
+      "scenario": "Connection ends without a finish_reason and without [DONE]: truncated.",
+      "file": "streaming/missing_both.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "truncated",
+        "stage": "finish"
+      }
+    },
+    {
+      "id": "stream_malformed_json",
+      "kind": "stream",
+      "scenario": "A data payload is not valid JSON.",
+      "file": "streaming/malformed_json.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_content_after_finish",
+      "kind": "stream",
+      "scenario": "A content delta arrives after a finish_reason was recorded.",
+      "file": "streaming/content_after_finish.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_conflicting_finish",
+      "kind": "stream",
+      "scenario": "A second, different finish_reason arrives after the first.",
+      "file": "streaming/conflicting_finish.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_stop_with_tool_calls",
+      "kind": "stream",
+      "scenario": "finish_reason=stop after tool call fragments were accumulated.",
+      "file": "streaming/stop_with_tool_calls.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "finish"
+      }
+    },
+    {
+      "id": "stream_secret_echo",
+      "kind": "stream",
+      "scenario": "Streamed text echoes the protected API key across fragments.",
+      "file": "streaming/secret_echo.sse",
+      "tools": [],
+      "protectedSecret": "fixture-secret-key-9f3a",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_secret_in_arguments",
+      "kind": "stream",
+      "scenario": "Streamed tool arguments echo the protected API key across fragments.",
+      "file": "streaming/secret_in_arguments.sse",
+      "tools": ["read_file"],
+      "protectedSecret": "fixture-secret-key-9f3a",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_refusal",
+      "kind": "stream",
+      "scenario": "finish_reason=refusal maps to contentFilter; partial refusal text is preserved.",
+      "file": "streaming/refusal.sse",
+      "tools": [],
+      "expected": {
+        "outcome": "ok",
+        "events": [
+          {
+            "type": "text",
+            "delta": "抱歉，"
+          },
+          {
+            "type": "text",
+            "delta": "这个请求我不能协助。"
+          }
+        ],
+        "text": "抱歉，这个请求我不能协助。",
+        "toolCalls": [],
+        "finishReason": "content_filter"
+      }
+    },
+    {
+      "id": "stream_legacy_function_call",
+      "kind": "stream",
+      "scenario": "Legacy delta.function_call is rejected.",
+      "file": "streaming/legacy_function_call.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_empty_tool_calls_delta",
+      "kind": "stream",
+      "scenario": "delta.tool_calls=[] is not a valid tool call list (1..16 only).",
+      "file": "streaming/empty_tool_calls_delta.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    },
+    {
+      "id": "stream_tool_call_index_out_of_range",
+      "kind": "stream",
+      "scenario": "Tool call index 16 is outside 0..15.",
+      "file": "streaming/tool_call_index_out_of_range.sse",
+      "tools": ["read_file"],
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "stage": "accept"
+      }
+    }
+  ]
+}

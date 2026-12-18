@@ -1,0 +1,18 @@
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言鲸语的官方助手小鲸，只能调用已声明的工具。"
+    },
+    {
+      "role": "user",
+      "content": "读取 fixture-note-01，并列出 notes 目录。"
+    }
+  ],
+  "tools": ["read_file", "list_files"],
+  "toolChoice": "required",
+  "maxOutputTokens": 256,
+  "stream": false,
+  "temperature": 0.2
+}

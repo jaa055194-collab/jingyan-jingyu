@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:jingyu_core/agent_model.dart';
+
 import '../features/model_center/android_local_model_controller.dart';
+import 'agent_model_online.dart';
 
 enum AndroidPrivateModelFailure {
   invalidInput,
@@ -48,6 +51,11 @@ typedef AgentToolInvoker = Future<Object?> Function(
 /// completion, [replyStream] yields its deltas as they arrive. Neither uses the
 /// host client, host credentials, an ambient proxy, redirects, retries, or
 /// fallback models.
+///
+/// [streamAgentTurn] and [completeAgentTurn] are the single-turn online entry
+/// points for the official Agent runtime (no tool loop, no local fallback, no
+/// host); [replyAgent]/[replyAgentStream] keep the private chat's bounded tool
+/// loop on top of the same single-turn transport.
 class AndroidPrivateModelApi {
   AndroidPrivateModelApi({
     this.timeout = const Duration(seconds: 30),
@@ -75,6 +83,11 @@ class AndroidPrivateModelApi {
 
   final Duration timeout;
   final DeviceLocalChatBackend _localBackend;
+
+  /// The single-turn BYOK transport shared with the official Agent runtime.
+  /// The private agent loop below is the only caller that adds a tool loop on
+  /// top of it; plain [reply]/[replyStream] keep their text-only transport.
+  final AgentModelOnlineAdapter _online = AgentModelOnlineAdapter();
   final _active = <_ProviderCall>{};
   bool _closed = false;
   HttpClient? _client;
@@ -99,45 +112,9 @@ class AndroidPrivateModelApi {
   /// Require an exact canonical HTTPS URL, not a base URL to be resolved later.
   /// Encoded path components, dot segments and ambiguous authority syntax are
   /// deliberately not accepted. Invalid input is not attached to the exception.
-  static Uri parseEndpoint(String value) {
-    const invalid = FormatException('Invalid private model endpoint');
-    const prefix = 'https://';
-    if (value.length > 2048 ||
-        !value.startsWith(prefix) ||
-        value.codeUnits.any((unit) => unit < 0x21 || unit > 0x7e) ||
-        value.contains(r'\') ||
-        value.contains('%') ||
-        value.contains('?') ||
-        value.contains('#')) {
-      throw invalid;
-    }
-    final slash = value.indexOf('/', prefix.length);
-    if (slash <= prefix.length) throw invalid;
-    final authority = value.substring(prefix.length, slash);
-    final rawPath = value.substring(slash);
-    if (authority.contains('@') ||
-        !rawPath.endsWith('/chat/completions') ||
-        rawPath
-            .split('/')
-            .skip(1)
-            .any(
-              (segment) => segment.isEmpty || segment == '.' || segment == '..',
-            )) {
-      throw invalid;
-    }
-    try {
-      final uri = Uri.parse(value);
-      if (uri.host.isEmpty ||
-          uri.port < 1 ||
-          uri.port > 65535 ||
-          uri.toString() != value) {
-        throw invalid;
-      }
-      return uri;
-    } on FormatException {
-      throw invalid;
-    }
-  }
+  /// The rules live in [parseAgentModelEndpoint] so the online adapter and the
+  /// private chat share one endpoint contract.
+  static Uri parseEndpoint(String value) => parseAgentModelEndpoint(value);
 
   Future<String> reply({
     required String endpoint,
@@ -268,10 +245,21 @@ class AndroidPrivateModelApi {
 
   /// Bounded tool-calling loop for an explicitly enabled Agent session.
   ///
-  /// With no tools this delegates to the unchanged text-only [reply] path. Any
-  /// malformed tool response, invocation failure, timeout or exhausted step
-  /// budget falls back to one ordinary text-only request. Intermediate assistant
-  /// text is never returned as the final answer.
+  /// Each model step is one single-turn request through the shared
+  /// [AgentModelOnlineAdapter]; this method is the only tool loop, and the
+  /// official runtime uses [streamAgentTurn]/[completeAgentTurn] instead. Tool
+  /// calls are validated by the core decoder (registered tool, complete JSON
+  /// arguments, JSON-schema match) before this loop may invoke one, and
+  /// `finish_reason` follows the core termination contract: `stop` and
+  /// `tool_calls` are the only complete outcomes, `length`/`content_filter`
+  /// never report or execute tool calls, and an unknown/missing finish reason,
+  /// a truncated stream or malformed arguments fail the step.
+  ///
+  /// With no tools (or with the device-local backend selected) this delegates
+  /// to the unchanged text-only [reply] path. Any agent failure, invocation
+  /// failure, timeout or exhausted step budget falls back to one ordinary
+  /// text-only request. Intermediate assistant text is never returned as the
+  /// final answer.
   Future<String> replyAgent({
     required String endpoint,
     required String model,
@@ -322,11 +310,12 @@ class AndroidPrivateModelApi {
     }
   }
 
-  /// Streaming sibling of [replyAgent]. Tool-call deltas are aggregated across
-  /// SSE frames. Agent turns are buffered until their final answer is known so
-  /// intermediate text accompanying a tool call cannot leak into the chat; the
-  /// validated final answer is emitted as one delta. With no tools, the existing
-  /// incremental [replyStream] behavior is preserved exactly.
+  /// Streaming sibling of [replyAgent]. Tool-call deltas are aggregated by the
+  /// core [AgentModelSseDecoder] across SSE frames. Agent turns are buffered
+  /// until their final answer is known so intermediate text accompanying a tool
+  /// call cannot leak into the chat; the validated final answer is emitted as
+  /// one delta. With no tools, the existing incremental [replyStream] behavior
+  /// is preserved exactly.
   Stream<String> replyAgentStream({
     required String endpoint,
     required String model,
@@ -381,6 +370,79 @@ class AndroidPrivateModelApi {
     }
   }
 
+  /// Performs one single streaming model turn for the official Agent runtime
+  /// and delegates the whole online exchange to [AgentModelOnlineAdapter].
+  ///
+  /// There is no tool loop here, no local-model fallback, no host client and no
+  /// retry: the official runtime owns the loop and sends tool results back as
+  /// the next turn's messages. The stream emits text/tool-call deltas and ends
+  /// with exactly one terminal [AgentModelEvent]; it never throws. Invalid
+  /// input (endpoint, closed adapter, model mismatch) is reported as
+  /// [AgentModelFailed] with [AgentModelFailure.invalidInput] or
+  /// [AgentModelFailure.unavailable].
+  Stream<AgentModelEvent> streamAgentTurn({
+    required String endpoint,
+    required String model,
+    required String apiKey,
+    required AgentModelRequest request,
+  }) {
+    final Uri uri;
+    try {
+      uri = _agentTurnEndpoint(endpoint, model, request);
+    } on AgentModelException catch (error) {
+      return Stream<AgentModelEvent>.value(
+        AgentModelFailed(error.kind, code: error.code),
+      );
+    }
+    return _online.stream(
+      endpoint: uri,
+      apiKey: apiKey,
+      request: request,
+      timeout: timeout,
+    );
+  }
+
+  /// Performs one single buffered or streamed model turn for the official
+  /// Agent runtime; see [streamAgentTurn]. Throws a sanitized
+  /// [AgentModelException] on any terminal failure or cancellation.
+  Future<AgentModelTurnResult> completeAgentTurn({
+    required String endpoint,
+    required String model,
+    required String apiKey,
+    required AgentModelRequest request,
+  }) async {
+    final Uri uri = _agentTurnEndpoint(endpoint, model, request);
+    return _online.complete(
+      endpoint: uri,
+      apiKey: apiKey,
+      request: request,
+      timeout: timeout,
+    );
+  }
+
+  /// Shared pre-flight for the official single-turn methods: the endpoint must
+  /// be canonical and the route's selected [model] must match the typed
+  /// request. Nothing is looped, retried or redirected.
+  Uri _agentTurnEndpoint(
+    String endpoint,
+    String model,
+    AgentModelRequest request,
+  ) {
+    final Uri uri;
+    try {
+      uri = parseEndpoint(endpoint);
+    } on FormatException {
+      throw const AgentModelException(AgentModelFailure.invalidInput);
+    }
+    if (request.model != model) {
+      throw const AgentModelException(
+        AgentModelFailure.invalidInput,
+        code: 'model_mismatch',
+      );
+    }
+    return uri;
+  }
+
   Future<String> _runAgent({
     required String endpoint,
     required String model,
@@ -404,76 +466,86 @@ class AndroidPrivateModelApi {
     if (maxSteps <= 0 || toolTimeout <= Duration.zero) throw _invalidInput;
     // Reuse the text request validator and byte cap for the caller-controlled
     // persona/history/current input before adding any plugin metadata.
-    final initial = jsonDecode(
-      utf8.decode(
-        _requestBody(
-          endpoint: endpoint,
-          model: model,
-          apiKey: apiKey,
-          persona: persona,
-          text: text,
-          history: history,
-          stream: stream,
-        ),
-      ),
-    ) as Map<String, dynamic>;
-    final messages = <Map<String, Object?>>[
-      for (final message in initial['messages'] as List)
-        (message as Map).cast<String, Object?>(),
+    _requestBody(
+      endpoint: endpoint,
+      model: model,
+      apiKey: apiKey,
+      persona: persona,
+      text: text,
+      history: history,
+      stream: stream,
+    );
+    final modelTools = _agentModelTools(tools, apiKey);
+    final messages = <AgentModelMessage>[
+      if (persona.trim().isNotEmpty) AgentModelMessage.system(persona),
+      for (final turn in history) ...[
+        AgentModelMessage.user(turn.user),
+        AgentModelMessage.assistant(turn.assistant),
+      ],
+      AgentModelMessage.user(text),
     ];
-    final toolMap = _validatedTools(tools, apiKey);
     for (var step = 0; step < maxSteps; step++) {
-      final body = _agentRequestBody(
-        model: model,
-        messages: messages,
-        tools: tools,
-        stream: stream,
-        apiKey: apiKey,
-      );
-      final completion = stream
-          ? await _agentStreamRound(uri, apiKey, body)
-          : await _agentBufferedRound(uri, apiKey, body);
-      if (completion.calls.isEmpty) {
-        if (completion.text.trim().isEmpty ||
-            completion.text.contains(apiKey)) {
-          throw _invalidResponse;
-        }
-        return completion.text;
+      final AgentModelRequest request;
+      try {
+        request = AgentModelRequest(
+          model: model,
+          messages: messages,
+          tools: modelTools,
+          toolChoice: 'auto',
+          stream: stream,
+        );
+      } on FormatException {
+        throw _invalidInput;
       }
+      // The single-turn adapter sends exactly one request for this step. When
+      // it fails, the turn fails: the fallback to one plain text-only request is
+      // owned by replyAgent/replyAgentStream, never by the adapter.
+      final result = await _online.complete(
+        endpoint: uri,
+        apiKey: apiKey,
+        request: request,
+        timeout: timeout,
+      );
+      // `length` and `content_filter` are incomplete outcomes: partial text or
+      // truncated tool calls must never be reported as a final answer.
+      if (!result.isComplete) throw _invalidResponse;
+      if (result.toolCalls.isEmpty) return result.text;
 
       // No later model step means any tool result would be discarded. Stop
       // before invocation so an exhausted budget can never cause side effects.
       if (step + 1 >= maxSteps) break;
-      final toolMessages = <Map<String, Object?>>[];
-      for (final call in completion.calls) {
-        final tool = toolMap[call.name];
-        if (tool == null) throw _invalidResponse;
+      final toolMessages = <AgentModelMessage>[];
+      for (final call in result.toolCalls) {
+        // Registered-tool membership, complete JSON arguments and JSON-schema
+        // validation already happened in the core decoder before this loop.
         final arguments = call.arguments();
-        _validateToolArguments(tool.inputSchema, arguments);
         final value = await callTool(call.name, arguments).timeout(toolTimeout);
         final content = _toolResultContent(value, apiKey);
-        toolMessages.add(<String, Object?>{
-          'role': 'tool',
-          'tool_call_id': call.id,
-          'content': content,
-        });
+        toolMessages.add(
+          AgentModelMessage.tool(toolCallId: call.id, content: content),
+        );
       }
-      messages.add(completion.assistantMessage());
+      messages.add(
+        AgentModelMessage.assistant(result.text, toolCalls: result.toolCalls),
+      );
       messages.addAll(toolMessages);
     }
     throw _invalidResponse;
   }
 
-  Map<String, AgentToolSpec> _validatedTools(
+  /// Projects trusted [AgentToolSpec]s to the core [AgentModelTool]s that are
+  /// sent to the provider and against which the core decoder validates tool
+  /// calls. Invalid or duplicate declarations fail closed before any request.
+  List<AgentModelTool> _agentModelTools(
     List<AgentToolSpec> tools,
     String apiKey,
   ) {
-    if (tools.length > 32) throw _invalidInput;
-    final result = <String, AgentToolSpec>{};
+    if (tools.length > agentModelMaxTools) throw _invalidInput;
+    final result = <AgentModelTool>[];
     final folded = <String>{};
     for (final tool in tools) {
       final name = tool.name;
-      if (!RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(name) ||
+      if (!agentToolNamePattern.hasMatch(name) ||
           !folded.add(name.toLowerCase()) ||
           (tool.description != null &&
               (tool.description!.length > 4096 ||
@@ -486,40 +558,20 @@ class AndroidPrivateModelApi {
       if (utf8.encode(schema).length > 64 * 1024 || schema.contains(apiKey)) {
         throw _invalidInput;
       }
-      _validateToolSchema(tool.inputSchema, 0);
-      result[name] = tool;
+      try {
+        result.add(
+          AgentModelTool(
+            name: name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          ),
+        );
+      } on FormatException {
+        // Malformed or unsupported JSON-schema keywords fail closed.
+        throw _invalidInput;
+      }
     }
     return result;
-  }
-
-  List<int> _agentRequestBody({
-    required String model,
-    required List<Map<String, Object?>> messages,
-    required List<AgentToolSpec> tools,
-    required bool stream,
-    required String apiKey,
-  }) {
-    final body = utf8.encode(
-      jsonEncode(<String, Object?>{
-        'model': model,
-        'stream': stream,
-        'messages': messages,
-        'tools': <Object?>[
-          for (final tool in tools)
-            <String, Object?>{
-              'type': 'function',
-              'function': <String, Object?>{
-                'name': tool.name,
-                if (tool.description != null) 'description': tool.description,
-                'parameters': tool.inputSchema,
-              },
-            },
-        ],
-        'tool_choice': 'auto',
-      }),
-    );
-    if (body.length > _maxBytes) throw _invalidInput;
-    return body;
   }
 
   String _toolResultContent(Object? value, String apiKey) {
@@ -528,206 +580,6 @@ class AndroidPrivateModelApi {
       throw _invalidResponse;
     }
     return content;
-  }
-
-  Future<_AgentCompletion> _agentBufferedRound(
-    Uri uri,
-    String apiKey,
-    List<int> body,
-  ) async {
-    if (HttpClient.enableTimelineLogging) throw _unavailable;
-    _ProviderCall? call;
-    try {
-      final active = _ProviderCall(_transport(), _resetTransport);
-      call = active;
-      _active.add(active);
-      final result = await Future.any<Object>([
-        _sendAgent(active, uri, apiKey, body),
-        active.closed.future,
-      ]).timeout(timeout, onTimeout: () => throw _timeoutError);
-      if (active.closed.isCompleted) throw _closedError;
-      return result as _AgentCompletion;
-    } on AndroidPrivateModelException {
-      rethrow;
-    } on Object {
-      throw _unavailable;
-    } finally {
-      if (call != null) {
-        _active.remove(call);
-        call.dispose();
-      }
-    }
-  }
-
-  Future<_AgentCompletion> _sendAgent(
-    _ProviderCall call,
-    Uri endpoint,
-    String apiKey,
-    List<int> body,
-  ) async {
-    final response = await _open(call, endpoint, apiKey, body);
-    final bytes = await _boundedBody(response);
-    call.request = null;
-    return _decodeAgentCompletion(bytes, apiKey);
-  }
-
-  Future<_AgentCompletion> _agentStreamRound(
-    Uri uri,
-    String apiKey,
-    List<int> body,
-  ) async {
-    if (HttpClient.enableTimelineLogging) throw _unavailable;
-    final call = _ProviderCall(_transport(), _resetTransport);
-    _active.add(call);
-    final deadline = Timer(timeout, () => call.abort(_timeoutError));
-    try {
-      final response = await _open(call, uri, apiKey, body);
-      final mediaType = response.headers.contentType?.mimeType.toLowerCase();
-      final completion = mediaType == 'text/event-stream'
-          ? await _readAgentEventStream(call, response, apiKey)
-          : await _raced(
-              call,
-              _boundedBody(response),
-            ).then((bytes) => _decodeAgentCompletion(bytes, apiKey));
-      call.request = null;
-      if (call.failure != null) throw call.failure!;
-      return completion;
-    } on AndroidPrivateModelException {
-      rethrow;
-    } on Object {
-      throw call.failure ?? _unavailable;
-    } finally {
-      deadline.cancel();
-      _active.remove(call);
-      call.dispose();
-    }
-  }
-
-  Future<_AgentCompletion> _readAgentEventStream(
-    _ProviderCall call,
-    HttpClientResponse response,
-    String apiKey,
-  ) async {
-    final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
-    if (encoding != null && encoding.toLowerCase() != 'identity') {
-      throw _invalidResponse;
-    }
-    final decoder = _AgentSseDecoder(apiKey);
-    var pending = '';
-    final dataLines = <String>[];
-    final chunks = StreamIterator<String>(utf8.decoder.bind(response));
-    void dispatch() {
-      if (dataLines.isEmpty) return;
-      final payload = dataLines.join('\n');
-      dataLines.clear();
-      decoder.accept(payload);
-    }
-
-    try {
-      while (await _raced(call, chunks.moveNext())) {
-        pending += chunks.current;
-        var newline = pending.indexOf('\n');
-        while (newline >= 0) {
-          var value = pending.substring(0, newline);
-          pending = pending.substring(newline + 1);
-          if (value.endsWith('\r')) {
-            value = value.substring(0, value.length - 1);
-          }
-          if (value.isEmpty) {
-            dispatch();
-          } else if (!value.startsWith(':') && value.startsWith('data:')) {
-            var data = value.substring(5);
-            if (data.startsWith(' ')) data = data.substring(1);
-            dataLines.add(data);
-          }
-          newline = pending.indexOf('\n');
-        }
-        if (pending.length > _maxBytes) throw _invalidResponse;
-      }
-    } finally {
-      try {
-        await chunks.cancel();
-      } on Object {
-        // Preserve the sanitized completion/timeout outcome.
-      }
-    }
-    call.request = null;
-    if (pending.isNotEmpty && !pending.startsWith(':')) {
-      if (pending.startsWith('data:')) {
-        var data = pending.substring(5);
-        if (data.startsWith(' ')) data = data.substring(1);
-        dataLines.add(data);
-      }
-    }
-    dispatch();
-    if (call.failure != null) throw call.failure!;
-    return decoder.finish();
-  }
-
-  _AgentCompletion _decodeAgentCompletion(List<int> bytes, String apiKey) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(utf8.decode(bytes));
-    } on FormatException {
-      throw _invalidResponse;
-    }
-    final choices = decoded is Map<String, Object?> ? decoded['choices'] : null;
-    if (choices is! List<Object?> || choices.isEmpty) throw _invalidResponse;
-    final choice = choices.first;
-    final message = choice is Map<String, Object?> ? choice['message'] : null;
-    if (message is! Map<String, Object?> ||
-        (message['role'] != null && message['role'] != 'assistant') ||
-        message['function_call'] != null) {
-      throw _invalidResponse;
-    }
-    final rawContent = message['content'];
-    if (rawContent != null && rawContent is! String) throw _invalidResponse;
-    final content = rawContent as String? ?? '';
-    if (content.length > _maxContentUnits || content.contains(apiKey)) {
-      throw _invalidResponse;
-    }
-    final rawCalls = message['tool_calls'];
-    if (rawCalls == null) {
-      if (content.trim().isEmpty) throw _invalidResponse;
-      return _AgentCompletion(text: content, calls: const []);
-    }
-    if (rawCalls is! List<Object?> ||
-        rawCalls.isEmpty ||
-        rawCalls.length > 16) {
-      throw _invalidResponse;
-    }
-    final calls = <_AgentToolCall>[];
-    final ids = <String>{};
-    for (final raw in rawCalls) {
-      final call = _parseAgentToolCall(raw);
-      if (!ids.add(call.id)) throw _invalidResponse;
-      calls.add(call);
-    }
-    return _AgentCompletion(text: content, calls: calls);
-  }
-
-  _AgentToolCall _parseAgentToolCall(Object? raw) {
-    if (raw is! Map<String, Object?> || raw['type'] != 'function') {
-      throw _invalidResponse;
-    }
-    final id = raw['id'];
-    final function = raw['function'];
-    if (id is! String ||
-        id.isEmpty ||
-        id.length > 256 ||
-        function is! Map<String, Object?>) {
-      throw _invalidResponse;
-    }
-    final name = function['name'];
-    final arguments = function['arguments'];
-    if (name is! String ||
-        name.isEmpty ||
-        name.length > 128 ||
-        arguments is! String ||
-        utf8.encode(arguments).length > 64 * 1024) {
-      throw _invalidResponse;
-    }
-    return _AgentToolCall(id: id, name: name, argumentsJson: arguments);
   }
 
   /// Races a read against this call's cancellation: a stalled provider can
@@ -927,7 +779,8 @@ class AndroidPrivateModelApi {
     return content;
   }
 
-  /// Reads `text/event-stream` frames. Only `data:` payloads carry content;
+  /// Reads `text/event-stream` frames through the same incremental framing as
+  /// the single-turn online adapter. Only `data:` payloads carry content;
   /// comments, event names and ids are ignored. A final empty-choices usage
   /// frame is valid, tool calls are not text replies, and an answer that never
   /// terminates or echoes the credential is rejected rather than displayed.
@@ -941,43 +794,18 @@ class AndroidPrivateModelApi {
       throw _invalidResponse;
     }
     final decoder = _SseDecoder(apiKey);
-    var pending = '';
-    final dataLines = <String>[];
-    final chunks = StreamIterator<String>(utf8.decoder.bind(response));
-
-    String? dispatch() {
-      if (dataLines.isEmpty) return null;
-      final payload = dataLines.join('\n');
-      dataLines.clear();
-      return decoder.accept(payload);
-    }
-
+    final parser = AgentModelSseFrameParser();
+    final chunks = StreamIterator<List<int>>(response);
     try {
-      // Blank-line boundaries are processed inline so each delta is yielded as
-      // soon as its frame completes, including frames split across TCP chunks.
+      // Frame boundaries are processed inline so each delta is yielded as soon
+      // as its frame completes, including frames split across TCP chunks.
       while (await _raced(call, chunks.moveNext())) {
-        pending += chunks.current;
-        var newline = pending.indexOf('\n');
-        while (newline >= 0) {
-          var value = pending.substring(0, newline);
-          pending = pending.substring(newline + 1);
-          if (value.endsWith('\r')) {
-            value = value.substring(0, value.length - 1);
-          }
-          if (value.isEmpty) {
-            final delta = dispatch();
-            if (delta != null) yield delta;
-          } else if (!value.startsWith(':')) {
-            if (value.startsWith('data:')) {
-              var data = value.substring(5);
-              if (data.startsWith(' ')) data = data.substring(1);
-              dataLines.add(data);
-            }
-            // event:/id:/retry: and unknown fields carry no answer text.
-          }
-          newline = pending.indexOf('\n');
+        for (final payload in _framedPayloads(
+          () => parser.add(chunks.current),
+        )) {
+          final delta = decoder.accept(payload);
+          if (delta != null) yield delta;
         }
-        if (pending.length > _maxBytes) throw _invalidResponse;
       }
     } finally {
       try {
@@ -992,24 +820,21 @@ class AndroidPrivateModelApi {
     call.request = null;
     // Tolerate a final frame without a trailing newline, then require a real
     // provider termination; a dropped connection must not look like a reply.
-    if (pending.isNotEmpty && !pending.startsWith(':')) {
-      if (pending.startsWith('data:')) {
-        var data = pending.substring(5);
-        if (data.startsWith(' ')) data = data.substring(1);
-        dataLines.add(data);
-      }
+    for (final payload in _framedPayloads(parser.finish)) {
+      final delta = decoder.accept(payload);
+      if (delta != null) yield delta;
     }
-    final last = dispatch();
-    if (last != null) yield last;
     if (call.failure != null) throw call.failure!;
     decoder.finish();
   }
 
-  /// Aborts local transport; a provider may already have processed a POST.
+  /// Aborts local transport and every online call; a provider may already have
+  /// processed a POST.
   void close() {
     if (_closed) return;
     _closed = true;
     unawaited(_cancelLocal());
+    _online.close();
     for (final call in _active) {
       call.closed.complete(_closedError);
       call.dispose();
@@ -1018,148 +843,14 @@ class AndroidPrivateModelApi {
   }
 }
 
-const _supportedSchemaKeys = <String>{
-  'type',
-  'properties',
-  'required',
-  'additionalProperties',
-  'items',
-  'description',
-  'title',
-};
-const _supportedSchemaTypes = <String>{
-  'object',
-  'array',
-  'string',
-  'number',
-  'integer',
-  'boolean',
-  'null',
-};
-
-Never _invalidSchema() => throw AndroidPrivateModelApi._invalidResponse;
-
-/// Validates only a deliberately small, deterministic JSON Schema subset.
-/// Unknown validation keywords are rejected rather than silently ignored.
-void _validateToolSchema(Map<String, Object?> schema, int depth) {
-  if (depth > 16) _invalidSchema();
-  for (final key in schema.keys) {
-    if (!_supportedSchemaKeys.contains(key)) _invalidSchema();
-  }
-  final type = schema['type'];
-  if (type != null &&
-      (type is! String || !_supportedSchemaTypes.contains(type))) {
-    _invalidSchema();
-  }
-  for (final key in const ['description', 'title']) {
-    final value = schema[key];
-    if (value != null && (value is! String || value.length > 4096)) {
-      _invalidSchema();
-    }
-  }
-  final properties = schema['properties'];
-  final required = schema['required'];
-  final additional = schema['additionalProperties'];
-  final items = schema['items'];
-  if (properties != null) {
-    if (type != null && type != 'object') _invalidSchema();
-    if (properties is! Map<String, Object?>) _invalidSchema();
-    if (properties.length > 128) _invalidSchema();
-    for (final entry in properties.entries) {
-      if (entry.key.isEmpty || entry.key.length > 256) _invalidSchema();
-      final child = entry.value;
-      if (child is! Map<String, Object?>) _invalidSchema();
-      _validateToolSchema(child, depth + 1);
-    }
-  }
-  if (required != null) {
-    if (type != null && type != 'object') _invalidSchema();
-    if (required is! List<Object?> || required.length > 128) _invalidSchema();
-    final names = <String>{};
-    for (final name in required) {
-      if (name is! String || !names.add(name)) _invalidSchema();
-      if (properties is Map<String, Object?> && !properties.containsKey(name)) {
-        _invalidSchema();
-      }
-    }
-  }
-  if (additional != null) {
-    if ((type != null && type != 'object') || additional is! bool) {
-      _invalidSchema();
-    }
-  }
-  if (items != null) {
-    if (type != 'array' || items is! Map<String, Object?>) _invalidSchema();
-    _validateToolSchema(items, depth + 1);
-  }
-}
-
-void _validateToolArguments(
-  Map<String, Object?> schema,
-  Map<String, Object?> arguments,
-) {
-  _validateSchemaValue(schema, arguments, 0);
-}
-
-void _validateSchemaValue(
-  Map<String, Object?> schema,
-  Object? value,
-  int depth,
-) {
-  if (depth > 16) _invalidSchema();
-  final type = schema['type'] as String?;
-  if (type == null) {
-    // An empty schema accepts any JSON value. A schema with object keywords but
-    // no explicit type still receives deterministic object validation below.
-    if (!schema.keys.any(
-      const ['properties', 'required', 'additionalProperties'].contains,
-    )) {
-      return;
-    }
-  }
-  final effectiveType = type ?? 'object';
-  switch (effectiveType) {
-    case 'object':
-      if (value is! Map<String, Object?>) _invalidSchema();
-      final properties =
-          schema['properties'] as Map<String, Object?>? ??
-          const <String, Object?>{};
-      final required = schema['required'] as List<Object?>? ?? const [];
-      for (final name in required) {
-        if (!value.containsKey(name)) _invalidSchema();
-      }
-      for (final entry in value.entries) {
-        final property = properties[entry.key];
-        if (property != null) {
-          _validateSchemaValue(
-            property as Map<String, Object?>,
-            entry.value,
-            depth + 1,
-          );
-        } else if (schema['additionalProperties'] == false) {
-          _invalidSchema();
-        }
-      }
-    case 'array':
-      if (value is! List<Object?>) _invalidSchema();
-      final items = schema['items'] as Map<String, Object?>?;
-      if (items != null) {
-        for (final item in value) {
-          _validateSchemaValue(items, item, depth + 1);
-        }
-      }
-    case 'string':
-      if (value is! String) _invalidSchema();
-    case 'number':
-      if (value is! num || value is double && !value.isFinite) {
-        _invalidSchema();
-      }
-    case 'integer':
-      if (value is! int) _invalidSchema();
-    case 'boolean':
-      if (value is! bool) _invalidSchema();
-    case 'null':
-      if (value != null) _invalidSchema();
+/// Maps the shared SSE framer's oversize/frame failure to the private chat's
+/// sanitized invalid-response category. Invalid UTF-8 stays a [FormatException]
+/// so the legacy text stream keeps its established unavailable outcome.
+List<String> _framedPayloads(List<String> Function() frames) {
+  try {
+    return frames();
+  } on AgentModelException {
+    throw AndroidPrivateModelApi._invalidResponse;
   }
 }
 
@@ -1260,200 +951,5 @@ class _SseDecoder {
     if (_answer.toString().trim().isEmpty) {
       throw AndroidPrivateModelApi._invalidResponse;
     }
-  }
-}
-
-final class _AgentCompletion {
-  const _AgentCompletion({required this.text, required this.calls});
-
-  final String text;
-  final List<_AgentToolCall> calls;
-
-  Map<String, Object?> assistantMessage() => <String, Object?>{
-    'role': 'assistant',
-    'content': text.isEmpty ? null : text,
-    'tool_calls': <Object?>[
-      for (final call in calls)
-        <String, Object?>{
-          'id': call.id,
-          'type': 'function',
-          'function': <String, Object?>{
-            'name': call.name,
-            'arguments': call.argumentsJson,
-          },
-        },
-    ],
-  };
-}
-
-final class _AgentToolCall {
-  const _AgentToolCall({
-    required this.id,
-    required this.name,
-    required this.argumentsJson,
-  });
-
-  final String id;
-  final String name;
-  final String argumentsJson;
-
-  Map<String, Object?> arguments() {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(argumentsJson);
-    } on FormatException {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    if (decoded is! Map<String, dynamic>) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    return decoded;
-  }
-}
-
-final class _AgentToolCallAccumulator {
-  int? index;
-  String? id;
-  String? type;
-  final name = StringBuffer();
-  final arguments = StringBuffer();
-}
-
-/// Agent-only SSE decoder. It never emits intermediate text and joins function
-/// name/argument fragments by the provider's tool-call index.
-final class _AgentSseDecoder {
-  _AgentSseDecoder(this._apiKey);
-
-  final String _apiKey;
-  final _answer = StringBuffer();
-  final _calls = <int, _AgentToolCallAccumulator>{};
-  bool _terminated = false;
-  bool _finished = false;
-
-  void accept(String payload) {
-    if (_finished) return;
-    if (payload.trim() == '[DONE]') {
-      _terminated = true;
-      return;
-    }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(payload);
-    } on FormatException {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    final choices = decoded is Map<String, Object?> ? decoded['choices'] : null;
-    if (choices is! List<Object?>) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    if (choices.isEmpty) return; // Optional usage-only frame.
-    final choice = choices.first;
-    if (choice is! Map<String, Object?>) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    final finish = choice['finish_reason'];
-    if (finish is String && finish.isNotEmpty) _terminated = true;
-    final delta = choice['delta'];
-    if (delta == null) return;
-    if (delta is! Map<String, Object?> || delta['function_call'] != null) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    final content = delta['content'];
-    if (content != null) {
-      if (content is! String) throw AndroidPrivateModelApi._invalidResponse;
-      _answer.write(content);
-      if (_answer.length > AndroidPrivateModelApi._maxContentUnits ||
-          _answer.toString().contains(_apiKey)) {
-        throw AndroidPrivateModelApi._invalidResponse;
-      }
-    }
-    final rawCalls = delta['tool_calls'];
-    if (rawCalls == null) return;
-    if (rawCalls is! List<Object?> || rawCalls.isEmpty) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    for (final raw in rawCalls) {
-      if (raw is! Map<String, Object?>) {
-        throw AndroidPrivateModelApi._invalidResponse;
-      }
-      final index = raw['index'];
-      if (index is! int || index < 0 || index >= 16) {
-        throw AndroidPrivateModelApi._invalidResponse;
-      }
-      final call = _calls.putIfAbsent(index, _AgentToolCallAccumulator.new);
-      call.index = index;
-      final id = raw['id'];
-      if (id != null) {
-        if (id is! String || id.isEmpty || id.length > 256) {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-        if (call.id != null && call.id != id) {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-        call.id = id;
-      }
-      final type = raw['type'];
-      if (type != null) {
-        if (type is! String || type != 'function') {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-        call.type = type;
-      }
-      final function = raw['function'];
-      if (function == null) continue;
-      if (function is! Map<String, Object?>) {
-        throw AndroidPrivateModelApi._invalidResponse;
-      }
-      final name = function['name'];
-      if (name != null) {
-        if (name is! String) throw AndroidPrivateModelApi._invalidResponse;
-        call.name.write(name);
-        if (call.name.length > 128) {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-      }
-      final arguments = function['arguments'];
-      if (arguments != null) {
-        if (arguments is! String) {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-        call.arguments.write(arguments);
-        if (utf8.encode(call.arguments.toString()).length > 64 * 1024) {
-          throw AndroidPrivateModelApi._invalidResponse;
-        }
-      }
-    }
-  }
-
-  _AgentCompletion finish() {
-    _finished = true;
-    if (!_terminated) throw AndroidPrivateModelApi._invalidResponse;
-    final text = _answer.toString();
-    if (_calls.isEmpty) {
-      if (text.trim().isEmpty) throw AndroidPrivateModelApi._invalidResponse;
-      return _AgentCompletion(text: text, calls: const []);
-    }
-    final indexes = _calls.keys.toList()..sort();
-    final ids = <String>{};
-    final calls = <_AgentToolCall>[
-      for (final index in indexes) _completeCall(_calls[index]!, ids),
-    ];
-    return _AgentCompletion(text: text, calls: calls);
-  }
-
-  _AgentToolCall _completeCall(
-    _AgentToolCallAccumulator call,
-    Set<String> ids,
-  ) {
-    final id = call.id;
-    final name = call.name.toString();
-    if (id == null || name.isEmpty || call.type != 'function' || !ids.add(id)) {
-      throw AndroidPrivateModelApi._invalidResponse;
-    }
-    return _AgentToolCall(
-      id: id,
-      name: name,
-      argumentsJson: call.arguments.toString(),
-    );
   }
 }

@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-fixture-malformed-arguments",
+  "object": "chat.completion",
+  "created": 1790000000,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_fixture_malformed_001",
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"fileId\":\"fixture-note-01\""
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

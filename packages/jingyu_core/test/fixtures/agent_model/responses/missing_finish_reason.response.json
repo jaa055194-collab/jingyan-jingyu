@@ -1,0 +1,16 @@
+{
+  "id": "chatcmpl-fixture-missing-finish",
+  "object": "chat.completion",
+  "created": 1790000000,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "fixture-note-01 是一份合成样例笔记。"
+      },
+      "finish_reason": null
+    }
+  ]
+}

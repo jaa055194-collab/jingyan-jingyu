@@ -13,9 +13,15 @@
 ///   direct-chat `privateAiPersonaPrompt`) enters the profile.
 /// * `bindingDigest` is the local ledger evidence digest. It covers
 ///   owner/aiProfile/aiAccount/conversation/personaVersion/personaDigest/
-///   grant/recall/agent-policy fields and deliberately excludes
-///   `authGeneration`, display name, runtime generation and session target.
-///   It is NOT the PR2 runtime `AgentPresetBinding` digest.
+///   grant/recall/agent-policy fields plus the canonical model authorization
+///   scope digest (authorized `(providerId, modelId)` pairs), and deliberately
+///   excludes `authGeneration`, display name, runtime generation, the selected
+///   model route/revision and session target. It is NOT the PR2 runtime
+///   `AgentPresetBinding` digest.
+/// * Changing the authorized model pairs is an evidence change: the old
+///   binding retires and the next sync allocates a new `authGeneration`.
+///   Switching between two already-authorized models (or changing only the
+///   selected route's `modelRevision`) does not change the evidence digest.
 /// * `authGeneration` is a monotonic ledger generation: a generation is never
 ///   reused, neither across AIs nor across owners using the same store.
 ///   Bindings are keyed by `(ownerAccountId, aiAccountId)`; two AIs can be
@@ -26,12 +32,25 @@
 ///   derived from an explicit offset, never from the device time zone.
 library;
 
+// ignore_for_file: prefer_initializing_formals
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:jingyu_core/agent_model.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_core/request_time.dart';
+
+/// Maps the client's [LocalModelScope] snapshot to the core [AgentModelScope]
+/// used by the model authorization helpers.
+AgentModelScope agentModelScopeForLocal(LocalModelScope? scope) =>
+    AgentModelScope(
+      providers: List<String>.unmodifiable(
+        scope?.providers ?? const <String>[],
+      ),
+      models: List<String>.unmodifiable(scope?.models ?? const <String>[]),
+      restricted: true,
+    );
 
 /// The only agent preset this client binds locally.
 const String localAgentPresetId = 'jingyu-persona';
@@ -223,7 +242,10 @@ final class LocalPersonaSnapshot {
     final version = _requireInt(json['version'], 'persona.version');
     final text = _requireString(json['text'], 'persona.text');
     final digest = _requireString(json['digest'], 'persona.digest');
-    final restored = LocalPersonaSnapshot.fromText(version: version, text: text);
+    final restored = LocalPersonaSnapshot.fromText(
+      version: version,
+      text: text,
+    );
     if (restored.digest != digest) {
       throw const FormatException('persona digest mismatch');
     }
@@ -255,7 +277,8 @@ final class LocalPersonaSnapshot {
   int get hashCode => Object.hash(version, digest, text);
 
   @override
-  String toString() => 'LocalPersonaSnapshot(version: $version, digest: $digest)';
+  String toString() =>
+      'LocalPersonaSnapshot(version: $version, digest: $digest)';
 }
 
 // ---------------------------------------------------------------------------
@@ -263,17 +286,35 @@ final class LocalPersonaSnapshot {
 // ---------------------------------------------------------------------------
 
 /// Optional model scope snapshot for the local binding.
+///
+/// * [providers] and [models] are parallel allow-lists: `providers[i]` and
+///   `models[i]` form one authorized `(providerId, modelId)` pair. Two
+///   independent lists never multiply into extra provider × model
+///   combinations (see `agentModelScopePairs` in `jingyu_core`).
+/// * [selected] is the currently selected model route record (backend,
+///   provider, model, monotonic `modelRevision`, capabilities and a controlled
+///   credential reference for BYOK). It is delivered to the model router; it
+///   is not part of the runtime wire `modelScope` (which keeps the G3a
+///   allow-list shape).
+/// * The authorization pairs (not the selected route) are part of the binding
+///   evidence digest: changing the authorized pairs retires the old binding and
+///   allocates a new `authGeneration`; switching between already-authorized
+///   models only bumps `modelRevision` (see `OfficialModelRouter`).
 final class LocalModelScope {
   LocalModelScope({
     List<String> providers = const <String>[],
     List<String> models = const <String>[],
     this.restricted = true,
+    this.selected,
   }) : providers = List<String>.unmodifiable(providers),
        models = List<String>.unmodifiable(models) {
     for (final value in [...this.providers, ...this.models]) {
       if (!_isText(value, maxLength: 256)) {
         throw const FormatException('model scope entry is invalid');
       }
+    }
+    if (!restricted) {
+      throw const FormatException('model scope must stay restricted');
     }
   }
 
@@ -283,6 +324,12 @@ final class LocalModelScope {
     if (providers is! List || models is! List) {
       throw const FormatException('model scope lists are required');
     }
+    final rawSelected = json['selected'];
+    final selected = rawSelected == null
+        ? null
+        : AgentModelRoute.fromJson(
+            _requireMap(rawSelected, 'modelScope.selected'),
+          );
     return LocalModelScope(
       providers: [
         for (final value in providers) _requireString(value, 'providers[]'),
@@ -291,6 +338,7 @@ final class LocalModelScope {
       restricted: json['restricted'] == null
           ? true
           : _requireBool(json['restricted'], 'modelScope.restricted'),
+      selected: selected,
     );
   }
 
@@ -298,22 +346,42 @@ final class LocalModelScope {
   final List<String> models;
   final bool restricted;
 
+  /// The currently selected model route, or null while model selection is
+  /// still pending.
+  final AgentModelRoute? selected;
+
+  LocalModelScope copyWith({
+    List<String>? providers,
+    List<String>? models,
+    bool? restricted,
+    AgentModelRoute? selected,
+    bool clearSelected = false,
+  }) => LocalModelScope(
+    providers: providers ?? this.providers,
+    models: models ?? this.models,
+    restricted: restricted ?? this.restricted,
+    selected: clearSelected ? null : (selected ?? this.selected),
+  );
+
   Map<String, Object?> toJson() => <String, Object?>{
     'providers': providers,
     'models': models,
     'restricted': restricted,
+    if (selected != null) 'selected': selected!.toJson(),
   };
 
   @override
   bool operator ==(Object other) =>
       other is LocalModelScope &&
       other.restricted == restricted &&
+      other.selected == selected &&
       _listEquals(other.providers, providers) &&
       _listEquals(other.models, models);
 
   @override
   int get hashCode => Object.hash(
     restricted,
+    selected,
     Object.hashAll(providers),
     Object.hashAll(models),
   );
@@ -347,7 +415,9 @@ final class LocalAgentProfile {
       throw const FormatException('local agent profile identity is invalid');
     }
     if (!_isText(aiDisplayName) || aiDisplayName.length > 128) {
-      throw const FormatException('local agent profile display name is invalid');
+      throw const FormatException(
+        'local agent profile display name is invalid',
+      );
     }
     if (presetId != localAgentPresetId) {
       throw const FormatException('unsupported agent preset');
@@ -365,9 +435,7 @@ final class LocalAgentProfile {
   }) => LocalAgentProfile(
     ownerAccountId: ownerAccountId,
     aiAccountId: aiAccountId,
-    aiProfileId:
-        aiProfileId ??
-        localProfileIdFor(ownerAccountId, aiAccountId),
+    aiProfileId: aiProfileId ?? localProfileIdFor(ownerAccountId, aiAccountId),
     aiDisplayName: aiDisplayName,
     persona: persona,
     modelScope: modelScope,
@@ -393,10 +461,13 @@ final class LocalAgentProfile {
   final LocalModelScope? modelScope;
 
   /// True while [aiProfileId] is a locally generated placeholder.
-  bool get hasLocalProfileId => aiProfileId.startsWith(localAgentProfileIdPrefix);
+  bool get hasLocalProfileId =>
+      aiProfileId.startsWith(localAgentProfileIdPrefix);
 
-  /// Fields that participate in binding evidence (display name and model
-  /// scope are metadata and never force a new generation).
+  /// Fields that participate in identity evidence (display name is metadata
+  /// and never forces a new generation; model authorization pairs are covered
+  /// by the binding evidence digest instead, while the selected model route
+  /// only bumps its `modelRevision`).
   late final String identityDigest = _digestOf(<String, Object?>{
     'ownerAccountId': ownerAccountId,
     'aiAccountId': aiAccountId,
@@ -501,14 +572,14 @@ final class LocalAgentAuthorization {
     if (!_isId(ownerAccountId) || !_isId(aiAccountId)) {
       throw const FormatException('local authorization identity is invalid');
     }
-    if (grantRevision < 0 ||
-        recallRevision < 0 ||
-        agentPolicyRevision < 0) {
+    if (grantRevision < 0 || recallRevision < 0 || agentPolicyRevision < 0) {
       throw const FormatException('local authorization revision is invalid');
     }
     final conversation = conversationId;
     if (conversation != null && !_isId(conversation)) {
-      throw const FormatException('local authorization conversation is invalid');
+      throw const FormatException(
+        'local authorization conversation is invalid',
+      );
     }
   }
 
@@ -574,49 +645,44 @@ final class LocalAgentAuthorization {
     'agentPolicyRevision': agentPolicyRevision,
   };
 
-  factory LocalAgentAuthorization.fromJson(Map<String, Object?> json) =>
-      LocalAgentAuthorization(
-        ownerAccountId: _requireString(
-          json['ownerAccountId'],
-          'authorization.ownerAccountId',
-        ),
-        aiAccountId: _requireString(
-          json['aiAccountId'],
-          'authorization.aiAccountId',
-        ),
-        grantEnabled: _requireBool(
-          json['grantEnabled'],
-          'authorization.grantEnabled',
-        ),
-        grantRevision: _requireInt(
-          json['grantRevision'],
-          'authorization.grantRevision',
-        ),
-        conversationId: json['conversationId'] == null
-            ? null
-            : _requireString(
-                json['conversationId'],
-                'authorization.conversationId',
-              ),
-        recallEnabled: json['recallEnabled'] == null
-            ? false
-            : _requireBool(
-                json['recallEnabled'],
-                'authorization.recallEnabled',
-              ),
-        recallRevision: json['recallRevision'] == null
-            ? 0
-            : _requireInt(
-                json['recallRevision'],
-                'authorization.recallRevision',
-              ),
-        agentPolicyRevision: json['agentPolicyRevision'] == null
-            ? 0
-            : _requireInt(
-                json['agentPolicyRevision'],
-                'authorization.agentPolicyRevision',
-              ),
-      );
+  factory LocalAgentAuthorization.fromJson(
+    Map<String, Object?> json,
+  ) => LocalAgentAuthorization(
+    ownerAccountId: _requireString(
+      json['ownerAccountId'],
+      'authorization.ownerAccountId',
+    ),
+    aiAccountId: _requireString(
+      json['aiAccountId'],
+      'authorization.aiAccountId',
+    ),
+    grantEnabled: _requireBool(
+      json['grantEnabled'],
+      'authorization.grantEnabled',
+    ),
+    grantRevision: _requireInt(
+      json['grantRevision'],
+      'authorization.grantRevision',
+    ),
+    conversationId: json['conversationId'] == null
+        ? null
+        : _requireString(
+            json['conversationId'],
+            'authorization.conversationId',
+          ),
+    recallEnabled: json['recallEnabled'] == null
+        ? false
+        : _requireBool(json['recallEnabled'], 'authorization.recallEnabled'),
+    recallRevision: json['recallRevision'] == null
+        ? 0
+        : _requireInt(json['recallRevision'], 'authorization.recallRevision'),
+    agentPolicyRevision: json['agentPolicyRevision'] == null
+        ? 0
+        : _requireInt(
+            json['agentPolicyRevision'],
+            'authorization.agentPolicyRevision',
+          ),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -656,9 +722,13 @@ final class LocalAgentAuthorization {
 /// The explicit evidence snapshot of one local binding.
 ///
 /// `bindingDigest` = SHA-256 of the canonical JSON of every field below
-/// (sorted keys, no whitespace). It changes whenever any identity, persona or
-/// authorization field changes; `authGeneration` is carried by the ledger
-/// binding and is intentionally not part of this digest.
+/// (sorted keys, no whitespace), including [modelAuthorizationDigest]. It
+/// changes whenever any identity, persona, authorization or authorized-model
+/// field changes; `authGeneration` is carried by the ledger binding and is
+/// intentionally not part of this digest. Archives written before G3c lack
+/// `modelAuthorizationDigest`; they load with their legacy digest so the old
+/// active binding is retired safely on reconcile and re-bound at a new
+/// generation.
 final class LocalBindingEvidence {
   LocalBindingEvidence({
     required this.ownerAccountId,
@@ -672,10 +742,12 @@ final class LocalBindingEvidence {
     required this.recallEnabled,
     required this.recallRevision,
     required this.agentPolicyRevision,
-  }) {
-    if (!_isId(ownerAccountId) ||
-        !_isId(aiProfileId) ||
-        !_isId(aiAccountId)) {
+    String? modelAuthorizationDigest,
+  }) : _legacyDigest = null,
+       modelAuthorizationDigest =
+           modelAuthorizationDigest ??
+           agentModelAuthorizationDigest(const AgentModelScope()) {
+    if (!_isId(ownerAccountId) || !_isId(aiProfileId) || !_isId(aiAccountId)) {
       throw const FormatException('binding evidence identity is invalid');
     }
     final conversation = conversationId;
@@ -686,12 +758,36 @@ final class LocalBindingEvidence {
         recallRevision < 0 ||
         agentPolicyRevision < 0 ||
         personaVersion < 1 ||
-        !_isDigest(personaDigest)) {
+        !_isDigest(personaDigest) ||
+        !_isDigest(this.modelAuthorizationDigest)) {
       throw const FormatException('binding evidence revision is invalid');
     }
   }
 
+  LocalBindingEvidence._legacy({
+    required this.ownerAccountId,
+    required this.aiProfileId,
+    required this.aiAccountId,
+    required this.conversationId,
+    required this.grantEnabled,
+    required this.grantRevision,
+    required this.personaVersion,
+    required this.personaDigest,
+    required this.recallEnabled,
+    required this.recallRevision,
+    required this.agentPolicyRevision,
+    required String legacyDigest,
+  }) : _legacyDigest = legacyDigest,
+       modelAuthorizationDigest = agentModelAuthorizationDigest(
+         const AgentModelScope(),
+       );
+
   /// Builds evidence from a profile and its effective authorization.
+  ///
+  /// The authorized `(providerId, modelId)` pairs carried by
+  /// `profile.modelScope` contribute [modelAuthorizationDigest]; the selected
+  /// route and its `modelRevision` are intentionally excluded (switching
+  /// between authorized models does not allocate a new `authGeneration`).
   factory LocalBindingEvidence.fromAuthorization({
     required LocalAgentProfile profile,
     required LocalAgentAuthorization authorization,
@@ -712,6 +808,9 @@ final class LocalBindingEvidence {
       recallEnabled: authorization.recallEnabled,
       recallRevision: authorization.recallRevision,
       agentPolicyRevision: authorization.agentPolicyRevision,
+      modelAuthorizationDigest: agentModelAuthorizationDigest(
+        agentModelScopeForLocal(profile.modelScope),
+      ),
     );
   }
 
@@ -727,8 +826,17 @@ final class LocalBindingEvidence {
   final int recallRevision;
   final int agentPolicyRevision;
 
-  /// SHA-256 of the canonical evidence JSON (see class docs).
-  late final String bindingDigest = _digestOf(<String, Object?>{
+  /// Canonical SHA-256 of the normalized authorized `(providerId, modelId)`
+  /// pair set. Empty scope (pending selection) has a stable digest.
+  final String modelAuthorizationDigest;
+
+  /// Non-null only for archives written before G3c that lacked
+  /// [modelAuthorizationDigest]; preserves their legacy digest on load.
+  final String? _legacyDigest;
+
+  Map<String, Object?> _canonicalPayload({
+    required bool includeModelScope,
+  }) => <String, Object?>{
     'ownerAccountId': ownerAccountId,
     'aiProfileId': aiProfileId,
     'aiAccountId': aiAccountId,
@@ -740,7 +848,12 @@ final class LocalBindingEvidence {
     'recallEnabled': recallEnabled,
     'recallRevision': recallRevision,
     'agentPolicyRevision': agentPolicyRevision,
-  });
+    if (includeModelScope) 'modelAuthorizationDigest': modelAuthorizationDigest,
+  };
+
+  /// SHA-256 of the canonical evidence JSON (see class docs).
+  late final String bindingDigest =
+      _legacyDigest ?? _digestOf(_canonicalPayload(includeModelScope: true));
 
   Map<String, Object?> toJson() => <String, Object?>{
     'ownerAccountId': ownerAccountId,
@@ -754,50 +867,102 @@ final class LocalBindingEvidence {
     'recallEnabled': recallEnabled,
     'recallRevision': recallRevision,
     'agentPolicyRevision': agentPolicyRevision,
+    if (_legacyDigest == null)
+      'modelAuthorizationDigest': modelAuthorizationDigest,
     'bindingDigest': bindingDigest,
   };
 
   factory LocalBindingEvidence.fromJson(Map<String, Object?> json) {
+    String str(String key) => _requireString(json[key], 'evidence.$key');
+    int integer(String key) => _requireInt(json[key], 'evidence.$key');
+    final rawDigest = json['modelAuthorizationDigest'];
+    final storedDigest = json['bindingDigest'];
+    if (rawDigest == null) {
+      // Pre-G3c archive: verify the stored digest against the legacy payload,
+      // then let reconcile retire the old binding safely.
+      final read = <String, Object?>{};
+      for (final key in const [
+        'ownerAccountId',
+        'aiProfileId',
+        'aiAccountId',
+        'conversationId',
+        'grantEnabled',
+        'grantRevision',
+        'personaVersion',
+        'personaDigest',
+        'recallEnabled',
+        'recallRevision',
+        'agentPolicyRevision',
+      ]) {
+        read[key] = json[key];
+      }
+      final legacy = LocalBindingEvidence._legacy(
+        ownerAccountId: str('ownerAccountId'),
+        aiProfileId: str('aiProfileId'),
+        aiAccountId: str('aiAccountId'),
+        conversationId: json['conversationId'] == null
+            ? null
+            : str('conversationId'),
+        grantEnabled: _requireBool(
+          json['grantEnabled'],
+          'evidence.grantEnabled',
+        ),
+        grantRevision: integer('grantRevision'),
+        personaVersion: integer('personaVersion'),
+        personaDigest: str('personaDigest'),
+        recallEnabled: json['recallEnabled'] == null
+            ? false
+            : _requireBool(json['recallEnabled'], 'evidence.recallEnabled'),
+        recallRevision: json['recallRevision'] == null
+            ? 0
+            : integer('recallRevision'),
+        agentPolicyRevision: json['agentPolicyRevision'] == null
+            ? 0
+            : integer('agentPolicyRevision'),
+        legacyDigest: _digestOf(<String, Object?>{
+          'ownerAccountId': read['ownerAccountId'],
+          'aiProfileId': read['aiProfileId'],
+          'aiAccountId': read['aiAccountId'],
+          'conversationId': read['conversationId'],
+          'grantEnabled': read['grantEnabled'],
+          'grantRevision': read['grantRevision'],
+          'personaVersion': read['personaVersion'],
+          'personaDigest': read['personaDigest'],
+          'recallEnabled': read['recallEnabled'] ?? false,
+          'recallRevision': read['recallRevision'] ?? 0,
+          'agentPolicyRevision': read['agentPolicyRevision'] ?? 0,
+        }),
+      );
+      if (storedDigest != null && storedDigest != legacy.bindingDigest) {
+        throw const FormatException('binding evidence digest mismatch');
+      }
+      return legacy;
+    }
     final evidence = LocalBindingEvidence(
-      ownerAccountId: _requireString(
-        json['ownerAccountId'],
-        'evidence.ownerAccountId',
-      ),
-      aiProfileId: _requireString(json['aiProfileId'], 'evidence.aiProfileId'),
-      aiAccountId: _requireString(json['aiAccountId'], 'evidence.aiAccountId'),
+      ownerAccountId: str('ownerAccountId'),
+      aiProfileId: str('aiProfileId'),
+      aiAccountId: str('aiAccountId'),
       conversationId: json['conversationId'] == null
           ? null
-          : _requireString(
-              json['conversationId'],
-              'evidence.conversationId',
-            ),
+          : str('conversationId'),
       grantEnabled: _requireBool(json['grantEnabled'], 'evidence.grantEnabled'),
-      grantRevision: _requireInt(
-        json['grantRevision'],
-        'evidence.grantRevision',
-      ),
-      personaVersion: _requireInt(
-        json['personaVersion'],
-        'evidence.personaVersion',
-      ),
-      personaDigest: _requireString(
-        json['personaDigest'],
-        'evidence.personaDigest',
-      ),
+      grantRevision: integer('grantRevision'),
+      personaVersion: integer('personaVersion'),
+      personaDigest: str('personaDigest'),
       recallEnabled: json['recallEnabled'] == null
           ? false
           : _requireBool(json['recallEnabled'], 'evidence.recallEnabled'),
       recallRevision: json['recallRevision'] == null
           ? 0
-          : _requireInt(json['recallRevision'], 'evidence.recallRevision'),
+          : integer('recallRevision'),
       agentPolicyRevision: json['agentPolicyRevision'] == null
           ? 0
-          : _requireInt(
-              json['agentPolicyRevision'],
-              'evidence.agentPolicyRevision',
-            ),
+          : integer('agentPolicyRevision'),
+      modelAuthorizationDigest: _requireString(
+        rawDigest,
+        'evidence.modelAuthorizationDigest',
+      ),
     );
-    final storedDigest = json['bindingDigest'];
     if (storedDigest != null && storedDigest != evidence.bindingDigest) {
       throw const FormatException('binding evidence digest mismatch');
     }
@@ -914,7 +1079,10 @@ final class LocalAgentBinding {
   };
 
   factory LocalAgentBinding.fromJson(Map<String, Object?> json) {
-    final generation = _requireInt(json['authGeneration'], 'binding.authGeneration');
+    final generation = _requireInt(
+      json['authGeneration'],
+      'binding.authGeneration',
+    );
     if (generation < 1) {
       throw const FormatException('binding authGeneration must be >= 1');
     }
@@ -1118,15 +1286,27 @@ final class LocalAgentMaterialStore {
   /// Inserts or updates a profile. Returns whether anything changed.
   ///
   /// Changing identity/persona fields (`aiProfileId`, persona version/digest)
-  /// immediately retires that AI's active binding so its old generation is no
-  /// longer current; only that AI's binding is touched.
+  /// or the authorized model pairs in `modelScope` immediately retires that
+  /// AI's active binding so its old generation is no longer current; only that
+  /// AI's binding is touched. Changing only the selected route (same
+  /// authorized pairs) keeps the active binding and its `authGeneration`; the
+  /// model router bumps `modelRevision` at the safe turn boundary instead.
   bool upsertProfile(LocalAgentProfile profile, {int? nowMs}) {
     final key = _key(profile.ownerAccountId, profile.aiAccountId);
     final previous = _state.profiles[key];
     if (previous == profile) return false;
     var changed = false;
+    final modelAuthorizationChanged =
+        previous != null &&
+        agentModelAuthorizationDigest(
+              agentModelScopeForLocal(previous.modelScope),
+            ) !=
+            agentModelAuthorizationDigest(
+              agentModelScopeForLocal(profile.modelScope),
+            );
     if (previous != null &&
-        previous.identityDigest != profile.identityDigest) {
+        (previous.identityDigest != profile.identityDigest ||
+            modelAuthorizationChanged)) {
       changed = _retireActive(
         key,
         LocalAgentRetireReason.evidenceChanged,
@@ -1212,12 +1392,17 @@ final class LocalAgentMaterialStore {
       if (changed) _schedulePersist();
       return null;
     }
-    if (active != null && active.evidence.bindingDigest == evidence.bindingDigest) {
+    if (active != null &&
+        active.evidence.bindingDigest == evidence.bindingDigest) {
       return active;
     }
     var changed = false;
     if (active != null) {
-      changed |= _retireActive(key, LocalAgentRetireReason.evidenceChanged, nowMs);
+      changed |= _retireActive(
+        key,
+        LocalAgentRetireReason.evidenceChanged,
+        nowMs,
+      );
     }
     final generation = _state.nextAuthGeneration;
     _state.nextAuthGeneration = generation + 1;
@@ -1338,9 +1523,7 @@ final class LocalAgentMaterialStore {
       for (final authorization in _state.authorizations.values)
         authorization.toJson(),
     ],
-    'bindings': [
-      for (final binding in _state.bindings) binding.toJson(),
-    ],
+    'bindings': [for (final binding in _state.bindings) binding.toJson()],
   };
 
   void _schedulePersist() {
@@ -1557,11 +1740,15 @@ final class LocalMemorySource {
   final bool? recallEnabled;
   final int? recallRevision;
 
-  bool get hasAuthorizedRecall => kind == LocalMemorySourceKind.ownerRecallAuthorized;
+  bool get hasAuthorizedRecall =>
+      kind == LocalMemorySourceKind.ownerRecallAuthorized;
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'kind': kind == LocalMemorySourceKind.none ? 'none' : 'ownerRecallAuthorized',
-    if (kind == LocalMemorySourceKind.ownerRecallAuthorized) ...<String, Object?>{
+    'kind': kind == LocalMemorySourceKind.none
+        ? 'none'
+        : 'ownerRecallAuthorized',
+    if (kind ==
+        LocalMemorySourceKind.ownerRecallAuthorized) ...<String, Object?>{
       'recallEnabled': recallEnabled,
       'recallRevision': recallRevision,
     },
@@ -1671,8 +1858,7 @@ LocalAgentRequestSnapshot captureLocalAgentRequestSnapshot({
   if (!binding.isActive) {
     throw StateError('cannot capture a request for a retired binding');
   }
-  final scope =
-      binding.evidence.conversationId ?? 'dsh:${profile.aiProfileId}';
+  final scope = binding.evidence.conversationId ?? 'dsh:${profile.aiProfileId}';
   final time = clock.capture(
     RequestTimeInputs(
       scope: scope,
