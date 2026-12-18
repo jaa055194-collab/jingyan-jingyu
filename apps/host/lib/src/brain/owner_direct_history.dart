@@ -76,8 +76,10 @@ final class OwnerDirectHistoryArtifact {
     required this.mime,
     required this.accessible,
     required this.reason,
+    this.artifactId,
     this.size,
     this.fileName,
+    this.version,
   });
 
   final String messageId;
@@ -86,6 +88,14 @@ final class OwnerDirectHistoryArtifact {
   final String role;
   final String attachmentId;
   final String refId;
+
+  /// Logical artifact ID. Ordinary message attachment references keep the
+  /// attachment ID; G4b write-back artifacts carry the real logical ID.
+  final String? artifactId;
+
+  /// Logical artifact version. Ordinary attachments are version
+  /// [ResolvedContentRef.contentVersion].
+  final int? version;
 
   /// Attachment kind when readable from metadata, else the message kind wire.
   final String kind;
@@ -101,9 +111,9 @@ final class OwnerDirectHistoryArtifact {
     'messageId': messageId,
     'role': role,
     'attachmentId': attachmentId,
-    'artifactId': attachmentId,
+    'artifactId': artifactId ?? attachmentId,
     'refId': refId,
-    'version': ResolvedContentRef.contentVersion,
+    'version': version ?? ResolvedContentRef.contentVersion,
     'kind': kind,
     'mime': mime,
     if (size != null) 'size': size,
@@ -456,7 +466,9 @@ LIMIT ?''',
           tx,
           row,
           ownerAccountId: ownerAccountId,
+          aiProfileId: aiProfileId,
           aiAccountId: aiAccountId,
+          conversationId: conversationId,
         );
         if (turn == null) continue;
         selected.add(turn);
@@ -490,7 +502,9 @@ LIMIT ?''',
     Tx tx,
     Map<String, Object?> row, {
     required String ownerAccountId,
+    required String aiProfileId,
     required String aiAccountId,
+    required String conversationId,
   }) async {
     final userId = row['user_id']! as String;
     final replyId = row['reply_id']! as String;
@@ -517,6 +531,20 @@ LIMIT ?''',
       messageKind: row['reply_kind']! as String,
       body: replyBody,
       ownerAccountId: ownerAccountId,
+      sink: artifacts,
+    );
+    // G4b: versioned write-back artifacts are linked to the paired question or
+    // final answer via agent_artifact_versions.source_message_id. Their file
+    // messages are separate canonical rows; expose the logical artifact ID and
+    // real version instead of the attachment ID.
+    await _appendVersionArtifacts(
+      tx,
+      questionMessageId: userId,
+      answerMessageId: replyId,
+      ownerAccountId: ownerAccountId,
+      aiProfileId: aiProfileId,
+      aiAccountId: aiAccountId,
+      conversationId: conversationId,
       sink: artifacts,
     );
     return OwnerDirectHistoryTurn(
@@ -549,6 +577,7 @@ LIMIT ?''',
     final raw = body['attachmentId'];
     if (raw is! String || raw.isEmpty) return;
     final attachmentId = raw;
+    if (_containsArtifact(sink, messageId, attachmentId)) return;
     final refId = ContentReferenceService.refIdFor(
       ContentRefKind.message,
       messageId,
@@ -600,6 +629,10 @@ LIMIT ?''',
         messageId: messageId,
         role: role,
         attachmentId: attachmentId,
+        // Ordinary message attachment references keep the historical
+        // attachment ID / content version identity.
+        artifactId: attachmentId,
+        version: ResolvedContentRef.contentVersion,
         refId: refId,
         kind: kind ?? messageKind,
         // Non-empty by contract: consumers treat `mime` as a required string
@@ -611,6 +644,151 @@ LIMIT ?''',
         reason: reason,
       ),
     );
+  }
+
+  bool _containsArtifact(
+    List<OwnerDirectHistoryArtifact> sink,
+    String messageId,
+    String attachmentId,
+  ) {
+    for (final artifact in sink) {
+      if (artifact.messageId == messageId &&
+          artifact.attachmentId == attachmentId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Adds G4b versioned write-back artifacts to a paired turn.
+  ///
+  /// Rows are linked to the question or final answer through
+  /// `agent_artifact_versions.source_message_id`; the delivered file message
+  /// (the separate AI `kind=file` row) is the artifact's canonical message ID.
+  /// Access still goes through the R3/A1 unified decision so a recalled or
+  /// foreign attachment stays in the list as `unavailable` with safe metadata
+  /// and a machine reason only.
+  Future<void> _appendVersionArtifacts(
+    Tx tx, {
+    required String questionMessageId,
+    required String answerMessageId,
+    required String ownerAccountId,
+    required String aiProfileId,
+    required String aiAccountId,
+    required String conversationId,
+    required List<OwnerDirectHistoryArtifact> sink,
+  }) async {
+    final rows = await tx.query(
+      '''
+SELECT artifact_id, version, attachment_id, name, message_id
+FROM agent_artifact_versions
+WHERE owner_id = ? AND ai_id = ? AND conversation_id = ?
+  AND source_message_id IN (?, ?)
+ORDER BY version ASC, rowid ASC
+''',
+      [
+        ownerAccountId,
+        aiProfileId,
+        conversationId,
+        questionMessageId,
+        answerMessageId,
+      ],
+    );
+    for (final row in rows) {
+      final artifactId = row['artifact_id'];
+      final attachmentId = row['attachment_id'];
+      final fileMessageId = row['message_id'];
+      final version = row['version'];
+      if (artifactId is! String ||
+          attachmentId is! String ||
+          fileMessageId is! String ||
+          version is! int) {
+        continue;
+      }
+      if (_containsArtifact(sink, fileMessageId, attachmentId)) continue;
+      final messageRows = await tx.query(
+        'SELECT sender_id, kind FROM messages '
+        'WHERE message_id = ? AND conversation_id = ?',
+        [fileMessageId, conversationId],
+      );
+      if (messageRows.length != 1) continue;
+      final message = messageRows.single;
+      if (message['sender_id'] != aiAccountId) continue;
+      final messageKind = message['kind'] is String
+          ? message['kind']! as String
+          : 'file';
+      // Safe metadata only, for unavailable entries. The unified decision gates
+      // the actual content; no bytes or paths are read here.
+      String? kind;
+      String? mime;
+      int? size;
+      final attachmentRows = await tx.query(
+        'SELECT kind, mime, size FROM attachments WHERE id = ?',
+        [attachmentId],
+      );
+      if (attachmentRows.length == 1) {
+        final attachment = attachmentRows.single;
+        if (attachment['kind'] is String &&
+            (attachment['kind']! as String).isNotEmpty) {
+          kind = attachment['kind']! as String;
+        }
+        if (attachment['mime'] is String) {
+          mime = attachment['mime']! as String;
+        }
+        if (attachment['size'] is int && (attachment['size']! as int) >= 0) {
+          size = attachment['size']! as int;
+        }
+      }
+      var accessible = false;
+      var reason = 'unverified';
+      final refs = _references;
+      if (refs != null) {
+        final decision = await refs.decideSourceInTransaction(
+          tx,
+          principal: ownerAccountId,
+          sourceKind: ContentRefKind.message,
+          sourceId: fileMessageId,
+          slot: ContentReferenceService.messageAttachmentSlot,
+          purpose: 'history',
+        );
+        final resolved = decision.resolved;
+        final expectedAttachment = resolved?.attachmentId == attachmentId;
+        accessible = decision.visible && expectedAttachment;
+        reason = decision.visible
+            ? (expectedAttachment ? 'visible' : 'slot_changed')
+            : decision.reason;
+        if (accessible && resolved != null) {
+          kind = resolved.kind;
+          mime = resolved.mime;
+          size = resolved.size;
+        }
+      }
+      final rawName = row['name'];
+      final fileName = rawName is String && rawName.isNotEmpty
+          ? rawName
+          : null;
+      sink.add(
+        OwnerDirectHistoryArtifact(
+          messageId: fileMessageId,
+          role: 'assistant',
+          attachmentId: attachmentId,
+          artifactId: artifactId,
+          version: version,
+          refId: ContentReferenceService.refIdFor(
+            ContentRefKind.message,
+            fileMessageId,
+            ContentReferenceService.messageAttachmentSlot,
+          ),
+          kind: kind ?? messageKind,
+          // Non-empty by contract, same fallback as text-message references.
+          mime: mime ?? 'application/octet-stream',
+          size: size,
+          fileName: fileName,
+          accessible: accessible,
+          reason: reason,
+        ),
+      );
+    }
   }
 
   DateTime? _sentAt(Object? raw) =>
