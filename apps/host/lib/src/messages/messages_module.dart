@@ -1859,6 +1859,27 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.internal, 'message sequence gap'),
       );
     }
+    // 扫描到存储末尾（hasMore=false）时，已分配序号头之后可能只剩被删除的
+    // 尾空洞：它们不产生可见行，但仍属于缺口。已记录删除的尾空洞维持原语义
+    // （随下一次扫描或导出处理），**没有删除记录**的尾空洞同样按损坏显式
+    // 失败，否则差集会在末尾损坏时静默返回 200，而导出却报错。
+    if (!hasMore) {
+      final head = await _store.headSeq(conversationId);
+      if (head > scannedAfter) {
+        final tail = await unexplainedSeqGaps(
+          conversationId: conversationId,
+          fromSeq: scannedAfter + 1,
+          toSeq: head,
+          presentSeqs: const <int>{},
+          deletions: _deletions,
+        );
+        if (!tail.isEmpty) {
+          return HostResponse.failure(
+            const Failure(FailureCode.internal, 'message sequence gap'),
+          );
+        }
+      }
+    }
     List<int> deletedSeqs = const <int>[];
     final deletions = _deletions;
     if (deletions != null && scannedAfter > scanStart) {
@@ -1878,10 +1899,13 @@ class MessagesModule extends HostModule {
         conversationId: conversationId,
         afterRevision: afterRevision,
         limit: 1000,
+        // 历史下界之外的消息对当前成员不可见（AC-01）：修订同样不能绕过。
+        // 下界过滤必须进入分页查询本身，避免不可见修订占满配额把可见修订
+        // 永久挡在 1000 条之外。
+        minSeq: firstVisibleSeq ?? 1,
       );
       if (changed.isErr) return HostResponse.fromResult(changed);
       for (final message in changed.value.messages) {
-        // 历史下界之外的消息对当前成员不可见（AC-01）：修订同样不能绕过。
         if (firstVisibleSeq != null && message.seq < firstVisibleSeq) continue;
         revisions.add(message.toPayload());
       }

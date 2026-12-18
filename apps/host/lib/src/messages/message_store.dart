@@ -129,10 +129,15 @@ abstract class MessageStore {
   });
 
   /// 取修订号 > [afterRevision] 的消息当前状态（编辑/撤回都保留原 seq）。
+  ///
+  /// [minSeq] 是调用者（按成员历史下界）可见的最小序号：过滤必须在分页
+  /// `LIMIT` **之前**生效，否则下界之外的大量修订会占满一页配额，让可见
+  /// 修订永远轮不到下发（客户端修订游标也无法前进）。
   Future<Result<RevisionPage>> changesSince({
     required String conversationId,
     required int afterRevision,
     int limit = 200,
+    int minSeq = 1,
   });
 
   /// 会话当前修订号；0 表示该会话还没有任何编辑/撤回。
@@ -365,9 +370,10 @@ class InMemoryMessageStore implements MessageStore {
     required String conversationId,
     required int afterRevision,
     int limit = 200,
+    int minSeq = 1,
   }) async {
-    if (afterRevision < 0) {
-      return err(FailureCode.invalidArgument, 'afterRevision 不能为负');
+    if (afterRevision < 0 || minSeq < 1) {
+      return err(FailureCode.invalidArgument, 'afterRevision/minSeq 无效');
     }
     if (limit <= 0 || limit > 1000) {
       return err(FailureCode.invalidArgument, 'limit 必须在 1–1000');
@@ -375,7 +381,7 @@ class InMemoryMessageStore implements MessageStore {
     final list = _byConversation[conversationId] ?? const <StoredMessage>[];
     final tail = [
       for (final message in list)
-        if (message.revision > afterRevision) message,
+        if (message.revision > afterRevision && message.seq >= minSeq) message,
     ]..sort((a, b) => a.revision.compareTo(b.revision));
     return Ok(
       RevisionPage(tail.take(limit).toList(), hasMore: tail.length > limit),

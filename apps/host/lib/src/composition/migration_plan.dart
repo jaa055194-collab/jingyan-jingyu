@@ -44,6 +44,7 @@ import '../creative/theater/theater_migrations.dart';
 import '../creative/voicemail/voicemail_migrations.dart';
 import '../lifecycle/lifecycle_migrations.dart';
 import '../messages/flash_migrations.dart';
+import '../messages/message_seq_gap_migrations.dart';
 import '../messages/messages_migrations.dart';
 import '../models/ai_identity.dart';
 import '../models/binding_migrations.dart';
@@ -148,4 +149,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...upgradeMigrations,
   ...durableTaskMigrations,
   ...referenceMigrations,
+  ...messageSeqGapMigrations,
 ];

@@ -649,6 +649,51 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     if (aiIds.isNotEmpty) {
       if (disposition == AiDisposition.delete) {
         for (final aiId in aiIds) {
+          // P1-01/M2：`delete` 处置会经 [_sweep] 的账号列兜底删除该 AI 发出的
+          // 消息（`messages.sender_id`）。保留群/保留会话此时没有整体清空，
+          // 这些行一删就留下真实序号空洞，必须像人类离场删除一样在同一事务里
+          // 留下独立水位、逐条墓碑和序号删除标记；否则差集同步与账号导出会把
+          // 合法删除误判为存储损坏。到这一步私聊/已删群的消息已在第 2 节清空，
+          // 剩余行都属于被保留的会话，整批标记即可。
+          final aiMessages = await tx.query(
+            'SELECT message_id, conversation_id, seq FROM messages '
+            'WHERE sender_id = ? ORDER BY conversation_id, seq',
+            [aiId],
+          );
+          if (aiMessages.isNotEmpty) {
+            final byConversation = <String, Map<String, int>>{};
+            for (final row in aiMessages) {
+              (byConversation[row['conversation_id']! as String] ??=
+                  <String, int>{})[row['message_id']! as String] =
+                  row['seq']! as int;
+            }
+            final deletedAt = DateTime.fromMillisecondsSinceEpoch(
+              departureNowMillis,
+              isUtc: true,
+            );
+            for (final entry in byConversation.entries) {
+              await _watermarks.recordDeletionsInTx(
+                tx,
+                ownerId: aiId,
+                scopeKey: entry.key,
+                kind: DeleteWatermarkKind.message,
+                items: entry.value,
+              );
+              await SqliteMessageDeletionLog.recordInTx(
+                tx,
+                conversationId: entry.key,
+                seqs: entry.value.values,
+                deletedAt: deletedAt,
+              );
+            }
+          }
+          await _watermarks.advanceInTx(
+            tx,
+            ownerId: aiId,
+            scopeKey: 'account',
+            kind: DeleteWatermarkKind.owner,
+            sequence: departureNowMillis,
+          );
           final sweep = await _sweep(
             tx,
             accountId: aiId,

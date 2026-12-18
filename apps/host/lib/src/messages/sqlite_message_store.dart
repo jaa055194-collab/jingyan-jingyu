@@ -685,17 +685,23 @@ VALUES (?, ?, ?, ?, ?, ?)
     required String conversationId,
     required int afterRevision,
     int limit = 200,
+    int minSeq = 1,
   }) async {
-    if (afterRevision < 0 || limit <= 0 || limit > 1000) {
+    if (afterRevision < 0 ||
+        limit <= 0 ||
+        limit > 1000 ||
+        minSeq < 1) {
       return err(FailureCode.invalidArgument, 'Invalid revision or page limit');
     }
+    // 历史下界过滤在 LIMIT 之前：下界之外的修订不能占满 1000 条配额，否则
+    // 可见修订会被无限饿死（客户端游标停在旧值，每次重拉同一批不可见行）。
     final rows = await _database.query(
       '''
 SELECT * FROM messages
-WHERE conversation_id = ? AND revision > ?
+WHERE conversation_id = ? AND revision > ? AND seq >= ?
 ORDER BY revision, seq LIMIT ?
 ''',
-      [conversationId, afterRevision, limit + 1],
+      [conversationId, afterRevision, minSeq, limit + 1],
     );
     final messages = <StoredMessage>[];
     for (final row in rows.take(limit)) {
