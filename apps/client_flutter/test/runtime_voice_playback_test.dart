@@ -93,6 +93,9 @@ class _Fixture {
     f.runtime.reconnect?.cancel();
     f.runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await f.runtime.refreshConversations();
+    // M2: read (and its receipt) advances only for an actually visible chat.
+    // This fixture opens the chat on screen before selecting it.
+    f.runtime.setChatVisible(true);
     await f.runtime.selectConversation('group');
     // Selection intentionally returns before the durable read checkpoint.
     await f.readReceipt.future.timeout(const Duration(seconds: 5));

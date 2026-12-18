@@ -119,7 +119,8 @@ class _WhaleChatAppState extends State<WhaleChatApp>
   /// loaded the device-level "film played" flag (until then the wordmark
   /// start-up screen shows).
   Widget _home() {
-    final film = widget.showSplashFilm &&
+    final film =
+        widget.showSplashFilm &&
         !model.splashVideoSeen &&
         (_filmStarted || (model.ready && _resumed));
     if (film) {
@@ -209,6 +210,20 @@ class ShellSplash extends StatelessWidget {
 
 class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
   int generation = 0;
+  final List<Route<dynamic>> _routes = [];
+
+  /// True when a full-screen page route (profile, 3D street, private-AI page,
+  /// onboarding…) sits above the shell's home route. M2: such a route really
+  /// covers the chat surface. Dialogs, bottom sheets and popup menus opened from
+  /// the chat are `PopupRoute`s and keep the chat surface visible for its own
+  /// operations; they must not flip chat visibility off (that broke the pins /
+  /// reactions sheets, whose view-current predicate reads the pane's visibility).
+  bool get pageRouteCovering {
+    for (var i = 1; i < _routes.length; i++) {
+      if (_routes[i] is PageRoute<dynamic>) return true;
+    }
+    return false;
+  }
 
   void advance() {
     // A throwing listener must not escape into the Navigator's locked history
@@ -221,16 +236,30 @@ class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
   }
 
   @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      advance();
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.add(route);
+    advance();
+  }
+
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => advance();
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    advance();
+  }
+
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      advance();
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    advance();
+  }
+
   @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
-      advance();
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) _routes.remove(oldRoute);
+    if (newRoute != null) _routes.add(newRoute);
+    advance();
+  }
+
   @override
   void didStartUserGesture(
     Route<dynamic> route,
@@ -271,9 +300,14 @@ class _ShellHomeState extends State<_ShellHome> {
   /// An injected controller is owned by its caller.
   bool _ownsOfficialAgent = false;
 
+  /// M2：被覆盖不算可见。个人页、3D 街区、私聊页等全屏路由盖在 shell 上时，
+  /// 原来的 build 不会重跑，`_chatVisible` 会一直停留在 true；监听既有的
+  /// 导航观察者，在路由压入/弹出时重建，让 build 按页面路由栈
+  /// (`pageRouteCovering`) 重新判定聊天是否真的在屏幕上。
   @override
   void initState() {
     super.initState();
+    widget.navigation.addListener(_onNavigationChanged);
     final ShellViewModel model = widget.model;
     OfficialAgentController? agent = widget.officialAgent;
     OfficialLocalAgentService? localService;
@@ -338,7 +372,21 @@ class _ShellHomeState extends State<_ShellHome> {
   }
 
   @override
+  void didUpdateWidget(covariant _ShellHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.navigation, widget.navigation)) {
+      oldWidget.navigation.removeListener(_onNavigationChanged);
+      widget.navigation.addListener(_onNavigationChanged);
+    }
+  }
+
+  void _onNavigationChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    widget.navigation.removeListener(_onNavigationChanged);
     final OfficialAgentController? agent = _officialAgent;
     _officialAgent = null;
     final OfficialLocalAgentService? localService =
@@ -961,7 +1009,11 @@ class _ShellHomeState extends State<_ShellHome> {
           : null;
       final showChat = destination == 0 && mobileChat && !settings;
       final chatActive = destination == 0 && !settings;
-      final chatVisible = chatActive && (wide || mobileChat);
+      // M2：被全屏页面路由（个人页、3D 街区、私聊页等）覆盖时，聊天虽然仍在
+      // widget 树里，但用户看不到它；可见性排除这种情况。聊天自己弹出的
+      // 对话框/菜单是 PopupRoute，不算覆盖，否则面板内操作会因可见性翻转而失效。
+      final routeCovered = widget.navigation.pageRouteCovering;
+      final chatVisible = chatActive && (wide || mobileChat) && !routeCovered;
       // Only the visible conversation gets the low-latency read; a covered or
       // list-only chat keeps the periodic full refresh.
       model.setChatVisible(chatVisible);

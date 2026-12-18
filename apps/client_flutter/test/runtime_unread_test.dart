@@ -148,6 +148,7 @@ void main() {
     expect(runtime.conversations.last.unread, 3);
     expect(host.acks, isEmpty);
 
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.acks.isNotEmpty, reason: 'the read receipt');
     await waitFor(
@@ -171,6 +172,7 @@ void main() {
     final runtime = await host.open();
     expect(runtime.conversations.first.unread, 2);
 
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.acks.isNotEmpty, reason: 'the read receipt');
     expect(host.acks, hasLength(1));
@@ -178,6 +180,7 @@ void main() {
     expect(host.acks.single.$2, {'seq': 2});
 
     // Re-selecting at the head sends nothing more.
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await settle();
     await waitFor(
@@ -194,6 +197,7 @@ void main() {
       _unread: const [],
     });
     final runtime = await host.open();
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(
       () => runtime.conversations.first.unread == 0,
@@ -229,6 +233,7 @@ void main() {
       _unread: const [],
     });
     final runtime = await host.open();
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(() => host.acks.length == 1, reason: 'the first receipt');
     expect(host.acks, hasLength(1));
@@ -252,6 +257,7 @@ void main() {
 
     // Explicitly tapping the conversation again clears it and reports the new
     // head exactly once; further taps at the head stay silent.
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await waitFor(
       () => host.acks.length == 2 && runtime.conversations.first.unread == 0,
@@ -265,6 +271,7 @@ void main() {
     expect(host.acks, hasLength(2));
     expect(host.acks.last.$2, {'seq': 2});
 
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await settle();
     expect(host.acks, hasLength(2));
@@ -287,50 +294,49 @@ void main() {
     final runtime = await host.open();
     expect(runtime.conversations.every((c) => c.unread == 0), isTrue);
 
+    runtime.setChatVisible(true);
     await runtime.selectConversation(_read);
     await settle();
     expect(runtime.shell.readSeqFor(_read), 0);
     expect(host.acks, isEmpty);
   });
 
-  test(
-    'ack failure is silent, keeps reading usable, and only retries on a later refresh',
-    () async {
-      final host = await _Host.start({
-        _read: [_message(_read, 1)],
-        _unread: const [],
-      });
-      final runtime = await host.open();
-      var ackAttempts = 0;
-      host.fixture.serve = (request) async {
-        if (request.method == 'POST') {
-          ackAttempts++;
-          await request.drain<void>();
-          return host.fixture.reply(request, {
-            'error': 'unavailable',
-          }, status: 503);
-        }
-        return host.serve(request);
-      };
-      await runtime.selectConversation(_read);
-      await waitFor(
-        () => ackAttempts == 1,
-        reason: 'the rejected ack to be attempted',
-      );
-      expect(ackAttempts, 1);
-      expect(runtime.error, isNull);
-      expect(runtime.locked, isFalse);
-      expect(runtime.conversations.first.unread, 0);
-      expect(runtime.shell.readSeqFor(_read), 1);
+  test('ack failure is silent, keeps reading usable, and only retries on a later refresh', () async {
+    final host = await _Host.start({
+      _read: [_message(_read, 1)],
+      _unread: const [],
+    });
+    final runtime = await host.open();
+    var ackAttempts = 0;
+    host.fixture.serve = (request) async {
+      if (request.method == 'POST') {
+        ackAttempts++;
+        await request.drain<void>();
+        return host.fixture.reply(request, {
+          'error': 'unavailable',
+        }, status: 503);
+      }
+      return host.serve(request);
+    };
+    runtime.setChatVisible(true);
+    await runtime.selectConversation(_read);
+    await waitFor(
+      () => ackAttempts == 1,
+      reason: 'the rejected ack to be attempted',
+    );
+    expect(ackAttempts, 1);
+    expect(runtime.error, isNull);
+    expect(runtime.locked, isFalse);
+    expect(runtime.conversations.first.unread, 0);
+    expect(runtime.shell.readSeqFor(_read), 1);
 
-      // Reading still works after a rejected ack; this test never refreshes, so
-      // the pending receipt waits for a later refresh instead of retrying here.
-      await runtime.selectConversation(_unread);
-      await settle();
-      expect(ackAttempts, 1);
-      expect(runtime.messages, isEmpty);
-    },
-  );
+    // Reading still works after a rejected ack; this test never refreshes, so
+    // the pending receipt waits for a later refresh instead of retrying here.
+    await runtime.selectConversation(_unread);
+    await settle();
+    expect(ackAttempts, 1);
+    expect(runtime.messages, isEmpty);
+  });
 
   test(
     'lock during the in-flight ack writes nothing further and stays silent',
@@ -355,6 +361,7 @@ void main() {
         if (!started.isCompleted) started.complete();
         await release.future;
       };
+      runtime.setChatVisible(true);
       await runtime.selectConversation(_read);
       await started.future.timeout(const Duration(seconds: 5));
       expect(host.acks, hasLength(1));

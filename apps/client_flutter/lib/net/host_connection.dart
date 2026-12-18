@@ -6,6 +6,41 @@ import 'dart:typed_data';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+/// One fully validated differential-sync page (M2 双游标原子入快照).
+///
+/// The host can prove deleted/hidden sequence holes ([deletedSeqs] and
+/// [nextAfterSeq]), replay edit/recall revisions newer than the client's
+/// revision cursor ([revisions]), report the history visibility floor
+/// ([firstVisibleSeq]) and the account merged read bound ([accountReadSeq]).
+/// Everything the page covers is handed over exactly once so the receiver can
+/// commit rows, both cursors, applied revisions and pending revisions in a
+/// single persistence checkpoint. Older hosts simply leave the optional
+/// fields empty: [revisions] is empty and [accountReadSeq]/[firstVisibleSeq]
+/// are null. [revisionCursor] is the revision the next request must resume
+/// after (the highest revision in this page, or the incoming cursor when the
+/// page carries no revisions).
+class SyncPage {
+  const SyncPage({
+    required this.conversationId,
+    required this.messages,
+    required this.deletedSeqs,
+    required this.nextAfterSeq,
+    required this.revisions,
+    required this.revisionCursor,
+    required this.firstVisibleSeq,
+    required this.accountReadSeq,
+  });
+
+  final String conversationId;
+  final List<MessageEventFrame> messages;
+  final List<int> deletedSeqs;
+  final int? nextAfterSeq;
+  final List<MessageEventFrame> revisions;
+  final int revisionCursor;
+  final int? firstVisibleSeq;
+  final int? accountReadSeq;
+}
+
 /// HTTP adapter for the currently implemented host routes. WebSocket frames use
 /// the shared strict codec, while HTTP sync is retained when stream is absent.
 class HostConnection {
@@ -239,7 +274,9 @@ class HostConnection {
         }
         throw failure;
       }
-      final encoding = response.headers.value(HttpHeaders.contentEncodingHeader);
+      final encoding = response.headers.value(
+        HttpHeaders.contentEncodingHeader,
+      );
       if ((encoding != null && encoding.toLowerCase() != 'identity') ||
           response.contentLength > maxResponseBytes) {
         await response.listen(null).cancel();
@@ -282,10 +319,13 @@ class HostConnection {
       if (totalTimeout == null) {
         await body;
       } else {
-        await body.timeout(totalTimeout, onTimeout: () {
-          stop.cancel();
-          throw TimeoutException('宿主响应超时');
-        });
+        await body.timeout(
+          totalTimeout,
+          onTimeout: () {
+            stop.cancel();
+            throw TimeoutException('宿主响应超时');
+          },
+        );
       }
     } finally {
       stop._abort = null;
@@ -294,14 +334,14 @@ class HostConnection {
   }
 
   static FailureCode _failureCodeForStatus(int status) => switch (status) {
-        400 => FailureCode.invalidArgument,
-        401 => FailureCode.unauthenticated,
-        403 => FailureCode.forbidden,
-        404 => FailureCode.notFound,
-        409 => FailureCode.conflict,
-        429 => FailureCode.rateLimited,
-        _ => FailureCode.unavailable,
-      };
+    400 => FailureCode.invalidArgument,
+    401 => FailureCode.unauthenticated,
+    403 => FailureCode.forbidden,
+    404 => FailureCode.notFound,
+    409 => FailureCode.conflict,
+    429 => FailureCode.rateLimited,
+    _ => FailureCode.unavailable,
+  };
 
   Future<Map<String, Object?>> _getBoundedJson(
     String path, {
@@ -511,7 +551,9 @@ class HostConnection {
   /// the caller merge the message locally without a second history read. A host
   /// that answers without a usable row yields null and the caller falls back to
   /// the ordinary sync.
-  Future<Result<MessageEventFrame?>> submitMessage(OutboxSubmission item) async {
+  Future<Result<MessageEventFrame?>> submitMessage(
+    OutboxSubmission item,
+  ) async {
     try {
       final response = await request(
         'POST',
@@ -560,28 +602,16 @@ class HostConnection {
   /// Validate each page before applying its authorized floor or any rows.
   /// Legacy hosts can omit the floor; they still have to send contiguous rows.
   ///
-  /// Each validated page is handed over exactly once — including a page with
-  /// no visible row — so the receiver can merge its rows, its recorded deletions
-  /// and the page's scanned cursor in one checkpoint. [deletedSeqs] are sequence
-  /// numbers the host proved deleted (a departed account leaves real holes in a
-  /// retained group); they advance the cursor without a row to merge.
-  /// [applyRevisions] merges edit/recall rows for messages the cache already
-  /// holds (P1-03); [revisionAfter] is this conversation's revision cursor,
-  /// which lets a host send only revisions newer than what was already merged.
-  /// [applyAccountRead] receives the optional account+conversation merged read
-  /// upper bound (P2-01) that a newer host sends with every page; an older host
-  /// omits the field and the callback is simply never called.
+  /// Each validated page is handed over exactly once as a [SyncPage] —
+  /// including a page with no visible row — so the receiver can merge its rows,
+  /// its recorded deletions, its scanned cursor, its applied/pending revisions
+  /// and the revision cursor in ONE persistence checkpoint (M2). [revisionAfter]
+  /// is this conversation's revision cursor, which lets a host send only
+  /// revisions newer than what was already merged; the returned page carries
+  /// the cursor to resume from on the next page/request.
   Future<void> sync(
     SyncRequestFrame frame,
-    Future<void> Function(
-      List<MessageEventFrame> messages, {
-      int? nextAfterSeq,
-      List<int> deletedSeqs,
-    })
-    applyPage, {
-    Future<void> Function(int firstVisibleSeq)? applyHistoryFloor,
-    Future<void> Function(int accountReadSeq)? applyAccountRead,
-    Future<void> Function(List<MessageEventFrame> rows)? applyRevisions,
+    Future<void> Function(SyncPage page) applyPage, {
     int revisionAfter = 0,
     void Function()? checkActive,
   }) async {
@@ -623,7 +653,7 @@ class HostConnection {
       }
 
       var next = after;
-      if (floor is int && applyHistoryFloor != null && floor - 1 > next) {
+      if (floor is int && floor - 1 > next) {
         next = floor - 1;
       }
       if (scannedCursor is int && scannedCursor < next) {
@@ -721,20 +751,26 @@ class HostConnection {
         }
       }
 
-      if (floor is int && applyHistoryFloor != null) {
-        await applyHistoryFloor(floor);
-      }
+      // One handoff per validated page: the receiver commits the rows, the
+      // deleted/scanned seq cursor, the applied and pending revisions and the
+      // revision cursor in a single checkpoint (M2), so a restart can never
+      // observe one cursor without the state it covers.
       await applyPage(
-        messages,
-        nextAfterSeq: scannedCursor is int ? scannedCursor : null,
-        deletedSeqs: deleted,
+        SyncPage(
+          conversationId: frame.conversationId,
+          messages: List<MessageEventFrame>.unmodifiable(messages),
+          deletedSeqs: List<int>.unmodifiable(deleted),
+          nextAfterSeq: scannedCursor is int ? scannedCursor : null,
+          revisions: List<MessageEventFrame>.unmodifiable(revisions),
+          revisionCursor:
+              revisions.isNotEmpty && revisions.last.revision > revisionCursor
+              ? revisions.last.revision
+              : revisionCursor,
+          firstVisibleSeq: floor is int ? floor : null,
+          accountReadSeq: accountReadRaw is int ? accountReadRaw : null,
+        ),
       );
-      if (accountReadRaw is int && applyAccountRead != null) {
-        await applyAccountRead(accountReadRaw);
-      }
-      // Revisions are merged only after the page rows exist in the cache.
-      if (revisions.isNotEmpty && applyRevisions != null) {
-        await applyRevisions(revisions);
+      if (revisions.isNotEmpty && revisions.last.revision > revisionCursor) {
         revisionCursor = revisions.last.revision;
       }
       if (!hasMore) return;

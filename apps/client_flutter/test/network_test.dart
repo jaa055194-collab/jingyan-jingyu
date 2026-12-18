@@ -403,17 +403,14 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (
-          messages, {
-          int? nextAfterSeq,
-          List<int> deletedSeqs = const <int>[],
-        }) async {
-          applied.add([for (final message in messages) message.seq]);
+        (page) async {
+          applied.add([for (final message in page.messages) message.seq]);
           appliedText.add([
-            for (final message in messages) message.body['text'],
+            for (final message in page.messages) message.body['text'],
           ]);
-          scanned.add(nextAfterSeq);
-          expect(deletedSeqs, isEmpty);
+          scanned.add(page.nextAfterSeq);
+          expect(page.deletedSeqs, isEmpty);
+          expect(page.revisions, isEmpty);
         },
       );
       expect(applied, [
@@ -457,23 +454,19 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (
-          messages, {
-          int? nextAfterSeq,
-          List<int> deletedSeqs = const <int>[],
-        }) async {
+        (page) async {
+          // M2：一页只交接一次，行、删除序号、修订与修订游标同时到达。
           events.add(
-            'page:${messages.map((m) => m.seq).join(',')}'
-            '+deleted:${deletedSeqs.join(',')}',
+            'page:${page.messages.map((m) => m.seq).join(',')}'
+            '+deleted:${page.deletedSeqs.join(',')}'
+            '+revisions:${page.revisions.map((r) => r.revision).join(',')}'
+            '+revisionCursor:${page.revisionCursor}',
           );
-        },
-        applyRevisions: (rows) async {
-          events.add('revisions:${rows.map((r) => r.revision).join(',')}');
-          revisions.addAll(rows);
+          revisions.addAll(page.revisions);
         },
         revisionAfter: 5,
       );
-      expect(events, ['page:1,3+deleted:2,4', 'revisions:7']);
+      expect(events, ['page:1,3+deleted:2,4+revisions:7+revisionCursor:7']);
       expect(revisions.single.revision, 7);
       expect(revisions.single.seq, 3);
       expect(requested.single.queryParameters['afterRevision'], '5');
@@ -505,15 +498,11 @@ void main() {
           conversationId: 'conversation-a',
           afterSeq: 0,
         ),
-        (
-          messages, {
-          int? nextAfterSeq,
-          List<int> deletedSeqs = const <int>[],
-        }) async {
+        (page) async {
           pages++;
-          expect(messages.map((m) => m.seq), [1, 4]);
-          expect(nextAfterSeq, 4);
-          expect(deletedSeqs, [3]);
+          expect(page.messages.map((m) => m.seq), [1, 4]);
+          expect(page.nextAfterSeq, 4);
+          expect(page.deletedSeqs, [3]);
         },
       );
       expect(pages, 1);
@@ -613,16 +602,64 @@ void main() {
             conversationId: 'conversation-a',
             afterSeq: 3,
           ),
-          (
-            messages, {
-            int? nextAfterSeq,
-            List<int> deletedSeqs = const <int>[],
-          }) async {},
-          applyRevisions: (_) async {},
+          (page) async {},
         ),
         throwsFormatException,
       );
     }
+  });
+
+  test('the revision cursor and optional fields carry across pages', () async {
+    final bodies = [
+      jsonEncode({
+        'messages': [_syncMessage(1, 'one')],
+        'hasMore': true,
+        'nextAfterSeq': 1,
+        'firstVisibleSeq': 1,
+        'accountReadSeq': 2,
+        // The revision belongs to a row beyond this page's scanned bound.
+        'revisions': [
+          {..._syncMessage(4, 'four'), 'revision': 9},
+        ],
+      }),
+      // A legacy-style empty page carries no optional fields at all.
+      jsonEncode({'messages': <Object>[], 'hasMore': false}),
+    ];
+    var next = 0;
+    final requested = <Uri>[];
+    server.listen((request) async {
+      requested.add(request.uri);
+      await request.drain<void>();
+      request.response.write(bodies[next++]);
+      await request.response.close();
+    });
+    final cursors = <int>[];
+    final revisionSeqs = <int>[];
+    final floors = <int?>[];
+    final accountReads = <int?>[];
+    await connection.sync(
+      SyncRequestFrame(
+        id: 'sync-revision-cursor',
+        at: DateTime.utc(2026, 12, 1),
+        conversationId: 'conversation-a',
+        afterSeq: 0,
+      ),
+      (page) async {
+        cursors.add(page.revisionCursor);
+        revisionSeqs.addAll(page.revisions.map((row) => row.seq));
+        floors.add(page.firstVisibleSeq);
+        accountReads.add(page.accountReadSeq);
+      },
+      revisionAfter: 3,
+    );
+    expect(cursors, [9, 9]);
+    expect(revisionSeqs, [4]);
+    expect(floors, [1, null]);
+    expect(accountReads, [2, null]);
+    expect(requested.map((uri) => uri.queryParameters['afterRevision']), [
+      '3',
+      '9',
+    ]);
   });
 }
 
