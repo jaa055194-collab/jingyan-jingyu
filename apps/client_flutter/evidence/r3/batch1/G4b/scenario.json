@@ -1,0 +1,170 @@
+{
+  "description": "R3/G4b 周报场景与重放的前后计数对照（来源：真实 host SQLite/HTTP 测试与真实客户端持久化/preparer/mapping 的周报场景测试断言）。所有数字均为测试中实跑断言值，不是估算。",
+  "fixtures": {
+    "dir": "apps/client_flutter/evidence/r3/batch1/G4b/fixtures",
+    "v1": {
+      "file": "weekly-report-v1.rtf",
+      "mime": "application/rtf",
+      "size": 721,
+      "sha256": "3c45bf3882adb1fa342e4aebdff574abd34c9d7597e6b4fb10c447f48eb7c987",
+      "pages": 2,
+      "page2": "下周计划（列表）"
+    },
+    "v2": {
+      "file": "weekly-report-v2.rtf",
+      "mime": "application/rtf",
+      "size": 1339,
+      "sha256": "70d66f31676ffadec7a1887bbdd94c40c5b0cdde1c988b0bc59a2a84d1b9bc67",
+      "pages": 2,
+      "page2": "下周计划（RTF 表格）"
+    }
+  },
+  "host_http_turn_v1": {
+    "source": "apps/host/test/official_agent_writeback_http_test.dart",
+    "messages_added": 3,
+    "message_roles": {
+      "question": "owner text (origin agent)",
+      "answer": "AI text (origin agent)",
+      "artifact": "AI file (origin agent, AI-owned delivered attachment)"
+    },
+    "message_dispatch_jobs": {
+      "index": 3,
+      "event": 0,
+      "observers": 0
+    },
+    "owner_reply_attempts_completed": 1,
+    "owner_ai_direct_sources": 0,
+    "agent_artifact_versions": 1,
+    "agent_writeback_receipts": 3,
+    "content_refs_active": 1,
+    "observer_or_second_reply_after_drain": 0,
+    "history_reread": {
+      "turns": 1,
+      "artifact_id": "weekly-report",
+      "artifact_version": 1,
+      "state": "available"
+    }
+  },
+  "host_replay": {
+    "same_turn_replay_same_or_other_generation": {
+      "new_messages": 0,
+      "new_versions": 0,
+      "new_receipts": 0,
+      "response_duplicate": true
+    },
+    "ack_lost_readback": {
+      "get_by_turn_key": true,
+      "get_by_operation_key": true,
+      "resubmit_required": false
+    },
+    "concurrent_duplicate_posts": {
+      "messages_per_turn": 3,
+      "versions": 1,
+      "receipts": 3
+    },
+    "conflict": {
+      "same_key_different_digest_status": 409,
+      "code": "conflict",
+      "new_messages": 0
+    }
+  },
+  "host_artifact_v1_to_v2": {
+    "v1_version": 1,
+    "v2_version": 2,
+    "v2_base_version": 1,
+    "v1_retained": true,
+    "distinct_attachment_ids": true,
+    "both_files_readable": true,
+    "stale_base_version_status": 409,
+    "stale_base_version_code": "artifact_version_conflict",
+    "failed_artifact_validation_rollback": {
+      "messages": 0,
+      "versions": 0,
+      "receipts": 0,
+      "staged_blobs_left": 0
+    }
+  },
+  "client_weekly_report_scenario": {
+    "source": "apps/client_flutter/test/official_turn_writeback_coordinator_test.dart (weekly-report scenario)",
+    "seed": [
+      "称呼我为老板",
+      "周报要求：每周五提交"
+    ],
+    "turn_v1": {
+      "question": "帮我写本周周报",
+      "answer": "周报已生成（第一版）",
+      "artifact": "weekly-report v1 (fixture v1)",
+      "transport_submit_calls": 1,
+      "receipts": 3,
+      "artifact_versions": {
+        "weekly-report": 1
+      },
+      "delivered_attachment_id": "att-weekly-report-v1",
+      "mapping_expected_boundary": 18,
+      "reprepare_resolve_target": {
+        "session_generation": 1,
+        "append_seeded_events": 0,
+        "new_sessions_created": 0,
+        "source_map_records": 6,
+        "source_map_digests_equal_host_selection": true
+      }
+    },
+    "turn_v2": {
+      "question": "第二页改表格",
+      "answer": "第二页已改为表格",
+      "artifact": "weekly-report v2 (fixture v2, baseVersion=1)",
+      "transport_submit_calls": 2,
+      "receipts_total": 6,
+      "artifact_versions": {
+        "weekly-report": 2
+      },
+      "artifact_receipts": 2,
+      "artifact_versions_retained": [1, 2],
+      "delivered_attachment_ids": [
+        "att-weekly-report-v1",
+        "att-weekly-report-v2"
+      ],
+      "mapping_expected_boundary": 24,
+      "reprepare_resolve_target": {
+        "session_generation": 1,
+        "append_seeded_events": 0,
+        "new_sessions_created": 0,
+        "source_map_records": 8,
+        "source_map_digests_equal_host_selection": true
+      }
+    },
+    "replay_v1_and_v2_after_v2": {
+      "transport_submit_calls": 2,
+      "receipts_total": 6,
+      "artifact_versions": {
+        "weekly-report": 2
+      },
+      "source_map_records": 8,
+      "mapping_expected_boundary": 24,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "driver_acked_turns": [
+        "turn-1",
+        "turn-2"
+      ]
+    }
+  },
+  "client_fences": {
+    "standalone_or_unknown_session": {
+      "transport_calls": 0,
+      "driver_reads": 0,
+      "ledger_writes": 0
+    },
+    "revoked_or_account_swap_or_persona_change_or_old_generation_new_writeback": "rejected (revoked/stale_generation), zero transport submit",
+    "committed_receipts_replay_after_fence": "duplicate receipts returned, zero new writes",
+    "share_without_valid_owner_approval_or_deny_expired_changed_target_changed_content": {
+      "network_calls": 0,
+      "writes": 0
+    },
+    "group_or_external_without_executor": "unsupported_capability, zero writes"
+  },
+  "notes": [
+    "host 侧测试为真实 buildHost + SQLite + HTTP；client 侧为真实 ClientPersistence/mapping/preparer/G3b coordinator + 假 DSH 驱动与按 host 契约响应的传输，另含真实 loopback HTTP transport 测试。",
+    "模型/工具调用计数与用量账本：G4b 公开层写回路径不调用模型或工具（host 侧三侧消息 origin=agent、index-only；client 侧重放 assertions modelCalls=0/toolCalls=0），重放前后新增消息/版本/回执/调用均为零。真实供应商扣费以 G6/私有集成用量对账补验。"
+  ]
+}

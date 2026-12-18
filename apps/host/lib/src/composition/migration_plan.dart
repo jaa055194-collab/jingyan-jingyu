@@ -150,4 +150,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...durableTaskMigrations,
   ...referenceMigrations,
   ...messageSeqGapMigrations,
+  agentWritebackMigration,
 ];

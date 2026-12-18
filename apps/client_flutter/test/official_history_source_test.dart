@@ -458,4 +458,85 @@ void main() {
     expect(seed.boundary, 0);
     expect(validateOfficialHistorySeed(seed).ok, isTrue);
   });
+
+  test('G4b write-back artifacts (AI file message id + role assistant) attach to the assistant turn', () async {
+    Future<OfficialHistorySourceSnapshot?> loadWith(
+      List<Map<String, Object?>> artifacts,
+    ) => HostOfficialHistorySource(
+      aiProfileId: _aiProfile,
+      loader: (route, query) async => _page(
+        hasMore: false,
+        turns: [_turn(n: 1, artifacts: artifacts)],
+      ),
+    ).loadOfficialHistory(
+      ownerAccountId: _owner,
+      aiProfileId: _aiProfile,
+      aiAccountId: _aiAccount,
+    );
+    final snapshot = await loadWith(<Map<String, Object?>>[
+      <String, Object?>{
+        'messageId': 'ai-file-message-9',
+        'role': 'assistant',
+        'attachmentId': 'att-ai-copy',
+        'artifactId': 'weekly-report',
+        'refId': 'ref-file',
+        'version': 2,
+        'kind': 'file',
+        'mime': 'application/rtf',
+        'fileName': '项目周报.rtf',
+        'state': 'available',
+        'reason': 'visible',
+      },
+    ]);
+    expect(snapshot, isNotNull);
+    final turn = snapshot!.selection.turns.single;
+    expect(turn.userArtifacts, isEmpty);
+    expect(turn.assistantArtifacts, hasLength(1));
+    final artifact = turn.assistantArtifacts.single;
+    expect(artifact.attachmentId, 'att-ai-copy');
+    expect(artifact.artifactId, 'weekly-report');
+    expect(artifact.version, 2);
+    expect(artifact.name, '项目周报.rtf');
+    expect(artifact.accessible, isTrue);
+    expect(turn.artifacts, hasLength(1));
+
+    // A contradictory role or a foreign id without the assistant role is
+    // still rejected.
+    await expectLater(
+      loadWith(<Map<String, Object?>>[
+        <String, Object?>{
+          'messageId': 'u1',
+          'role': 'assistant',
+          'attachmentId': 'att-1',
+          'mime': 'text/plain',
+          'state': 'available',
+        },
+      ]),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      loadWith(<Map<String, Object?>>[
+        <String, Object?>{
+          'messageId': 'ai-file-message-9',
+          'role': 'user',
+          'attachmentId': 'att-1',
+          'mime': 'text/plain',
+          'state': 'available',
+        },
+      ]),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      loadWith(<Map<String, Object?>>[
+        <String, Object?>{
+          'messageId': 'ai-file-message-9',
+          'role': 'tool',
+          'attachmentId': 'att-1',
+          'mime': 'text/plain',
+          'state': 'available',
+        },
+      ]),
+      throwsA(isA<FormatException>()),
+    );
+  });
 }

@@ -12,6 +12,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_core/official_session.dart'
+    show officialWritebackMaxArtifactBytes;
 
 import '../lifecycle/quota.dart';
 import '../references/content_references.dart';
@@ -45,6 +47,89 @@ class AttachmentImageContent extends AttachmentContent {
     required super.sha256,
     required super.bytes,
   });
+}
+
+/// One delivered attachment whose bytes are staged on disk, not yet a row.
+///
+/// R3/G4b authorized delivery: an official-session artifact must be usable by
+/// the AI sender's message under the R3/A1 source-grant rule (attachment owner
+/// == message sender and attachment conversation == message conversation). The
+/// caller stages the bytes and then inserts the row and the message in the same
+/// transaction. [discard] removes the staged blob after any failure/rollback;
+/// it is idempotent and never throws.
+final class DeliveredAttachment {
+  DeliveredAttachment({
+    required this.attachmentId,
+    required this.ownerAccountId,
+    required this.conversationId,
+    required this.mime,
+    required this.size,
+    required this.sha256,
+    required this.relPath,
+    required this.extractionStatus,
+    required String? sealedText,
+    required this.createdAt,
+    required String absolutePath,
+  }) : _sealedText = sealedText,
+       _absolutePath = absolutePath;
+
+  final String attachmentId;
+  final String ownerAccountId;
+  final String conversationId;
+
+  /// Delivered artifacts are always canonical `file` attachments.
+  String get kind => 'file';
+  final String mime;
+  final int size;
+  final String sha256;
+  final String relPath;
+  final String extractionStatus;
+  final String createdAt;
+
+  /// Encrypted extracted text, created from the final staged bytes.
+  final String? _sealedText;
+  final String _absolutePath;
+  bool _inserted = false;
+
+  /// Inserts the metadata row inside the caller's transaction. The message
+  /// append in that same transaction registers the A1 reference; a rollback
+  /// leaves no row, so the caller must [discard] the staged blob.
+  Future<void> insertInTransaction(Tx tx) async {
+    if (_inserted) {
+      throw StateError('Delivered attachment row already inserted');
+    }
+    await tx.execute(
+      'INSERT INTO attachments('
+      'id, owner_account_id, conversation_id, kind, mime, size, sha256, '
+      'rel_path, width, height, duration_ms, extracted_text, extraction_status, '
+      'created_at'
+      ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)',
+      [
+        attachmentId,
+        ownerAccountId,
+        conversationId,
+        kind,
+        mime,
+        size,
+        sha256,
+        relPath,
+        _sealedText,
+        extractionStatus,
+        createdAt,
+      ],
+    );
+    _inserted = true;
+  }
+
+  /// Removes the staged blob without touching any committed metadata.
+  Future<void> discard() async {
+    try {
+      final file = File(_absolutePath);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // Best effort: an orphaned blob has no metadata and no reader path.
+    }
+  }
 }
 
 /// 附件服务。调用方负责 database/cipher 生命周期与 mediaDir 可写性。
@@ -511,6 +596,147 @@ class AttachmentService {
       }
       rethrow;
     }
+  }
+
+  /// Stages an independently owned `file` attachment for an authorized
+  /// delivery (R3/G4b official write-back artifacts).
+  ///
+  /// Bytes are bounded to [officialWritebackMaxArtifactBytes], written to the
+  /// target account's media directory and text-extracted before any metadata
+  /// exists. The caller inserts the row with [DeliveredAttachment.insertInTransaction]
+  /// inside its transaction; nothing here creates a content reference or
+  /// message. A failed stage deletes its own partial blob.
+  Future<Result<DeliveredAttachment>> stageDeliveredBytes({
+    required String ownerAccountId,
+    required String conversationId,
+    required String mime,
+    required List<int> bytes,
+  }) async {
+    final trimmedMime = mime.trim();
+    try {
+      validateId(ownerAccountId, kind: 'account');
+      validateId(conversationId, kind: 'conversation');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'invalid delivery identity');
+    }
+    if (trimmedMime.isEmpty || trimmedMime.length > 255) {
+      return err(FailureCode.invalidArgument, 'invalid delivery mime');
+    }
+    if (bytes.isEmpty || bytes.length > officialWritebackMaxArtifactBytes) {
+      return err(FailureCode.invalidArgument, 'invalid delivery size');
+    }
+    final String attachmentId;
+    try {
+      attachmentId = validateId(_newId(), kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.internal, 'invalid delivery attachment id');
+    }
+    final digest = sha256.convert(bytes).toString();
+    final relPath = '$ownerAccountId/$attachmentId';
+    final file = File('$_mediaDir/$relPath');
+    try {
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes, flush: true);
+      if (await file.length() != bytes.length) {
+        throw StateError('delivery size mismatch');
+      }
+      final extracted = AttachmentTextExtractor.extract(
+        mime: trimmedMime,
+        bytes: bytes,
+      );
+      String? sealedText;
+      if (extracted.status == ExtractStatus.extracted &&
+          extracted.text != null) {
+        sealedText = _cipher.encrypt(
+          extracted.text!,
+          aad: 'attachments:text:$attachmentId',
+        );
+      }
+      return Ok(
+        DeliveredAttachment(
+          attachmentId: attachmentId,
+          ownerAccountId: ownerAccountId,
+          conversationId: conversationId,
+          mime: trimmedMime,
+          size: bytes.length,
+          sha256: digest,
+          relPath: relPath,
+          extractionStatus: extracted.status.name,
+          sealedText: sealedText,
+          createdAt: clock.now().toUtc().toIso8601String(),
+          absolutePath: file.path,
+        ),
+      );
+    } catch (_) {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {
+        // The original failure remains authoritative; no metadata row exists.
+      }
+      return err(FailureCode.internal, 'delivery staging failed');
+    }
+  }
+
+  /// Copies one owner/source attachment into an independently owned delivery
+  /// copy for [targetOwnerAccountId] (normally the AI sender) in
+  /// [conversationId].
+  ///
+  /// The source must be a completed attachment belonging to
+  /// [sourceOwnerAccountId] and bound to [conversationId]; a missing or foreign
+  /// source is a uniform notFound, never a cross-account/cross-conversation
+  /// copy. The copy is re-verified against the source row's size and SHA-256
+  /// before it is staged. The returned copy always has kind `file`.
+  Future<Result<DeliveredAttachment>> stageDeliveredCopy({
+    required String sourceOwnerAccountId,
+    required String sourceAttachmentId,
+    required String targetOwnerAccountId,
+    required String conversationId,
+  }) async {
+    try {
+      validateId(sourceOwnerAccountId, kind: 'account');
+      validateId(sourceAttachmentId, kind: 'attachment');
+      validateId(targetOwnerAccountId, kind: 'account');
+      validateId(conversationId, kind: 'conversation');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id, conversation_id, mime, size, sha256, rel_path '
+      'FROM attachments WHERE id = ?',
+      [sourceAttachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['owner_account_id'] != sourceOwnerAccountId ||
+        row['conversation_id'] != conversationId ||
+        mime is! String ||
+        mime.trim().isEmpty ||
+        mime.length > 255 ||
+        digest is! String ||
+        relPath is! String ||
+        declared is! int) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (declared < 1 || declared > officialWritebackMaxArtifactBytes) {
+      return err(FailureCode.invalidArgument, 'invalid delivery size');
+    }
+    final bytes = await _readBoundedBlob(
+      File('$_mediaDir/$relPath'),
+      declared,
+    );
+    if (bytes == null || sha256.convert(bytes).toString() != digest) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    return stageDeliveredBytes(
+      ownerAccountId: targetOwnerAccountId,
+      conversationId: conversationId,
+      mime: mime,
+      bytes: bytes,
+    );
   }
 
   /// 中止一次尚未完成的 pending 上传（仅 owner）。

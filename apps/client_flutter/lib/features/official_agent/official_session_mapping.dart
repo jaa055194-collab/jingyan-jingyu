@@ -553,6 +553,24 @@ final class OfficialSessionMappingStore {
     return max;
   }
 
+  /// The logical key that owns a live mapping or a retired tombstone for
+  /// [sessionId], or null when this store has never seen that session (which a
+  /// G4b write-back treats as an unbound/standalone session). Old generations
+  /// are only reachable through their tombstone once a rebuild replaced the
+  /// mapping row, so both are searched.
+  String? ownerKeyForSession(String sessionId) {
+    if (sessionId.trim().isEmpty) return null;
+    for (final mapping in _mappings.values) {
+      if (mapping.sessionId == sessionId) return mapping.logicalKey;
+    }
+    for (final entry in _retired.entries) {
+      for (final record in entry.value) {
+        if (record.sessionId == sessionId) return entry.key;
+      }
+    }
+    return null;
+  }
+
   /// True when [sessionId] or [sessionGeneration] is tombstoned for the key.
   bool isFenced(
     String logicalKey, {

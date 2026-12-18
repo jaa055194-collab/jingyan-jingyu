@@ -172,3 +172,56 @@ ALTER TABLE agent_runs ADD COLUMN scheduled_delivery_error TEXT;
 ALTER TABLE agent_schedules ADD COLUMN consumed_occurrence_at TEXT;
 '''),
 ];
+
+/// R3/G4b: idempotent bound-private-chat write-back receipts and the versioned
+/// artifact delivery ledger. Kept outside [agentMigrations] so the shared
+/// migration plan can append it after the other 131x upgrades in version order.
+const Migration agentWritebackMigration = Migration(
+  1314,
+  'official writeback receipts and artifact versions',
+  '''
+CREATE TABLE agent_writeback_receipts (
+  operation_key TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  part TEXT NOT NULL CHECK(part IN ('question','answer','artifact')),
+  turn_key TEXT NOT NULL,
+  stable_source_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  session_generation INTEGER NOT NULL CHECK(session_generation >= 1),
+  auth_generation INTEGER NOT NULL CHECK(auth_generation >= 0),
+  digest TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  message_seq INTEGER NOT NULL CHECK(message_seq >= 1),
+  artifact_id TEXT,
+  artifact_version INTEGER,
+  attachment_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX agent_writeback_receipts_turn ON agent_writeback_receipts(owner_id, ai_id, conversation_id, turn_key);
+CREATE INDEX agent_writeback_receipts_owner ON agent_writeback_receipts(owner_id, ai_id, conversation_id);
+CREATE TABLE agent_artifact_versions (
+  owner_id TEXT NOT NULL,
+  ai_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK(version >= 1),
+  base_version INTEGER,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  attachment_id TEXT NOT NULL REFERENCES attachments(id),
+  sha256 TEXT,
+  size INTEGER,
+  message_id TEXT NOT NULL,
+  source_turn_id TEXT NOT NULL,
+  source_message_id TEXT NOT NULL,
+  operation_key TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(owner_id, ai_id, conversation_id, artifact_id, version),
+  UNIQUE(operation_key)
+);
+CREATE INDEX agent_artifact_versions_current ON agent_artifact_versions(owner_id, ai_id, conversation_id, artifact_id, version DESC);
+CREATE INDEX agent_artifact_versions_message ON agent_artifact_versions(source_message_id);
+''',
+);

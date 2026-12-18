@@ -32,6 +32,8 @@ import '../features/official_agent/official_local_provider.dart';
 import '../features/official_agent/official_session_mapping.dart';
 import '../features/official_agent/official_session_preparer.dart';
 import '../features/official_agent/official_session_sync.dart';
+import '../features/official_agent/official_turn_writeback_coordinator.dart';
+import '../features/official_agent/official_turn_writeback_store.dart';
 import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
@@ -305,6 +307,11 @@ class _ShellHomeState extends State<_ShellHome> {
   /// together with [_officialAgent] when the shell creates both.
   OfficialSessionCoordinator? _officialSessionCoordinator;
 
+  /// G4b write-back coordinator: durable outbox/receipts, host delivery,
+  /// reconciliation and the G3b mapping catch-up after a bound turn. Shares
+  /// the mapping store with [_officialSessionCoordinator]; disposed with it.
+  OfficialTurnWritebackCoordinator? _officialTurnWritebackCoordinator;
+
   /// Whether this state created (and therefore must dispose) [_officialAgent].
   /// An injected controller is owned by its caller.
   bool _ownsOfficialAgent = false;
@@ -321,6 +328,7 @@ class _ShellHomeState extends State<_ShellHome> {
     OfficialAgentController? agent = widget.officialAgent;
     OfficialLocalAgentService? localService;
     OfficialSessionCoordinator? sessionCoordinator;
+    OfficialTurnWritebackCoordinator? writebackCoordinator;
     if (agent == null &&
         model is ClientRuntime &&
         model.pluginControllerReady) {
@@ -342,6 +350,36 @@ class _ShellHomeState extends State<_ShellHome> {
         // an unreadable archive fails closed (no old session is resolved).
         final historySource = RuntimeOfficialHistorySource(model);
         final sessionDriver = model.officialRuntime.sessionDriver;
+        // G4b: durable write-back ledger + host transport + committed-turn
+        // driver. Both coordinators share ONE memoized mapping-store loader so
+        // a write-back checkpoint is immediately visible to the next
+        // prepare/reuse decision. Without a private driver the default
+        // UnavailableOfficialTurnDriver fails honestly; G2 page state is never
+        // treated as a committed turn.
+        Future<OfficialSessionMappingStore>? mappingStoreFuture;
+        Future<OfficialSessionMappingStore> loadMappingStore() =>
+            mappingStoreFuture ??= OfficialSessionMappingStore.load(
+              ClientPersistenceOfficialSessionMappingPersistence(
+                model.shell.persistence,
+              ),
+            );
+        Future<OfficialTurnWritebackStore>? writebackStoreFuture;
+        Future<OfficialTurnWritebackStore> loadWritebackStore() =>
+            writebackStoreFuture ??= OfficialTurnWritebackStore.load(
+              ClientPersistenceOfficialTurnWritebackPersistence(
+                model.shell.persistence,
+              ),
+            );
+        final turnWriteback = OfficialTurnWritebackCoordinator(
+          localAgent: localService,
+          turnDriver: model.officialRuntime.turnDriver,
+          transport: HostOfficialTurnTransport(
+            connectionProvider: () => model.connection,
+          ),
+          storeLoader: loadWritebackStore,
+          mappingStoreLoader: loadMappingStore,
+        );
+        writebackCoordinator = turnWriteback;
         late final OfficialSessionPreparer sessionPreparer;
         OfficialSessionCoordinator? coordinatorRef;
         sessionPreparer = OfficialSessionPreparer(
@@ -350,6 +388,7 @@ class _ShellHomeState extends State<_ShellHome> {
           journalStore: ClientPersistenceOfficialSessionJournalStore(
             model.shell.persistence,
           ),
+          turnWriteback: turnWriteback,
           onPublished: (receipt, seed, journal) async {
             final coordinator = coordinatorRef;
             if (coordinator != null) {
@@ -362,11 +401,7 @@ class _ShellHomeState extends State<_ShellHome> {
           historySource: historySource,
           preparer: sessionPreparer,
           driver: sessionDriver,
-          storeLoader: () => OfficialSessionMappingStore.load(
-            ClientPersistenceOfficialSessionMappingPersistence(
-              model.shell.persistence,
-            ),
-          ),
+          storeLoader: loadMappingStore,
           publishBinding: (expectation) async {
             final receipt = await bindingSync.publishForExpectation(
               expectation,
@@ -400,6 +435,7 @@ class _ShellHomeState extends State<_ShellHome> {
     if (agent != null) {
       _officialLocalAgentService = localService;
       _officialSessionCoordinator = sessionCoordinator;
+      _officialTurnWritebackCoordinator = writebackCoordinator;
       _officialAgent = agent;
       if (localService != null) unawaited(localService.initialize());
       agent.addListener(_onOfficialAgentChanged);
@@ -450,10 +486,14 @@ class _ShellHomeState extends State<_ShellHome> {
     final OfficialSessionCoordinator? sessionCoordinator =
         _officialSessionCoordinator;
     _officialSessionCoordinator = null;
+    final OfficialTurnWritebackCoordinator? writebackCoordinator =
+        _officialTurnWritebackCoordinator;
+    _officialTurnWritebackCoordinator = null;
     if (agent != null) {
       agent.removeListener(_onOfficialAgentChanged);
       if (_ownsOfficialAgent) agent.dispose();
     }
+    writebackCoordinator?.dispose();
     sessionCoordinator?.dispose();
     if (localService != null) localService.dispose();
     super.dispose();

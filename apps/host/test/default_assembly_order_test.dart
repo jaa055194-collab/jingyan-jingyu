@@ -71,6 +71,7 @@ void main() {
       'lifecycle',
       'app_update',
       'vrm',
+      'owner_direct_turns',
     ]);
     expect(
       modules
@@ -229,6 +230,7 @@ void main() {
         1311,
         1312,
         1313,
+        1314,
       ],
     );
   });

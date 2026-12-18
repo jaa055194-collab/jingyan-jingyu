@@ -12,6 +12,7 @@ import '../../message_event_publisher.dart';
 import '../messages/message_store.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../storage/cipher.dart';
+import '../storage/message_append_port.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'agent_approval_tier.dart';
@@ -1557,6 +1558,98 @@ INSERT INTO agent_runs(
       });
       return;
     }
+    // R3/G4b: when the injected store supports caller-owned transactions
+    // (production SqliteMessageStore), the final answer, the run's terminal
+    // state/final_message_id and the completion audit commit atomically.
+    final txAppender = _messages is MessageTxAppender
+        ? _messages as MessageTxAppender
+        : null;
+    if (txAppender != null) {
+      final ({StoredMessage message, String finalMessageId})? result =
+          await _database.transaction<
+            ({StoredMessage message, String finalMessageId})?
+          >((tx) async {
+            final appended = await txAppender.appendInTransaction(
+              tx,
+              conversationId: active.source.conversationId,
+              senderId: active.source.aiAccountId,
+              clientMsgId: 'agent_${active.id}',
+              kind: MessageKind.text,
+              body: {
+                'text': answer,
+                'source': 'agent',
+                'activityRefs': <String>[],
+              },
+              // R3 M1: the final answer registers only its index lane in the
+              // same transaction; the broker publishes the canonical event
+              // below and no accepted-message observer is re-entered.
+              origin: MessageOrigin.agent,
+            );
+            if (appended.isErr) return null;
+            final message = appended.value.message;
+            final rows = await tx.query(
+              'SELECT status, final_message_id FROM agent_runs WHERE id = ?',
+              [active.id],
+            );
+            final existingFinal = rows.isEmpty
+                ? null
+                : rows.single['final_message_id'] as String?;
+            final existingStatus = rows.isEmpty
+                ? null
+                : rows.single['status'] as String?;
+            final alreadyCompleted =
+                existingStatus == AgentRunStatus.completed.wire &&
+                existingFinal != null;
+            final effectiveFinalId = existingFinal ?? message.messageId;
+            if (!alreadyCompleted) {
+              final now = _clock.now().toUtc();
+              final iso = now.toIso8601String();
+              // COALESCE preserves an existing final_message_id: a repeated
+              // finalization can never rebind a completed run to a new row.
+              await tx.execute(
+                '''
+UPDATE agent_runs SET status = 'completed',
+  final_message_id = COALESCE(final_message_id, ?),
+  updated_at = ?, completed_at = COALESCE(completed_at, ?)
+WHERE id = ?
+''',
+                [message.messageId, iso, iso, active.id],
+              );
+              await SqliteAuditLog.recordInTransaction(
+                tx,
+                AuditEntry(
+                  at: now,
+                  actorId: active.source.ownerAccountId,
+                  action: 'agent.run.completed',
+                  targetKind: 'agent_run',
+                  targetId: active.id,
+                  // Body-free: ids and counts only, never the answer text.
+                  meta: {
+                    'messageId': effectiveFinalId,
+                    'toolsExecuted': active.toolsExecuted,
+                  },
+                ),
+              );
+            }
+            return (message: message, finalMessageId: effectiveFinalId);
+          });
+      if (result == null) {
+        await _fail(active, 'message_append_failed');
+        return;
+      }
+      active.messageAppended = true;
+      final message = result.message;
+      try {
+        publisher?.publishMessageEvent(message.toPayload());
+      } catch (_) {}
+      await _emit(active, 'run_completed', {
+        'finalMessageId': result.finalMessageId,
+        'toolsExecuted': active.toolsExecuted,
+      });
+      return;
+    }
+    // Legacy path for injected MessageStore doubles that are not
+    // MessageTxAppender (custom test fakes): keep the previous behavior.
     final appended = await _messages.append(
       conversationId: active.source.conversationId,
       senderId: active.source.aiAccountId,

@@ -27,6 +27,8 @@ import 'src/composition/models_modules.dart';
 import 'src/references/content_ref_backfill.dart';
 import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
+import 'src/composition/owner_direct_turns_module.dart';
+import 'src/composition/owner_direct_turns_service.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
@@ -293,6 +295,14 @@ List<HostModule> defaultModules(
           delivery: conversation.imageDeliveryService,
           approvals: companion.imageApprovals.create,
         );
+  // R3/G4b bound-private-chat write-back: canonical messages, reply pairing,
+  // versioned artifact delivery and idempotent receipts share one transaction.
+  final ownerDirectTurns = OwnerDirectTurnsService(
+    database: platform.storage.database,
+    messages: conversation.messages,
+    attachments: conversation.attachments,
+    references: conversation.references,
+  );
   final brain = composeBrain((
     storage: platform.storage,
     clock: clock,
@@ -424,6 +434,8 @@ List<HostModule> defaultModules(
     platform.appUpdateModule,
     // v2.1 E8：VRM 好友可见资产库（独立模块，追加在末尾，勿改 world_module/stream_hub）。
     conversation.vrmModule,
+    // R3/G4b：绑定私聊写回与交付幂等，追加在末尾，不改既有模块顺序。
+    OwnerDirectTurnsModule(ownerDirectTurns, publisher: eventPublisher),
   ];
 }
 

@@ -298,6 +298,7 @@ void main() {
         'lifecycle',
         'app_update',
         'vrm',
+        'owner_direct_turns',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

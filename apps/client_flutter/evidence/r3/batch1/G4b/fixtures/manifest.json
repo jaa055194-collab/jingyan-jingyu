@@ -1,0 +1,17 @@
+{
+  "description": "G4b 周报场景两页 RTF 夹具：v1 第二页为计划列表，v2 第二页改为表格；两份文件内容/摘要不同，可由 RTF 阅读器打开。",
+  "v1": {
+    "name": "weekly-report-v1.rtf",
+    "mime": "application/rtf",
+    "size": 721,
+    "sha256": "3c45bf3882adb1fa342e4aebdff574abd34c9d7597e6b4fb10c447f48eb7c987",
+    "pages": 2
+  },
+  "v2": {
+    "name": "weekly-report-v2.rtf",
+    "mime": "application/rtf",
+    "size": 1339,
+    "sha256": "70d66f31676ffadec7a1887bbdd94c40c5b0cdde1c988b0bc59a2a84d1b9bc67",
+    "pages": 2
+  }
+}

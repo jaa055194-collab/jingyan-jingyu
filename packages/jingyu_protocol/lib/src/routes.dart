@@ -89,6 +89,14 @@ abstract final class Routes {
   static const String ownerDirectHistory =
       '$prefix/ai-profiles/{aiId}/owner-direct-history';
 
+  /// G4b bound-private-chat write-back: submit one real official-session turn
+  /// (question, final answer, versioned artifacts) and query committed receipts.
+  /// Same-account owner-only; idempotent by stable operation key.
+  static const String ownerDirectTurns =
+      '$prefix/ai-profiles/{aiId}/owner-direct-turns';
+  static const String ownerDirectTurnReceipt =
+      '$prefix/ai-profiles/{aiId}/owner-direct-turns/{operationKey}';
+
   /// Owner-private Android transcript exchanges for the current human's own AI:
   /// GET a bounded cursor page, POST one already-produced exchange pair. This
   /// is not ordinary chat, consent, model dispatch or any other AI setting.
