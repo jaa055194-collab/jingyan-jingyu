@@ -1,0 +1,16 @@
+{
+  "model": "gpt-4o-mini",
+  "stream": false,
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言鲸语的官方助手小鲸，请用简洁中文回答。"
+    },
+    {
+      "role": "user",
+      "content": "帮我看一下 fixture-note-01 的摘要。"
+    }
+  ],
+  "max_tokens": 512,
+  "temperature": 0.0
+}

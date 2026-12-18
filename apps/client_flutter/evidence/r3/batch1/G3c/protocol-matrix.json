@@ -1,0 +1,670 @@
+{
+  "schemaVersion": 1,
+  "unit": "R3/G3c",
+  "kind": "protocol-matrix",
+  "generatedAt": "2026-12-18T10:41:59.028283Z",
+  "generatedBy": "apps/client_flutter/tool/g3c_evidence.dart",
+  "environment": {
+    "os": "windows",
+    "osVersion": "\"Windows 11 专业版\" 10.0 (Build 26200)",
+    "dart": "3.14.0",
+    "source": "deterministic protocol fixtures executed on this host",
+    "note": "Protocol codec/local-template harness results only; they are not ARM64 llama inference or real-device evidence (see README)."
+  },
+  "summary": {
+    "suites": 1,
+    "fixtures": 58,
+    "matched": 58,
+    "mismatched": 0
+  },
+  "suites": [
+    {
+      "name": "openai-compatible-protocol",
+      "status": "pass",
+      "manifest": "packages/jingyu_core/test/fixtures/agent_model/manifest.json",
+      "fixtures": 58,
+      "matched": 58,
+      "capabilities": [
+        "openai-chat-completions request/response/SSE semantics",
+        "tool schema validation, call IDs, truncation and termination",
+        "role=tool result back-fill paired by tool_call_id"
+      ],
+      "samples": [
+        {
+          "id": "request_plain_text",
+          "kind": "request",
+          "file": "requests/plain_text.request.json",
+          "scenario": "Plain text request with no tools: tools/tool_choice must be omitted, max_tokens/temperature carried.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "request_tools_tool_choice",
+          "kind": "request",
+          "file": "requests/tools_tool_choice.request.json",
+          "scenario": "Tools + JSON Schema + tool_choice=required, non-zero temperature and custom max_tokens.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "request_tool_result_backfill",
+          "kind": "request",
+          "file": "requests/tool_result_backfill.request.json",
+          "scenario": "Assistant tool_calls followed by a role=tool result paired by tool_call_id (next-round back-fill).",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "request_stream_tools",
+          "kind": "request",
+          "file": "requests/stream_tools.request.json",
+          "scenario": "Streaming request with tools: stream=true on the wire.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_text",
+          "kind": "response",
+          "file": "responses/text.response.json",
+          "scenario": "Plain text answer with finish_reason=stop and usage; extra provider fields are tolerated.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_single_tool",
+          "kind": "response",
+          "file": "responses/single_tool.response.json",
+          "scenario": "Single registered tool call with content=null; finish_reason=tool_calls.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_multiple_tools",
+          "kind": "response",
+          "file": "responses/multiple_tools.response.json",
+          "scenario": "Two registered tool calls in one response, including arrays and optional fields.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_text_and_tool",
+          "kind": "response",
+          "file": "responses/text_and_tool.response.json",
+          "scenario": "Text and a tool call coexist for finish_reason=tool_calls.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_nested_tool_arguments",
+          "kind": "response",
+          "file": "responses/nested_tool_arguments.response.json",
+          "scenario": "Nested object arguments accepted against a nested JSON Schema.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_length_with_tool_call",
+          "kind": "response",
+          "file": "responses/length_with_tool_call.response.json",
+          "scenario": "finish_reason=length with truncated tool arguments: text is kept, tool calls are dropped and never fail/execute.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_content_filter_with_tool_call",
+          "kind": "response",
+          "file": "responses/content_filter_with_tool_call.response.json",
+          "scenario": "finish_reason=content_filter drops tool calls regardless of their shape.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_refusal",
+          "kind": "response",
+          "file": "responses/refusal.response.json",
+          "scenario": "finish_reason=refusal maps to contentFilter; optional refusal text is preserved as text.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "response_empty_text",
+          "kind": "response",
+          "file": "responses/empty_text.response.json",
+          "scenario": "finish_reason=stop with content=null is not a valid final answer.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_whitespace_text_stop",
+          "kind": "response",
+          "file": "responses/whitespace_text_stop.response.json",
+          "scenario": "finish_reason=stop with whitespace-only content is not a valid final answer.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_tool_calls_without_calls",
+          "kind": "response",
+          "file": "responses/tool_calls_without_calls.response.json",
+          "scenario": "finish_reason=tool_calls without any tool call is invalid.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_unregistered_tool",
+          "kind": "response",
+          "file": "responses/unregistered_tool.response.json",
+          "scenario": "Call to a tool that is not registered for this turn.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolUnregistered",
+          "actualOutcome": "error",
+          "actualFailure": "toolUnregistered",
+          "match": true
+        },
+        {
+          "id": "response_malformed_arguments",
+          "kind": "response",
+          "file": "responses/malformed_arguments.response.json",
+          "scenario": "Truncated tool arguments JSON.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolArgumentsInvalid",
+          "actualOutcome": "error",
+          "actualFailure": "toolArgumentsInvalid",
+          "match": true
+        },
+        {
+          "id": "response_schema_mismatch",
+          "kind": "response",
+          "file": "responses/schema_mismatch.response.json",
+          "scenario": "Tool arguments have the wrong type for a schema property (integer where string is required).",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolArgumentsInvalid",
+          "actualOutcome": "error",
+          "actualFailure": "toolArgumentsInvalid",
+          "match": true
+        },
+        {
+          "id": "response_schema_extra_field",
+          "kind": "response",
+          "file": "responses/schema_extra_field.response.json",
+          "scenario": "Tool arguments contain an unknown field rejected by additionalProperties=false.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolArgumentsInvalid",
+          "actualOutcome": "error",
+          "actualFailure": "toolArgumentsInvalid",
+          "match": true
+        },
+        {
+          "id": "response_duplicate_tool_call_ids",
+          "kind": "response",
+          "file": "responses/duplicate_tool_call_ids.response.json",
+          "scenario": "Two tool calls share the same id.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_legacy_function_call",
+          "kind": "response",
+          "file": "responses/legacy_function_call.response.json",
+          "scenario": "Legacy message.function_call is rejected.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_unknown_finish_reason",
+          "kind": "response",
+          "file": "responses/unknown_finish_reason.response.json",
+          "scenario": "Unknown finish_reason value.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_missing_finish_reason",
+          "kind": "response",
+          "file": "responses/missing_finish_reason.response.json",
+          "scenario": "finish_reason=null on a non-stream response.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_stop_with_tool_calls",
+          "kind": "response",
+          "file": "responses/stop_with_tool_calls.response.json",
+          "scenario": "finish_reason=stop must not carry tool calls.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_secret_echo",
+          "kind": "response",
+          "file": "responses/secret_echo.response.json",
+          "scenario": "Response text echoes the protected API key.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_secret_in_tool_arguments",
+          "kind": "response",
+          "file": "responses/secret_in_tool_arguments.response.json",
+          "scenario": "Tool arguments echo the protected API key.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_empty_choices",
+          "kind": "response",
+          "file": "responses/empty_choices.response.json",
+          "scenario": "Non-stream response with an empty choices list.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_empty_tool_calls_list",
+          "kind": "response",
+          "file": "responses/empty_tool_calls_list.response.json",
+          "scenario": "tool_calls=[] is not a valid tool_calls value (null or 1..16 only).",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_bad_role",
+          "kind": "response",
+          "file": "responses/bad_role.response.json",
+          "scenario": "message.role is neither assistant nor absent.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_arguments_not_object",
+          "kind": "response",
+          "file": "responses/arguments_not_object.response.json",
+          "scenario": "Tool arguments decode to a JSON array instead of an object.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolArgumentsInvalid",
+          "actualOutcome": "error",
+          "actualFailure": "toolArgumentsInvalid",
+          "match": true
+        },
+        {
+          "id": "response_wrong_tool_type",
+          "kind": "response",
+          "file": "responses/wrong_tool_type.response.json",
+          "scenario": "Tool call type is not function.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_missing_tool_call_id",
+          "kind": "response",
+          "file": "responses/missing_tool_call_id.response.json",
+          "scenario": "Tool call without an id.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_invalid_usage",
+          "kind": "response",
+          "file": "responses/invalid_usage.response.json",
+          "scenario": "usage.prompt_tokens has the wrong type.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "response_malformed_body",
+          "kind": "response",
+          "file": "responses/malformed_body.response.txt",
+          "scenario": "Response body is not valid JSON (decodeAgentModelTurn on raw bytes).",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "match": true
+        },
+        {
+          "id": "stream_text",
+          "kind": "stream",
+          "file": "streaming/text.sse",
+          "scenario": "Plain text stream; empty content chunks emit no event; finish_reason=stop then [DONE].",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_text_with_usage",
+          "kind": "stream",
+          "file": "streaming/text_with_usage.sse",
+          "scenario": "Text stream followed by a choices=[] usage-only frame after finish_reason.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_empty_choices_without_usage",
+          "kind": "stream",
+          "file": "streaming/empty_choices_without_usage.sse",
+          "scenario": "A choices=[] frame without usage yields no events and does not end the turn.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_tool_calls_fragments",
+          "kind": "stream",
+          "file": "streaming/tool_calls_fragments.sse",
+          "scenario": "One tool call split across frames: id/name/arguments fragments and a repeated index.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_interleaved_tool_calls",
+          "kind": "stream",
+          "file": "streaming/interleaved_tool_calls.sse",
+          "scenario": "Two interleaved tool calls by index; ids arrive in a later fragment and calls are sorted by index on finish.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_text_and_tool_calls",
+          "kind": "stream",
+          "file": "streaming/text_and_tool_calls.sse",
+          "scenario": "Text deltas and tool call fragments coexist for finish_reason=tool_calls.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_utf8_multibyte",
+          "kind": "stream",
+          "file": "streaming/utf8_multibyte.sse",
+          "scenario": "Multi-byte UTF-8 content (CJK and emoji) split across frames is concatenated without corruption.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_length",
+          "kind": "stream",
+          "file": "streaming/length.sse",
+          "scenario": "finish_reason=length with a truncated tool call: calls are dropped, text and usage are returned.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_truncated_arguments",
+          "kind": "stream",
+          "file": "streaming/truncated_arguments.sse",
+          "scenario": "finish_reason=tool_calls but the accumulated arguments are incomplete JSON.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolArgumentsInvalid",
+          "expectedStage": "finish",
+          "actualOutcome": "error",
+          "actualFailure": "toolArgumentsInvalid",
+          "actualStage": "finish",
+          "match": true
+        },
+        {
+          "id": "stream_unregistered_tool",
+          "kind": "stream",
+          "file": "streaming/unregistered_tool.sse",
+          "scenario": "finish_reason=tool_calls naming a tool that is not registered.",
+          "expectedOutcome": "error",
+          "expectedFailure": "toolUnregistered",
+          "expectedStage": "finish",
+          "actualOutcome": "error",
+          "actualFailure": "toolUnregistered",
+          "actualStage": "finish",
+          "match": true
+        },
+        {
+          "id": "stream_duplicate_ids",
+          "kind": "stream",
+          "file": "streaming/duplicate_ids.sse",
+          "scenario": "Two tool call indexes reuse the same id: rejected as soon as the second id is seen.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_missing_finish_reason",
+          "kind": "stream",
+          "file": "streaming/missing_finish_reason.sse",
+          "scenario": "Stream ends with [DONE] but no finish_reason was observed: truncated, never a text success.",
+          "expectedOutcome": "error",
+          "expectedFailure": "truncated",
+          "expectedStage": "finish",
+          "actualOutcome": "error",
+          "actualFailure": "truncated",
+          "actualStage": "finish",
+          "match": true
+        },
+        {
+          "id": "stream_missing_done",
+          "kind": "stream",
+          "file": "streaming/missing_done.sse",
+          "scenario": "Transport closes after a finish_reason without [DONE]: still a complete turn because the finish reason is the semantic end.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_missing_both",
+          "kind": "stream",
+          "file": "streaming/missing_both.sse",
+          "scenario": "Connection ends without a finish_reason and without [DONE]: truncated.",
+          "expectedOutcome": "error",
+          "expectedFailure": "truncated",
+          "expectedStage": "finish",
+          "actualOutcome": "error",
+          "actualFailure": "truncated",
+          "actualStage": "finish",
+          "match": true
+        },
+        {
+          "id": "stream_malformed_json",
+          "kind": "stream",
+          "file": "streaming/malformed_json.sse",
+          "scenario": "A data payload is not valid JSON.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_content_after_finish",
+          "kind": "stream",
+          "file": "streaming/content_after_finish.sse",
+          "scenario": "A content delta arrives after a finish_reason was recorded.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_conflicting_finish",
+          "kind": "stream",
+          "file": "streaming/conflicting_finish.sse",
+          "scenario": "A second, different finish_reason arrives after the first.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_stop_with_tool_calls",
+          "kind": "stream",
+          "file": "streaming/stop_with_tool_calls.sse",
+          "scenario": "finish_reason=stop after tool call fragments were accumulated.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "finish",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "finish",
+          "match": true
+        },
+        {
+          "id": "stream_secret_echo",
+          "kind": "stream",
+          "file": "streaming/secret_echo.sse",
+          "scenario": "Streamed text echoes the protected API key across fragments.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_secret_in_arguments",
+          "kind": "stream",
+          "file": "streaming/secret_in_arguments.sse",
+          "scenario": "Streamed tool arguments echo the protected API key across fragments.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_refusal",
+          "kind": "stream",
+          "file": "streaming/refusal.sse",
+          "scenario": "finish_reason=refusal maps to contentFilter; partial refusal text is preserved.",
+          "expectedOutcome": "ok",
+          "actualOutcome": "ok",
+          "match": true
+        },
+        {
+          "id": "stream_legacy_function_call",
+          "kind": "stream",
+          "file": "streaming/legacy_function_call.sse",
+          "scenario": "Legacy delta.function_call is rejected.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_empty_tool_calls_delta",
+          "kind": "stream",
+          "file": "streaming/empty_tool_calls_delta.sse",
+          "scenario": "delta.tool_calls=[] is not a valid tool call list (1..16 only).",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        },
+        {
+          "id": "stream_tool_call_index_out_of_range",
+          "kind": "stream",
+          "file": "streaming/tool_call_index_out_of_range.sse",
+          "scenario": "Tool call index 16 is outside 0..15.",
+          "expectedOutcome": "error",
+          "expectedFailure": "invalidResponse",
+          "expectedStage": "accept",
+          "actualOutcome": "error",
+          "actualFailure": "invalidResponse",
+          "actualStage": "accept",
+          "match": true
+        }
+      ]
+    }
+  ],
+  "routerEvidence": {
+    "note": "Router/switch/auth/revocation/BYOK HTTP and local tool-loop results are produced by the Flutter tests referenced in acceptance-matrix.md; this file covers protocol samples.",
+    "tests": [
+      "apps/client_flutter/test/official_model_router_test.dart",
+      "apps/client_flutter/test/official_model_scope_test.dart",
+      "apps/client_flutter/test/official_model_byok_http_test.dart",
+      "apps/client_flutter/test/agent_model_online_test.dart",
+      "apps/client_flutter/test/android_private_model_agent_test.dart",
+      "apps/client_flutter/test/android_private_model_stream_test.dart",
+      "apps/client_flutter/test/android_private_model_local_test.dart"
+    ]
+  }
+}

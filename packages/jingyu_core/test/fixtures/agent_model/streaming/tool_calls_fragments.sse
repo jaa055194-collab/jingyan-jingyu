@@ -1,0 +1,9 @@
+data: {"id":"chatcmpl-stream-tool-fragments","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_fixture_read_101","type":"function","function":{"name":"read_","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-tool-fragments","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"{\"file"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-tool-fragments","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"Id\":\"fixture-note-01\"}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-tool-fragments","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: [DONE]

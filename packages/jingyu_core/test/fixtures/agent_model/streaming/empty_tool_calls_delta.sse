@@ -1,0 +1,1 @@
+data: {"id":"chatcmpl-stream-empty-tool-calls","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[]},"finish_reason":null}]}

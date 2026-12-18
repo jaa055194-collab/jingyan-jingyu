@@ -1,0 +1,7 @@
+data: {"id":"chatcmpl-stream-refusal","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"抱歉，"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-refusal","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"这个请求我不能协助。"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-refusal","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{},"finish_reason":"refusal"}]}
+
+data: [DONE]

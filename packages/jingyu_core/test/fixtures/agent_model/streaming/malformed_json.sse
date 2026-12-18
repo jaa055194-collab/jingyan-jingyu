@@ -1,0 +1,1 @@
+data: {"id":"chatcmpl-stream-malformed","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"半截"},"finish_reason":null}

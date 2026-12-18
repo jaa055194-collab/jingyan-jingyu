@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-fixture-unregistered-tool",
+  "object": "chat.completion",
+  "created": 1790000000,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_fixture_unregistered_001",
+            "type": "function",
+            "function": {
+              "name": "delete_everything",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

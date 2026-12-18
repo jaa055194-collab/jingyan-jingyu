@@ -1,0 +1,75 @@
+{
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Read a UTF-8 text file inside the allowed workspace.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "description": "Workspace file identifier."
+          },
+          "maxBytes": {
+            "type": "integer",
+            "description": "Maximum number of bytes to return."
+          }
+        },
+        "required": ["fileId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_files",
+      "description": "List files in one directory of the allowed workspace.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["directory"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_notes",
+      "description": "Search notes by keyword with optional structured filters.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "pinned": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

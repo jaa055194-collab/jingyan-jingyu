@@ -99,9 +99,11 @@ void main() {
       },
     ]);
     final messages = bodies.last['messages']! as List<Object?>;
+    // The core encoder serializes the assistant content as a string: a
+    // tool-call-only turn backfills `content: ''` (previously `null`).
     expect(messages[messages.length - 2], <String, Object?>{
       'role': 'assistant',
-      'content': null,
+      'content': '',
       'tool_calls': <Object?>[
         <String, Object?>{
           'id': 'call-weather',

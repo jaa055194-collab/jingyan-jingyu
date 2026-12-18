@@ -1,0 +1,7 @@
+data: {"id":"chatcmpl-stream-length","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"fixture-note-01 的完整内容需要更多 token，我先读取"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-length","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture_length_101","type":"function","function":{"name":"read_file","arguments":"{\"fileId\":\"fixture-note-01\""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-stream-length","object":"chat.completion.chunk","created":1790000000,"model":"gpt-4o-mini","choices":[{"index":0,"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":48,"completion_tokens":128,"total_tokens":176}}
+
+data: [DONE]

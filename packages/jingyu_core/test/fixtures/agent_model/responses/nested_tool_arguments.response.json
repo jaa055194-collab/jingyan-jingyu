@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-fixture-nested-args",
+  "object": "chat.completion",
+  "created": 1790000000,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_fixture_search_004",
+            "type": "function",
+            "function": {
+              "name": "search_notes",
+              "arguments": "{\"query\":\"鲸言\",\"limit\":5,\"filters\":{\"kind\":\"note\",\"pinned\":true}}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ]
+}

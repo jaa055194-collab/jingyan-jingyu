@@ -1,0 +1,67 @@
+{
+  "model": "gpt-4o-mini",
+  "stream": false,
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言鲸语的官方助手小鲸，只能调用已声明的工具。"
+    },
+    {
+      "role": "user",
+      "content": "读取 fixture-note-01，并列出 notes 目录。"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "read_file",
+        "description": "Read a UTF-8 text file inside the allowed workspace.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "fileId": {
+              "type": "string",
+              "description": "Workspace file identifier."
+            },
+            "maxBytes": {
+              "type": "integer",
+              "description": "Maximum number of bytes to return."
+            }
+          },
+          "required": ["fileId"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "list_files",
+        "description": "List files in one directory of the allowed workspace.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "recursive": {
+              "type": "boolean"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["directory"],
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "tool_choice": "required",
+  "max_tokens": 256,
+  "temperature": 0.2
+}
