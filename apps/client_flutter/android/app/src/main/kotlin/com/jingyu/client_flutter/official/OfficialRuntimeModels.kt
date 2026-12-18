@@ -289,6 +289,40 @@ interface OfficialRuntimeDriver {
      * engine. Returns whether the task was found and stopped.
      */
     fun stopPhoneTask(taskId: Long): Boolean = false
+
+    /**
+     * R3/G3a: delivers [material] (the `jingyu-persona` binding, persona prompt,
+     * T1 time snapshot and memory-source annotation) to the running instance.
+     * The coordinator has already checked engine state, account, preset and
+     * generation freshness; a driver may still refuse with a reason from
+     * [OfficialAgentBindingReason] (for example `stale_generation`).
+     *
+     * The default is an honest failure: until the private DSH driver overrides
+     * this, nothing is installed and the call settles as `runtime_unavailable`
+     * (`accepted=false`). Invoke [onDone] exactly once, from any thread. The
+     * material contains persona text: never log it or copy it into errors.
+     */
+    fun bindAgentMaterial(
+        material: OfficialAgentMaterial,
+        onDone: (OfficialAgentBindingOutcome) -> Unit,
+    ) {
+        onDone(
+            OfficialAgentBindingOutcome(
+                accepted = false,
+                reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+            ),
+        )
+    }
+
+    /**
+     * R3/G3a: withdraws agent bindings for [account] (only [aiId]'s when not
+     * null; `aiId` may match `aiProfileId` or `aiAccountId`) and clears any
+     * credentials/material derived from them. Called for explicit revocations,
+     * `revokeAccount` cascade and account switches; never for plain stops.
+     * Default: no bindings exist, so no-op. A throwing driver is tolerated by
+     * the coordinator: the visible settlement stays idempotent and accepted.
+     */
+    fun revokeAgentBinding(account: String, aiId: String?) {}
 }
 
 /** Durable store for the switch record. Writes must be durable before side effects. */

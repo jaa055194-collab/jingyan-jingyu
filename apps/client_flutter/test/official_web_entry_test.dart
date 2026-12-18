@@ -3,15 +3,25 @@
 // Fake runtime + fake page surface + manual scheduler only: no platform
 // channel or network. The overlay host rendered here mirrors the shell's root
 // Stack (the real WhaleChatApp wiring is covered by the shell test at the end).
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/app/shell_app.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/official_agent/official_agent_binding_channel.dart';
+import 'package:client_flutter/features/official_agent/official_agent_material_sync.dart';
+import 'package:client_flutter/features/official_agent/official_local_material.dart';
+import 'package:client_flutter/features/official_agent/official_local_provider.dart';
+import 'package:client_flutter/features/official_agent/official_runtime_client.dart';
 import 'package:client_flutter/features/official_agent/official_runtime_models.dart';
 import 'package:client_flutter/features/official_agent/official_web_controller.dart';
 import 'package:client_flutter/features/official_agent/official_web_entry.dart';
 import 'package:client_flutter/features/official_agent/official_web_screen.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/agent_preset.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,6 +75,11 @@ class EntryModel extends TestShellModel {
     connectedAccountId = account;
     notifyListeners();
   }
+
+  void setDirectState(String aiAccount, ShellOwnAiDirectState state) {
+    directStates[aiAccount] = state;
+    notifyListeners();
+  }
 }
 
 const ShellOwnedAi _aiA = ShellOwnedAi(
@@ -111,6 +126,8 @@ class EntryRig {
     String account = 'owner-1',
     this.sessionId,
     this.bindingProvider,
+    this.bindingPublisher,
+    this.bindingRevoker,
     bool seedInitialStatus = true,
   }) : model = model ?? _modelWithAis(),
        runtime = runtime ?? FakeOfficialRuntime() {
@@ -126,6 +143,8 @@ class EntryRig {
       scheduler: scheduler,
       sessionId: sessionId,
       bindingProvider: bindingProvider,
+      bindingPublisher: bindingPublisher,
+      bindingRevoker: bindingRevoker,
       surfaceBuilder: (BuildContext context, ValueChanged<OfficialWebSurface> onCreated) =>
           FakeSurfaceHost(onSurfaceCreated: onCreated, onCreated: surfaces.add),
     );
@@ -136,6 +155,8 @@ class EntryRig {
   late final ManualScheduler scheduler;
   final String? sessionId;
   final OfficialAgentBindingProvider? bindingProvider;
+  final OfficialAgentBindingPublisher? bindingPublisher;
+  final OfficialAgentBindingRevoker? bindingRevoker;
   late final OfficialAgentController entry;
   final List<FakeOfficialWebSurface> surfaces = <FakeOfficialWebSurface>[];
 
@@ -148,35 +169,42 @@ class EntryRig {
 }
 
 /// Settings page with the overlay layer stacked exactly like the shell does.
-Widget entrySettingsApp(EntryRig rig) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: buildAppTheme(Brightness.light),
-  darkTheme: buildAppTheme(Brightness.dark),
-  home: Builder(
-    builder: (BuildContext context) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(disableAnimations: true),
-      child: Scaffold(
-        body: ListenableBuilder(
-          listenable: rig.entry,
-          builder: (BuildContext context, Widget? _) {
-            final Widget? overlay = rig.entry.buildOverlay(context);
-            return Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                SettingsScreen(
-                  model: rig.model,
-                  onBack: () {},
-                  officialAgent: rig.entry,
-                ),
-                if (overlay != null) Positioned.fill(child: overlay),
-              ],
-            );
-          },
+Widget entrySettingsApp(EntryRig rig) => entrySettingsAppFor(
+  rig.model,
+  rig.entry,
+);
+
+/// Same stack for a controller assembled outside [EntryRig] (G3a integration).
+Widget entrySettingsAppFor(EntryModel model, OfficialAgentController entry) =>
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
+      home: Builder(
+        builder: (BuildContext context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: Scaffold(
+            body: ListenableBuilder(
+              listenable: entry,
+              builder: (BuildContext context, Widget? _) {
+                final Widget? overlay = entry.buildOverlay(context);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    SettingsScreen(
+                      model: model,
+                      onBack: () {},
+                      officialAgent: entry,
+                    ),
+                    if (overlay != null) Positioned.fill(child: overlay),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
 
 Future<void> waitOverlayReady(WidgetTester tester, EntryRig rig) async {
   await pumpUntilPhase(tester, rig.entry.controller, OfficialWebPhase.ready);
@@ -1381,6 +1409,522 @@ void main() {
         expect(injected.authGeneration, 7);
         expect(injected.runtimeGeneration, 9);
         expect(injected.expectedBoundary, 3);
+    });
+  });
+
+  group('G3a runtime material publish/revoke wiring', () {
+    testWidgets('a rejected publish keeps the page closed with a readable error; an accepted publish opens', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      var accept = false;
+      final published = <(OfficialUiExpectation, String?)>[];
+      final rig = EntryRig(
+        sessionId: 'session-X',
+        bindingPublisher: (expectation, sessionId) async {
+          published.add((expectation, sessionId));
+          return accept;
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      // Enable → auto-open: the publisher is awaited before any page opens.
+      await toggleOn(tester, rig);
+      await pumpFrames(tester, count: 10);
+      expect(rig.entry.running, isTrue);
+      expect(published, hasLength(1));
+      expect(published.single.$1.aiId, 'profile-a');
+      expect(published.single.$1.runtimeGeneration, 4);
+      expect(published.single.$1.sessionId, 'session-X');
+      expect(published.single.$2, 'session-X');
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, '本机资料暂不可用，请稍后重试。');
+      expect(find.byKey(OfficialAgentKeys.error), findsOneWidget);
+
+      // Manual open publishes too and fails the same honest way.
+      await tapSetting(tester, OfficialAgentKeys.open);
+      await pumpFrames(tester, count: 6);
+      expect(published, hasLength(2));
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, '本机资料暂不可用，请稍后重试。');
+
+      // Accepted publish → normal open, error cleared.
+      accept = true;
+      await tapSetting(tester, OfficialAgentKeys.open);
+      await pumpFrames(tester, count: 6);
+      await waitOverlayReady(tester, rig);
+      expect(published, hasLength(3));
+      expect(rig.entry.overlayVisible, isTrue);
+      expect(rig.runtime.openTargets, hasLength(1));
+      expect(rig.entry.pageExpectation!.aiId, 'profile-a');
+      expect(rig.entry.pageExpectation!.sessionId, 'session-X');
+      expect(rig.entry.errorMessage, isNull);
+      expect(find.byKey(OfficialAgentKeys.error), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a throwing publisher is an honest, redacted failure', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final rig = EntryRig(
+        bindingPublisher: (expectation, sessionId) async {
+          throw StateError('PERSONA_SECRET token=abc /data/user/0/x');
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      await toggleOn(tester, rig);
+      await pumpFrames(tester, count: 10);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, '本机资料暂不可用，请稍后重试。');
+      expect(rig.entry.errorMessage, isNot(contains('PERSONA_SECRET')));
+      expect(rig.entry.errorMessage, isNot(contains('token=')));
+      expect(find.textContaining('PERSONA_SECRET'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // Manual open reports the same redacted failure.
+      await tapSetting(tester, OfficialAgentKeys.open);
+      await pumpFrames(tester, count: 6);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.errorMessage, '本机资料暂不可用，请稍后重试。');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a late publish result never opens a page after the Agent is closed', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final completers = <Completer<bool>>[];
+      final rig = EntryRig(
+        bindingPublisher: (expectation, sessionId) {
+          final completer = Completer<bool>();
+          completers.add(completer);
+          return completer.future;
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      await toggleOn(tester, rig);
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.running, isTrue);
+      expect(completers, hasLength(1));
+      expect(rig.entry.overlayPresent, isFalse);
+
+      // The user closes the Agent while the publish is still in flight.
+      await rig.entry.setEnabled(false);
+      await pumpFrames(tester, count: 4);
+      expect(rig.entry.running, isFalse);
+      expect(rig.entry.overlayPresent, isFalse);
+
+      // The late acceptance must not open a page for the stopped run.
+      completers.single.complete(true);
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a late publish result never opens a page after the account changes', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final completers = <Completer<bool>>[];
+      final rig = EntryRig(
+        bindingPublisher: (expectation, sessionId) {
+          final completer = Completer<bool>();
+          completers.add(completer);
+          return completer.future;
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      await toggleOn(tester, rig);
+      await pumpFrames(tester, count: 8);
+      expect(completers, hasLength(1));
+
+      rig.model.switchAccount('owner-2');
+      await pumpFrames(tester, count: 6);
+      completers.single.complete(true);
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a selected-AI change during publish does not open the old AI page', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final completers = <Completer<bool>>[];
+      final rig = EntryRig(
+        bindingPublisher: (expectation, sessionId) {
+          if (completers.isEmpty) {
+            final completer = Completer<bool>();
+            completers.add(completer);
+            return completer.future;
+          }
+          return Future<bool>.value(true);
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      await toggleOn(tester, rig);
+      await pumpFrames(tester, count: 8);
+      expect(completers, hasLength(1));
+      expect(rig.entry.overlayPresent, isFalse);
+
+      // The selected AI switches while the delivery for the old AI is pending.
+      rig.model.selectConversationForTest('conv-b');
+      await pumpFrames(tester, count: 4);
+      completers.single.complete(true);
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(rig.entry.pageExpectation, isNull);
+      expect(rig.entry.errorMessage, '本机资料已变化，请重试。');
+
+      // Retrying opens the current (new) AI, never the old one.
+      await tapSetting(tester, OfficialAgentKeys.open);
+      await pumpFrames(tester, count: 4);
+      await waitOverlayReady(tester, rig);
+      expect(rig.entry.pageExpectation!.aiId, 'profile-b');
+      expect(rig.entry.errorMessage, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('identity changes and binding invalidation revoke runtime material; unchanged notifications do not', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      var generation = 1;
+      var provide = true;
+      final revoked = <OfficialUiExpectation?>[];
+      final rig = EntryRig(
+        bindingProvider: (input) {
+          if (!provide) return null;
+          return OfficialUiExpectation(
+            accountId: input.accountId,
+            aiId: 'profile-a',
+            aiName: '小鲸',
+            authGeneration: generation,
+            personaVersion: 1,
+            bindingDigest: List<String>.filled(64, 'a').join(),
+            runtimeGeneration: input.runtimeStatus?.activeGeneration,
+            sessionId: input.sessionId,
+          );
+        },
+        bindingRevoker: (current) async {
+          revoked.add(current);
+        },
+      );
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+      await toggleOn(tester, rig);
+      await waitOverlayReady(tester, rig);
+      expect(rig.entry.overlayVisible, isTrue);
+      expect(rig.entry.pageExpectation!.authGeneration, 1);
+      expect(revoked, isEmpty);
+
+      // Unchanged identity: a model notification neither clears the page nor revokes.
+      rig.model.selectConversationForTest('conv-other');
+      await pumpFrames(tester, count: 6);
+      expect(revoked, isEmpty);
+      expect(rig.entry.overlayPresent, isTrue);
+
+      // Same AI, new authorization/persona generation: old page cleared, revoker
+      // receives the new expectation (not the stale one).
+      generation = 2;
+      rig.model.selectConversationForTest('conv-other-2');
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(revoked, hasLength(1));
+      expect(revoked.single!.authGeneration, 2);
+      expect(revoked.single!.aiId, 'profile-a');
+
+      // Re-open binds the new generation.
+      await tester.tap(find.byKey(OfficialAgentKeys.open));
+      await pumpFrames(tester, count: 4);
+      await waitOverlayReady(tester, rig);
+      expect(rig.entry.overlayVisible, isTrue);
+      expect(rig.entry.pageExpectation!.authGeneration, 2);
+
+      // The binding becomes invalid (e.g. revoked): page cleared, revoker gets null.
+      provide = false;
+      rig.model.selectConversationForTest('conv-other-3');
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(revoked, hasLength(2));
+      expect(revoked.last, isNull);
+
+      // Re-provide and open; switching account withdraws via revoker(null).
+      provide = true;
+      generation = 3;
+      await tester.tap(find.byKey(OfficialAgentKeys.open));
+      await pumpFrames(tester, count: 4);
+      await waitOverlayReady(tester, rig);
+      expect(rig.entry.overlayVisible, isTrue);
+      expect(revoked, hasLength(2));
+      rig.model.switchAccount('owner-2');
+      await pumpFrames(tester, count: 8);
+      expect(rig.entry.overlayPresent, isFalse);
+      expect(revoked, hasLength(3));
+      expect(revoked.last, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('real local material + binding sync: auto-open publishes, persona change and revocation withdraw through the runtime channel', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      const String marker = 'ENTRY_SYNC_PERSONA_SENTINEL_{{name}}';
+      const MethodChannel channel = MethodChannel(
+        OfficialRuntimeClient.channelName,
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      final materials = <OfficialAgentMaterial>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'bindAgentMaterial') {
+          final args = (call.arguments as Map).cast<String, Object?>();
+          final material = OfficialAgentMaterial.decode(
+            args['material']! as String,
+          );
+          materials.add(material);
+          return <String, Object?>{
+            'accepted': true,
+            'account': material.account,
+            'generation': 4,
+            'bindingDigest': material.binding.bindingDigest,
+          };
+        }
+        if (call.method == 'revokeAgentBinding') {
+          final args = (call.arguments as Map).cast<String, Object?>();
+          return <String, Object?>{
+            'accepted': true,
+            'account': args['account'],
+            'generation': 4,
+          };
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(channel, null),
+      );
+
+      final EntryModel model = EntryModel()
+        ..aiAccounts = const <ShellOwnedAi>[_aiA]
+        ..directStates.addAll(_directStates());
+      final service = OfficialLocalAgentService(
+        model: model,
+        persistence: InMemoryLocalAgentMaterialPersistence(),
+        clock: FakeClock(DateTime.utc(2026, 12, 18, 0, 30)),
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+      await service.settle();
+      await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        aiDisplayName: '小鲸',
+        persona: LocalPersonaSnapshot.fromText(
+          version: 1,
+          text: 'P0 核心：$marker 原样',
+        ),
+      );
+      final client = OfficialRuntimeClient();
+      addTearDown(client.dispose);
+      final sync = OfficialAgentBindingSync(service: service, runtime: client);
+      final FakeOfficialRuntime runtime = FakeOfficialRuntime()
+        ..emit(
+          fakeRuntimeStatus(phase: 'off', account: 'owner-1', generation: 3),
+        );
+      final scheduler = ManualScheduler();
+      final surfaces = <FakeOfficialWebSurface>[];
+      final entry = OfficialAgentController(
+        model: model,
+        runtime: runtime,
+        scheduler: scheduler,
+        bindingProvider: service.resolve,
+        bindingListenable: service,
+        bindingPublisher: (expectation, sessionId) async {
+          final receipt = await sync.publishForExpectation(expectation);
+          return receipt?.accepted ?? false;
+        },
+        bindingRevoker: (next) => sync.revokeIfChanged(next),
+        surfaceBuilder:
+            (BuildContext context, ValueChanged<OfficialWebSurface> onCreated) =>
+                FakeSurfaceHost(
+                  onSurfaceCreated: onCreated,
+                  onCreated: surfaces.add,
+                ),
+      );
+      addTearDown(() async {
+        scheduler.cancelAll();
+        entry.dispose();
+        await runtime.close();
+      });
+      await entry.initialize();
+      await tester.pumpWidget(entrySettingsAppFor(model, entry));
+      await pumpFrames(tester, count: 3);
+
+      // Enable → auto-open publishes canonical local material over the private
+      // channel before the page mounts.
+      await tester.tap(find.byKey(OfficialAgentKeys.sectionSwitch));
+      await pumpFrames(tester, count: 8);
+      await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+      await pumpFrames(tester, count: 8);
+      expect(entry.overlayVisible, isTrue);
+      expect(materials, hasLength(1));
+      final first = materials.single;
+      expect(first.binding.aiProfileId, 'profile-a');
+      expect(first.binding.aiAccountId, 'ai-account-a');
+      expect(first.binding.authGeneration, 1);
+      expect(first.binding.runtimeGeneration, 4);
+      expect(first.binding.conversationId, 'conv-a');
+      expect(first.persona.prompt, 'P0 核心：$marker 原样');
+      expect(first.persona.prompt, contains('{{name}}'));
+      expect(entry.pageExpectation!.authGeneration, 1);
+      expect(entry.pageExpectation!.aiId, 'profile-a');
+      final bindCall = calls.singleWhere(
+        (call) => call.method == 'bindAgentMaterial',
+      );
+      final wire =
+          (jsonDecode((bindCall.arguments as Map)['material']! as String)
+                  as Map)
+              .cast<String, Object?>();
+      expect(
+        AgentPresetBinding.fromJson(
+          (wire['binding'] as Map).cast<String, Object?>(),
+        ).bindingDigest,
+        first.binding.bindingDigest,
+      );
+      expect(
+        OfficialAgentMaterial.decode(
+          (bindCall.arguments as Map)['material']! as String,
+        ).toJson(),
+        first.toJson(),
+      );
+
+      // Persona change: identity changes, old page cleared and the previously
+      // published runtime material is withdrawn for that AI.
+      final updated = await service.upsertLocalProfile(
+        ownerAccountId: 'owner-1',
+        aiAccountId: 'ai-account-a',
+        aiDisplayName: '小鲸',
+        persona: LocalPersonaSnapshot.fromText(
+          version: 2,
+          text: 'P0 v2：$marker 原样',
+        ),
+      );
+      expect(updated, isNotNull);
+      await pumpFrames(tester, count: 10);
+      expect(entry.overlayPresent, isFalse);
+      final revokes = calls
+          .where((call) => call.method == 'revokeAgentBinding')
+          .toList();
+      expect(revokes, hasLength(1));
+      final revokeArgs = (revokes.single.arguments as Map)
+          .cast<String, Object?>();
+      expect(revokeArgs, <String, Object?>{
+        'account': 'owner-1',
+        'aiId': 'profile-a',
+      });
+      expect(
+        revokeArgs.values.any((value) => value.toString().contains('ENTRY_SYNC')),
+        isFalse,
+      );
+
+      // Re-open publishes the new generation (new persona/authGeneration/digest).
+      await tester.tap(find.byKey(OfficialAgentKeys.open));
+      await pumpFrames(tester, count: 4);
+      await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+      await pumpFrames(tester, count: 8);
+      expect(entry.overlayVisible, isTrue);
+      expect(materials, hasLength(2));
+      final second = materials.last;
+      expect(
+        second.binding.authGeneration,
+        greaterThan(first.binding.authGeneration),
+      );
+      expect(second.binding.personaVersion, 2);
+      expect(second.persona.prompt, 'P0 v2：$marker 原样');
+      expect(second.binding.bindingDigest, isNot(first.binding.bindingDigest));
+      expect(entry.pageExpectation!.authGeneration, 2);
+
+      // Live consent revoked (撤权): PR1 retires the binding; the page clears and
+      // the runtime material is withdrawn account-wide (revoker(null)).
+      model.setDirectState(
+        'ai-account-a',
+        const ShellOwnAiDirectState(
+          phase: ShellOwnAiDirectPhase.ready,
+          profileId: 'profile-a',
+          revision: 2,
+          enabled: false,
+          conversationId: 'conv-a',
+        ),
+      );
+      await pumpFrames(tester, count: 10);
+      expect(entry.overlayPresent, isFalse);
+      expect(entry.pageExpectation, isNull);
+      expect(entry.currentExpectation, isNull);
+      final revokesAfter = calls
+          .where((call) => call.method == 'revokeAgentBinding')
+          .toList();
+      expect(revokesAfter, hasLength(2));
+      expect(
+        (revokesAfter.last.arguments as Map).cast<String, Object?>(),
+        <String, Object?>{'account': 'owner-1'},
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 

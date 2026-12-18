@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'official_agent_binding_channel.dart';
 import 'official_runtime_models.dart';
 
 /// Flutter client for the single native official-runtime coordinator.
@@ -26,6 +27,8 @@ class OfficialRuntimeClient implements OfficialService {
   static const String channelName = 'jingyu/official_runtime';
 
   final MethodChannel _channel;
+  late final OfficialAgentBindingChannel _agentBindings =
+      OfficialAgentBindingChannel(invoke: _invoke);
   final StreamController<OfficialRuntimeStatus> _statuses =
       StreamController<OfficialRuntimeStatus>.broadcast();
   final StreamController<ServiceReceipt> _states =
@@ -102,6 +105,35 @@ class OfficialRuntimeClient implements OfficialService {
     });
     return _readReceipt(raw);
   }
+
+  /// R3/G3a: delivers validated agent material (the `jingyu-persona` binding,
+  /// whitelist-projected persona prompt, T1 time snapshot and memory-source
+  /// annotation) to the running runtime instance and returns the strict
+  /// receipt.
+  ///
+  /// The material is encoded to the wire JSON string and travels only through
+  /// this private `MethodChannel`; it is never logged or emitted on [statuses]
+  /// / [states]. A malformed or invalid material throws [FormatException]
+  /// before any native call. A missing channel surfaces as
+  /// [OfficialRuntimeException] with code `runtime_unavailable`; a malformed
+  /// native payload (`bad_args`) surfaces as [OfficialRuntimeException] with
+  /// code `bad_args`. Engine-state, account, preset, generation and driver
+  /// rejections are returned as a receipt with `accepted == false` and a stable
+  /// reason code (see [OfficialAgentBindingReason]) — never as a fake success.
+  Future<OfficialAgentBindingReceipt> bindAgentMaterial(
+    OfficialAgentMaterial material,
+  ) => _agentBindings.bindAgentMaterial(material);
+
+  /// R3/G3a: withdraws agent bindings for [account]; when [aiId] is given only
+  /// that AI's bindings are revoked (the native side matches `aiProfileId` or
+  /// `aiAccountId`). Revocation is idempotent, safe while the engine is not
+  /// running, and clears derived credentials even when no private driver is
+  /// injected. Returns the strict receipt (echoing [account] and the current
+  /// run generation).
+  Future<OfficialAgentBindingReceipt> revokeAgentBinding({
+    required String account,
+    String? aiId,
+  }) => _agentBindings.revokeAgentBinding(account: account, aiId: aiId);
 
   /// DshService "停止操作": stops exactly this phone task; the engine and the
   /// desired switch are untouched.

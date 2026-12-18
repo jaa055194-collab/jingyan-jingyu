@@ -58,6 +58,45 @@ class OfficialAgentBindingInput {
 typedef OfficialAgentBindingProvider =
     OfficialUiExpectation? Function(OfficialAgentBindingInput input);
 
+/// G3a runtime material publisher: delivers the agent binding material for
+/// [expectation] to the private runtime before the page is mounted.
+///
+/// Must resolve `true` only when the runtime accepted the material
+/// (`accepted == true`). `false`, or a thrown error, keeps the page unopened
+/// and shows a readable, redacted error; persona/transport text never reaches
+/// the UI. Implementations should be idempotent for retries of the same
+/// expectation (see `OfficialAgentBindingSync.publishForExpectation`).
+typedef OfficialAgentBindingPublisher =
+    Future<bool> Function(OfficialUiExpectation expectation, String? sessionId);
+
+/// G3a runtime material revoker: withdraws runtime material when the current
+/// expectation no longer matches the published binding (bound identity /
+/// persona / authorization generation changed, binding became invalid, logout,
+/// account switch). [current] is null when no expectation is resolvable.
+///
+/// Best effort: called unawaited on model changes; failures are swallowed and
+/// never surface in the UI. The local ledger still fences old generations.
+typedef OfficialAgentBindingRevoker =
+    Future<void> Function(OfficialUiExpectation? current);
+
+/// Outcome of the pre-open publish step (with a publisher configured only).
+enum _BindingPublishOutcome {
+  /// Published and the same account/run/identity is still current: open.
+  accepted,
+
+  /// The runtime rejected the material (or the publisher failed): show the
+  /// readable "material unavailable" error and do not open.
+  rejected,
+
+  /// The page/runtime changed while publishing (close, account switch, logout,
+  /// stop, runtime generation change): never open a stale page.
+  stale,
+
+  /// The bound identity or session target changed while publishing: do not
+  /// open the old page; the user can retry with the new expectation.
+  changed,
+}
+
 /// Host controller for the 「本机 Agent」 entry, the official web overlay and
 /// the G1 official runtime (R3/G2).
 ///
@@ -80,6 +119,8 @@ class OfficialAgentController extends ChangeNotifier {
     this.surfaceBuilder,
     this.bindingProvider,
     this.bindingListenable,
+    this.bindingPublisher,
+    this.bindingRevoker,
     this.sessionId,
     OfficialWebController Function(
       OfficialWebRuntime runtime,
@@ -119,6 +160,19 @@ class OfficialAgentController extends ChangeNotifier {
   /// identity clears the old page before the next entry. Null keeps the G2
   /// placeholder behaviour untouched.
   final Listenable? bindingListenable;
+
+  /// Optional G3a runtime material publisher. When set, a page open (manual
+  /// entry or auto-open after enable) first awaits it for the resolved
+  /// expectation; only an accepted delivery mounts the page. A rejection or
+  /// failure shows a readable, redacted error and never opens the page. Null
+  /// keeps the G2 behaviour untouched.
+  final OfficialAgentBindingPublisher? bindingPublisher;
+
+  /// Optional G3a runtime material revoker. Called (unawaited, failures
+  /// swallowed) when the bound identity changes or becomes invalid while a
+  /// page is bound, and when the signed-in owner changes (account switch /
+  /// logout). Null keeps the G2 behaviour untouched.
+  final OfficialAgentBindingRevoker? bindingRevoker;
 
   /// Session target for the next open; null = official home/independent view.
   /// "在 Agent 中继续此对话" (G3a/G3b) passes a session id here.
@@ -499,6 +553,19 @@ class OfficialAgentController extends ChangeNotifier {
         // Re-enter the kept page: no reload, draft and scroll position stay.
         await _controller.reenter();
       } else {
+        if (bindingPublisher != null) {
+          // Publish the runtime material before mounting the page; a rejected,
+          // failed or stale delivery must never open the page.
+          final _BindingPublishOutcome published = await _publishBinding(
+            account,
+            expectation,
+          );
+          if (published != _BindingPublishOutcome.accepted) {
+            _applyPublishFailure(published);
+            return;
+          }
+          if (_disposed) return;
+        }
         _pageExpectation = expectation;
         await _controller.open(expectation);
       }
@@ -658,6 +725,10 @@ class OfficialAgentController extends ChangeNotifier {
         _pageExpectation = null;
         _controller.clearSurfaceForIdentityChange();
       }
+      // The owner changed (account switch / logout): withdraw any runtime
+      // material this controller published for the previous owner. Best
+      // effort, unawaited; transport text never surfaces.
+      unawaited(_revokeBinding(null));
       unawaited(_refreshQuietly());
       _notify();
       return;
@@ -685,6 +756,9 @@ class OfficialAgentController extends ChangeNotifier {
       // opens the current binding, with no stale page.
       _pageExpectation = null;
       _controller.clearSurfaceForIdentityChange();
+      // The bound identity/persona/generation changed or became invalid:
+      // withdraw the runtime material of the old binding (best effort).
+      unawaited(_revokeBinding(nextExpectation));
     }
     _notify();
   }
@@ -757,15 +831,103 @@ class OfficialAgentController extends ChangeNotifier {
     }
     _entering = true;
     _actionError = null;
-    _pageExpectation = expectation;
+    if (bindingPublisher == null) _pageExpectation = expectation;
     _notify();
     try {
+      if (bindingPublisher != null) {
+        // Publish the runtime material before mounting the auto-opened page.
+        final _BindingPublishOutcome published = await _publishBinding(
+          account,
+          expectation,
+          runtimeGeneration: generation,
+        );
+        if (published != _BindingPublishOutcome.accepted) {
+          _applyPublishFailure(published);
+          return;
+        }
+        if (_disposed) return;
+        _pageExpectation = expectation;
+      }
       await _controller.open(expectation);
     } catch (error) {
       _actionError = _readable(error, '打开官方界面失败');
     } finally {
       _entering = false;
       _notify();
+    }
+  }
+
+  static const String _bindingUnavailableError = '本机资料暂不可用，请稍后重试。';
+  static const String _bindingChangedError = '本机资料已变化，请重试。';
+
+  /// Runs [bindingPublisher] for [expectation] and re-validates that the same
+  /// account, run generation, bound identity and session target are still
+  /// current after the await. Never throws; a rejected/errored publish or a
+  /// stale result must never open a page (late results are dropped).
+  Future<_BindingPublishOutcome> _publishBinding(
+    String account,
+    OfficialUiExpectation expectation, {
+    int? runtimeGeneration,
+  }) async {
+    final OfficialAgentBindingPublisher? publisher = bindingPublisher;
+    if (publisher == null) return _BindingPublishOutcome.accepted;
+    bool accepted;
+    try {
+      accepted = await publisher(expectation, sessionId);
+    } catch (_) {
+      // Persona/transport text never reaches the UI.
+      accepted = false;
+    }
+    if (_disposed) return _BindingPublishOutcome.stale;
+    if (!accepted) return _BindingPublishOutcome.rejected;
+    // The user may have closed/stopped the Agent, switched accounts/logged out
+    // or changed the selected AI/session while the delivery was in flight:
+    // never open a page for that stale expectation.
+    if (_account != account) return _BindingPublishOutcome.stale;
+    if (_closeInFlight || !running) return _BindingPublishOutcome.stale;
+    if (runtimeGeneration != null &&
+        _status?.activeGeneration != runtimeGeneration) {
+      return _BindingPublishOutcome.stale;
+    }
+    bool currentMatches;
+    try {
+      final OfficialUiExpectation? current = _resolveExpectation(
+        account,
+        runtimeGeneration: runtimeGeneration,
+      );
+      currentMatches =
+          current != null &&
+          current.runtimeGeneration == expectation.runtimeGeneration &&
+          current.sameIdentity(expectation) &&
+          current.sameTarget(expectation);
+    } catch (_) {
+      currentMatches = false;
+    }
+    return currentMatches
+        ? _BindingPublishOutcome.accepted
+        : _BindingPublishOutcome.changed;
+  }
+
+  void _applyPublishFailure(_BindingPublishOutcome outcome) {
+    if (outcome == _BindingPublishOutcome.rejected) {
+      _actionError = _bindingUnavailableError;
+    } else if (outcome == _BindingPublishOutcome.changed) {
+      _actionError = _bindingChangedError;
+    }
+    // stale/accepted: a close, account switch or stop already owns the UI
+    // state; never overwrite it and never open a late page.
+  }
+
+  /// Best-effort runtime material withdrawal; exceptions and transport text
+  /// are swallowed and never surface in the UI.
+  Future<void> _revokeBinding(OfficialUiExpectation? nextExpectation) async {
+    final OfficialAgentBindingRevoker? revoker = bindingRevoker;
+    if (revoker == null) return;
+    try {
+      await revoker(nextExpectation);
+    } catch (_) {
+      // Revocation is idempotent and retried on the next change; the local
+      // ledger still fences the old generation.
     }
   }
 

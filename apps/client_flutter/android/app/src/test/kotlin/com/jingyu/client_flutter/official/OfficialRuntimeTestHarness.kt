@@ -122,6 +122,20 @@ class FakeOfficialRuntimeDriver(
     val phoneTasks = mutableSetOf<Long>()
     var childSubtasks = 0
 
+    // R3/G3a agent binding hooks (additive; G1 tests never call these).
+    /** Explicit verdict; `null` mirrors the interface default (`runtime_unavailable`). */
+    var agentBindingHandler: ((OfficialAgentMaterial) -> OfficialAgentBindingOutcome)? = null
+
+    /** When true, bind callbacks wait for [completeAgentBinding] instead of running inline. */
+    var deferAgentBinding = false
+    val agentBindingCalls = mutableListOf<OfficialAgentMaterial>()
+    val agentRevokeCalls = mutableListOf<Pair<String, String?>>()
+
+    /** When set, [revokeAgentBinding] throws it after recording the call. */
+    var revokeAgentBindingError: Throwable? = null
+    private val pendingAgentBindingCallbacks =
+        mutableListOf<Pair<OfficialAgentMaterial, (OfficialAgentBindingOutcome) -> Unit>>()
+
     /** `null` means the engine never releases resources until [forceExit]; `0` exits inside requestStop. */
     var stopExitDelayMs: Long? = 0L
 
@@ -247,7 +261,40 @@ class FakeOfficialRuntimeDriver(
         return phoneTasks.remove(taskId)
     }
 
+    override fun bindAgentMaterial(
+        material: OfficialAgentMaterial,
+        onDone: (OfficialAgentBindingOutcome) -> Unit,
+    ) {
+        log.add("bindAgentMaterial:${material.binding.authGeneration}:${material.binding.aiProfileId}")
+        agentBindingCalls.add(material)
+        if (deferAgentBinding) {
+            pendingAgentBindingCallbacks.add(material to onDone)
+            return
+        }
+        onDone(
+            agentBindingHandler?.invoke(material)
+                ?: OfficialAgentBindingOutcome(
+                    accepted = false,
+                    reason = OfficialAgentBindingReason.RUNTIME_UNAVAILABLE,
+                ),
+        )
+    }
+
+    override fun revokeAgentBinding(account: String, aiId: String?) {
+        log.add("revokeAgentBinding:$account:${aiId ?: "*"}")
+        agentRevokeCalls.add(account to aiId)
+        revokeAgentBindingError?.let { throw it }
+    }
+
     // ---------------------------------------------------------------- test controls
+
+    /** Completes the oldest deferred bind callback (FIFO) with [outcome]. */
+    fun completeAgentBinding(outcome: OfficialAgentBindingOutcome = OfficialAgentBindingOutcome(accepted = true)) {
+        val (_, callback) = pendingAgentBindingCallbacks.removeAt(0)
+        callback(outcome)
+    }
+
+    fun pendingAgentBindingCount(): Int = pendingAgentBindingCallbacks.size
 
     fun completeInstall(
         generation: Int,

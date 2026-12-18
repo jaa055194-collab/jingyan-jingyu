@@ -24,6 +24,7 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
+import '../features/official_agent/official_agent_material_sync.dart';
 import '../features/official_agent/official_local_material.dart'
     show InMemoryLocalAgentMaterialPersistence, LocalAgentMaterialPersistence;
 import '../features/official_agent/official_local_provider.dart';
@@ -285,11 +286,25 @@ class _ShellHomeState extends State<_ShellHome> {
           model: model,
           persistence: _localAgentPersistenceFor(model),
         );
+        // Runtime binding delivery shares the G1 client: material goes only
+        // over `jingyu/official_runtime` (bindAgentMaterial/revokeAgentBinding)
+        // and never through logs, settings or the status stream.
+        final bindingSync = OfficialAgentBindingSync(
+          service: localService,
+          runtime: model.officialRuntime,
+        );
         agent = OfficialAgentController(
           model: model,
           runtime: runtime,
           bindingProvider: localService.resolve,
           bindingListenable: localService,
+          bindingPublisher: (expectation, sessionId) async {
+            final receipt = await bindingSync.publishForExpectation(
+              expectation,
+            );
+            return receipt?.accepted ?? false;
+          },
+          bindingRevoker: (next) => bindingSync.revokeIfChanged(next),
         );
         _ownsOfficialAgent = true;
       }
