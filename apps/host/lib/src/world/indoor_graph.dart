@@ -71,10 +71,20 @@ final class IndoorGraph {
 ///
 /// 布局必须携带 manifest 格式与同一摘要；房间集合必须恰好覆盖清单 12 区（顺序不敏感，
 /// 名称与 bounds 不参与几何）。不满足返回 `invalidArgument` / `conflict`，不猜测旧布局。
+///
+/// R3/W3 门状态感知（[doorOpen]）：
+/// * 仅有 `arch`（常开洞）与「开启的铰链门」允许跨越门洞——`door:<id>:A` ↔
+///   `door:<id>:B` 对侧边只在门可通行时加入；
+/// * `doorOpen == null` 表示门状态未知（独立单测/未接线）：所有铰链门按可通行
+///   处理，保持 W1 行为；传入 `doorOpen` 后，返回 false 的铰链门只保留
+///   「房间锚点 ↔ 本房间门侧锚点」的到达边，门洞两侧不再连通，A* 只能绕行其它
+///   开启门/拱洞；若被关闭门切断则房间间无路径（`notFound`）。
+/// * 关闭门的门侧锚点仍可作为本房间内的可达终点（房间内走到门口），但不穿越。
 Result<IndoorGraph> buildIndoorGraph({
   required String spaceId,
   required SpaceLayout layout,
   InteriorManifest? manifest,
+  bool Function(String doorId)? doorOpen,
 }) {
   if (spaceId.isEmpty || spaceId.length > 64) {
     return err(FailureCode.invalidArgument, 'bad space id');
@@ -121,7 +131,9 @@ Result<IndoorGraph> buildIndoorGraph({
     for (final roomId in sides) {
       edges.add(WaypointEdge('room:$roomId', 'door:${door.id}:$roomId', bidirectional: true));
     }
-    if (sides.length == 2) {
+    // R3/W3：铰链门可通行性由权威门状态决定；arch 常开；doorOpen 缺省=未知→放行。
+    final passable = door.isArch || doorOpen == null || doorOpen(door.id);
+    if (sides.length == 2 && passable) {
       edges.add(WaypointEdge(
         'door:${door.id}:${sides[0]}',
         'door:${door.id}:${sides[1]}',

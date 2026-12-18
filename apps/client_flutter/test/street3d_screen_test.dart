@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:client_flutter/features/world/home_sync.dart';
 import 'package:client_flutter/features/world/offline_home.dart';
 import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
@@ -232,6 +233,15 @@ class _DoorSource extends _WalkSource implements Street3DDoorSource {
   final doors = <(String, String, bool?)>[];
   final rooms = <(String, String, int)>[];
 
+  /// Optional canned door reply (used to simulate stale host echoes).
+  WorldDoorState? doorReply;
+
+  /// Optional room-change failure (403 door_closed / 400 room_not_adjacent…).
+  Object? roomChangeError;
+
+  /// Number of upcoming roomChange calls the host rate-limits with 429.
+  int roomChangeRateLimits = 0;
+
   @override
   bool get doorAvailable => true;
 
@@ -255,11 +265,12 @@ class _DoorSource extends _WalkSource implements Street3DDoorSource {
     bool? open,
   }) async {
     doors.add((spaceId, doorId, open));
-    return WorldDoorState(
-      doorId: doorId,
-      state: open ?? true ? 'open' : 'closed',
-      revision: 1,
-    );
+    return doorReply ??
+        WorldDoorState(
+          doorId: doorId,
+          state: open ?? true ? 'open' : 'closed',
+          revision: 1,
+        );
   }
 
   @override
@@ -269,6 +280,14 @@ class _DoorSource extends _WalkSource implements Street3DDoorSource {
     required int seq,
   }) async {
     rooms.add((spaceId, roomId, seq));
+    if (roomChangeRateLimits > 0) {
+      roomChangeRateLimits -= 1;
+      throw const HostRequestException(
+        Failure(FailureCode.rateLimited, 'walk intent too soon'),
+      );
+    }
+    final error = roomChangeError;
+    if (error != null) throw error;
     return WorldWalkSnapshot(
       seq: seq,
       record: WorldPresenceRecord(
@@ -285,6 +304,161 @@ class _DoorSource extends _WalkSource implements Street3DDoorSource {
     );
   }
 }
+
+/// W3 online home source: runtime home sync + host-authoritative indoor walk.
+class _HomeSyncSource extends _DoorSource
+    implements Street3DIndoorWalkSource, Street3DHomeSyncSource {
+  _HomeSyncSource(super.street);
+
+  @override
+  final HomeSyncController homeSync = HomeSyncController();
+
+  final indoorIntents = <(String, String?, double, double, int)>[];
+  Completer<void>? indoorGate;
+  Object? indoorError;
+  List<WorldDoorState> entryDoors = const [];
+  List<WorldPresenceRecord> entryPositions = const [];
+  String? entryEpoch;
+  int? entrySeq;
+
+  /// Host-side seq watermark bump: response seq = intent seq + this value.
+  int indoorSeqBump = 0;
+
+  @override
+  bool get indoorWalkAvailable => true;
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async {
+    enters.add((spaceId, doorId ?? 'front'));
+    return WorldHomeEntry(
+      layout: homeLayout,
+      positions: entryPositions,
+      doors: entryDoors,
+      epoch: entryEpoch,
+      seq: entrySeq,
+    );
+  }
+
+  @override
+  Future<WorldWalkSnapshot> indoorWalk({
+    required String spaceId,
+    required String? cellId,
+    required double dx,
+    required double dz,
+    required int seq,
+  }) async {
+    indoorIntents.add((spaceId, cellId, dx, dz, seq));
+    final gate = indoorGate;
+    if (gate != null) await gate.future;
+    final error = indoorError;
+    if (error != null) throw error;
+    return WorldWalkSnapshot(
+      seq: seq + indoorSeqBump,
+      record: WorldPresenceRecord(
+        residentId: 'alice',
+        spaceId: spaceId,
+        x: 1.25,
+        y: 0,
+        z: -0.75,
+        motion: 'walk',
+        updatedAt: _now,
+        location: 'indoor',
+        cellId: cellId ?? 'living',
+        yaw: 0.5,
+      ),
+    );
+  }
+}
+
+/// W3 reconnect recovery: re-subscribes the current home with afterSeq/epoch.
+class _ResubscribeSource extends _HomeSyncSource
+    implements Street3DHomeResubscribeSource {
+  _ResubscribeSource(super.street);
+
+  final resubscribeCalls = <(String, int?, String?)>[];
+  int resubscribeFailures = 0;
+  bool resubscribePushesSnapshot = true;
+
+  @override
+  bool get homeResubscribeAvailable => true;
+
+  @override
+  Future<WorldSubscriptionReceipt> resubscribeHome({
+    required String spaceId,
+    int? afterSeq,
+    String? epoch,
+  }) async {
+    resubscribeCalls.add((spaceId, afterSeq, epoch));
+    if (resubscribeCalls.length <= resubscribeFailures) {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, 'down'),
+      );
+    }
+    final prev = homeSync.stateFor(spaceId);
+    final nextEpoch = epoch ?? prev?.epoch ?? 'ep1';
+    final nextSeq = (prev?.seq ?? afterSeq ?? 0) + 1;
+    if (resubscribePushesSnapshot) {
+      // Like the host: push the initial snapshot, then return the receipt.
+      homeSync.acceptSnapshot(
+        _homeSnapshot(spaceId: spaceId, epoch: nextEpoch, seq: nextSeq),
+      );
+    }
+    return WorldSubscriptionReceipt.fromJson({
+      'spaceId': spaceId,
+      'epoch': nextEpoch,
+      'seq': nextSeq,
+      'tServer': 1000 + nextSeq,
+      'full': true,
+      'reset': false,
+      'replayed': 0,
+      'gap': false,
+      'frozen': false,
+    });
+  }
+}
+
+Map<String, Object?> _homeResident(
+  String id, {
+  double x = 1,
+  double z = -1,
+  String? cellId,
+}) => {
+  'residentId': id,
+  'spaceId': 'alice',
+  'position': {'x': x, 'y': 0.0, 'z': z},
+  'motion': 'idle',
+  'updatedAt': _now.toIso8601String(),
+  'location': 'indoor',
+  'cellId': ?cellId,
+};
+
+Map<String, Object?> _homeSnapshot({
+  int seq = 1,
+  String epoch = 'ep1',
+  String spaceId = 'alice',
+  List<Map<String, Object?>> residents = const [],
+  List<Map<String, Object?>> doors = const [],
+  bool revoked = false,
+  bool frozen = false,
+  int? frozenSince,
+  String? reason,
+}) => {
+  'spaceId': spaceId,
+  'epoch': epoch,
+  'seq': seq,
+  'tServer': 1000 + seq,
+  'full': true,
+  'home': true,
+  'residents': residents,
+  'doors': doors,
+  if (frozen) 'frozen': true,
+  'frozenSince': ?frozenSince,
+  if (revoked) 'revoked': true,
+  'reason': ?reason,
+};
 
 /// Stands in for the WebView: records what the screen sends and lets a test
 /// speak for the page.
@@ -901,12 +1075,7 @@ void main() {
       expect(source.intents, [(1.0, 0.0, 3)]);
       final players = page.payloads('player');
       expect(players, hasLength(1));
-      expect(players.single, {
-        'seq': 3,
-        'x': 0.5,
-        'z': -1.0,
-        'yaw': 1.57,
-      });
+      expect(players.single, {'seq': 3, 'x': 0.5, 'z': -1.0, 'yaw': 1.57});
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -970,26 +1139,28 @@ void main() {
       }
     }
 
-    testWidgets('enter-home applies host layout; door-interact sends door-state', (
-      tester,
-    ) async {
-      final source = _DoorSource(_street(furnished: true));
-      final page = await _Harness(source).connect(tester);
-      page.say('enter-home', {'spaceId': 'alice', 'doorId': 'front'});
-      await settle(tester);
-      expect(source.enters, [('alice', 'front')]);
-      expect(page.types, contains('home'));
-      expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+    testWidgets(
+      'enter-home applies host layout; door-interact sends door-state',
+      (tester) async {
+        final source = _DoorSource(_street(furnished: true));
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice', 'doorId': 'front'});
+        await settle(tester);
+        expect(source.enters, [('alice', 'front')]);
+        expect(page.types, contains('home'));
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
 
-      page.say('door-interact', {'doorId': 'front', 'open': true});
-      await settle(tester);
-      expect(source.doors, [('alice', 'front', true)]);
-      expect(page.payloads('door-state').single, {
-        'doorId': 'front',
-        'state': 'open',
-      });
-      await tester.pumpWidget(const SizedBox());
-    });
+        page.say('door-interact', {'doorId': 'front', 'open': true});
+        await settle(tester);
+        expect(source.doors, [('alice', 'front', true)]);
+        expect(page.payloads('door-state').single, {
+          'doorId': 'front',
+          'state': 'open',
+          'revision': 1,
+        });
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets('room-change is forwarded to the host before switching room', (
       tester,
@@ -1005,5 +1176,862 @@ void main() {
       expect(page.payloads('home-room').single['roomId'], 'bedroom');
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  group('R3/W3 home sync and indoor authority', () {
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+    }
+
+    _HomeSyncSource sourceWithEntry({
+      List<WorldDoorState> doors = const [],
+      String epoch = 'ep1',
+      int seq = 4,
+    }) => _HomeSyncSource(_street(furnished: true))
+      ..entryEpoch = epoch
+      ..entrySeq = seq
+      ..entryDoors = doors;
+
+    testWidgets(
+      'enter-home restores persisted doors with revision; re-entry restores them again',
+      (tester) async {
+        final source = sourceWithEntry(
+          doors: const [
+            WorldDoorState(
+              doorId: 'front',
+              state: 'open',
+              revision: 3,
+              pendingClose: true,
+            ),
+            WorldDoorState(doorId: 'back', state: 'closed'),
+          ],
+        );
+        final page = await _Harness(source).connect(tester);
+
+        // A prior revoked subscription exists before the fresh enter receipt.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(seq: 3, revoked: true, reason: 'visit_ended'),
+        );
+        await settle(tester);
+        expect(source.homeSync.stateFor('alice')?.revoked, isTrue);
+
+        page.say('enter-home', {'spaceId': 'alice', 'doorId': 'front'});
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        // The enter receipt (epoch/seq) unlocked/cleared the old subscription.
+        expect(source.homeSync.stateFor('alice'), isNull);
+        expect(page.payloads('door-state'), [
+          {
+            'doorId': 'front',
+            'state': 'open',
+            'revision': 3,
+            'pendingClose': true,
+          },
+          {'doorId': 'back', 'state': 'closed', 'revision': 0},
+        ]);
+
+        // Leave and re-enter: persisted doors come back from the new response.
+        await tester.tap(find.byKey(const Key('street3d-exit-home')));
+        await tester.pump();
+        expect(page.types, contains('home-exit'));
+        expect(find.text('3D 街区'), findsOneWidget);
+
+        source.entryDoors = const [
+          WorldDoorState(doorId: 'front', state: 'closed', revision: 4),
+          WorldDoorState(
+            doorId: 'back',
+            state: 'locked',
+            revision: 1,
+            reason: 'locked_by_owner',
+          ),
+        ];
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        expect(page.payloads('door-state').skip(2).toList(), [
+          {'doorId': 'front', 'state': 'closed', 'revision': 4},
+          {
+            'doorId': 'back',
+            'state': 'locked',
+            'revision': 1,
+            'reason': 'locked_by_owner',
+          },
+        ]);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'home snapshots forward changed doors/residents and stale revisions never regress',
+      (tester) async {
+        final source = sourceWithEntry(
+          doors: const [
+            WorldDoorState(doorId: 'front', state: 'open', revision: 3),
+          ],
+        );
+        // Own AI known to the street: the page only renders self/own_ai.
+        source.street.people['ai-1'] = const Street3DPerson(
+          '小鲸',
+          Street3DRole.ownAi,
+        );
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(page.payloads('door-state'), [
+          {'doorId': 'front', 'state': 'open', 'revision': 3},
+        ]);
+
+        // Newer snapshot: door closes with revision 4 and an AI enters the home.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 5,
+            doors: const [
+              {'doorId': 'front', 'state': 'closed', 'revision': 4},
+            ],
+            residents: [_homeResident('ai-1', cellId: 'living')],
+          ),
+        );
+        await settle(tester);
+        expect(page.payloads('door-state').last, {
+          'doorId': 'front',
+          'state': 'closed',
+          'revision': 4,
+        });
+        final presence = page.payloads('home-presence');
+        expect(presence, hasLength(1));
+        final residents = presence.single['residents'] as List;
+        expect((residents.single as Map)['residentId'], 'ai-1');
+        expect((residents.single as Map)['x'], 1.0);
+        expect((residents.single as Map)['z'], -1.0);
+        expect((residents.single as Map)['role'], 'own_ai');
+
+        // Next snapshot: same front door (rev 4) and unchanged resident, plus
+        // a newly opened back door (rev 1): only the changed door goes out.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 6,
+            doors: const [
+              {'doorId': 'front', 'state': 'closed', 'revision': 4},
+              {'doorId': 'back', 'state': 'open', 'revision': 1},
+            ],
+            residents: [_homeResident('ai-1', cellId: 'living')],
+          ),
+        );
+        await settle(tester);
+        expect(page.payloads('door-state'), [
+          {'doorId': 'front', 'state': 'open', 'revision': 3},
+          {'doorId': 'front', 'state': 'closed', 'revision': 4},
+          {'doorId': 'back', 'state': 'open', 'revision': 1},
+        ]);
+        expect(page.payloads('home-presence'), hasLength(1));
+
+        // A later snapshot carrying an older front revision is ignored.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 7,
+            doors: const [
+              {'doorId': 'front', 'state': 'open', 'revision': 2},
+              {'doorId': 'back', 'state': 'open', 'revision': 1},
+            ],
+            residents: [_homeResident('ai-1', cellId: 'living')],
+          ),
+        );
+        await settle(tester);
+        expect(page.payloads('door-state'), hasLength(3));
+
+        // A slow door-interact response older than the snapshot is ignored too.
+        source.doorReply = const WorldDoorState(
+          doorId: 'front',
+          state: 'open',
+          revision: 3,
+        );
+        page.say('door-interact', {'doorId': 'front', 'open': true});
+        await settle(tester);
+        expect(page.payloads('door-state'), hasLength(3));
+
+        // A newer authoritative door reply is forwarded.
+        source.doorReply = const WorldDoorState(
+          doorId: 'front',
+          state: 'open',
+          revision: 5,
+        );
+        page.say('door-interact', {'doorId': 'front', 'open': true});
+        await settle(tester);
+        expect(page.payloads('door-state').last, {
+          'doorId': 'front',
+          'state': 'open',
+          'revision': 5,
+        });
+
+        // A 403 denial arrives as locked without a revision (the door object
+        // did not change). It is an authoritative refusal, not a stale echo:
+        // it is forwarded at the door's known revision instead of dropped.
+        source.doorReply = const WorldDoorState(
+          doorId: 'front',
+          state: 'locked',
+          reason: 'door_locked',
+        );
+        page.say('door-interact', {'doorId': 'front', 'open': true});
+        await settle(tester);
+        expect(page.payloads('door-state').last, {
+          'doorId': 'front',
+          'state': 'locked',
+          'revision': 5,
+          'reason': 'door_locked',
+        });
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'indoor walk submits the current cell and applies the host player correction',
+      (tester) async {
+        final source = sourceWithEntry();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+
+        // A reloaded page inside an online home is offered walk authority.
+        page.say('hello', _hello);
+        await tester.pump();
+        final ack = page.sent.lastWhere((m) => m['type'] == 'hello-ack');
+        expect((ack['payload'] as Map)['config'], containsPair('walk', true));
+
+        page.say('input', {
+          'seq': 9,
+          'move': {'x': 0.6, 'z': -0.2},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(source.indoorIntents, [('alice', 'living', 0.6, -0.2, 9)]);
+        final players = page.payloads('player');
+        expect(players.last, {
+          'seq': 9,
+          'x': 1.25,
+          'z': -0.75,
+          'yaw': 0.5,
+          'indoor': true,
+          'cellId': 'living',
+        });
+
+        // Without an explicit cellId the screen uses the current room.
+        page.say('input', {
+          'seq': 10,
+          'move': {'x': 0.0, 'z': 0.0},
+          'indoor': true,
+        });
+        await settle(tester);
+        expect(source.indoorIntents.last, ('alice', 'living', 0.0, 0.0, 10));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'room-change applies the host player correction before switching the room',
+      (tester) async {
+        final source = sourceWithEntry();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 1)]);
+        expect(page.payloads('player').last, {
+          'seq': 1,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'bedroom',
+        });
+        expect(page.types, containsAllInOrder(['player', 'home-room']));
+        expect(page.payloads('home-room').single['roomId'], 'bedroom');
+        expect(find.textContaining('已进入室内 · 卧室'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'room-change shares one walk watermark with page inputs and host responses',
+      (tester) async {
+        // The host may answer with a higher seq than the intent (max of last
+        // accepted and intent): 3 -> 7 here.
+        final source = sourceWithEntry()..indoorSeqBump = 4;
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('input', {
+          'seq': 3,
+          'move': {'x': 0.5, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(page.payloads('player').last['seq'], 7);
+
+        // roomChange must be strictly above the host watermark (7), not the
+        // page's next counter (4), or the host rejects it with 409.
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 8)]);
+        expect(page.payloads('player').last, {
+          'seq': 8,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'bedroom',
+        });
+        expect(page.payloads('home-room').single['roomId'], 'bedroom');
+        expect(find.textContaining('已进入室内 · 卧室'), findsOneWidget);
+
+        // Later walking keeps advancing from the same watermark.
+        page.say('input', {
+          'seq': 9,
+          'move': {'x': 0.0, 'z': 0.5},
+          'indoor': true,
+          'cellId': 'bedroom',
+        });
+        await settle(tester);
+        expect(page.payloads('player').last['seq'], 13);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a rejected room-change keeps the room and sends the old-cell correction',
+      (tester) async {
+        final source = sourceWithEntry();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        source.roomChangeError = const HostRequestException(
+          Failure(FailureCode.forbidden, 'door_closed'),
+        );
+
+        // Rejected before any walk correction: the correction names the old
+        // room (living) so the page leaves its local door-cross prediction.
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 1)]);
+        expect(page.payloads('player').last, {
+          'seq': 0,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'living',
+        });
+        expect(page.types, isNot(contains('home-room')));
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+
+        // Walk once so the host-authoritative pose is known (seq 2 applied).
+        page.say('input', {
+          'seq': 2,
+          'move': {'x': 1.0, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(page.payloads('player').last, {
+          'seq': 2,
+          'x': 1.25,
+          'z': -0.75,
+          'yaw': 0.5,
+          'indoor': true,
+          'cellId': 'living',
+        });
+
+        final before = page.payloads('player').length;
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        // Watermark 2 (input/host seq) beats the previous roomChange seq 1.
+        expect(source.rooms, [
+          ('alice', 'bedroom', 1),
+          ('alice', 'bedroom', 3),
+        ]);
+        expect(page.payloads('player'), hasLength(before + 1));
+        expect(page.payloads('player').last, {
+          'seq': 2,
+          'x': 1.25,
+          'z': -0.75,
+          'yaw': 0.5,
+          'indoor': true,
+          'cellId': 'living',
+        });
+        expect(page.types, isNot(contains('home-room')));
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+        expect(find.textContaining('已进入室内 · 卧室'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a stale walk response arriving after a room switch never rewinds the player',
+      (tester) async {
+        final source = sourceWithEntry();
+        source.indoorGate = Completer<void>();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('input', {
+          'seq': 5,
+          'move': {'x': 1.0, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await tester.pump();
+        expect(source.indoorIntents, hasLength(1));
+
+        // While the walk response is still in flight, the page crosses a door.
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 6)]);
+        expect(page.payloads('player').single, {
+          'seq': 6,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'bedroom',
+        });
+
+        // The delayed walk response answers seq 5 < applied 6: dropped.
+        source.indoorGate!.complete();
+        await settle(tester);
+        expect(page.payloads('player'), hasLength(1));
+        expect(page.payloads('player').single['seq'], 6);
+        expect(find.textContaining('已进入室内 · 卧室'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'enter-home sends doors atomically in home and opens the self cell room first',
+      (tester) async {
+        final source = sourceWithEntry(
+          doors: const [
+            WorldDoorState(
+              doorId: 'front',
+              state: 'open',
+              revision: 3,
+              pendingClose: true,
+            ),
+            WorldDoorState(doorId: 'back', state: 'closed'),
+          ],
+        );
+        var selfRecord = WorldPresenceRecord(
+          residentId: 'alice',
+          spaceId: 'alice',
+          x: 1.5,
+          y: 0,
+          z: -2,
+          motion: 'idle',
+          updatedAt: _now,
+          location: 'indoor',
+          cellId: 'bedroom',
+        );
+        source.entryPositions = [selfRecord];
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice', 'doorId': 'front'});
+        await settle(tester);
+
+        // The initial home carries the host's door objects in the same
+        // envelope and is already framed on the self record's room.
+        final home = page.payloads('home').single;
+        expect(home['roomId'], 'bedroom');
+        expect(home['doors'], [
+          {
+            'doorId': 'front',
+            'state': 'open',
+            'revision': 3,
+            'pendingClose': true,
+          },
+          {'doorId': 'back', 'state': 'closed', 'revision': 0},
+        ]);
+        expect(
+          page.types.indexOf('home'),
+          lessThan(page.types.indexOf('door-state')),
+        );
+        // Individual door-state still follows for older pages and later changes.
+        expect(page.payloads('door-state'), [
+          {
+            'doorId': 'front',
+            'state': 'open',
+            'revision': 3,
+            'pendingClose': true,
+          },
+          {'doorId': 'back', 'state': 'closed', 'revision': 0},
+        ]);
+        expect(find.textContaining('已进入室内 · 卧室'), findsOneWidget);
+
+        // A later door change is reflected in the atomic state a reloaded page
+        // receives, and the room stays on the host-chosen one.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 5,
+            doors: const [
+              {'doorId': 'front', 'state': 'closed', 'revision': 4},
+              {'doorId': 'back', 'state': 'closed', 'revision': 0},
+            ],
+          ),
+        );
+        await settle(tester);
+        page.say('hello', _hello);
+        await settle(tester);
+        final reloaded = page.payloads('home').last;
+        expect(reloaded['roomId'], 'bedroom');
+        expect(reloaded['doors'], [
+          {'doorId': 'front', 'state': 'closed', 'revision': 4},
+          {'doorId': 'back', 'state': 'closed', 'revision': 0},
+        ]);
+
+        // Legacy fallback: no valid self cellId (or no self record) keeps the
+        // old behaviour of opening the first room.
+        await tester.tap(find.byKey(const Key('street3d-exit-home')));
+        await tester.pump();
+        selfRecord = WorldPresenceRecord(
+          residentId: 'alice',
+          spaceId: 'alice',
+          x: 0,
+          y: 0,
+          z: 0,
+          motion: 'idle',
+          updatedAt: _now,
+          location: 'indoor',
+        );
+        source.entryPositions = [selfRecord];
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(page.payloads('home').last['roomId'], 'living');
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a page reload keeps the persistent player-seq gate and drops the pre-reload response',
+      (tester) async {
+        final source = sourceWithEntry();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('input', {
+          'seq': 5,
+          'move': {'x': 0.5, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(page.payloads('player').single['seq'], 5);
+
+        // The old page has an intent in flight when it reloads (hello).
+        final oldGate = Completer<void>();
+        source.indoorGate = oldGate;
+        page.say('input', {
+          'seq': 12,
+          'move': {'x': 1.0, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await tester.pump();
+        expect(source.indoorIntents, hasLength(2));
+
+        page.say('hello', _hello);
+        await settle(tester);
+
+        // The delayed pre-reload answer (seq 12 > the 5 applied before the
+        // reload) must not be forwarded to the fresh page.
+        oldGate.complete();
+        await settle(tester);
+        expect(page.payloads('player'), hasLength(1));
+        expect(page.payloads('player').single['seq'], 5);
+
+        // The fresh page's first authoritative correction (above the
+        // persistent watermark, as the page seeds it from wall-clock time) is
+        // still forwarded.
+        source.indoorGate = null;
+        page.say('input', {
+          'seq': 20,
+          'move': {'x': 0.5, 'z': 0.5},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(page.payloads('player').last, {
+          'seq': 20,
+          'x': 1.25,
+          'z': -0.75,
+          'yaw': 0.5,
+          'indoor': true,
+          'cellId': 'living',
+        });
+
+        // Re-entry does not reset the gate either, but the new page's accepted
+        // correction still gets through.
+        await tester.tap(find.byKey(const Key('street3d-exit-home')));
+        await tester.pump();
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        page.say('input', {
+          'seq': 30,
+          'move': {'x': 0.0, 'z': 1.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await settle(tester);
+        expect(page.payloads('player').last['seq'], 30);
+        final seqs = [
+          for (final player in page.payloads('player')) player['seq'],
+        ];
+        expect(seqs, [5, 20, 30]);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a rate-limited room-change waits for the next legal slot instead of rolling back',
+      (tester) async {
+        final source = sourceWithEntry()..roomChangeRateLimits = 1;
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 1)]);
+        // 429 is not a rejection: no rollback correction, no room switch.
+        expect(page.payloads('player'), isEmpty);
+        expect(page.types, isNot(contains('home-room')));
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+
+        // At the next legal slot the queued room change retries with a higher
+        // seq and succeeds authoritatively.
+        await tester.pump(const Duration(milliseconds: 250));
+        await settle(tester);
+        expect(source.rooms, [
+          ('alice', 'bedroom', 1),
+          ('alice', 'bedroom', 2),
+        ]);
+        expect(page.payloads('player').single, {
+          'seq': 2,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'bedroom',
+        });
+        expect(page.payloads('home-room').single['roomId'], 'bedroom');
+        expect(find.textContaining('已进入室内 · 卧室'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'repeated rate limits are bounded before the old-cell correction',
+      (tester) async {
+        final source = sourceWithEntry()..roomChangeRateLimits = 99;
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        page.say('room-change', {'roomId': 'bedroom'});
+        await settle(tester);
+        expect(source.rooms, [('alice', 'bedroom', 1)]);
+        expect(page.payloads('player'), isEmpty);
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+
+        for (var i = 0; i < 2; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+          await settle(tester);
+        }
+        expect(source.rooms, [
+          ('alice', 'bedroom', 1),
+          ('alice', 'bedroom', 2),
+          ('alice', 'bedroom', 3),
+        ]);
+        // Only after the bounded retries are exhausted is the page pulled back.
+        expect(page.payloads('player').single, {
+          'seq': 2,
+          'x': 0,
+          'z': 0,
+          'indoor': true,
+          'cellId': 'living',
+        });
+        expect(page.types, isNot(contains('home-room')));
+        expect(find.textContaining('已进入室内 · 客厅'), findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 1000));
+        await settle(tester);
+        expect(source.rooms, hasLength(3));
+        expect(page.payloads('player'), hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a frozen interior resubscribes with afterSeq/epoch and recovers on the snapshot',
+      (tester) async {
+        final source = _ResubscribeSource(_street(furnished: true))
+          ..entryEpoch = 'ep1'
+          ..entrySeq = 4;
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+
+        source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5));
+        await settle(tester);
+        expect(source.homeSync.stateFor('alice')?.seq, 5);
+
+        // Stream loss: HomeSync freezes locally; the screen resubscribes the
+        // current home with the last seq/epoch and feeds the receipt.
+        source.homeSync.onConnectionLost();
+        await settle(tester);
+        expect(source.resubscribeCalls, [('alice', 5, 'ep1')]);
+        final recovered = source.homeSync.stateFor('alice');
+        expect(recovered?.seq, 6);
+        expect(recovered?.frozen, isFalse);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'reconnect resubscribe retries are bounded and leave the interior frozen on failure',
+      (tester) async {
+        final source = _ResubscribeSource(_street(furnished: true))
+          ..entryEpoch = 'ep1'
+          ..entrySeq = 4
+          ..resubscribeFailures = 99;
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5));
+        await settle(tester);
+
+        source.homeSync.onConnectionLost();
+        await settle(tester);
+        expect(source.resubscribeCalls, hasLength(1));
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsOneWidget);
+        expect(source.homeSync.stateFor('alice')?.frozen, isTrue);
+
+        // Bounded backoff: immediate, then 1s, 2s, 4s, 8s (5 attempts total),
+        // spanning the event stream's reconnect window.
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        expect(source.resubscribeCalls, hasLength(1), reason: '1s backoff');
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        expect(source.resubscribeCalls, hasLength(2), reason: '2nd attempt');
+        for (final ticks in [4, 8, 16]) {
+          for (var i = 0; i < ticks; i++) {
+            await tester.pump(const Duration(milliseconds: 500));
+          }
+          await settle(tester);
+        }
+        expect(source.resubscribeCalls, hasLength(5));
+        // No further attempts after the bound; the interior stays frozen.
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        await settle(tester);
+        expect(source.resubscribeCalls, hasLength(5));
+        expect(source.homeSync.stateFor('alice')?.frozen, isTrue);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a source without resubscribe support stays frozen after connection loss',
+      (tester) async {
+        // `_HomeSyncSource` has home sync but no Street3DHomeResubscribeSource.
+        final source = sourceWithEntry();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5));
+        await settle(tester);
+
+        source.homeSync.onConnectionLost();
+        await settle(tester);
+        expect(source.homeSync.stateFor('alice')?.frozen, isTrue);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(source.homeSync.stateFor('alice')?.frozen, isTrue);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a revocation terminal frame exits home and clears the interior',
+      (tester) async {
+        final source = sourceWithEntry(
+          doors: const [
+            WorldDoorState(doorId: 'front', state: 'open', revision: 3),
+          ],
+        );
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        final sentBefore = page.sent.length;
+
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(seq: 5, revoked: true, reason: 'access_revoked'),
+        );
+        await settle(tester);
+
+        expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+        expect(find.text('3D 街区'), findsOneWidget);
+        expect(find.text('室内访问权限已被撤销，已返回街区。'), findsOneWidget);
+        expect(source.homeSync.stateFor('alice')?.revoked, isTrue);
+        final after = page.sent.sublist(sentBefore);
+        expect(after.map((m) => m['type']), contains('home-exit'));
+        expect(after.map((m) => m['type']), isNot(contains('home-presence')));
+        expect(after.map((m) => m['type']), isNot(contains('door-state')));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'pausing drops an in-flight indoor intent before it can correct',
+      (tester) async {
+        final source = sourceWithEntry();
+        source.indoorGate = Completer<void>();
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        page.say('input', {
+          'seq': 20,
+          'move': {'x': 1.0, 'z': 0.0},
+          'indoor': true,
+          'cellId': 'living',
+        });
+        await tester.pump();
+        expect(source.indoorIntents, hasLength(1));
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        source.indoorGate!.complete();
+        await settle(tester);
+        expect(page.payloads('player'), isEmpty);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settle(tester);
+        // Resuming never replays the dropped direction either.
+        expect(source.indoorIntents, hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 }

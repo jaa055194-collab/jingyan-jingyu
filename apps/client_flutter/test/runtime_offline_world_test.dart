@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/app/shell_app.dart';
+import 'package:client_flutter/features/world/home_sync.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
+import 'package:client_flutter/features/world/street3d_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:material_ui/material_ui.dart';
@@ -244,9 +246,8 @@ class _WorldHost {
       ]);
     }
 
-    final layout = RegExp(
-      r'^/api/v1/world/spaces/([^/]+)/layout$',
-    ).firstMatch(path);
+    final layout = RegExp(r'^/api/v1/world/spaces/([^/]+)/layout$')
+        .firstMatch(path);
     if (layout != null) {
       final spaceId = layout.group(1)!;
       if (method == 'GET') {
@@ -278,9 +279,8 @@ class _WorldHost {
       }
     }
 
-    final presencePath = RegExp(
-      r'^/api/v1/world/spaces/([^/]+)/presence$',
-    ).firstMatch(path);
+    final presencePath = RegExp(r'^/api/v1/world/spaces/([^/]+)/presence$')
+        .firstMatch(path);
     if (method == 'GET' && presencePath != null) {
       final spaceId = presencePath.group(1)!;
       return replyJson(request, {
@@ -332,11 +332,9 @@ void main() {
         // (The runtime does this automatically only on Android; the desktop
         // shell exposes the same read through loadOwnAi.)
         await first.loadOwnAi();
-        expect(
-          first.ownAiAccounts.map((ai) => ai.accountId),
-          [_ai],
-          reason: 'own-AI directory read error: ${first.error}',
-        );
+        expect(first.ownAiAccounts.map((ai) => ai.accountId), [
+          _ai,
+        ], reason: 'own-AI directory read error: ${first.error}');
         expect(first.offlineWorld, isNotNull);
 
         final onlineStreet = await first.offlineWorld!.loadStreet();
@@ -388,10 +386,10 @@ void main() {
         // Presence is the last known local snapshot, filtered to self + own AI.
         final frozen = await second.offlineWorld!.presence([_self, _ai]);
         expect(frozen, isNotEmpty);
-        expect(
-          frozen.map((record) => record.residentId).toSet(),
-          <String>{_self, _ai},
-        );
+        expect(frozen.map((record) => record.residentId).toSet(), <String>{
+          _self,
+          _ai,
+        });
         final selfRecord = frozen.firstWhere(
           (record) => record.residentId == _self,
         );
@@ -431,9 +429,8 @@ void main() {
         expect(snapshot, isNot(contains('"x":8.0')));
         expect(snapshot, isNot(contains('Bob')));
         expect(vault.records, isNotEmpty);
-        for (final file in host.fixture.root
-            .listSync(recursive: true)
-            .whereType<File>()) {
+        for (final file
+            in host.fixture.root.listSync(recursive: true).whereType<File>()) {
           final text = file.readAsStringSync();
           expect(
             text,
@@ -457,24 +454,22 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
     () async {
       final host = await _WorldHost.start();
-    host.fixture.secure = null;
-    final runtime = _CountingRuntime();
-    try {
-      await runtime.initialize();
-      runtime.reconnect?.cancel();
-      expect(runtime.authenticated, isFalse);
-      expect(runtime.offlineWorld, isNull);
-      expect(runtime.offlineMoments, isNull);
-      await expectLater(
-        runtime.saveOwnVilla(style: 'forest'),
-        completes,
-      );
-      expect(runtime.error, isNotNull);
-      expect(host.puts, isEmpty);
-    } finally {
-      runtime.dispose();
-    }
-  });
+      host.fixture.secure = null;
+      final runtime = _CountingRuntime();
+      try {
+        await runtime.initialize();
+        runtime.reconnect?.cancel();
+        expect(runtime.authenticated, isFalse);
+        expect(runtime.offlineWorld, isNull);
+        expect(runtime.offlineMoments, isNull);
+        await expectLater(runtime.saveOwnVilla(style: 'forest'), completes);
+        expect(runtime.error, isNotNull);
+        expect(host.puts, isEmpty);
+      } finally {
+        runtime.dispose();
+      }
+    },
+  );
 
   testWidgets(
     'offline shell renders the cached villas, the villa editor and the street banner',
@@ -526,7 +521,11 @@ void main() {
       await _pumpFor(tester);
       expect(find.byKey(const Key('world-villa-pending')), findsOneWidget);
       expect(model.offlineWorld!.pendingVillaSync, isTrue);
-      expect(host.puts, isEmpty, reason: 'offline save must not reach the host');
+      expect(
+        host.puts,
+        isEmpty,
+        reason: 'offline save must not reach the host',
+      );
 
       // 3D 街区页: the cached self+AI villas go to the page, the offline banner
       // is shown and positions stay the frozen cached snapshot (no friend).
@@ -535,14 +534,12 @@ void main() {
         MaterialApp(
           home: Street3DScreen(
             source: model.offlineWorld,
-            surfaceBuilder: (context, onCreated) => _FakeSurfaceView(
-              onCreated,
-              () {
-                final surface = _FakeSurface();
-                surfaces.add(surface);
-                return surface;
-              },
-            ),
+            surfaceBuilder: (context, onCreated) =>
+                _FakeSurfaceView(onCreated, () {
+                  final surface = _FakeSurface();
+                  surfaces.add(surface);
+                  return surface;
+                }),
           ),
         ),
       );
@@ -568,6 +565,56 @@ void main() {
         reason: 'the friend position must never come from the cache',
       );
       expect(model.voiceCalls, 0, reason: 'offline world UI stays silent');
+    },
+  );
+
+  test(
+    'runtime home sync is shared with the offline world and reset on logout',
+    timeout: const Timeout(Duration(minutes: 2)),
+    () async {
+      await _WorldHost.start();
+      final vault = MemoryVault();
+      final runtime = _CountingRuntime(localVault: vault);
+      try {
+        await _openAndRefresh(runtime);
+        expect(runtime.offlineWorld, isA<Street3DHomeSyncSource>());
+        expect(
+          (runtime.offlineWorld! as Street3DHomeSyncSource).homeSync,
+          same(runtime.homeSync),
+          reason: 'the 3D source must see the same runtime home controller',
+        );
+
+        // The stream router feeds home:true frames here (not to the street
+        // worldSync); revision/pendingClose survive into the interior state.
+        routeWorldStreamFrame(
+          'world.snapshot',
+          {
+            'spaceId': _self,
+            'epoch': 'ep1',
+            'seq': 2,
+            'tServer': 1200,
+            'full': true,
+            'home': true,
+            'residents': [
+              _presenceJson(residentId: _self, spaceId: _self, x: 1, z: 2),
+            ],
+            'doors': [
+              {'doorId': 'front', 'state': 'open', 'revision': 3},
+            ],
+          },
+          worldSync: runtime.worldSync,
+          homeSync: runtime.homeSync,
+        );
+        expect(runtime.homeSync.stateFor(_self)?.seq, 2);
+        expect(runtime.homeSync.stateFor(_self)?.doors.single.revision, 3);
+        expect(runtime.worldSync.latest(_self), isNull);
+
+        await runtime.logout();
+        expect(runtime.homeSync.state, isNull);
+        expect(runtime.homeSync.stateFor(_self), isNull);
+      } finally {
+        runtime.dispose();
+      }
     },
   );
 }

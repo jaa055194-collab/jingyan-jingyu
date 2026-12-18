@@ -114,6 +114,39 @@ describe('offline own-home payload', () => {
     assert.equal(bad.home.space.rooms[0].furniture.length, 0);
     assert.match(bad.errors.join('\n'), /x.*finite/);
   });
+
+  test('v1.7 restores optional door objects and rejects malformed or repeated doors', () => {
+    const restored = validateHome({
+      space: space(),
+      residents: [],
+      doors: [
+        { doorId: 'entry', state: 'open', revision: 7 },
+        { doorId: 'study', state: 'closed', revision: 2, pendingClose: false },
+      ],
+    });
+    assert.deepEqual(restored.errors, []);
+    assert.deepEqual(restored.home.doors, [
+      { doorId: 'entry', state: 'open', revision: 7 },
+      { doorId: 'study', state: 'closed', revision: 2, pendingClose: false },
+    ]);
+    assert.deepEqual(validateHome({ space: space(), residents: [] }).home.doors, []);
+
+    const malformed = validateHome({
+      space: space(),
+      residents: [],
+      doors: [{ doorId: 'entry', state: 'open', revision: -1 }],
+    });
+    assert.equal(malformed.home.doors.length, 0);
+    assert.match(malformed.errors.join('\n'), /home\.doors\[0\].*revision/);
+
+    const repeated = validateHome({
+      space: space(),
+      residents: [],
+      doors: [{ doorId: 'entry', state: 'open' }, { doorId: 'entry', state: 'closed' }],
+    });
+    assert.equal(repeated.home.doors.length, 1);
+    assert.match(repeated.errors.join('\n'), /repeats an earlier door/);
+  });
 });
 
 describe('real three.js own-home interior', () => {

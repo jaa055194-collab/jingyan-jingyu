@@ -4,7 +4,7 @@
 // door and walks through it (room switch clears input and reframes the follow camera).
 //   node scripts/w3-controls-check.mjs --pkg=. --out=<dir> --prefix=after [--cell=ldk]
 //        [--width=540] [--height=1200] [--scale=2] [--json=<report.json>] [--requireControls=1]
-//        [--profile=<warmed scratch profile outside the evidence folder>]
+//        [--profile=<warmed scratch profile outside the evidence folder>] [--w3=1]
 // The page is only required to enter the interior and answer every probe; the new diagnostics
 // (`player`, `input`, `hint`, `doors`) are optional so the same script runs against the baseline.
 // Pass --requireControls=1 for the changed package: the exit status then also requires follow,
@@ -34,7 +34,7 @@ mkdirSync(outDir, { recursive: true });
 
 const { startServer } = await import(pathToFileURL(join(pkg, 'scripts', 'serve.mjs')).href);
 const { server, url } = await startServer({ port: 0 });
-const page = `${url}web/index.html?demo=1&home=1&cell=${cell}&assets=1&quality=high&adaptive=0`;
+const page = `${url}web/index.html?demo=1&home=1&cell=${cell}&assets=1&quality=high&adaptive=0${args.w3 === '1' ? '&w3=1' : ''}`;
 const port = 9300 + Math.floor(Math.random() * 600);
 // By default the profile lives beside the report while the browser runs and is removed in
 // `finally`. `--profile=<dir>` reuses a warmed scratch profile (outside the evidence folder) and
@@ -145,9 +145,11 @@ try {
   const data = await manifest();
   const stick = await center('stick');
 
-  // 1. Open the nearest hinged door from the spawn point.
+  // 1. Open the nearest hinged door from the spawn point, unless the host already restored it
+  // open on entry (v1.7 evidence mode).
   const interact = await center('interact');
-  if (interact) {
+  const restoredOpen = (s?.doors ?? []).some((door) => door.id === 'ldk_corridor' && door.revision === 3 && door.target === 1);
+  if (interact && !restoredOpen) {
     await press(interact);
     await release(interact);
   }
@@ -220,6 +222,7 @@ try {
     hint: report.steps.find((st) => st.step === 'door-open')?.state?.hint ?? null,
     blurStickCleared: before?.player?.stick ? before.player.stick.active !== true : null,
     blurPointerCleared: before?.input ? before.input.activePointerId == null : null,
+    doorRestored: (report.steps[0].state?.doors ?? []).some((door) => door.id === 'ldk_corridor' && door.revision === 3 && door.target === 1),
     doorOpened: (() => {
       const initial = new Set(report.steps[0].state?.interior?.doorsOpen ?? []);
       return report.steps.slice(1).some((st) => (st.state?.interior?.doorsOpen ?? []).some((id) => !initial.has(id)));

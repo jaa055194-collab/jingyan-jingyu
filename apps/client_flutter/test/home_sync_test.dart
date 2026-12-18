@@ -1216,4 +1216,140 @@ void main() {
       await c.dispose();
     });
   });
+
+  group('R3/W3 routeWorldStreamFrame', () {
+    Map<String, Object?> streetSnapshot(String space, int seq) => {
+      'spaceId': space,
+      'epoch': 'ep1',
+      'seq': seq,
+      'tServer': 1000 + seq,
+      'full': true,
+      'residents': [_resident('alice', space, location: 'indoor')],
+    };
+
+    test(
+      'home:true snapshots reach only home sync; street frames only world sync',
+      () {
+        final world = WorldSyncController();
+        final home = HomeSyncController();
+
+        routeWorldStreamFrame(
+          'world.snapshot',
+          _snapshot(space: 'home-a', seq: 2),
+          worldSync: world,
+          homeSync: home,
+        );
+        expect(home.stateFor('home-a')?.seq, 2);
+        expect(world.latest('home-a'), isNull);
+
+        routeWorldStreamFrame(
+          'world.snapshot',
+          streetSnapshot('street', 1),
+          worldSync: world,
+          homeSync: home,
+        );
+        expect(world.latest('street')?.seq, 1);
+        expect(home.stateFor('street'), isNull);
+
+        // A home:false frame for the same space as the home subscription must
+        // not overwrite the interior state in the home controller.
+        routeWorldStreamFrame(
+          'world.snapshot',
+          {...streetSnapshot('home-a', 9)},
+          worldSync: world,
+          homeSync: home,
+        );
+        expect(world.latest('home-a')?.seq, 9);
+        expect(home.stateFor('home-a')?.seq, 2);
+        expect(home.stateFor('home-a')!.residents.single.spaceId, 'home-a');
+      },
+    );
+
+    test(
+      'events are routed to home sync only for home-synced spaces',
+      () async {
+        final world = WorldSyncController();
+        final home = HomeSyncController();
+        final homeEvents = <String>[];
+        final worldEvents = <String>[];
+        final homeSub = home.events.listen((e) => homeEvents.add(e.eventId));
+        final worldSub = world.events.listen((e) => worldEvents.add(e.eventId));
+        addTearDown(() async {
+          await homeSub.cancel();
+          await worldSub.cancel();
+          await home.dispose();
+          await world.dispose();
+        });
+
+        routeWorldStreamFrame(
+          'world.snapshot',
+          _snapshot(space: 'home-a', seq: 2),
+          worldSync: world,
+          homeSync: home,
+        );
+        routeWorldStreamFrame(
+          'world.event',
+          _event('e-home', space: 'home-a', epoch: 'ep1'),
+          worldSync: world,
+          homeSync: home,
+        );
+        routeWorldStreamFrame(
+          'world.event',
+          _event('e-street', space: 'street', epoch: 'ep1'),
+          worldSync: world,
+          homeSync: home,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(homeEvents, ['e-home']);
+        expect(worldEvents, ['e-home', 'e-street']);
+      },
+    );
+  });
+
+  group('R3/W3 local freeze cause (reconnect recovery)', () {
+    test('isFrozenByConnection tracks local timeout/loss, not host-frozen snapshots', () async {
+      final c = HomeSyncController();
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+
+      // Host snapshot marked frozen: the host is still online and pushing.
+      c.acceptSnapshot(
+        _snapshot(seq: 1, tServer: 1000, frozen: true, frozenSince: 900),
+      );
+      expect(c.state!.frozen, isTrue);
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+
+      // A fresh frame (even host-frozen) clears the local marker.
+      c.acceptSnapshot(_snapshot(seq: 2, tServer: 2000));
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+
+      // Local stale timeout -> connection freeze.
+      c.tick(DateTime.now().add(const Duration(seconds: 10)));
+      expect(c.state!.frozen, isTrue);
+      expect(c.isFrozenByConnection('home-a'), isTrue);
+
+      c.acceptSnapshot(
+        _snapshot(seq: 3, tServer: 3000, frozen: true, frozenSince: 2500),
+      );
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+
+      // Connection loss -> local freeze. A resubscribe receipt keeps the marker
+      // (its initial snapshot has not arrived yet); the snapshot clears it.
+      c.acceptSnapshot(_snapshot(seq: 4, tServer: 4000));
+      c.onConnectionLost();
+      expect(c.state!.frozen, isTrue);
+      expect(c.isFrozenByConnection('home-a'), isTrue);
+      c.acceptReceipt(_receipt(seq: 5));
+      expect(c.isFrozenByConnection('home-a'), isTrue);
+      c.acceptSnapshot(_snapshot(seq: 5, tServer: 5000));
+      expect(c.state!.frozen, isFalse);
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+
+      // A new connection loss or reset ends/clears the local freeze state.
+      c.onConnectionLost();
+      expect(c.isFrozenByConnection('home-a'), isTrue);
+      c.reset();
+      expect(c.isFrozenByConnection('home-a'), isFalse);
+      await c.dispose();
+    });
+  });
 }

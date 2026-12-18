@@ -182,4 +182,21 @@ ALTER TABLE world_space_layouts ADD COLUMN layout_format INTEGER NOT NULL DEFAUL
 ALTER TABLE world_space_layouts ADD COLUMN manifest_version INTEGER;
 ALTER TABLE world_space_layouts ADD COLUMN manifest_sha256 TEXT;
 '''),
+  // R3/W3：门状态持久化 + 单调对象版本 + 延迟关门 pending 标记。append-only：
+  // 只新增表，不改既有表/列；旧库升级后无行，缺省门仍为 closed(rev 0)。
+  // revision 任何真实变化 +1（含 pending_close 翻转），跨重启单调；pending_close
+  // 让「门洞占用时延迟关门」在宿主重启后仍能被下一 tick 结算。
+  Migration(912, 'world door state persistence', '''
+CREATE TABLE world_doors (
+  space_id TEXT NOT NULL,
+  door_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('open','closed','locked')),
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  pending_close INTEGER NOT NULL DEFAULT 0 CHECK(pending_close IN (0,1)),
+  pending_requested_by TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(space_id, door_id)
+);
+CREATE INDEX idx_world_doors_space ON world_doors(space_id);
+'''),
 ];

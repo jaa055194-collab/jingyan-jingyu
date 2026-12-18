@@ -35,6 +35,7 @@ import '../storage/sqlite_audit_log.dart';
 import '../world/journey.dart';
 import '../world/database_visit_access_policy.dart';
 import '../world/sqlite_avatar_registry.dart';
+import '../world/sqlite_doors.dart';
 import '../world/sqlite_presence_service.dart';
 import '../world/sqlite_reception_settings_store.dart';
 import '../world/sqlite_space_layout_store.dart';
@@ -288,7 +289,23 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     database: storage.database,
     clock: clock,
   );
-  final journeys = WorldJourneyService(presence: presence, clock: clock);
+  // R3/W3：roomMove 需要布局存储（否则 startRoomMove 永远 unavailable）；布局
+  // 存储与门仓库都由 journeys 与 WorldModule 共享同一实例，保证门感知 A* 与
+  // 门状态持久化在生产装配下真正生效。
+  final worldLayouts = SqliteSpaceLayoutStore(
+    database: storage.database,
+    clock: clock,
+  );
+  final worldDoors = SqliteDoorRegistry(
+    database: storage.database,
+    clock: clock,
+  );
+  final journeys = WorldJourneyService(
+    presence: presence,
+    clock: clock,
+    layouts: worldLayouts,
+    doors: worldDoors,
+  );
   // Latency P0: run post-ACK indexing and the accepted-message fanout from a
   // durable host-local queue instead of inside the send response.
   final acceptedDispatch = AcceptedMessageDispatcher(
@@ -360,10 +377,14 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       imageBytes: momentImageBytes,
     ),
     worldModule: WorldModule(
-      layouts: SqliteSpaceLayoutStore(database: storage.database, clock: clock),
+      layouts: worldLayouts,
       presence: presence,
       journeys: journeys,
       avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
+      // R3/W3：门状态 SQLite 持久化（world_doors，迁移 912），与 journeys 共享
+      // 同一仓库；宿主启动/重启由 WorldModule.start 调 loadPersisted 载入，
+      // revision 跨重启单调。
+      doors: worldDoors,
       reception: SqliteReceptionSettingsStore(
         database: storage.database,
         clock: clock,

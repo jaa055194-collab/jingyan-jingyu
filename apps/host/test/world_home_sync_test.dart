@@ -472,20 +472,30 @@ void main() {
         {'owner_b', 'guest1'},
       );
 
-      // 访客跨房：提交室内行走意图（cellId=study）→ walk tick → sync tick。
+      // 访客跨房：R3/W3 换房须经可通行门洞——先开 ldk_corridor 门，再提交
+      // 室内行走意图（ldk → corridor）→ walk tick → sync tick。
       final seqBefore = ownerFrame.seq;
+      final opened = await f.call(
+        'POST',
+        Routes.worldSpaceDoor
+            .replaceFirst('{spaceId}', _home)
+            .replaceFirst('{doorId}', 'ldk_corridor'),
+        principal: _owner,
+        body: {'open': true},
+      );
+      expect(opened.status, 200, reason: '${opened.json}');
       final walked = await f.call(
         'POST',
         f.walkPath(_home),
         principal: _guest,
         body: {
           'move': {'dx': 0, 'dz': 0},
-          'cellId': 'study',
+          'cellId': 'corridor',
           'location': 'indoor',
           'seq': 1,
         },
       );
-      expect(walked.status, 200);
+      expect(walked.status, 200, reason: '${walked.json}');
       await f.walks.tick();
       await f.sync.tick();
 
@@ -496,25 +506,25 @@ void main() {
       expect(_scene(ownerFrame), _scene(guestFrame));
       Map<String, Object?> guestView(WorldSnapshotFrame frame) =>
           frame.residents.firstWhere((r) => r['residentId'] == 'guest1');
-      expect(guestView(ownerFrame)['cellId'], 'study');
-      expect(guestView(guestFrame)['cellId'], 'study');
+      expect(guestView(ownerFrame)['cellId'], 'corridor');
+      expect(guestView(guestFrame)['cellId'], 'corridor');
       expect(guestView(ownerFrame)['location'], 'indoor');
     });
 
     test('晚入访客：初始全量快照已含当前状态，随后与主人同 seq 收敛', () async {
-      // 主人先换到 ldk（室内行走路径）。
+      // 主人先经 arch 换到 gallery（R3/W3：ldk→gallery 有常开拱洞，允许换房）。
       final walked = await f.call(
         'POST',
         f.walkPath(_home),
         principal: _owner,
         body: {
           'move': {'dx': 0, 'dz': 0},
-          'cellId': 'ldk',
+          'cellId': 'gallery',
           'location': 'indoor',
           'seq': 1,
         },
       );
-      expect(walked.status, 200);
+      expect(walked.status, 200, reason: '${walked.json}');
       await f.walks.tick();
       await f.sync.tick();
 
@@ -532,9 +542,19 @@ void main() {
       expect(late.full, isTrue);
       final ownerInLate =
           late.residents.firstWhere((r) => r['residentId'] == 'owner_b');
-      expect(ownerInLate['cellId'], 'ldk');
+      expect(ownerInLate['cellId'], 'gallery');
 
-      // 后续变化：主人换到 master，晚入访客与主人收到同 seq 同一视图。
+      // 后续变化：主人换到 master（gallery→master 的铰链门先打开），晚入访客
+      // 与主人收到同 seq 同一视图。
+      final openedMaster = await f.call(
+        'POST',
+        Routes.worldSpaceDoor
+            .replaceFirst('{spaceId}', _home)
+            .replaceFirst('{doorId}', 'master'),
+        principal: _owner,
+        body: {'open': true},
+      );
+      expect(openedMaster.status, 200, reason: '${openedMaster.json}');
       f.clock.advance(const Duration(milliseconds: 250));
       final moved = await f.call(
         'POST',
@@ -547,7 +567,7 @@ void main() {
           'seq': 2,
         },
       );
-      expect(moved.status, 200);
+      expect(moved.status, 200, reason: '${moved.json}');
       await f.walks.tick();
       await f.sync.tick();
       final ownerFrame = f.sink.snapshots('owner_b', _home, home: true).last;
