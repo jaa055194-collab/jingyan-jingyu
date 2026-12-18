@@ -1,0 +1,548 @@
+{
+  "version": 1,
+  "unit": "R3/G3a",
+  "baseline": "main@be2fa326cef384111616a2313e60c306699350c5",
+  "generatedBy": "packages/jingyu_core/tool/g3a_evidence.dart",
+  "note": "Content-free public evidence: counts, digests, check ids and short marker ids only. No persona text, system segment, history text, memory text or user input is included. Private DSH 0.3.0-rc.2 runtime injection (preset provider plugin) is not executed here; this verifies the public reference projector/verifier contract.",
+  "preset": {
+    "id": "jingyu-persona",
+    "interpolate": false,
+    "complete": true
+  },
+  "suppressedDefaults": [
+    "harnessIdentity",
+    "codingPrefix",
+    "harnessDevContext",
+    "workspaceInstructions",
+    "dshTimeContext",
+    "companionPersona",
+    "companionRecall",
+    "companionRemember"
+  ],
+  "suppressionMarkerIds": [
+    "harnessIdentity",
+    "codingPrefix",
+    "harnessDevContext",
+    "workspaceInstructions",
+    "dshTimeContext",
+    "systemReminder",
+    "companionPersona",
+    "companionRecall",
+    "companionRemember"
+  ],
+  "scenarios": [
+    {
+      "id": "brace-card",
+      "intent": "花括号/JSON/未闭合 {{/多行人格卡逐字保留；同一正文不同 ID 各保留一次；记忆来源标注；T1 时间尾块一次",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 8,
+          "systemSegments": 2,
+          "personaBlocks": 1,
+          "historyTurns": 3,
+          "historyUniqueSourceIds": 3,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 2,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 599,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_d43d4ce258077ada0ba5d064c2a02c6e",
+        "timeSnapshotId": "rt_d43d4ce258077ada0ba5d064c2a02c6e",
+        "memorySource": {
+          "kind": "ownerRecallAuthorized",
+          "revision": 3
+        }
+      },
+      "bracesPreservedLiterally": true,
+      "historySourceCount": 3,
+      "memoryKind": "ownerRecallAuthorized",
+      "memoryRevision": 3
+    },
+    {
+      "id": "dual-ai",
+      "intent": "双 AI 各自绑定/请求互不串：各自通过核验；A 请求对 B 绑定核验失败；B 请求混入 A 的历史被拒",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 4,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 0,
+          "historyUniqueSourceIds": 0,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 0,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 54,
+          "stablePrefixBytes": 203,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "58464a3b8fee07c87ffd006abf852191e9b88c16eecc304f55147f17a15c28f8",
+        "bindingDigest": "032d5b0931eefaf74e2c3e89226268ee3d7f5b6a003af9be6bb79d783f818957",
+        "snapshotId": "rt_52cab1e10a5fc5551dead2eb471cf635",
+        "timeSnapshotId": "rt_52cab1e10a5fc5551dead2eb471cf635",
+        "memorySource": {
+          "kind": "none",
+          "revision": 0
+        }
+      },
+      "aOk": true,
+      "bOk": true,
+      "distinctBindingDigests": true,
+      "distinctPersonaDigests": true,
+      "crossVerify": {
+        "ok": false,
+        "failedChecks": [
+          "bindingCurrent",
+          "personaOnce",
+          "historyOnce",
+          "noDuplicateInjection"
+        ]
+      },
+      "foreignHistoryRejected": true,
+      "foreignHistoryReason": "foreignAi"
+    },
+    {
+      "id": "compaction",
+      "intent": "压缩后人格/当前约束/记忆来源保留，时间取新快照；各段仍各一次",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 6,
+          "systemSegments": 2,
+          "personaBlocks": 1,
+          "historyTurns": 1,
+          "historyUniqueSourceIds": 1,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 2,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 599,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_ae08c50544d3576dd4b3dfd981b5c2e4",
+        "timeSnapshotId": "rt_ae08c50544d3576dd4b3dfd981b5c2e4",
+        "memorySource": {
+          "kind": "ownerRecallAuthorized",
+          "revision": 3
+        }
+      },
+      "compaction": true,
+      "previousSnapshotId": true,
+      "newSnapshot": true,
+      "constraintsKept": true,
+      "memoryKept": true
+    },
+    {
+      "id": "reconnect",
+      "intent": "重连/重试同 (scope, requestId) 复用同一时间快照与同一绑定，不重复注入人格/历史/时间",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 7,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 3,
+          "historyUniqueSourceIds": 3,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 2,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 528,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_c83e785e48ec6608e542cd42d9c62427",
+        "timeSnapshotId": "rt_c83e785e48ec6608e542cd42d9c62427",
+        "memorySource": {
+          "kind": "ownerRecallAuthorized",
+          "revision": 3
+        }
+      },
+      "replayed": true,
+      "sameSnapshotId": true,
+      "sameSegmentCount": true
+    },
+    {
+      "id": "revoke-and-persona-change",
+      "intent": "撤权/改人格后旧代立即失效：project 拒绝、verifier bindingCurrent 失败、registry canContinue=false",
+      "expectedOk": false,
+      "revokedCount": 1,
+      "revokedRejected": true,
+      "revokedReason": "revoked",
+      "revokedVerdict": {
+        "ok": false,
+        "failedChecks": [
+          "bindingCurrent"
+        ],
+        "checks": {
+          "bindingCurrent": false,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 4,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 0,
+          "historyUniqueSourceIds": 0,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 0,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 528,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_7dbb55dfe056d552ec2b88b7f73dcd99",
+        "timeSnapshotId": "rt_7dbb55dfe056d552ec2b88b7f73dcd99",
+        "memorySource": {
+          "kind": "none",
+          "revision": 0
+        }
+      },
+      "canContinueAfterRevoke": false,
+      "retiredOnPersonaChange": 1,
+      "staleRejected": true,
+      "staleReason": "retired",
+      "canContinueAfterPersonaChange": false
+    },
+    {
+      "id": "dsh-default-negative",
+      "intent": "DSH 默认段（harness 身份/coding 前缀/开发上下文/工作区指令/DSH 时钟/companion 人设与自动记忆）混入即判负；仅保留默认人设时 personaOnce 也失败",
+      "expectedOk": false,
+      "probes": [
+        {
+          "expectedMarker": "harnessIdentity",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "harnessIdentity"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "codingPrefix",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "codingPrefix"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "harnessDevContext",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "harnessDevContext"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "workspaceInstructions",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "workspaceInstructions"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "dshTimeContext",
+          "ok": false,
+          "failedChecks": [
+            "timeOnce",
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "dshTimeContext"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "systemReminder",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "systemReminder"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionPersona",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "companionPersona"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionRecall",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "companionRecall"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionRemember",
+          "ok": false,
+          "failedChecks": [
+            "noDefaultDSHSegments",
+            "noDuplicateInjection"
+          ],
+          "markerIds": [
+            "companionRemember"
+          ],
+          "detected": true
+        }
+      ],
+      "personaReplacedByDefault": {
+        "ok": false,
+        "failedChecks": [
+          "personaOnce",
+          "noDefaultDSHSegments",
+          "noDuplicateInjection"
+        ],
+        "markerIds": [
+          "harnessIdentity"
+        ]
+      }
+    },
+    {
+      "id": "persona-quotes-dsh-and-history-clock",
+      "intent": "人格正文引用 DSH 默认句/伙伴/时钟词句不误伤；历史中注入的 DSH 时钟/提醒帧被 timeOnce 判负",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 4,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 0,
+          "historyUniqueSourceIds": 0,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 0,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 528,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_e2572b17f2f4ca2c2cbd189c7e01ffb2",
+        "timeSnapshotId": "rt_e2572b17f2f4ca2c2cbd189c7e01ffb2",
+        "memorySource": {
+          "kind": "none",
+          "revision": 0
+        }
+      },
+      "historyClockInjection": {
+        "rejected": true,
+        "reason": "defaultMarker",
+        "markerIds": [
+          "dshTimeContext",
+          "systemReminder"
+        ]
+      }
+    },
+    {
+      "id": "unknown-time",
+      "intent": "缺 IANA/偏移/地点一律「未知」，不读设备时区、不猜地点，时间证据仍只有一份",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 4,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 0,
+          "historyUniqueSourceIds": 0,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 0,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 379,
+          "stablePrefixBytes": 528,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "832063cd1a6b14c671f014a6ca0dbdece7ccf16fe8181186cdcd3b925565f76b",
+        "bindingDigest": "fa5bc6c3605d57264525d3aac84b09eabb3460f70aa2a707c93e064755d3ea7f",
+        "snapshotId": "rt_d369c84538b7cc6a571a2635e56ac7dc",
+        "timeSnapshotId": "rt_d369c84538b7cc6a571a2635e56ac7dc",
+        "memorySource": {
+          "kind": "none",
+          "revision": 0
+        }
+      },
+      "localTimeUnknown": true,
+      "zoneUnknown": true,
+      "locationUnknown": true,
+      "noGuessedZone": true
+    },
+    {
+      "id": "legacy-unknown-history-time",
+      "intent": "旧历史缺时间戳时保留并标 [时间未知]，不猜测",
+      "expectedOk": true,
+      "verdict": {
+        "ok": true,
+        "failedChecks": [],
+        "checks": {
+          "bindingCurrent": true,
+          "personaOnce": true,
+          "historyOnce": true,
+          "memorySourceOnce": true,
+          "timeOnce": true,
+          "noDefaultDSHSegments": true,
+          "noDuplicateInjection": true,
+          "userInputOnce": true
+        },
+        "counts": {
+          "totalSegments": 5,
+          "systemSegments": 1,
+          "personaBlocks": 1,
+          "historyTurns": 1,
+          "historyUniqueSourceIds": 1,
+          "memorySegments": 1,
+          "memoryEvidenceItems": 0,
+          "timeTailSegments": 1,
+          "userInputSegments": 1,
+          "personaBlockBytes": 54,
+          "stablePrefixBytes": 203,
+          "suppressedMarkerHits": 0
+        },
+        "markerIds": [],
+        "personaDigest": "58464a3b8fee07c87ffd006abf852191e9b88c16eecc304f55147f17a15c28f8",
+        "bindingDigest": "6e789297b4c129d4e6fbb6ac8cc4a1d967a450a366f37b15ba7a7ce0ed8bc142",
+        "snapshotId": "rt_143ca4dd2e2ac1840a95b64184fe1c0a",
+        "timeSnapshotId": "rt_143ca4dd2e2ac1840a95b64184fe1c0a",
+        "memorySource": {
+          "kind": "none",
+          "revision": 0
+        }
+      },
+      "legacyLabelPresent": true
+    }
+  ]
+}
