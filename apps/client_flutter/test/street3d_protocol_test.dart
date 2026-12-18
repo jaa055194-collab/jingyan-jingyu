@@ -329,6 +329,8 @@ void main() {
       final payload = message['payload'] as Map<String, Object?>;
       expect(payload['localDefault'], isTrue);
       expect(payload['roomId'], 'room1');
+      // No doors supplied: the pre-1.7 payload shape is unchanged (additive key).
+      expect(payload.containsKey('doors'), isFalse);
       final space = payload['space'] as Map<String, Object?>;
       expect(space['spaceId'], 'alice');
       expect(space['relation'], 'self');
@@ -358,65 +360,70 @@ void main() {
       );
     });
 
-    test('home accepts host-valid Unicode IDs and rejects no renderable room', () {
-      final host = Street3DHostMessages(clock: () => _clock);
-      final layout = WorldSpaceLayout(
-        spaceId: 'alice',
-        version: 1,
-        style: 'modern',
-        mainColor: null,
-        rooms: const [
-          WorldRoomLayout(
-            roomId: '客厅 一',
-            name: '客厅',
-            furniture: [
-              WorldFurniturePlacement(
-                itemId: '沙发-一',
-                assetId: 'asset:sofa',
-                x: 0,
-                y: 0,
-                z: 0,
-                rotation: 0,
-              ),
-            ],
-          ),
-        ],
-        updatedAt: _clock,
-      );
-      final payload =
-          _decode(
-                host.home(
-                  selfId: 'alice',
-                  layout: layout,
-                  residents: const [],
-                  roomId: '客厅 一',
+    test(
+      'home accepts host-valid Unicode IDs and rejects no renderable room',
+      () {
+        final host = Street3DHostMessages(clock: () => _clock);
+        final layout = WorldSpaceLayout(
+          spaceId: 'alice',
+          version: 1,
+          style: 'modern',
+          mainColor: null,
+          rooms: const [
+            WorldRoomLayout(
+              roomId: '客厅 一',
+              name: '客厅',
+              furniture: [
+                WorldFurniturePlacement(
+                  itemId: '沙发-一',
+                  assetId: 'asset:sofa',
+                  x: 0,
+                  y: 0,
+                  z: 0,
+                  rotation: 0,
                 ),
-              )['payload']
-              as Map<String, Object?>;
-      expect((payload['roomId']), '客厅 一');
-      final rooms = (payload['space'] as Map)['rooms'] as List;
-      expect(((rooms.single as Map)['roomId']), '客厅 一');
-      expect(
-        (((rooms.single as Map)['furniture'] as List).single as Map)['itemId'],
-        '沙发-一',
-      );
-      expect(_decode(host.homeRoom('客厅 一'))['payload'], {'roomId': '客厅 一'});
+              ],
+            ),
+          ],
+          updatedAt: _clock,
+        );
+        final payload =
+            _decode(
+                  host.home(
+                    selfId: 'alice',
+                    layout: layout,
+                    residents: const [],
+                    roomId: '客厅 一',
+                  ),
+                )['payload']
+                as Map<String, Object?>;
+        expect((payload['roomId']), '客厅 一');
+        final rooms = (payload['space'] as Map)['rooms'] as List;
+        expect(((rooms.single as Map)['roomId']), '客厅 一');
+        expect(
+          (((rooms.single as Map)['furniture'] as List).single
+              as Map)['itemId'],
+          '沙发-一',
+        );
+        expect(_decode(host.homeRoom('客厅 一'))['payload'], {'roomId': '客厅 一'});
 
-      final invalid = WorldSpaceLayout(
-        spaceId: 'alice',
-        version: 1,
-        style: 'modern',
-        mainColor: null,
-        rooms: const [
-          WorldRoomLayout(roomId: 'bad\u0001', name: '坏房间', furniture: []),
-        ],
-        updatedAt: _clock,
-      );
-      expect(
-        () => host.home(selfId: 'alice', layout: invalid, residents: const []),
-        throwsArgumentError,
-      );
-    });
+        final invalid = WorldSpaceLayout(
+          spaceId: 'alice',
+          version: 1,
+          style: 'modern',
+          mainColor: null,
+          rooms: const [
+            WorldRoomLayout(roomId: 'bad\u0001', name: '坏房间', furniture: []),
+          ],
+          updatedAt: _clock,
+        );
+        expect(
+          () =>
+              host.home(selfId: 'alice', layout: invalid, residents: const []),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test('pause, resume, theme and focus', () {
       final host = Street3DHostMessages(clock: () => _clock);
@@ -626,9 +633,7 @@ void main() {
       final host = Street3DHostMessages(clock: () => _clock);
       final off = _decode(host.helloAck())['payload'] as Map;
       expect(((off['config'] as Map)).containsKey('walk'), isFalse);
-      final on = _decode(
-        host.helloAck(walk: true),
-      )['payload'] as Map;
+      final on = _decode(host.helloAck(walk: true))['payload'] as Map;
       expect((on['config'] as Map)['walk'], true);
     });
 
@@ -648,10 +653,7 @@ void main() {
           (_decode(host.player(seq: 0, x: 0, z: 0))['payload'] as Map)
               .containsKey('yaw');
       expect(withoutYaw, isFalse);
-      expect(
-        () => host.player(seq: -1, x: 0, z: 0),
-        throwsFormatException,
-      );
+      expect(() => host.player(seq: -1, x: 0, z: 0), throwsFormatException);
       expect(
         () => host.player(seq: 1, x: double.nan, z: 0),
         throwsFormatException,
@@ -675,24 +677,35 @@ void main() {
       expect(input.posX, 3.1);
       expect(input.posZ, 4.2);
       expect(input.isStill, isFalse);
-      final still =
-          Street3DPageMessage.parse(
-            _page('input', {
-              'seq': 13,
-              'move': {'x': 0.0, 'z': 0.0},
-            }),
-          ) as Street3DInput;
+      final still = Street3DPageMessage.parse(
+        _page('input', {
+          'seq': 13,
+          'move': {'x': 0.0, 'z': 0.0},
+        }),
+      ) as Street3DInput;
       expect(still.isStill, isTrue);
     });
 
     test('input rejects bad payloads and oversized vectors', () {
       final raws = [
         _page('input', {}),
-        _page('input', {'seq': -1, 'move': {'x': 0, 'z': 0}}),
-        _page('input', {'seq': 1.5, 'move': {'x': 0, 'z': 0}}),
+        _page('input', {
+          'seq': -1,
+          'move': {'x': 0, 'z': 0},
+        }),
+        _page('input', {
+          'seq': 1.5,
+          'move': {'x': 0, 'z': 0},
+        }),
         _page('input', {'seq': 1}),
-        _page('input', {'seq': 1, 'move': {'x': 'left', 'z': 0}}),
-        _page('input', {'seq': 1, 'move': {'x': 2, 'z': 0}}),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 'left', 'z': 0},
+        }),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 2, 'z': 0},
+        }),
         _page('input', {
           'seq': 1,
           'move': {'x': 0.5, 'z': 0.5},
@@ -731,13 +744,17 @@ void main() {
           reason: 'indoor_requires_invitation',
         ),
       );
-      expect((locked['payload'] as Map)['reason'], 'indoor_requires_invitation');
+      expect(
+        (locked['payload'] as Map)['reason'],
+        'indoor_requires_invitation',
+      );
       expect(
         () => host.doorState(doorId: 'front', state: 'broken'),
         throwsArgumentError,
       );
       expect(
-        () => host.doorState(doorId: 'front', state: 'locked', reason: 'x' * 121),
+        () =>
+            host.doorState(doorId: 'front', state: 'locked', reason: 'x' * 121),
         throwsArgumentError,
       );
     });
@@ -785,6 +802,222 @@ void main() {
           reason: raw,
         );
       }
+    });
+  });
+
+  group('R3/W3 home bridge additions', () {
+    test('door-state adds revision and pendingClose only when provided', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final payload =
+          _decode(
+                host.doorState(
+                  doorId: 'front',
+                  state: 'open',
+                  revision: 4,
+                  pendingClose: true,
+                ),
+              )['payload']
+              as Map;
+      expect(payload, {
+        'doorId': 'front',
+        'state': 'open',
+        'revision': 4,
+        'pendingClose': true,
+      });
+      // pendingClose=false is still explicit when the caller supplies it.
+      final closing =
+          _decode(
+                host.doorState(
+                  doorId: 'front',
+                  state: 'closed',
+                  revision: 5,
+                  pendingClose: false,
+                ),
+              )['payload']
+              as Map;
+      expect(closing, {
+        'doorId': 'front',
+        'state': 'closed',
+        'revision': 5,
+        'pendingClose': false,
+      });
+      // The legacy shape stays byte-identical.
+      expect(
+        (_decode(host.doorState(doorId: 'front', state: 'open'))['payload']
+                as Map)
+            .keys
+            .toSet(),
+        {'doorId', 'state'},
+      );
+      expect(
+        () => host.doorState(doorId: 'front', state: 'open', revision: -1),
+        throwsArgumentError,
+      );
+    });
+
+    test('player emits indoor and cellId only for an interior correction', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final indoor =
+          _decode(
+                host.player(
+                  seq: 2,
+                  x: 1.5,
+                  z: -0.5,
+                  yaw: 0.25,
+                  indoor: true,
+                  cellId: 'living',
+                ),
+              )['payload']
+              as Map;
+      expect(indoor, {
+        'seq': 2,
+        'x': 1.5,
+        'z': -0.5,
+        'yaw': 0.25,
+        'indoor': true,
+        'cellId': 'living',
+      });
+      final street = _decode(host.player(seq: 3, x: 1, z: 2))['payload'] as Map;
+      expect(street.keys.toSet(), {'seq', 'x', 'z'});
+      expect(
+        () => host.player(seq: 1, x: 0, z: 0, indoor: true, cellId: 'a\x00b'),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.player(seq: 1, x: 0, z: 0, indoor: true, cellId: ''),
+        throwsArgumentError,
+      );
+    });
+
+    test('input parses optional indoor/cellId and rejects malformed ones', () {
+      final indoor = Street3DPageMessage.parse(
+        _page('input', {
+          'seq': 7,
+          'move': {'x': 0.5, 'z': -0.5},
+          'indoor': true,
+          'cellId': '客厅 一',
+        }),
+      );
+      expect(indoor, isA<Street3DInput>());
+      final parsed = indoor as Street3DInput;
+      expect(parsed.indoor, isTrue);
+      expect(parsed.cellId, '客厅 一');
+      final legacy = Street3DPageMessage.parse(
+        _page('input', {
+          'seq': 8,
+          'move': {'x': 0.0, 'z': 0.0},
+        }),
+      ) as Street3DInput;
+      expect(legacy.indoor, isFalse);
+      expect(legacy.cellId, isNull);
+      for (final raw in [
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0, 'z': 0},
+          'indoor': 'yes',
+        }),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0, 'z': 0},
+          'cellId': 7,
+        }),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0, 'z': 0},
+          'cellId': 'x' * 65,
+        }),
+        _page('input', {
+          'seq': 1,
+          'move': {'x': 0, 'z': 0},
+          'cellId': 'a\x00b',
+        }),
+      ]) {
+        expect(
+          Street3DPageMessage.parse(raw),
+          isA<Street3DInvalidMessage>(),
+          reason: raw,
+        );
+      }
+    });
+
+    test('home-presence sends plot-local residents under one envelope', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final envelope = _decode(
+        host.homePresence(31, [
+          Street3DResident(
+            record: _record('alice'),
+            label: '我',
+            role: Street3DRole.self,
+          ),
+          Street3DResident(
+            record: _record('ai-1'),
+            label: '小鲸',
+            role: Street3DRole.ownAi,
+          ),
+        ]),
+      );
+      expect(envelope['type'], 'home-presence');
+      final payload = envelope['payload'] as Map;
+      expect(payload['t'], 31);
+      final residents = payload['residents'] as List;
+      expect(residents, hasLength(2));
+      expect((residents[0] as Map)['residentId'], 'alice');
+      expect((residents[0] as Map)['role'], 'self');
+      expect((residents[1] as Map)['label'], '小鲸');
+      expect((residents[1] as Map)['role'], 'own_ai');
+    });
+
+    test('home carries authoritative doors atomically and omits them when empty', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final withDoors = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('alice'),
+          residents: const [],
+          roomId: 'room0',
+          doors: const [
+            WorldDoorState(
+              doorId: 'front',
+              state: 'open',
+              revision: 3,
+              pendingClose: true,
+            ),
+            WorldDoorState(
+              doorId: 'back',
+              state: 'closed',
+              revision: 1,
+              reason: 'locked_by_owner',
+            ),
+            // Duplicate ids and non-renderable ids are dropped, like residents.
+            WorldDoorState(doorId: 'front', state: 'closed', revision: 9),
+            WorldDoorState(doorId: 'bad\x00', state: 'open', revision: 1),
+          ],
+        ),
+      );
+      final payload = withDoors['payload'] as Map;
+      expect(payload['doors'], [
+        {
+          'doorId': 'front',
+          'state': 'open',
+          'revision': 3,
+          'pendingClose': true,
+        },
+        {
+          'doorId': 'back',
+          'state': 'closed',
+          'reason': 'locked_by_owner',
+          'revision': 1,
+        },
+      ]);
+
+      final withoutDoors = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('alice'),
+          residents: const [],
+        ),
+      );
+      expect((withoutDoors['payload'] as Map).containsKey('doors'), isFalse);
     });
   });
 }

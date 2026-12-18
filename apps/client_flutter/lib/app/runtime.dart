@@ -33,6 +33,7 @@ import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/profile/profile_preferences.dart';
+import '../features/world/home_sync.dart';
 import '../features/world/own_villa_layout.dart';
 import '../features/world/world_offline.dart';
 import '../features/world/world_sync.dart';
@@ -133,6 +134,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   /// v2.1 §5.6 world 推送收敛控制器：事件流分发喂入，3D 页订阅消费。
   final WorldSyncController worldSync = WorldSyncController();
+
+  /// R3/W3 室内首页（home:true）推送收敛控制器：与街区推送分离，避免室内帧
+  /// 覆盖同空间的街区快照。账号切换/登出/锁定时清空（见 _dropOfflineCaches）。
+  final HomeSyncController homeSync = HomeSyncController();
   final Map<String, OfflineStickyRepository> _offlineSticky = {};
   // Host-authoritative member pair for each direct conversation. This is the
   // proof used by the sticky chat banner: both the signed-in owner and one of
@@ -3878,6 +3883,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         api: () => WorldApi(_offlineConnection()),
         isOnline: () => _offlineOnline,
         worldSync: worldSync,
+        homeSync: homeSync,
         // Online street reads keep showing friends' villas exactly as before;
         // only self + own-AI rows are ever written to the encrypted cache.
         readFriends: () => FriendsApi(_offlineConnection()).list(),
@@ -3905,6 +3911,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _offlineMoments = null;
     _offlineWorld = null;
     _offlineSticky.clear();
+    // 会话纪元变化（登出/账号切换/锁定/终态认证）：室内首页状态绝不跨账号
+    // 保留，旧空间的撤权锁与事件去重表一并清空。
+    homeSync.reset();
   }
 
   void _dropOfflineSessions() {
@@ -6271,10 +6280,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         unawaited(_applyStreamRead(transport, generation, payload));
       case 'ai.reply.delta':
         _applyAiReplyDelta(payload);
-      case 'world.snapshot':
-        worldSync.acceptSnapshot(payload);
-      case 'world.event':
-        worldSync.acceptEvent(payload);
+      case 'world.snapshot' || 'world.event':
+        // R3/W3：home:true 的室内首页帧只进 HomeSyncController，街区帧只进
+        // WorldSyncController；属于室内空间的事件同时喂给首页控制器。
+        routeWorldStreamFrame(
+          wire,
+          payload,
+          worldSync: worldSync,
+          homeSync: homeSync,
+        );
       default:
         return;
     }
@@ -6285,6 +6299,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _streamReady = false;
     _streamConnecting = false;
     _streamConnection = null;
+    // 推送断开：室内内景立即标记冻结（权威冻结时刻仍是最后的 tServer），
+    // 重连后的新快照会解冻；不把冻结伪装成撤权，也不清空场景。
+    homeSync.onConnectionLost();
     _scheduleStreamReconnect(transport, epoch, generation);
   }
 

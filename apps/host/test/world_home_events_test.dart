@@ -557,7 +557,14 @@ void main() {
     test('事件日志有界：超出 64 条后 gap=true，仍重放保留的事件', () async {
       const total = 70;
       for (var i = 0; i < total; i++) {
-        await f.action('owner_b', WorldActionKind.doorOpen, targetId: 'd$i');
+        // R3/W3：门动作只在真实变化时发事件；交替开/关同一扇门产生 70 次真实
+        // 变化。旧用例开 70 扇不同的门会撞上每空间 64 扇门的有界上限（不再发
+        // 事件），与本次要验证的「事件日志有界」目标无关。
+        await f.action(
+          'owner_b',
+          i.isEven ? WorldActionKind.doorOpen : WorldActionKind.doorClose,
+          targetId: 'front',
+        );
       }
       // 首帧 seq=1；事件 seq 2..71。保留最近 64 条 => seq 8..71；淘汰至 seq 7。
       final old = await f.call(

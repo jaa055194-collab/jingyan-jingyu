@@ -103,7 +103,9 @@ void main() {
 
         expect(
           sink.snapshots.last.doors,
-          contains(equals({'doorId': 'front', 'state': 'open'})),
+          contains(
+            equals({'doorId': 'front', 'state': 'open', 'revision': 1}),
+          ),
         );
       },
     );

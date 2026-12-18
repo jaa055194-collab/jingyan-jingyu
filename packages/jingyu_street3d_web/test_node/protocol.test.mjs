@@ -222,9 +222,9 @@ describe('page -> host builders', () => {
     assert.deepEqual(JSON.parse(s), { v: 1, type: 'camera', ts: 9, payload: { mode: 'overview' } });
   });
 
-  test('helloPayload advertises v1.6, all caps, the limits and the renderer', () => {
+  test('helloPayload advertises v1.7, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
-      v: '1.6',
+      v: '1.7',
       caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
       renderer: { three: 'r160', vrm: '3.4.3', webgl: 2 },
@@ -272,6 +272,10 @@ describe('page -> host builders', () => {
       { seq: 3, move: { x: 0.707, z: -0.707 }, pos: { x: 1.23, z: -5.68 } });
     assert.deepEqual(P.inputPayload(), { seq: 0, move: { x: 0, z: 0 } });
     assert.equal('pos' in P.inputPayload({ x: NaN, z: 1 }), false);
+    assert.deepEqual(P.inputPayload({ seq: 4, moveX: 1, moveZ: 0, indoor: true, cellId: 'study' }),
+      { seq: 4, move: { x: 1, z: 0 }, indoor: true, cellId: 'study' });
+    assert.equal('indoor' in P.inputPayload({ indoor: false }), false);
+    assert.equal('cellId' in P.inputPayload({ cellId: 'bad\u0001' }), false);
   });
 });
 
@@ -279,6 +283,8 @@ describe('validatePlayer', () => {
   test('a well-formed player message is accepted, yaw is optional', () => {
     assert.deepEqual(P.validatePlayer({ seq: 7, x: 1.5, z: -2 }), { player: { seq: 7, x: 1.5, z: -2 }, errors: [] });
     assert.deepEqual(P.validatePlayer({ seq: 0, x: 0, z: 0, yaw: 1.25 }), { player: { seq: 0, x: 0, z: 0, yaw: 1.25 }, errors: [] });
+    assert.deepEqual(P.validatePlayer({ seq: 9, x: 1, z: 2, indoor: true, cellId: 'study' }),
+      { player: { seq: 9, x: 1, z: 2, indoor: true, cellId: 'study' }, errors: [] });
   });
 
   test('bad fields are reported and nothing is applied', () => {
@@ -287,6 +293,8 @@ describe('validatePlayer', () => {
       assert.ok(P.validatePlayer(bad).errors.length > 0);
     }
     assert.deepEqual(P.validatePlayer({ seq: 1, x: 1, z: 1, yaw: 'x' }).errors, ['player.yaw is not a finite number']);
+    assert.equal(P.validatePlayer({ seq: 1, x: 1, z: 1, indoor: false }).player, null);
+    assert.equal(P.validatePlayer({ seq: 1, x: 1, z: 1, cellId: '' }).player, null);
     assert.equal(P.validatePlayer(undefined).player, null);
   });
 });
@@ -489,7 +497,7 @@ describe('validateTheme and validateFocus', () => {
   });
 });
 
-describe('v1.6 interior / door messages (all optional)', () => {
+describe('v1.7 interior / door messages (all optional)', () => {
   test('enter-home, door-interact and room-change builders are bounded', () => {
     assert.deepEqual(P.enterHomePayload({ spaceId: 'demo-home-1', doorId: 'entry' }), { spaceId: 'demo-home-1', doorId: 'entry' });
     assert.deepEqual(P.enterHomePayload(), {});
@@ -503,6 +511,13 @@ describe('v1.6 interior / door messages (all optional)', () => {
       assert.deepEqual(P.validateDoorState({ doorId: 'study', state }), { door: { doorId: 'study', state }, errors: [] });
     }
     assert.deepEqual(P.validateDoorState({ doorId: 'study', state: 'locked', reason: 'no visit' }).door.reason, 'no visit');
+    assert.deepEqual(P.validateDoorState({ doorId: 'study', state: 'open', revision: 7, pendingClose: true }).door,
+      { doorId: 'study', state: 'open', revision: 7, pendingClose: true });
+    for (const bad of [{ revision: -1 }, { revision: 1.5 }, { revision: '7' }, { pendingClose: 'yes' }]) {
+      const checked = P.validateDoorState({ doorId: 'study', state: 'open', ...bad });
+      assert.equal(checked.door, null, JSON.stringify(bad));
+      assert.ok(checked.errors.length > 0);
+    }
     for (const p of [{ doorId: 'study', state: 'ajar' }, { doorId: '', state: 'open' }, { state: 'open' }, null]) {
       assert.equal(P.validateDoorState(p).door, null, JSON.stringify(p));
     }
@@ -520,7 +535,7 @@ describe('v1.6 interior / door messages (all optional)', () => {
 
   test('the new types are listed in PROTOCOL.md sections 4 and 5', () => {
     const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
-    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.6'));
+    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.7'));
     const s4 = spec.split(/^## /m).find((part) => part.startsWith('4.'));
     for (const t of ['enter-home', 'door-interact', 'room-change']) assert.ok(s4.includes('`' + t + '`'), t);
     const s5 = spec.split(/^## /m).find((part) => part.startsWith('5.'));

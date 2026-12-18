@@ -4,6 +4,7 @@ import '../../app/shell_view_model.dart';
 import '../../net/friends_api.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
+import 'home_sync.dart';
 import 'street3d_protocol.dart';
 import 'world_sync.dart';
 
@@ -241,10 +242,7 @@ abstract interface class Street3DWalkSource implements Street3DDataSource {
 abstract interface class Street3DDoorSource implements Street3DWalkSource {
   bool get doorAvailable;
 
-  Future<WorldHomeEntry> enterHome({
-    required String spaceId,
-    String? doorId,
-  });
+  Future<WorldHomeEntry> enterHome({required String spaceId, String? doorId});
 
   Future<WorldDoorState> doorInteract({
     required String spaceId,
@@ -256,6 +254,47 @@ abstract interface class Street3DDoorSource implements Street3DWalkSource {
     required String spaceId,
     required String roomId,
     required int seq,
+  });
+}
+
+/// R3/W3 室内在线行走权威（可选能力）。
+///
+/// 与 [Street3DWalkSource] 分开：只有实现了本接口的在线源才接受室内移动意图
+/// （页面 `input{indoor:true,cellId}`），因此既有测试 fake/离线源不需要改动。
+/// 宿主仍是位置权威：提交的是有界方向（0–1）与当前 cellId，绝不提交坐标。
+abstract interface class Street3DIndoorWalkSource
+    implements Street3DDataSource {
+  bool get indoorWalkAvailable;
+
+  /// 提交一次室内移动意图；返回宿主权威 presence（含 cellId/location）。
+  Future<WorldWalkSnapshot> indoorWalk({
+    required String spaceId,
+    required String? cellId,
+    required double dx,
+    required double dz,
+    required int seq,
+  });
+}
+
+/// R3/W3 室内首页推送能力：把 runtime 的 [HomeSyncController] 暴露给 3D 页。
+///
+/// 离线/缓存源没有宿主首页帧时不实现或返回 null，页面保持本地内景。
+abstract interface class Street3DHomeSyncSource implements Street3DDataSource {
+  HomeSyncController? get homeSync;
+}
+
+/// R3/W3 重连恢复：宿主关闭连接时会清空本设备的室内订阅。在线源实现本能力后，
+/// 3D 页在 HomeSync 因断连/超时冻结时用 [resubscribeHome] 重新登记当前室内订阅
+/// （带 afterSeq/epoch 续传），并把回执喂回控制器；离线/旧源不实现，保持冻结。
+abstract interface class Street3DHomeResubscribeSource
+    implements Street3DDataSource {
+  bool get homeResubscribeAvailable;
+
+  /// 重新订阅 [spaceId] 的室内首页帧（`POST .../home/subscribe`）。
+  Future<WorldSubscriptionReceipt> resubscribeHome({
+    required String spaceId,
+    int? afterSeq,
+    String? epoch,
   });
 }
 
@@ -306,7 +345,10 @@ class HostStreet3DDataSource
         Street3DDataSource,
         Street3DVisitSource,
         Street3DWalkSource,
-        Street3DDoorSource {
+        Street3DDoorSource,
+        Street3DIndoorWalkSource,
+        Street3DHomeSyncSource,
+        Street3DHomeResubscribeSource {
   HostStreet3DDataSource({
     required this.selfId,
     required this.readLayout,
@@ -314,12 +356,14 @@ class HostStreet3DDataSource
     this.readFriends,
     this.worldApi,
     this.ownAis = const <ShellOwnedAi>[],
+    this.homeSync,
   });
 
   factory HostStreet3DDataSource.connected(
     HostConnection connection, {
     required String selfId,
     List<ShellOwnedAi> ownAis = const <ShellOwnedAi>[],
+    HomeSyncController? homeSync,
   }) {
     final world = WorldApi(connection);
     return HostStreet3DDataSource(
@@ -329,6 +373,7 @@ class HostStreet3DDataSource
       readPresence: world.presence,
       readFriends: FriendsApi(connection).list,
       worldApi: world,
+      homeSync: homeSync,
     );
   }
 
@@ -338,6 +383,10 @@ class HostStreet3DDataSource
   final Future<List<WorldPresenceRecord>> Function(String spaceId) readPresence;
   final Future<List<FriendContact>> Function()? readFriends;
   final WorldApi? worldApi;
+
+  /// R3/W3：runtime 注入的室内首页控制器；未注入时页面只用 enterHome 回执。
+  @override
+  final HomeSyncController? homeSync;
 
   @override
   bool get visitAvailable => worldApi != null;
@@ -349,10 +398,50 @@ class HostStreet3DDataSource
   bool get doorAvailable => worldApi != null;
 
   @override
-  Future<WorldHomeEntry> enterHome({
+  bool get indoorWalkAvailable => worldApi != null;
+
+  @override
+  bool get homeResubscribeAvailable => worldApi != null;
+
+  @override
+  Future<WorldSubscriptionReceipt> resubscribeHome({
     required String spaceId,
-    String? doorId,
+    int? afterSeq,
+    String? epoch,
   }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host home resubscribe API unavailable');
+    return api.subscribeHome(
+      spaceId: spaceId,
+      afterSeq: afterSeq,
+      epoch: epoch,
+    );
+  }
+
+  @override
+  Future<WorldWalkSnapshot> indoorWalk({
+    required String spaceId,
+    required String? cellId,
+    required double dx,
+    required double dz,
+    required int seq,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host indoor walk API unavailable');
+    // 室内行走复用行走权威：spaceId 是家（路径参数），cellId 是当前房间，
+    // 绝不把页面预测坐标当成权威位置上传。
+    return api.walkSelf(
+      spaceId: spaceId,
+      dx: dx,
+      dz: dz,
+      cellId: cellId,
+      location: 'indoor',
+      seq: seq,
+    );
+  }
+
+  @override
+  Future<WorldHomeEntry> enterHome({required String spaceId, String? doorId}) {
     final api = worldApi;
     if (api == null) throw StateError('host door API unavailable');
     return api.enterHome(spaceId: spaceId, doorId: doorId);

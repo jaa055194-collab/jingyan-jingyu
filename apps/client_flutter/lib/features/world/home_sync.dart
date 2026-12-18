@@ -201,6 +201,35 @@ class _RevokedSubscription {
   final int seq;
 }
 
+/// R3/W3 流帧路由（runtime `_onStreamFrame` 调用；纯函数便于单测）。
+///
+/// * `world.snapshot`：`home:true` 的室内首页帧只进 [homeSync]，街区帧只进
+///   [worldSync]——室内帧绝不覆盖同空间的街区快照，反之亦然；
+/// * `world.event`：事件本身不带 home 标志，先照旧喂给 [worldSync]；当事件
+///   属于 [homeSync] 已订阅的室内空间时同时喂给它（撤权/门/拜访提示）。其它
+///   空间的事件不会污染首页事件桶。
+void routeWorldStreamFrame(
+  String wire,
+  Map<String, Object?> payload, {
+  required WorldSyncController worldSync,
+  required HomeSyncController homeSync,
+}) {
+  switch (wire) {
+    case 'world.snapshot':
+      if (payload['home'] == true) {
+        homeSync.acceptSnapshot(payload);
+      } else {
+        worldSync.acceptSnapshot(payload);
+      }
+    case 'world.event':
+      worldSync.acceptEvent(payload);
+      final spaceId = payload['spaceId'];
+      if (spaceId is String && homeSync.spaces.contains(spaceId)) {
+        homeSync.acceptEvent(payload);
+      }
+  }
+}
+
 /// 室内首页推送收敛控制器（runtime 持有，室内页面订阅）。
 class HomeSyncController {
   HomeSyncController({
@@ -220,6 +249,10 @@ class HomeSyncController {
 
   /// 每空间最近一次被接受快照的本地接收时刻（冻结超时判定基准）。
   final Map<String, DateTime> _lastFrameAt = <String, DateTime>{};
+
+  /// R3/W3：哪些空间的冻结是「本地判定」的（超时/断连），而不是宿主快照自带
+  /// 的 `frozen:true`。只有前者值得重新订阅；宿主标记的冻结说明宿主在线。
+  final Map<String, bool> _localFreeze = <String, bool>{};
 
   /// 每空间撤权锁（空间 -> 被终止的订阅 epoch/seq）。
   final Map<String, _RevokedSubscription> _revokedLocks =
@@ -262,6 +295,12 @@ class HomeSyncController {
 
   /// 当前持有状态的空间集合（含已撤权的空间）。
   Iterable<String> get spaces => _views.keys;
+
+  /// 该空间当前是否因「本地超时/连接断开」而冻结（区别于宿主快照的 frozen 标记）。
+  ///
+  /// 重连恢复只应针对这种冻结重新订阅：宿主自带 frozen:true 时宿主仍在线，重新
+  /// 订阅既无必要也会打断 2–5Hz 的冻结快照。新快照/回执/重置都会清除标记。
+  bool isFrozenByConnection(String spaceId) => _localFreeze[spaceId] == true;
 
   /// 消费一帧 `world.snapshot` 载荷（home 帧）。
   ///
@@ -309,6 +348,7 @@ class HomeSyncController {
       );
       _knownEpochs[spaceId] = snap.epoch;
       _lastFrameAt.remove(spaceId);
+      _localFreeze.remove(spaceId);
       final next = HomeViewState(
         spaceId: spaceId,
         epoch: snap.epoch,
@@ -366,6 +406,9 @@ class HomeSyncController {
       receivedAt: now,
     );
     _lastFrameAt[spaceId] = now;
+    // 新快照（无论宿主是否标记 frozen）都说明连接/订阅仍在工作：清除本地断连
+    // 冻结标记，重连恢复不再重复订阅宿主已在推送的场景。
+    _localFreeze.remove(spaceId);
     _setState(next);
   }
 
@@ -433,6 +476,9 @@ class HomeSyncController {
   void acceptReceipt(WorldSubscriptionReceipt receipt) {
     final spaceId = receipt.spaceId;
     _revokedLocks.remove(spaceId);
+    // 注意：回执本身不清除断连冻结标记。订阅刚登记好、首个快照尚未到达时若
+    // 连接再次断开，仍应保留「本地判定冻结」以便下一轮重试；只有新快照/撤权帧
+    // 才证明订阅真正恢复。
     _knownEpochs[spaceId] = receipt.epoch;
     final prev = _views[spaceId];
     if (prev != null) {
@@ -454,6 +500,7 @@ class HomeSyncController {
   void reset() {
     _views.clear();
     _lastFrameAt.clear();
+    _localFreeze.clear();
     _revokedLocks.clear();
     _knownEpochs.clear();
     _seenEvents.clear();
@@ -479,6 +526,7 @@ class HomeSyncController {
       frozenAt: DateTime.fromMillisecondsSinceEpoch(state.tServer, isUtc: true),
       detectedAt: at,
     );
+    _localFreeze[state.spaceId] = true;
     _views[state.spaceId] = next;
     if (!_stateController.isClosed) _stateController.add(next);
   }

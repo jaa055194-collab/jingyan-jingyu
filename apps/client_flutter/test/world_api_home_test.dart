@@ -527,5 +527,166 @@ void main() {
         }
       },
     );
+
+    test(
+      'interactDoor reads deferred/pendingClose and a 403 locked denial',
+      () async {
+        var calls = 0;
+        server.listen((r) async {
+          calls += 1;
+          await r.drain<void>();
+          if (calls == 1) {
+            r.response.write(
+              jsonEncode({
+                'doorState': {
+                  'doorId': 'front',
+                  'state': 'open',
+                  'revision': 4,
+                  'updatedAt': '2026-12-17T00:00:00.000Z',
+                },
+                // Host also mirrors the deferred close at the top level.
+                'deferred': true,
+                'pendingClose': true,
+              }),
+            );
+          } else {
+            r.response.statusCode = 403;
+            r.response.write(
+              jsonEncode({
+                'error': 'door_locked',
+                'doorState': {'doorId': 'front', 'state': 'locked'},
+              }),
+            );
+          }
+          await r.response.close();
+        });
+
+        final deferred = await api.interactDoor(
+          spaceId: 'alice',
+          doorId: 'front',
+          open: false,
+        );
+        expect(deferred.state, 'open');
+        expect(deferred.revision, 4);
+        expect(deferred.pendingClose, isTrue);
+
+        final denied = await api.interactDoor(
+          spaceId: 'alice',
+          doorId: 'front',
+          open: true,
+        );
+        expect(denied.state, 'locked');
+        expect(denied.revision, 0);
+        expect(denied.pendingClose, isFalse);
+        expect(calls, 2);
+      },
+    );
+  });
+
+  group('R3/W3 门 revision/pendingClose 防御式解析', () {
+    test('WorldDoorState 读取 revision/pendingClose，缺省保持旧形状', () {
+      final latest = WorldDoorState.fromJson({
+        'doorId': 'front',
+        'state': 'open',
+        'revision': 7,
+        'pendingClose': true,
+        'updatedAt': '2026-12-17T00:00:00.000Z',
+        'reason': 'doorway_occupied',
+      });
+      expect(latest.revision, 7);
+      expect(latest.pendingClose, isTrue);
+      expect(latest.reason, 'doorway_occupied');
+
+      final legacy = WorldDoorState.fromJson({
+        'doorId': 'front',
+        'state': 'closed',
+      });
+      expect(legacy.revision, 0);
+      expect(legacy.pendingClose, isFalse);
+      expect(legacy.reason, isNull);
+
+      for (final bad in <Map<String, Object?>>[
+        {'doorId': 'front', 'state': 'open', 'revision': -1},
+        {'doorId': 'front', 'state': 'open', 'revision': '3'},
+        {'doorId': 'front', 'state': 'open', 'pendingClose': 'yes'},
+        {'doorId': 'front', 'state': 'open', 'pendingClose': 1},
+      ]) {
+        expect(
+          () => WorldDoorState.fromJson(bad),
+          throwsFormatException,
+          reason: '$bad',
+        );
+      }
+    });
+
+    test('WorldDoor 读取快照门项 revision/pendingClose 并兼容旧宿主', () {
+      final door = WorldDoor.fromJson({
+        'doorId': 'front',
+        'state': 'open',
+        'revision': 3,
+        'pendingClose': true,
+      });
+      expect(door.revision, 3);
+      expect(door.pendingClose, isTrue);
+      expect(door.toJson(), {
+        'doorId': 'front',
+        'state': 'open',
+        'revision': 3,
+        'pendingClose': true,
+      });
+
+      final legacy = WorldDoor.fromJson({'doorId': 'front', 'state': 'closed'});
+      expect(legacy.revision, 0);
+      expect(legacy.pendingClose, isFalse);
+      expect(legacy.toJson(), {'doorId': 'front', 'state': 'closed'});
+
+      for (final bad in <Object?>[
+        {'doorId': 'front', 'state': 'open', 'revision': -2},
+        {'doorId': 'front', 'state': 'open', 'revision': 1.5},
+        {'doorId': 'front', 'state': 'open', 'pendingClose': 'true'},
+      ]) {
+        expect(() => WorldDoor.fromJson(bad), throwsFormatException);
+      }
+    });
+
+    test('WorldSnapshot 首页帧携带门 revision/pendingClose；非法门整帧拒绝', () {
+      final snap = WorldSnapshot.fromJson({
+        'spaceId': 'alice',
+        'epoch': 'ep-1',
+        'seq': 8,
+        'tServer': 1300,
+        'full': true,
+        'home': true,
+        'residents': <Object?>[],
+        'doors': [
+          {'doorId': 'front', 'state': 'open', 'revision': 5},
+          {
+            'doorId': 'back',
+            'state': 'open',
+            'revision': 5,
+            'pendingClose': true,
+          },
+        ],
+      });
+      expect(snap.home, isTrue);
+      expect(snap.doors.map((d) => d.revision).toList(), [5, 5]);
+      expect(snap.doors.last.pendingClose, isTrue);
+
+      expect(
+        () => WorldSnapshot.fromJson({
+          'spaceId': 'alice',
+          'epoch': 'ep-1',
+          'seq': 9,
+          'tServer': 1301,
+          'full': true,
+          'home': true,
+          'residents': <Object?>[],
+          'doors': [
+            {'doorId': 'front', 'state': 'open', 'revision': -1},
+          ],
+        }),
+        throwsFormatException,
+      );
+    });
   });
 }

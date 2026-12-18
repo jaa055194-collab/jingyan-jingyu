@@ -1,6 +1,6 @@
-# jingyu_street3d_web 桥接协议 v1.6
+# jingyu_street3d_web 桥接协议 v1.7
 
-状态：v1.6，2026-12-11。
+状态：v1.7，2026-12-18。
 
 本协议的两端：
 - 宿主：Flutter 客户端里的 3D 街区页面（Dart 侧）。
@@ -48,13 +48,13 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `hello` | `{v:"1.6", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
+| `hello` | `{v:"1.7", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
 | `ready` | `{restored:bool, spaces:int, residents:int}` | 发送时机见第 3 节。 |
 | `tap` | `{kind:"villa"或"resident", id, spaceId?}` | 点别墅时 `id` 是 spaceId；点居民时 `id` 是 residentId，`spaceId` 是居民所在的空间。单指、移动小于 10 px、按下到抬起不到 300 ms 才算点击，其余都算拖动镜头。点地面不上报。 |
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
 | `error` | `{code, message, fatal:bool, ref?}` | code 见下表。 |
 | `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}, pixelRatio?, renderScale?, vrm?}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。`pixelRatio` 与 `renderScale`（1.3 新增，可选）是渲染器当前像素比与自适应渲染比例；`vrm`（1.5 新增，可选）是 `{state, instances}`，VRM 关闭时不带该字段。 |
-| `input` | `{seq, move:{x,z}, pos?:{x,z}}` | 1.4 新增，可选。轮盘走动时最多每秒 5 条，且只在 `hello-ack.config.walk` 为 true 时发送。`move` 是街区坐标系下长度 0–1 的地面向量，`pos` 是页面预测位置；页面不把它当权威坐标。 |
+| `input` | `{seq, move:{x,z}, pos?:{x,z}, indoor?:true, cellId?}` | 1.4 新增，可选。轮盘走动时最多每秒 5 条，且只在 `hello-ack.config.walk` 为 true 时发送。`move` 是长度 0–1 的地面向量，`pos` 是页面预测位置；页面不把它当权威坐标。1.7 起室内输入带 `indoor:true` 与当前 `cellId`，坐标为房间局部坐标。 |
 | `vrm` | `{state, source, modelId, instances, reason?}` | 1.5 新增，可选。VRM 加载状态变化时发送（最多几次，不随每帧/居民变化发送）。`state` 取 `loading`、`ready`、`fallback`、`disabled`；`source` 取 `"default"`（随包默认模型）、`"host"`（宿主下发的本机模型引用）或 `null`；`modelId` 是宿主下发的引用 id 或 `null`；`instances` 是当前 VRM 居民实例数；`reason` 只在回退时出现，不超过 160 字符，不含模型 URL 或字节。 |
 | `enter-home` | `{spaceId?, doorId?}` | 1.6 新增，可选。玩家在自家正门/院门请求进入室内；权限由宿主判定，宿主同意后回现有 `home` 消息。不认识该类型的旧宿主忽略它（页面保持在街区）。 |
 | `door-interact` | `{doorId, open?}` | 1.6 新增，可选。玩家请求开/关某扇门；`open` 缺省表示切换。页面先本地动画，宿主可用 `door-state` 确认或覆盖（好友室内门权限由宿主拜访决定）。 |
@@ -74,7 +74,7 @@
 
 ### `hello-ack`
 
-`{v:"1.6", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?, walk?, vrm?}}`
+`{v:"1.7", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?, walk?, vrm?}}`
 
 - `theme`：`"light"`（默认）或 `"dark"`。
 - `quality`：`"high"`（默认，像素比上限 2）、`"mid"`（1.3 新增，像素比上限 1.5）或 `"low"`（像素比固定为 1）。页面另按连续帧间隔做自适应渲染比例（1 → 0.85 → 0.7 → 0.6），只影响渲染缓冲，不改变 CSS 尺寸；`stats.renderScale` 上报当前值。
@@ -132,7 +132,7 @@ payload 都是 `{}`。
 
 ### `home`（可选）
 
-`{space:Space, residents:[Resident, ...], localDefault:bool, roomId?}`：把同一个 three.js 场景切到本人住宅的真实室内，而非外景缩放。`space.relation` 必须为 `self`，包含完整房间和家具；居民只接受同一空间的 `self` / `own_ai`，最多 8 个。`localDefault=true` 表示没有本账号缓存时生成、仅存在内存中的本机默认自宅，不代表已保存或待同步。家具沿用内置生成器坐标：`x/y` 为房间内地面坐标，`z` 为离地高度，`rotation` 为角度；页面用本地几何体绘制，不下载素材。`roomId`/`itemId` 使用宿主布局允许的有界文本：1–64 个 UTF-16 码元、不得含控制字符；不套用街区 ASCII `ID_RE`。没有任何可渲染房间时整条 `home` 被拒绝。
+`{space:Space, residents:[Resident, ...], localDefault:bool, roomId?, doors?:[DoorState, ...]}`：把同一个 three.js 场景切到本人住宅的真实室内，而非外景缩放。`space.relation` 必须为 `self`，包含完整房间和家具；居民只接受同一空间的 `self` / `own_ai`，最多 8 个。`localDefault=true` 表示没有本账号缓存时生成、仅存在内存中的本机默认自宅，不代表已保存或待同步。家具沿用内置生成器坐标：`x/y` 为房间内地面坐标，`z` 为离地高度，`rotation` 为角度；页面用本地几何体绘制，不下载素材。`roomId`/`itemId` 使用宿主布局允许的有界文本：1–64 个 UTF-16 码元、不得含控制字符；不套用街区 ASCII `ID_RE`。没有任何可渲染房间时整条 `home` 被拒绝。1.7 的可选 `doors` 用与 `door-state` 相同的对象在进入/重入时原子恢复门状态。
 
 ### `home-room`（可选）
 
@@ -142,9 +142,13 @@ payload 都是 `{}`。
 
 payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居民状态。
 
+### `home-presence`（可选，1.7）
+
+`{t, residents:[Resident, ...]}`：室内居民的全量增量快照，字段与 `presence` 相同。页面只接受当前 `home.space.spaceId` 的 `self` / `own_ai`，按居民集合与位置更新室内角色；不重建房间、门或镜头。旧页面回 `unknown_type`（非致命），旧宿主不发该消息时页面保留 `home` 的初始居民。
+
 ### `player`（可选，1.4）
 
-`{seq, x, z, yaw?}`：宿主对本地玩家的权威位置（街区坐标，单位米）。页面收到后小误差平滑并入、误差 ≥0.75 m 直接落位；`seq` 必须是非负整数，`x`/`z` 必须是有限数。宿主不发送 `player` 时，页面保持本地预测位置。
+`{seq, x, z, yaw?, indoor?:true, cellId?}`：宿主对本地玩家的权威位置。默认是街区坐标（米）；1.7 起 `indoor:true` 表示房间局部坐标，`cellId` 是权威当前房间。页面按街道/室内分别丢弃旧 `seq`，小误差平滑并入、误差 ≥0.75 m 直接落位；`seq` 必须是非负整数，`x`/`z` 必须是有限数。宿主不发送 `player` 时，页面保持本地预测位置。
 
 ### `vrm-model`（可选，1.5）
 
@@ -152,7 +156,7 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 
 ### `door-state`（可选，1.6）
 
-`{doorId, state:"open"|"closed"|"locked", reason?}`：宿主对某扇门的权威状态。`open`/`closed` 驱动页面门动画与碰撞；`locked` 保持关闭（权限拒绝，`reason` 可选、≤120 字符）。页面本地 `door-interact` 先做动画，收到 `door-state` 后以宿主为准。好友室内门的权限由宿主拜访/邀请判定，页面只表现。
+`{doorId, state:"open"|"closed"|"locked", reason?, revision?:int>=0, pendingClose?:bool}`：宿主对某扇门的权威对象。`open`/`closed` 驱动页面门动画与碰撞；`locked` 只表示本次操作被拒的提示，不覆盖真实门板状态（`reason` 可选、≤120 字符）。1.7 的 `revision` 是门对象版本，页面按门丢弃更旧版本；`pendingClose:true` 表示门口有人、宿主保持门开并将在清空后自动关闭。页面本地 `door-interact` 先做动画，收到 `door-state` 后以宿主为准。好友室内门的权限由宿主拜访/邀请判定，页面只表现。
 
 ## 6. 坐标
 
@@ -183,8 +187,8 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 以下 id 均为合成数据。
 
 ```json
-{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.6","caps":["tap","camera","stats","focus","theme","home","vrm","interior"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
-{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.6","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"vrm":{"enabled":true}}}}
+{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.7","caps":["tap","camera","stats","focus","theme","home","vrm","interior"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
+{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.7","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"vrm":{"enabled":true}}}}
 {"v":1,"type":"layout","ts":1764057600060,"payload":{"spaces":[{"spaceId":"demo-home-1","version":3,"style":"seaside","mainColor":"#4F8FBF","rooms":[],"slot":0,"label":"我的别墅","relation":"self"}]}}
 {"v":1,"type":"presence","id":"p-42","ts":1764057600300,"payload":{"t":125000,"residents":[{"residentId":"demo-resident-1","spaceId":"demo-home-1","x":-1.5,"y":0,"z":-3,"motion":"walk","updatedAt":"2026-11-25T08:00:00Z","role":"self"}]}}
 {"v":1,"type":"vrm","ts":1764057600350,"payload":{"state":"ready","source":"default","modelId":null,"instances":8}}
@@ -205,3 +209,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 1.4（2026-12-10）：新增本地玩家与轮盘走动——页面发送可选 `input`（≤5Hz）、接受可选 `player` 校正，`hello-ack.config.walk` 控制是否上报；页面存在本地玩家时不再绘制 presence 中的 `self` 居民。均为向后兼容的可选项，旧宿主不发 `walk` 时页面只在本地移动。
 - 1.5（2026-12-10）：居民形象升级为 VRM（方案 v2.1 §9）——`hello.caps` 增加 `vrm`、`hello.renderer` 增加 `vrm` 版本；`hello-ack.config.vrm` 与新增可选消息 `vrm-model` 允许宿主下发**同源本机模型引用**（桥上仍不传模型字节）；页面新增可选 `vrm` 状态消息与 `stats.vrm` 字段。VRM 不可用时回退现有 chibi。旧宿主不认识的字段/消息被忽略（旧页面回 `unknown_type` 非致命），旧页面不认识的字段被忽略；主版本保持 1。
 - 1.6（2026-12-11）：室内可进入与门实体（方案 v2.1 §4）——`hello.caps` 增加 `interior`；新增可选页面消息 `enter-home`、`door-interact`、`room-change` 与可选宿主消息 `door-state`。室内按房间 cell 加载，门有 doorId/开合动画/碰撞，穿门触发切房；权限仍由宿主判定。均为向后兼容可选项，旧端忽略未知字段/消息；主版本保持 1。
+- 1.7（2026-12-18）：R3/W3 宿主权威室内与门对象版本——`input`/`player` 增加可选 `indoor`、`cellId`；`door-state` 增加可选 `revision`、`pendingClose`；`home` 增加可选 `doors`；新增可选宿主消息 `home-presence`。均为向后兼容字段/消息，旧端忽略未知内容；主版本保持 1。

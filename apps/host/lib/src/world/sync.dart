@@ -9,7 +9,12 @@
 ///   主人与有效室内访客）；订阅/事件按 `_canWatch`（街区/自己家/有效拜访）收敛，
 ///   拜访失效即在下一 tick 剪掉订阅，不泄露存在性（fail-closed）。
 /// * **有界**：脏空间才发、每帧居民 ≤32、订阅 ≤13 空间、commandId 去重 LRU、
-///   门状态内存态（宿主重启复位 closed，epoch 变化客户端整场景重置）。
+///   门状态由持久化权威仓库提供（SQLite 时跨重启保留，见 `doors.dart` /
+///   `sqlite_doors.dart`；`epoch` 仍随进程变化，客户端整场景重置）。
+/// * **R3/W3 门对象版本与延迟关门**：快照 `doors[]` 每项带 `revision`（持久单调
+///   对象版本）与可选 `pendingClose`；门路由与 `/world/actions` 共用
+///   `DoorControlService`，占用延迟关门并在 tick 自动结算（`door.changed` +
+///   新快照）；`door.changed` 只在门对象真实变化时发出，越权留 `door.denied`。
 /// * **R3/W2 室内帧**：`subscribeHome`/`enterHome` 先登记订阅、再重放初始全量
 ///   快照，随后随 250ms tick 以 2–5Hz 扇出室内帧（居民同屏 ≤8、主人与有效室内
 ///   访客同 seq 同视图）；`frozen`/`frozenSince` 标记宿主离线冻结；切号时清掉
@@ -24,8 +29,11 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../world_frame_sink.dart';
+import 'door_control.dart';
 import 'doors.dart' show DoorRegistry;
 import 'home_sync.dart';
+import 'indoor_rules.dart';
+import 'interior_manifest.dart';
 import 'presence.dart';
 
 /// 门状态（内存态权威，首期不建表）。
@@ -60,6 +68,13 @@ abstract final class WorldEventKind {
   static const String visitEnded = 'visit.ended';
 }
 
+/// R3/W3 事件原因码（固定枚举；与门状态 wire 值区分：延迟关门时门仍为 open，
+/// 但事件 reason 用 [closeDeferred] 让客户端提示「门洞有人，稍后自动关」）。
+abstract final class WorldEventReason {
+  /// 关门请求因门洞占用被延迟（门保持 open + pendingClose）。
+  static const String closeDeferred = 'close_deferred';
+}
+
 /// 同步上限（与桥接 presence/批量路由口径一致）。
 abstract final class WorldSyncLimits {
   static const int maxWatchSpaces = 13;
@@ -85,6 +100,9 @@ final class WorldActionResult {
     this.motion,
     this.doorId,
     this.doorState,
+    this.doorRevision,
+    this.pendingClose,
+    this.deferred,
     this.cellId,
     this.location,
     this.duplicate = false,
@@ -95,6 +113,15 @@ final class WorldActionResult {
   final String? motion;
   final String? doorId;
   final String? doorState;
+
+  /// R3/W3：门对象版本（与快照 `doors[].revision` 一致；非门动作缺省）。
+  final int? doorRevision;
+
+  /// R3/W3：门处于待关闭（占用延迟关门）状态；门仍为 open。
+  final bool? pendingClose;
+
+  /// R3/W3：本次关门请求因门洞占用被延迟（`doorState=open` + `pendingClose=true`）。
+  final bool? deferred;
   final String? cellId;
   final String? location;
 
@@ -107,6 +134,9 @@ final class WorldActionResult {
         if (motion != null) 'motion': motion,
         if (doorId != null) 'doorId': doorId,
         if (doorState != null) 'doorState': doorState,
+        if (doorRevision != null) 'doorRevision': doorRevision,
+        if (pendingClose != null) 'pendingClose': pendingClose,
+        if (deferred != null && deferred!) 'deferred': true,
         if (cellId != null) 'cellId': cellId,
         if (location != null) 'location': location,
         'duplicate': duplicate,
@@ -133,13 +163,18 @@ final class WorldSyncService implements WorldSyncPort {
   WorldSyncService({
     required this.presence,
     DoorRegistry? doors,
+    DoorControlService? doorControl,
     this.clock = const SystemClock(),
     String? epoch,
   }) : _doors = doors ?? DoorRegistry(clock: clock),
-       epoch = epoch ?? 'w${clock.now().microsecondsSinceEpoch}';
+       epoch = epoch ?? 'w${clock.now().microsecondsSinceEpoch}' {
+    _doorControl =
+        doorControl ?? DoorControlService(doors: _doors, presence: presence);
+  }
 
   final PresenceService presence;
   final DoorRegistry _doors;
+  late final DoorControlService _doorControl;
   final Clock clock;
 
   /// 宿主进程标识；重启即变化，客户端据此整场景重置（不补造中间轨迹）。
@@ -235,6 +270,9 @@ final class WorldSyncService implements WorldSyncPort {
 
   /// 由 WorldModule 的 250ms tick 调用（单飞守卫在调用方）。
   Future<void> tick() async {
+    // R3/W3：先结算延迟关门（即使当前没有任何订阅者，宿主权威也要落库/发事件；
+    // 有订阅者时随后由本 tick 的扇出带新快照收敛）。
+    await _settlePendingDoors();
     if (_sink == null || (_watch.isEmpty && _home.isEmpty)) return;
     final revokedBySpace =
         <String, List<({bool home, String accountId, String deviceId})>>{};
@@ -365,13 +403,8 @@ final class WorldSyncService implements WorldSyncPort {
     final frozenSince = online
         ? null
         : (presence.frozenSince ?? now).millisecondsSinceEpoch;
-    final doorsMap = <String, String>{
-      for (final door in _doors.list(space)) door.doorId: door.status.wire,
-    };
-    final doorsJson = <Map<String, Object?>>[
-      for (final entry in doorsMap.entries)
-        {'doorId': entry.key, 'state': entry.value},
-    ];
+    final doorsMap = _doorSignature(space);
+    final doorsJson = _doorsJson(space);
     // 构建前后各取一次原始状态签名：仅当快照构建期间状态未变（且没有其它
     // seq 被分配）时，才把本快照记为「已发布」，避免并发变化被签名缓存吞掉。
     final rawBefore = await presence.positions(space);
@@ -585,19 +618,96 @@ final class WorldSyncService implements WorldSyncPort {
     _eventLog[spaceId] = log;
   }
 
+  /// R3/W3：结算 `pendingClose` 门（占用清空 → closed），逐门写审计 + 发
+  /// `door.changed` 事件并让该空间下一帧重发快照；仍被占用则继续等待。
+  Future<void> _settlePendingDoors() async {
+    final closed = await _doorControl.settlePending();
+    for (final auto in closed) {
+      final actor = auto.requestedBy ?? auto.spaceId;
+      await presence.recordDoorChanged(
+        spaceId: auto.spaceId,
+        residentId: actor,
+        doorId: auto.doorId,
+        state: auto.state.status.wire,
+        revision: auto.state.revision,
+      );
+      _emitEvent(
+        spaceId: auto.spaceId,
+        kind: WorldEventKind.doorChanged,
+        actorId: actor,
+        doorId: auto.doorId,
+        reason: auto.state.status.wire,
+      );
+      _lastSig.remove(auto.spaceId);
+    }
+  }
+
+  /// R3/W3：门路由拒绝（owner/室内访客校验失败）也进事件流，与 `/world/actions`
+  /// 的 `door.denied` 同口径；审计由路由层写（避免重复）。
+  void recordDoorDenied({
+    required String spaceId,
+    required String actorId,
+    required String doorId,
+    String reason = 'door_locked',
+  }) {
+    _emitEvent(
+      spaceId: spaceId,
+      kind: WorldEventKind.doorDenied,
+      actorId: actorId,
+      doorId: doorId,
+      reason: reason,
+    );
+  }
+
+  /// R3/W3：门路由（`POST /world/spaces/{spaceId}/doors/{doorId}`）写成功后通知
+  /// 同步服务：发 `door.changed` 事件并让下一帧快照携带新门对象版本/占用延迟
+  /// 状态（与 `/world/actions` 同一事件/快照口径）。调用方负责只在真实变化时
+  /// 调用（与审计 `recordDoorChanged` 一致）。
+  void notifyDoorChanged({
+    required String spaceId,
+    required String actorId,
+    required String doorId,
+    required String state,
+    int? revision,
+    bool deferred = false,
+  }) {
+    _emitEvent(
+      spaceId: spaceId,
+      kind: WorldEventKind.doorChanged,
+      actorId: actorId,
+      doorId: doorId,
+      reason: deferred ? WorldEventReason.closeDeferred : state,
+    );
+    _lastSig.remove(spaceId);
+  }
+
+  /// 快照 `doors[]` 投影：保留既有 `doorId/state`，追加对象版本 `revision` 与
+  /// 可选 `pendingClose`（仅延迟关门时为 true）。
+  List<Map<String, Object?>> _doorsJson(String spaceId) => [
+    for (final door in _doors.list(spaceId))
+      {
+        'doorId': door.doorId,
+        'state': door.status.wire,
+        'revision': door.revision,
+        if (door.pendingClose) 'pendingClose': true,
+      },
+  ];
+
+  /// 门状态签名（含 revision/pendingClose）：任一变化都会触发新快照。
+  Map<String, String> _doorSignature(String spaceId) => {
+    for (final door in _doors.list(spaceId))
+      door.doorId:
+          '${door.status.wire}/${door.revision}/${door.pendingClose ? 1 : 0}',
+  };
+
   Future<void> _fanoutSpaces(Set<String> spaces, {required bool force}) async {
     final sink = _sink;
     if (sink == null) return;
     for (final space in spaces) {
       final raw = await presence.positions(space);
       if (raw.isErr) continue;
-      final doors = <String, String>{
-        for (final door in _doors.list(space)) door.doorId: door.status.wire,
-      };
-      final doorsJson = <Map<String, Object?>>[
-        for (final entry in doors.entries)
-          {'doorId': entry.key, 'state': entry.value},
-      ];
+      final doors = _doorSignature(space);
+      final doorsJson = _doorsJson(space);
       final online = presence.isOnline;
       final frozenSince = online
           ? null
@@ -750,6 +860,9 @@ final class WorldSyncService implements WorldSyncPort {
   }
 
   /// 受理一次幂等动作。拒绝返回固定失败码；越权门动作留 `door.denied` 事件。
+  ///
+  /// R3/W3：[expectedRevision] 仅用于门动作（可选 CAS，比较门对象 revision；
+  /// 不匹配返回 conflict）；其他动作忽略。
   Future<Result<WorldActionResult>> applyAction({
     required String accountId,
     required String deviceId,
@@ -758,6 +871,7 @@ final class WorldSyncService implements WorldSyncPort {
     String? spaceId,
     String? targetId,
     String? cellId,
+    int? expectedRevision,
   }) async {
     final String account;
     final String device;
@@ -783,6 +897,9 @@ final class WorldSyncService implements WorldSyncPort {
         motion: cached.motion,
         doorId: cached.doorId,
         doorState: cached.doorState,
+        doorRevision: cached.doorRevision,
+        pendingClose: cached.pendingClose,
+        deferred: cached.deferred,
         cellId: cached.cellId,
         location: cached.location,
         duplicate: true,
@@ -801,6 +918,7 @@ final class WorldSyncService implements WorldSyncPort {
       spaceId: spaceId,
       targetId: targetId,
       cellId: cellId,
+      expectedRevision: expectedRevision,
     );
     if (result.isOk) {
       _lastAction[account] = now;
@@ -818,6 +936,7 @@ final class WorldSyncService implements WorldSyncPort {
     String? spaceId,
     String? targetId,
     String? cellId,
+    int? expectedRevision,
   }) async {
     switch (kind) {
       case WorldActionKind.wave:
@@ -826,7 +945,13 @@ final class WorldSyncService implements WorldSyncPort {
         return _motionAction(accountId, kind);
       case WorldActionKind.doorOpen:
       case WorldActionKind.doorClose:
-        return _doorAction(accountId, kind, spaceId, targetId);
+        return _doorAction(
+          accountId,
+          kind,
+          spaceId,
+          targetId,
+          expectedRevision,
+        );
       case WorldActionKind.knock:
         return _knockAction(accountId, spaceId);
       case WorldActionKind.enter:
@@ -879,7 +1004,12 @@ final class WorldSyncService implements WorldSyncPort {
   }
 
   Future<Result<WorldActionResult>> _doorAction(
-      String accountId, String kind, String? spaceId, String? targetId) async {
+    String accountId,
+    String kind,
+    String? spaceId,
+    String? targetId,
+    int? expectedRevision,
+  ) async {
     if (spaceId == null || targetId == null) {
       return err(FailureCode.invalidArgument, 'door action needs spaceId/targetId');
     }
@@ -894,11 +1024,18 @@ final class WorldSyncService implements WorldSyncPort {
     if (door.length > WorldSyncLimits.maxDoorIdLength) {
       return err(FailureCode.invalidArgument, 'door id too long');
     }
-    if (!await _canWatch(accountId, space)) {
+    // R3/W3：门权限 = 主人（自己家）或有效 indoor 访客；yard 访客不能开关门。
+    if (!await _canAccessHome(accountId, space)) {
       _emitEvent(
         spaceId: space,
         kind: WorldEventKind.doorDenied,
         actorId: accountId,
+        doorId: door,
+        reason: 'door_locked',
+      );
+      await presence.recordDoorDenied(
+        spaceId: space,
+        residentId: accountId,
         doorId: door,
         reason: 'door_locked',
       );
@@ -909,25 +1046,44 @@ final class WorldSyncService implements WorldSyncPort {
       );
       return err(FailureCode.forbidden, 'door_locked');
     }
-    final outcome = await _doors.set(
+    final outcome = await _doorControl.set(
       spaceId: space,
       doorId: door,
       open: kind == WorldActionKind.doorOpen,
-    );
-    final state = outcome.state.status.wire;
-    _emitEvent(
-      spaceId: space,
-      kind: WorldEventKind.doorChanged,
+      expectedRevision: expectedRevision,
       actorId: accountId,
-      doorId: door,
-      reason: state,
     );
-    _lastSig.remove(space);
+    if (outcome.conflict) {
+      return err(FailureCode.conflict, 'door revision mismatch');
+    }
+    final state = outcome.state.status.wire;
+    // 只有门对象真实变化（状态/revision/pendingClose）才写审计 + 发事件；重复
+    // open/close 幂等不再产生噪音事件。延迟关门是真实变化（revision+1）。
+    if (outcome.changed) {
+      await presence.recordDoorChanged(
+        spaceId: space,
+        residentId: accountId,
+        doorId: door,
+        state: state,
+        revision: outcome.state.revision,
+      );
+      _emitEvent(
+        spaceId: space,
+        kind: WorldEventKind.doorChanged,
+        actorId: accountId,
+        doorId: door,
+        reason: outcome.deferred ? WorldEventReason.closeDeferred : state,
+      );
+      _lastSig.remove(space);
+    }
     return Ok(WorldActionResult(
       kind: kind,
       spaceId: space,
       doorId: door,
       doorState: state,
+      doorRevision: outcome.state.revision,
+      pendingClose: outcome.state.pendingClose,
+      deferred: outcome.deferred,
     ));
   }
 
@@ -968,13 +1124,15 @@ final class WorldSyncService implements WorldSyncPort {
             cellId.codeUnits.any((u) => u < 0x20 || u == 0x7f))) {
       return err(FailureCode.invalidArgument, 'bad cell id');
     }
-    if (!await _canWatch(accountId, space)) {
+    // R3/W3：`enter`/`room` 必须主人或有效 indoor 拜访（yard 访客被拒），不再
+    // 复用 watch 的小院权限。
+    if (!await _canAccessHome(accountId, space)) {
       await presence.recordWalkDenied(
         residentId: accountId,
         spaceId: space,
-        reason: 'door_locked',
+        reason: 'indoor_requires_invitation',
       );
-      return err(FailureCode.forbidden, 'door_locked');
+      return err(FailureCode.forbidden, 'indoor_requires_invitation');
     }
     final current = await presence.record(accountId);
     if (current.isErr) {
@@ -986,10 +1144,43 @@ final class WorldSyncService implements WorldSyncPort {
     }
     final record = (await presence.record(accountId)).valueOrNull;
     if (record == null) return err(FailureCode.notFound, 'resident not found');
+    final manifest = InteriorManifest.canonical;
+    var position = record.position;
+    if (cellId != null) {
+      final room = manifest.rooms[cellId];
+      if (room == null) return err(FailureCode.notFound, 'room not found');
+      // R3/W3：换房必须经相邻且可通行的门洞（arch 常开；铰链门须 open），与
+      // walk 权威同口径；不合法不移动（关闭门记 walk.denied）。
+      final origin = indoorOriginRoom(manifest, record, space);
+      if (origin != null && origin != cellId) {
+        final invalid = validateIndoorRoomChange(
+          spaceId: space,
+          fromRoom: origin,
+          toRoom: cellId,
+          manifest: manifest,
+          doors: _doors,
+        );
+        if (invalid != null) {
+          if (invalid.code == FailureCode.forbidden) {
+            await presence.recordWalkDenied(
+              residentId: accountId,
+              spaceId: space,
+              reason: invalid.message,
+            );
+          }
+          return Err(invalid);
+        }
+      }
+      // 离散进房动作：位置不在目标房间盒内时落到该房间 canonical 安全锚点
+      //（不把 A 房坐标贴上 B 房标签）。
+      if (!room.contains(position.x, position.z)) {
+        position = Position(room.anchor.x, position.y, room.anchor.z);
+      }
+    }
     final moved = await presence.move(
       residentId: accountId,
       spaceId: space,
-      position: record.position,
+      position: position,
       motion: PresenceMotion.idle,
       location: VisitLocation.indoor,
       cellId: cellId,

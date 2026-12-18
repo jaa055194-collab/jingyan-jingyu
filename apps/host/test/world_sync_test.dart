@@ -265,7 +265,10 @@ void main() {
       expect(r.value.doorState, DoorState.open);
       await sync.tick();
       final snaps = sink.snapshots('owner_b', 'villa_b');
-      expect(snaps.last.doors, contains(equals({'doorId': 'front', 'state': 'open'})));
+      expect(
+        snaps.last.doors,
+        contains(equals({'doorId': 'front', 'state': 'open', 'revision': 1})),
+      );
       expect(sink.events.where((e) => e.kind == WorldEventKind.doorChanged), isNotEmpty);
     });
 

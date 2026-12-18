@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/world/home_sync.dart';
 import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/street3d_source.dart';
 import 'package:client_flutter/features/world/world_offline.dart';
@@ -111,6 +112,124 @@ class _FakeWorldApi extends WorldApi {
   Future<WorldJourney?> currentJourney() async {
     currentJourneyCalls += 1;
     return journey;
+  }
+
+  final walkSelfCalls =
+      <
+        ({
+          String spaceId,
+          double dx,
+          double dz,
+          int? seq,
+          String? cellId,
+          String? location,
+        })
+      >[];
+  WorldHomeEntry? enterHomeReply;
+  WorldDoorState? doorReply;
+
+  @override
+  Future<WorldWalkSnapshot> walkSelf({
+    required String spaceId,
+    required double dx,
+    required double dz,
+    double? speed,
+    int? seq,
+    String? cellId,
+    String? location,
+  }) async {
+    walkSelfCalls.add((
+      spaceId: spaceId,
+      dx: dx,
+      dz: dz,
+      seq: seq,
+      cellId: cellId,
+      location: location,
+    ));
+    return WorldWalkSnapshot(
+      seq: seq ?? 0,
+      record: WorldPresenceRecord(
+        residentId: 'alice',
+        spaceId: spaceId,
+        x: 1,
+        y: 0,
+        z: 2,
+        motion: 'idle',
+        updatedAt: _now,
+        location: location,
+        cellId: cellId,
+      ),
+    );
+  }
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async {
+    return enterHomeReply ??
+        WorldHomeEntry(
+          layout: _layout(spaceId),
+          positions: const [],
+          doors: [
+            WorldDoorState(
+              doorId: doorId ?? 'front',
+              state: 'closed',
+              revision: 1,
+            ),
+          ],
+        );
+  }
+
+  @override
+  Future<WorldDoorState> interactDoor({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  }) async {
+    return doorReply ??
+        WorldDoorState(
+          doorId: doorId,
+          state: (open ?? true) ? 'open' : 'closed',
+          revision: 2,
+          pendingClose: true,
+        );
+  }
+
+  @override
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  }) => walkSelf(
+    spaceId: spaceId,
+    dx: 0,
+    dz: 0,
+    cellId: roomId,
+    location: 'indoor',
+    seq: seq,
+  );
+
+  final subscribeHomeCalls = <(String, int?, String?)>[];
+
+  @override
+  Future<WorldSubscriptionReceipt> subscribeHome({
+    required String spaceId,
+    int? afterSeq,
+    String? epoch,
+  }) async {
+    subscribeHomeCalls.add((spaceId, afterSeq, epoch));
+    return WorldSubscriptionReceipt.fromJson({
+      'spaceId': spaceId,
+      'epoch': epoch ?? 'ep1',
+      'seq': (afterSeq ?? 0) + 1,
+      'tServer': 1200,
+      'full': true,
+      'reset': false,
+      'replayed': 0,
+      'gap': false,
+      'frozen': false,
+    });
   }
 
   @override
@@ -864,4 +983,147 @@ void main() {
       );
     },
   );
+
+  test('online wrapper exposes door/indoor-walk authority and home sync; offline denies', () async {
+    final storage = _MemoryPersistence();
+    final api = _FakeWorldApi();
+    final homeSync = HomeSyncController();
+    final source = OfflineWorldDataSource(
+      storage: storage,
+      selfId: 'alice',
+      ownAis: _ownAis,
+      api: () => api,
+      isOnline: () => true,
+      readFriends: () async => const [],
+      homeSync: homeSync,
+    );
+    expect(source, isA<Street3DWalkSource>());
+    expect(source, isA<Street3DDoorSource>());
+    expect(source, isA<Street3DIndoorWalkSource>());
+    expect(source, isA<Street3DHomeSyncSource>());
+    expect(source, isA<Street3DWorldSyncSource>());
+    expect(source, isA<Street3DHomeResubscribeSource>());
+    expect(source.homeSync, same(homeSync));
+    expect(source.homeResubscribeAvailable, isTrue);
+
+    final walk = source as Street3DWalkSource;
+    final door = source as Street3DDoorSource;
+    final indoor = source as Street3DIndoorWalkSource;
+    expect(walk.walkAvailable, isTrue);
+    expect(door.doorAvailable, isTrue);
+    expect(indoor.indoorWalkAvailable, isTrue);
+
+    final streetSnap = await walk.walk(dx: 1, dz: 0, seq: 1);
+    expect(streetSnap.record.spaceId, 'street');
+    expect(api.walkSelfCalls.last, (
+      spaceId: 'street',
+      dx: 1.0,
+      dz: 0.0,
+      seq: 1,
+      cellId: null,
+      location: null,
+    ));
+
+    final indoorSnap = await indoor.indoorWalk(
+      spaceId: 'alice',
+      cellId: 'living',
+      dx: 0.5,
+      dz: -0.5,
+      seq: 2,
+    );
+    expect(api.walkSelfCalls.last, (
+      spaceId: 'alice',
+      dx: 0.5,
+      dz: -0.5,
+      seq: 2,
+      cellId: 'living',
+      location: 'indoor',
+    ));
+    expect(indoorSnap.record.cellId, 'living');
+    expect(indoorSnap.record.location, 'indoor');
+
+    final entry = await door.enterHome(spaceId: 'alice', doorId: 'front');
+    expect(entry.layout.spaceId, 'alice');
+    expect(entry.doors.single.revision, 1);
+
+    final state = await door.doorInteract(
+      spaceId: 'alice',
+      doorId: 'front',
+      open: false,
+    );
+    expect(state.state, 'closed');
+    expect(state.revision, 2);
+    expect(state.pendingClose, isTrue);
+
+    await door.roomChange(spaceId: 'alice', roomId: 'bedroom', seq: 3);
+    expect(api.walkSelfCalls.last, (
+      spaceId: 'alice',
+      dx: 0.0,
+      dz: 0.0,
+      seq: 3,
+      cellId: 'bedroom',
+      location: 'indoor',
+    ));
+
+    // Reconnect recovery: resubscribes the same home with afterSeq/epoch.
+    final receipt = await source.resubscribeHome(
+      spaceId: 'alice',
+      afterSeq: 5,
+      epoch: 'ep-1',
+    );
+    expect(api.subscribeHomeCalls, [('alice', 5, 'ep-1')]);
+    expect(receipt.spaceId, 'alice');
+    expect(receipt.seq, 6);
+
+    // Offline: capabilities report false and every call is refused locally;
+    // the page then keeps its local-only player/home instead of pretending.
+    final offline = OfflineWorldDataSource(
+      storage: storage,
+      selfId: 'alice',
+      ownAis: _ownAis,
+      api: () => api,
+      isOnline: () => false,
+      readFriends: () async => const [],
+      homeSync: homeSync,
+    );
+    expect((offline as Street3DWalkSource).walkAvailable, isFalse);
+    expect((offline as Street3DDoorSource).doorAvailable, isFalse);
+    expect((offline as Street3DIndoorWalkSource).indoorWalkAvailable, isFalse);
+    expect(
+      (offline as Street3DHomeResubscribeSource).homeResubscribeAvailable,
+      isFalse,
+    );
+    final unavailable = throwsA(
+      isA<HostRequestException>().having(
+        (error) => error.failure.code,
+        'code',
+        FailureCode.unavailable,
+      ),
+    );
+    final callsBefore = api.walkSelfCalls.length;
+    await expectLater(offline.walk(dx: 1, dz: 0, seq: 1), unavailable);
+    await expectLater(
+      (offline as Street3DIndoorWalkSource).indoorWalk(
+        spaceId: 'alice',
+        cellId: 'living',
+        dx: 0,
+        dz: 0,
+        seq: 2,
+      ),
+      unavailable,
+    );
+    await expectLater(
+      (offline as Street3DDoorSource).enterHome(spaceId: 'alice'),
+      unavailable,
+    );
+    await expectLater(
+      (offline as Street3DHomeResubscribeSource).resubscribeHome(
+        spaceId: 'alice',
+        afterSeq: 5,
+      ),
+      unavailable,
+    );
+    expect(api.walkSelfCalls.length, callsBefore);
+    expect(api.subscribeHomeCalls, hasLength(1));
+  });
 }

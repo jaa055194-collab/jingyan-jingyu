@@ -261,7 +261,9 @@ class WorldPresenceRecord {
             (rawCellId is! String ||
                 rawCellId.isEmpty ||
                 rawCellId.length > 64 ||
-                rawCellId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f))) ||
+                rawCellId.codeUnits.any(
+                  (unit) => unit < 0x20 || unit == 0x7f,
+                ))) ||
         (rawYaw != null && (rawYaw is! num || !rawYaw.isFinite))) {
       throw const FormatException('Invalid presence');
     }
@@ -300,17 +302,25 @@ class WorldPresenceRecord {
 }
 
 /// v1.6 权威门状态（door-state）。
+///
+/// R3/W3 追加可选 [pendingClose]：门口仍被占用时宿主保持门打开并推迟关闭，
+/// 此时 `state` 仍是 `open`、`pendingClose=true`。**revision 是门对象的单调
+/// 版本：状态或 pendingClose 任一翻转都会 +1**（延迟关门从 open 变为
+/// open+pendingClose 也 +1；随后占用清空的自动关门 closed 再 +1）。旧宿主缺省
+/// `revision=0`、`pendingClose=false`。
 class WorldDoorState {
   const WorldDoorState({
     required this.doorId,
     required this.state,
     this.revision = 0,
+    this.pendingClose = false,
     this.reason,
   });
 
   final String doorId;
   final String state;
   final int revision;
+  final bool pendingClose;
   final String? reason;
 
   static const Set<String> _states = {'open', 'closed', 'locked'};
@@ -320,6 +330,7 @@ class WorldDoorState {
     final doorId = value['doorId'];
     final state = value['state'];
     final revision = value['revision'];
+    final pendingClose = value['pendingClose'];
     final reason = value['reason'];
     if (doorId is! String ||
         doorId.isEmpty ||
@@ -327,14 +338,15 @@ class WorldDoorState {
         state is! String ||
         !_states.contains(state) ||
         (revision != null && (revision is! int || revision < 0)) ||
-        (reason != null &&
-            (reason is! String || reason.length > 120))) {
+        (pendingClose != null && pendingClose is! bool) ||
+        (reason != null && (reason is! String || reason.length > 120))) {
       throw const FormatException('Invalid door state');
     }
     return WorldDoorState(
       doorId: doorId,
       state: state,
       revision: revision as int? ?? 0,
+      pendingClose: pendingClose is bool ? pendingClose : false,
       reason: reason as String?,
     );
   }
@@ -384,7 +396,9 @@ class WorldHomeEntry {
     final rawFrozen = value['frozen'];
     final rawFrozenSince = value['frozenSince'];
     if ((rawEpoch != null &&
-            (rawEpoch is! String || rawEpoch.isEmpty || rawEpoch.length > 64)) ||
+            (rawEpoch is! String ||
+                rawEpoch.isEmpty ||
+                rawEpoch.length > 64)) ||
         (rawSeq != null && (rawSeq is! int || rawSeq < 0)) ||
         (rawTServer != null && rawTServer is! int) ||
         (rawFrozen != null && rawFrozen is! bool) ||
@@ -596,11 +610,22 @@ class WorldAvatarActive {
 /// World API: read adapters plus owner-only writes (CAS layout saves and avatar
 /// registration/activation).
 /// v2.1 §5.6 门状态（快照可选 doors[] 的一项）。
+///
+/// R3/W3 追加可选 [revision]/[pendingClose]：revision 是宿主侧门对象的单调
+/// 版本，用于拒绝更旧的 door-state 回显；pendingClose 表示门口被占用、关闭
+/// 被推迟。旧宿主缺省为 0/false；字段存在但类型/取值非法时整帧拒绝。
 class WorldDoor {
-  const WorldDoor({required this.doorId, required this.state});
+  const WorldDoor({
+    required this.doorId,
+    required this.state,
+    this.revision = 0,
+    this.pendingClose = false,
+  });
 
   final String doorId;
   final String state;
+  final int revision;
+  final bool pendingClose;
 
   static const Set<String> _states = {'open', 'closed', 'locked'};
 
@@ -608,17 +633,32 @@ class WorldDoor {
     if (value is! Map) throw const FormatException('Invalid door');
     final doorId = value['doorId'];
     final state = value['state'];
+    final revision = value['revision'];
+    final pendingClose = value['pendingClose'];
     if (doorId is! String ||
         doorId.isEmpty ||
         doorId.length > 64 ||
         state is! String ||
-        !_states.contains(state)) {
+        !_states.contains(state) ||
+        (revision != null && (revision is! int || revision < 0)) ||
+        (pendingClose != null && pendingClose is! bool)) {
       throw const FormatException('Invalid door');
     }
-    return WorldDoor(doorId: doorId, state: state);
+    return WorldDoor(
+      doorId: doorId,
+      state: state,
+      revision: revision as int? ?? 0,
+      pendingClose: pendingClose is bool ? pendingClose : false,
+    );
   }
 
-  Map<String, Object?> toJson() => {'doorId': doorId, 'state': state};
+  /// 缺省字段不写出：旧宿主/旧客户端的 {doorId,state} 形状保持不变。
+  Map<String, Object?> toJson() => {
+    'doorId': doorId,
+    'state': state,
+    if (revision != 0) 'revision': revision,
+    if (pendingClose) 'pendingClose': true,
+  };
 }
 
 /// v2.1 §5.6 world 状态快照（宿主推送，每空间单调 seq、latest-wins）。
@@ -1256,11 +1296,23 @@ class WorldApi {
         retryAuthentication: false,
       );
       final raw = json['doorState'];
-      if (raw == null) {
-        // 权限拒绝同样携带 door-state；避免把它误当成门已打开。
-        return WorldDoorState.fromJson(json);
+      final state = raw == null
+          // 权限拒绝同样携带 door-state；避免把它误当成门已打开。
+          ? WorldDoorState.fromJson(json)
+          : WorldDoorState.fromJson(raw);
+      // R3/W3：延迟关门时宿主在 doorState 内带 pendingClose，并在顶层冗余给出
+      // deferred/pendingClose；只回顶层（或旧中间版本）时也按 pendingClose 处理。
+      final deferred = json['deferred'] == true || json['pendingClose'] == true;
+      if (deferred && !state.pendingClose) {
+        return WorldDoorState(
+          doorId: state.doorId,
+          state: state.state,
+          revision: state.revision,
+          pendingClose: true,
+          reason: state.reason,
+        );
       }
-      return WorldDoorState.fromJson(raw);
+      return state;
     } on HostRequestException catch (error) {
       // 门权限被拒：HTTP 错误体会被网络层收敛；这里只表现「锁着」的状态，
       // 不假装开成功，也不回显任何正文。
@@ -1570,7 +1622,8 @@ class WorldApi {
     if (!VrmPublicLimits.validAssetId(assetId)) {
       throw const FormatException('资产标识非法');
     }
-    if (displayName != null && displayName.length > VrmPublicLimits.maxDisplayNameLength) {
+    if (displayName != null &&
+        displayName.length > VrmPublicLimits.maxDisplayNameLength) {
       throw const FormatException('资产显示名过长');
     }
     try {
@@ -1581,7 +1634,9 @@ class WorldApi {
         retryAuthentication: false,
       );
       final draft = VrmAssetDraft.fromJson(json);
-      if (draft.assetId != assetId) throw const FormatException('公开 VRM 初始化响应无效');
+      if (draft.assetId != assetId) {
+        throw const FormatException('公开 VRM 初始化响应无效');
+      }
       return draft;
     } on FormatException {
       throw const FormatException('公开 VRM 初始化响应无效');
@@ -1621,7 +1676,10 @@ class WorldApi {
     try {
       final json = await connection.request(
         'POST',
-        Routes.vrmAssetComplete.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+        Routes.vrmAssetComplete.replaceFirst(
+          '{assetId}',
+          Uri.encodeComponent(assetId),
+        ),
         body: {'sha256': sha256, 'sizeBytes': sizeBytes},
         retryAuthentication: false,
       );
@@ -1652,7 +1710,10 @@ class WorldApi {
     }
     await connection.request(
       'PUT',
-      Routes.vrmAssetVisibility.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+      Routes.vrmAssetVisibility.replaceFirst(
+        '{assetId}',
+        Uri.encodeComponent(assetId),
+      ),
       body: {'visibility': visibility.wire},
       retryAuthentication: false,
     );
@@ -1677,22 +1738,34 @@ class WorldApi {
     final maxResponseBytes = ((maxModel + 2) ~/ 3) * 4 + 4096;
     try {
       final json = await connection.getBoundedJsonWithQuery(
-        Routes.vrmAssetBytes.replaceFirst('{assetId}', Uri.encodeComponent(assetId)),
+        Routes.vrmAssetBytes.replaceFirst(
+          '{assetId}',
+          Uri.encodeComponent(assetId),
+        ),
         query: {'owner': ownerId},
         maxResponseBytes: maxResponseBytes,
       );
       final data = json['dataBase64'];
       if (data is! String) {
-        throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 下载响应无效');
+        throw const VrmDownloadException(
+          VrmDownloadFailure.protocol,
+          '好友 VRM 下载响应无效',
+        );
       }
       try {
         return base64Decode(data);
       } on FormatException {
-        throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 下载响应无效');
+        throw const VrmDownloadException(
+          VrmDownloadFailure.protocol,
+          '好友 VRM 下载响应无效',
+        );
       }
     } on HostRequestException catch (error) {
       if (error.failure.code == FailureCode.notFound) return null;
-      throw VrmDownloadException(VrmDownloadFailure.unavailable, error.toString());
+      throw VrmDownloadException(
+        VrmDownloadFailure.unavailable,
+        error.toString(),
+      );
     } on VrmDownloadException {
       rethrow;
     } on FormatException catch (error) {
@@ -1742,17 +1815,28 @@ class WorldApi {
         onHeaders: (headers) {
           final contentType = (headers['content-type'] ?? '').toLowerCase();
           if (!contentType.startsWith('application/octet-stream')) {
-            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 分块响应类型无效');
+            throw const VrmDownloadException(
+              VrmDownloadFailure.protocol,
+              '好友 VRM 分块响应类型无效',
+            );
           }
           offset = int.tryParse(headers['x-vrm-offset'] ?? '') ?? -1;
           total = int.tryParse(headers['x-vrm-size'] ?? '') ?? -1;
           chunkSha = headers['x-vrm-chunk-sha256'] ?? '';
-          if (offset < 0 || total <= 0 || !VrmPublicLimits.validSha256(chunkSha)) {
-            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 分块响应头无效');
+          if (offset < 0 ||
+              total <= 0 ||
+              !VrmPublicLimits.validSha256(chunkSha)) {
+            throw const VrmDownloadException(
+              VrmDownloadFailure.protocol,
+              '好友 VRM 分块响应头无效',
+            );
           }
           final claimed = headers['x-vrm-sha256'];
           if (claimed != null && !VrmPublicLimits.validSha256(claimed)) {
-            throw const VrmDownloadException(VrmDownloadFailure.protocol, '好友 VRM 资产摘要无效');
+            throw const VrmDownloadException(
+              VrmDownloadFailure.protocol,
+              '好友 VRM 资产摘要无效',
+            );
           }
           assetSha = claimed;
         },
@@ -1764,12 +1848,17 @@ class WorldApi {
       if (error.failure.code == FailureCode.notFound) {
         throw const VrmDownloadException(VrmDownloadFailure.notFound);
       }
-      throw VrmDownloadException(VrmDownloadFailure.unavailable, error.toString());
+      throw VrmDownloadException(
+        VrmDownloadFailure.unavailable,
+        error.toString(),
+      );
     } on TimeoutException catch (error) {
       throw VrmDownloadException(VrmDownloadFailure.timeout, error.message);
     } on HttpException catch (error) {
       throw VrmDownloadException(
-        cancellation?.isCancelled == true ? VrmDownloadFailure.cancelled : VrmDownloadFailure.network,
+        cancellation?.isCancelled == true
+            ? VrmDownloadFailure.cancelled
+            : VrmDownloadFailure.network,
         error.message,
       );
     } on SocketException catch (error) {

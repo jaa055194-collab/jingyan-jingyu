@@ -402,4 +402,16 @@ describe('demo-host v1.6: enter-home / door-interact / room-change', () => {
     d.flush();
     assert.equal(d.got.length, before); // no reply
   });
+
+  test('v1.7 evidence mode restores an open door and answers interactions with revisions', () => {
+    const d = demo({ home: true, w3: true });
+    d.hello();
+    d.flush();
+    const home = d.got.find((m) => m.type === 'home');
+    assert.deepEqual(home.payload.doors, [{ doorId: 'ldk_corridor', state: 'open', revision: 3 }]);
+    d.host.postMessage(JSON.stringify({ v: 1, type: 'door-interact', id: 'd1', ts: 1, payload: { doorId: 'ldk_corridor', open: false } }));
+    d.flush();
+    assert.deepEqual(d.got.filter((m) => m.type === 'door-state').at(-1).payload,
+      { doorId: 'ldk_corridor', state: 'closed', revision: 4 });
+  });
 });

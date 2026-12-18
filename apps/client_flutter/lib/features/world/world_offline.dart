@@ -8,6 +8,7 @@ import '../../app/shell_view_model.dart';
 import '../../net/friends_api.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
+import 'home_sync.dart';
 import 'own_villa_layout.dart';
 import 'street3d_protocol.dart';
 import 'street3d_source.dart';
@@ -19,7 +20,14 @@ import 'world_sync.dart';
 /// visitors may be shown while online but are never written to disk. The cache
 /// lives in a [ClientPersistence] section (on Android the Keystore vault).
 class OfflineWorldDataSource
-    implements Street3DVisitSource, Street3DWorldSyncSource {
+    implements
+        Street3DVisitSource,
+        Street3DWorldSyncSource,
+        Street3DWalkSource,
+        Street3DDoorSource,
+        Street3DIndoorWalkSource,
+        Street3DHomeSyncSource,
+        Street3DHomeResubscribeSource {
   OfflineWorldDataSource({
     required ClientPersistence storage,
     required String selfId,
@@ -28,6 +36,7 @@ class OfflineWorldDataSource
     required bool Function() isOnline,
     Future<List<FriendContact>> Function()? readFriends,
     WorldSyncController? worldSync,
+    HomeSyncController? homeSync,
   }) : this._(
          storage,
          selfId,
@@ -36,6 +45,7 @@ class OfflineWorldDataSource
          isOnline,
          readFriends,
          worldSync,
+         homeSync,
        );
 
   OfflineWorldDataSource._(
@@ -46,6 +56,7 @@ class OfflineWorldDataSource
     this._isOnline,
     this._readFriends,
     this._worldSync,
+    this._homeSync,
   );
 
   /// Persistence section key; one section per account store.
@@ -65,6 +76,7 @@ class OfflineWorldDataSource
   final bool Function() _isOnline;
   final Future<List<FriendContact>> Function()? _readFriends;
   final WorldSyncController? _worldSync;
+  final HomeSyncController? _homeSync;
 
   bool _offline = false;
   DateTime? _cachedAt;
@@ -83,6 +95,103 @@ class OfflineWorldDataSource
 
   @override
   WorldSyncController? get worldSync => _worldSync;
+
+  /// R3/W3：runtime 的室内首页控制器（同一事件流喂入）。
+  @override
+  HomeSyncController? get homeSync => _homeSync;
+
+  // ---- online walk / doors (R3/W3) -----------------------------------------
+  //
+  // 这些能力只在宿主在线时可用；离线时 getter 为 false，页面保留本地内景与
+  // 本地玩家，绝不伪造宿主权威位置/门状态。真正的调用在离线时抛 unavailable，
+  // 与既有 visit/worldSync 上行口径一致。
+
+  @override
+  bool get walkAvailable => _onlineApi() != null;
+
+  @override
+  bool get doorAvailable => _onlineApi() != null;
+
+  @override
+  bool get indoorWalkAvailable => _onlineApi() != null;
+
+  @override
+  bool get homeResubscribeAvailable => _onlineApi() != null;
+
+  /// R3/W3 重连恢复：重新登记当前室内订阅（带 afterSeq/epoch 续传）。离线时抛
+  /// unavailable，页面保持冻结等待连接恢复。
+  @override
+  Future<WorldSubscriptionReceipt> resubscribeHome({
+    required String spaceId,
+    int? afterSeq,
+    String? epoch,
+  }) async => _requireOnlineApi().subscribeHome(
+    spaceId: spaceId,
+    afterSeq: afterSeq,
+    epoch: epoch,
+  );
+
+  WorldApi _requireOnlineApi() {
+    final api = _onlineApi();
+    if (api == null) {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, 'host offline'),
+      );
+    }
+    return api;
+  }
+
+  @override
+  Future<WorldWalkSnapshot> walk({
+    required double dx,
+    required double dz,
+    required int seq,
+  }) async =>
+      _requireOnlineApi().walkSelf(spaceId: 'street', dx: dx, dz: dz, seq: seq);
+
+  @override
+  Future<WorldWalkSnapshot> indoorWalk({
+    required String spaceId,
+    required String? cellId,
+    required double dx,
+    required double dz,
+    required int seq,
+  }) async => _requireOnlineApi().walkSelf(
+    spaceId: spaceId,
+    dx: dx,
+    dz: dz,
+    cellId: cellId,
+    location: 'indoor',
+    seq: seq,
+  );
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async => _requireOnlineApi().enterHome(spaceId: spaceId, doorId: doorId);
+
+  @override
+  Future<WorldDoorState> doorInteract({
+    required String spaceId,
+    required String doorId,
+    bool? open,
+  }) async => _requireOnlineApi().interactDoor(
+    spaceId: spaceId,
+    doorId: doorId,
+    open: open,
+  );
+
+  @override
+  Future<WorldWalkSnapshot> roomChange({
+    required String spaceId,
+    required String roomId,
+    required int seq,
+  }) async => _requireOnlineApi().roomChange(
+    spaceId: spaceId,
+    roomId: roomId,
+    seq: seq,
+  );
 
   @override
   Future<void> watchSpaces(List<String> spaceIds) async {

@@ -9,6 +9,7 @@ import { Bridge, hostTransport } from './bridge.js';
 import { CameraRig, overviewView, residentView, villaView, wrap } from './camera.js';
 import { createInputController } from './controls.js';
 import { createDemoHost } from './demo-host.js';
+import { createDoorAuthority, resolveDoorAuthority } from './door-authority.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
 import { moveVector } from './joystick.js';
@@ -85,11 +86,15 @@ let inputSeq = Date.now();
 let lastInput = 0;
 let stopInputPending = false;
 let wasMoving = false;
-let lastPlayerSeq = -1;
+// Street and indoor corrections have independent watermarks: a room-change response may use a
+// sequence from the host's global walk counter and must not be compared with street corrections.
+let lastStreetPlayerSeq = -1;
+let lastIndoorPlayerSeq = -1;
 const pendingInputs = [];
 let selectedTarget = null;
 let doorHintOverride = null;
 let hintText = '';
+let homeResidentSignature = '';
 const flags = { acked: false, laidOut: false, paused: false, readyPending: false, restoredPending: false };
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
@@ -134,6 +139,7 @@ let interior = null;
 let doorStates = null;
 let interiorPlayer = null;
 let currentCell = null;
+let doorAuthority = createDoorAuthority();
 
 // One controller owns every pointer that could move the character. It never touches the camera.
 const input = createInputController({ onChange: onInputChange });
@@ -183,7 +189,7 @@ function demoConfig() {
 
 function boot() {
   const transport = hostTransport(window) ?? (params.get('demo') === '1'
-    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1', focus: params.get('focus') })
+    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1', focus: params.get('focus'), w3: params.get('w3') === '1' })
     : null);
   if (!transport) {
     showNotice(NOTICE.waiting);
@@ -246,6 +252,8 @@ function upgradeHomeToInterior() {
   home?.dispose();
   home = null;
   enterInterior();
+  // `home` may arrive before the manifest: apply its atomic door restore after the upgrade too.
+  for (const door of homeSnapshot?.doors ?? []) applyDoorState(door);
   counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
   frameHome({ redraw: true });
 }
@@ -267,6 +275,7 @@ function handle(msg) {
   else if (msg.type === 'player') onPlayer(p, msg.id);
   else if (msg.type === 'vrm-model') onVrmModel(p, msg.id);
   else if (msg.type === 'door-state') onDoorState(p, msg.id);
+  else if (msg.type === 'home-presence') onHomePresence(p, msg.id);
 }
 
 function reportErrors(errors, ref) {
@@ -628,7 +637,10 @@ function clearHome() {
   follow = false;
   rig?.stopChase();
   pendingInputs.length = 0;
-  lastPlayerSeq = -1;
+  lastStreetPlayerSeq = -1;
+  lastIndoorPlayerSeq = -1;
+  doorAuthority = createDoorAuthority();
+  homeResidentSignature = '';
   selectedTarget = null;
   doorHintOverride = null;
   for (const actor of homeActors.values()) actor.dispose();
@@ -687,6 +699,8 @@ function onHome(p, ref) {
   setStreetVisible(false);
   if (interiorManifest) {
     enterInterior();
+    // Atomic re-entry restore: the host may include the current door objects in `home`.
+    for (const door of r.home.doors ?? []) applyDoorState(door);
   } else {
     home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
     stage.scene.add(home.group);
@@ -701,6 +715,7 @@ function onHome(p, ref) {
 // door and load the entry cell plus its neighbours.
 function enterInterior() {
   doorStates = createDoorStates(interiorManifest);
+  doorAuthority = createDoorAuthority();
   interior = buildInterior(interiorManifest, doorStates, { theme: config.theme, useAssets: params.get('assets') !== '0' });
   stage.scene.add(interior.group);
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
@@ -791,6 +806,51 @@ function addHomeActors() {
   }
 }
 
+// Updates home residents from a host `home-presence` snapshot without rebuilding the room:
+// existing actors move to their new cell-local positions, removed residents are disposed.
+function applyHomeResidents(list) {
+  if (!homeSnapshot || sceneMode !== 'home') return;
+  const parent = interior ? interior.group : home?.group;
+  if (!parent) return;
+  const room = interior && currentCell ? interiorManifest.rooms.find((r) => r.id === currentCell) : null;
+  const keep = new Set();
+  for (const resident of list) {
+    if (interior && resident.role === 'self') continue;
+    keep.add(resident.residentId);
+    const { x, z } = placeHomeResident(resident, room);
+    let actor = homeActors.get(resident.residentId);
+    if (!actor) {
+      actor = createResidentActor({ id: resident.residentId, spaceId: resident.spaceId, role: resident.role, label: resident.label ?? '' });
+      actor.group.userData.spaceId = resident.spaceId;
+      homeActors.set(resident.residentId, actor);
+      parent.add(actor.group);
+    }
+    actor.update({ x, y: 0, z, motion: resident.motion ?? 'idle' }, 0);
+  }
+  for (const [id, actor] of [...homeActors]) {
+    if (keep.has(id)) continue;
+    actor.dispose();
+    homeActors.delete(id);
+  }
+  counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
+  requestRender();
+}
+
+function onHomePresence(p, ref) {
+  if (sceneMode !== 'home') return;
+  const r = validatePresence({ t: Number.isFinite(p?.t) ? p.t : 1, residents: p?.residents });
+  reportErrors(r.errors, ref);
+  if (!r.residents) return;
+  const residents = r.residents
+    .filter((resident) => resident.spaceId === homeSnapshot?.space.spaceId && (resident.role === 'self' || resident.role === 'own_ai'))
+    .slice(0, config.maxResidents);
+  const signature = residents.map((r) => `${r.residentId}|${r.role}|${r.label ?? ''}|${r.x.toFixed(2)}|${r.z.toFixed(2)}|${r.motion}`).join(';');
+  if (signature === homeResidentSignature) return;
+  homeResidentSignature = signature;
+  if (homeSnapshot) homeSnapshot = { ...homeSnapshot, residents };
+  applyHomeResidents(residents);
+}
+
 function onHomeRoom(p, ref) {
   const r = validateHomeRoom(p);
   if (!r.roomId) {
@@ -839,8 +899,26 @@ function onHomeExit() {
   requestRender();
 }
 
+// Applies one host-authoritative door object. Revisions are per door and monotonic; a lower
+// revision is a stale echo. `locked` is a denial hint: it restores the last authoritative
+// open/closed target (the host leaves the object untouched), so an optimistic local toggle can
+// never leave the panel/collision wrong. `pendingClose` keeps the door open for an occupant.
+function applyDoorState(door) {
+  if (!doorStates || !door) return false;
+  const resolved = resolveDoorAuthority(doorAuthority, door);
+  if (!resolved.apply) return false;
+  setDoorTarget(doorStates, door.doorId, resolved.target);
+  if (resolved.denial) {
+    doorHintOverride = { doorId: door.doorId, text: REASON_TEXT[door.reason] || '这扇门现在打不开' };
+  } else if (resolved.pendingClose) {
+    doorHintOverride = { doorId: door.doorId, text: '门口有人，稍后自动关门' };
+  } else if (doorHintOverride?.doorId === door.doorId) {
+    doorHintOverride = null;
+  }
+  return true;
+}
+
 // host -> page door-state: the host is authoritative (permission for friend doors lives there).
-// A denial keeps the door shut and says why in the hint instead of pretending the door moved.
 function onDoorState(p, ref) {
   const r = validateDoorState(p);
   if (!r.door) {
@@ -848,14 +926,7 @@ function onDoorState(p, ref) {
     return;
   }
   reportErrors(r.errors, ref);
-  if (!doorStates) return;
-  if (r.door.state === 'locked') {
-    setDoorTarget(doorStates, r.door.doorId, false);
-    doorHintOverride = { doorId: r.door.doorId, text: REASON_TEXT[r.door.reason] || '这扇门现在打不开' };
-  } else {
-    setDoorTarget(doorStates, r.door.doorId, r.door.state === 'open');
-    if (doorHintOverride?.doorId === r.door.doorId) doorHintOverride = null;
-  }
+  if (!applyDoorState(r.door)) return;
   interior?.applyDoorAngles();
   updateHint();
   requestRender();
@@ -1084,12 +1155,12 @@ function drawFrame(now) {
 
 // Sends one bounded walking intent (moving or an explicit stop) and remembers the predicted
 // position at that sequence so a correction answering it keeps later unacknowledged motion.
-function sendWalkInput(now, moveX, moveZ, x, z) {
+function sendWalkInput(now, moveX, moveZ, x, z, { indoor = false, cellId = null } = {}) {
   if (!bridge || bridge.dead || !config.walk) return;
   lastInput = now;
   inputSeq += 1;
   rememberPending(pendingInputs, { seq: inputSeq, x, z });
-  bridge.send('input', inputPayload({ seq: inputSeq, moveX, moveZ, x, z }));
+  bridge.send('input', inputPayload({ seq: inputSeq, moveX, moveZ, x, z, indoor, cellId }));
 }
 
 // Advances the camera and the residents, draws one frame and says whether another one is needed.
@@ -1176,10 +1247,10 @@ function step(now) {
     if (config.walk && !switched) {
       if (interiorPlayer.moving && now - lastInput >= INPUT_INTERVAL_MS) {
         stopInputPending = false;
-        sendWalkInput(now, move.x, move.z, interiorPlayer.x, interiorPlayer.z);
+        sendWalkInput(now, move.x, move.z, interiorPlayer.x, interiorPlayer.z, { indoor: true, cellId: currentCell });
       } else if (!interiorPlayer.moving && (stopInputPending || wasMoving) && now - lastInput >= INPUT_INTERVAL_MS) {
         stopInputPending = false;
-        sendWalkInput(now, 0, 0, interiorPlayer.x, interiorPlayer.z);
+        sendWalkInput(now, 0, 0, interiorPlayer.x, interiorPlayer.z, { indoor: true, cellId: currentCell });
       }
       if (stopInputPending || (wasMoving && !interiorPlayer.moving)) busy = true;
     }
@@ -1337,13 +1408,38 @@ function onPlayer(p, ref) {
     return;
   }
   const correction = r.player;
-  // Sequence gate: a stale correction never rewinds a newer prediction, and a correction that
-  // does not apply to this scene must not consume the watermark.
-  if (correction.seq < lastPlayerSeq) return;
+  const indoor = correction.indoor === true;
+  const lastSeq = indoor ? lastIndoorPlayerSeq : lastStreetPlayerSeq;
+  // A stale correction never rewinds a newer prediction, and a correction that does not apply to
+  // this scene must not consume its scope's watermark.
+  if (correction.seq < lastSeq) return;
+  if (indoor) {
+    if (sceneMode !== 'home' || !interiorPlayer || !interiorManifest) return;
+    lastIndoorPlayerSeq = correction.seq;
+    // The host may answer with a globally bumped sequence (for example after a room change).
+    // Keep future page inputs above it instead of replaying an accepted sequence.
+    inputSeq = Math.max(inputSeq, correction.seq);
+    if (correction.cellId && correction.cellId !== currentCell
+      && interiorManifest.rooms.some((room) => room.id === correction.cellId)) {
+      // A rejected room change may send the old cell back: switch cells without reporting and
+      // let the authoritative position below pull the locally-crossed player back.
+      setCell(correction.cellId, { report: false });
+    }
+    const result = reconcilePlayer(interiorPlayer, correction, pendingInputs);
+    if (playerActor) {
+      playerActor.update({
+        x: interiorPlayer.x, y: 0, z: interiorPlayer.z,
+        motion: interiorPlayer.moving ? 'walk' : 'idle',
+      }, 0);
+    }
+    if (result.distance > 0 || result.snapped || correction.cellId) {
+      requestRender();
+      updateHint();
+    }
+    return;
+  }
   if (!player || sceneMode !== 'street') return;
-  lastPlayerSeq = correction.seq;
-  // The host may answer with a globally bumped sequence (for example after a room change). Keep
-  // future page inputs above it instead of replaying a sequence the host already accepted.
+  lastStreetPlayerSeq = correction.seq;
   inputSeq = Math.max(inputSeq, correction.seq);
   const result = reconcilePlayer(player, correction, pendingInputs);
   if (result.distance > 0 || result.snapped) {
@@ -1737,13 +1833,15 @@ globalThis.__street3d = {
   player: () => ({
     street: player ? { x: player.x, z: player.z, moving: player.moving } : null,
     interior: interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z, moving: interiorPlayer.moving, cell: currentCell } : null,
-    lastSeq: lastPlayerSeq,
+    lastSeq: { street: lastStreetPlayerSeq, indoor: lastIndoorPlayerSeq },
     pendingInputs: pendingInputs.length,
     stick: { ...stick },
   }),
   hint: () => hintText,
   input: () => ({ activePointerId: input.activePointerId, pointerCount: input.pointerCount, enabled: input.enabled }),
-  doors: () => (doorStates ? [...doorStates.values()].map((s) => ({ id: s.id, target: s.target, open: s.open })) : null),
+  doors: () => (doorStates ? [...doorStates.values()].map((s) => ({
+    id: s.id, target: s.target, open: s.open, revision: doorAuthority.revisions.get(s.id) ?? null,
+  })) : null),
   selected: () => (selectedTarget ? { ...selectedTarget } : null),
   interiorGraph: () => {
     if (!interior) return null;

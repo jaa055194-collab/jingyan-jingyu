@@ -1,6 +1,8 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'doors.dart';
 import 'indoor_graph.dart';
+import 'indoor_rules.dart';
 import 'layout_store.dart';
 import 'pathfinding.dart';
 import 'presence.dart';
@@ -82,11 +84,14 @@ final class _JourneyState {
   final VisitLocation location;
   final String? invitationToken;
   final _JourneyKind kind;
-  final List<Waypoint> path;
-  final double totalDistance;
+
+  /// 当前路径与总长；R3/W3 roomMove 运行中若门被关闭可按当前门状态重算替换。
+  List<Waypoint> path;
+  double totalDistance;
 
   /// roomMove 专用：manifest 门洞图（节点→房间/门映射）；其他 kind 为 null。
-  final IndoorGraph? indoor;
+  /// 重算路径时与 [path] 一同替换为按最新门状态过滤的新图。
+  IndoorGraph? indoor;
 
   /// roomMove 专用超时（室内距离短）；null 用全局默认 2min。
   final Duration? deadline;
@@ -125,6 +130,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
     required this.presence,
     required this.clock,
     SpaceLayoutStore? layouts,
+    this.doors,
     this.aiRoomMoveEnabled = true,
     this.aiVisitEnabled = false,
   }) : _layouts = layouts;
@@ -132,6 +138,15 @@ final class WorldJourneyService implements AiLifeJourneyService {
   final PresenceService presence;
   final Clock clock;
   final SpaceLayoutStore? _layouts;
+
+  /// 当前注入的布局存储（只读诊断；生产装配与 WorldModule 共享同一实例）。
+  SpaceLayoutStore? get layoutStore => _layouts;
+
+  /// R3/W3 权威门状态（可选）。`WorldModule` 装配时注入共享 [DoorRegistry]；
+  /// 非 null 时 roomMove A* 按门状态过滤（关闭的铰链门不可穿越；arch 常开；
+  /// 开启的铰链门可穿越）。null = 门状态未知（独立单测/旧装配）→ 铰链门放行，
+  /// 保持 W1 行为。
+  DoorRegistry? doors;
 
   /// v2.1 §9.5 配置开关：AI 自家房间移动（默认开，entry 星型图，仅自家）。
   final bool aiRoomMoveEnabled;
@@ -293,6 +308,10 @@ final class WorldJourneyService implements AiLifeJourneyService {
   /// 字符串（ai 侧传枚举名，本模块不依赖 ai 类型）；[preferredRoomId] 可显式
   /// 指定目标（必须真实存在）。目标无法解析（无亲和房间/显式房间不存在）、
   /// AI 不在自家空间或已在目标房间时返回 `Ok(null)`（不移动、不编造）。
+  ///
+  /// R3/W3：注入 [doors] 后 A* 只穿越「开启的铰链门 + 常开 arch」；关闭的铰链门
+  /// 会切断路径，此时同样返回 `Ok(null)`（不移动、不穿门、不编造替代路径）；
+  /// 门打开后再次调用即可成行。门状态由 `WorldModule` 装配的共享权威仓库提供。
   @override
   Future<Result<Object?>> startRoomMove({
     required String residentId,
@@ -327,6 +346,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
     final graphResult = buildIndoorGraph(
       spaceId: homeSpaceId,
       layout: layout.value,
+      doorOpen: _doorOpenFor(homeSpaceId),
     );
     if (graphResult.isErr) {
       // legacy/过期 manifest 布局：不按旧房序或中文名猜路径，保持不移动。
@@ -346,7 +366,10 @@ final class WorldJourneyService implements AiLifeJourneyService {
     final fromNode = originRoom != null ? indoor.roomNode(originRoom) : indoor.entryId;
     final toNode = indoor.roomNode(targetRoom);
     final route = findPath(indoor.graph, from: fromNode, to: toNode);
-    if (route.isErr) return Err(route.failureOrNull!);
+    if (route.isErr) {
+      // R3/W3：关闭的铰链门切断路径时不移动（不是错误状态，也不绕路/穿门）。
+      return const Ok(null);
+    }
     final path = _waypoints(indoor.graph, route.value.waypointIds);
     if (path == null) {
       return err(FailureCode.invalidArgument, 'invalid room move path');
@@ -367,6 +390,16 @@ final class WorldJourneyService implements AiLifeJourneyService {
       destinationRoomId: targetRoom,
     )..updatedAt = now;
     return _begin(state);
+  }
+
+  /// roomMove 门可通行性：未注入门仓库 → null（未知，铰链门放行）；注入后
+  /// 仅 `open` 的铰链门放行（arch 由 `buildIndoorGraph` 直接放行）。
+  bool Function(String doorId)? _doorOpenFor(String spaceId) {
+    final registry = doors;
+    if (registry == null) return null;
+    return (doorId) =>
+        registry.read(spaceId: spaceId, doorId: doorId).status ==
+        DoorStatus.open;
   }
 
   Future<Result<WorldJourney>> _begin(_JourneyState state) async {
@@ -445,9 +478,31 @@ final class WorldJourneyService implements AiLifeJourneyService {
 
   Future<void> _advance(_JourneyState state) async {
     final step = _metersPerSecond * tickInterval.inMilliseconds / 1000;
-    final nextDistance = (state.distance + step * state.direction)
+    final isRoomMove = state.kind == _JourneyKind.roomMove;
+    var nextDistance = (state.distance + step * state.direction)
         .clamp(0.0, state.totalDistance)
         .toDouble();
+    // R3/W3：roomMove 运行时按当前权威门状态复核本步将穿越的门洞。门在行程
+    // 开始后被关闭时先尝试按最新门状态重算路径；没有替代路径则停在关着的门
+    // 前（不穿门；仍受既有 deadline 超时兜底），绝不经由已关闭的铰链门。
+    if (isRoomMove &&
+        state.direction == 1 &&
+        doors != null &&
+        state.indoor != null) {
+      final blocked = _firstBlockedDoorOnStep(state, nextDistance);
+      if (blocked != null) {
+        final replanned = await _replanRoomMove(state);
+        if (!replanned) {
+          // 无替代路径：停止本次 roomMove（停在关闭的门前、不穿门），记
+          // `walk.denied` 审计；后续由生活心跳/调用方按新门状态重新发起。
+          await _stopRoomMoveForClosedDoor(state);
+          return;
+        }
+        nextDistance = (state.distance + step)
+            .clamp(0.0, state.totalDistance)
+            .toDouble();
+      }
+    }
     final sample = _sample(state.path, nextDistance);
     final atEnd = state.direction == 1
         ? nextDistance >= state.totalDistance - 1e-9
@@ -455,7 +510,6 @@ final class WorldJourneyService implements AiLifeJourneyService {
     final movingHome = state.direction == -1;
     // roomMove 全程在自家室内：presence 写 homeSpaceId（节点是 home-local 临时
     // 框架），并显式标记 indoor + 当前房间（entry 节点无房间 → null 保留原值）。
-    final isRoomMove = state.kind == _JourneyKind.roomMove;
     final moved = await presence.move(
       residentId: state.residentId,
       spaceId: isRoomMove ? state.homeSpaceId : sample.waypoint.spaceId,
@@ -516,6 +570,114 @@ final class WorldJourneyService implements AiLifeJourneyService {
       state.status = JourneyStatus.denied;
       state.direction = -1;
     }
+  }
+
+  /// 运行中的 roomMove 因前方门被关闭且无替代路径：停在当前位置并终止行程
+  ///（status=denied，写固定原因码 `door_closed` 的 walk.denied 审计，不静默）。
+  Future<void> _stopRoomMoveForClosedDoor(_JourneyState state) async {
+    state.active = false;
+    state.status = JourneyStatus.denied;
+    state.updatedAt = clock.now().toUtc();
+    try {
+      await presence.recordWalkDenied(
+        residentId: state.residentId,
+        spaceId: state.homeSpaceId,
+        reason: 'door_closed',
+      );
+    } catch (_) {
+      // 审计失败不恢复行程：绝不因日志问题穿门。
+    }
+  }
+
+  /// 本步 [state.distance, nextDistance] 将穿越的铰链门若当前不可通行，返回其
+  /// doorId；否则 null。只检测同一门洞两侧锚点之间的穿越边
+  ///（`door:<id>:A` ↔ `door:<id>:B`），arch 永远放行。
+  String? _firstBlockedDoorOnStep(_JourneyState state, double nextDistance) {
+    final indoor = state.indoor;
+    if (indoor == null || nextDistance <= state.distance) return null;
+    final path = state.path;
+    var traversed = 0.0;
+    for (var i = 1; i < path.length; i++) {
+      final from = path[i - 1];
+      final to = path[i];
+      final length = _segmentLength(from, to);
+      final segStart = traversed;
+      final segEnd = traversed + length;
+      traversed = segEnd;
+      if (length <= 0) continue;
+      // 只有同门洞两侧锚点之间的边才真正穿越门洞。
+      final doorId = indoor.doorOfNode(from.id);
+      if (doorId == null || indoor.doorOfNode(to.id) != doorId) continue;
+      final door = indoor.manifest.doors[doorId];
+      if (door == null || door.isArch) continue;
+      // 本步区间与门洞穿越段有重叠（到达对侧节点即算穿越）。
+      if (nextDistance <= segStart + 1e-9 || state.distance >= segEnd - 1e-9) {
+        continue;
+      }
+      if (!indoorDoorPassable(doors, state.homeSpaceId, doorId)) {
+        return doorId;
+      }
+    }
+    return null;
+  }
+
+  /// 按当前权威门状态重算 roomMove 路径：从当前位置身后（或所在）节点出发，
+  /// 用重新过滤的 indoor 图 A* 到目标房间。成功则替换 state 的 path/totalDistance/
+  /// indoor 并把游标归零到新路径起点；无替代路径/缺布局返回 false（调用方停在
+  /// 原地等待重试/超时，不穿门）。
+  Future<bool> _replanRoomMove(_JourneyState state) async {
+    final destination = state.destinationRoomId;
+    final layouts = _layouts;
+    if (destination == null || layouts == null || state.indoor == null) {
+      return false;
+    }
+    try {
+      final layout = await layouts.get(state.homeSpaceId);
+      if (layout.isErr) return false;
+      final built = buildIndoorGraph(
+        spaceId: state.homeSpaceId,
+        layout: layout.value,
+        doorOpen: _doorOpenFor(state.homeSpaceId),
+      );
+      if (built.isErr) return false;
+      final graph = built.value;
+      final behind = _nodeAtOrBefore(state, state.distance);
+      if (behind == null || graph.graph.node(behind) == null) return false;
+      final route = findPath(
+        graph.graph,
+        from: behind,
+        to: graph.roomNode(destination),
+      );
+      if (route.isErr) return false;
+      final path = _waypoints(graph.graph, route.value.waypointIds);
+      if (path == null || path.isEmpty) return false;
+      state.path = path;
+      state.totalDistance = _pathDistance(path);
+      state.indoor = graph;
+      state.distance = 0;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 旧路径上累计距离 ≤ [distance] 的最后一个节点 id（即「身后」节点；若在
+  /// 两节点之间则取前一个节点，保证重算路径起点不在已关闭门洞的另一侧）。
+  String? _nodeAtOrBefore(_JourneyState state, double distance) {
+    final path = state.path;
+    if (path.isEmpty) return null;
+    var traversed = 0.0;
+    var candidate = path.first.id;
+    for (var i = 1; i < path.length; i++) {
+      final length = _segmentLength(path[i - 1], path[i]);
+      if (traversed + length <= distance + 1e-9) {
+        traversed += length;
+        candidate = path[i].id;
+      } else {
+        break;
+      }
+    }
+    return candidate;
   }
 
   String _newId() =>

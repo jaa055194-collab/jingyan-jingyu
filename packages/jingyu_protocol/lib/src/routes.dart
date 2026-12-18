@@ -638,6 +638,19 @@ abstract final class Routes {
   /// 客户端只提交方向/速度等意图，不提交权威坐标；宿主按既有 250ms tick
   /// 推进自身 presence，并在响应里返回权威位置供客户端校正。旧客户端不调用
   /// 该路由，行为完全不变。
+  ///
+  /// R3/W3：响应 `seq` 对同一居民单调非减（`max(上次已受理 seq, intent.seq)`；
+  /// 缺省取宿主序号且不低于上次）；`intent.seq` 低于已受理 seq 视为过期意图，
+  /// 返回 409 conflict 且不改位置/意图；同一居民的 seq 检查与提交原子串行，
+  /// 并发旧输入不会覆盖较新的换房/意图。室内**零位移**换房（`move.dx=dz=0`
+  /// 且 `cellId` 指向相邻房间）必须经可通行 canonical 门洞（arch 常开；关闭的
+  /// 铰链门 403 + `walk.denied`；非相邻 400；移动中的换房 400
+  /// `room_change_requires_zero_move`），且**不受 5Hz 行走节流桶约束、也不刷新
+  /// 行走桶**；受理时即权威生效，响应里的 `cellId/x/z` 已是目标房间值（clamp
+  /// 到目标房间盒或落到其安全锚点）。普通行走仍按 200ms 限频；无 `cellId` 的
+  /// 自由室内行走经 open 门/arch 穿越门洞，墙体与家具（外扩 0.3m，扫掠采样
+  /// 0.1m）阻挡。响应权威 presence 的 `x/z/yaw/cellId/location` 供客户端
+  /// `player` 校正。
   static const String worldPresenceSelf =
       '$prefix/world/spaces/{spaceId}/presence/self';
 
@@ -659,20 +672,32 @@ abstract final class Routes {
   static const String worldSpaceHomeSubscribe =
       '$prefix/world/spaces/{spaceId}/home/subscribe';
 
-  /// v1.6 门交互：`POST {open?}`，缺省切换。owner 可开/关自己家门；他人室内门
-  /// 同样要求有效 indoor 拜访。返回宿主权威 `door-state`。
+  /// v1.6 门交互：`POST {open?, commandId?, expectedRevision?}`，缺省切换。owner
+  /// 可开/关自己家门；他人室内门同样要求有效 indoor 拜访。返回宿主权威
+  /// `doorState`（R3/W3 追加 `revision` 对象版本与可选 `pendingClose`）。
+  ///
+  /// R3/W3：关门时若 canonical 门洞占用区内有人，门保持 open 并记待关闭
+  ///（`doorState.pendingClose=true`、顶层 `deferred:true`），tick 清空后自动
+  /// 落 closed 并发 `door.changed` + 新快照；`expectedRevision` 可选 CAS，
+  /// 不匹配返回 409 且不改门。
   static const String worldSpaceDoor =
       '$prefix/world/spaces/{spaceId}/doors/{doorId}';
 
   /// v1.6 当前空间的门状态列表（owner 或有效 indoor 访客）；不存在的状态按 closed。
+  ///
+  /// R3/W3：每项含 `doorId/state/revision`，延迟关门时另含 `pendingClose:true`。
   static const String worldSpaceDoors = '$prefix/world/spaces/{spaceId}/doors';
 
   /// v2.1 多人实时动作（§5.6）：幂等离散动作上行。
   ///
-  /// body `{commandId, kind, spaceId?, targetId?, cellId?}`；`kind` 取
-  /// `wave/sit/stand/door.open/door.close/knock/enter/room`。宿主按 commandId
-  /// 去重 + 速率闸 + 权限校验后落 motion/门状态/室内层级，并广播 world 事件。
-  /// 旧客户端不调用该路由，行为不变。
+  /// body `{commandId, kind, spaceId?, targetId?, cellId?, expectedRevision?}`；
+  /// `kind` 取 `wave/sit/stand/door.open/door.close/knock/enter/room`。宿主按
+  /// commandId 去重 + 速率闸 + 权限校验后落 motion/门状态/室内层级，并广播 world
+  /// 事件。旧客户端不调用该路由，行为不变。
+  ///
+  /// R3/W3：门动作权限为 owner 或有效 indoor 访客（yard 访客 403 + `door.denied`）；
+  /// `door.open/door.close` 结果追加 `doorRevision/pendingClose?/deferred?` 并支持
+  /// `expectedRevision` CAS；`enter/room` 要求 indoor 权限且换房经可通行门洞。
   static const String worldActions = '$prefix/world/actions';
 
   /// v2.1 world 推送订阅（§5.6）：登记本连接关注的空间/cell。

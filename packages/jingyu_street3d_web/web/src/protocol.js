@@ -1,10 +1,10 @@
-// jingyu_street3d_web: page side of the bridge protocol v1.6 (see ../../PROTOCOL.md).
+// jingyu_street3d_web: page side of the bridge protocol v1.7 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
 import { QUALITIES } from './quality.js';
 import { defaultVrmConfig, readVrmConfig, readVrmModelMessage } from './vrm-model.js';
 
-export const PROTOCOL_VERSION = '1.6';
+export const PROTOCOL_VERSION = '1.7';
 export const PROTOCOL_MAJOR = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 export const MAX_ID_LENGTH = 64;
@@ -23,7 +23,7 @@ export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
 export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'player', 'vrm-model', 'door-state']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'home-presence', 'player', 'vrm-model', 'door-state']);
 export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm', 'enter-home', 'door-interact', 'room-change']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
@@ -161,15 +161,18 @@ export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', s
 }
 
 // v1.4: the page's walking input, at most 5 per second and only to a host that advertises walk.
-// move is a ground vector of length 0..1 in street coordinates; pos is the page's predicted position.
-export function inputPayload({ seq = 0, moveX = 0, moveZ = 0, x, z } = {}) {
+// move is a ground vector of length 0..1 in street coordinates (or room-local coordinates when
+// `indoor` is true); pos is the page's predicted position. v1.7 adds optional indoor/cellId.
+export function inputPayload({ seq = 0, moveX = 0, moveZ = 0, x, z, indoor, cellId } = {}) {
   const p = { seq, move: { x: Math.round(moveX * 1000) / 1000, z: Math.round(moveZ * 1000) / 1000 } };
   if (isNum(x) && isNum(z)) p.pos = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 };
+  if (indoor === true) p.indoor = true;
+  if (typeof cellId === 'string' && HOME_ID_RE.test(cellId)) p.cellId = cellId;
   return p;
 }
 
 // v1.4: the host's authoritative player position. seq is a non-negative integer, x/z finite numbers,
-// yaw optional.
+// yaw optional. v1.7: optional indoor:true and cellId identify an interior room-local correction.
 export function validatePlayer(payload) {
   const errors = [];
   const seq = payload?.seq;
@@ -183,6 +186,14 @@ export function validatePlayer(payload) {
   if (has(payload, 'yaw')) {
     if (isNum(payload.yaw)) player.yaw = payload.yaw;
     else errors.push('player.yaw is not a finite number');
+  }
+  if (has(payload, 'indoor')) {
+    if (payload.indoor === true) player.indoor = true;
+    else errors.push('player.indoor must be true when present');
+  }
+  if (has(payload, 'cellId')) {
+    if (typeof payload.cellId === 'string' && HOME_ID_RE.test(payload.cellId)) player.cellId = payload.cellId;
+    else errors.push('player.cellId is missing or invalid');
   }
   return { player: errors.length > 0 ? null : player, errors };
 }
@@ -433,8 +444,33 @@ function readHomeRooms(raw, at, errors) {
   return rooms;
 }
 
+function readHomeDoors(raw, at, errors) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    errors.push(`${at} is not an array`);
+    return [];
+  }
+  const doors = [];
+  const seen = new Set();
+  raw.slice(0, 64).forEach((entry, i) => {
+    const checked = validateDoorState(entry);
+    if (!checked.door) {
+      errors.push(...checked.errors.map((error) => `${at}[${i}]: ${error}`));
+      return;
+    }
+    if (seen.has(checked.door.doorId)) {
+      errors.push(`${at}[${i}].doorId repeats an earlier door`);
+      return;
+    }
+    seen.add(checked.door.doorId);
+    doors.push(checked.door);
+  });
+  return doors;
+}
+
 // home payload -> { home, errors }. The renderer accepts only relation=self and
 // only self/own_ai residents in that same space, independently of the Dart gate.
+// v1.7 optional `doors` restores the host-authoritative door state on (re-)entry.
 export function validateHome(payload) {
   if (!isObj(payload.space)) return { home: null, errors: ['home.space is not an object'] };
   const checked = validateLayout({ spaces: [payload.space] });
@@ -454,12 +490,14 @@ export function validateHome(payload) {
   errors.push(...presence.errors.map((error) => error.replace(/^presence\./, 'home.')));
   const residents = (presence.residents ?? []).filter((r) => r.spaceId === base.spaceId
     && (r.role === 'self' || r.role === 'own_ai')).slice(0, MAX_RESIDENTS);
+  const doors = readHomeDoors(payload.doors, 'home.doors', errors);
   const requested = typeof payload.roomId === 'string' && HOME_ID_RE.test(payload.roomId) ? payload.roomId : null;
   const roomId = rooms.some((room) => room.roomId === requested) ? requested : rooms[0]?.roomId ?? null;
   return {
     home: {
       space: { ...base, rooms },
       residents,
+      doors,
       localDefault: payload.localDefault === true,
       roomId,
     },
@@ -499,6 +537,8 @@ export function roomChangePayload({ roomId } = {}) {
 }
 
 // host -> page: authoritative door state. `locked` keeps the door shut (permission denied).
+// v1.7 optional: `revision` (monotonic object version; stale echoes are ignored by the page) and
+// `pendingClose` (the host keeps the door open because someone is standing in the doorway).
 export function validateDoorState(payload) {
   const errors = [];
   if (typeof payload?.doorId !== 'string' || !HOME_ID_RE.test(payload.doorId)) {
@@ -508,9 +548,17 @@ export function validateDoorState(payload) {
   if (state !== 'open' && state !== 'closed' && state !== 'locked') {
     errors.push('door-state.state must be open, closed or locked');
   }
+  const door = { doorId: payload?.doorId, state };
+  if (typeof payload?.reason === 'string') door.reason = clipText(payload.reason, 120);
+  if (payload != null && has(payload, 'revision')) {
+    if (Number.isInteger(payload.revision) && payload.revision >= 0) door.revision = payload.revision;
+    else errors.push('door-state.revision must be a non-negative integer');
+  }
+  if (payload != null && has(payload, 'pendingClose')) {
+    if (typeof payload.pendingClose === 'boolean') door.pendingClose = payload.pendingClose;
+    else errors.push('door-state.pendingClose must be a boolean');
+  }
   if (errors.length) return { door: null, errors };
-  const door = { doorId: payload.doorId, state };
-  if (typeof payload.reason === 'string') door.reason = clipText(payload.reason, 120);
   return { door, errors };
 }
 

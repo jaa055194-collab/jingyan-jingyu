@@ -196,29 +196,50 @@ class Street3DHostMessages {
   /// v1.4 optional `player`: the host-authoritative position of the local
   /// player in street coordinates. [seq] echoes the accepted intent so the
   /// page can drop stale corrections; x/z must be finite.
+  ///
+  /// W3: [indoor]/[cellId] mark an interior correction. x/z are then room-local
+  /// and [cellId] is the host-authoritative current cell; street corrections
+  /// omit both keys so old pages see the v1.4 shape.
   String player({
     required int seq,
     required double x,
     required double z,
     double? yaw,
+    bool indoor = false,
+    String? cellId,
   }) {
-    if (seq < 0 || !x.isFinite || !z.isFinite || (yaw != null && !yaw.isFinite)) {
+    if (seq < 0 ||
+        !x.isFinite ||
+        !z.isFinite ||
+        (yaw != null && !yaw.isFinite)) {
       throw const FormatException('player payload is invalid');
+    }
+    if (cellId != null && !isHomeRenderableId(cellId)) {
+      throw ArgumentError('player cellId is not a bounded home id');
     }
     return _encode('player', {
       'seq': seq,
       'x': x,
       'z': z,
       'yaw': ?yaw,
+      if (indoor) 'indoor': true,
+      'cellId': ?cellId,
     });
   }
 
   /// v1.6 optional `door-state`: the host's authoritative state for one door.
   /// [reason] is optional and bounded to 120 UTF-16 code units.
+  ///
+  /// W3: [revision] is the host door object's monotonic version; the page drops
+  /// a door-state whose revision is older than the last applied one.
+  /// [pendingClose] tells the page the host keeps the door open because the
+  /// doorway is still occupied. Both keys are omitted when not supplied.
   String doorState({
     required String doorId,
     required String state,
     String? reason,
+    int? revision,
+    bool? pendingClose,
   }) {
     if (!isHomeRenderableId(doorId)) {
       throw ArgumentError('doorId is not a bounded home id');
@@ -229,10 +250,15 @@ class Street3DHostMessages {
     if (reason != null && reason.length > 120) {
       throw ArgumentError('door reason is longer than 120 characters');
     }
+    if (revision != null && revision < 0) {
+      throw ArgumentError('door revision is negative');
+    }
     return _encode('door-state', {
       'doorId': doorId,
       'state': state,
       'reason': ?reason,
+      'revision': ?revision,
+      'pendingClose': ?pendingClose,
     });
   }
 
@@ -300,16 +326,46 @@ class Street3DHostMessages {
     return a.record.residentId.compareTo(b.record.residentId);
   }
 
+  /// W3 optional `home-presence`: the host-authoritative residents of the
+  /// interior currently on screen. Unlike the exterior `presence` message this
+  /// keeps plot-local coordinates and carries the residents the host admitted
+  /// to this home (self, own AIs and admitted visitors); [t] grows with every
+  /// message of a page session so the page can drop stale frames.
+  String homePresence(int t, List<Street3DResident> residents) {
+    final seen = <String>{};
+    final valid = [
+      for (final resident in residents)
+        if (isStreet3DId(resident.record.residentId) &&
+            isStreet3DId(resident.record.spaceId) &&
+            seen.add(resident.record.residentId))
+          resident,
+    ];
+    if (valid.length > street3dMaxResidentsPerMessage) valid.sort(_byPriority);
+    return _encode('home-presence', {
+      't': t,
+      'residents': [
+        for (final resident in valid.take(street3dMaxResidentsPerMessage))
+          resident.toJson(),
+      ],
+    });
+  }
+
   /// Enters a real interior scene for [selfId]. Unlike the street's exterior
   /// layout message, this always carries full room and furniture data. The
   /// protocol is a second privacy boundary: friends, visitors, other spaces and
   /// duplicate residents are never sent to the home renderer.
+  ///
+  /// v1.7 optional [doors]: the host-authoritative door objects for the home,
+  /// sent atomically with the scene so every (re-)entry restores doors without
+  /// a separate race-prone message. The page validates them with the same
+  /// door-state rules; later changes still go out as individual `door-state`.
   String home({
     required String selfId,
     required WorldSpaceLayout layout,
     required List<Street3DResident> residents,
     bool localDefault = false,
     String? roomId,
+    List<WorldDoorState> doors = const <WorldDoorState>[],
   }) {
     if (!isStreet3DId(selfId) || layout.spaceId != selfId) {
       throw ArgumentError('home layout must belong to selfId');
@@ -329,6 +385,12 @@ class Street3DHostMessages {
             seen.add(resident.record.residentId))
           resident,
     ].take(street3dMaxResidents).toList(growable: false);
+    // Same bounds as the page's home.doors reader: renderable, unique ids.
+    final seenDoors = <String>{};
+    final ownDoors = [
+      for (final door in doors)
+        if (isHomeRenderableId(door.doorId) && seenDoors.add(door.doorId)) door,
+    ].take(64).toList(growable: false);
     final json = _encode('home', {
       'space': Street3DSpace(
         layout: renderable,
@@ -336,6 +398,17 @@ class Street3DHostMessages {
         relation: Street3DRelation.self,
       ).toJson(),
       'residents': [for (final resident in ownResidents) resident.toJson()],
+      if (ownDoors.isNotEmpty)
+        'doors': [
+          for (final door in ownDoors)
+            {
+              'doorId': door.doorId,
+              'state': door.state,
+              if (door.reason != null) 'reason': door.reason,
+              'revision': door.revision,
+              if (door.pendingClose) 'pendingClose': true,
+            },
+        ],
       'localDefault': localDefault,
       'roomId': ?roomId,
     });
@@ -563,6 +636,10 @@ final class Street3DTap extends Street3DPageMessage {
 /// `move` is a ground vector in street coordinates with length 0..1 — it is
 /// never an authoritative position. `pos` is the page's local prediction; the
 /// app forwards neither as the authority. Unknown fields stay ignored.
+///
+/// W3: [indoor] marks an interior intent and [cellId] names the room cell the
+/// page believes the player is in. `move` is then room-local. Both stay
+/// optional so old pages keep the v1.4 shape.
 final class Street3DInput extends Street3DPageMessage {
   const Street3DInput({
     required this.seq,
@@ -570,6 +647,8 @@ final class Street3DInput extends Street3DPageMessage {
     required this.dz,
     this.posX,
     this.posZ,
+    this.indoor = false,
+    this.cellId,
   });
 
   factory Street3DInput._fromPayload(Map<String, Object?> payload) {
@@ -597,12 +676,20 @@ final class Street3DInput extends Street3DPageMessage {
       posX = rawX.toDouble();
       posZ = rawZ.toDouble();
     }
+    final indoor = payload['indoor'];
+    if (indoor != null && indoor is! bool) throw const _BadField('indoor');
+    final cellId = payload['cellId'];
+    if (cellId != null && (cellId is! String || !isHomeRenderableId(cellId))) {
+      throw const _BadField('cellId');
+    }
     return Street3DInput(
       seq: seq,
       dx: dx.toDouble(),
       dz: dz.toDouble(),
       posX: posX,
       posZ: posZ,
+      indoor: indoor is bool ? indoor : false,
+      cellId: cellId as String?,
     );
   }
 
@@ -617,6 +704,12 @@ final class Street3DInput extends Street3DPageMessage {
   final double? posX;
   final double? posZ;
 
+  /// W3: the intent is for the interior player, not the street.
+  final bool indoor;
+
+  /// W3: the room cell the page moves in; the host stays authoritative.
+  final String? cellId;
+
   /// True when the intent means "standing still".
   bool get isStill => math.sqrt(dx * dx + dz * dz) < 0.05;
 }
@@ -627,8 +720,7 @@ final class Street3DEnterHome extends Street3DPageMessage {
 
   factory Street3DEnterHome._fromPayload(Map<String, Object?> payload) {
     final doorId = payload['doorId'];
-    if (doorId != null &&
-        (doorId is! String || !isHomeRenderableId(doorId))) {
+    if (doorId != null && (doorId is! String || !isHomeRenderableId(doorId))) {
       throw const _BadField('doorId');
     }
     return Street3DEnterHome(

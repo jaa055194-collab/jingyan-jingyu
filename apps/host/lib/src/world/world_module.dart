@@ -13,6 +13,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../world_snapshot_port.dart';
 import 'avatars.dart';
+import 'door_control.dart';
 import 'doors.dart';
 import 'journey.dart';
 import 'layout_store.dart';
@@ -44,17 +45,27 @@ class WorldModule extends HostModule {
           presence: _presence,
           clock: clock,
           layouts: _layouts,
+          doors: _doors,
         );
-    _walks = walks ?? WalkAuthorityService(
-      presence: _presence,
-      layouts: _layouts,
-      clock: clock,
-    );
-    _sync = sync ?? WorldSyncService(
-      presence: _presence,
-      doors: _doors,
-      clock: clock,
-    );
+    // 装配共享权威门仓库：roomMove A* 与 walk 权威都按同一门状态判定（注入的
+    // 实例若已自带门仓库则保留，否则补上本模块的权威仓库）。
+    _journeys.doors ??= _doors;
+    _doorControl = DoorControlService(doors: _doors, presence: _presence);
+    _walks = walks ??
+        WalkAuthorityService(
+          presence: _presence,
+          layouts: _layouts,
+          doors: _doors,
+          clock: clock,
+        );
+    _walks.doors ??= _doors;
+    _sync = sync ??
+        WorldSyncService(
+          presence: _presence,
+          doors: _doors,
+          doorControl: _doorControl,
+          clock: clock,
+        );
     _snapshots = WorldSnapshotService(
       presence: _presence,
       layouts: _layouts,
@@ -67,6 +78,7 @@ class WorldModule extends HostModule {
   final PresenceService _presence;
   final AvatarRegistry _avatars;
   final DoorRegistry _doors;
+  late final DoorControlService _doorControl;
   final ReceptionSettingsStore _reception;
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
@@ -100,6 +112,9 @@ class WorldModule extends HostModule {
 
   @override
   Future<void> start() async {
+    // R3/W3：宿主启动/重启先把持久化门状态（含 revision/pendingClose）载入；
+    // 内存仓库为无操作。
+    await _doors.loadPersisted();
     await _presence.setOnline(true);
     await _journeys.setOnline(true);
     _journeyTimer = Timer.periodic(WorldJourneyService.tickInterval, (_) {
@@ -366,14 +381,26 @@ class WorldModule extends HostModule {
     String accountId,
     String spaceId,
     String doorId,
-    Failure failure,
-  ) async {
+    Failure failure, {
+    bool emitEvent = true,
+  }) async {
     await _presence.recordDoorDenied(
       spaceId: spaceId,
       residentId: accountId,
       doorId: doorId,
       reason: failure.message,
     );
+    // R3/W3：门拒绝同时进同步事件流（door.denied），与 /world/actions 同口径；
+    // 审计与事件都只含固定原因码。`doorState` 的 locked 仅为拒绝响应语义，
+    // 绝不落库/写入门对象。
+    if (emitEvent) {
+      _sync.recordDoorDenied(
+        spaceId: spaceId,
+        actorId: accountId,
+        doorId: doorId,
+        reason: failure.message,
+      );
+    }
     return HostResponse(
       403,
       json: {
@@ -532,13 +559,26 @@ class WorldModule extends HostModule {
     final spaceId = request.pathParams['spaceId'] ?? '';
     final denied = await _authorizeIndoor(principal.accountId, spaceId);
     if (denied != null) {
-      return _denyDoor(principal.accountId, spaceId, 'front', denied);
+      return _denyDoor(
+        principal.accountId,
+        spaceId,
+        'front',
+        denied,
+        emitEvent: false,
+      );
     }
     return HostResponse.ok({
       'doors': [for (final door in _doors.list(spaceId)) door.toJson()],
     });
   }
 
+  /// v1.6 门交互：`POST {open?, commandId?, expectedRevision?}`，缺省切换。
+  ///
+  /// R3/W3：门状态由持久化权威仓库 + `DoorControlService` 管理——响应
+  /// `doorState` 追加 `revision`（对象版本）与可选 `pendingClose`（关门时门洞
+  /// 被占用 → 门保持 open、延迟关；顶层 `deferred:true` 同时给出）；带
+  /// `expectedRevision` 时按对象版本 CAS，不匹配返回 409 conflict 且不改门。
+  /// 只有门对象真实变化才写 `door.changed` 审计 + 事件（与动作路由共用）。
   Future<HostResponse> _interactDoor(HostRequest request) async {
     final principal = request.principal;
     if (principal == null) return _unauth();
@@ -549,36 +589,64 @@ class WorldModule extends HostModule {
       return HostResponse.failure(body.failure);
     }
     final json = body.value;
-    if (json.keys.toSet().difference(const {'open', 'commandId'}).isNotEmpty) {
+    if (json.keys
+        .toSet()
+        .difference(const {'open', 'commandId', 'expectedRevision'})
+        .isNotEmpty) {
       return _bad();
     }
     final open = json['open'];
     final commandId = json['commandId'];
+    final expectedRevision = json['expectedRevision'];
     if (!_validDoorId(doorId) ||
         (open != null && open is! bool) ||
         (commandId != null &&
-            (commandId is! String || commandId.length > 64))) {
+            (commandId is! String || commandId.length > 64)) ||
+        (expectedRevision != null &&
+            (expectedRevision is! int || expectedRevision < 0))) {
       return _bad();
     }
     final denied = await _authorizeIndoor(principal.accountId, spaceId);
     if (denied != null) {
       return _denyDoor(principal.accountId, spaceId, doorId, denied);
     }
-    final outcome = await _doors.set(
+    final outcome = await _doorControl.set(
       spaceId: spaceId,
       doorId: doorId,
       open: open as bool?,
+      expectedRevision: expectedRevision as int?,
+      actorId: principal.accountId,
     );
+    if (outcome.conflict) {
+      return HostResponse.failure(
+        const Failure(FailureCode.conflict, 'door revision mismatch'),
+      );
+    }
+    final state = outcome.state;
     if (outcome.changed) {
       await _presence.recordDoorChanged(
         spaceId: spaceId,
         residentId: principal.accountId,
         doorId: doorId,
-        state: outcome.state.status.wire,
-        revision: outcome.state.revision,
+        state: state.status.wire,
+        revision: state.revision,
+      );
+      _sync.notifyDoorChanged(
+        spaceId: spaceId,
+        actorId: principal.accountId,
+        doorId: doorId,
+        state: state.status.wire,
+        revision: state.revision,
+        deferred: outcome.deferred,
       );
     }
-    return HostResponse.ok({'doorState': outcome.state.toJson()});
+    return HostResponse.ok({
+      'doorState': state.toJson(),
+      if (outcome.deferred) 'deferred': true,
+      if (state.pendingClose) 'pendingClose': true,
+      // 占用读取失败时的 fail-safe 延迟关门（门保持 open + pendingClose）。
+      if (outcome.occupancyUnknown) 'occupancyUnknown': true,
+    });
   }
 
   /// v2.1 行走权威：受理有界移动意图，返回宿主权威位置供 `player` 校正。
@@ -658,6 +726,7 @@ class WorldModule extends HostModule {
       'spaceId',
       'targetId',
       'cellId',
+      'expectedRevision',
     }).isNotEmpty) {
       return _bad();
     }
@@ -666,11 +735,14 @@ class WorldModule extends HostModule {
     final spaceId = json['spaceId'];
     final targetId = json['targetId'];
     final cellId = json['cellId'];
+    final expectedRevision = json['expectedRevision'];
     if (commandId is! String ||
         kind is! String ||
         (spaceId != null && spaceId is! String) ||
         (targetId != null && targetId is! String) ||
-        (cellId != null && cellId is! String)) {
+        (cellId != null && cellId is! String) ||
+        (expectedRevision != null &&
+            (expectedRevision is! int || expectedRevision < 0))) {
       return _bad();
     }
     final result = await _sync.applyAction(
@@ -681,6 +753,7 @@ class WorldModule extends HostModule {
       spaceId: spaceId as String?,
       targetId: targetId as String?,
       cellId: cellId as String?,
+      expectedRevision: expectedRevision as int?,
     );
     return HostResponse.fromResult(result, (r) => r.toJson());
   }

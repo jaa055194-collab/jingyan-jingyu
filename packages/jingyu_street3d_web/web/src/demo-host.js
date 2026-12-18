@@ -79,7 +79,7 @@ export function presencePayload(ms, t, startWallMs, includeStreet = false) {
 // The returned object stands in for Street3DBridge. host.received keeps the last 200 page
 // messages (the smoke test reads it); host.send / pause / resume let tests act as the host.
 export function createDemoHost({
-  hz = DEMO_HZ, config = {}, home = false, street = false, focus = null, vrm = null,
+  hz = DEMO_HZ, config = {}, home = false, street = false, focus = null, vrm = null, w3 = false,
   now = () => performance.now(), wallNow = () => Date.now(),
   every = (fn, ms) => setInterval(fn, ms), cancel = (id) => clearInterval(id),
   deliver = (fn) => queueMicrotask(fn),
@@ -128,7 +128,9 @@ export function createDemoHost({
     emit('player', { seq: Number.isInteger(payload.seq) ? payload.seq : 0, x: pos.x, z: pos.z });
   }
   // v1.6: the demo host grants entry to the own home and echoes door requests as door-state.
-  const openDoors = new Set();
+  // `w3` (evidence only) adds v1.7 object revisions and restores one open door on entry.
+  const openDoors = new Set(w3 ? ['ldk_corridor'] : []);
+  const doorRevisions = new Map(w3 ? [['ldk_corridor', 3]] : []);
   function homePayload() {
     return {
       space: {
@@ -149,6 +151,7 @@ export function createDemoHost({
       ],
       localDefault: true,
       roomId: 'living',
+      ...(w3 ? { doors: [{ doorId: 'ldk_corridor', state: 'open', revision: 3 }] } : {}),
     };
   }
   function onEnterHome() {
@@ -159,7 +162,13 @@ export function createDemoHost({
     if (!doorId) return;
     const wantOpen = typeof payload.open === 'boolean' ? payload.open : !openDoors.has(doorId);
     if (wantOpen) openDoors.add(doorId); else openDoors.delete(doorId);
-    emit('door-state', { doorId, state: wantOpen ? 'open' : 'closed' });
+    const state = { doorId, state: wantOpen ? 'open' : 'closed' };
+    if (w3) {
+      const revision = (doorRevisions.get(doorId) ?? 0) + 1;
+      doorRevisions.set(doorId, revision);
+      state.revision = revision;
+    }
+    emit('door-state', state);
   }
   function onRoomChange(payload) {
     // The demo host has no presence cells; it accepts the report without replying.
