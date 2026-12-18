@@ -216,6 +216,13 @@ abstract final class Routes {
   /// 单个附件元数据（含可选解密正文）。
   static const String attachment = '$prefix/attachments/{attachmentId}';
 
+  /// R3/A2: source-bound metadata for one visible content reference.
+  static const String contentReference = '$prefix/content-refs/{refId}';
+
+  /// R3/A2: bounded, versioned byte range of one visible content reference.
+  static const String contentReferenceContent =
+      '$prefix/content-refs/{refId}/content';
+
   /// 记忆管理。
   static const String memories = '$prefix/memories';
 

@@ -7,21 +7,26 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../references/content_download.dart';
 import '../references/content_references.dart';
 import 'attachments.dart';
 import 'messages_module.dart' show MembershipCheck;
 
 /// 附件模块。R3/A1：装配 [ContentReferenceService] 后，旧详情与列表统一走引用
 /// 可见性裁决（无证据一律 404）；未装配时保持升级前行为，供独立夹具使用。
+/// R3/A2：装配 [ContentDownloadService] 后暴露按引用元数据与有界分块读取。
 class AttachmentsModule extends HostModule {
   AttachmentsModule({
     required AttachmentService attachments,
     ContentReferenceService? references,
+    ContentDownloadService? downloads,
   }) : _attachments = attachments,
-       _references = references;
+       _references = references,
+       _downloads = downloads;
 
   final AttachmentService _attachments;
   final ContentReferenceService? _references;
+  final ContentDownloadService? _downloads;
   late HostServices _services;
 
   @override
@@ -41,6 +46,8 @@ class AttachmentsModule extends HostModule {
     router.get(Routes.attachments, _list);
     router.get(Routes.attachment, _get);
     router.delete(Routes.attachment, _delete);
+    router.get(Routes.contentReference, _contentMetadata);
+    router.get(Routes.contentReferenceContent, _contentChunk);
   }
 
   Future<HostResponse> _initiate(HostRequest request) async {
@@ -240,5 +247,86 @@ class AttachmentsModule extends HostModule {
       attachmentId: attachmentId,
     );
     return HostResponse.fromResult(result, (_) => {'removed': true});
+  }
+
+  Future<HostResponse> _contentMetadata(HostRequest request) async {
+    final downloads = _downloads;
+    if (downloads == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unavailable, 'download unavailable'),
+      );
+    }
+    if (request.body != null || request.query.isNotEmpty) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final result = await downloads.metadata(
+      principal: request.principal!.accountId,
+      refId: request.pathParams['refId']!,
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    return HostResponse(
+      200,
+      json: result.value,
+      headers: const {
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    );
+  }
+
+  Future<HostResponse> _contentChunk(HostRequest request) async {
+    final downloads = _downloads;
+    if (downloads == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unavailable, 'download unavailable'),
+      );
+    }
+    if (request.body != null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    const allowed = {'version', 'offset', 'length'};
+    if (request.query.length != allowed.length ||
+        request.query.keys.any((key) => !allowed.contains(key))) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final version = int.tryParse(request.query['version']!);
+    final offset = int.tryParse(request.query['offset']!);
+    final length = int.tryParse(request.query['length']!);
+    if (version == null || offset == null || length == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad range'),
+      );
+    }
+    final result = await downloads.readChunk(
+      principal: request.principal!.accountId,
+      refId: request.pathParams['refId']!,
+      version: version,
+      offset: offset,
+      length: length,
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    final chunk = result.value;
+    return HostResponse(
+      200,
+      bytes: chunk.bytes,
+      headers: {
+        'content-type': chunk.contentType,
+        'content-disposition': 'attachment',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-content-version': '${chunk.version}',
+        'x-content-sha256': chunk.sha256,
+        'x-content-chunk-sha256': chunk.chunkSha256,
+        'x-content-offset': '${chunk.offset}',
+        'x-content-length': '${chunk.length}',
+        'x-content-size': '${chunk.size}',
+      },
+    );
   }
 }
