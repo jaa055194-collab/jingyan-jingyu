@@ -280,7 +280,7 @@
     },
     {
       "id": "dsh-default-negative",
-      "intent": "DSH 默认段（harness 身份/coding 前缀/开发上下文/工作区指令/DSH 时钟/companion 人设与自动记忆）混入即判负；仅保留默认人设时 personaOnce 也失败",
+      "intent": "DSH 默认段（harness 身份/coding 前缀/开发上下文/工作区指令/DSH 时钟/companion 人设与自动记忆）混入 system、注入 history 轮或跨两个约束段拆分均判负；仅保留默认人设时 personaOnce 也失败",
       "expectedOk": false,
       "probes": [
         {
@@ -393,6 +393,140 @@
           "detected": true
         }
       ],
+      "historyProbes": [
+        {
+          "expectedMarker": "harnessIdentity",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "harnessIdentity"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "codingPrefix",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "codingPrefix"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "harnessDevContext",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "harnessDevContext"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "workspaceInstructions",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "workspaceInstructions"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "dshTimeContext",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "timeOnce",
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "dshTimeContext"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "systemReminder",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "timeOnce",
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "systemReminder"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionPersona",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "companionPersona"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionRecall",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "companionRecall"
+          ],
+          "detected": true
+        },
+        {
+          "expectedMarker": "companionRemember",
+          "projectorRejected": true,
+          "reason": "defaultMarker",
+          "verdictOk": false,
+          "failedChecks": [
+            "noDefaultDSHSegments"
+          ],
+          "markerIds": [
+            "companionRemember"
+          ],
+          "detected": true
+        }
+      ],
+      "splitConstraintProbe": {
+        "constraintSegments": 2,
+        "projectorRejected": true,
+        "reason": "defaultMarker",
+        "verdictOk": false,
+        "failedChecks": [
+          "noDefaultDSHSegments"
+        ],
+        "markerIds": [
+          "harnessIdentity"
+        ],
+        "detected": true
+      },
       "personaReplacedByDefault": {
         "ok": false,
         "failedChecks": [
@@ -407,7 +541,7 @@
     },
     {
       "id": "persona-quotes-dsh-and-history-clock",
-      "intent": "人格正文引用 DSH 默认句/伙伴/时钟词句不误伤；历史中注入的 DSH 时钟/提醒帧被 timeOnce 判负",
+      "intent": "人格正文引用 DSH 默认句/伙伴/时钟词句不误伤；历史中注入的 DSH 时钟/提醒帧被默认标记扫描拒绝（defaultMarker），构造为 history 段时 noDefaultDSHSegments/timeOnce 判负",
       "expectedOk": true,
       "verdict": {
         "ok": true,
