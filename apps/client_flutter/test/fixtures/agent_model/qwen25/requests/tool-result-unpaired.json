@@ -1,0 +1,30 @@
+{
+  "model": "qwen2.5-0.5b-q4km",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言助手，回答简洁、可靠。"
+    },
+    {
+      "role": "user",
+      "content": "你好。"
+    },
+    {
+      "role": "assistant",
+      "content": "你好，有什么可以帮你？"
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_missing",
+      "name": "read_file",
+      "content": "x"
+    }
+  ],
+  "tools": [
+    "read_file"
+  ],
+  "toolChoice": "auto",
+  "maxOutputTokens": 64,
+  "stream": true,
+  "temperature": 0
+}

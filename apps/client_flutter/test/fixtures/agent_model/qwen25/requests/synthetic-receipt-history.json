@@ -1,0 +1,61 @@
+{
+  "model": "qwen2.5-0.5b-q4km",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言助手，回答简洁、可靠。"
+    },
+    {
+      "role": "user",
+      "content": "读取 note-01，创建周报并修改第二段。"
+    },
+    {
+      "role": "assistant",
+      "content": "先读取文件。",
+      "toolCalls": [
+        {
+          "id": "call_fixture_0",
+          "name": "read_file",
+          "argumentsJson": "{\"fileId\":\"note-01\"}"
+        },
+        {
+          "id": "call_fixture_1",
+          "name": "create_document",
+          "argumentsJson": "{\"title\":\"G3c 周报\",\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改。\",\"style\":\"body\"}]}"
+        },
+        {
+          "id": "call_fixture_2",
+          "name": "modify_document",
+          "argumentsJson": "{\"artifactId\":\"fixture-doc-01\",\"baseVersion\":1,\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改（已更新）。\",\"style\":\"body\"}]}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_2",
+      "name": "modify_document",
+      "content": "{\"executionKind\":\"synthetic\",\"note\":\"test-only synthetic receipt; no real document engine or file was written\",\"artifactId\":\"fixture-doc-01\",\"version\":2,\"baseVersion\":1,\"format\":\"docx\",\"documentIr\":{\"schemaVersion\":1,\"kind\":\"docx\",\"title\":\"G3c 周报\",\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改（已更新）。\",\"style\":\"body\"}]}}"
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_0",
+      "name": "read_file",
+      "content": "会议纪要：周五 18:00 发布 G3c 公开层验收。\n负责人：小鲸。"
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_1",
+      "name": "create_document",
+      "content": "{\"executionKind\":\"synthetic\",\"note\":\"test-only synthetic receipt; no real document engine or file was written\",\"artifactId\":\"fixture-doc-01\",\"version\":1,\"format\":\"docx\",\"documentIr\":{\"schemaVersion\":1,\"kind\":\"docx\",\"title\":\"G3c 周报\",\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改。\",\"style\":\"body\"}]}}"
+    }
+  ],
+  "tools": [
+    "read_file",
+    "create_document",
+    "modify_document"
+  ],
+  "toolChoice": "auto",
+  "maxOutputTokens": 64,
+  "stream": true,
+  "temperature": 0
+}

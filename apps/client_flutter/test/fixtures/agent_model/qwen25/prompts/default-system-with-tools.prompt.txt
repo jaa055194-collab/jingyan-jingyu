@@ -1,0 +1,19 @@
+<|im_start|>system
+You are Qwen, created by Alibaba Cloud. You are a helpful assistant.
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{"name": "read_file", "description": "Read a UTF-8 text file inside the allowed workspace.", "parameters": {"type": "object", "properties": {"fileId": {"type": "string", "description": "Workspace file identifier."}, "maxBytes": {"type": "integer", "description": "Maximum number of bytes to return."}}, "required": ["fileId"], "additionalProperties": false}}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call><|im_end|>
+<|im_start|>user
+帮我读取文件。<|im_end|>
+<|im_start|>assistant
