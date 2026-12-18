@@ -150,6 +150,16 @@ class OfficialRuntimeCoordinator(
     private var nextAgentBindingSeq = 1L
     private var agentBindingDriverFailures = 0
 
+    // G3b session import fence (in-memory; the client local ledger/mapping and
+    // the private driver own durable fences). Withdrawn auth generations can
+    // never run session operations; retired session IDs are fenced; revoking a
+    // binding increments the epoch so late session callbacks are rejected.
+    private val revokedAgentAuthGenerations = mutableSetOf<Int>()
+    private val sessionRevokedAccounts = mutableSetOf<String>()
+    private val retiredSessionIds = mutableSetOf<String>()
+    private var sessionFenceEpoch = 0L
+    private var sessionDriverFailures = 0
+
     // Timers and waiters.
     private var stopDeadlineTimer: OfficialCancellable? = null
     private var stopPollTimer: OfficialCancellable? = null
@@ -322,6 +332,367 @@ class OfficialRuntimeCoordinator(
         }
         val ai = aiId?.trim()?.takeIf { it.isNotEmpty() }
         withdrawAgentBindingsLocked(target, ai, onDone)
+    }
+
+    // ------------------------------------------------------------ R3/G3b sessions
+
+    /**
+     * G3b: reads back the durable state of one preallocated session. Never
+     * creates or repairs anything. Fenced by engine phase, account, auth
+     * generation and retired session IDs.
+     */
+    fun inspectSession(
+        request: OfficialSessionInspectRequest,
+        onDone: (OfficialSessionInspection) -> Unit = {},
+    ) = post {
+        ensureLoadedLocked()
+        val rejection = sessionArrivalRejectionLocked(
+            request.account,
+            request.sessionId,
+            request.authGeneration,
+            request.sessionGeneration,
+        )
+        if (rejection != null) {
+            onDone(OfficialSessionInspection.rejected(rejection))
+            return@post
+        }
+        val runtimeGeneration = activeGeneration
+        val epoch = sessionFenceEpoch
+        val delivered = runCatching {
+            driver.inspectSession(request) { inspection ->
+                post {
+                    val late = sessionLateRejectionLocked(
+                        runtimeGeneration,
+                        epoch,
+                        request.account,
+                        request.authGeneration,
+                    )
+                    if (late != null) {
+                        onDone(OfficialSessionInspection.rejected(late))
+                    } else {
+                        onDone(
+                            if (inspection.reason != null && !inspection.exists) {
+                                OfficialSessionInspection.rejected(
+                                    OfficialSessionReason.normalize(inspection.reason),
+                                )
+                            } else {
+                                inspection.copy(
+                                    reason = inspection.reason?.let {
+                                        OfficialSessionReason.normalize(it)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (delivered.isFailure) {
+            sessionDriverFailures++
+            onDone(OfficialSessionInspection.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+        }
+    }
+
+    /**
+     * G3b: creates/persists a session from a prevalidated seed at the given
+     * preallocated session ID. The coordinator never retries blindly: the
+     * caller re-inspects to resolve an unknown outcome. A late callback after
+     * revoke/stop/account switch is rejected as stale and never reported as
+     * accepted.
+     */
+    fun createSeededSession(
+        request: OfficialSessionCreateRequest,
+        onDone: (OfficialSessionCreateOutcome) -> Unit = {},
+    ) = post {
+        ensureLoadedLocked()
+        val rejection = sessionArrivalRejectionLocked(
+            request.account,
+            request.sessionId,
+            request.authGeneration,
+            request.sessionGeneration,
+        ) ?: seedShapeRejection(request)
+        if (rejection != null) {
+            onDone(OfficialSessionCreateOutcome.rejected(rejection))
+            return@post
+        }
+        val runtimeGeneration = activeGeneration
+        val epoch = sessionFenceEpoch
+        val delivered = runCatching {
+            driver.createSeededSession(request) { outcome ->
+                post {
+                    val late = sessionLateRejectionLocked(
+                        runtimeGeneration,
+                        epoch,
+                        request.account,
+                        request.authGeneration,
+                    )
+                    if (late != null) {
+                        onDone(OfficialSessionCreateOutcome.rejected(late))
+                    } else {
+                        onDone(normalizeCreateOutcome(outcome))
+                    }
+                }
+            }
+        }
+        if (delivered.isFailure) {
+            sessionDriverFailures++
+            onDone(OfficialSessionCreateOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+        }
+    }
+
+    /**
+     * G3b: attaches an existing persisted session to its workspace and reports
+     * workspace/list/follow/first-screen readiness. Never creates the session.
+     */
+    fun attachSession(
+        request: OfficialSessionAttachRequest,
+        onDone: (OfficialSessionAttachOutcome) -> Unit = {},
+    ) = post {
+        ensureLoadedLocked()
+        val rejection = sessionArrivalRejectionLocked(
+            request.account,
+            request.sessionId,
+            request.authGeneration,
+            request.sessionGeneration,
+        )
+        if (rejection != null) {
+            onDone(OfficialSessionAttachOutcome.rejected(rejection))
+            return@post
+        }
+        val runtimeGeneration = activeGeneration
+        val epoch = sessionFenceEpoch
+        val delivered = runCatching {
+            driver.attachSession(request) { outcome ->
+                post {
+                    val late = sessionLateRejectionLocked(
+                        runtimeGeneration,
+                        epoch,
+                        request.account,
+                        request.authGeneration,
+                    )
+                    if (late != null) {
+                        onDone(OfficialSessionAttachOutcome.rejected(late))
+                    } else {
+                        onDone(normalizeAttachOutcome(outcome))
+                    }
+                }
+            }
+        }
+        if (delivered.isFailure) {
+            sessionDriverFailures++
+            onDone(OfficialSessionAttachOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+        }
+    }
+
+    /**
+     * G3b: retires one session explicitly (old generation / revoke / switch).
+     * Retiring is cleanup, so it is allowed for a revoked auth generation while
+     * the engine is still running for the same account; the session ID is
+     * fenced after the driver accepts. Idempotent for an already-retired ID.
+     */
+    fun retireSession(
+        request: OfficialSessionRetireRequest,
+        onDone: (OfficialSessionRetireOutcome) -> Unit = {},
+    ) = post {
+        ensureLoadedLocked()
+        if (request.sessionId.isBlank() || request.authGeneration < 0 || request.sessionGeneration < 1) {
+            onDone(OfficialSessionRetireOutcome.rejected(OfficialSessionReason.INVALID_SESSION))
+            return@post
+        }
+        if (phase != OfficialPhase.RUNNING || activeGeneration == null) {
+            onDone(OfficialSessionRetireOutcome.rejected(OfficialSessionReason.ENGINE_NOT_RUNNING))
+            return@post
+        }
+        if (request.account != activeAccount) {
+            onDone(OfficialSessionRetireOutcome.rejected(OfficialSessionReason.ACCOUNT_MISMATCH))
+            return@post
+        }
+        if (request.sessionId in retiredSessionIds) {
+            onDone(OfficialSessionRetireOutcome(accepted = true))
+            return@post
+        }
+        val delivered = runCatching {
+            driver.retireSession(request) { outcome ->
+                post {
+                    if (outcome.accepted) {
+                        retiredSessionIds.add(request.sessionId)
+                        sessionFenceEpoch++
+                    }
+                    onDone(
+                        OfficialSessionRetireOutcome(
+                            accepted = outcome.accepted,
+                            reason = if (outcome.accepted) {
+                                null
+                            } else {
+                                OfficialSessionReason.normalize(outcome.reason)
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+        if (delivered.isFailure) {
+            sessionDriverFailures++
+            onDone(OfficialSessionRetireOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+        }
+    }
+
+    /**
+     * G3b: optional in-place append for incremental DSH turns. Drivers without
+     * durable append support return `supported=false`; the caller must rebuild
+     * a new generation instead of pretending the old session changed.
+     */
+    fun appendSeededEvents(
+        request: OfficialSessionAppendRequest,
+        onDone: (OfficialSessionAppendOutcome) -> Unit = {},
+    ) = post {
+        ensureLoadedLocked()
+        val rejection = sessionArrivalRejectionLocked(
+            request.account,
+            request.sessionId,
+            request.authGeneration,
+            request.sessionGeneration,
+        ) ?: if (request.expectedBoundary < 0 || request.eventCount < 1) {
+            OfficialSessionReason.INVALID_SEED
+        } else {
+            null
+        }
+        if (rejection != null) {
+            onDone(OfficialSessionAppendOutcome.rejected(rejection))
+            return@post
+        }
+        val runtimeGeneration = activeGeneration
+        val epoch = sessionFenceEpoch
+        val delivered = runCatching {
+            driver.appendSeededEvents(request) { outcome ->
+                post {
+                    val late = sessionLateRejectionLocked(
+                        runtimeGeneration,
+                        epoch,
+                        request.account,
+                        request.authGeneration,
+                    )
+                    if (late != null) {
+                        onDone(OfficialSessionAppendOutcome.rejected(late))
+                    } else {
+                        onDone(
+                            OfficialSessionAppendOutcome(
+                                accepted = outcome.accepted,
+                                supported = outcome.supported,
+                                boundary = outcome.boundary,
+                                seedDigest = outcome.seedDigest,
+                                reason = if (outcome.accepted) {
+                                    null
+                                } else {
+                                    OfficialSessionReason.normalize(outcome.reason)
+                                },
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (delivered.isFailure) {
+            sessionDriverFailures++
+            onDone(
+                OfficialSessionAppendOutcome.rejected(
+                    OfficialSessionReason.RUNTIME_UNAVAILABLE,
+                    supported = false,
+                ),
+            )
+        }
+    }
+
+    private fun seedShapeRejection(request: OfficialSessionCreateRequest): String? {
+        if (request.seedJson.isBlank() ||
+            !Regex("^[0-9a-f]{64}$").matches(request.seedDigest) ||
+            request.eventCount < 0 ||
+            request.boundary != request.eventCount ||
+            request.aiProfileId.isBlank() ||
+            request.aiAccountId.isBlank() ||
+            request.importBatchId.isBlank()
+        ) {
+            return OfficialSessionReason.INVALID_SEED
+        }
+        return null
+    }
+
+    private fun normalizeCreateOutcome(outcome: OfficialSessionCreateOutcome): OfficialSessionCreateOutcome =
+        if (outcome.accepted) {
+            outcome.copy(reason = null)
+        } else {
+            OfficialSessionCreateOutcome.rejected(
+                OfficialSessionReason.normalize(outcome.reason),
+            )
+        }
+
+    private fun normalizeAttachOutcome(outcome: OfficialSessionAttachOutcome): OfficialSessionAttachOutcome =
+        if (outcome.accepted) {
+            outcome.copy(reason = null)
+        } else {
+            OfficialSessionAttachOutcome.rejected(
+                OfficialSessionReason.normalize(outcome.reason),
+            )
+        }
+
+    private fun sessionArrivalRejectionLocked(
+        account: String,
+        sessionId: String,
+        authGeneration: Int,
+        sessionGeneration: Int,
+    ): String? {
+        if (phase != OfficialPhase.RUNNING || activeGeneration == null) {
+            return OfficialSessionReason.ENGINE_NOT_RUNNING
+        }
+        val owner = account.trim()
+        if (owner.isEmpty() || owner != activeAccount) {
+            return OfficialSessionReason.ACCOUNT_MISMATCH
+        }
+        if (sessionId.isBlank() || authGeneration < 0 || sessionGeneration < 1) {
+            return OfficialSessionReason.INVALID_SESSION
+        }
+        if (sessionId in retiredSessionIds) return OfficialSessionReason.STALE_GENERATION
+        if (!isSessionAuthCurrentLocked(owner, authGeneration)) {
+            return if (authGeneration in revokedAgentAuthGenerations) {
+                OfficialSessionReason.REVOKED
+            } else {
+                OfficialSessionReason.STALE_GENERATION
+            }
+        }
+        return null
+    }
+
+    private fun sessionLateRejectionLocked(
+        runtimeGeneration: Int?,
+        epoch: Long,
+        account: String,
+        authGeneration: Int,
+    ): String? {
+        if (phase != OfficialPhase.RUNNING || activeGeneration == null || activeGeneration != runtimeGeneration) {
+            return OfficialSessionReason.ENGINE_NOT_RUNNING
+        }
+        if (activeAccount != account) return OfficialSessionReason.ACCOUNT_MISMATCH
+        if (sessionFenceEpoch != epoch || !isSessionAuthCurrentLocked(account, authGeneration)) {
+            return if (authGeneration in revokedAgentAuthGenerations) {
+                OfficialSessionReason.REVOKED
+            } else {
+                OfficialSessionReason.STALE_GENERATION
+            }
+        }
+        return null
+    }
+
+    private fun isSessionAuthCurrentLocked(account: String, authGeneration: Int): Boolean {
+        if (authGeneration < 0 || authGeneration in revokedAgentAuthGenerations) return false
+        val active = agentBindings.filter { it.account == account }
+        if (active.isNotEmpty()) return active.any { it.authGeneration == authGeneration }
+        // No active binding: a revoked account must re-bind first; with no
+        // prior binding/high-water only the bootstrap generation 1 is accepted
+        // (real flow always publishes the G3a binding before session ops).
+        if (account in sessionRevokedAccounts) return false
+        val highWater = agentGenerationHighWater
+        if (highWater != null) return authGeneration > highWater
+        return authGeneration == 1
     }
 
     /** Native may call this when its observable state changed (exit completed, task counts). */
@@ -1105,15 +1476,24 @@ class OfficialRuntimeCoordinator(
         val removed = agentBindings.filter { it.account == account && it.matchesAi(aiId) }
         if (removed.isNotEmpty()) {
             agentBindings.removeAll(removed)
-            for (record in removed) bumpAgentGenerationHighWaterLocked(record.authGeneration)
+            for (record in removed) {
+                bumpAgentGenerationHighWaterLocked(record.authGeneration)
+                revokedAgentAuthGenerations.add(record.authGeneration)
+            }
         }
         for (pending in pendingAgentBindings) {
             if (pending.settled || pending.cancelled) continue
             if (pending.account == account && pending.matchesAi(aiId)) {
                 pending.cancelled = true
                 bumpAgentGenerationHighWaterLocked(pending.material.binding.authGeneration)
+                revokedAgentAuthGenerations.add(pending.material.binding.authGeneration)
             }
         }
+        // Every revoke — including a targeted revoke with no in-memory binding
+        // record — invalidates in-flight session callbacks and requires a fresh
+        // accepted binding before any further session operation for the account.
+        sessionRevokedAccounts.add(account)
+        sessionFenceEpoch++
     }
 
     /**

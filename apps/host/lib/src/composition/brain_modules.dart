@@ -308,6 +308,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     ),
     ownerAiReplyStatusModule: OwnerAiReplyStatusModule(
       database: storage.database,
+      directHistory: inputs.history,
     ),
     brainLivenessModule: BrainLivenessModule(
       database: storage.database,

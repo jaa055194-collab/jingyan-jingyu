@@ -83,6 +83,12 @@ abstract final class Routes {
   static const String ownerAiDirectConsent =
       '$prefix/ai-profiles/{aiId}/direct-conversation';
 
+  /// Read-only authorized full history of the current human's own AI direct
+  /// conversation: complete owner/AI turn pairs, newest page first. Never
+  /// creates a session, dispatches or changes consent.
+  static const String ownerDirectHistory =
+      '$prefix/ai-profiles/{aiId}/owner-direct-history';
+
   /// Owner-private Android transcript exchanges for the current human's own AI:
   /// GET a bounded cursor page, POST one already-produced exchange pair. This
   /// is not ordinary chat, consent, model dispatch or any other AI setting.

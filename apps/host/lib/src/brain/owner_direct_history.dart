@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../references/content_references.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/delete_watermark.dart';
@@ -60,6 +61,132 @@ final class OwnerDirectHistoryResult {
   final OwnerDirectHistoryDiagnostics diagnostics;
 }
 
+/// One content object referenced by a message of a complete history turn.
+///
+/// `accessible` is the R3/A1 unified decision (`decideSourceInTransaction`);
+/// unavailable objects keep only safe metadata and a machine reason code. No
+/// storage path, byte content or denied text is ever included.
+final class OwnerDirectHistoryArtifact {
+  const OwnerDirectHistoryArtifact({
+    required this.messageId,
+    required this.role,
+    required this.attachmentId,
+    required this.refId,
+    required this.kind,
+    required this.mime,
+    required this.accessible,
+    required this.reason,
+    this.size,
+    this.fileName,
+  });
+
+  final String messageId;
+
+  /// `user` or `assistant`.
+  final String role;
+  final String attachmentId;
+  final String refId;
+
+  /// Attachment kind when readable from metadata, else the message kind wire.
+  final String kind;
+
+  /// Non-empty media type; `application/octet-stream` when unreadable.
+  final String mime;
+  final int? size;
+  final String? fileName;
+  final bool accessible;
+  final String reason;
+
+  Map<String, Object?> toJson() => {
+    'messageId': messageId,
+    'role': role,
+    'attachmentId': attachmentId,
+    'artifactId': attachmentId,
+    'refId': refId,
+    'version': ResolvedContentRef.contentVersion,
+    'kind': kind,
+    'mime': mime,
+    if (size != null) 'size': size,
+    if (fileName != null) 'fileName': fileName,
+    'state': accessible ? 'available' : 'unavailable',
+    'reason': reason,
+  };
+}
+
+/// One complete, valid owner/AI turn for full-history seeding/display.
+final class OwnerDirectHistoryTurn {
+  const OwnerDirectHistoryTurn({
+    required this.userMessageId,
+    required this.assistantMessageId,
+    required this.userSeq,
+    required this.assistantSeq,
+    required this.userRevision,
+    required this.assistantRevision,
+    required this.userText,
+    required this.assistantText,
+    required this.userSenderId,
+    required this.assistantSenderId,
+    required this.requestId,
+    required this.artifacts,
+    this.userSentAt,
+    this.assistantSentAt,
+  });
+
+  final String userMessageId;
+  final String assistantMessageId;
+  final int userSeq;
+  final int assistantSeq;
+  final int userRevision;
+  final int assistantRevision;
+  final String userText;
+  final String assistantText;
+  final String userSenderId;
+  final String assistantSenderId;
+  final String requestId;
+  final List<OwnerDirectHistoryArtifact> artifacts;
+
+  /// Null when a legacy row has no parseable timestamp (never guessed).
+  final DateTime? userSentAt;
+  final DateTime? assistantSentAt;
+
+  /// Turn ordering key: the larger of the two message seqs. Unique per turn.
+  int get turnSeq => userSeq > assistantSeq ? userSeq : assistantSeq;
+
+  Map<String, Object?> toJson() => {
+    'turnSeq': turnSeq,
+    'userMessageId': userMessageId,
+    'assistantMessageId': assistantMessageId,
+    'userSeq': userSeq,
+    'assistantSeq': assistantSeq,
+    'userRevision': userRevision,
+    'assistantRevision': assistantRevision,
+    'userText': userText,
+    'assistantText': assistantText,
+    'userSentAt': userSentAt?.toUtc().toIso8601String(),
+    'assistantSentAt': assistantSentAt?.toUtc().toIso8601String(),
+    'userSenderId': userSenderId,
+    'assistantSenderId': assistantSenderId,
+    'requestId': requestId,
+    'artifacts': [for (final artifact in artifacts) artifact.toJson()],
+  };
+}
+
+/// One newest-first page of complete turns, returned oldest → newest.
+final class OwnerDirectHistoryPage {
+  const OwnerDirectHistoryPage({
+    required this.turns,
+    required this.hasMore,
+    this.nextBeforeSeq,
+  });
+
+  final List<OwnerDirectHistoryTurn> turns;
+  final bool hasMore;
+
+  /// Exclusive `beforeSeq` cursor for the next older page (the oldest
+  /// returned turn's [OwnerDirectHistoryTurn.turnSeq]).
+  final int? nextBeforeSeq;
+}
+
 /// Loads recent complete turns of one canonical owner↔AI direct conversation.
 ///
 /// Pairing is **only** by published reply record: `owner_reply_attempts`
@@ -74,13 +201,27 @@ final class OwnerDirectHistoryResult {
 /// Over budget drops the **oldest complete pairs**; no text is ever truncated.
 ///
 /// The caller passes plain ids so this loader stays inside the brain module.
+///
+/// The same pairing rules also back the read-only full-history page
+/// ([loadPageInTx]) used by the G3b seed source. That path has no short-context
+/// pair/byte budget; it pages newest-first with a fixed snapshot cutoff and
+/// resolves message artifact references through the R3/A1 unified decision.
 final class OwnerDirectHistory {
-  OwnerDirectHistory({required ColumnCipher cipher}) : _cipher = cipher;
+  OwnerDirectHistory({
+    required ColumnCipher cipher,
+    ContentReferenceService? references,
+  }) : _cipher = cipher,
+       _references = references;
 
   final ColumnCipher _cipher;
+  final ContentReferenceService? _references;
 
   /// Upper bound on scanned attempt rows; keeps the load bounded.
   static const int maxCandidates = 200;
+
+  /// Maximum rows scanned by one full-history page while skipping tombstoned
+  /// or undecryptable candidates. Keeps one page bounded.
+  static const int maxPageScan = 2000;
 
   Future<OwnerDirectHistoryResult> loadInTx(
     Tx tx, {
@@ -202,6 +343,295 @@ LIMIT ?''',
         bytes: bytes,
       ),
     );
+  }
+
+  /// Loads one page of the full displayable history for one owner↔AI direct
+  /// conversation (G3b seed source).
+  ///
+  /// The same pairing and validity rules as [loadInTx] apply (completed
+  /// attempts, reply `client_msg_id = request_id`, expected senders, both
+  /// `kind='text'`, unrecalled, unedited, not tombstoned, decryptable), but
+  /// there is no short-context pair/byte budget. Rows are scanned newest-first
+  /// by [OwnerDirectHistoryTurn.turnSeq] and returned oldest → newest within
+  /// the page.
+  ///
+  /// [beforeSeq] is an exclusive upper bound on `turnSeq` (the next older page
+  /// cursor from [OwnerDirectHistoryPage.nextBeforeSeq]). [cutoffSeq] is an
+  /// inclusive snapshot bound: a turn is included only when both of its
+  /// messages have `seq <= cutoffSeq`; callers pass the page-1 snapshot value
+  /// on later pages so the snapshot stays frozen.
+  ///
+  /// Artifacts are message attachment references resolved by the R3/A1 unified
+  /// decision inside this transaction: visible ones are `available`; denied or
+  /// unverifiable ones stay in the list as `unavailable` with only safe
+  /// metadata and a machine reason. No storage path or denied body is exposed.
+  Future<OwnerDirectHistoryPage> loadPageInTx(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiProfileId,
+    required String aiAccountId,
+    required String conversationId,
+    int? beforeSeq,
+    int? cutoffSeq,
+    int limit = 50,
+  }) async {
+    if (limit < 1 || limit > 100) {
+      throw ArgumentError.value(limit, 'limit', 'must be 1..100');
+    }
+    final upper = beforeSeq ?? (1 << 62);
+    final cutoff = cutoffSeq ?? (1 << 62);
+    if (upper < 0 || cutoff < 0) {
+      throw ArgumentError('sequence bounds must be non-negative');
+    }
+    final tombstoned = await deleteWatermarkTombstonedIdsInTx(
+      tx,
+      ownerId: ownerAccountId,
+      kind: DeleteWatermarkKind.message,
+    );
+    final batch = limit + 1 > 64 ? limit + 1 : 64;
+    final selected = <OwnerDirectHistoryTurn>[];
+    var hasMore = false;
+    var truncatedByScan = false;
+    var scanned = 0;
+    var currentUpper = upper;
+    while (true) {
+      final rows = await tx.query(
+        '''
+SELECT a.source_message_id AS user_id, a.reply_id AS reply_id,
+       a.request_id AS request_id,
+       u.seq AS user_seq, r.seq AS reply_seq,
+       u.revision AS user_revision, r.revision AS reply_revision,
+       u.kind AS user_kind, r.kind AS reply_kind,
+       u.body AS user_body, r.body AS reply_body,
+       u.sent_at AS user_sent_at, r.sent_at AS reply_sent_at
+FROM owner_reply_attempts a
+JOIN messages u ON u.message_id = a.source_message_id
+  AND u.conversation_id = a.conversation_id
+JOIN messages r ON r.message_id = a.reply_id
+  AND r.conversation_id = a.conversation_id
+WHERE a.owner_account_id = ? AND a.ai_profile_id = ?
+  AND a.ai_account_id = ? AND a.conversation_id = ?
+  AND a.status = 'completed' AND a.reply_id IS NOT NULL
+  AND u.sender_id = ? AND r.sender_id = ?
+  AND u.kind = 'text' AND r.kind = 'text'
+  AND u.recalled_at IS NULL AND r.recalled_at IS NULL
+  AND r.client_msg_id = a.request_id
+  AND NOT EXISTS (
+    SELECT 1 FROM message_edits e WHERE e.message_id = u.message_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM message_edits e WHERE e.message_id = r.message_id)
+  AND u.seq < ? AND r.seq < ?
+  AND u.seq <= ? AND r.seq <= ?
+ORDER BY MAX(u.seq, r.seq) DESC
+LIMIT ?''',
+        [
+          ownerAccountId,
+          aiProfileId,
+          aiAccountId,
+          conversationId,
+          ownerAccountId,
+          aiAccountId,
+          currentUpper,
+          currentUpper,
+          cutoff,
+          cutoff,
+          batch,
+        ],
+      );
+      if (rows.isEmpty) break;
+      for (final row in rows) {
+        scanned++;
+        final userSeq = row['user_seq']! as int;
+        final replySeq = row['reply_seq']! as int;
+        final turnSeq = userSeq > replySeq ? userSeq : replySeq;
+        // Descending by turnSeq: resume strictly below the last inspected row
+        // even when it was skipped, so no candidate is missed or repeated.
+        currentUpper = turnSeq;
+        final userId = row['user_id']! as String;
+        final replyId = row['reply_id']! as String;
+        if (tombstoned.contains(userId) || tombstoned.contains(replyId)) {
+          continue;
+        }
+        final turn = await _pageTurn(
+          tx,
+          row,
+          ownerAccountId: ownerAccountId,
+          aiAccountId: aiAccountId,
+        );
+        if (turn == null) continue;
+        selected.add(turn);
+        if (selected.length > limit) {
+          hasMore = true;
+          break;
+        }
+      }
+      if (hasMore) break;
+      if (scanned >= maxPageScan) {
+        // Do not claim exhaustion while older candidates may remain.
+        truncatedByScan = true;
+        break;
+      }
+      if (rows.length < batch) break;
+    }
+    final overLimit = selected.length > limit;
+    final kept = overLimit ? selected.sublist(0, limit) : selected;
+    final pageHasMore = overLimit || hasMore || truncatedByScan;
+    final nextBeforeSeq = pageHasMore
+        ? (kept.isEmpty ? currentUpper : kept.last.turnSeq)
+        : null;
+    return OwnerDirectHistoryPage(
+      turns: List<OwnerDirectHistoryTurn>.unmodifiable(kept.reversed),
+      hasMore: pageHasMore,
+      nextBeforeSeq: nextBeforeSeq,
+    );
+  }
+
+  Future<OwnerDirectHistoryTurn?> _pageTurn(
+    Tx tx,
+    Map<String, Object?> row, {
+    required String ownerAccountId,
+    required String aiAccountId,
+  }) async {
+    final userId = row['user_id']! as String;
+    final replyId = row['reply_id']! as String;
+    final userBody = _body(row['user_body'], userId);
+    final replyBody = _body(row['reply_body'], replyId);
+    if (userBody == null || replyBody == null) return null;
+    final userText = _textOf(userBody);
+    final replyText = _textOf(replyBody);
+    if (userText == null || replyText == null) return null;
+    final artifacts = <OwnerDirectHistoryArtifact>[];
+    await _appendArtifacts(
+      tx,
+      messageId: userId,
+      role: 'user',
+      messageKind: row['user_kind']! as String,
+      body: userBody,
+      ownerAccountId: ownerAccountId,
+      sink: artifacts,
+    );
+    await _appendArtifacts(
+      tx,
+      messageId: replyId,
+      role: 'assistant',
+      messageKind: row['reply_kind']! as String,
+      body: replyBody,
+      ownerAccountId: ownerAccountId,
+      sink: artifacts,
+    );
+    return OwnerDirectHistoryTurn(
+      userMessageId: userId,
+      assistantMessageId: replyId,
+      userSeq: row['user_seq']! as int,
+      assistantSeq: row['reply_seq']! as int,
+      userRevision: row['user_revision']! as int,
+      assistantRevision: row['reply_revision']! as int,
+      userText: userText,
+      assistantText: replyText,
+      userSenderId: ownerAccountId,
+      assistantSenderId: aiAccountId,
+      requestId: row['request_id']! as String,
+      userSentAt: _sentAt(row['user_sent_at']),
+      assistantSentAt: _sentAt(row['reply_sent_at']),
+      artifacts: List<OwnerDirectHistoryArtifact>.unmodifiable(artifacts),
+    );
+  }
+
+  Future<void> _appendArtifacts(
+    Tx tx, {
+    required String messageId,
+    required String role,
+    required String messageKind,
+    required Map<String, Object?> body,
+    required String ownerAccountId,
+    required List<OwnerDirectHistoryArtifact> sink,
+  }) async {
+    final raw = body['attachmentId'];
+    if (raw is! String || raw.isEmpty) return;
+    final attachmentId = raw;
+    final refId = ContentReferenceService.refIdFor(
+      ContentRefKind.message,
+      messageId,
+      ContentReferenceService.messageAttachmentSlot,
+    );
+    final rawName = body['name'];
+    final fileName = rawName is String && rawName.isNotEmpty ? rawName : null;
+    // Safe metadata only: used for an unavailable artifact's kind/mime/size.
+    // Content bytes are never read here; the unified decision gates access.
+    String? kind;
+    String? mime;
+    int? size;
+    final rows = await tx.query(
+      'SELECT kind, mime, size FROM attachments WHERE id = ?',
+      [attachmentId],
+    );
+    if (rows.length == 1) {
+      final row = rows.single;
+      final storedKind = row['kind'];
+      final storedMime = row['mime'];
+      final storedSize = row['size'];
+      if (storedKind is String && storedKind.isNotEmpty) kind = storedKind;
+      if (storedMime is String) mime = storedMime;
+      if (storedSize is int && storedSize >= 0) size = storedSize;
+    }
+    var accessible = false;
+    var reason = 'unverified';
+    final refs = _references;
+    if (refs != null) {
+      final decision = await refs.decideSourceInTransaction(
+        tx,
+        principal: ownerAccountId,
+        sourceKind: ContentRefKind.message,
+        sourceId: messageId,
+        slot: ContentReferenceService.messageAttachmentSlot,
+        purpose: 'history',
+      );
+      accessible = decision.visible;
+      reason = decision.visible ? 'visible' : decision.reason;
+      final resolved = decision.resolved;
+      if (resolved != null) {
+        kind = resolved.kind;
+        mime = resolved.mime;
+        size = resolved.size;
+      }
+    }
+    sink.add(
+      OwnerDirectHistoryArtifact(
+        messageId: messageId,
+        role: role,
+        attachmentId: attachmentId,
+        refId: refId,
+        kind: kind ?? messageKind,
+        // Non-empty by contract: consumers treat `mime` as a required string
+        // and an unreadable row must not fabricate a specific media type.
+        mime: mime ?? 'application/octet-stream',
+        size: size,
+        fileName: fileName,
+        accessible: accessible,
+        reason: reason,
+      ),
+    );
+  }
+
+  DateTime? _sentAt(Object? raw) =>
+      raw is String ? DateTime.tryParse(raw)?.toUtc() : null;
+
+  Map<String, Object?>? _body(Object? sealed, String messageId) {
+    if (sealed is! String) return null;
+    final plain = _cipher.decrypt(sealed, aad: 'messages:body:$messageId');
+    if (plain.isErr) return null;
+    try {
+      final decoded = jsonDecode(plain.value);
+      if (decoded is! Map) return null;
+      return decoded.cast<String, Object?>();
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String? _textOf(Map<String, Object?> body) {
+    final text = body['text'];
+    return text is String && text.isNotEmpty ? text : null;
   }
 
   /// Re-checks that one already-selected pair is still visible and unchanged.

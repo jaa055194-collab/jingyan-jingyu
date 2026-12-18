@@ -308,7 +308,10 @@ List<HostModule> defaultModules(
     semanticMemory: companion.semanticMemory,
     aboutMeContext: aboutMeContextPortFor(companion.aboutMeContext),
     historyContext: historyContextPortFor(companion.historyContext),
-    history: OwnerDirectHistory(cipher: platform.storage.cipher),
+    history: OwnerDirectHistory(
+      cipher: platform.storage.cipher,
+      references: conversation.references,
+    ),
     imageVision: imageVision.service,
     stickyObserver: companion.stickyObserver,
     publisher: eventPublisher,

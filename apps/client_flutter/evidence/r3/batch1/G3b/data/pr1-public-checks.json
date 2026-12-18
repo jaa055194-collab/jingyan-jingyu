@@ -1,0 +1,66 @@
+{
+  "ticket": "history-g3b-bbdc9cfa9643",
+  "unit": "R3/G3b PR1/2 Host 桥与历史准备 — public checks (desensitized; no message text, persona text or user content)",
+  "baseline": "main@67150695726d838a6c96c7216ee3dca58e4d5a27",
+  "scenarios": [
+    {
+      "id": "history-selection",
+      "acceptance": "完整轮次配对、缺配对/空消息/撤回/删除/隐藏/外部发言者排除、同文异 ID 各保留、同 ID 最新修订、排他截止、群发言者保留、时间未知保持 null、产物引用与可访问状态",
+      "test": "packages/jingyu_core/test/official_history_seed_test.dart (10 selection tests incl. per-message artifacts + floor)",
+      "result": "passed"
+    },
+    {
+      "id": "seed-contract",
+      "acceptance": "连续事件序号、完整 turn/step 结构、空系统头、空历史 boundary=0、工具调用/结果成对且零执行、非连续/缺结构/未配对工具拒绝、来源 ID 与 G3a 投影一致",
+      "test": "packages/jingyu_core/test/official_history_seed_test.dart (8 build/validation tests)",
+      "result": "passed"
+    },    {
+      "id": "host-history-http",
+      "acceptance": "真实宿主完整轮次+AI 名+首末轮、120 轮 50/50/20 冻结快照分页、同文异 ID、编辑/撤回省略、未配对/空/墓碑省略、A1 产物 available/unavailable、鉴权/归属/参数/撤权 404 与重开、空历史",
+      "test": "apps/host/test/owner_direct_history_http_test.dart (7)",
+      "result": "passed; real buildHost + real SQLite + real HTTP; canonical fixture only for cases public routes cannot produce directly"
+    },
+    {
+      "id": "client-history-source",
+      "acceptance": "稳定快照逐页读取（beforeSeq/cutoffSeq）、旧到新 selection、同文异 ID、产物版本/可访问性、快照漂移（snapshotSeq/conversationRevision/grantRevision/firstVisibleSeq）/分页不前进/畸形响应/非 UTC 偏移时间/异物归属产物拒绝、owner/AI/会话不符返回 null、空历史 boundary=0",
+      "test": "apps/client_flutter/test/official_history_source_test.dart (7)",
+      "result": "passed"
+    },
+    {
+      "id": "prepare-journal-same-id-recovery",
+      "acceptance": "journal 先落盘；attach 失败保留 persisted 并以同 sessionId 补关联且不重复 create；create 未知结果读回；未 flush 的 persist_failed 以同预分配 ID 重试；发布失败原地恢复；attach 成功但检查点未落盘的崩溃窗口重试不重复 attach；取消；冲突不覆盖；缺失校验字段不 fail-open；retired 终态不可复活；retire 失败后重建保留 pendingRetires 并按旧目标补退役；同一 cutoff/revision 下 selection 改变换新代；带 workspaceId 的日志经 B1 prepareSession 幂等复用/同 ID 续挂；并发 journal 写不丢更新；B1 prepareSession 真实回执；commitTurn 显式不可用",
+      "test": "apps/client_flutter/test/official_session_preparer_test.dart (31)",
+      "result": "passed; real ClientPersistence adapter + in-memory double; no message text in journal"
+    },
+    {
+      "id": "session-channel",
+      "acceptance": "通道参数、种子 JSON/摘要/计数、严格回执解码、未知 reason 归一、畸形/缺失/传输错误不伪成功",
+      "test": "apps/client_flutter/test/official_session_channel_test.dart (4)",
+      "result": "passed"
+    },
+    {
+      "id": "android-session-fence",
+      "acceptance": "RUNNING/账号/授权代次/退役 sessionId 栅栏；迟到 create/inspect 回调拒绝；无绑定记录的定向撤权也推进围栏并拒绝后续会话操作/回调；修复无 active 绑定时任意代次可被声称；驱动异常与未知 reason 归一；retire 幂等；append 不支持诚实返回；通道参数严格解码",
+      "test": "apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt (8)",
+      "result": "passed (focused Gradle test)"
+    }
+  ],
+  "counts": {
+    "core_total": 175,
+    "core_baseline": 157,
+    "core_new": 18,
+    "client_new_pr1": 42,
+    "client_runtime_client_existing": 8,
+    "host_new": 7,
+    "host_regression": 69,
+    "jvm_new_pr1": 8,
+    "jvm_baseline": 140
+  },
+  "review_fixes": "notes/pr1-review.md (archived at data/pr1-review.md): round 1 F1-F10/F12 fixed with regression tests; round 2 F13 prepareSession workspaceId preservation fixed (+2 tests); F11 cross-page tombstone snapshot, F6b text-only artifact scope and residuals R1-R7 disclosed; F15 pendingRetires draining handled in PR2.",
+  "private_pending": [
+    "锁定版 DSH validateSessionLog / sessionData.create(seed) 首次 flush / agents.createFromData / workspace.attachSession / 中断后真实存储恢复",
+    "官方 Web 页面真实显示 AI 名/首末轮/120 轮翻页/产物可读/后续问答",
+    "真实模型请求中人格/历史/时间/当前输入各一次、历史工具零重放",
+    "真实运行时重启/撤权/换号/旧页面失效/ARM64 与长历史性能"
+  ]
+}

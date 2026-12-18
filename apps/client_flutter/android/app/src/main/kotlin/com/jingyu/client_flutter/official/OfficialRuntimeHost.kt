@@ -90,6 +90,31 @@ private class SwitchableOfficialRuntimeDriver : OfficialRuntimeDriver {
 
     override fun revokeAgentBinding(account: String, aiId: String?) =
         delegate.revokeAgentBinding(account, aiId)
+
+    override fun inspectSession(
+        request: OfficialSessionInspectRequest,
+        onDone: (OfficialSessionInspection) -> Unit,
+    ) = delegate.inspectSession(request, onDone)
+
+    override fun createSeededSession(
+        request: OfficialSessionCreateRequest,
+        onDone: (OfficialSessionCreateOutcome) -> Unit,
+    ) = delegate.createSeededSession(request, onDone)
+
+    override fun attachSession(
+        request: OfficialSessionAttachRequest,
+        onDone: (OfficialSessionAttachOutcome) -> Unit,
+    ) = delegate.attachSession(request, onDone)
+
+    override fun retireSession(
+        request: OfficialSessionRetireRequest,
+        onDone: (OfficialSessionRetireOutcome) -> Unit,
+    ) = delegate.retireSession(request, onDone)
+
+    override fun appendSeededEvents(
+        request: OfficialSessionAppendRequest,
+        onDone: (OfficialSessionAppendOutcome) -> Unit,
+    ) = delegate.appendSeededEvents(request, onDone)
 }
 
 /**
