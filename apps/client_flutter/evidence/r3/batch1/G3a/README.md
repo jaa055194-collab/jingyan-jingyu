@@ -26,7 +26,7 @@
 | 验收项 | 公开证据 | 结果 |
 |---|---|---|
 | 本机资料提供器（离线建档/选 AI/读人格） | `test/official_local_material_test.dart`（22）、`test/official_local_provider_test.dart`（16） | 离线建档、选 AI（G2 优先级）、白名单人格（p0/p1/p2+voice，剥离 life/proactive/reply）、加密持久化 fail-closed、时间/记忆来源 |
-| `jingyu-persona` 预设绑定与锁定 | `test/agent_preset_test.dart`、`test/official_agent_binding_channel_test.dart`、`test/official_agent_material_sync_test.dart`、`OfficialAgentBindingTest`（JVM 24） | 先绑定后导入、首轮锁定、同代改人格/身份 → `stale_generation`；运行上下文刷新/stop→re-enable 同代重投；双 AI 隔离；撤权/换号级联 |
+| `jingyu-persona` 预设绑定与锁定 | `test/agent_preset_test.dart`、`test/official_agent_binding_channel_test.dart`、`test/official_agent_material_sync_test.dart`、`OfficialAgentBindingTest`（JVM 30） | 先绑定后导入、首轮锁定；同代改人格/授权身份（owner/AI ids/persona）→ `stale_generation`，`aiDisplayName`/运行上下文（runtimeGeneration/sessionId 等）刷新可接受；stop→re-enable 同代重投；双 AI 隔离；撤权/换号级联 |
 | 清除 DSH 默认段与伙伴自动记忆 | `test/official_final_request_test.dart`、`data/final-request-checks.json` 的 `dsh-default-negative` | 9 类默认标记分别以 3 种方式注入均判负（仅报告短标记 id）：非人格 system 段、**history turn**、**跨两个 systemConstraints 拆分**；另含仅用 DSH 默认人设替换人格块、历史注入 DSH 时钟/提醒帧；人格正文引用同词句不误伤；跨段拆分（含去空白/多空格/mid-word 变体）被拒 |
 | 时间与记忆来源 | `test/request_time_t1_test.dart`/`request_time_paths_test.dart`（host）、`test/official_final_request_test.dart`、`data/final-request-checks.json`、JVM `OfficialAgentBindingTest` | 复用 T1 快照（一请求一快照、`(scope,requestId)` 幂等、不读取设备时区、不猜地点、缺项「未知」）；记忆来源仅 `none` 或 `ownerRecallAuthorized(revision)`，无证据时明确缺席不声称有记录；`authorizationSource=local_agent_binding` 时要求 `authorizationVersion == authGeneration`；Dart+Kotlin 线层重算 `snapshotId` 并校验 scope/IANA/offset/evidence 推导 |
 | 最终请求：人格/历史/时间各一次 | `test/official_final_request_test.dart`、`data/final-request-checks.json` 全部 9 个场景 | `personaOnce` / `historyOnce` / `timeOnce` / `memorySourceOnce` / `userInputOnce` / `noDefaultDSHSegments` / `noDuplicateInjection` / `bindingCurrent` 全部通过 |
@@ -91,6 +91,7 @@ CI 状态记录在 `checks.json`。PR 1 首次 `check` 因既有 `agent_recovery
 8. **首次离线授权**：无 UI 入口，生产首启只从 chat vault 缓存水合档案、不自动授权/不自动触网；离线建档/授权/撤权由 `OfficialLocalAgentService` API 提供并测试。
 9. **未在真机/模拟器运行**：无设备端到端证据；需私有集成包按 G3a 验收顺序补抓最终请求（抓包只留私有环境，公开证据只放计数/digest/判定）。
 10. **`shell_app` 持久化降级**：`_localAgentPersistenceFor` 在账号级加密持久化初始化异常时回退为内存档案（测试/无 shell 形态）；该降级下绑定与 `authGeneration` 不跨重启保留，代理仍在本进程内 fence 旧代。生产 Android 走加密持久化；此降级不做 UI 提示，属已知限制。
+10a. **pending 撤权重试时机**：`revokeAgentBinding` 失败（如 driver 瞬时异常）后发布记录保持 pending，在下一次 `revokeIfChanged`（entry 在每次 model/binding 变化时调用）或显式 `revoke` 时重试；若之后无任何事件/操作，不会自动定时重试（本地账本已 fence 旧代，运行层旧 material 由私有 driver 的失败语义与下次事件重试清理）。
 11. **运行层最终落盘由私有 driver 决定**：公开层用 fake/deferred driver 验证「最新有效代或已撤销」的收口顺序与 driver 失败回执；真实私有 driver 必须实现 `bindAgentMaterial`/`revokeAgentBinding` 并在应用前复核 coordinator 传入的 generation/digest，异常时抛错（公开层会回 `accepted=false` 并保留重试），保持同一收口语义。
 
 ## 7. 独立评审与修复
