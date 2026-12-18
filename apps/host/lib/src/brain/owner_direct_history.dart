@@ -94,7 +94,7 @@ final class OwnerDirectHistoryArtifact {
   final String? artifactId;
 
   /// Logical artifact version. Ordinary attachments are version
-  /// [ResolvedContentRef.contentVersion].
+  /// [ResolvedContentRef.attachmentContentVersion].
   final int? version;
 
   /// Attachment kind when readable from metadata, else the message kind wire.
@@ -113,7 +113,7 @@ final class OwnerDirectHistoryArtifact {
     'attachmentId': attachmentId,
     'artifactId': artifactId ?? attachmentId,
     'refId': refId,
-    'version': version ?? ResolvedContentRef.contentVersion,
+    'version': version ?? ResolvedContentRef.attachmentContentVersion,
     'kind': kind,
     'mime': mime,
     if (size != null) 'size': size,
@@ -252,13 +252,7 @@ WHERE owner_account_id=? AND ai_profile_id=? AND ai_account_id=?
   AND conversation_id=? AND status='completed' AND reply_id IS NOT NULL
 ORDER BY rowid DESC
 LIMIT ?''',
-      [
-        ownerAccountId,
-        aiProfileId,
-        aiAccountId,
-        conversationId,
-        maxCandidates,
-      ],
+      [ownerAccountId, aiProfileId, aiAccountId, conversationId, maxCandidates],
     );
     var skippedUnpaired = 0;
     var skippedInvisible = 0;
@@ -632,7 +626,7 @@ LIMIT ?''',
         // Ordinary message attachment references keep the historical
         // attachment ID / content version identity.
         artifactId: attachmentId,
-        version: ResolvedContentRef.contentVersion,
+        version: ResolvedContentRef.attachmentContentVersion,
         refId: refId,
         kind: kind ?? messageKind,
         // Non-empty by contract: consumers treat `mime` as a required string

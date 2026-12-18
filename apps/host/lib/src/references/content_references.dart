@@ -22,6 +22,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import 'content_download.dart';
 import 'group_media_access.dart';
 
 /// Reference source kinds. Values are part of the persisted schema CHECK.
@@ -171,9 +172,14 @@ final class ResolvedContentRef {
   /// after read-switch rollback) rather than an indexed reference.
   final bool legacy;
 
-  /// Immutable content version. Attachments are immutable: replacement creates
-  /// a new attachment id, so the first version is always 1.
-  static const int contentVersion = 1;
+  /// Immutable content version of the underlying attachment object. Attachments
+  /// are never rewritten: replacement creates a new attachment id.
+  static const int attachmentContentVersion = 1;
+
+  /// Version a downloader must present for this visible content. It is the
+  /// reference revision, so editing a slot to another attachment invalidates
+  /// in-flight reads and prevents resuming one object's bytes into another's.
+  int get contentVersion => ref?.revision ?? attachmentContentVersion;
 
   String get attachmentId => attachment['id']! as String;
   String get ownerAccountId => attachment['owner_account_id']! as String;
@@ -188,8 +194,10 @@ final class ResolvedContentRef {
 /// backfill reconciliation and shadow comparison. Reasons never include
 /// private content.
 final class RefDecision {
-  const RefDecision.visible(ResolvedContentRef resolved, {this.reason = 'visible'})
-    : resolved = resolved;
+  const RefDecision.visible(
+    ResolvedContentRef resolved, {
+    this.reason = 'visible',
+  }) : resolved = resolved;
 
   const RefDecision.denied(this.reason) : resolved = null;
 
@@ -299,10 +307,9 @@ class ContentReferenceService {
   }
 
   Future<ContentRef?> refByIdInTransaction(Tx tx, String refId) async {
-    final rows = await tx.query(
-      'SELECT * FROM content_refs WHERE ref_id = ?',
-      [refId],
-    );
+    final rows = await tx.query('SELECT * FROM content_refs WHERE ref_id = ?', [
+      refId,
+    ]);
     return rows.isEmpty ? null : ContentRef.fromRow(rows.single);
   }
 
@@ -359,11 +366,7 @@ class ContentReferenceService {
     return ref;
   }
 
-  Future<void> _writeRef(
-    Tx tx,
-    ContentRef ref, {
-    required bool replace,
-  }) async {
+  Future<void> _writeRef(Tx tx, ContentRef ref, {required bool replace}) async {
     if (!replace) {
       await tx.execute(
         'INSERT INTO content_refs(ref_id, source_kind, source_id, slot, '
@@ -780,12 +783,7 @@ class ContentReferenceService {
     String slot = _contentSlot,
     String purpose = 'preview',
   }) async {
-    final ref = await refForInTransaction(
-      tx,
-      sourceKind,
-      sourceId,
-      slot: slot,
-    );
+    final ref = await refForInTransaction(tx, sourceKind, sourceId, slot: slot);
     if (ref != null) {
       return _evaluateRef(tx, principal, ref, purpose);
     }
@@ -864,10 +862,9 @@ class ContentReferenceService {
     ContentRef ref,
     Map<String, Object?> attachment,
   ) async {
-    final rows = await tx.query(
-      'SELECT * FROM messages WHERE message_id = ?',
-      [ref.sourceId],
-    );
+    final rows = await tx.query('SELECT * FROM messages WHERE message_id = ?', [
+      ref.sourceId,
+    ]);
     if (rows.isEmpty) return const RefDecision.denied('source_missing');
     final row = rows.single;
     final conversationId = row['conversation_id'] as String;
@@ -993,7 +990,9 @@ class ContentReferenceService {
     Map<String, Object?> attachment,
   ) async {
     final visible = _momentVisible;
-    if (visible == null) return const RefDecision.denied('moment_policy_absent');
+    if (visible == null) {
+      return const RefDecision.denied('moment_policy_absent');
+    }
     final moment = await visible(tx, principal, ref.sourceId);
     if (moment == null) return const RefDecision.denied('not_visible');
     final authorId = moment['author_account_id'] as String;
@@ -1133,10 +1132,9 @@ class ContentReferenceService {
         // Source coordinates are (fileId, conversationId); a legacy caller
         // resolves by (sourceId, slot) where sourceId is the file id, so the
         // conversation is looked up from the live row.
-        final rows = await tx.query(
-          'SELECT * FROM group_files WHERE id = ?',
-          [sourceId],
-        );
+        final rows = await tx.query('SELECT * FROM group_files WHERE id = ?', [
+          sourceId,
+        ]);
         if (rows.isEmpty) return const RefDecision.denied('source_missing');
         final source = rows.single;
         final conversationId = source['conversation_id'] as String;
@@ -1370,12 +1368,22 @@ class ContentReferenceService {
   }
 }
 
-/// R3 shared-contract adapter for `resolveVisibleRef`. `openContent` is A2's
-/// scope; until then it reports `unsupported_capability` rather than guessing.
+/// R3 shared-contract adapter for `resolveVisibleRef` and `openContent`.
+///
+/// A principal-bound adapter requires [downloads] and [principal] to open bytes;
+/// without them `openContent` still reports `unsupported_capability` rather than
+/// guessing a caller. The unbound form remains useful for metadata-only callers.
 final class ContentRefVisibleContent implements VisibleContent {
-  const ContentRefVisibleContent(this._references);
+  const ContentRefVisibleContent(
+    this._references, {
+    ContentDownloadService? downloads,
+    String? principal,
+  }) : _downloads = downloads,
+       _principal = principal;
 
   final ContentReferenceService _references;
+  final ContentDownloadService? _downloads;
+  final String? _principal;
 
   @override
   Future<VisibleRefReceipt> resolveVisibleRef(
@@ -1391,13 +1399,24 @@ final class ContentRefVisibleContent implements VisibleContent {
     if (result.isErr) throw R3Error.revoked;
     final resolved = result.value;
     return VisibleRefReceipt(
-      version: ResolvedContentRef.contentVersion,
+      version: resolved.contentVersion,
       mime: resolved.mime,
       bytes: resolved.size,
     );
   }
 
   @override
-  Stream<List<int>> openContent(String refId, int version, ByteRange range) =>
+  Stream<List<int>> openContent(String refId, int version, ByteRange range) {
+    final downloads = _downloads;
+    final principal = _principal;
+    if (downloads == null || principal == null) {
       throw R3Error.unsupported;
+    }
+    return downloads.openStream(
+      principal: principal,
+      refId: refId,
+      version: version,
+      range: range,
+    );
+  }
 }
