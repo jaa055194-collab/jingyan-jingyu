@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "description": "R3/G3a desensitized public sample: binding, preset, memory source and T1 time snapshot shape plus the expected verdict shape. No persona text, system segment, user text or DSH default segment is included; marker lists are short ids only.",
+  "binding": {
+    "schemaVersion": 1,
+    "presetId": "jingyu-persona",
+    "sessionId": "sample-session-1",
+    "runtimeGeneration": 3,
+    "ownerAccountId": "sample-owner-1",
+    "aiProfileId": "sample-ai-1",
+    "aiAccountId": "sample-ai-account-1",
+    "aiDisplayName": "小鲸",
+    "conversationId": "sample-conv-1",
+    "personaVersion": 7,
+    "personaDigest": "f26439d1ef9e51f448b2aeffc91fa9d0888c77331ff3fd2705dc0fad93ae8b58",
+    "authGeneration": 2,
+    "bindingDigest": "365f9dd758cc25c8a819ad8a4ef10bea88ea38fc45144957dd786d11ab0fcbba",
+    "modelScope": {
+      "providers": [],
+      "models": [],
+      "restricted": true
+    },
+    "state": "locked",
+    "createdAtMs": 1790000000000,
+    "updatedAtMs": 1790000001000
+  },
+  "preset": {
+    "id": "jingyu-persona",
+    "interpolate": false,
+    "complete": true
+  },
+  "memorySource": {
+    "kind": "none",
+    "revision": 0
+  },
+  "time": {
+    "v": 1,
+    "snapshotId": "rt_1083d28836b01ce4d10b58d6d19091e6",
+    "scope": "sample-conv-1",
+    "requestId": "sample-req-1",
+    "fixedAtMs": 1797552720000,
+    "ianaZone": "Asia/Shanghai",
+    "utcOffsetMinutes": 480,
+    "localDate": "2026-12-18",
+    "localTime": "08:12",
+    "timeZoneEvidence": "explicitIana",
+    "historyCutoffSeq": 42,
+    "lastMessageAtMs": null,
+    "lastDeliveredAtMs": null,
+    "authorizationVersion": 2,
+    "authorizationSource": "local_agent_binding"
+  },
+  "suppressionMarkerIds": [
+    "harnessIdentity",
+    "codingPrefix",
+    "harnessDevContext",
+    "workspaceInstructions",
+    "dshTimeContext",
+    "systemReminder",
+    "companionPersona",
+    "companionRecall",
+    "companionRemember"
+  ],
+  "verdictCheckIds": [
+    "bindingCurrent",
+    "personaOnce",
+    "historyOnce",
+    "memorySourceOnce",
+    "timeOnce",
+    "noDefaultDSHSegments",
+    "noDuplicateInjection",
+    "userInputOnce"
+  ],
+  "expectedVerdict": {
+    "ok": true,
+    "snapshotId": "rt_1083d28836b01ce4d10b58d6d19091e6",
+    "personaBlocks": 1,
+    "historyTurns": 0,
+    "memorySegments": 1,
+    "memoryEvidenceItems": 0,
+    "timeTailSegments": 1,
+    "userInputSegments": 1,
+    "totalSegments": 4,
+    "systemSegments": 1,
+    "suppressedMarkerHits": 0,
+    "markerIds": []
+  }
+}
