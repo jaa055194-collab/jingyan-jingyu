@@ -133,6 +133,54 @@ class FakeOfficialRuntimeDriver(
 
     /** When set, [revokeAgentBinding] throws it after recording the call. */
     var revokeAgentBindingError: Throwable? = null
+
+    // R3/G3b session hooks (additive; earlier tests never call these).
+    var sessionInspection: OfficialSessionInspection =
+        OfficialSessionInspection(exists = false, persistedComplete = false)
+    var sessionCreateOutcome: OfficialSessionCreateOutcome =
+        OfficialSessionCreateOutcome(
+            accepted = false,
+            persisted = false,
+            reason = OfficialSessionReason.RUNTIME_UNAVAILABLE,
+        )
+    var sessionAttachOutcome: OfficialSessionAttachOutcome =
+        OfficialSessionAttachOutcome(
+            accepted = false,
+            reason = OfficialSessionReason.RUNTIME_UNAVAILABLE,
+        )
+    var sessionRetireOutcome: OfficialSessionRetireOutcome =
+        OfficialSessionRetireOutcome(accepted = true)
+    var sessionAppendOutcome: OfficialSessionAppendOutcome =
+        OfficialSessionAppendOutcome(
+            accepted = false,
+            supported = false,
+            reason = OfficialSessionReason.RUNTIME_UNAVAILABLE,
+        )
+    val inspectSessionCalls = mutableListOf<OfficialSessionInspectRequest>()
+    val createSessionCalls = mutableListOf<OfficialSessionCreateRequest>()
+    val attachSessionCalls = mutableListOf<OfficialSessionAttachRequest>()
+    val retireSessionCalls = mutableListOf<OfficialSessionRetireRequest>()
+    val appendSessionCalls = mutableListOf<OfficialSessionAppendRequest>()
+    var holdInspectSession = false
+    var holdCreateSession = false
+    var sessionInspectError: Throwable? = null
+    var sessionCreateError: Throwable? = null
+    var sessionAttachError: Throwable? = null
+    var sessionRetireError: Throwable? = null
+    private var heldInspectSession: (() -> Unit)? = null
+    private var heldCreateSession: (() -> Unit)? = null
+
+    fun completeHeldInspectSession() {
+        val callback = heldInspectSession
+        heldInspectSession = null
+        callback?.invoke()
+    }
+
+    fun completeHeldCreateSession() {
+        val callback = heldCreateSession
+        heldCreateSession = null
+        callback?.invoke()
+    }
     private val pendingAgentBindingCallbacks =
         mutableListOf<Pair<OfficialAgentMaterial, (OfficialAgentBindingOutcome) -> Unit>>()
 
@@ -311,6 +359,57 @@ class FakeOfficialRuntimeDriver(
         ) {
             clearAppliedAgent()
         }
+    }
+
+    override fun inspectSession(
+        request: OfficialSessionInspectRequest,
+        onDone: (OfficialSessionInspection) -> Unit,
+    ) {
+        log.add("inspectSession:${request.sessionId}:${request.authGeneration}:${request.sessionGeneration}")
+        inspectSessionCalls.add(request)
+        sessionInspectError?.let { throw it }
+        val deliver = { onDone(sessionInspection) }
+        if (holdInspectSession) heldInspectSession = deliver else deliver()
+    }
+
+    override fun createSeededSession(
+        request: OfficialSessionCreateRequest,
+        onDone: (OfficialSessionCreateOutcome) -> Unit,
+    ) {
+        log.add("createSeededSession:${request.sessionId}:${request.authGeneration}:${request.sessionGeneration}")
+        createSessionCalls.add(request)
+        sessionCreateError?.let { throw it }
+        val deliver = { onDone(sessionCreateOutcome) }
+        if (holdCreateSession) heldCreateSession = deliver else deliver()
+    }
+
+    override fun attachSession(
+        request: OfficialSessionAttachRequest,
+        onDone: (OfficialSessionAttachOutcome) -> Unit,
+    ) {
+        log.add("attachSession:${request.sessionId}:${request.authGeneration}:${request.sessionGeneration}")
+        attachSessionCalls.add(request)
+        sessionAttachError?.let { throw it }
+        onDone(sessionAttachOutcome)
+    }
+
+    override fun retireSession(
+        request: OfficialSessionRetireRequest,
+        onDone: (OfficialSessionRetireOutcome) -> Unit,
+    ) {
+        log.add("retireSession:${request.sessionId}:${request.authGeneration}:${request.sessionGeneration}")
+        retireSessionCalls.add(request)
+        sessionRetireError?.let { throw it }
+        onDone(sessionRetireOutcome)
+    }
+
+    override fun appendSeededEvents(
+        request: OfficialSessionAppendRequest,
+        onDone: (OfficialSessionAppendOutcome) -> Unit,
+    ) {
+        log.add("appendSeededEvents:${request.sessionId}:${request.authGeneration}:${request.sessionGeneration}")
+        appendSessionCalls.add(request)
+        onDone(sessionAppendOutcome)
     }
 
     private fun applyAgentMaterial(material: OfficialAgentMaterial) {

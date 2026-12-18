@@ -1,0 +1,101 @@
+{
+  "ticket": "history-g3b-bbdc9cfa9643",
+  "unit": "R3/G3b 历史种子、关联、换代与展示",
+  "source_trigger": "f956ae384b5eefe47b11e4f4240e5229",
+  "baseline": "main@67150695726d838a6c96c7216ee3dca58e4d5a27",
+  "gpt_alignment": "GPT大人 2026-12-18 15:32 reply (trigger 45e59e5d): Host bridge = phone-local DSH Host; client owns history prep/mapping/generation; private driver injects real session create/attach; no new server Agent session API; B1 prepareSession reused; commitTurn unavailable in G3b; two stacked PRs.",
+  "environment": "Windows x64; Dart 3.14.0 / Flutter 3.50.0; JDK 21, Gradle 9.5.0 (--no-daemon --offline); host reuses G3a native build-hooks cache (sqlite3/onnxruntime).",
+  "pull_requests": [
+    {
+      "piece": "1/2",
+      "title": "R3/G3b (1/2): Host 桥与历史准备（只读完整历史、种子校验、journal 同 ID 恢复、会话驱动栅栏）",
+      "branch": "agent/r3-g3b-host-import/history-g3b-bbdc9cfa9643",
+      "base": "main"
+    },
+    {
+      "piece": "2/2",
+      "title": "R3/G3b (2/2): 映射、增量换代与展示（stacked on PR1）",
+      "branch": "agent/r3-g3b-sync/history-g3b-bbdc9cfa9643",
+      "base": "agent/r3-g3b-host-import/history-g3b-bbdc9cfa9643 (stacked on PR 1/2)"
+    }
+  ],
+  "baseline_checks": [
+    {
+      "command": "cd packages/jingyu_core && dart test test/agent_preset_test.dart test/core_test.dart test/official_final_request_test.dart test/persona_v2_test.dart test/r3_contracts_test.dart -r compact",
+      "result": "157/157 passed (baseline main@6715069)"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter test --no-pub test/official_web_models_test.dart test/official_web_scripts_test.dart test/official_web_controller_test.dart test/official_web_entry_test.dart test/official_web_screen_test.dart test/official_agent_binding_channel_test.dart test/official_agent_material_sync_test.dart test/official_local_material_test.dart test/official_local_provider_test.dart test/official_runtime_client_test.dart -r compact",
+      "result": "272/272 passed (baseline)"
+    },
+    {
+      "command": "cd apps/host && dart test -r compact test/owner_direct_history_test.dart test/android_private_chat_shared_history_test.dart test/message_revision_sync_test.dart + batches",
+      "result": "baseline targeted host batches 27 + 50 + 74 + 35 = 186 passed; dart analyze --fatal-infos No issues; transferable host knowledge"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter build apk --debug --config-only && cd android && ./gradlew :app:testDebugUnitTest --no-daemon --offline",
+      "result": "baseline BUILD SUCCESSFUL; 9 classes, 140 tests, 0 failures, 0 errors, 1 skipped (pre-existing Live2D)"
+    },
+    {
+      "command": "python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new; python -m unittest discover -s tool/architecture -p 'test_*.py'",
+      "result": "0 new cross-module edges (106=106); 10 tests OK"
+    }
+  ],
+  "pr1_checks": [
+    {
+      "command": "cd packages/jingyu_core && dart analyze --fatal-infos && dart test -r compact",
+      "result": "No issues found; 175/175 passed (baseline 157 + G3b history seed 18; includes F6a per-message artifact attribution, F10 firstVisibleSeq round-trip, F12 floor filter)"
+    },
+    {
+      "command": "cd apps/host && dart test -r compact test/owner_direct_history_http_test.dart",
+      "result": "7/7 passed (real buildHost + real SQLite + real HTTP; 1:42)"
+    },
+    {
+      "command": "cd apps/host && dart test -r compact test/owner_ai_reply_status_test.dart test/owner_direct_history_test.dart test/android_private_chat_shared_history_test.dart test/delete_watermark_test.dart test/owner_history_context_observer_test.dart test/content_references_test.dart test/default_assembly_order_test.dart test/owner_ai_direct_routes_test.dart",
+      "result": "69/69 passed (host-bridge run; 1:19)"
+    },
+    {
+      "command": "cd apps/host && dart analyze --fatal-infos",
+      "result": "No issues found"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter test --no-pub test/official_session_preparer_test.dart test/official_history_source_test.dart test/official_session_channel_test.dart test/official_runtime_client_test.dart -r compact",
+      "result": "50/50 passed (new PR1 42 = preparer 31 + history source 7 + channel 4; existing runtime_client 8)"
+    },
+    {
+      "command": "cd apps/client_flutter && dart analyze lib/features/official_agent/official_session_driver.dart lib/features/official_agent/official_session_preparer.dart lib/features/official_agent/official_history_source.dart lib/features/official_agent/official_session_channel.dart lib/features/official_agent/official_runtime_client.dart test/official_session_preparer_test.dart test/official_history_source_test.dart test/official_session_channel_test.dart",
+      "result": "No issues found"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter build apk --debug --config-only && cd android && ./gradlew :app:testDebugUnitTest --tests \"com.jingyu.client_flutter.official.OfficialSessionImportTest\" --no-daemon --offline",
+      "result": "BUILD SUCCESSFUL; OfficialSessionImportTest 8/8 passed (incl. targeted revoke without binding record fences session ops/late callbacks); existing JVM baseline 140 retained (full JVM suite run by CI)"
+    },
+    {
+      "command": "python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new",
+      "result": "0 new cross-module edges; baseline 106, current 106"
+    }
+  ],
+  "pr1_review_fixes": "Independent review notes/pr1-review.md (archived at data/pr1-review.md): round 1 F1 retired terminal, F2 strict readback match, F3 targeted revoke/empty-ledger fence, F4 skip attach when readback usable, F5 pendingRetires across rebuild, F6a per-message artifact attribution/surface sourceId, F7 prepareSession seed digest check, F8 strict source drift/UTC/hasMore/artifact owner, F9 serialized journal RMW, F10/F12 firstVisibleSeq roundtrip + floor filter; round 2 F13 B1 prepareSession preserves existing workspaceId (+2 tests). F11 cross-page tombstone snapshot, F6b text-only artifact scope, and residuals R1-R7 remain disclosed; F15 pendingRetires draining is handled in PR2.",
+  "pr2_checks": [],
+  "ci_notes": [],
+  "evidence": {
+    "readme": "README.md",
+    "pr1_public_checks": "data/pr1-public-checks.json",
+    "host_evidence": "host/README.md",
+    "pr2_public_checks": "data/pr2-public-checks.json"
+  },
+  "limitations": [
+    "Private DSH Host/0.3.0-rc.2 validateSessionLog, sessionData.create(seed)/flush, agents.createFromData, workspace.attachSession and real interruption recovery are not run in the public repo; public layer verifies reference seed validator, injected driver contract, coordinator fence and same-ID state machine.",
+    "Official Web page real display of AI name / first & last turn / 120-turn paging / artifacts / follow-up Q&A and real model-request single-injection require private integration + real device; public layer provides pager model, fixture/integration evidence and honestly labels test sources.",
+    "Host paired turns remain text-only (OwnerDirectHistory rule): image/file/voice turns, unpaired generated images and agent artifacts are not in the PR1 seed; artifacts are referenced from paired text messages via attachmentId and A1 decision (available/unavailable).",
+    "Edited/recalled turns are omitted by the host route (conversationRevision kept); PR2 detects source removal/revision change and rebuilds a new generation.",
+    "Offline unsynced local chat alias mapping (local id <-> server id) is not in PR1; the source map supports it later.",
+    "ClientPersistence in tests is the real adapter over an in-memory double (same as G3a); real Keystore vault cross-process persistence pending device integration.",
+    "OfficialRuntimeChannel.onMethodCall has no JVM unit test (needs Android component, same as G1-G3a); pure JVM models/coordinator tested and Kotlin compiled.",
+    "No visual UI/layout change and no Before/After screenshots; PR2 changes opening/generation/revocation behavior and adds a fixed safe error text, verified by widget/controller/entry tests; If review treats that behavior/text as a UI change, same-scene/viewport/theme Before/After capture is missing.",
+    "Driver readback contract (R5): private inspectSession must return real seedDigest/boundary/eventCount whenever exists && persistedComplete; missing/mismatched fields fail closed as session_conflict in PR1 and must be satisfied by the private DSH driver.",
+    "Long histories beyond 2000 turns / 20000 seed events fail closed in the public seed contract.",
+    "Residual review notes: without an active binding and without any revoke, only bootstrap authGeneration 1 is accepted (real flow publishes the G3a binding first; PR2 coordinator enforces it); a journal still in 'preparing' is not queued as pendingRetire (no driver-side session exists yet); retire and prepare are not atomic across calls (PR2 serializes them); cross-page tombstone snapshot consistency (F11) disclosed above."
+  ],
+  "rollback": "PR1 is additive: remove OfficialSession* client/Kotlin files, official_history_source.dart, core official_history_seed.dart + official_session.dart, host loadPageInTx + owner-direct-history route, content_references constant, and route constant; no migrations or old data rewrites; existing /sync, owner-reply, G1/G2/G3a unchanged. PR2 rollback: remove official_session_mapping.dart, official_session_sync.dart, core official_session_generation.dart + official_history_pager.dart and tests, revert official_session.dart exports and official_local_provider.dart / official_web_entry.dart / official_web_controller.dart / shell_app.dart plus two test-helper adjustments; no migrations or remote ledger."
+}

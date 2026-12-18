@@ -252,8 +252,14 @@ class ContentReferenceService {
     }
   }
 
-  static const String _messageSlot = 'attachment';
+  static const String _messageSlot = messageAttachmentSlot;
   static const String _contentSlot = 'content';
+
+  /// Slot of the single attachment referenced by a chat message body.
+  ///
+  /// Public so read models that never index content can still name the slot
+  /// when asking this service for a unified decision (`message` source).
+  static const String messageAttachmentSlot = 'attachment';
 
   // ---------------------------------------------------------------------------
   // Stable identifiers

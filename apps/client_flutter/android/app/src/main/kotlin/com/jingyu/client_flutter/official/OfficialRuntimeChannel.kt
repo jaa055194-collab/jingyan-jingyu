@@ -140,6 +140,56 @@ class OfficialRuntimeChannel(
                     reply(result, receipt.toMap())
                 }
             }
+            "inspectSession" -> {
+                val request = OfficialSessionArgs.decodeInspect(call.arguments)
+                if (request == null) {
+                    result.error("bad_args", "account, sessionId and generations are required", null)
+                    return
+                }
+                host.coordinator.inspectSession(request) { inspection ->
+                    reply(result, inspection.toMap())
+                }
+            }
+            "createSeededSession" -> {
+                val request = OfficialSessionArgs.decodeCreate(call.arguments)
+                if (request == null) {
+                    result.error("bad_args", "invalid seed create arguments", null)
+                    return
+                }
+                host.coordinator.createSeededSession(request) { outcome ->
+                    reply(result, outcome.toMap())
+                }
+            }
+            "attachSession" -> {
+                val request = OfficialSessionArgs.decodeAttach(call.arguments)
+                if (request == null) {
+                    result.error("bad_args", "invalid attach arguments", null)
+                    return
+                }
+                host.coordinator.attachSession(request) { outcome ->
+                    reply(result, outcome.toMap())
+                }
+            }
+            "retireSession" -> {
+                val request = OfficialSessionArgs.decodeRetire(call.arguments)
+                if (request == null) {
+                    result.error("bad_args", "invalid retire arguments", null)
+                    return
+                }
+                host.coordinator.retireSession(request) { outcome ->
+                    reply(result, outcome.toMap())
+                }
+            }
+            "appendSeededEvents" -> {
+                val request = OfficialSessionArgs.decodeAppend(call.arguments)
+                if (request == null) {
+                    result.error("bad_args", "invalid append arguments", null)
+                    return
+                }
+                host.coordinator.appendSeededEvents(request) { outcome ->
+                    reply(result, outcome.toMap())
+                }
+            }
             else -> result.notImplemented()
         }
     }

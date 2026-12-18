@@ -5,6 +5,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import 'official_agent_binding_channel.dart';
 import 'official_runtime_models.dart';
+import 'official_session_channel.dart';
+import 'official_session_driver.dart';
 
 /// Flutter client for the single native official-runtime coordinator.
 ///
@@ -29,6 +31,8 @@ class OfficialRuntimeClient implements OfficialService {
   final MethodChannel _channel;
   late final OfficialAgentBindingChannel _agentBindings =
       OfficialAgentBindingChannel(invoke: _invoke);
+  late final OfficialSessionDriver _sessionDriver =
+      officialSessionChannelDriverFor(_invoke);
   final StreamController<OfficialRuntimeStatus> _statuses =
       StreamController<OfficialRuntimeStatus>.broadcast();
   final StreamController<ServiceReceipt> _states =
@@ -45,6 +49,12 @@ class OfficialRuntimeClient implements OfficialService {
   Stream<ServiceReceipt> get states => _states.stream;
 
   OfficialRuntimeStatus? get lastStatus => _lastStatus;
+
+  /// R3/G3b: native session-import driver over the same `jingyu/official_runtime`
+  /// channel (`inspectSession` / `createSeededSession` / `attachSession` /
+  /// `retireSession` / `appendSeededEvents`). The private integration injects
+  /// the real DSH Host driver; the default fails honestly.
+  OfficialSessionDriver get sessionDriver => _sessionDriver;
 
   /// Fetches the current native status and publishes it to [statuses]/[states].
   Future<OfficialRuntimeStatus> refresh() async {

@@ -256,7 +256,7 @@ data class OfficialStopRequest(
  * state; callbacks may arrive on any thread and must be treated as stale when
  * their generation no longer matches.
  */
-interface OfficialRuntimeDriver {
+interface OfficialRuntimeDriver : OfficialSessionNativeDriver {
     fun inspect(): OfficialRuntimeSnapshot
 
     fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit)
