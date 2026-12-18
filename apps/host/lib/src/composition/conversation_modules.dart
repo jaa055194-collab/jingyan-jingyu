@@ -10,6 +10,7 @@ import '../messages/blind_index.dart';
 import '../messages/favorite_blind_index.dart';
 import '../messages/favorites.dart';
 import '../messages/flash_photos.dart';
+import '../messages/legacy_seq_gap_backfill.dart';
 import '../storage/message_seq_deletions.dart';
 import '../messages/messages_module.dart';
 import '../messages/pins.dart';
@@ -79,6 +80,7 @@ typedef ConversationComposition = ({
   GeneratedImageDeliveryService imageDeliveryService,
   ContentReferenceService references,
   ContentRefBackfillService referenceBackfill,
+  LegacySeqGapBackfill seqGapBackfill,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -246,6 +248,11 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     references: references,
     clock: clock,
   );
+  // R3/M2：旧库缺号盘点/删除补标（B1 有界升级，迁移完成后由启动模块驱动）。
+  final seqGapBackfill = LegacySeqGapBackfill(
+    database: storage.database,
+    clock: clock,
+  );
   final scheduledMessages = ScheduledMessageService(
     database: storage.database,
     cipher: storage.cipher,
@@ -380,5 +387,6 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     imageDeliveryService: imageDelivery,
     references: references,
     referenceBackfill: referenceBackfill,
+    seqGapBackfill: seqGapBackfill,
   );
 }

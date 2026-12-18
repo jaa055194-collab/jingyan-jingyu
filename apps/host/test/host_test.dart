@@ -248,6 +248,7 @@ void main() {
         'social',
         'group_tools',
         'moments',
+        'message_seq_gap_upgrade',
         'reference_upgrade',
         'world',
         'models',

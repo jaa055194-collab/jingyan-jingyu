@@ -7,6 +7,10 @@
 library;
 
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
+import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
@@ -30,6 +34,23 @@ class _FloorThree implements MembershipCheck, HistoryMembershipCheck {
   @override
   Future<int?> firstVisibleSeq(String accountId, String conversationId) async =>
       3;
+}
+
+/// 任意历史下界：用来验证下界之外的修订不占用分页配额。
+class _Floor implements MembershipCheck, HistoryMembershipCheck {
+  _Floor(this.floor);
+
+  final int floor;
+
+  @override
+  Future<bool> canPost(String accountId, String conversationId) async => true;
+
+  @override
+  Future<bool> canRead(String accountId, String conversationId) async => true;
+
+  @override
+  Future<int?> firstVisibleSeq(String accountId, String conversationId) async =>
+      floor;
 }
 
 class _RecordingRevisions implements MessageRevisionPublisher {
@@ -223,6 +244,138 @@ void main() {
       });
       expect(response.status, 400, reason: 'afterRevision=$value');
     }
+  });
+
+  test('超过 1000 条修订按 afterRevision 分批续拉：不丢失、不重排、不重复', () async {
+    final db = await SqliteDatabase.open(
+      ':memory:',
+      migrations: defaultMigrationPlan(),
+    );
+    addTearDown(db.close);
+    final store = SqliteMessageStore(
+      database: db,
+      cipher: AesGcmColumnCipher.dartBackend(List<int>.generate(32, (i) => i)),
+    );
+    const conversation = 'c';
+    for (var i = 1; i <= 1005; i++) {
+      final appended = await store.append(
+        conversationId: conversation,
+        senderId: 'sender',
+        clientMsgId: 'm$i',
+        kind: MessageKind.text,
+        body: {'text': 't$i'},
+      );
+      expect(appended.isOk, isTrue);
+    }
+    // 等价于 1005 次编辑：每行一个唯一修订号（避免测试里做 1005 次 HTTP 编辑）。
+    await db.execute(
+      'UPDATE messages SET revision = seq WHERE conversation_id = ?',
+      [conversation],
+    );
+    await db.execute(
+      'INSERT INTO conversation_revisions(conversation_id, revision) VALUES (?, 1005)',
+      [conversation],
+    );
+    final services = HostServices();
+    services.provide<MembershipCheck>(_AllowAll(), owner: 'test');
+    final module = MessagesModule(store: store);
+    await module.configure(services);
+    final router = Router();
+    module.mount(router);
+    final local = Pipeline(
+      router: router,
+      authenticate: (_) async =>
+          const Principal(accountId: 'sender', deviceId: 'device-a'),
+    );
+    Future<List<int>> revisionsAfter(int afterRevision) async {
+      final response = await local.handle(
+        HostRequest(
+          method: 'GET',
+          path: Routes.sync.replaceFirst('{conversationId}', conversation),
+          query: {'afterSeq': '0', 'afterRevision': '$afterRevision'},
+        ),
+      );
+      expect(response.status, 200);
+      final rows =
+          ((response.json! as Map)['revisions'] as List?)
+              ?.cast<Map<String, Object?>>() ??
+          const <Map<String, Object?>>[];
+      return [for (final row in rows) row['revision']! as int];
+    }
+
+    final first = await revisionsAfter(0);
+    expect(first, hasLength(1000));
+    expect(first.first, 1);
+    expect(first.last, 1000);
+    expect(first, List<int>.generate(1000, (i) => i + 1));
+    final second = await revisionsAfter(first.last);
+    expect(second, [1001, 1002, 1003, 1004, 1005]);
+    expect(await revisionsAfter(1005), isEmpty);
+  });
+
+  test('历史下界之外的修订不占分页配额，可见修订不会被 1000 条上限饿死', () async {
+    final db = await SqliteDatabase.open(
+      ':memory:',
+      migrations: defaultMigrationPlan(),
+    );
+    addTearDown(db.close);
+    final store = SqliteMessageStore(
+      database: db,
+      cipher: AesGcmColumnCipher.dartBackend(List<int>.generate(32, (i) => i)),
+    );
+    const conversation = 'c';
+    for (var i = 1; i <= 1002; i++) {
+      final appended = await store.append(
+        conversationId: conversation,
+        senderId: 'sender',
+        clientMsgId: 'm$i',
+        kind: MessageKind.text,
+        body: {'text': 't$i'},
+      );
+      expect(appended.isOk, isTrue);
+    }
+    // 序号 1..1000 在成员历史下界之外，且各自有一个修订（共 1000 条）；
+    // 唯一可见的修订在 seq=1002 / revision=1001。若下界过滤发生在 LIMIT 之后，
+    // 这一页会被 1000 条不可见修订占满，可见修订永远无法下发。
+    await db.execute(
+      'UPDATE messages SET revision = seq WHERE conversation_id = ? AND seq <= 1000',
+      [conversation],
+    );
+    await db.execute(
+      'UPDATE messages SET revision = 1001 WHERE conversation_id = ? AND seq = 1002',
+      [conversation],
+    );
+    final services = HostServices();
+    final membership = _Floor(1001);
+    services.provide<MembershipCheck>(membership, owner: 'test');
+    services.provide<HistoryMembershipCheck>(membership, owner: 'test');
+    final module = MessagesModule(store: store);
+    await module.configure(services);
+    final router = Router();
+    module.mount(router);
+    final local = Pipeline(
+      router: router,
+      authenticate: (_) async =>
+          const Principal(accountId: 'sender', deviceId: 'device-a'),
+    );
+    final response = await local.handle(
+      HostRequest(
+        method: 'GET',
+        path: Routes.sync.replaceFirst('{conversationId}', conversation),
+        query: {'afterSeq': '0', 'afterRevision': '0'},
+      ),
+    );
+    expect(response.status, 200);
+    final data = response.json! as Map;
+    expect(data['firstVisibleSeq'], 1001);
+    expect((data['messages']! as List).map((m) => (m as Map)['seq']), [
+      1001,
+      1002,
+    ]);
+    final revisions = (data['revisions']! as List).cast<Map<String, Object?>>();
+    expect(revisions.map((row) => row['revision']), [1001]);
+    expect(revisions.single['seq'], 1002);
+    expect((revisions.single['body']! as Map)['text'], 't1002');
   });
 
   test('历史下界之外的消息不会通过修订泄露', () async {

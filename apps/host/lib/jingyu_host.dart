@@ -35,6 +35,7 @@ import 'src/storage/image_vision_ports.dart';
 import 'src/config.dart';
 import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
+import 'src/messages/legacy_seq_gap_backfill.dart';
 import 'src/messages/blind_index.dart';
 import 'src/ai/memory/kurolace_assets.dart';
 import 'src/ai/memory/kurolace_runtime.dart';
@@ -100,6 +101,8 @@ export 'src/http_server.dart';
 export 'message_event_publisher.dart';
 export 'src/messages/message_store.dart';
 export 'src/messages/messages_module.dart';
+export 'src/messages/legacy_seq_gap_backfill.dart';
+export 'src/messages/message_seq_gap_migrations.dart';
 export 'src/stream/stream_hub.dart';
 export 'src/moments/moments_migration.dart';
 export 'src/references/content_ref_backfill.dart';
@@ -364,6 +367,7 @@ List<HostModule> defaultModules(
     conversation.socialModule,
     conversation.groupToolsModule,
     conversation.momentsModule,
+    MessageSeqGapUpgradeModule(backfill: conversation.seqGapBackfill),
     ReferenceUpgradeModule(backfill: conversation.referenceBackfill),
     conversation.worldModule,
     models.modelsModule,

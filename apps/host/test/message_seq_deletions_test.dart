@@ -226,6 +226,94 @@ void main() {
     expect(unexplained.failureOrNull!.code, FailureCode.internal);
   });
 
+  test('离场时按 AI 处置删除的 AI 消息也记录删除标记，保留群仍可同步/导出', () async {
+    await seedAccount('admin', admin: true);
+    await seedAccount('b');
+    await database.execute(
+      '''INSERT INTO account
+         (id, display_name, kind, is_admin, disabled, password_hash,
+          failed_passwords, locked_until)
+         VALUES ('ai1', 'AI', 'ai', 0, 0, NULL, 0, 0)''',
+    );
+    await database.execute(
+      "INSERT INTO ai_operator(ai_id, operator_id) VALUES ('ai1', 'b')",
+    );
+    await seedGroup(['admin', 'b', 'ai1']);
+    for (final (sender, text) in [
+      ('admin', 'a1'),
+      ('ai1', 'a2'),
+      ('b', 'a3'),
+      ('ai1', 'a4'),
+      ('admin', 'a5'),
+    ]) {
+      await append(sender, text);
+    }
+    // 人类离开时 AI 处置为 delete：AI 在保留群里发出的消息会被级联清理，
+    // 这些真实删除必须和离场删除一样留下序号标记，否则 2、4 成为无法解释的
+    // 缺号，整段保留群历史都无法同步/导出。
+    await SqliteDepartureStore(
+      database: database,
+    ).purge('b', aiDisposition: AiDisposition.delete);
+
+    final log = SqliteMessageDeletionLog(database: database);
+    expect(await log.deletedSeqs('g', fromSeq: 1, toSeq: 99), {2, 3, 4});
+    expect(await store.headSeq('g'), 5, reason: '已分配序号不被回收');
+    expect(
+      await database.query(
+        'SELECT owner_id, kind, item_id, scope_key FROM owner_delete_tombstones '
+        "WHERE kind = 'message' AND scope_key = 'g' ORDER BY owner_id",
+      ),
+      hasLength(3),
+      reason: '每条被删消息（包括 AI 的）都应有独立墓碑',
+    );
+
+    final module = await moduleWith(log);
+    final response = await sync(module, const {'afterSeq': '0'});
+    expect(response.status, 200, reason: '${response.json}');
+    final data = response.json! as Map;
+    expect((data['messages']! as List).map((m) => (m as Map)['seq']), [1, 5]);
+    expect(data['deletedSeqs'], [2, 3, 4]);
+    expect(await append('admin', 'a6'), 6);
+  });
+
+  test('尾部无删除记录的缺号：差集也显式失败；已记录删除的尾空洞保持原语义', () async {
+    await seedAccount('admin', admin: true);
+    await seedAccount('b');
+    await seedGroup(['admin', 'b']);
+    await append('admin', 'a1');
+    await append('b', 'b2');
+    await append('admin', 'a3');
+    // 末尾被删但没有删除记录：差集扫描不到后续消息，仍必须按损坏失败。
+    await database.execute('DELETE FROM messages WHERE seq = 3');
+    final module = await moduleWith(SqliteMessageDeletionLog(database: database));
+    final corrupt = await sync(module, const {'afterSeq': '0'});
+    expect(corrupt.status, 500);
+    expect((corrupt.json! as Map)['error'], 'internal');
+
+    // 有删除记录后恢复：尾空洞不产生可见行，deletedSeqs 仍随下一次扫描下发
+    // （既有契约），差集与导出都成功。
+    await database.execute(
+      'INSERT INTO message_seq_deletions(conversation_id, seq, deleted_at) '
+      "VALUES ('g', 3, 0)",
+    );
+    final healed = await sync(module, const {'afterSeq': '0'});
+    expect(healed.status, 200);
+    final data = healed.json! as Map;
+    expect((data['messages']! as List).map((m) => (m as Map)['seq']), [1, 2]);
+    expect(data.containsKey('deletedSeqs'), isFalse);
+    final exported = await ExportService(
+      source: ChatHistoryExportSource(
+        listConversationIds: (_) async => ['g'],
+        firstVisibleSeq: (_, _) async => 1,
+        readVisibilitySnapshot: (_, ids) async => {for (final id in ids) id: 1},
+        headSeq: store.headSeq,
+        readPage: store.since,
+        deletions: SqliteMessageDeletionLog(database: database),
+      ),
+    ).export('admin');
+    expect(exported.isOk, isTrue, reason: '${exported.failureOrNull}');
+  });
+
   test('没有删除记录的缺号：差集与导出都显式失败', () async {
     await seedAccount('admin', admin: true);
     await seedAccount('b');

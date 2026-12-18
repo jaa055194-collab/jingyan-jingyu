@@ -111,6 +111,7 @@ class _ForbiddenMessageStore implements MessageStore {
     required String conversationId,
     required int afterRevision,
     int limit = 200,
+    int minSeq = 1,
   }) async => _denied();
 
   @override
