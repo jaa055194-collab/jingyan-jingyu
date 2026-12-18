@@ -369,6 +369,11 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   /// A safe, persona-free status for callers/tests; null when healthy.
   String? get lastError => _lastError;
 
+  /// The signed-in account currently driving the local material service. The
+  /// G3b session coordinator uses it to fence mappings of a previous owner
+  /// (account switch/logout) instead of offering their old targets.
+  String? get connectedOwnerAccountId => _model.connectedAccountId;
+
   /// Monotonic next generation of the local ledger (1 before the first bind).
   int get nextAuthGeneration => _store?.nextAuthGeneration ?? 1;
 
@@ -934,6 +939,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
           : null;
       final profile = material.profile;
       final binding = material.binding;
+      // G3b: the full B1 SessionReceipt shape flows through the binding input;
+      // a blank/independent view keeps boundary 0 and no session generation.
+      final target = input.sessionTarget;
       return OfficialUiExpectation(
         accountId: owner,
         aiId: profile.aiProfileId,
@@ -942,8 +950,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
         personaVersion: binding.personaVersion,
         bindingDigest: binding.bindingDigest,
         runtimeGeneration: runtimeGeneration,
-        sessionId: input.sessionId,
-        expectedBoundary: 0,
+        sessionId: target?.sessionId ?? input.sessionId,
+        sessionGeneration: target?.sessionGeneration,
+        expectedBoundary: target?.expectedBoundary ?? 0,
         expectedPresetId: profile.presetId,
       );
     } catch (_) {

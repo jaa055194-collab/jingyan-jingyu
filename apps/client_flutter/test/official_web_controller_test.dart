@@ -1565,37 +1565,41 @@ void main() {
       expect(old.loads, hasLength(1));
     });
 
-    test('opening another target on the same identity reloads the page and relocates', () async {
+    test('opening another target on the same identity clears the old page storage and relocates', () async {
       final Harness h = Harness();
       addTearDown(h.dispose);
       await h.reachReady();
-      final FakeSurface surface = h.surface!;
-      expect(surface.loads, hasLength(1));
-      expect(surface.openSessionScripts, hasLength(1));
-      final int clearBefore = surface.clearStorageCount;
+      final FakeSurface first = h.surface!;
+      expect(first.loads, hasLength(1));
+      expect(first.openSessionScripts, hasLength(1));
+      final int clearBefore = first.clearStorageCount;
 
       await h.openWith(exp(sessionId: 's2'));
-      expect(h.state.phase, OfficialWebPhase.loading);
+      expect(h.state.phase, OfficialWebPhase.opening);
       expect(h.state.expectation.sessionId, 's2');
       expect(h.state.expectation.requestId, 'req-2');
       expect(h.state.expectation.pageGeneration, 2);
-      // Same surface, no dispose, no extra storage clear, page reloaded.
-      expect(surface.loads, hasLength(2));
-      expect(surface.disposeCount, 0);
-      expect(surface.clearStorageCount, clearBefore);
-      expect(h.state.surfaceEpoch, 0);
+      // R3/G3b: a changed session target is a new view; the old surface is
+      // released with its origin storage cleared before the new one loads.
+      expect(first.clearStorageCount, clearBefore + 1);
+      expect(first.disposeCount, 1);
+      expect(h.state.surfaceEpoch, 1);
+      expect(h.controller.surface, isNull);
       expect(h.runtime.openTargets.last, 'session:s2');
 
+      final FakeSurface second = h.attach();
+      await pumpEventQueue();
+      expect(second.loads, hasLength(1));
       await h.pageFinished();
       expect(h.state.phase, OfficialWebPhase.locating);
       await h.sendCaps(openSession: true);
-      expect(surface.openSessionScripts, hasLength(2));
+      expect(second.openSessionScripts, hasLength(1));
       expect(
-        surface.openSessionScripts.last,
+        second.openSessionScripts.last,
         contains('var sessionId = "s2";'),
       );
       expect(
-        surface.openSessionScripts.last,
+        second.openSessionScripts.last,
         contains('var requestId = "req-2";'),
       );
 
@@ -1613,15 +1617,20 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.ready);
       expect(h.state.expectation.sessionId, 's2');
 
-      // And back to the first session again.
+      // And back to the first session again: another fresh page.
       await h.openWith(exp(sessionId: 's1'));
+      expect(h.state.phase, OfficialWebPhase.opening);
       expect(h.state.expectation.requestId, 'req-3');
       expect(h.state.expectation.pageGeneration, 3);
-      expect(surface.loads, hasLength(3));
+      expect(second.clearStorageCount, greaterThanOrEqualTo(1));
+      expect(second.disposeCount, 1);
+      final FakeSurface third = h.attach();
+      await pumpEventQueue();
+      expect(third.loads, hasLength(1));
       await h.pageFinished();
       await h.sendCaps(openSession: true);
-      expect(surface.openSessionScripts, hasLength(3));
-      expect(surface.openSessionScripts.last, contains('var sessionId = "s1";'));
+      expect(third.openSessionScripts, hasLength(1));
+      expect(third.openSessionScripts.last, contains('var sessionId = "s1";'));
       await h.sendState(actualSessionId: 's1');
       expect(h.state.phase, OfficialWebPhase.ready);
       expect(h.state.expectation.sessionId, 's1');

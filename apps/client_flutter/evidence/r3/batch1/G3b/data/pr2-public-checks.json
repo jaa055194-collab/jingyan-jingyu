@@ -1,0 +1,72 @@
+{
+  "ticket": "history-g3b-bbdc9cfa9643",
+  "unit": "R3/G3b PR2/2 映射、增量换代、G2/G3a 边界接线与 120 轮分页展示 — public checks (desensitized; no message text, persona text or user content)",
+  "baseline": "main@67150695726d838a6c96c7216ee3dca58e4d5a27 + PR1 #446 (local ab354a01, remote 5fac907a)",
+  "decision": "append keeps same sessionId + sessionGeneration and advances expectedBoundary/source watermarks atomically; rebuild allocates new sessionId + generation+1 and fences/retires old first; DSH restart repair re-attaches same session only when readback proves non-null seedDigest == mapping.seedDigest and boundary >= expectedBoundary (missing/mismatched/short -> rebuild session_mismatch); interrupted journal adopted only for same generation/auth/resumable; failed old retires are kept in PR1 pendingRetires and drained by the coordinator on reconcile/after rebuild; no blank independent-session target path (no conversationId -> null/home).",
+  "scenarios": [
+    {
+      "id": "mapping-store",
+      "acceptance": "映射持久化/跨重启、append 同代更新幂等、CAS/墓碑/退役复用拒绝、fence 幂等、账号隔离、双 AI invalidateOwner 独立、损坏/高版本/孤儿/键不匹配 fail-closed、未知增量字段兼容",
+      "test": "apps/client_flutter/test/official_session_mapping_store_test.dart (12)",
+      "result": "passed"
+    },
+    {
+      "id": "coordinator-change-plan",
+      "acceptance": "初始 prepare 临时发布 boundary 0→create/attach→最终边界→单检查点；跨重启复用；临时发布失败可恢复；append 支持（同 sessionId+gen、边界前移、seq 连续）；append 不支持/被拒→rebuild；旧源编辑/移除→rebuild；撤回/recall-before-original→rebuild；revision 变化→rebuild；floor 变化→rebuild；产物可访问性/版本→rebuild（仅 ref 变化→reuse）；同文异 ID；水位-only→reuse；撤权即时围栏；双 AI 独立；换号围栏；create 期间撤权；DSH 重启（复用/补 attach/缺失重建）；reuse 读回 fail-closed（seedDigest/boundary 缺失、摘要不符或边界短于已证明边界→rebuild 不 attach）；最终发布失败可恢复；中断 journal 同 ID 采纳；旧代 retire 失败后重建保留 pendingRetires 并在下次 reconcile/重建后由映射墓碑补退役且不触碰当前代",
+      "test": "apps/client_flutter/test/official_session_coordinator_test.dart (28)",
+      "result": "passed"
+    },
+    {
+      "id": "g2-g3a-wiring",
+      "acceptance": "G3a resolve() 完整 SessionReceipt 与 legacy 回退；开页发布完整 target + AI 名 + 就绪；换代清旧存储开新页；映射失效/撤权清页不复活；边界 > 已证明→重载清理、边界 ≤ 已证明→pin 重入保页保草稿；边界增长重入不重用旧页；最终发布被拒不开页可恢复；controller sameView 换 target/sessionGeneration 清存储+旧回调忽略；同代换边界也清存储",
+      "test": "apps/client_flutter/test/official_session_wiring_test.dart (10)",
+      "result": "passed"
+    },
+    {
+      "id": "generation-rules",
+      "acceptance": "同文异 ID/重复来源/修订高者胜；reuse/append/rebuild/blocked 规则；旧源消失、撤回尾轮+cutoff 缩小、修订变化、同 ID 正文变化、seq/顺序/floor/cutoff 回退；产物可访问性与版本变化；撤权与 auth/persona/binding/account/AI/conversation 变化；跨 AI selection 拒绝；stamp/history 严格往返；畸形 fail-closed",
+      "test": "packages/jingyu_core/test/official_session_generation_test.dart (25)",
+      "result": "passed"
+    },
+    {
+      "id": "history-pager-120",
+      "acceptance": "120 完整轮次首屏 25 轮=50 条计数消息/25 个 turn/start；loadOlder 25/25/25/20 至首轮无重复；首末轮各一次；重复/loop-back 幂等；失败页游标不动并重试同页；短历史/空历史/非法页大小 fail-closed",
+      "test": "packages/jingyu_core/test/official_history_pager_test.dart (8)",
+      "result": "passed"
+    },
+    {
+      "id": "official-regression",
+      "acceptance": "既有 G2/G3a/PR1 client 回归（含更新后的 target-change 语义）",
+      "test": "10 official files 272 + PR1 42 + PR2 50 = 364",
+      "result": "passed"
+    }
+  ],
+  "counts": {
+    "core_total": 208,
+    "core_pr2_new": 33,
+    "client_pr2_new": 50,
+    "client_official_total_with_pr1_pr2": 364,
+    "mapping_store": 12,
+    "coordinator": 28,
+    "wiring": 10,
+    "generation": 25,
+    "pager": 8
+  },
+  "display": {
+    "public_proven": [
+      "AI name via real G3a binding -> provider -> target -> entry top bar (fake surface/driver)",
+      "120 complete turns: first screen 25 turns / 50 counted messages / 25 turn starts; loadOlder 25/25/25/20; first/last turn; duplicate idempotent; failure retry",
+      "artifact accessibility/version in seed/source map/generation rules (data-level)",
+      "re-entry within proven boundary keeps page & draft; boundary growth/target change clears old storage; revoked/missing mapping clears page",
+      "old callbacks ignored by requestId/pageGeneration; controller sameView clears storage on target/generation/boundary change"
+    ],
+    "pending_private_or_device": [
+      "Real Android WebView / official page rendering of 120-turn paging, AI name, artifact cards and unavailable state, official input follow-up Q&A, draft/IME (no WebView fixture integration or emulator run in this ticket; G2 emulator evidence is not G3b history display evidence)",
+      "Private DSH Host real validateSessionLog/create(seed)/first flush/createFromData/attachSession and inspectSession readback trustworthiness",
+      "Trusted extension-reported sessionGeneration / observedBoundary semantics",
+      "Private appendSeededEvents availability, real runtime restart/revoke/account switch/stale page invalidation, ARM64 long-history performance",
+      "Real model request single-injection & zero history tool replay (G3a projector exists; private capture pending)",
+      "Group-chat full display chain and independent blank session boundary 0 (kept as G2 home; not minted by PR2)"
+    ]
+  }
+}

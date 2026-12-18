@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show Listenable, defaultTargetPlatform;
 import 'dart:async' show unawaited;
 
 import 'package:material_ui/material_ui.dart';
@@ -25,9 +25,13 @@ import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
 import '../features/official_agent/official_agent_material_sync.dart';
+import '../features/official_agent/official_history_source.dart';
 import '../features/official_agent/official_local_material.dart'
     show InMemoryLocalAgentMaterialPersistence, LocalAgentMaterialPersistence;
 import '../features/official_agent/official_local_provider.dart';
+import '../features/official_agent/official_session_mapping.dart';
+import '../features/official_agent/official_session_preparer.dart';
+import '../features/official_agent/official_session_sync.dart';
 import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
@@ -296,6 +300,11 @@ class _ShellHomeState extends State<_ShellHome> {
   /// together with [_officialAgent] when the shell creates both.
   OfficialLocalAgentService? _officialLocalAgentService;
 
+  /// G3b session mapping/generation coordinator: history preparation, durable
+  /// mapping/source map, append/rebuild and the old-generation fence. Owned
+  /// together with [_officialAgent] when the shell creates both.
+  OfficialSessionCoordinator? _officialSessionCoordinator;
+
   /// Whether this state created (and therefore must dispose) [_officialAgent].
   /// An injected controller is owned by its caller.
   bool _ownsOfficialAgent = false;
@@ -311,6 +320,7 @@ class _ShellHomeState extends State<_ShellHome> {
     final ShellViewModel model = widget.model;
     OfficialAgentController? agent = widget.officialAgent;
     OfficialLocalAgentService? localService;
+    OfficialSessionCoordinator? sessionCoordinator;
     if (agent == null &&
         model is ClientRuntime &&
         model.pluginControllerReady) {
@@ -327,11 +337,53 @@ class _ShellHomeState extends State<_ShellHome> {
           service: localService,
           runtime: model.officialRuntime,
         );
+        // G3b: PR1 history source/preparer + PR2 mapping coordinator. The
+        // persistent mapping store is loaded lazily inside the coordinator;
+        // an unreadable archive fails closed (no old session is resolved).
+        final historySource = RuntimeOfficialHistorySource(model);
+        final sessionDriver = model.officialRuntime.sessionDriver;
+        late final OfficialSessionPreparer sessionPreparer;
+        OfficialSessionCoordinator? coordinatorRef;
+        sessionPreparer = OfficialSessionPreparer(
+          historySource: historySource,
+          driver: sessionDriver,
+          journalStore: ClientPersistenceOfficialSessionJournalStore(
+            model.shell.persistence,
+          ),
+          onPublished: (receipt, seed, journal) async {
+            final coordinator = coordinatorRef;
+            if (coordinator != null) {
+              await coordinator.onPublished(receipt, seed, journal);
+            }
+          },
+        );
+        coordinatorRef = OfficialSessionCoordinator(
+          localAgent: localService,
+          historySource: historySource,
+          preparer: sessionPreparer,
+          driver: sessionDriver,
+          storeLoader: () => OfficialSessionMappingStore.load(
+            ClientPersistenceOfficialSessionMappingPersistence(
+              model.shell.persistence,
+            ),
+          ),
+          publishBinding: (expectation) async {
+            final receipt = await bindingSync.publishForExpectation(
+              expectation,
+            );
+            return receipt?.accepted ?? false;
+          },
+          modelListenable: model,
+        );
+        sessionCoordinator = coordinatorRef;
         agent = OfficialAgentController(
           model: model,
           runtime: runtime,
           bindingProvider: localService.resolve,
-          bindingListenable: localService,
+          bindingListenable: Listenable.merge(<Listenable>[
+            localService,
+            coordinatorRef,
+          ]),
           bindingPublisher: (expectation, sessionId) async {
             final receipt = await bindingSync.publishForExpectation(
               expectation,
@@ -339,12 +391,15 @@ class _ShellHomeState extends State<_ShellHome> {
             return receipt?.accepted ?? false;
           },
           bindingRevoker: (next) => bindingSync.revokeIfChanged(next),
+          sessionTargetProvider: coordinatorRef.currentTarget,
+          sessionTargetResolver: coordinatorRef.resolveTarget,
         );
         _ownsOfficialAgent = true;
       }
     }
     if (agent != null) {
       _officialLocalAgentService = localService;
+      _officialSessionCoordinator = sessionCoordinator;
       _officialAgent = agent;
       if (localService != null) unawaited(localService.initialize());
       agent.addListener(_onOfficialAgentChanged);
@@ -392,10 +447,14 @@ class _ShellHomeState extends State<_ShellHome> {
     final OfficialLocalAgentService? localService =
         _officialLocalAgentService;
     _officialLocalAgentService = null;
+    final OfficialSessionCoordinator? sessionCoordinator =
+        _officialSessionCoordinator;
+    _officialSessionCoordinator = null;
     if (agent != null) {
       agent.removeListener(_onOfficialAgentChanged);
       if (_ownsOfficialAgent) agent.dispose();
     }
+    sessionCoordinator?.dispose();
     if (localService != null) localService.dispose();
     super.dispose();
   }

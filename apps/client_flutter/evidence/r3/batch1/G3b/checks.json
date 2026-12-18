@@ -60,7 +60,7 @@
     },
     {
       "command": "cd apps/client_flutter && flutter test --no-pub test/official_session_preparer_test.dart test/official_history_source_test.dart test/official_session_channel_test.dart test/official_runtime_client_test.dart -r compact",
-      "result": "50/50 passed (new PR1 42 = preparer 31 + history source 7 + channel 4; existing runtime_client 8)"
+      "result": "48/48 passed (new PR1 40 = preparer 29 + history source 7 + channel 4; existing runtime_client 8)"
     },
     {
       "command": "cd apps/client_flutter && dart analyze lib/features/official_agent/official_session_driver.dart lib/features/official_agent/official_session_preparer.dart lib/features/official_agent/official_history_source.dart lib/features/official_agent/official_session_channel.dart lib/features/official_agent/official_runtime_client.dart test/official_session_preparer_test.dart test/official_history_source_test.dart test/official_session_channel_test.dart",
@@ -75,27 +75,60 @@
       "result": "0 new cross-module edges; baseline 106, current 106"
     }
   ],
-  "pr1_review_fixes": "Independent review notes/pr1-review.md (archived at data/pr1-review.md): round 1 F1 retired terminal, F2 strict readback match, F3 targeted revoke/empty-ledger fence, F4 skip attach when readback usable, F5 pendingRetires across rebuild, F6a per-message artifact attribution/surface sourceId, F7 prepareSession seed digest check, F8 strict source drift/UTC/hasMore/artifact owner, F9 serialized journal RMW, F10/F12 firstVisibleSeq roundtrip + floor filter; round 2 F13 B1 prepareSession preserves existing workspaceId (+2 tests). F11 cross-page tombstone snapshot, F6b text-only artifact scope, and residuals R1-R7 remain disclosed; F15 pendingRetires draining is handled in PR2.",
-  "pr2_checks": [],
-  "ci_notes": [],
+  "pr1_review_fixes": "Independent review notes/pr1-review.md (archived at data/pr1-review.md): round 1 F1 retired terminal, F2 strict readback match, F3 targeted revoke/empty-ledger fence, F4 skip attach when readback usable, F5 pendingRetires across rebuild, F6a per-message artifact attribution/surface sourceId, F7 prepareSession seed digest check, F8 strict source drift/UTC/hasMore/artifact owner, F9 serialized journal RMW, F10/F12 firstVisibleSeq roundtrip + floor filter; round 2 F13 B1 prepareSession preserves existing workspaceId (+2 tests). F11 cross-page tombstone snapshot, F6b text-only artifact scope, and residuals R1-R7 remain disclosed; F15 pendingRetires draining is implemented in PR2 coordinator (_drainPendingRetires + test).",
+  "pr2_checks": [
+    {
+      "command": "cd packages/jingyu_core && dart analyze --fatal-infos && dart test -r compact",
+      "result": "No issues found; 208/208 passed (baseline 157 + PR1 seed 18 + PR2 generation 25 + pager 8)"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter test --no-pub test/official_web_models_test.dart test/official_web_scripts_test.dart test/official_web_controller_test.dart test/official_web_entry_test.dart test/official_web_screen_test.dart test/official_agent_binding_channel_test.dart test/official_agent_material_sync_test.dart test/official_local_material_test.dart test/official_local_provider_test.dart test/official_runtime_client_test.dart test/official_history_source_test.dart test/official_session_preparer_test.dart test/official_session_channel_test.dart test/official_session_mapping_store_test.dart test/official_session_coordinator_test.dart test/official_session_wiring_test.dart -r compact",
+      "result": "364/364 passed (official baseline 272 + PR1 42 + PR2 50 = mapping store 12 + coordinator 28 + wiring 10; includes updated G2 controller target-change semantics, F15 pending-retire drain, and P1 strict reuse readback: missing/mismatched seedDigest or short boundary rebuilds as session_mismatch instead of attaching)"
+    },
+    {
+      "command": "cd apps/client_flutter && flutter analyze --no-pub",
+      "result": "No issues found (93.5s)"
+    },
+    {
+      "command": "python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new; python -m unittest discover -s tool/architecture -p 'test_*.py'",
+      "result": "0 new cross-module edges (106=106); 10 tests OK (20.6s)"
+    },
+    {
+      "command": "JVM + host unchanged by PR2; PR1 focused JVM 8/8 and host new 7/7 + regression 69/69 retained; full suites via CI",
+      "result": "see pr1_checks and CI"
+    }
+  ],
+  "pr2_review_fixes": "Verifier PR2 skim (notes/pr2-skim.md): P1 conditional Major fixed in _reuse — seedDigest and boundary are required (null no longer matches); complete session with mismatched digest or boundary < expectedBoundary rebuilds with reason session_mismatch instead of attach/reuse (+3 tests: shorter boundary, mismatched digest, null fields). Residual: _drainPendingRetires re-calls retire for already-drained tombstones (staleGeneration caught, harmless); preparing-stage journals stay unqueued (no driver-side session). Contract: appendSeededEvents receipt seedDigest/boundary must equal inspectSession readback of the full log after append.",
+  "ci_notes": [
+    "PR #446 old head 57f45c76: run 50257475818 12/12 passed (including check 36m55s and host-report 35m46s).",
+    "PR #446 F1-F12 head 35235e21: run 50265700668; client-analyze/android-jvm/plugins/web-assets passed, long jobs still in progress when superseded by F13.",
+    "PR #446 F13 head 5fac907a (local ab354a01): run 50268325468; android-jvm/client-analyze/plugins/web-assets passed; check/client-test/host jobs pending at handoff.",
+    "PR2 superseded head b4a920d3 (on PR1 35235e21): run 50267385853; client-test (3) failed on an unrelated pre-existing flaky test (latency_p0_stream_test.dart 'a dropped stream reconnects...' / runtime_auth_test.dart Fixture.cleanup: /tmp/m11-runtime-auth-* Directory not empty), not on G3b files; other completed jobs passed, long jobs pending.",
+    "PR2 head bd1f0cba (F15, rebased on PR1 5fac907a): run 50270000966; CI started, result recorded in PR checks/final report.",
+    "PR2 P1 head (strict reuse readback + 3 tests): superseded bd1f0cba; new CI triggered; final result recorded in PR checks/final report."
+  ],
   "evidence": {
     "readme": "README.md",
     "pr1_public_checks": "data/pr1-public-checks.json",
+    "pr1_review": "data/pr1-review.md",
     "host_evidence": "host/README.md",
     "pr2_public_checks": "data/pr2-public-checks.json"
   },
   "limitations": [
     "Private DSH Host/0.3.0-rc.2 validateSessionLog, sessionData.create(seed)/flush, agents.createFromData, workspace.attachSession and real interruption recovery are not run in the public repo; public layer verifies reference seed validator, injected driver contract, coordinator fence and same-ID state machine.",
-    "Official Web page real display of AI name / first & last turn / 120-turn paging / artifacts / follow-up Q&A and real model-request single-injection require private integration + real device; public layer provides pager model, fixture/integration evidence and honestly labels test sources.",
+    "Official Web page real display of AI name / first & last turn / 120-turn paging / artifacts / follow-up Q&A and real model-request single-injection require private integration + real device; public layer provides the 120-turn pager model and fake-surface entry/controller tests; no real WebView fixture integration or emulator run for G3b history display.",
     "Host paired turns remain text-only (OwnerDirectHistory rule): image/file/voice turns, unpaired generated images and agent artifacts are not in the PR1 seed; artifacts are referenced from paired text messages via attachmentId and A1 decision (available/unavailable).",
     "Edited/recalled turns are omitted by the host route (conversationRevision kept); PR2 detects source removal/revision change and rebuilds a new generation.",
     "Offline unsynced local chat alias mapping (local id <-> server id) is not in PR1; the source map supports it later.",
     "ClientPersistence in tests is the real adapter over an in-memory double (same as G3a); real Keystore vault cross-process persistence pending device integration.",
     "OfficialRuntimeChannel.onMethodCall has no JVM unit test (needs Android component, same as G1-G3a); pure JVM models/coordinator tested and Kotlin compiled.",
-    "No visual UI/layout change and no Before/After screenshots; PR2 changes opening/generation/revocation behavior and adds a fixed safe error text, verified by widget/controller/entry tests; If review treats that behavior/text as a UI change, same-scene/viewport/theme Before/After capture is missing.",
-    "Driver readback contract (R5): private inspectSession must return real seedDigest/boundary/eventCount whenever exists && persistedComplete; missing/mismatched fields fail closed as session_conflict in PR1 and must be satisfied by the private DSH driver.",
+    "No visual UI/layout change and no Before/After screenshots; PR2 changes opening/generation/revocation behavior and adds a fixed safe error text, verified by widget/controller/entry tests. If review treats that behavior/text as a UI change, same-scene/viewport/theme Before/After capture is still missing and must be added.",
     "Long histories beyond 2000 turns / 20000 seed events fail closed in the public seed contract.",
-    "Residual review notes: without an active binding and without any revoke, only bootstrap authGeneration 1 is accepted (real flow publishes the G3a binding first; PR2 coordinator enforces it); a journal still in 'preparing' is not queued as pendingRetire (no driver-side session exists yet); retire and prepare are not atomic across calls (PR2 serializes them); cross-page tombstone snapshot consistency (F11) disclosed above."
+    "Cross-page concurrent tombstone snapshot consistency (review F11) is not covered by a single-transaction cross-page test; client validates snapshotSeq/conversationRevision/grantRevision/firstVisibleSeq drift and PR2 rebuilds when source IDs disappear.",
+    "PR2 has no new Kotlin/JVM tests and no independent review report yet; PR1 JVM/CI covers driver fences, PR2 is Dart/client/core only. PR1 was independently reviewed twice; round 2 raised cross-PR F13 (fixed PR1) and F15 (drained in PR2 + test).",
+    "Driver readback contract (R5 + P1): private inspectSession must return real seedDigest/boundary/eventCount whenever exists && persistedComplete; PR1 missing/mismatched fields fail closed as session_conflict; PR2 reuse requires non-null seedDigest == mapping.seedDigest and boundary >= expectedBoundary, otherwise complete sessions rebuild as session_mismatch (never attach/reuse); append receipt seedDigest/boundary must equal inspectSession readback of the full log after append.",
+    "Residual review notes: without an active binding and without any revoke, only bootstrap authGeneration 1 is accepted (real flow publishes the G3a binding first; PR2 coordinator enforces it); a journal still in 'preparing' is not queued as pendingRetire (no driver-side session exists yet); retire and prepare are not atomic across calls (PR2 serializes them); cross-page tombstone snapshot consistency (F11) disclosed above.",
+    "No blank independent-session target path in PR2: without conversationId resolveTarget returns null and G2 home remains; append keeps sessionId+sessionGeneration by design (only boundary/watermarks advance)."
   ],
   "rollback": "PR1 is additive: remove OfficialSession* client/Kotlin files, official_history_source.dart, core official_history_seed.dart + official_session.dart, host loadPageInTx + owner-direct-history route, content_references constant, and route constant; no migrations or old data rewrites; existing /sync, owner-reply, G1/G2/G3a unchanged. PR2 rollback: remove official_session_mapping.dart, official_session_sync.dart, core official_session_generation.dart + official_history_pager.dart and tests, revert official_session.dart exports and official_local_provider.dart / official_web_entry.dart / official_web_controller.dart / shell_app.dart plus two test-helper adjustments; no migrations or remote ledger."
 }

@@ -73,16 +73,47 @@ preparing（先落盘 sessionId；崩溃无副作用）
 - 导入中断与 attach 失败同 ID 补关联：`official_session_preparer_test.dart` 的 attach 失败/创建未知/未 flush/发布失败/取消/冲突用例。
 - “导入过程零工具执行”：种子构建/校验从不执行工具（core 仅允许成对 `tool/call`+`tool/result` 数据并校验配对）；准备协调器只调用会话驱动五操作，不接任何工具执行器；测试断言历史种子不含未配对工具事件且驱动调用仅 inspect/create/attach/retire/append。
 
-## 3. PR 2/2 — 映射与换代（stacked PR；内容见该 PR 提交补充）
+## 3. PR 2/2 — 映射与换代（stacked PR）
 
-- 核心换代规则（复用/追加/重建；同文异 ID、旧消息修订/撤回先于原文、产物可访问性/版本变化、切 AI/换号/撤权/DSH 重启）。
-- 账号隔离加密映射/来源表/导入日志终态消费；原子换代；旧代墓碑与迟到回调拒绝。
-- G2/G3a 真实 `SessionReceipt` 接线：修复 `resolve()` 固定 `expectedBoundary=0` 与入口单 `sessionId`；目标/代次变化清理旧页面；重入 `expectedBoundary ≤ 已证明边界`；撤权立即遮罩并待清理。
-- 120 轮首屏/翻页、首末轮、产物、AI 名、后续问答展示（公开分页模型 + fixture/集成证据，明确标注测试来源）。
+### 3.1 生产改动
 
-> 具体实现文件、验收对照与测试计数在 PR 2/2 中补充；两 PR stacked，PR1 合并后 PR2 对齐 main 并复核。
+| 文件 | 职责 |
+|---|---|
+| `packages/jingyu_core/lib/src/agent/official_session_generation.dart` | 纯规则换代计划：`OfficialSessionBindingStamp`、`OfficialSessionSourceRecord`、`OfficialSessionHistoryState`、`officialSessionSourceRecords()`（来源 ID 是唯一身份；正文/产物摘要只用于变更检测）、`planOfficialSessionChange()`（reuse/append/rebuild/blocked）与 `rebuildAfterAppendRejected()`。规则：同文异 ID 保留两次；同 ID 重复幂等、修订高者胜；仅新增完整轮次且旧前缀不变 → append；旧源消失/修订/正文/seq/顺序/可见下界/截止回退/产物可访问性或版本变化 → rebuild；仅产物 ref 变化 → reuse；撤权/改人格/改绑定/换号/换 AI/换会话 → blocked；append 不被驱动支持或拒绝 → rebuild；映射不可用 → rebuild。 |
+| `packages/jingyu_core/lib/src/agent/official_history_pager.dart` | 纯分页模型：120 完整轮次首屏加载最新 25 轮（50 条计数消息、25 个 `turn/start`，跨 ≥2 次 turn/start）；`loadOlder()` 依次 25/25/25/20 轮至首轮；首末轮、重复/loop-back 加载幂等不重复；失败页不改游标可原页重试；短历史/空历史/非法页大小 fail-closed。 |
+| `apps/client_flutter/lib/features/official_agent/official_session_mapping.dart` | `OfficialSessionMapping`、`OfficialSessionSourceMap`、`OfficialSessionRetiredRecord`、`OfficialSessionMappingStore`：账号级加密 `ClientPersistence` 分区 `officialAgentSessionMapping`；单检查点原子写（mapping+sourceMap+journal 终态）、CAS `expectedCurrentGeneration`、retired 墓碑/单调围栏、`fence()`/`invalidateOwner()`/`commitCheckpoint()`；跨重启恢复；损坏/缺字段/高版本/孤儿/键不匹配 fail-closed；未知增量字段忽略。 |
+| `apps/client_flutter/lib/features/official_agent/official_session_sync.dart` | `OfficialSessionCoordinator`（`ChangeNotifier`）：G3a 账本门禁（owner/AI/账号/persona/authGeneration/本地证据摘要）→ 失效时先围栏并尽力 retire 旧代 → 读取授权历史快照 → 换代计划 → reuse（inspect 验证；不可用则同 ID 补 attach；缺失重建）/ append（`appendSeededEvents`，仅同 sessionId+sessionGeneration，前移 expectedBoundary/水位/来源表；不支持或拒绝→rebuild）/ rebuild（先临时发布 `{新 sessionId, generation+1, boundary 0}`，再 PR1 `prepare`，`onPublished` 同检查点写 mapping+sourceMap，返回最终 target）。rebuild 先 fence+retire 旧代；双 AI 各自独立；换号/登出围栏旧 owner；create 期间撤权不落映射；DSH 重启优先复用/同 ID 补 attach/缺失重建；中断 journal 仅在同 gen/auth/可恢复时采纳。 |
+| `apps/client_flutter/lib/features/official_agent/official_local_provider.dart` | `OfficialAgentBindingInput.sessionTarget` 携带完整 `SessionReceipt`（`sessionId/sessionGeneration/expectedBoundary`）流入 `resolve()`，不再硬编码 `expectedBoundary=0`；空/独立视图仍为 0；新增只读 `connectedOwnerAccountId` 供换号围栏。 |
+| `apps/client_flutter/lib/features/official_agent/official_web_entry.dart` | 注入 `OfficialSessionTargetProvider`/`OfficialSessionTargetResolver`；开页前解析 target 并在 await 后复核账号/运行/运行代次；完整 target 进入 expectation→binding provider/publisher；`_canReusePage` 仅同 identity+sessionId+sessionGeneration 且新边界 ≤ 已证明边界时 pin 重入（保页保草稿）；target/代次变化或映射失效/撤权时清页且不重开旧代；解析失败固定安全文案。 |
+| `apps/client_flutter/lib/features/official_agent/official_web_controller.dart` | `_runOpenAttempt.sameView` 纳入 `sameTarget`：同一身份但 target/会话代次/边界变化不再无清理重载，而是释放旧 surface、清同源存储后重建，旧回调继续按 `requestId/pageGeneration` 丢弃。 |
+| `apps/client_flutter/lib/app/shell_app.dart` | 生产接线：`RuntimeOfficialHistorySource`、`ClientPersistenceOfficialSessionJournalStore`、`OfficialSessionPreparer(onPublished→coordinator)`、`OfficialRuntimeClient.sessionDriver`、`OfficialSessionMappingStore.load`（懒加载 fail-closed）、`OfficialSessionCoordinator`；controller 注入 `sessionTargetProvider/resolver` 且 `bindingListenable` 合并 `[localService, coordinator]`；随壳销毁。 |
+| `packages/jingyu_core/lib/official_session.dart` | 追加 pager/generation 导出（PR2 唯一触碰的 PR1 文件，仅 export）。 |
+| 测试辅助 | `official_web_screen_test.dart` 的 fake surface 增加可选 `sessionGeneration`（不设置即 null，G2 既有语义不变）；`official_web_controller_test.dart` 一项既有断言更新为 PR2 新语义（同身份换 target 释放旧 surface+清存储+新 surface，旧回调仍忽略）。 |
 
-## 4. 实际执行的检查（PR 1/2）
+### 3.2 PR2 公开验收对照
+
+| 验收点（排单/GPT） | 公开测试 | 结果 |
+|---|---|---|
+| 映射持久化/跨重启、append 同代更新幂等、CAS/墓碑/退役复用拒绝、fence 幂等、账号隔离、双 AI `invalidateOwner` 独立、损坏/高版本/孤儿/键不匹配 fail-closed、未知增量字段兼容 | `official_session_mapping_store_test.dart`（12） | 通过 |
+| 初始 prepare（临时发布 boundary 0→create/attach→最终边界 12→映射+来源表+journal 单检查点）、跨重启复用、临时发布失败可恢复、append 支持（同 sessionId+gen、边界前移、事件 seq 连续）、append 不支持/被拒→rebuild、旧源编辑/移除→rebuild、撤回/recall-before-original→rebuild、revision 变化→rebuild、floor 变化→rebuild、产物可访问性/版本变化→rebuild（仅 ref 变化→reuse）、同文异 ID、水位-only→reuse、撤权即时围栏、双 AI 独立、换号围栏、create 期间撤权、DSH 重启（复用/补 attach/缺失重建）、**reuse 读回 fail-closed：seedDigest/boundary 缺失、摘要不符或边界短于已证明边界→rebuild 而非 attach**、最终发布失败可恢复、中断 journal 同 ID 采纳、**旧代 retire 失败后重建保留 `pendingRetires` 并在下次 reconcile/重建后由映射墓碑补退役且不触碰当前代** | `official_session_coordinator_test.dart`（28） | 通过 |
+| G3a `resolve()` 完整 `SessionReceipt` 与 legacy 回退；开页发布完整 target + AI 名 + 就绪；换代清旧存储开新页；映射失效/撤权清页不复活；边界 > 已证明→重载清理、边界 ≤ 已证明→pin 重入保页保草稿；边界增长重入不重用旧页；最终发布被拒不开页可恢复；controller `sameView` 换 target/sessionGeneration 清存储+旧回调忽略；同代换边界也清存储 | `official_session_wiring_test.dart`（10） | 通过 |
+| 120 轮首屏 25 轮/50 消息/25 `turn/start`；loadOlder 25/25/25/20 至首轮无重复；首末轮；重复/loop-back 幂等；失败页游标不动并重试同页；短/空历史；非法页大小 | `official_history_pager_test.dart`（8） | 通过 |
+| 同文异 ID、重复来源幂等、修订高者胜、初始/未变/水位-only reuse、append 仅前缀不变且支持、append 拒绝→rebuild、同文新 ID 在前缀后追加两次、旧源消失/撤回尾轮+cutoff 缩小/修订变化/同 ID 正文变化/seq/顺序/floor/cutoff 回退→rebuild、产物可访问性/版本→rebuild（仅 ref 变化→reuse）、撤权与 auth/persona/binding/account/AI/conversation 变化→blocked、跨 AI selection 拒绝、stamp/history 严格往返、畸形 fail-closed | `official_session_generation_test.dart`（25） | 通过 |
+| 既有 G2/G3a/PR1 回归（含更新后的 target-change 语义） | 既有 official 10 文件 272 + PR1 42 + PR2 50 | **364/364 通过** |
+
+### 3.3 展示/后续问答边界（公开已证 vs 待验）
+
+- **公开已证（合成数据/测试替身，明确非真实官方页面）**：AI 名经 G3a 绑定→provider→target→entry 顶栏；120 完整轮次首末轮/首屏/连续翻页/重复加载/失败重试由 `OfficialHistoryPager` 与测试证明；产物可访问性/版本在种子/来源表/换代规则中处理；映射/代次/旧代清理/重入保草稿由真实 mapping store + 真实 PR1 preparer/journal + 真实 G3a 服务 + fake driver/surface 证明；controller/screen 用测试替身验证遮罩/释放/清存储/旧回调丢弃。
+- **未做/待私有集成+真机（不声称）**：
+  1. 真实 Android WebView/官方页面的 120 轮翻页渲染、产物卡片与可读/失效展示、官方输入框后续问答、草稿/IME；本轮未新建 WebView fixture 集成测试、未跑模拟器（G2 已有 emulator 证据，但非 G3b 历史展示）。
+  2. 私有 DSH Host 真实 `validateSessionLog/create(seed)/首次 flush/createFromData/attachSession`、真实持久化与中断恢复；`inspectSession` 读回字段可信度。
+  3. 真实受信扩展回报 `sessionGeneration` 与末端 `observedBoundary` 语义（当前按 G2 契约与测试替身）。
+  4. 私有驱动 `appendSeededEvents` 可用性/单写约束；真实运行时重启、撤权/换号、旧页面失效、ARM64 长历史性能。
+  5. 通用首次开启的“独立空白会话 boundary 0”未由 PR2 铸造（无 `conversationId` 时保持 G2 首页）；需 G4/后续或 GPT 确认。
+  6. 群聊继续的完整展示链与真实产物/后续问答；PR2 第一条完整链为本人 AI 私聊（符合 GPT 口径），群聊选择/隔离在 core 测试覆盖。
+  7. 真实模型请求中人格/历史/时间/当前输入各一次、历史工具零重放待私有抓包；PR2 仅保证来源 ID 与 G3a 去重键一致并在换代时重建上下文。
+
+## 4. 实际执行的检查（PR 1/2 与 PR 2/2）
 
 环境：Windows x64；Dart 3.14.0 / Flutter 3.50.0；JDK 21 / Gradle 9.5.0（`--offline --no-daemon`）；host 复用 G3a 同版本 native build hooks 缓存（sqlite3/onnxruntime 原生资产）。
 
@@ -96,26 +127,32 @@ preparing（先落盘 sessionId；崩溃无副作用）
 | client 静态（PR1 文件） | `dart analyze lib/features/official_agent/official_{session_driver,session_preparer,history_source,session_channel,runtime_client}.dart test/...` | **No issues found**；整包 `flutter analyze --no-pub` 结果见 `checks.json`/CI |
 | 架构门禁 | `python tool/architecture/check_imports.py ... --fail-on-new`；`python -m unittest discover -s tool/architecture -p 'test_*.py'` | **0 new edges（106=106）**；10 tests OK |
 | Android JVM（G3b 定向） | `flutter build apk --debug --config-only && cd android && ./gradlew :app:testDebugUnitTest --tests "…OfficialSessionImportTest" --no-daemon --offline` | **8/8**；既有 140 项基线见 `checks.json`；整包 JVM 由 CI 复核 |
-| CI | 见 PR 与 `checks.json` | 待填 |
+| core（含 PR2） | `cd packages/jingyu_core && dart analyze --fatal-infos && dart test -r compact` | No issues；**208/208**（既有 157 + PR1 seed 18 + PR2 generation 25 + pager 8） |
+| client 全量 official + G3b（PR2 最终） | `cd apps/client_flutter && flutter test --no-pub <official 10 文件 + PR1 3 文件 + PR2 3 文件> -r compact` | **364/364**（既有 272 + PR1 42 + PR2 50：mapping store 12 + coordinator 28 + wiring 10） |
+| client 整包静态（PR2 最终） | `cd apps/client_flutter && flutter analyze --no-pub` | **No issues found**（93.5s） |
+| 架构门禁（PR2 最终） | `python tool/architecture/check_imports.py ... --fail-on-new`；`python -m unittest discover -s tool/architecture -p 'test_*.py'` | **0 new edges（106=106）**；10 tests OK |
+| JVM / host | PR2 未改 Kotlin/host；沿用 PR1 定向 JVM 8/8、host 新 7/7 + 回归 69/69 与 CI 结果 | 见上；整包由 CI 复核 |
+| CI | PR1 #446 旧 head 12/12 通过；PR1 修订 head `35235e21` 与 PR2 新 CI 结果见 `checks.json`/PR | 见 PR 检查 |
 
 ## 5. 限制与待验（诚实边界）
 
 1. **私有 DSH Host/驱动未在公开环境执行**：`validateSessionLog`、`sessionData.create(header,{seed})`/首次 `flush`、`agents.createFromData`、`workspace.attachSession`、真实中断恢复由私有集成构建实现并验证；公开层验证契约、参考校验器、驱动注入围栏与同 ID 状态机。默认 `UnavailableOfficialSessionDriver`/`UnavailableOfficialRuntimeDriver` 诚实失败。
-2. **官方 Web 真实展示与后续问答待私有集成/真机**：真实 DSH 页面显示 AI 名、首末轮、120 轮翻页、产物可读、官方输入框后续问答、真实模型请求中人格/历史/时间/当前输入各一次、历史工具零重放，均以私有集成包+真机为准；公开层提供分页模型、fixture/集成测试与脱敏证据（见 PR2）。
+2. **官方 Web 真实展示与后续问答待私有集成/真机**：真实 DSH 页面显示 AI 名、首末轮、120 轮翻页、产物可读、官方输入框后续问答、真实模型请求中人格/历史/时间/当前输入各一次、历史工具零重放，均以私有集成包+真机为准；公开层提供 120 轮分页模型、入口/controller fake-surface 测试与脱敏证据（见 PR2），未新建/未运行真实 WebView fixture 集成。
 3. **产物范围**：宿主只读接口沿用 `OwnerDirectHistory` 的文本轮配对（双方 `kind='text'`）；图片/文件/语音轮、未配对生图与 agent 产物不进入 PR1 种子；配对文本消息可通过 `attachmentId` 引用产物（A1 裁决 available/unavailable）。若产品验收要求多媒体轮进入种子，需另立扩展。
 4. **编辑/撤回轮次**：Host 省略被编辑/被撤回的轮次（保留 `conversationRevision`）；PR2 通过来源 ID 消失/修订变化检测并换代，不保留旧上下文。
 5. **本机未同步私聊与本地/服务端 ID 别名**：PR1 直接读取已 canonical 的宿主历史；离线未同步私聊的本地稳定 ID 别名映射需后续在来源表增量中补（公开测试覆盖服务端 ID 为准）。
 6. **映射/换代持久化在客户端加密存储**；不使用远程 host 账本。测试中的 `ClientPersistence` 为真实适配器 + 内存测试替身（与 G3a 既有做法一致）；真实 Keystore 加密跨进程恢复由 Android 集成/CI 之外的真机待验。
 7. **Android 通道装配层**（`OfficialRuntimeChannel.onMethodCall`）无 JVM 单测（与 G1–G3a 相同，需 Android 组件）；参数/语义解码与协调器均在纯 JVM 层测试，通道由 `:app:compileDebugKotlin` 编译验证。
-8. **无 Before/After**：本单没有用户可见 UI 改动；若后续在正式页面增加可见 UI，需按排单 L499 补同场景/视口/主题 Before/After。
+8. **无视觉 UI 改动/无 Before/After**：本单不修改正式页面布局、视觉样式或官方页面本身；PR2 修复的是开页/换代/撤权的行为与安全语义（换 target/代次释放旧 WebView、清同源存储后重建；撤权/映射失效清页；解析失败固定安全文案「本机会话暂不可用，请稍后重试。」），由 widget/controller/entry 测试覆盖，未做同场景 Before/After 截图；若评审将行为文案视为 UI 改动，需按排单 L499 补同场景/视口/主题截图（当前未提供，标为缺口）。
 9. **并发/资源**：多账号同时导入串行协调由客户端调用顺序与驱动保证；长历史（>2000 轮/20000 事件）在公开种子契约中被拒绝并显式失败，分页与私有侧上限按 GPT 口径另行验证。
 10. **跨页并发变更（评审 F11 残留）**：宿主只读历史按页查询并以 `cutoffSeq` 冻结上界；极端情况下跨页之间发生删除/撤回时，单页结果仍由实时 A1 裁决与 M2 下界约束，但“同一事务内的完整跨页墓碑快照”未在公开测试中覆盖；客户端校验 `snapshotSeq/conversationRevision/grantRevision/firstVisibleSeq` 不漂移，PR2 并以来源 ID 消失触发换代。
 11. **产物范围（评审 F6b，已披露）**：当前仅“配对文本轮 + 文本消息引用的 attachmentId 产物（A1 available/unavailable）”；图片/文件/语音轮、未配对生图与 agent 产物进入种子需另立扩展。真实官方页的产物展示/后续问答以私有集成+真机补验。
-12. **PR1 独立评审修复**：`data/pr1-review.md` 记录的 F1/F2/F3/F4/F5/F6a/F7/F8/F9/F10/F12 已在 PR1 修订提交中修复并补测；F11 与 F6b 保留为上述披露限制。第二轮评审新增 F13（B1 `prepareSession` 丢失 workspaceId 导致带工作区的日志误报冲突）已修复并补两条测试（published 幂等复用 + attach 失败同 ID 续挂）；F15（PR2 消费 `pendingRetires` 补退役）在 PR2 处理。
-13. **私有驱动读回契约（R5）**：`inspectSession` 在 `exists && persistedComplete` 时必须返回真实的 `seedDigest`、`boundary`、`eventCount`；缺失/不匹配按 `session_conflict` fail-closed；私有 DSH 驱动实现必须满足此契约。
+12. **PR1 独立评审修复**：`data/pr1-review.md` 记录的 F1/F2/F3/F4/F5/F6a/F7/F8/F9/F10/F12 已在 PR1 修订提交中修复并补测；F11 与 F6b 保留为上述披露限制。第二轮评审新增 F13（B1 `prepareSession` 丢失 workspaceId 导致带工作区的日志误报冲突）已修复并补两条测试（published 幂等复用 + attach 失败同 ID 续挂）；F15（PR2 消费 `pendingRetires` 补退役）已由协调器 `_drainPendingRetires`（resolve 启动 reconcile + 成功后）消费映射墓碑并补退役，新增 1 项用例。
+13. **私有驱动读回契约（R5 + P1 严格 reuse）**：`inspectSession` 在 `exists && persistedComplete` 时必须返回真实的 `seedDigest`、`boundary`、`eventCount`；PR1 缺失/不匹配按 `session_conflict` fail-closed。PR2 reuse 同样不把 null 当匹配：`seedDigest` 必须非空且等于 mapping.seedDigest，`boundary` 必须非空且 `>= expectedBoundary`；否则在 `exists && persistedComplete` 时按 `session_mismatch` rebuild（不 attach 旧日志），并以 `session_missing` 处理缺失/未完整日志。`appendSeededEvents` 回执的 `seedDigest`/`boundary` 必须等于 append 后完整日志的 `inspectSession` 读回值（mapping 以回执更新）；私有 DSH 驱动实现必须满足这些契约。
 14. **评审残留（非阻断）**：无 active 绑定且未发生撤权时仅允许 bootstrap 代次 1（真实流程先发布 G3a 绑定，PR2 协调器强制）；`preparing` 阶段旧日志不进入 `pendingRetires`（尚无驱动侧会话，无孤儿需退役）；retire 与 prepare 的跨调用非原子，由 PR2 串行协调保证顺序；跨页墓碑快照一致性见 F11。
+15. **PR2 评审状态**：PR2 尚无完整独立只读评审报告；verifier PR2 skim 的条件性 Major P1（reuse 空值/摘要/边界 fail-closed，防 attach 错日志或短日志死循环）已修并补 3 条测试（边界缩短→rebuild、摘要不符→rebuild、字段缺失→rebuild）；PR1 经 verifier 两轮评审，第二轮跨 PR 项 F13/F15 已修并补测。PR2 由 Lead 自审 + 364/364 回归 + analyze/架构门禁 + CI 验证；残余仅 `_drainPendingRetires` 每次 resolve 对已排空墓碑再调一次 retire（staleGeneration 捕获，无副作用）。
 
 ## 6. 回退
 
 - PR1 全部为新增文件/纯增量路由与可选注入：回退删除 `OfficialSession*`、`official_history_source.dart`、core `official_history_seed.dart`/`official_session.dart`、host `loadPageInTx` 与新路由、Android 会话模型/方法、`content_references` 常量；无 DB 迁移、无旧数据改写、不影响既有 `/sync`、owner-reply 路由、G1/G2/G3a 行为。
-- PR2 在其自身提交中说明；可整体回退到 PR1 状态。
+- PR2 回退：删除 `official_session_mapping.dart`/`official_session_sync.dart`、core `official_session_generation.dart`/`official_history_pager.dart` 及对应测试与 export，回退 `official_local_provider.dart`/`official_web_entry.dart`/`official_web_controller.dart`/`shell_app.dart` 与两个测试辅助改动即可回到 PR1 行为；无迁移、无远程账本。

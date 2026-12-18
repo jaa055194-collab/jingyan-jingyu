@@ -396,6 +396,10 @@ class FakeOfficialWebSurface implements OfficialWebSurface {
   bool historyReady = true;
   int observedBoundary = 0;
 
+  /// G3b: session generation reported with the page state (target readiness);
+  /// null keeps the G2 tests unchanged.
+  int? sessionGeneration;
+
   /// When true, the next [clearStorage] reports that a second pass is needed
   /// (the platform has no same-origin document yet); later calls report false.
   bool storageNeedsSecondPass = false;
@@ -462,6 +466,7 @@ class FakeOfficialWebSurface implements OfficialWebSurface {
       if (echoContext) 'requestId': requestId,
       if (echoContext) 'pageGeneration': pageGeneration,
       'actualSessionId': sessionId ?? pageSessionId,
+      if (sessionGeneration != null) 'sessionGeneration': sessionGeneration,
       'workspaceReady': workspace ?? workspaceReady,
       'historyReady': history ?? historyReady,
       'observedBoundary': boundary ?? observedBoundary,

@@ -46,17 +46,39 @@ class OfficialAgentBindingInput {
     required this.accountId,
     required this.runtimeStatus,
     required this.sessionId,
+    this.sessionTarget,
   });
 
   final ShellViewModel model;
   final String accountId;
   final OfficialRuntimeStatus? runtimeStatus;
+
+  /// Legacy G2 single session id; kept for the placeholder binding and for
+  /// callers that only have a bare session id.
   final String? sessionId;
+
+  /// G3b: the full B1 `SessionReceipt`-shaped session target minted by the
+  /// session coordinator (session id + session generation + expected history
+  /// boundary). Null means no mapped target (independent/home view).
+  final OfficialUiSessionTarget? sessionTarget;
 }
 
 /// Builds the [OfficialUiExpectation] a page open/re-entry should verify.
 typedef OfficialAgentBindingProvider =
     OfficialUiExpectation? Function(OfficialAgentBindingInput input);
+
+/// G3b synchronous target lookup: the committed active mapping target for the
+/// current binding, or null when the mapping is missing/fenced/stale. Used by
+/// [OfficialAgentController.currentExpectation] and change detection.
+typedef OfficialSessionTargetProvider =
+    OfficialUiSessionTarget? Function(OfficialAgentBindingInput input);
+
+/// G3b asynchronous target resolver: prepares (or reuses) the verified session
+/// target before the page is published/opened (PR1 create/attach/verify,
+/// append or rebuild). Returning null keeps the page closed with an honest
+/// redacted error.
+typedef OfficialSessionTargetResolver =
+    Future<OfficialUiSessionTarget?> Function(OfficialAgentBindingInput input);
 
 /// G3a runtime material publisher: delivers the agent binding material for
 /// [expectation] to the private runtime before the page is mounted.
@@ -122,6 +144,8 @@ class OfficialAgentController extends ChangeNotifier {
     this.bindingPublisher,
     this.bindingRevoker,
     this.sessionId,
+    this.sessionTargetProvider,
+    this.sessionTargetResolver,
     OfficialWebController Function(
       OfficialWebRuntime runtime,
       OfficialWebScheduler? scheduler,
@@ -177,6 +201,16 @@ class OfficialAgentController extends ChangeNotifier {
   /// Session target for the next open; null = official home/independent view.
   /// "在 Agent 中继续此对话" (G3a/G3b) passes a session id here.
   final String? sessionId;
+
+  /// G3b synchronous target lookup (the session coordinator's committed
+  /// mapping for the current binding). Null keeps the G2 placeholder behaviour
+  /// untouched.
+  final OfficialSessionTargetProvider? sessionTargetProvider;
+
+  /// G3b asynchronous target preparation: run before the binding is published
+  /// and the page opened. A null result keeps the page closed with an honest
+  /// error; a stale/revoked mapping never opens.
+  final OfficialSessionTargetResolver? sessionTargetResolver;
 
   StreamSubscription<OfficialRuntimeStatus>? _statusSubscription;
   OfficialRuntimeStatus? _status;
@@ -520,6 +554,11 @@ class OfficialAgentController extends ChangeNotifier {
   /// Opens or re-enters the official page. Re-entry keeps the mounted page
   /// (and its draft) for the same identity; a changed identity/session opens
   /// a fresh expectation instead.
+  ///
+  /// G3b: when a [sessionTargetResolver] is configured, the verified session
+  /// target is prepared (reuse/append/rebuild) before the binding is published
+  /// and the page opened. A target/target-generation change never re-enters
+  /// the old page; the old surface is masked and cleared.
   Future<void> enterOfficialUi() async {
     if (_disposed || _entering || busy) return;
     final String? account = _account;
@@ -533,22 +572,35 @@ class OfficialAgentController extends ChangeNotifier {
       _notify();
       return;
     }
-    final OfficialUiExpectation? expectation = _resolveExpectation(account);
-    if (expectation == null) {
-      _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
-      _notify();
-      return;
-    }
     _actionError = null;
     _entering = true;
     _notify();
     try {
+      OfficialUiSessionTarget? target;
+      final resolver = sessionTargetResolver;
+      if (resolver != null) {
+        target = await _resolveSessionTarget(account);
+        if (_disposed) return;
+        if (target == null) {
+          _actionError = _sessionPrepareError;
+          return;
+        }
+        if (_account != account || !running) {
+          _actionError = _bindingChangedError;
+          return;
+        }
+      }
+      final OfficialUiExpectation? expectation = _resolveExpectation(
+        account,
+        sessionTarget: target,
+      );
+      if (expectation == null) {
+        _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
+        return;
+      }
       final OfficialUiExpectation? previous = _pageExpectation;
       final OfficialWebPhase phase = _controller.state.phase;
-      final bool samePage =
-          previous != null &&
-          previous.sameIdentity(expectation) &&
-          previous.sameTarget(expectation);
+      final bool samePage = _canReusePage(previous, expectation);
       if (phase == OfficialWebPhase.returned && samePage) {
         // Re-enter the kept page: no reload, draft and scroll position stay.
         await _controller.reenter();
@@ -749,11 +801,21 @@ class OfficialAgentController extends ChangeNotifier {
             // behaviour (no provider -> an empty own-AI list does not clear).
             ? bindingProvider != null
             : !previous.sameIdentity(nextExpectation));
+    // G3b: a mapping fence or a new session generation/id invalidates the old
+    // page even when the identity is unchanged. A boundary-only advance with
+    // the same session id/generation is handled at the next open/re-entry.
+    final bool targetChanged = previous != null &&
+        _targetFenceNeeded(previous, nextExpectation);
     if (identityChanged) {
       // The bound AI, persona version, binding digest or authorization
       // generation changed while a page was open/kept (or the binding is no
       // longer valid, e.g. revoked): clear the old view so the next entry
       // opens the current binding, with no stale page.
+      _pageExpectation = null;
+      _controller.clearSurfaceForIdentityChange();
+    } else if (targetChanged) {
+      // The session mapping was revoked/fenced or replaced by a new
+      // generation: the old page must not stay visible or re-enterable.
       _pageExpectation = null;
       _controller.clearSurfaceForIdentityChange();
     }
@@ -823,20 +885,35 @@ class OfficialAgentController extends ChangeNotifier {
 
   Future<void> _openForIntent(String account, int generation) async {
     if (_disposed || _entering) return;
-    final OfficialUiExpectation? expectation = _resolveExpectation(
-      account,
-      runtimeGeneration: generation,
-    );
-    if (expectation == null) {
-      _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
-      _notify();
-      return;
-    }
     _entering = true;
     _actionError = null;
-    if (bindingPublisher == null) _pageExpectation = expectation;
-    _notify();
     try {
+      OfficialUiSessionTarget? target;
+      final resolver = sessionTargetResolver;
+      if (resolver != null) {
+        target = await _resolveSessionTarget(account);
+        if (_disposed) return;
+        if (target == null) {
+          _actionError = _sessionPrepareError;
+          return;
+        }
+        if (_account != account ||
+            !running ||
+            _status?.activeGeneration != generation) {
+          _actionError = _bindingChangedError;
+          return;
+        }
+      }
+      final OfficialUiExpectation? expectation = _resolveExpectation(
+        account,
+        runtimeGeneration: generation,
+        sessionTarget: target,
+      );
+      if (expectation == null) {
+        _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
+        return;
+      }
+      if (bindingPublisher == null) _pageExpectation = expectation;
       if (bindingPublisher != null) {
         // Publish the runtime material before mounting the auto-opened page.
         final _BindingPublishOutcome published = await _publishBinding(
@@ -954,6 +1031,7 @@ class OfficialAgentController extends ChangeNotifier {
   OfficialUiExpectation? _resolveExpectation(
     String account, {
     int? runtimeGeneration,
+    OfficialUiSessionTarget? sessionTarget,
   }) {
     final OfficialRuntimeStatus? status = _status;
     final int? generation =
@@ -961,16 +1039,34 @@ class OfficialAgentController extends ChangeNotifier {
         (status != null && status.account == account
             ? status.activeGeneration
             : null);
+    OfficialUiSessionTarget? target = sessionTarget;
+    if (target == null) {
+      final OfficialSessionTargetProvider? lookup = sessionTargetProvider;
+      if (lookup != null) {
+        try {
+          target = lookup(
+            OfficialAgentBindingInput(
+              model: _model,
+              accountId: account,
+              runtimeStatus: status,
+              sessionId: sessionId,
+            ),
+          );
+        } catch (_) {
+          target = null;
+        }
+      }
+    }
+    final OfficialAgentBindingInput input = OfficialAgentBindingInput(
+      model: _model,
+      accountId: account,
+      runtimeStatus: status,
+      sessionId: sessionId,
+      sessionTarget: target,
+    );
     final OfficialAgentBindingProvider? provider = bindingProvider;
     if (provider != null) {
-      return provider(
-        OfficialAgentBindingInput(
-          model: _model,
-          accountId: account,
-          runtimeStatus: status,
-          sessionId: sessionId,
-        ),
-      );
+      return provider(input);
     }
     final OfficialOwnAiChoice? ai = selectOfficialOwnAi(_model);
     if (ai == null) return null;
@@ -980,9 +1076,76 @@ class OfficialAgentController extends ChangeNotifier {
       aiName: ai.aiName,
       authGeneration: 0,
       runtimeGeneration: generation,
-      sessionId: sessionId,
-      expectedBoundary: 0,
+      sessionId: target?.sessionId ?? sessionId,
+      sessionGeneration: target?.sessionGeneration,
+      expectedBoundary: target?.expectedBoundary ?? 0,
     );
+  }
+
+  static const String _sessionPrepareError = '本机会话暂不可用，请稍后重试。';
+
+  Future<OfficialUiSessionTarget?> _resolveSessionTarget(
+    String account,
+  ) async {
+    final OfficialSessionTargetResolver? resolver = sessionTargetResolver;
+    if (resolver == null) return null;
+    try {
+      return await resolver(
+        OfficialAgentBindingInput(
+          model: _model,
+          accountId: account,
+          runtimeStatus: _status,
+          sessionId: sessionId,
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether the kept page can be re-entered for [next] without reloading.
+  ///
+  /// Only the same identity + same target session id + same session
+  /// generation qualifies, and the new expected boundary must already be
+  /// proven by the page (the entry's last open expectation or the boundary
+  /// the controller pinned from the last ready observation). A new boundary
+  /// beyond what was proven, a new session or a new generation opens a fresh
+  /// page and clears the old one.
+  bool _canReusePage(
+    OfficialUiExpectation? previous,
+    OfficialUiExpectation next,
+  ) {
+    if (previous == null) return false;
+    if (!previous.sameIdentity(next)) return false;
+    if (previous.sessionId != next.sessionId) return false;
+    if (previous.sessionGeneration != next.sessionGeneration) return false;
+    var proven = previous.expectedBoundary;
+    final OfficialUiExpectation current = _controller.state.expectation;
+    if (current.accountId.isNotEmpty &&
+        current.sessionId == next.sessionId &&
+        current.sessionGeneration == next.sessionGeneration &&
+        current.expectedBoundary > proven) {
+      proven = current.expectedBoundary;
+    }
+    return next.expectedBoundary <= proven;
+  }
+
+  /// True when the previous page's mapped target was fenced or replaced by a
+  /// different session/generation (identity unchanged). A boundary-only
+  /// advance with the same session/generation is not a fence.
+  bool _targetFenceNeeded(
+    OfficialUiExpectation previous,
+    OfficialUiExpectation? next,
+  ) {
+    if (sessionTargetProvider == null && sessionTargetResolver == null) {
+      return false;
+    }
+    final bool previousHadTarget =
+        previous.sessionId != null || previous.sessionGeneration != null;
+    if (!previousHadTarget) return false;
+    if (next == null) return true;
+    return next.sessionId != previous.sessionId ||
+        next.sessionGeneration != previous.sessionGeneration;
   }
 }
 
